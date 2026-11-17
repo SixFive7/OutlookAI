@@ -64,7 +64,7 @@ public sealed class AuditLogReaderTests : IDisposable
         {
             ("entryId", "00AB"),
             ("value", value),
-            ("store", "bystander@exchange-vm.invalid"),
+            ("store", "shared-mailbox@exchange-org.invalid"),
         });
 
         AuditLogEntry? entry = AuditLogReader.ParseLine(line);
@@ -81,7 +81,7 @@ public sealed class AuditLogReaderTests : IDisposable
             expected.Add(new("value", value));
         }
 
-        expected.Add(new("store", "bystander@exchange-vm.invalid"));
+        expected.Add(new("store", "shared-mailbox@exchange-org.invalid"));
         Assert.Equal(expected, entry.Fields);
     }
 
