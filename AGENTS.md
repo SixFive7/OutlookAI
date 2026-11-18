@@ -153,7 +153,9 @@ old-style one included, and after the compiler an MSBuild task built from
 (OAIRISK001) and on an entry of the list that no longer holds (OAIRISK002). It reads the compiled
 code, so a method group, a lambda, an async method, a P/Invoke and a late-bound COM call count as a
 direct call does; a file opened only to read does not count. The test suite,
-`OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress` never ship and are not checked.
+`OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress` never ship and are not checked; a scratch
+project under `.work` leaves the check with `<ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>`
+in its own project file, and a tracked project never does.
 **To add a wrapper:** put the call in a small class whose job it is; make that class check what it
 is given before it calls - a path inside one folder it owns, a name with no folder in it, a command
 built only from checked parts; and add a `RiskyCallWrapper` entry to
