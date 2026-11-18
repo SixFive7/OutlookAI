@@ -24,6 +24,10 @@
 //     names (SaveAsFile, SaveAs), read from the member's name in the method that makes it;
 //   * a COM class created from a ProgID RiskyCallList names (ADODB.*, WScript.Shell), read the
 //     same way in the method that asks Type.GetTypeFromProgID for it.
+// What it does not count: a file opened only to read - a FileStream, File.Open or FileInfo.Open
+// whose mode and access are the constants FileMode.Open and FileAccess.Read - and a COM class
+// created from any other ProgID, Outlook.Application included, although creating that one starts
+// Outlook when it is not running: that is what the COM host is for.
 // What it cannot see: a call made through reflection (MethodInfo.Invoke), a function pointer
 // from GetProcAddress, a member name built at run time, and anything inside another assembly -
 // a NuGet package's own file writes are that package's. Those stay a reviewer's to catch.

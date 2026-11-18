@@ -33,7 +33,10 @@
     machine but a developer's or a test VM's - the test suite, which writes scratch files all the
     time; the corpus console OutlookAI.RemediationTools, an operator's tool for the test VMs; and
     OutlookAI.AuditLogStress, the audit log's stress writer. Everything the installer carries is
-    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer and OutlookAI.ComHost.
+    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer and OutlookAI.ComHost. A scratch
+    project under .work, which is not the repository's and never ships, leaves the check the way
+    any project leaves a Directory.Build.targets: ImportDirectoryBuildTargets false in its own
+    project file. A tracked project never does.
 
     ADDING A WRAPPER, when new code has to make a risky call:
       1. Put the call in a class whose job it is, and make that class check what it is given before
