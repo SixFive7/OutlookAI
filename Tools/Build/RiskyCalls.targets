@@ -75,6 +75,8 @@
                       Reason="Creates only the folder its own log lives in: OutlookAI's folder under %LOCALAPPDATA% in every shipped process. A test may redirect it, and is refused that real folder before anything is created. Nothing an agent sends names a path here." />
     <RiskyCallWrapper Include="OutlookAI.Core.Audit.AuditLogFile" Assembly="OutlookAI.Core" Calls="file"
                       Reason="Opens only the audit log file AuditLog names, through CreateFileW with FILE_APPEND_DATA and without FILE_WRITE_DATA, so a line can be added to the log and none overwritten." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Com.OutlookStartLog" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Writes only its own log, outlook-start.log, beside the audit log - OutlookAI's folder under %LOCALAPPDATA% in every shipped process - making that folder, and once the log passes its size limit deletes outlook-start.1.log and moves the log to that name. Its lines go through the audit log's own append handle (AuditLogFile). Nothing it is given names a path." />
     <RiskyCallWrapper Include="OutlookAI.Core.Services.SignatureManager" Assembly="OutlookAI.Core" Calls="file"
                       Reason="Writes, backs up and deletes only the files of one signature: in Outlook's Signatures folder, read from Office's own settings, and in its backups under %LOCALAPPDATA%\OutlookAI\signature-backups. Every signature name is held to ValidateName first - a plain file name with no folder separator, no reserved device name, no trailing dot, at most 128 characters - and every picture to a plain file name in that signature's own picture folder." />
     <RiskyCallWrapper Include="OutlookAI.Core.Com.DraftBodyFile" Assembly="OutlookAI.Core" Calls="file"
