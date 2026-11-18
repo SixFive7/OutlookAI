@@ -7678,7 +7678,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static int InsertHtmlIntoDraftRegion(dynamic doc, string html, int draftEnd, bool hasBoundary)
         {
-            string path = WriteTemporaryHtmlFile(html, hasBoundary);
+            string path = DraftBodyFile.Write(html, hasBoundary);
             try
             {
                 if (draftEnd > 0)
@@ -7714,60 +7714,7 @@ namespace OutlookAI.Core.Com
             }
             finally
             {
-                try
-                {
-                    File.Delete(path);
-                }
-                catch (IOException)
-                {
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
-            }
-        }
-
-        /// <summary>
-        /// Writes the fragment as a self-contained utf-8 .htm file for Word's converter.
-        /// It lives under the shared state root (v3.MD section 0.5.2), never in a mailbox
-        /// path, and is deleted immediately after the insert; a trailing empty paragraph
-        /// is added when a signature/quote region follows, so Word cannot merge the last
-        /// body paragraph into it.
-        /// </summary>
-        private static string WriteTemporaryHtmlFile(string html, bool hasBoundary)
-        {
-            string directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OutlookAI",
-                "tmp");
-            Directory.CreateDirectory(directory);
-            PurgeStaleTemporaryFiles(directory);
-
-            string path = Path.Combine(directory, "draft-body-" + Guid.NewGuid().ToString("N") + ".htm");
-            string document = Services.SignatureManager.EnsureHtmlDocument(html + (hasBoundary ? "\r\n<p>&nbsp;</p>" : string.Empty));
-            File.WriteAllText(path, document, new UTF8Encoding(false));
-            return path;
-        }
-
-        /// <summary>Best-effort cleanup of temp bodies a crashed run could have left behind.</summary>
-        private static void PurgeStaleTemporaryFiles(string directory)
-        {
-            try
-            {
-                DateTime cutoff = DateTime.UtcNow.AddHours(-1);
-                foreach (string stale in Directory.GetFiles(directory, "draft-body-*.htm"))
-                {
-                    if (File.GetLastWriteTimeUtc(stale) < cutoff)
-                    {
-                        File.Delete(stale);
-                    }
-                }
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                DraftBodyFile.Delete(path);
             }
         }
 

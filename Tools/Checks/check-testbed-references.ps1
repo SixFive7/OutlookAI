@@ -167,6 +167,16 @@ $intentionallyAbsent = @(
         Why        = 'DELETED 2026-11-17 by Q145 (a): the elevated helper''s command line, gone with the helper (PolicyWriter/). Docs/live-tier-on-the-vm.md still names it in its Q128 record, deliberately not rewritten.'
     }
     @{
+        Path       = 'Tools/Invoke-CodeQL.ps1'
+        MustIgnore = $false
+        Why        = 'DELETED 2026-11-18 by Q173 (b): CodeQL''s licence covers only open-source code, so it left the release checks when OutlookAI moved to its FSL-based licence, and every build holds risky calls to vetted wrappers instead (Tools/Build/RiskyCalls.targets). QUESTIONS.md still names it in its Q125, Q146, Q197 and Q199 records, which say what was decided then and are deliberately not rewritten.'
+    }
+    @{
+        Path       = 'Tools/codeql-accepted.json'
+        MustIgnore = $false
+        Why        = 'DELETED 2026-11-18 by Q173 (b), with Tools/Invoke-CodeQL.ps1, whose triaged results it held. QUESTIONS.md still names it in its Q125 and Q199 records, deliberately not rewritten.'
+    }
+    @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json'
         MustIgnore = $true
         Why        = 'Machine-local. Names real stores, and this repository is public. Testbed/live-test-settings.example.json is the committed shape.'

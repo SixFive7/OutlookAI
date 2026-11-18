@@ -1755,46 +1755,6 @@
   Outlook applies a written pair before it restarts, and whether Outlook then really downloads that
   much more mail.
 
-- [ ] **Decide whether CodeQL should follow an agent's arguments beyond the MCP tools themselves
-  (Q146 follow-up, 2026-11-17).** Since Q146 the release's CodeQL scan treats every MCP tool's
-  parameters as untrusted input (`Tools/CodeQL`), and its census proves the model reaches all 22
-  tools. But scratch queries over 9f4646d show the taint stopping early in two places. None of it
-  reaches the COM host's session (0 of `OutlookComSession`'s parameters): `MailService` hands the
-  work to that process through a gateway lambda and a pipe, which CodeQL does not follow, so what
-  the COM host does with an agent's text - the folders it creates, the files it writes, the
-  filters it builds - is outside the scan. And the eight list parameters (`ids`, `attachments`,
-  `remove_attachments`) lose it at the call into `MailService`, where each becomes an
-  `IReadOnlyList`. A scratch run that also made the parameters of the COM session's 27 operations
-  sources found three more results, all of them `save_attachment`'s target folder (the next item).
-  Directions: (1) one models-as-data row per COM-session operation, as Q146 (d) did for the tools,
-  with the census counting them too - the same mechanism, but the rows must follow the contract
-  (`IOutlookSession`) as it grows, and the list parameters stay uncovered; (2) a small CodeQL
-  library in `Tools/CodeQL` that defines the sources in code - every tool parameter with its list
-  elements, and every parameter of an `IOutlookSession` implementation - complete, with nothing
-  to keep in step, but query code where (d) chose data; (3) keep the scan as it is, with the gaps
-  written down in `Tools/Invoke-CodeQL.ps1` - free, but its silence about those two places then
-  means nothing. Recommended: (1), once the next item is decided, because its three results would
-  stop every release until then; (2) only if the list parameters turn out to matter.
-
-- [ ] **Decide where `save_attachment` may write (found by Q146's scan, 2026-11-17).** It writes
-  one attachment of a mail into whatever absolute folder the agent names in `target_dir`.
-  `MailService` only checks that the path is rooted; the COM host creates the folder and saves the
-  file under the attachment's own name, with characters a file name cannot hold replaced, never
-  overwriting. That name and the content come from whoever sent the mail, and the folder from an
-  agent that reads it. So a mail that says "save the attachment to the Startup folder" can put a
-  file the sender chose, under a name the sender chose, where Windows opens it at the next
-  sign-in, with nothing in the way but the agent client's approval of tool calls, if it asks at
-  all. Not measured: whether Outlook's blocking of dangerous attachment types (its Level 1 list)
-  stops this save, which goes through the object model. Directions: (1) only the default
-  folder, `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, and folders under it - closes the hole,
-  and an agent that wants the file elsewhere copies it with its own file tools, under their own
-  approval; (2) the default folder plus folders the user lists in OutlookAI Settings - as safe and
-  more flexible, at the cost of a setting to build; (3) any folder, but no executable or script
-  types outside the default one - keeps the convenience, but such a list is never complete
-  (`.lnk`, `.url`, `.hta`, Office files with macros); (4) any folder but a deny-list - Startup,
-  Windows, Program Files, AppData - the same weakness by folder; (5) leave it: the agent acts as
-  the user, who approves its tool calls. Recommended: (1).
-
 - [ ] **Decide how wide the time-zone check's line is (Q144 follow-up, 2026-11-17).**
   `T1/TimeZoneMarkerTests` fails a test that can read the machine's zone and is not marked
   `[Trait("TimeZone", "Machine")]`, and the build VM runs the marked ones again in W. Europe. It reads
