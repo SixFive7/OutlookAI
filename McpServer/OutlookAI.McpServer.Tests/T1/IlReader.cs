@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using OutlookAI.Build;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
@@ -15,18 +16,14 @@ internal readonly record struct IlInstruction(OpCode Op, MethodBase? Method, str
 /// A real opcode walk over compiled method bodies, for the T1 pins that have to read what the code
 /// DOES rather than what it is called: which methods it calls, which delegates it creates, which
 /// strings it pushes. A walk rather than a byte search, because a byte search reads operand bytes as
-/// opcodes, and a pin built on that can be green by accident.
+/// opcodes, and a pin built on that can be green by accident. The walk itself is
+/// <see cref="IlWalk"/>, the one the build's risky-call check reads with (Tools/Build/RiskyCalls.cs);
+/// this resolves what each instruction names through reflection.
 /// </summary>
 internal static class IlReader
 {
     private const BindingFlags Everything = BindingFlags.Public | BindingFlags.NonPublic
         | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-
-    /// <summary>Every opcode, by its value, so the walk can step over operands of every size.</summary>
-    private static readonly Dictionary<ushort, OpCode> OpCodesByValue = typeof(OpCodes)
-        .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Select(f => (OpCode)f.GetValue(null)!)
-        .ToDictionary(op => unchecked((ushort)op.Value));
 
     /// <summary>
     /// The instructions of <paramref name="method"/> that name a method or push a string, in order.
@@ -67,18 +64,10 @@ internal static class IlReader
         Type[]? methodArguments = method is MethodInfo { IsGenericMethod: true } generic ? generic.GetGenericArguments() : null;
 
         List<IlInstruction> found = new();
-        int position = 0;
-        while (position < il.Length)
+        foreach (IlStep step in IlWalk.Steps(il))
         {
-            ushort value = il[position++];
-            if (value == 0xFE)
-            {
-                value = (ushort)(0xFE00 | il[position++]);
-            }
-
-            OpCode op = OpCodesByValue[value];
-            int operand = position;
-            position += OperandSize(op.OperandType, il, operand);
+            OpCode op = step.Op;
+            int operand = step.Operand;
 
             if (op == OpCodes.Ldstr)
             {
@@ -182,28 +171,6 @@ internal static class IlReader
             {
                 yield return inner;
             }
-        }
-    }
-
-    private static int OperandSize(OperandType type, byte[] il, int operand)
-    {
-        switch (type)
-        {
-            case OperandType.InlineNone:
-                return 0;
-            case OperandType.ShortInlineBrTarget:
-            case OperandType.ShortInlineI:
-            case OperandType.ShortInlineVar:
-                return 1;
-            case OperandType.InlineVar:
-                return 2;
-            case OperandType.InlineI8:
-            case OperandType.InlineR:
-                return 8;
-            case OperandType.InlineSwitch:
-                return 4 + (4 * BitConverter.ToInt32(il, operand));
-            default:
-                return 4;
         }
     }
 }

@@ -238,6 +238,27 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
+  CodeQL followed untrusted input to such calls at release until it left with the licence change,
+  because its licence covers only open-source code. In its place every build of a shipped project
+  holds them to the short list of classes `Tools/Build/RiskyCalls.targets` names, each with the
+  reason what it is given is safe. A risky call is a file or folder written, created, copied, moved
+  or deleted, a Windows Search query, or a program started; a file opened only to read is not one.
+  After the compiler, an MSBuild task built from `Tools/Build/RiskyCalls.cs` reads the assembly it
+  wrote, so a method group, a lambda, an async method, a P/Invoke and a late-bound COM call are seen
+  as a direct call is. The build fails on every such call outside the list, naming the method, the
+  call and, from a portable PDB, the file and line, and on an entry of the list that no longer holds.
+  It needs no package: MSBuild compiles it against the System.Reflection.Metadata it ships with. The
+  repository's `Directory.Build.targets` brings it into the add-in's old-style project and every MCP
+  server project; the test suite and the two test-machine tools, which never ship, are left out.
+  The list holds eleven classes: the two search-index clients, which run only what `WsSqlBuilder`
+  builds; the audit log's two writers; the signature writer; `DraftBodyFile`, into which the
+  temporary draft-body file moved out of the COM session; the COM host's supervisor; the add-in's
+  Claude service, MCP registration and updater; and the COM session itself, until Q198 (a) moves
+  save_attachment's write into a class of its own. Switched on, it found 39 risky calls in the four
+  shipped assemblies, every one inside those classes. `T1/RiskyCallScannerTests` proves on 24
+  controls that it sees each shape of call and passes over the reads.
+
 - ✅ **A test-machine probe measures how Windows and the installer remove trust in the leaked key.**
   `Testbed/host/Invoke-TrustRemovalProbe.ps1` runs `Testbed/guest/Measure-TrustRemoval.ps1` on an
   Outlook test machine under its lease, from its frozen checkpoint, and puts the checkpoint back
@@ -443,33 +464,20 @@ published under the MIT License and stay under it.
   faulting thread's call stack and the classes of the objects that thread was handling. Nothing is
   installed on the machines and no checkpoint changed.
 
-- 📦 **A release runs CodeQL's C# security queries and a check for vulnerable NuGet packages (Q125).**
-  They take the place of the CodeQL scan and the dependency review that ran on GitHub until
-  2026-10-03, as step 7 of `Tools/Publish-Release.ps1`, and each also runs on its own.
-  `Tools/Invoke-CodeQL.ps1` fetches CodeQL 2.27.1, held to the SHA-256 GitHub publishes for it, and
-  runs every C# security query over the commit; a result fails the release unless it is triaged,
-  with its reason, in `Tools/codeql-accepted.json`. CodeQL is free but not open source, so
-  `AGENTS.md` records it as a third exception to the Dependencies rule, with what its licence
-  allows: this repository, while it is open source and on GitHub.com.
-  `Tools/Test-VulnerablePackages.ps1` asks nuget.org about every package of the server's projects,
-  direct or brought in by another, and a run that could not ask fails too. The first runs found
-  nothing: no CodeQL result in 432 C# files, and no known-vulnerable package in six projects.
-  CodeQL had little chance to, though: by default it trusts everything but the network, and
-  OutlookAI reads nothing from the network. So since Q146 (decided 2026-10-11) it also distrusts
-  standard input, files, the command line and the registry. Environment variables stay trusted:
-  over 0ccf5df they alone made 168 of the 174 results, nearly all paths under the user's own
-  profile and TEMP. And `Tools/CodeQL` tells it that every argument an agent passes to an MCP tool
-  is untrusted, because the agent fills them in from mail other people wrote. CodeQL cannot see
-  that for itself: the MCP SDK hands the arguments over inside a library it does not analyse. A
-  census query on every run counts the tools that model reached, and the run fails if one is
-  missing, so a model that stopped matching cannot pass a release unnoticed: 22 of 22 on
-  2026-11-17. That run found six results. Five are safe, and `Tools/codeql-accepted.json` says
-  why: the search index's SQL, which six arguments of the search and thread tools reach only
-  through `WsSqlBuilder`'s allow-list and doubled quotes, and four reads of registry values that
-  only the user or an administrator can set. The sixth was real: the elevated helper's install
-  path, which Q145 removes along with the helper. What the scan still cannot see, measured: the
-  work the COM host process does with the arguments, and the eight list arguments past the
-  server's first call (TODO.md).
+- 📦 **A release refuses a NuGet package with a known vulnerability (Q125).**
+  It takes the place of the dependency review that ran on GitHub until 2026-10-03, as step 7 of
+  `Tools/Publish-Release.ps1`, and it also runs on its own. `Tools/Test-VulnerablePackages.ps1` asks
+  nuget.org about every package of the server's projects, direct or brought in by another, and a run
+  that could not ask fails too. The first run found no known-vulnerable package in six projects.
+  From 2026-10-04 a release also ran CodeQL's C# security queries, as an exception to the
+  Dependencies rule, and from Q146 (2026-10-11) they counted every argument an agent passes to an MCP
+  tool as untrusted. Their last run, on 2026-11-17, found six results. One was real: the elevated
+  helper's install path, which Q145 removes along with the helper. Five were judged safe: the search
+  index's SQL, which the search and thread tools reach only through `WsSqlBuilder`'s allow-list and
+  doubled quotes, and four reads of registry values only the user or an administrator can set.
+  CodeQL's licence covers only open-source code, so it left the release when OutlookAI moved to its
+  Functional Source License (Q173 (b), 2026-11-18), and every build now holds the calls it watched
+  to vetted wrappers instead.
 
 - ✅ **Every build runs the .NET SDK's security analysers, and any finding fails the build (Q125).**
   GitHub's CI went on 2026-10-03, and the CodeQL scan with it; the maintainer chose the analysers
@@ -1132,7 +1140,7 @@ published under the MIT License and stay under it.
   `example` and addresses under `example.com` and `b.example`. Five live-test comments say "the hub" where they named the shared mailbox, and
   one no longer gives the item counts of a real mailbox. The testbed scripts' self-tests refuse a
   made-up workstation, `devuser` on `DEV-PC`, instead of the maintainer's own user and computer
-  names, and the CodeQL script's licence fixture names `Alex Example`. The baseline of
+  names. The baseline of
   `Tools/Checks/check-personal-data.ps1` comes down with every such change, and is empty once the
   tests and the testbed need no real value at all.
 

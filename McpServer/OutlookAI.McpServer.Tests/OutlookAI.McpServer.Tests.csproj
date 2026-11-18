@@ -8,6 +8,9 @@
     <RootNamespace>OutlookAI.McpServer.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- Leaves the MSBuild task out of Tools\Build\RiskyCalls.cs, linked below: only its scanner
+         compiles here, and this project references no MSBuild assembly. -->
+    <DefineConstants>$(DefineConstants);OUTLOOKAI_RISKY_CALLS_TESTS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -65,6 +68,9 @@
          expect from the same code that wrote it. Its assembly is not referenced, so no type is
          compiled twice in front of one compilation. -->
     <Compile Include="..\OutlookAI.AuditLogStress\StressLines.cs" Link="Linked\StressLines.cs" />
+    <!-- The build's risky-call scanner (Q173 (b)), so T1/RiskyCallScannerTests proves on controls the
+         very code every build runs, and T1/IlReader walks method bodies with its IlWalk. -->
+    <Compile Include="..\..\Tools\Build\RiskyCalls.cs" Link="Linked\RiskyCalls.cs" />
     <!-- McpConfigEditor takes its `mcpServers` / `outlookai` / `command` names from the shared
          add-in-to-server contract, Services\AddInServerContract.cs. That file is deliberately NOT
          linked here any more: OutlookAI.Core compiles it, and since Q86 (2026-10-03) Core opens its

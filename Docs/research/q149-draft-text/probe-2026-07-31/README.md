@@ -12,7 +12,7 @@ address the wire check sent to is `external@example.invalid`, and the user's pro
 `<user>`. Nothing else was changed.
 
 **Archived with a `.txt` suffix**: these are records, not tools. Under their own names the
-repository's PowerShell 5.1 guard and the CodeQL scan would treat them as live code, and they must not
+repository's PowerShell 5.1 guard would treat them as live code, and they must not
 run again - they wrote to and sent from real mailboxes.
 
 | Path | What it is |

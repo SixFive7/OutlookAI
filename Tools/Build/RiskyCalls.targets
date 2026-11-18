@@ -1,0 +1,119 @@
+<Project>
+  <!--
+    RISKY CALLS ONLY INSIDE VETTED WRAPPERS, CHECKED ON EVERY BUILD. Decided by the maintainer
+    2026-11-18 (Q173 (b)), when OutlookAI moved to its FSL-based licence and CodeQL, whose licence
+    covers only open-source code, left the release checks. CodeQL followed untrusted input to the
+    calls where it could do harm; this check makes the build hold those calls to a short list of
+    classes instead, each of which checks what it is given.
+
+    A risky call is one of three kinds, named in Calls below:
+      file     a file or folder written, created, copied, moved or deleted, or its attributes or
+               times changed - File.WriteAllText, FileStream opened for writing, Directory.Delete,
+               Outlook's SaveAsFile, CreateFile through P/Invoke and the rest;
+      search   a Windows Search query: OLE DB command text, or an ADODB object to run one through;
+      program  a program started: Process.Start, CreateProcess, ShellExecute.
+    Tools/Build/RiskyCalls.cs holds the full list of members, says how the check reads them from
+    the compiled assembly, and says what it cannot see. A file opened only to read - FileMode.Open
+    with FileAccess.Read, both constants - is not risky.
+
+    WHAT HAPPENS. Every project under the repository imports this file through the repository's
+    Directory.Build.targets: the MCP server's SDK-style projects, and the add-in's old-style
+    OutlookAI.csproj, whose Microsoft.Common.targets imports it the same way. After the compiler
+    writes the assembly, CheckRiskyCalls reads it, and the build fails on
+      OAIRISK001  a risky call in a class that is not listed below for its kind - the message names
+                  the call and the method, and the file and line wherever a portable PDB gives
+                  them (the add-in's Windows PDB does not);
+      OAIRISK002  an entry below that no longer holds: a class its assembly does not define, a kind
+                  the class no longer calls, or an entry without its Assembly, Calls or Reason. An
+                  entry left behind would vet whatever is written in that class next, unread.
+    It runs again when the assembly, this file or RiskyCalls.cs changes. There is no switch to turn
+    it off: a project leaves the check only by being added to _RiskyCallsUnchecked below.
+
+    THE PROJECTS IT DOES NOT CHECK: the three that never ship, whose risky calls reach nobody's
+    machine but a developer's or a test VM's - the test suite, which writes scratch files all the
+    time; the corpus console OutlookAI.RemediationTools, an operator's tool for the test VMs; and
+    OutlookAI.AuditLogStress, the audit log's stress writer. Everything the installer carries is
+    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer and OutlookAI.ComHost.
+
+    ADDING A WRAPPER, when new code has to make a risky call:
+      1. Put the call in a class whose job it is, and make that class check what it is given before
+         it calls: a path inside one folder it owns, a name with no folder in it, a command built
+         only from checked parts. Keep the class small - its whole body is vetted - and prefer
+         a new one to listing a class that does much else.
+      2. Add a RiskyCallWrapper below: the class's full name (Outer+Nested for a nested one), its
+         Assembly, the kinds it Calls, and the Reason what it is given is safe - written for a
+         reviewer who has not read the class.
+      3. Build. The new call passes, and OAIRISK002 says if the entry names the class wrongly.
+    Moving a risky call out of a listed class takes its kind off that entry, or the entry off the
+    list, in the same change: the build says which (OAIRISK002).
+  -->
+  <PropertyGroup>
+    <_RiskyCallsUnchecked>;OutlookAI.McpServer.Tests;OutlookAI.RemediationTools;OutlookAI.AuditLogStress;</_RiskyCallsUnchecked>
+    <_RiskyCallsChecked>true</_RiskyCallsChecked>
+    <_RiskyCallsChecked Condition="$(_RiskyCallsUnchecked.Contains(';$(MSBuildProjectName);'))">false</_RiskyCallsChecked>
+    <!--
+      The task is compiled by MSBuild itself, against the System.Reflection.Metadata that ships with
+      it: Visual Studio's MSBuild carries the .NET Framework build in its own folder, and the .NET
+      SDK, whose own copy is part of the runtime, carries that same build for Visual Studio in
+      Sdks\Microsoft.NET.Sdk\tools\net472. Measured 2026-11-18 with Visual Studio 18.12.2 and SDK
+      11.0.100: both compile the task, and each runs it on its own runtime's copy.
+    -->
+    <_RiskyCallsMetadataDirectory Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)\Sdks\Microsoft.NET.Sdk\tools\net472</_RiskyCallsMetadataDirectory>
+    <_RiskyCallsMetadataDirectory Condition="'$(MSBuildRuntimeType)' != 'Core'">$(MSBuildToolsPath)</_RiskyCallsMetadataDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- OutlookAI.Core -->
+    <RiskyCallWrapper Include="OutlookAI.Core.IndexSearch.OleDbIndexClient" Assembly="OutlookAI.Core" Calls="search"
+                      Reason="Runs only the statements WsSqlBuilder builds, and every value reaches them through WsSqlBuilder: a search, sender or recipient term only from an allow-list of characters, inside phrase quotes; a scope only as a mapi URL and a folder path only from its leading slash, without control characters; every string literal with its single quotes doubled; dates, numbers and flags formatted by the builder. Search.CollatorDSO takes no command parameters, so escaping is the only way a value can travel, and WS-SQL is SELECT-only over the user's own security-trimmed index. WsSqlBuilderTests pins the allow-list and the doubling." />
+    <RiskyCallWrapper Include="OutlookAI.Core.IndexSearch.AdodbIndexClient" Assembly="OutlookAI.Core" Calls="search"
+                      Reason="The fallback for the same statements over late-bound ADODB, used only when the OLE DB provider fails: it runs what OleDbIndexClient would have run, built by WsSqlBuilder, against the same read-only SystemIndex catalog." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Audit.AuditLog" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Creates only the folder its own log lives in: OutlookAI's folder under %LOCALAPPDATA% in every shipped process. A test may redirect it, and is refused that real folder before anything is created. Nothing an agent sends names a path here." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Audit.AuditLogFile" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Opens only the audit log file AuditLog names, through CreateFileW with FILE_APPEND_DATA and without FILE_WRITE_DATA, so a line can be added to the log and none overwritten." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Services.SignatureManager" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Writes, backs up and deletes only the files of one signature: in Outlook's Signatures folder, read from Office's own settings, and in its backups under %LOCALAPPDATA%\OutlookAI\signature-backups. Every signature name is held to ValidateName first - a plain file name with no folder separator, no reserved device name, no trailing dot, at most 128 characters - and every picture to a plain file name in that signature's own picture folder." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Com.DraftBodyFile" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Is handed HTML, never a path. Writes only draft-body-GUID.htm files, with a new GUID, in %LOCALAPPDATA%\OutlookAI\tmp, for Word to insert into a draft, and deletes only files with such a name in that folder, whatever path it is asked to delete." />
+    <RiskyCallWrapper Include="OutlookAI.Core.Com.OutlookComSession" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="FOR NOW, save_attachment's write: TrySaveAttachment saves an attachment under its own name, with the characters a file name cannot hold replaced and never over an existing file, into the folder the agent names, which MailService checks only for being absolute. That folder is the open finding decision Q198 (a) closes: its change moves the write into AttachmentFileWriter, which allows only OutlookAI's download folder, and that class then takes this entry's place." />
+
+    <!-- OutlookAI.ComHost -->
+    <RiskyCallWrapper Include="OutlookAI.ComHost.Supervision.ComHostSupervisor" Assembly="OutlookAI.ComHost" Calls="program"
+                      Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument but --no-autostart, and the pipe name and its own process id in the child's environment." />
+
+    <!-- OutlookAI, the add-in -->
+    <RiskyCallWrapper Include="OutlookAI.Services.ClaudeService" Assembly="OutlookAI" Calls="program"
+                      Reason="Starts only the Claude Code CLI at %USERPROFILE%\.local\bin\claude.exe, without a shell and with fixed arguments, adding the model the user chose only when ModelCatalog.IsWellFormedModelId admits it - letters, digits and . - _ [ ] - so inside its quoted --model argument it can neither close the quotes nor add an argument; and taskkill on that process's own id, to end its tree." />
+    <RiskyCallWrapper Include="OutlookAI.Services.McpRegistrationService" Assembly="OutlookAI" Calls="file"
+                      Reason="Writes only the user's own Claude Code configuration, ~/.claude.json, keeping a backup, and .mcp.json in a folder the user picked in the add-in's own dialog - each through a temporary file beside it and McpConfigEditor's splice. The server path it writes in is the per-user installer's InstallDir joined with a fixed relative path." />
+    <RiskyCallWrapper Include="OutlookAI.Services.UpdateService" Assembly="OutlookAI" Calls="file;program"
+                      Reason="Downloads the latest release's installer from GitHub into a new randomly named file in TEMP, deletes it unless its Authenticode signature verifies and its signer is the pinned release certificate, and only then starts it, through Windows PowerShell once Outlook has exited, with fixed Inno Setup switches." />
+  </ItemGroup>
+
+  <UsingTask TaskName="CheckRiskyCalls" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <AssemblyPath ParameterType="System.String" Required="true" />
+      <Wrappers ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <ListFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Reference Include="$(_RiskyCallsMetadataDirectory)\System.Reflection.Metadata.dll" />
+      <Reference Include="$(_RiskyCallsMetadataDirectory)\System.Collections.Immutable.dll" />
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)RiskyCalls.cs" />
+    </Task>
+  </UsingTask>
+
+  <Target Name="CheckRiskyCalls"
+          AfterTargets="CoreCompile"
+          Condition="'$(_RiskyCallsChecked)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true' and '@(IntermediateAssembly)' != ''"
+          Inputs="@(IntermediateAssembly);$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)RiskyCalls.cs"
+          Outputs="$(IntermediateOutputPath)RiskyCalls.checked">
+    <CheckRiskyCalls AssemblyPath="@(IntermediateAssembly->'%(FullPath)')" Wrappers="@(RiskyCallWrapper)" ListFile="$(MSBuildThisFileFullPath)" />
+    <Touch Files="$(IntermediateOutputPath)RiskyCalls.checked" AlwaysCreate="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)RiskyCalls.checked" />
+    </ItemGroup>
+  </Target>
+</Project>
