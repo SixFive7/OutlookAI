@@ -3681,7 +3681,7 @@ as before, until it merges this.
 
 ### 4.4 The Exchange VM - `OutlookAI-Exchange`, 2026-10-03 (Q108 to Q111, Q113 (b), Q116 (a))
 
-**Why this section exists.** The fourth machine: ONE real Microsoft 365 mailbox, `bystander@exchange-vm.invalid`,
+**Why this section exists.** The fourth machine: ONE real Microsoft 365 mailbox, its bystander since 2026-10-08,
 cached and indexed, so that the live tests needing an Exchange profile leave the maintainer's
 workstation, whose Outlook holds far more critical mailboxes (Q108). `Testbed/README.md` section 1d
 is the procedure, 4e the run; this is the record of the build-out, every step from the committed
