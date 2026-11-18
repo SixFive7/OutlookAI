@@ -2959,6 +2959,132 @@ namespace OutlookAI.Core.Services
         /// and being recovered from, which was previously indistinguishable from silence.
         /// </summary>
         public ComHostDiagnostics? ComHost { get; set; }
+
+        /// <summary>
+        /// The running Outlook's start, and OutlookAI's part in it (Q178 (e)): its process and start time,
+        /// whether OutlookAI started it, whether it ever showed a window, since when it has not responded,
+        /// and the start-up step an OutlookAI connection is in. Read without COM, so it answers for an
+        /// Outlook that is hung or still starting.
+        /// </summary>
+        public OutlookStartHealthView? Start { get; set; }
+
+        /// <summary>
+        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether a compose window has
+        /// been promoted in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
+        /// registry file, never through Outlook. Null when Outlook is not running and the registry holds nothing.
+        /// </summary>
+        public OutlookSessionsHealthView? Sessions { get; set; }
+    }
+
+    /// <summary>
+    /// The start block of <c>outlook_health</c> (Q176 (c), Q178 (e), decided by the maintainer 2026-11-18).
+    /// Everything here comes from Windows, the registry and the start record - never from Outlook itself.
+    /// </summary>
+    public sealed class OutlookStartHealthView
+    {
+        /// <summary>
+        /// The start policy's verdict: "not-running", "settling" (started recently, nothing is opened in it
+        /// yet), "ready", or "not-responding" (hung, or still starting past the limit).
+        /// </summary>
+        public string State { get; set; } = string.Empty;
+
+        /// <summary>Why, in words.</summary>
+        public string? Detail { get; set; }
+
+        /// <summary>The OUTLOOK.EXE's process id - what to end in Task Manager if it has to be ended.</summary>
+        public int? ProcessId { get; set; }
+
+        /// <summary>When it started (UTC).</summary>
+        public DateTime? StartedUtc { get; set; }
+
+        /// <summary>
+        /// "outlookai" when an OutlookAI connection started it; "unknown" when OutlookAI's record does not name it
+        /// - the user, another program, or an OutlookAI from before the record started it.
+        /// </summary>
+        public string? StartedBy { get; set; }
+
+        /// <summary>The OutlookAI server process whose connection started it.</summary>
+        public int? StartedByServerProcessId { get; set; }
+
+        /// <summary>Whether a window of it is on screen now - an Outlook started by a program has none.</summary>
+        public bool? HasWindow { get; set; }
+
+        /// <summary>Whether it was ever seen with a window, now or by an OutlookAI process before.</summary>
+        public bool? EverShowedWindow { get; set; }
+
+        /// <summary>When an OutlookAI process first saw it not responding (UTC); null while it responds.</summary>
+        public DateTime? NotRespondingSinceUtc { get; set; }
+
+        /// <summary>
+        /// The start-up step of the last OutlookAI connection to this Outlook - "connected" when it finished,
+        /// "failed" when it gave up, a step's name while it is in it or when it died there.
+        /// </summary>
+        public string? StartStep { get; set; }
+
+        /// <summary>Since when that connection has been in that step (UTC).</summary>
+        public DateTime? StartStepSinceUtc { get; set; }
+
+        /// <summary>The server process that connection works for.</summary>
+        public int? StartStepServerProcessId { get; set; }
+
+        /// <summary>Whether the OutlookAI add-in has finished starting inside it; null when no add-in is set to load.</summary>
+        public bool? AddInStarted { get; set; }
+
+        /// <summary>The start log, with no mail content - what a report about a hang needs.</summary>
+        public string LogPath { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// outlook_health's view of the session registry (Q118 (a)): who uses this Outlook, what keeps it up, and what
+    /// will end it. Process ids and times only - nothing from the mailbox.
+    /// </summary>
+    public sealed class OutlookSessionsHealthView
+    {
+        /// <summary>The live OutlookAI sessions attached to the running Outlook, oldest first.</summary>
+        public IReadOnlyList<OutlookSessionHealthRow> Attached { get; set; } = Array.Empty<OutlookSessionHealthRow>();
+
+        /// <summary>True when an OutlookAI session started the running Outlook, false when something else did; null when unknown.</summary>
+        public bool? StartedByOutlookAI { get; set; }
+
+        /// <summary>The hidden lifetime pin's window handle (hex), or null when Outlook has none.</summary>
+        public string? PinWindow { get; set; }
+
+        /// <summary>The process of the session that made the pin.</summary>
+        public int? PinMadeByPid { get; set; }
+
+        /// <summary>Whether the session that made the pin is still attached; false means another session adopted it, or none is left.</summary>
+        public bool? PinMakerAttached { get; set; }
+
+        /// <summary>When the pin was made, UTC.</summary>
+        public DateTime? PinSinceUtc { get; set; }
+
+        /// <summary>
+        /// When OutlookAI first promoted a compose window in this Outlook - the one moment a draft can put a window on
+        /// screen in an Outlook with no window (Q208 B); null while none has been.
+        /// </summary>
+        public DateTime? PromotedUtc { get; set; }
+
+        /// <summary>True when a draft's editor was refused without a promotion, so the next draft promotes again.</summary>
+        public bool? NextDraftPromotes { get; set; }
+
+        /// <summary>What keeps Outlook running and what will end it, in one sentence.</summary>
+        public string WhatEndsOutlook { get; set; } = string.Empty;
+    }
+
+    /// <summary>One OutlookAI session attached to Outlook.</summary>
+    public sealed class OutlookSessionHealthRow
+    {
+        /// <summary>The process the session lives in - an OutlookAI COM host, one per agent session.</summary>
+        public int Pid { get; set; }
+
+        /// <summary>When it attached, UTC.</summary>
+        public DateTime SinceUtc { get; set; }
+
+        /// <summary>True when this session's connect started Outlook.</summary>
+        public bool StartedOutlook { get; set; }
+
+        /// <summary>True when it is this server's own COM host.</summary>
+        public bool ThisServer { get; set; }
     }
 
     /// <summary>Index block of the outlook_health report (Phase 7; per-store rows merged from index_status in D37).</summary>

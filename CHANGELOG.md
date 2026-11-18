@@ -54,6 +54,35 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
+  When Outlook stops responding, or has been starting for two minutes without finishing, every mail
+  tool answers `OutlookUnresponsive` with a report that says what is stuck and why, the process ID,
+  how to end it in Task Manager and what that can cost: unsaved text in a compose window, mail
+  waiting in the Outbox, a data file checked at the next start. For an Outlook with no window, the
+  kind OutlookAI starts for an agent, it says the user cannot see or close it and that starting
+  Outlook does nothing until it is ended, and no longer that restarting Outlook fixes it or that it
+  clears by itself. The advice tells the assistant to tell the user and to end Outlook only if the
+  user asks; OutlookAI never ends it (Q177 (a)). An Outlook that hangs before it has created its
+  windows used to read as starting for ever; past 120 seconds it is reported as stuck, and so is a
+  connection that has waited that long in one start-up step, while an Outlook that had windows and
+  closed them is shutting down, not stuck (Q176 (c)). `outlook_health` gains an `outlook.start`
+  block: the process and its start time, whether OutlookAI started it and for which server, whether
+  it ever showed a window, since when it has not responded, the start-up step of the last
+  connection, whether the add-in has started, and the start log's path (Q178 (e)). Decided by the
+  maintainer on 2026-11-18, after the hang of 2026-11-15: an Outlook OutlookAI had started with no
+  window deadlocked, and the user could neither see it nor close it.
+
+- ✨ **A start log records every step of starting Outlook and every hang, with no mail content (Q178).**
+  `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, beside the audit log, gets a line for each step a
+  connection takes into Outlook, each wait for it to settle and why the wait ended, each change of
+  the verdict in front of a request, and each COM host ended at its deadline. Keys are constants and
+  every value is reduced to a token, so no sentence, subject or store name can be written; a failure
+  is logged by exception type and HRESULT, never by its message. About 1 MB is kept. A per-user
+  record, `HKCU\Software\OutlookAI\OutlookStart`, holds which server started the running Outlook,
+  which start-up step a connection is in and since when, and when Outlook was first seen not
+  responding or with a window, so every server can report it (Q176 (c)). Nothing OutlookAI wrote
+  could say what happened inside the Outlook that hung on 2026-11-15, nor what started it again.
+
 - ✨ **`find_folder` finds folders by name and gives their IDs, and never acts (Q136).**
   Every tool now addresses a folder by its ID, so an assistant asked about "my Projects folder" first
   looks the folder up. `find_folder` takes a name, part of one, or the end of a path, and returns
@@ -251,13 +280,99 @@ published under the MIT License and stay under it.
   It needs no package: MSBuild compiles it against the System.Reflection.Metadata it ships with. The
   repository's `Directory.Build.targets` brings it into the add-in's old-style project and every MCP
   server project; the test suite and the two test-machine tools, which never ship, are left out.
-  The list holds eleven classes: the two search-index clients, which run only what `WsSqlBuilder`
-  builds; the audit log's two writers; the signature writer; `DraftBodyFile`, into which the
-  temporary draft-body file moved out of the COM session; save_attachment's `AttachmentFileWriter`,
-  which writes only into OutlookAI's download folder (Q198 (a)); the COM host's supervisor; and the
-  add-in's Claude service, MCP registration and updater. Switched on, it found 42 risky calls in
-  the four shipped assemblies, every one inside those classes. `T1/RiskyCallScannerTests` proves
+  The list holds twelve classes: the two search-index clients, which run only what `WsSqlBuilder`
+  builds; the audit log's two writers, and Outlook's start log beside it; the signature writer;
+  `DraftBodyFile`, into which the temporary draft-body file moved out of the COM session;
+  save_attachment's `AttachmentFileWriter`, which writes only into OutlookAI's download folder
+  (Q198 (a)); the COM host's supervisor; and the add-in's Claude service, MCP registration and
+  updater. Switched on, it found no risky call in the four shipped assemblies outside those
+  classes. `T1/RiskyCallScannerTests` proves
   on 24 controls that it sees each shape of call and passes over the reads.
+
+- ✅ **Tests pin the start policy, lock, record, log and report, and live tests time the settle wait.**
+  T1 runs every branch of the start policy over every combination of its facts, the record's and the
+  log's formats, the rule that no free text reaches the log, the add-in stamp rule, the start lock
+  between threads and after a holder dies, every variant of the report, the agent's error and the
+  start block of `outlook_health`, the in-flight rule for a cancelled request and the rebuild that
+  only attaches. A stdio test proves a cancelled request's wedged COM host is still ended at its
+  deadline. On the Outlook test machines a live test connects to the running Outlook and checks the
+  record, the log and health, and the disconnect test's two cold starts print what the settle wait
+  cost and must have settled on every condition. On the Exchange test machine, whose Outlook syncs
+  real mailboxes as it starts, a cold start only has to have waited until Outlook was 20 seconds old.
+
+- 📝 **The Outlook hang of 2026-11-15 is written up: its timeline, its cause and what was measured.**
+  `Docs/research/outlook-start-hang-2026-11-15.md` keeps what the investigation item in `TODO.md`
+  held, now that the item is gone: what happened minute by minute, the deadlock between OutlookAI's
+  connection and the Teams Meeting add-in as far as it was established, what was ruled out, which of
+  Q175 to Q182 answers which part of it, and what the settle wait costs on the test machines. It
+  names no person, mailbox or machine; the full report stays outside the repository.
+
+- 📝 **The README says what to do when Outlook does not open or an agent says it is not responding.**
+  A troubleshooting entry explains the Outlook without a window that hangs, gives the Task Manager
+  steps and what ending Outlook can cost, and asks for the start log in a report. The section on
+  Outlook's lifetime says when a launch is handed to a hung Outlook and that the server waits about
+  20 seconds after any Outlook start; the server's README and `McpServer/Docs/com-host.md` describe
+  the settle wait, the start lock, the limit, the record, the log and the report.
+
+- ✅ **Test runs wait while the PC is 70 % busy or more, and a pause switch holds new ones back.**
+  With every testbed machine running at once, the host's 32 logical processors were 82 to 100 % busy:
+  the maintainer's own work slowed down, and every run took about twice as long. He decided on
+  2026-11-18 (Q195 (e)) that a run starts only while the processors were less than 70 % busy over the
+  last 30 seconds, and that he can stop new runs when he needs the PC, for gaming for example.
+  `pwsh -File Testbed/host/Set-TestbedPause.ps1 -On` holds every new run back until `-Off`, and runs
+  already going finish. The build runner looks at the switch and the load on every turn of its queue,
+  before it touches a build machine; the live runner before its build and on every turn of its wait
+  for a guest; the clone maker before it takes its source. A waiting run holds no machine's lock or
+  lease, keeps its place in the queue, sleeps until a file of the testbed changes or 30 seconds pass,
+  says what it waits for and since when once a minute, and is listed by `Set-TestbedPause.ps1`.
+  A machine another run took in the last two minutes counts at its full size, so the runs that waited
+  do not all start in the second the load dips. The load comes from kernel32's GetSystemTimes, which
+  counts the virtual machines here because Hyper-V runs its root scheduler on this host: it read 83 %
+  where the hypervisor's own counter read 85 %, of which 29 points were the machines'.
+
+- ✅ **The compose measurement also runs the product's own drafting, Outlook's typed text, and cold starts.**
+  As the maintainer decided on 2026-11-18, the Q149 suite stays (Q210 (a)) and gains seven cells.
+  P1 runs the product's drafts in an Outlook with no window, three starts of ten drafts each,
+  recording each draft's route, every window shown and every change of foreground, then ends the
+  session and watches Outlook end. P2 has two sessions draft in one such Outlook and checks that the
+  first to leave keeps the hidden window and the last closes it; P3 drafts in an Outlook a program
+  started in which a window was then shown, where nothing may be activated. In these a small window
+  of the test's own holds the foreground before each draft, standing in for the program a person
+  types in, and each draft records how long the foreground was elsewhere and where it went. P4 and
+  P5 repeat P1 and P3 while that window types a character no draft holds, 25 times a second, and
+  count the keys that did not reach it and those found in the stored drafts. Q211 opens drafts in
+  Outlook's own compose window, types into it through Word, and reads the style and spacing of the
+  typed paragraphs beside the product's drafts of the same text (Q211 (b)). Every cold start in these
+  runs is logged for Q180 (b): the time until Outlook answered, Windows' verdict on it every 100 ms,
+  and any hang. They run like the rest of the suite, alone. Run on 2026-11-18, they found typed text
+  in Word's "Normal" style with no space before or after, as in the product's drafts without a
+  signature, while with a signature the product's text takes the signature's "Normal (Web)", 5 pt
+  before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
+  (`Docs/research/q149-draft-text`, stage 4).
+
+- ✅ **A tested one-off took the confirmed test leftover out of the bystander mailbox's Sent Items.**
+  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in that
+  mailbox's Sent Items in July, when they still ran on his own computer. It is the only write that
+  mailbox ever gets. A new live test, which no machine's filter selects and which runs only when named,
+  finds the item by its EntryID and its exact subject, both required, moves it to the mailbox's Deleted
+  Items, checks the copy the move hands back, deletes it there, and reads both folders again. The
+  EntryID is pinned by its SHA-256, so the repository holds no identifier of the real mailbox. The count
+  tripwire, which censuses that mailbox item by item around the run, accepts exactly that departure: a
+  tagged item, by EntryID, from a folder it identified item by item, once. Any other change there still
+  fails the run. Two runs on 2026-11-18 found two things. A folder table on a cached Exchange store
+  gives a short-term id, so the first run matched nothing and changed nothing; the item's own long-term
+  id is read now. The second run moved the item to Deleted Items, but the delete there did not purge it,
+  so the tripwire failed that run on the one departure, as it should. The item waits in the bystander's
+  Deleted Items, under a new EntryID, for the maintainer's decision.
+
+- ✅ **A live run records the guest's clock and time zone around every call it makes into the guest.**
+  In two measurement runs on a frozen-clock test machine, the machine's clock jumped about two hours
+  forward during the suite, and waits of 9,000 and 7,200 seconds ran out after 35 to 40 minutes of real
+  time. Nobody knows why yet. Each call into the guest now reads the guest's UTC time and time zone as
+  its first and last step, and the runner sets the two readings beside its own clock in
+  `guest-clock.log`. A call over which the two clocks ran more than 60 seconds apart, or the time zone
+  changed, is a warning in `run.log`, `summary.txt` and `summary.json`; the run's verdict does not
+  change.
 
 - ✅ **A probe on the Exchange test machine measures what the folder-ID fixes of November rest on.**
   `Testbed/guest/Measure-FolderIdResolution.ps1` reads, changing nothing, what three of the fixes
@@ -378,7 +493,9 @@ published under the MIT License and stay under it.
   is the test account's own store and that the second entry is neither censused nor written through,
   or the run refuses. Neither address is in the repository: `Testbed/testbed.json` names each account
   by its role, a run reads the address from that account's gitignored credential file, and the same
-  check refuses a run whose settings name an account the machine's Outlook has not signed in. The
+  check refuses a run whose settings name an account the machine's Outlook has not signed in. Another
+  test machine's settings are refused only for such a placeholder in their own section, never for the
+  accounts the Exchange machine records, which had stopped every Outlook guest's live run. The
   live runner runs this machine with the broadest filter it can honestly run, carries
   its state from run to run, because a restored offline data file is older than the server, and sets
   the data files aside when a checkpoint is restored, has Windows Search rebuild its index, and waits
@@ -403,9 +520,16 @@ published under the MIT License and stay under it.
   opens Outlook's Signatures dialog and closes it with Cancel, and looks for the hidden folder roaming
   signatures live in: on 2026-11-17 Office LTSC 2024 16.0.17932.21000 showed the classic dialog with no
   sign of roaming, and a signature made the test account's default in Outlook on the web had no copy
-  in Outlook an hour later or after a restart, so that Outlook does not roam signatures (Q147 R3). The
-  hidden folder could not be seen on the server even while that signature existed, so the probe's
-  server-side reading proves nothing.
+  in Outlook an hour later or after a restart (Q147 R3). That was with the testbed's policies that
+  switch Office's connected experiences off, and Office past its activation grace. On 2026-11-18, with
+  those four policy values removed and the grace re-armed (Q194 (b)), the same kind of signature
+  arrived about three minutes after it was saved: a `<name> (<address>)` copy in the signature folder,
+  set as the test account's default for new mail, still there after an hour and a restart. With the
+  policies back and the grace kept, it did not come, and Outlook's Options no longer offered "Store my
+  Outlook settings in the cloud" at all. So this Outlook roams signatures unless connected experiences
+  are switched off, and Outlook's own copies show it, as OutlookAI's evidence rule expects. The probe also reads now whether "Store my Outlook settings in
+  the cloud" is on: it was. The hidden folder could not be seen on the server even while either
+  signature existed, so the probe's server-side reading proves nothing.
   `Measure-OfflineWindow.ps1` moves the test account's "Download email for the past" slider through its
   eleven positions and reads the profile after each: the months are property 0x6649 and the days
   0x665A, always written as a pair, and LTSC 2024 offers 3 and 5 years; a pair written into the profile
@@ -808,6 +932,71 @@ published under the MIT License and stay under it.
   under the MIT License, and some of that code is still in the add-in, so
   `THIRD-PARTY-NOTICES.txt` keeps the notice that licence asks for.
 
+- 🔧 **OutlookAI opens no mailbox in a newly started Outlook until it has settled (Q175).**
+  Settled means at least 20 seconds old, the OutlookAI add-in finished starting inside it, and its
+  main thread idle: under a tenth of a 500 ms sample, and answering a message within a second. On
+  2026-11-15 the server started Outlook over COM and opened mailboxes in its first second, while its
+  add-ins were still loading; the Teams Meeting add-in called back into Outlook and its main thread
+  deadlocked. The wait narrows that race; another add-in's own calls are outside OutlookAI's reach,
+  so it cannot close it. Only one OutlookAI connection starts or attaches to Outlook at a time,
+  across every server of the user, and the others wait for it (Q175 (e)). Meanwhile mail tools
+  answer `OutlookStarting` at once; the retry guidance after a start is 25 seconds, up from 15. An
+  Outlook that started more than two minutes ago counts as settled, so connecting to it costs one
+  look. The add-in writes a start-up stamp, `HKCU\Software\OutlookAI\AddIn`, at the end of its
+  start; an older add-in is recognised by its tuning reconcile. A folder search of an Exchange
+  mailbox that starts Outlook (Q212 (a)) goes through the same wait. Decided by the maintainer on
+  2026-11-18. Measured on the two Outlook test machines, which have no add-in that could deadlock:
+  the disconnect test's eight cold starts, six on the unindexed machine and two on the indexed one,
+  waited 18.0 to 18.6 s for Outlook to settle, the 20 s age being the last condition met, and
+  connected in 21.2 to 22.2 s, where a cold start took about 4 s before; a connection to an Outlook
+  already minutes old waited under 40 ms. In an Outlook opened with its window, as a user opens it,
+  the add-in had started 6.2 s, 14.2 s and 27.9 s in on the unindexed machine and 171 s in on the
+  indexed one, on a day its Outlook started slowly, so such an Outlook can settle later than one
+  OutlookAI starts; the two-minute limit ends the wait regardless.
+
+- 🔧 **A draft puts a window on screen at most once per Outlook start, and never while Outlook is open.**
+  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window of
+  its own, Word lends that window its editor only after a compose window has been activated in the
+  process, and the activation put the window on screen at the top left for 130 to 650 ms: for every
+  draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B), only the
+  first draft after each Outlook start activates its window now, and every later one reads its
+  editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts. While
+  Outlook has a window open, no draft activates anything at all (40 of 40). An edit read that way is
+  kept by adding Outlook's Message form page before the editor is read and saving as the window
+  closes, which kept all 100 measured edits and changed no message's class or form. The activation is
+  recorded per Outlook process for every OutlookAI session of the user, and decided under a shared
+  lock, so agents drafting at the same moment make one between them. Measured on the change itself,
+  170 drafts in 22 starts of Outlook: the first draft of each of the 18 starts with no window showed
+  its window, for 81 to 410 ms, no other draft showed one, every edit was kept, and a person typing in
+  another program throughout 30 of the drafts lost none of 1,090 keys. Windows announced Outlook's
+  windows as the foreground during most drafts, but never made one the foreground window.
+
+- 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does (Q175 (b)).**
+  A session that found Outlook with no window used to add a hidden Outlook window of its own, the
+  lifetime pin, as it connected. The pin is what keeps an Outlook with no window running when a
+  draft's compose window closes (without it, 40 of 40 such closes ended Outlook), so it is now made
+  by the first draft that needs it and shared by every session. A session that only searches and
+  reads makes none; an Outlook it started then ends by itself some minutes after the last program
+  lets go of it, as before pins existed.
+
+- 🔧 **The add-in changes only its own entry in `~/.claude.json`, and leaves every other server alone.**
+  When it registers its mail server for all of your projects, the add-in read Claude Code's
+  settings file with .NET's `JavaScriptSerializer` and wrote the whole `mcpServers` section back, so
+  every other server's entry came back reformatted each time. It now writes its `outlookai` entry
+  into the file as it stands, the way it has always written a project's `.mcp.json`, and every other
+  byte stays as it was; the new text is checked before it replaces the file, as before. An entry the
+  add-in wrote keeps the keys added to it since, such as `env`, and loses those only a remote server
+  has; an entry anyone else wrote is replaced whole, as before. Ours is written as
+  `{ "type": "stdio", "command": "...", "args": [], "env": {} }`. Two kinds of file it used to
+  rewrite are left untouched now, and the registration reports an error that says so: one whose
+  `mcpServers` is `null`, and one that is not well-formed JSON although `JavaScriptSerializer` read
+  it - single quotes, unquoted names, leading zeros or a line break inside a string, none of which
+  Claude Code can read either. The code is OutlookAI.Core's since the add-in began to use it (Q154),
+  and T1 `McpUserConfigTests` pins it. Measured on a test machine on 2026-11-18, over a settings file
+  holding a server laid out by hand and our entry as an earlier version wrote it: the earlier add-in
+  wrote the whole `mcpServers` section back on one line and unescaped the hand-written server's `é`,
+  and this one changed its own entry and nothing else (runbook section 2.3).
+
 - 🔧 **`read` prints a mail's folder as every other tool does: its names joined by `/`.**
   It printed Outlook's own folder path, with the store's name in front, backslashes between the
   names and Outlook's codes for `%`, `/` and `\` inside them, while `list_folders`, `find_folder`,
@@ -884,17 +1073,41 @@ published under the MIT License and stay under it.
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
 - 📝 **The README's section on Outlook's lifetime and tray icon describes the lifetime pin.**
-  It was written before pins existed. It now says a session that finds Outlook with no window holds a
-  hidden one while it is connected, that the session which started Outlook closes it on the way out
-  and Outlook ends at once, and that a pin left behind keeps Outlook running past Application.Quit()
-  and past closing a window opened over it, while File > Exit ends it. The 10-12 minute exit is now
-  given as what it was: one measurement, on Office LTSC 2021, before pins. What Exit Now does with a
-  pin present is said to be unmeasured, where the old text claimed it disconnects and exits at once.
+  It was written before pins existed. It now says that the first draft written in an Outlook with no
+  window adds one hidden window, which every agent session shares and connecting never adds; that the
+  last session to end closes it, whichever made it, and Outlook then ends at once; that your exit, by
+  File > Exit or by closing the last window you opened, makes the sessions close it; and that a
+  session whose process was killed leaves its hidden window to the others or to the next session,
+  with File > Exit ending Outlook meanwhile and `outlook_health` naming it. The 10-12 minute exit is
+  now given as what it was: one measurement, on Office LTSC 2021, before pins. What Exit Now does with
+  a pin present is said to be unmeasured, where the old text claimed it disconnects and exits at once.
   And where it said every draft is written in a compose window nobody sees, it now says what Q149
-  measured on Office LTSC 2024: with no Outlook window open, that window shows at the top left of the
-  screen for 130 to 650 ms and has the foreground while it is there.
+  measured on Office LTSC 2024 and what changed with it: with no Outlook window open, the first draft
+  after each start of Outlook shows its compose window near the top left of the screen for 80 to 650
+  ms, which on the test machines took neither the foreground nor a key from a person typing in
+  another program, and no later draft shows anything.
 
-- ♻️ **The scripts share one copy of their program-call wrapper, in Testbed/guest/ScriptHelpers.ps1 (Q166).**
+- ✅ **The test machines carry the .NET 11 SDK beside .NET 10, on new checkpoints (Q172).**
+  OutlookAI is moving to .NET 11 (Q172), and nothing on .NET 11 can be tested until the test
+  machines have its SDK. Each of the three build machines has a new base checkpoint,
+  `CP-04-SDK11-TEST-READY-UTC`, which the build runner now restores: SDK 11.0.100 and, beside it,
+  .NET 10's SDK 10.0.404, both staged as media and held to the SHA-512 in Microsoft's release
+  metadata. SDK 10.0.404 is there because a branch still on .NET 10 is built by the newest SDK on
+  the machine, and SDK 11 builds .NET 10 against the 10.0.15 targeting packs, which a machine with
+  no network has only from that SDK; it replaced 10.0.401 in place. Each build machine made its own
+  checkpoint by the same steps, one at a time, each under the runner's lock and a lease. The
+  Exchange test machine has both SDKs too, in a new checkpoint, `CP-10-SDK11`, made on the one with
+  Office re-armed. The two Outlook test machines have new frozen-clock checkpoints with
+  SDK 11 beside 10.0.401 (10.0.404's install took 7 minutes, more than the indexed machine's clock
+  margin allows); the live runner moves to them in the change that moves the code to .NET 11,
+  because there a .NET 10 branch would lack those packs. Every old checkpoint stays for the
+  branches whose runners still name it. `Install-DotnetSdk.ps1` installs SDK 11 by default, builds
+  its probe for the major it is asked about and pins that SDK there, and installs without verifying
+  for a frozen machine, where every second before the checkpoint moves its clock. The live runner
+  names the SDK each machine's install step must find, still .NET 10's until the code moves, and a
+  relative output folder no longer breaks the live-tier payload's offline feed check.
+
+- ♻️ **The scripts share one copy of the helpers they restated, in Testbed/guest/ScriptHelpers.ps1 (Q166).**
   Seventeen scripts each declared the same `Invoke-NativeCommand`, the wrapper every program call
   goes through so that Windows PowerShell 5.1 cannot end a script on the first line a program writes
   to stderr. Thirteen of them now dot-source it from `Testbed/guest/ScriptHelpers.ps1`, where
@@ -908,7 +1121,22 @@ published under the MIT License and stay under it.
   wrapper counts as one through a copy always did, and its new check 4 fails a copy of a shared
   helper anywhere but in a script marked `# travels-alone:`, and there a copy that differs from the
   shared one. Six cases that break those rules were run against it here, and it failed each.
-  `Testbed/README.md` names the file, and its step 4a stages it with the other guest scripts.
+  `Testbed/README.md` names the file, and its step 4a stages it with the other guest scripts. The
+  build and release scripts' own helpers went the same way: the run of a program into log files
+  under a deadline (`Invoke-Logged`, five copies), the tail of such a log (`Show-LogTail`, four),
+  the quoting of one argument (`Format-Argument`, two) and the elevation test (`Test-IsElevated`,
+  two). The build-VM runner, which reaches the VM on its own, keeps its own run of a program,
+  which quotes its arguments and stops the whole process tree, as `Invoke-LoggedStep`. And three
+  `Tools/` scripts that restated the import of the running edition's own Security and Utility
+  modules now dot-source `Testbed/host/OwnEditionModules.ps1`, as the host scripts do. The
+  progress line `Say` had 27 copies in 12 bodies: the 18 that print the time and the message, and
+  append the line to the script's log where it keeps one, are one function now, in the shared
+  file, and the SDK installer, which reaches a fresh machine on its own, keeps an identical copy
+  the check holds to it. Five scripts that collect their lines into a report and print them
+  without the time now share `Write-ReportLine`. The mail sink's installer, whose log starts only
+  once its guards have passed, calls its own `Write-SinkLog`, and the build-VM runner, which
+  reaches the VM on its own and appends to its log in a way the host can read while it grows, its
+  own `Write-RunLog`.
 
 - 📝 **If Office's own grace reset fails, the Exchange test machine may get Microsoft 365 Apps (Q206).**
   The maintainer's decision Q206, 2026-11-18, now in AGENTS.md beside the machine's internet
@@ -946,8 +1174,34 @@ published under the MIT License and stay under it.
   the same one-mailbox profile - its SID, store, index prefix and frontier - and three of them its
   mail, its sweep, an exhaustive search of its Inbox and a session that answers the store list, the
   sweep and the scan as well: `AliceMailbox` holds it once, and `ThreadWalks` the conversation walks
-  three thread suites each built. No test changed what it checks: the build machine ran the same
-  tests, by name, before and after each step.
+  three thread suites each built. The live tier went the same way. Its test tag is spelled once,
+  in `LiveOutlookTestMailer.TagText`, which the bracketed subject tag and the test-folder prefix
+  are made of, and the mailer's ten inline ordinal tag checks, and four more elsewhere, now ask one
+  ordinal predicate, `CarriesSubjectTag`; the reading filters that leave test items out of a
+  search, a census or a ground truth ask `MentionsSubjectTag`, which ignores letter case as each of
+  them did. A test's tagged subject is built once (`TaggedSubject`). `LiveDraftChecks` holds the
+  draft suites' reads of a draft and of where its body sits, which seven suites restated in up to
+  four copies each; `LiveDraftCleanup` deletes their drafts and proves none is left; the folder
+  suites' clean-up and zero-artifact proof are methods of the fixture they share; the two
+  post-suite sweeps run one proof, `LiveArtifactSweep.ProveNoTaggedArtifactRemains`; `AuditLines`
+  reads the audit lines six suites counted, each still naming which log; the stdio suites read the
+  tool surface through `ToolShapes`; the corpus helpers live in `HubCorpus`, scratch files go
+  through `ScratchFiles`, a store's id through `LiveIds`, an index scope through `LiveIndexScopes`
+  and the registry through `RawRegistryValues`; and four fixtures read the test project's folder
+  through `RepoPaths`. No test changed what it checks: the build machine ran the same tests, by
+  name, before and after each step, and the 164 live test methods are the same 164.
+
+- ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
+  The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
+  first paragraph has a top border or its text or signature is not above the quoted header block
+  (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
+  message class and form-definition properties, because a draft is now committed through Outlook's
+  Message form page and then saved again, and a one-off form would be sent as an attachment. The
+  pin test checks that connecting makes no hidden window and that a session is listed while it is
+  connected and gone once it ends; the disconnect test expects the close of Outlook's only window to
+  end it, with no pin to hold it. `T1/OutlookSessionRegistryTests` pins every rule of the session
+  list and its file, `T1/QuoteSlotRulesTests` where the text goes, and the source checks that
+  connecting makes no pin and that a draft gets its editor only through the decided route.
 
 - ✅ **A live run that starts Outlook closes Office's activation wizard and records it.**
   Past Office's 30-day activation grace, which the Exchange test machine's real clock has crossed,
@@ -958,9 +1212,8 @@ published under the MIT License and stay under it.
   was closed. On that machine the runner also starts Outlook no sooner than 240 seconds after a boot:
   started 38 and 79 seconds after one, Outlook put its programmatic-access prompt in front of the
   first address read although the antivirus read up to date, and started 2 and 8 minutes after one it
-  did not. Past the grace Outlook there also created no item through its object model on 2026-11-17,
-  so until the maintainer settles how it gets that back (decision 206, TODO.md) the runner gives the
-  machine only the tests that write nothing.
+  did not. Past the grace Outlook there also created no item through its object model, from 2026-11-17
+  until the grace was re-armed on 2026-11-18.
 
 - ✅ **The Exchange test machine leaves out the signature tests until signature roaming is measured.**
   A signature or a default signature set on the test account could be carried into the mailbox by an
@@ -1193,6 +1446,58 @@ published under the MIT License and stay under it.
   machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
+
+- ♻️ **The fourteen files the add-in shared by linking are OutlookAI.Core's, in one namespace (Q163).**
+  The MCP server, Core and the test project compiled fourteen of the add-in's source files as
+  linked copies: the registry contract between the add-in and the server, the Office versions, the
+  signature folder rule, the offline periods, the MCP configuration surgery and the decision when to
+  act on it, the prompt store, its defaults and its checks, the update schedule, the tuning
+  reconcile, and the Cached Mode settings with the seam for an account's offline period and the
+  removal of what an earlier version wrote as policy. They are OutlookAI.Core's own now, public in
+  `OutlookAI.Core.AddIn` (`McpServer/OutlookAI.Core/AddIn/`); the add-in uses them from the
+  `OutlookAI.Core.dll` installed beside it, and nothing is linked into Core any more (Q163 (a)).
+  `outlook_health` reads `~/.claude.json`, expands `${VAR}` references and compares paths with the
+  add-in's `McpConfigEditor` where it had copies of all three, so `EnvironmentExpansionParityTests`,
+  which held the two expansions equal, is gone; `ComposeSurface` takes its park coordinates from
+  `McpRegistrationDecision`, so `ParkCoordinateMirrorTests` is gone too. The add-in's registry root
+  is one constant, `AddInServerContract.AppKeyPath`, which the tuning, registration and prompt keys
+  are built from. The add-in's own reader of `~/.claude.json`, built on `JavaScriptSerializer` where
+  no test could load it, is gone as well: whether the file may be touched, what the `outlookai`
+  entry is and the rewrite are `McpConfigEditor`'s, and T1 `McpUserConfigTests` pins them. Check 15
+  holds the namespace to its rule with fourteen files in it, and the guest installer's 41 pinned
+  lines, the payload's two contract files and checks 4, 12 and 13 follow the files.
+  `Tools/Switch-AddInBuild.ps1 -BuildOnly` built the stage's three code commits and both merges with
+  master, and left the host unchanged. On `OutlookAI-Unindexed`, in four passes alternating with the
+  build from before the add-in referenced Core, every start reached `ADDIN-READY`, and the load times
+  Outlook recorded differed more between two passes of one build than between the builds: 3.9 and
+  4.6 s for the first start after an install and 0.8 to 1.7 s after it, against 4.2 and 5.9 s and 0.7
+  to 1.4 s (runbook section 2.3).
+
+- ♻️ **The add-in references OutlookAI.Core and may use one namespace of it (Q164, Q167).**
+  Until now the add-in kept its own copies of logic the MCP server has in Core, because it did not
+  reference Core (v3's "Phase-6 no-coupling choice"). Q154 (b) ended that, and this was the
+  refactor's first stage, plumbing only, which changed nothing the add-in does.
+  `OutlookAI.csproj` references Core's net48 build (Q167 (a)) and keeps two of the scripted
+  builds' global properties out of Core's build: `PrepareForRunDependsOn` names a VSTO target Core
+  does not have, and `DefineConstants` would replace Core's own `NETFRAMEWORK` symbol. Both add-in
+  build scripts, `Testbed/host/Publish-AddInPayload.ps1` and `Tools/Switch-AddInBuild.ps1`, restore
+  Core's packages first with MSBuild's `/restore`; guard 1's evaluation still runs no target and
+  restores nothing, and their self-tests check both. `OutlookAI.slnx` holds Core, so F5 in Visual
+  Studio builds it. The installer carries `OutlookAI.Core.dll` and
+  `System.Reflection.DispatchProxy.dll` beside `OutlookAI.dll`, both listed and hashed in the signed
+  add-in manifest, and a release stamps its version into that copy of Core as well. Core's
+  `System.Data.OleDb` package adds nothing there: on .NET Framework its assembly only forwards to
+  the framework's own `System.Data`, which Core's net48 build references instead. The add-in may
+  use only the namespace `OutlookAI.Core.AddIn`, and nothing in it may attach to Outlook, start a
+  COM apartment thread, open a MAPI session or open the search index (Q164 (a)), because the add-in
+  runs inside Outlook's own process. `Tools/Checks/check-pinned-constants.ps1` check 15 holds that
+  rule, and T1 `AddInCoreReferenceTests` the shape of the reference. Measured 2026-11-18: both build
+  scripts built the add-in and left the host unchanged over 318 lines, the installer grew from
+  43,159,206 to 43,435,319 bytes, and a commit from before the reference still builds, its restore
+  finding nothing to do. On `OutlookAI-Unindexed` the build installed from `CP-08` and reached
+  `ADDIN-READY` three times in a row, as master's did; Outlook recorded its loads at 2.11 and 2.13 s
+  against master's 1.75 and 1.72 s, on a host running three build VMs, which two samples do not settle
+  (runbook section 2.3, the last record).
 
 - 📝 **The documents and the TODO list name no real person, address or machine any more (Q189).**
   They quoted the maintainer's computer name, his user name in paths under his profile, his
@@ -1530,6 +1835,13 @@ published under the MIT License and stay under it.
 
 ### Removed
 
+- 🗑️ **The add-in no longer runs a Claude Code session every time Outlook starts (Q182).**
+  Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
+  server makes for an agent included, in system32 when Outlook was started over COM, and the process
+  did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later. The
+  first sidebar action after Outlook starts now starts its own process, and every action still
+  warms one up for the next. Decided by the maintainer on 2026-11-18 (Q182 (a)).
+
 - 🗑️ **`move_mail` no longer creates folders, and no tool takes a folder path or a store name (Q134, Q135).**
   `move_mail`'s `create_folder` and `store` arguments are gone: a folder is made with
   `create_folder`, and the target folder's ID names its store. Its target is checked once, before
@@ -1548,6 +1860,81 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **Another user's Outlook on the same computer is no longer taken for yours.**
+  OutlookAI counted every OUTLOOK.EXE on the computer. With someone else signed in to it, by fast
+  user switching or on a terminal server, their Outlook, whose windows are on another desktop,
+  looked like yours still starting, and health reported their process as yours. Only an OUTLOOK.EXE
+  in your own Windows session counts now: in the checks before a mailbox is opened, in health, in
+  the watch for Outlook exiting and in the count of its windows. Decided on 2026-11-18.
+
+- 🐛 **An Outlook that closes during a call is reported as a COM failure, with advice and an outcome.**
+  When Outlook went away under a call and the mail server's exit watcher had released the session
+  first, the agent was told "Cannot access a disposed object", with no advice and no outcome. That
+  shape, and a COM object already separated from the session, are now reported exactly as the COM
+  disconnect they are: the `ComFailure` error, the advice for the call that was interrupted, and
+  whether it may have changed anything, for a read and a write alike. A read meets this more often
+  since its retry no longer starts Outlook again (Q179). Decided on 2026-11-18.
+
+- 🐛 **A request whose caller gave up no longer leaves a stuck call holding the COM host (Q179).**
+  The cancel path disposed the request's deadline, against the supervisor's own description, so a
+  call stuck inside Outlook that nobody awaited any more held the COM host for good, and the host
+  serves one call at a time. On 2026-11-15 such a request stayed stuck for twelve minutes. Its
+  deadline now still ends the COM host. `ComHostPolicy.DecideInFlight`, which put a cancellation
+  above everything and was called by nothing, now says a cancellation stops the waiting and not the
+  deadline, and the deadline watchdog acts on it (Q179 (b)).
+
+- 🐛 **A retry after Outlook went away attaches to Outlook and never starts it again (Q179).**
+  When Outlook went away under a read, the COM host rebuilt its connection and ran the read once
+  more, and that connection could start Outlook. On 2026-11-15 it started Outlook 67 ms after the
+  hung one was ended, for a request abandoned twelve minutes before. The rebuild now only attaches;
+  with no Outlook running the read fails with the disconnect that ended it, and the next request
+  starts Outlook if it is still wanted (Q179 (c), Q150 (a)).
+
+- 🐛 **A paged exhaustive search of an Exchange mailbox returns no mail twice after Outlook restarts.**
+  An exhaustive search hands out its results a page at a time, and each page remembers which mail
+  the pages before it returned, so that none comes back. It remembered the ids the folder's table
+  gave, and on an Exchange mailbox Outlook keeps locally those are short-term ids, valid only until
+  Outlook restarts: a page after a restart could not recognise what earlier pages had returned.
+  Measured read-only on the Exchange test machine on 2026-11-18: the table's ids were 24 bytes, the
+  same in two tables of one session, and the column PR_LONGTERM_ENTRYID_FROM_TABLE gave each row's
+  70-byte long-term id, equal to the mail's own id in 25 of 25 rows. The scan reads that column and
+  keys its memory on it; a .pst data file's table has no such column, and its ids are long-term
+  already. Found by stream E2's Exchange runs.
+
+- 🐛 **OutlookAI's hidden window is no longer left behind, keeping Outlook running (Q118 (a)).**
+  The hidden window that keeps an Outlook with no window running while agents draft was closed only
+  by the session that had started Outlook. So it was left behind by a session that connected while
+  another was starting Outlook, or whose process was killed, and a window left behind kept Outlook
+  running past Application.Quit() and past closing a window opened over it (measured 2026-10-03);
+  and a starter that ended first closed it under the others. Every session now joins a list kept in a
+  file under the OutlookAI folder and changed only under a shared lock: Outlook has one such window,
+  recorded by its window handle and shared by every session; the last session to end closes it,
+  whoever made it; a session that hears Outlook quit closes it, so your exit wins for every session;
+  and a session whose process died is dropped by the next one, which takes its window over. Only a
+  recorded window that is still hidden is ever closed. `outlook_health` lists the sessions attached
+  to Outlook, whether OutlookAI started it, the hidden window and who made it, and what will end
+  Outlook, and calls a window that no session holds any more a problem, with File > Exit as the way
+  out.
+
+- 🐛 **A reply's or forward's text and signature sit above the quoted message, not under its line.**
+  `Reply()` and `Forward()` leave two empty paragraphs above the quoted message's header block for
+  the new text, and the block's first paragraph carries the separator line as its top border.
+  OutlookAI put the signature, and then the text, at the start of that bordered paragraph, so Word
+  laid them out under the line, inside the header block: all 12 replies and forwards Q149 measured on
+  2026-11-17, the first paragraph in Times New Roman. As decided (Q209 (a)), the text and the
+  signature now go into the empty paragraphs above the block, and the last of them stays as the blank
+  line before it; with text right above the block, an empty paragraph is split off it first. A
+  revision of such a draft replaces only what is above the block. Nothing is written into the quoted
+  message any more, so the marker that bounds it no longer swallows the new text either.
+
+- 🐛 **The health report says when Claude Code's `~/.claude.json` cannot be read whole.**
+  `outlook_health` called the MCP registration `absent` when the file was there but read back
+  empty, which can happen in the moment Claude Code rewrites it. A file cut off part-way, or with
+  more after its closing brace, could be called `absent` too, or have its command read out of the
+  part before the break and be reported `ok` or `drifted`. Both are `unreadable` now: the server
+  reads the file with the add-in's code, by the rule the add-in applies before it writes there, and
+  only a file that is not there at all is `absent`. T1 `McpRegistrationHealthTests` pins the rule.
 
 - 🐛 **A move names a folder whose name holds `/`, `\` or `%` the way list_folders does.**
   `move_mail` and `archive_mail` printed the folders an item left and went to as Outlook writes them,
@@ -1657,6 +2044,13 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **The disconnect test no longer fails when Outlook quits just before its pin is released.**
+  Closing Outlook's last window can make it quit, so the test releases the lifetime pin only on a
+  session that is still connected. When Outlook quit between that check and the call, the test
+  accepted a COM disconnect but not a session the mail server's exit watcher had already disposed,
+  and on 2026-11-18 it failed that way on the Exchange test machine. It now accepts every shape the
+  mail server itself counts as that disconnect.
 
 - ✅ **The build machine's run summaries never print a duration as "1 m 60 s"; seconds round down.**
   `Testbed/host/Invoke-TestsOnBuildVm.ps1` rounded the seconds of a duration to the nearest whole
@@ -2275,6 +2669,75 @@ published under the MIT License and stay under it.
   when the assistant kills the helper outright, which is what happens when Outlook has genuinely
   stopped responding and when a session ends abruptly.
 
+- ✅ **On a busy host the test machines give Outlook 20 minutes to open, and say why when it does not.**
+  Eight live runs on the two indexed test machines stopped on 2026-11-18, between 03:49 and 05:16
+  host time, because Outlook had not shown its window within the 10 minutes
+  `Testbed/guest/Start-OutlookUnelevated.ps1` gave it. Outlook there took 94 to 585 s on 2026-11-17
+  and 125 s at 02:50 that night; in that window the host's processors were saturated, the unindexed
+  machines' Outlook took 13 to 45 s instead of 6, and copying a run in took 6 to 12 minutes instead
+  of under 3. The starter waits 20 minutes now, and when the time runs out it records Outlook's
+  processor time, how much of it fell in the last minute, and its visible windows, so a slow start
+  can be told from one a dialog blocks. Its `-SelfTest` pins the default, the report and that no
+  wait reads the wall clock.
+
+- ✅ **The test machines' waits run on a stopwatch, so a guest clock that moves cannot end them early.**
+  Twice a live suite was taken for finished while it still ran: on the unindexed test machine, whose
+  clock is frozen, `Testbed/guest/Register-InteractiveTask.ps1` reported "No exit.txt after 7200 s"
+  40 min 17 s into one run and "after 9000 s" 34 min 50 s into another, because it read its deadline
+  off the guest's wall clock and that clock had moved ahead. Why it moved is open
+  (`Docs/live-tier-on-the-vm.md` section 4.5). That wait, and every wait in
+  `Start-OutlookUnelevated.ps1`, measure elapsed time with a stopwatch now.
+
+- ✅ **A test machine's .NET check no longer fails a working SDK because it could not read an exit code.**
+  `Testbed/guest/Install-DotnetSdk.ps1 -Verify` stopped two live runs on the indexed test machines
+  on 2026-11-18 with "dotnet --list-sdks exited " and an empty code, while the SDK it wanted was
+  listed on the next line. `Start-Process` keeps no handle to the process it starts, and reading
+  `.Handle` straight away narrows that gap without closing it: on a busy host, dotnet had already
+  gone. Each check passes on exit 0, or now on an unread code when its own output proves the step
+  (the SDK listed, the probe's sentinel printed, the tests counted) and says so in its log. An
+  unread code without that proof still fails, and the message reads `(unread)` instead of nothing.
+  Keeping the handle instead would have meant reading dotnet's output through pipes, which a build
+  server that inherits one holds open after dotnet exits.
+
+- ✅ **Test runs that wait for a test machine no longer ask Hyper-V every few seconds.**
+  Every queued run asked Hyper-V about every machine it could use every 5 seconds, through the WMI
+  calls `Get-VM` makes, and read the host's free memory through WMI as well. On the night of
+  2026-11-18, with eighteen runners alive and at most eight of them running, the maintainer's PC
+  lagged, and a trace of 15 seconds counted 32 WMI calls a second, 91 % of them Hyper-V's. A run that
+  waits now takes a ticket in a queue of files and tries only the machines no earlier run wants, first
+  come first served, where a newer run could take a machine before an older one. It tells a free
+  machine from its lock and lease files and the host's memory from Windows' `GlobalMemoryStatusEx`,
+  asks Hyper-V once, before it waits, which of its machines exist, and sleeps until a lock, a lease or
+  a ticket changes, or 30 seconds pass. A running run reads its machine's state and heartbeat with one
+  narrow query each, by the machine's id, instead of `Get-VM` and `Get-VMIntegrationService` (4 and 23
+  WMI calls), and asks its machine how far it got every 15 seconds instead of every 3. A live run makes
+  all its own calls into the guest over one PowerShell Direct session instead of one each, and the
+  idle-saver reads the leases first and asks Hyper-V about the rest in one query. Measured on the same
+  host that morning, a run waiting the old way cost about 0.43 of a logical processor: 0.34 in
+  WmiPrvSE, nearly all of it the memory read, and 0.08 in vmms and the WMI service, which answer
+  Hyper-V's calls. A run waiting the new way costs nothing measurable, and a trace of 15 seconds found
+  no WMI call from it, where each of four queued runs on the old runner made 30 to 34.
+
+- ✅ **A test machine that is running is saved before a checkpoint is restored over it.**
+  Both runners restored a checkpoint over a test machine in whatever state it was, and at the end of a
+  run it is running. In another session's runs that night, a guest restored that way stayed out of
+  PowerShell Direct's reach for six minutes, where one saved first and then restored answered in
+  seconds. The build-VM runner and the live-tier runner now save a running or paused machine first.
+
+- ✅ **The Exchange test machine makes drafts and mail again, so its write tests run there again.**
+  Its Office LTSC 2024 was never activated, and past its 30-day grace Outlook there refused to create
+  any item through its object model: on 2026-11-17, 41 of 87 tests failed at their first draft or mail
+  while every test that only reads passed, and the runner was narrowed to the tests that write nothing.
+  On 2026-11-18, as the maintainer decided (206 (a)), the grace was reset once with Office's own
+  `OSPPREARM.EXE`: the licence went from notifications to 30 days of grace, and its re-arms left from
+  three to two. A draft test then made and removed its draft at the first try, Outlook started without
+  Office's activation wizard, and the runner gives the machine its whole read-and-write selection again.
+  Its first whole run made every item it tried to: 95 of 106 tests passed, the sweeps left nothing
+  tagged in the test account, the count tripwire found the bystander mailbox unchanged, and none of
+  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. The
+  grace runs out again on 2026-12-18; a run after that is narrowed to the tests that write nothing with
+  `-FilterSuffix '&Writes=Nothing'` until it is re-armed.
+
 - ✅ **The index-refile measurement no longer fails when Outlook lists a moved folder late.**
   The live test that times how fast the index follows a folder rename and move reads the folder's
   ID under its new parent right after moving it. On the copy of the indexed test machine the parent
@@ -2781,6 +3244,22 @@ published under the MIT License and stay under it.
   would be worse than a gap.
 
 ### Security
+
+- 🔒 **The draft tools refuse an attachment path that crashes Outlook or that Outlook will not attach.**
+  They used to hand Outlook any absolute path to a readable file, and a `\\?\` path crashes
+  OUTLOOK.EXE inside `Attachments.Add`. On a test machine it did so four times out of four, whatever
+  the file was called, so one call to `new_draft`, `reply_draft`, `replyall_draft`, `forward_draft` or
+  `update_draft` could crash your Outlook. Outlook also refused a file named after a Windows device
+  (`CON.txt`), an alternate data stream (`file.txt:stream`) and a path of 304 characters, and the
+  draft was made without the file. These are now refused before Outlook is asked anything, and the
+  rest of the call with them: a `\\?\` path, with the ordinary path to give instead; a file named
+  after a device; a `:` that is not a drive letter's; and a path longer than 259 characters.
+  `\\.\C:\...` and `\??\C:\...` attached the right file and are still accepted, and any other device
+  path, such as a pipe, is refused. Each refusal says what to do instead, and so does the
+  `attachments` description of each draft tool. The rules about Windows names are shared with
+  `save_attachment` and `manage_signature` (`WindowsFileNames`). On the test machine the refused calls
+  made no draft and left Outlook running, and ordinary files still attached, a path of exactly 259
+  characters among them (Docs/live-tier-on-the-vm.md section 4.11).
 
 - 🔒 **`save_attachment` saves only into OutlookAI's own download folder and folders inside it.**
   It used to save into any folder the assistant named. The sender of a mail chooses an attachment's

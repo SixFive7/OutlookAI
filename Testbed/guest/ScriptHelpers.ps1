@@ -73,3 +73,87 @@ function Format-Seconds {
     if ($whole -lt 60) { return ('{0} s' -f $whole) }
     return ('{0} m {1:00} s' -f [int][Math]::Floor($whole / 60), ($whole % 60))
 }
+
+# A long-running program with its output going STRAIGHT TO FILES - never through this process's pipe -
+# and a deadline. A program that leaves children behind can hold a pipe open after it has finished,
+# and a declared timeout then never fires. .Handle is read before waiting because Start-Process
+# -PassThru otherwise loses the exit code (measured, Install-DotnetSdk.ps1). The arguments are joined
+# with spaces and quoted by nobody: quote one that needs it with Format-Argument. The result says the
+# exit code (-1 on a timeout, when the program is killed), whether it timed out, and where its two
+# logs are: <LogStem>.out.txt and <LogStem>.err.txt.
+function Invoke-Logged {
+    param(
+        [Parameter(Mandatory = $true)] [string] $FilePath,
+        [Parameter(Mandatory = $true)] [string[]] $ArgumentList,
+        [Parameter(Mandatory = $true)] [string] $LogStem,
+        [int] $TimeoutMinutes = 20,
+        [string] $WorkingDirectory
+    )
+    $out = "$LogStem.out.txt"
+    $err = "$LogStem.err.txt"
+    foreach ($f in @($out, $err)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    $startArgs = @{
+        FilePath               = $FilePath
+        ArgumentList           = ($ArgumentList -join ' ')
+        RedirectStandardOutput = $out
+        RedirectStandardError  = $err
+        NoNewWindow            = $true
+        PassThru               = $true
+    }
+    if ($WorkingDirectory) { $startArgs['WorkingDirectory'] = $WorkingDirectory }
+    $p = Start-Process @startArgs
+    $null = $p.Handle
+    $exited = $p.WaitForExit($TimeoutMinutes * 60 * 1000)
+    if ($exited) { $p.WaitForExit() }
+    if (-not $exited) {
+        try { $p.Kill() } catch { }
+        return [pscustomobject]@{ ExitCode = -1; TimedOut = $true; Out = $out; Err = $err }
+    }
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; TimedOut = $false; Out = $out; Err = $err }
+}
+
+# The last lines of a log Invoke-Logged wrote, indented under the step that failed.
+function Show-LogTail([string] $Path, [int] $Lines = 30) {
+    if ($Path -and (Test-Path -LiteralPath $Path)) {
+        foreach ($l in (Get-Content -LiteralPath $Path -Tail $Lines)) { Write-Host "      | $l" }
+    }
+}
+
+# One argument for Start-Process's joined command line: quoted when it holds white space.
+function Format-Argument([string] $Value) {
+    if ($Value -match '\s') { return '"' + $Value + '"' }
+    return $Value
+}
+
+# Whether this process runs elevated - as a member of Administrators with its full token.
+function Test-IsElevated {
+    $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    $p = New-Object System.Security.Principal.WindowsPrincipal($id)
+    return $p.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# A line of progress: the time, then the message, on the console - and, where the calling script keeps
+# a log at $LogPath, the same line appended there, its folder made first. A log that cannot be written
+# does not stop the work it records. $LogPath is read as a dot-sourced function reads any variable: from
+# the script that called it, which declares it or does not.
+function Say([string] $m) {
+    $line = "[{0:HH:mm:ss}] {1}" -f (Get-Date), $m
+    Write-Host $line
+    if ($LogPath) {
+        try {
+            $dir = Split-Path -Parent $LogPath
+            if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+        }
+        catch {
+            # A log that cannot be written must not stop the work it was recording.
+        }
+    }
+}
+
+# A line of a report the calling script writes out whole at its end: printed as it is, with no time,
+# and kept in $ReportLines - the list the script makes before its first line.
+function Write-ReportLine([string] $Text = '') {
+    Write-Host $Text
+    [void] $ReportLines.Add($Text)
+}
