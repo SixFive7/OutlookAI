@@ -48,6 +48,10 @@ Releases are now built and signed on the maintainer's own computer, so they no l
 build-provenance attestation. Many of the entries are about the test machines the project now runs
 its mailbox tests on, and change nothing you install.
 
+This release also changes OutlookAI's licence. It is now source-available under a Functional Source
+License that becomes the MIT License five years after each release. Releases up to v3.1.0.325 were
+published under the MIT License and stay under it.
+
 ### Added
 
 - ✨ **`find_folder` finds folders by name and gives their IDs, and never acts (Q136).**
@@ -767,6 +771,21 @@ its mailbox tests on, and change nothing you install.
   the log rather than passing quietly.
 
 ### Changed
+
+- 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
+  It replaces the MIT License (Q173 (b), decided by the maintainer 2026-11-18), in the variant
+  BrowserAI carries: the Functional Source License 1.1 (MIT Future License), with the date on which a
+  version also becomes MIT moved from the second anniversary of its release to the fifth. Until then
+  anyone may use, copy, change and pass on OutlookAI for any purpose but a commercial product or
+  service that competes with it; internal use, non-commercial education and research, and
+  professional services for someone who uses it are allowed in so many words. It applies from the
+  commit that changed the licence on, and to every release from this one (Q214 (a)): every release up
+  to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever has
+  it. The variant is not the canonical FSL, so where an SPDX name is wanted it is
+  `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`, never `FSL-1.1-MIT`. `LICENSE` holds the terms, and the
+  README's licence section a summary. OutlookAI began as a fork of kirklandsig's OutlookAI, released
+  under the MIT License, and some of that code is still in the add-in, so
+  `THIRD-PARTY-NOTICES.txt` keeps the notice that licence asks for.
 
 - 💥 **Every tool addresses folders and stores by ID; names and paths are for display only (Q131-Q135).**
   Decided by the maintainer on 2026-10-11, after research found a folder's own Outlook ID unique
