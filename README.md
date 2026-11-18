@@ -638,9 +638,13 @@ Click the "update error" link at the bottom of the task pane to see the full err
 
 ## License
 
-This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/main/LICENSE).
+OutlookAI is **source-available** under a **bespoke variant of the Functional Source License 1.1 (MIT Future License)**, modified so that each version also becomes available under the **MIT License** on the **fifth** anniversary of its release, not the second. Until then you may use, copy, modify and redistribute it for any purpose except a competing commercial product or service; your own internal use, non-commercial education and research, and professional services for someone who uses it are expressly allowed.
 
-See the [LICENSE](LICENSE) file for the full license text.
+It is not the canonical FSL, and must not be referred to by, or distributed under, the SPDX identifier `FSL-1.1-MIT`. Where an SPDX expression is required, use `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`. The terms are in [LICENSE](LICENSE), and they prevail over this summary.
+
+**Every release up to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever has it**, as does the source up to the commit that changed the licence. That commit, everything after it, and every release from the next one on are under the licence above.
+
+This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/main/LICENSE). Some of its original code is still in the add-in, and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) keeps the notice that licence asks for.
 
 ## Acknowledgments
 

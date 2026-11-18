@@ -2963,19 +2963,15 @@
   Extended in 2.1.281: https://code.claude.com/docs/en/changelog#2-1-281
   Remaining differences: https://github.com/anthropics/claude-code/tree/main/mods/agents-md#where-it-still-differs-from-claudemd
 
-- [ ] **Move OutlookAI from MIT to the FSL-based licence BrowserAI carries.**
-  Decided by the maintainer on 2026-10-01, in his words: *"Move both OutlookAI and the new library
-  to the FSL based license BrowserAI has."* The new library is the shared MCP registration library
-  that is being extracted from BrowserAI. Nothing in this repository has been changed for it: this
-  entry is the whole of the change so far, added from the BrowserAI session on his instruction.
-  **The licence to copy** is `LICENSE` in the BrowserAI repository: the Functional Source License
-  1.1 (MIT Future License), modified to a five-year term. It is a bespoke variant, and its own text
-  forbids the plain `FSL-1.1-MIT` identifier. BrowserAI names it
-  `LicenseRef-BrowserAI-FSL-1.1-MIT-5yr` in its SPDX headers, so OutlookAI needs a name of its own
-  in the same form.
-  **What the move touches, to be checked when it is done:** `LICENSE`; the licence line in
-  `README.md`; any licence field in the project files and in `Installer.iss`; source-file headers,
-  if this repository wants them; and `CHANGELOG.md` under Unreleased, because the licence a user
-  receives changes.
-  **One thing to settle first.** Every release published so far went out under MIT. Decide whether
-  the change applies from the next release or from a stated date, and say so in the release notes.
+- [ ] **Give every source file the two-line SPDX header, once the parallel streams have landed (Q173 (b)).**
+  OutlookAI is under `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr` since the licence change of 2026-11-18,
+  and BrowserAI, whose licence it took, carries a header on every source file: an
+  `SPDX-FileCopyrightText` line and an `SPDX-License-Identifier` line, the identifier always in its
+  `LicenseRef-` form, because the licence's own text forbids the bare `FSL-1.1-MIT`. The licence does
+  not ask for the header, since `LICENSE` is the notice, but a file that names its licence cannot be
+  copied out of the repository and quietly lose it. It was left out of the licence change because it
+  touches nearly every file while about ten agents edit the tree. To settle first: what the
+  copyright line says, since the maintainer's name may stand only in `LICENSE` (Q186 (a)) - his name
+  after a new decision, "OutlookAI contributors", or no copyright line at all; and whether a T1 test
+  then holds every file to it, as BrowserAI's `HouseRuleTests.EverySourceFileCarriesTheTwoLineSpdxHeader`
+  does.
