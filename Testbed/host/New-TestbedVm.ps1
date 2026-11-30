@@ -223,14 +223,15 @@ $FirstLogonLogPath = 'C:\Windows\Setup\first-logon.log'
 
 # Where a testbed VM's files go (2026-11-30): a folder of its own in the project folder, named after
 # it - New-VM -Path makes "Virtual Machines" in it - its disk in "Virtual Hard Disks" there, its
-# checkpoints and smart paging in the folder itself, and the spec beside them.
+# checkpoints and smart paging in the folder itself, and the spec beside them. Strings only, through
+# System.IO.Path: Join-Path under Windows PowerShell 5.1 asks the drive to exist.
 function Get-TestbedVmLayout {
     param([string] $ProjectPath, [string] $Name)
-    $folder = Join-Path $ProjectPath $Name
+    $folder = [System.IO.Path]::Combine($ProjectPath, $Name)
     return [pscustomobject]@{
         Folder  = $folder
-        VhdPath = Join-Path (Join-Path $folder 'Virtual Hard Disks') "$Name.vhdx"
-        Spec    = Join-Path $folder "$Name.spec.json"
+        VhdPath = [System.IO.Path]::Combine($folder, 'Virtual Hard Disks', "$Name.vhdx")
+        Spec    = [System.IO.Path]::Combine($folder, "$Name.spec.json")
     }
 }
 
@@ -238,7 +239,7 @@ function Get-TestbedVmLayout {
 # Refusal '' - or Path '' and why it cannot be told: no testbed VM yet, or two that disagree.
 function Get-TestbedProjectPath {
     param([string[]] $VmFolders)
-    $parents = @($VmFolders | Where-Object { $_ } | ForEach-Object { (Split-Path -Parent ([string]$_)).TrimEnd('\') } | Sort-Object -Unique)
+    $parents = @($VmFolders | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetDirectoryName(([string]$_).TrimEnd('\')).TrimEnd('\') } | Sort-Object -Unique)
     if ($parents.Count -eq 0) { return [pscustomobject]@{ Path = ''; Refusal = 'no OutlookAI-* VM on this host shows where the testbed''s VMs live. Give -ProjectPath, the folder that is to hold one folder per testbed VM.' } }
     if ($parents.Count -gt 1) { return [pscustomobject]@{ Path = ''; Refusal = "the OutlookAI-* VMs on this host live in $($parents.Count) folders ($($parents -join ', ')). Give -ProjectPath." } }
     return [pscustomobject]@{ Path = $parents[0]; Refusal = '' }
