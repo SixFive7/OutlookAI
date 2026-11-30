@@ -20,8 +20,9 @@
     Outlook guest's frozen checkpoint (Testbed/testbed.json, buildVm and frozenClocks) - written out
     ONCE with Export-VMSnapshot, which exports a checkpoint as a VM of its own: its disk chain merged
     into one VHDX, and the memory the checkpoint was taken with. Then, for each clone, that export
-    imported as a COPY with a NEW ID (Import-VM -Copy -GenerateNewId) into folders of the clone's
-    own, renamed in the compatibility report BEFORE it is registered - so the host never holds two
+    imported as a COPY with a NEW ID (Import-VM -Copy -GenerateNewId) into a folder of the clone's
+    own, beside its source's (2026-11-30: <project folder>\<clone>\, with its disks in "Virtual Hard
+    Disks" there), renamed in the compatibility report BEFORE it is registered - so the host never holds two
     VMs of one name - and a checkpoint of it, still saved, under the SAME NAME as the source's.
     Every runner restores that name on whichever pool member it takes, and a clone resumes exactly
     where the source does: the same disk, memory and clock. A frozen guest's clone is frozen at the
@@ -96,8 +97,8 @@
     Make the clones. Without it, everything is checked and nothing is written.
 
 .PARAMETER ExportRoot
-    Where the export is staged and deleted again. Default: an Export folder beside the host's
-    default VM folder (E:\Hyper-V\Export here).
+    Where the export is staged and deleted again. Default: _exports in the project folder - the folder
+    that holds the source VM's own folder. Never the host's default folders.
 
 .PARAMETER LeaseWaitMinutes
     How long to wait for the gate (THE GATE FIRST), and then for the source's lease or the build
@@ -175,11 +176,14 @@ function Get-CloneRefusal {
     return ''
 }
 
-# Where a clone's files go: folders of its own under the host's default roots, so no file name of
-# the source's - its VHDX names, its checkpoint ids - can meet one of the clone's.
+# Where a clone's files go (2026-11-30): a folder of its own beside its source's, in the project
+# folder that holds the source's - its configuration, checkpoints and smart paging there, its disks in
+# "Virtual Hard Disks" in it - so no file name of the source's, its VHDX names or its checkpoint ids, can
+# meet one of the clone's. Never the host's default folders.
 function Get-ClonePaths {
-    param([string] $Name, [string] $VmRoot, [string] $VhdRoot)
-    return [pscustomobject]@{ VmDir = (Join-Path $VmRoot $Name); VhdDir = (Join-Path $VhdRoot $Name) }
+    param([string] $Name, [string] $ProjectPath)
+    $vmDir = Join-Path $ProjectPath $Name
+    return [pscustomobject]@{ VmDir = $vmDir; VhdDir = (Join-Path $vmDir 'Virtual Hard Disks') }
 }
 
 # Where the one export of a source is staged.
@@ -235,9 +239,9 @@ function Invoke-SelfTest {
     Check 'names arriving as one comma-joined string are split' 'OutlookAI-Build2|OutlookAI-Build3' ((Split-NameList @('OutlookAI-Build2, OutlookAI-Build3')) -join '|')
 
     Write-Host '== where it goes =='
-    $p = Get-ClonePaths -Name 'OutlookAI-Build2' -VmRoot 'E:\Hyper-V\VirtualMachines' -VhdRoot 'E:\Hyper-V\VirtualHardDisks'
-    Check 'folders of its own, never the source''s' 'E:\Hyper-V\VirtualMachines\OutlookAI-Build2|E:\Hyper-V\VirtualHardDisks\OutlookAI-Build2' ("$($p.VmDir)|$($p.VhdDir)")
-    Check 'and one export of the source for them all' 'E:\Hyper-V\Export\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot 'E:\Hyper-V\Export')
+    $p = Get-ClonePaths -Name 'OutlookAI-Build2' -ProjectPath 'X:\VMs\OutlookAI'
+    Check 'a folder of its own beside its source''s, its disks in "Virtual Hard Disks" in it' 'X:\VMs\OutlookAI\OutlookAI-Build2|X:\VMs\OutlookAI\OutlookAI-Build2\Virtual Hard Disks' ("$($p.VmDir)|$($p.VhdDir)")
+    Check 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot (Join-Path 'X:\VMs\OutlookAI' '_exports'))
 
     Write-Host '== the checkpoint each source is cloned from (the committed testbed.json) =='
     $testbed = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json')) | ConvertFrom-Json
@@ -257,6 +261,7 @@ function Invoke-SelfTest {
     }
     $removes = @($commands | Where-Object { $_.GetCommandName() -eq 'Remove-Item' } | ForEach-Object { $_.Extent.Text })
     Check 'it deletes nothing but its own export' '' (@($removes | Where-Object { $_ -notmatch '^Remove-Item -LiteralPath \$exportDir ' }) -join ' ; ')
+    Check 'it never asks the host for its default folders' $false ($names -contains 'Get-VMHost')
     $renames = @($commands | Where-Object { $_.GetCommandName() -eq 'Rename-VM' } | ForEach-Object { $_.Extent.Text })
     Check 'it renames only the VM in an import''s report, before it is registered' '1|1' ("{0}|{1}" -f @($renames | Where-Object { $_ -match '^Rename-VM -VM \$report\.VM ' }).Count, $renames.Count)
     # The gate (Q195 (e)) and the waits (2026-11-18), looked for in the code after this function, whose own
@@ -313,10 +318,12 @@ $checkpoint = $checkpoint[0]
 if ([string]$checkpoint.State -ne 'Saved') { Stop-Refused "'$checkpointName' holds no running guest (its state is $($checkpoint.State)); a clone of it would cold-boot, and a frozen guest's would come back at the real date." }
 $sourceTimeSync = Get-TimeSyncEnabled (@($checkpoint | Get-VMIntegrationService))
 
-$vmHost = Get-VMHost
-if (-not $ExportRoot) { $ExportRoot = Join-Path (Split-Path -Parent ([string]$vmHost.VirtualMachinePath)) 'Export' }
+# The project folder: the one that holds the source's own folder (2026-11-30). A clone goes beside it.
+$projectPath = Split-Path -Parent ([string]$sourceVm.Path)
+if (-not $projectPath) { Stop-Refused "Hyper-V gives '$Source' no folder ($($sourceVm.Path)), so a clone has no place beside it." }
+if (-not $ExportRoot) { $ExportRoot = Join-Path $projectPath '_exports' }
 $exportDir = Get-ExportDir -Source $Source -ExportRoot $ExportRoot
-$plans = @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Paths = (Get-ClonePaths -Name $_ -VmRoot ([string]$vmHost.VirtualMachinePath) -VhdRoot ([string]$vmHost.VirtualHardDiskPath)) } })
+$plans = @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Paths = (Get-ClonePaths -Name $_ -ProjectPath $projectPath) } })
 foreach ($dir in @(@($exportDir) + @($plans | ForEach-Object { $_.Paths.VmDir; $_.Paths.VhdDir }))) {
     if (Test-Path -LiteralPath $dir) { Stop-Refused "'$dir' exists already. Clones get folders of their own; remove what is there by hand once you know what it is." }
 }
@@ -334,13 +341,13 @@ foreach ($disk in @(Get-VMHardDiskDrive -VMSnapshot $checkpoint)) {
 }
 $eachBytes = $chainBytes + [long]$checkpoint.MemoryStartup
 $needBytes = $eachBytes * ($plans.Count + 1) + $DiskMarginBytes
-$drive = New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot([string]$vmHost.VirtualHardDiskPath))
+$drive = New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($projectPath))
 $freeBytes = [long]$drive.AvailableFreeSpace
 Say "== New-TestbedClone: $Source -> $($names -join ', ') ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
 Say ("  from       '{0}' of {1}, taken {2:yyyy-MM-dd HH:mm} (local), time sync {3}" -f $checkpointName, $Source, $checkpoint.CreationTime, $(if ($sourceTimeSync) { 'ON' } elseif ($null -eq $sourceTimeSync) { 'not found' } else { 'OFF (frozen)' }))
 Say ("  disk       the chain {0:N1} GB and its memory {1:N1} GB, for the export and each of {2} clone(s), plus {3:N0} GB: {4:N1} GB; {5} has {6:N1} GB free" -f ($chainBytes / 1GB), ($checkpoint.MemoryStartup / 1GB), $plans.Count, ($DiskMarginBytes / 1GB), ($needBytes / 1GB), $drive.Name, ($freeBytes / 1GB))
 Say "  export     $exportDir"
-foreach ($plan in $plans) { Say "  $($plan.Name)  $($plan.Paths.VmDir) ; $($plan.Paths.VhdDir)" }
+foreach ($plan in $plans) { Say "  $($plan.Name)  $($plan.Paths.VmDir), its disks in $($plan.Paths.VhdDir)" }
 if ($freeBytes -lt $needBytes) { Stop-Refused ("{0} has {1:N1} GB free, under the {2:N1} GB this needs." -f $drive.Name, ($freeBytes / 1GB), ($needBytes / 1GB)) }
 if (-not $Execute) {
     Say 'DRY RUN. Nothing was changed. With -Execute this would:'
@@ -472,7 +479,7 @@ foreach ($plan in $plans) {
         Say "FAILED on ${cloneName}: $($_.Exception.Message)"
         Say "  the export is still at $exportDir - delete it by hand once the clones are sorted out"
         $now = @(Get-VM -Name $cloneName -ErrorAction SilentlyContinue)
-        if ($now.Count -gt 0) { Say "  a VM named '$cloneName' is registered ($($now[0].State)); its files are under $($plan.Paths.VmDir) and $($plan.Paths.VhdDir). Remove it by hand (Remove-VM, then the two folders) before running this again." }
+        if ($now.Count -gt 0) { Say "  a VM named '$cloneName' is registered ($($now[0].State)); its files are in $($plan.Paths.VmDir). Remove it by hand (Remove-VM, then that folder) before running this again." }
         exit 1
     }
 }

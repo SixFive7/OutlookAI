@@ -122,8 +122,18 @@
     The unattended-install answer volume from Testbed/host/New-AnswerFile.ps1. Attached as a
     second DVD drive. Omit it and the install is interactive.
 
+.PARAMETER ProjectPath
+    The folder that holds one folder per testbed VM (2026-11-30): the VM goes in <ProjectPath>\<Name>\ -
+    New-VM -Path makes its "Virtual Machines" folder there - its disk in its "Virtual Hard Disks"
+    folder, its checkpoints and smart paging in its own folder, and the spec beside them. Default: the
+    folder that holds every OutlookAI-* VM on this host already, read from Hyper-V; the script refuses
+    when there is none, or they disagree, and then this must be given. Never the host's default
+    folders, which on the testbed host point at a folder kept empty on purpose, so that a VM made
+    without explicit paths stands out.
+
 .PARAMETER SpecOut
-    Where to write the record of what was created. Defaults beside the VHD.
+    Where to write the record of what was created. Defaults beside the VM's folders:
+    <ProjectPath>\<Name>\<Name>.spec.json.
 
 .PARAMETER Execute
     Without it, the script prints the plan and creates nothing.
@@ -176,7 +186,7 @@ param(
     [Parameter(ParameterSetName = 'Create')]
     [Parameter(ParameterSetName = 'CompleteInstall')]
     [string] $AnswerIsoPath,
-    [Parameter(ParameterSetName = 'Create')] [string] $VhdPath,
+    [Parameter(ParameterSetName = 'Create')] [string] $ProjectPath,
     [Parameter(ParameterSetName = 'Create')] [int]    $Generation = 2,
     [Parameter(ParameterSetName = 'Create')] [int]    $ProcessorCount = 4,
     [Parameter(ParameterSetName = 'Create')] [int64]  $MemoryStartupBytes = 8GB,
@@ -210,6 +220,29 @@ $FirstLogonLogPath = 'C:\Windows\Setup\first-logon.log'
 # =============================================================================================
 # PURE DECISIONS for -CompleteInstall. No Hyper-V, no guest, no credential, no output.
 # =============================================================================================
+
+# Where a testbed VM's files go (2026-11-30): a folder of its own in the project folder, named after
+# it - New-VM -Path makes "Virtual Machines" in it - its disk in "Virtual Hard Disks" there, its
+# checkpoints and smart paging in the folder itself, and the spec beside them.
+function Get-TestbedVmLayout {
+    param([string] $ProjectPath, [string] $Name)
+    $folder = Join-Path $ProjectPath $Name
+    return [pscustomobject]@{
+        Folder  = $folder
+        VhdPath = Join-Path (Join-Path $folder 'Virtual Hard Disks') "$Name.vhdx"
+        Spec    = Join-Path $folder "$Name.spec.json"
+    }
+}
+
+# The project folder the testbed's VMs already share, from the folders Hyper-V keeps them in: Path, and
+# Refusal '' - or Path '' and why it cannot be told: no testbed VM yet, or two that disagree.
+function Get-TestbedProjectPath {
+    param([string[]] $VmFolders)
+    $parents = @($VmFolders | Where-Object { $_ } | ForEach-Object { (Split-Path -Parent ([string]$_)).TrimEnd('\') } | Sort-Object -Unique)
+    if ($parents.Count -eq 0) { return [pscustomobject]@{ Path = ''; Refusal = 'no OutlookAI-* VM on this host shows where the testbed''s VMs live. Give -ProjectPath, the folder that is to hold one folder per testbed VM.' } }
+    if ($parents.Count -gt 1) { return [pscustomobject]@{ Path = ''; Refusal = "the OutlookAI-* VMs on this host live in $($parents.Count) folders ($($parents -join ', ')). Give -ProjectPath." } }
+    return [pscustomobject]@{ Path = $parents[0]; Refusal = '' }
+}
 
 <#
     What C:\Windows\Setup\first-logon.log says about the first logon, judged on the LAST run in
@@ -382,6 +415,22 @@ function Invoke-SelfTest {
     Test-Case 'exactly those two - not the Windows ISO, the empty drive or the null beside them' 2 $hits.Count
     Test-Case 'nothing references it when nothing holds it' 0 @(Find-DiscReference -Path $answer -References @($references[1], $references[3])).Count
     Test-Case 'no references at all is none, and does not throw' 0 @(Find-DiscReference -Path $answer -References $null).Count
+
+    Write-Host ''
+    Write-Host '== where a new VM goes (2026-11-30) =='
+    $layout = Get-TestbedVmLayout -ProjectPath 'X:\VMs\OutlookAI' -Name 'OutlookAI-Spare'
+    Test-Case 'a folder of its own in the project folder, named after it' 'X:\VMs\OutlookAI\OutlookAI-Spare' $layout.Folder
+    Test-Case 'its disk in that folder''s "Virtual Hard Disks"' 'X:\VMs\OutlookAI\OutlookAI-Spare\Virtual Hard Disks\OutlookAI-Spare.vhdx' $layout.VhdPath
+    Test-Case 'and its spec beside its folders' 'X:\VMs\OutlookAI\OutlookAI-Spare\OutlookAI-Spare.spec.json' $layout.Spec
+    $found = Get-TestbedProjectPath -VmFolders @('X:\VMs\OutlookAI\OutlookAI-Build', 'X:\VMs\OutlookAI\OutlookAI-Indexed\')
+    Test-Case 'the project folder is the one the testbed''s VMs share' 'X:\VMs\OutlookAI|' "$($found.Path)|$($found.Refusal)"
+    Test-Case 'with no testbed VM it cannot be told, and the refusal asks for -ProjectPath' $true ((Get-TestbedProjectPath -VmFolders @()).Refusal.Contains('Give -ProjectPath'))
+    Test-Case 'nor when two of them disagree' $true ((Get-TestbedProjectPath -VmFolders @('X:\VMs\OutlookAI\OutlookAI-Build', 'Y:\Other\OutlookAI-Indexed')).Refusal.Contains('2 folders'))
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+    $commandNames = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+    Test-Case 'it never asks the host for its default folders' $false ($commandNames -contains 'Get-VMHost')
+    $own = [System.IO.File]::ReadAllText($PSCommandPath)
+    Test-Case 'New-VM is given the project folder, and the checkpoints and smart paging go in the VM''s own folder' $true ($own.Contains('Path               = $ProjectPath') -and $own.Contains('-SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder'))
 
     Write-Host ''
     Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
@@ -612,12 +661,15 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
     return
 }
 
-if (-not $VhdPath) {
-    $root = (Get-VMHost).VirtualHardDiskPath
-    if (-not $root) { $root = 'C:\Hyper-V\Virtual Hard Disks' }
-    $VhdPath = Join-Path $root ("$Name.vhdx")
+# THE VM'S FOLDERS (2026-11-30): <ProjectPath>\<Name>\, never the host's default folders.
+if (-not $ProjectPath) {
+    $found = Get-TestbedProjectPath -VmFolders @(Get-VM -ErrorAction Stop | Where-Object { $_.Name -like 'OutlookAI-*' -and $_.Name -ne $Name } | ForEach-Object { [string]$_.Path })
+    if ($found.Refusal) { throw "REFUSING: $($found.Refusal)" }
+    $ProjectPath = $found.Path
 }
-if (-not $SpecOut) { $SpecOut = [IO.Path]::ChangeExtension($VhdPath, '.spec.json') }
+$layout = Get-TestbedVmLayout -ProjectPath $ProjectPath -Name $Name
+$VhdPath = $layout.VhdPath
+if (-not $SpecOut) { $SpecOut = $layout.Spec }
 
 $spec = [ordered]@{
     createdUtc         = (Get-Date).ToUniversalTime().ToString('o')
@@ -630,6 +682,7 @@ $spec = [ordered]@{
     processorCount     = $ProcessorCount
     memoryStartupBytes = $MemoryStartupBytes
     staticMemory       = [bool] $StaticMemory
+    vmFolder           = $layout.Folder
     vhdPath            = $VhdPath
     vhdSizeBytes       = $VhdSizeBytes
     checkpointType     = $CheckpointType
@@ -674,12 +727,14 @@ if ($AnswerIsoPath -and -not (Test-Path -LiteralPath $AnswerIsoPath)) {
 $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
 if ($AnswerIsoPath) { $AnswerIsoPath = (Resolve-Path -LiteralPath $AnswerIsoPath).ProviderPath }
 if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named '$Name' already exists. Refusing to touch it." }
-if (Test-Path -LiteralPath $VhdPath) { throw "A VHD already exists at '$VhdPath'. Refusing to overwrite it." }
+if (Test-Path -LiteralPath $layout.Folder) { throw "'$($layout.Folder)' exists already. A new VM gets a folder of its own; refusing to write into this one." }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $VhdPath) | Out-Null
 
+# New-VM -Path makes <ProjectPath>\<Name>\Virtual Machines itself.
 $newVmArgs = @{
     Name               = $Name
+    Path               = $ProjectPath
     Generation         = $Generation
     MemoryStartupBytes = $MemoryStartupBytes
     NewVHDPath         = $VhdPath
@@ -693,7 +748,8 @@ New-VM @newVmArgs | Out-Null
 # old StartIfRunning + ShutDown pair, his restart at 12:06Z that day booted both Outlook guests
 # again and left them holding his RAM; with these two, a restart leaves every VM saved.
 Set-VM -Name $Name -ProcessorCount $ProcessorCount -CheckpointType $CheckpointType `
-    -AutomaticCheckpointsEnabled $false -AutomaticStartAction Nothing -AutomaticStopAction Save
+    -AutomaticCheckpointsEnabled $false -AutomaticStartAction Nothing -AutomaticStopAction Save `
+    -SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder
 
 if ($StaticMemory) {
     Set-VMMemory -VMName $Name -DynamicMemoryEnabled $false -StartupBytes $MemoryStartupBytes

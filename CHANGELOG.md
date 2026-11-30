@@ -1246,6 +1246,20 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
+  On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in
+  the testbed's project folder, and the host's default folders were pointed at a folder kept empty on
+  purpose, so that a VM made without explicit paths stands out. `Testbed/host/New-TestbedVm.ps1` put a
+  new VM in the host's default folders and its disk in the host's default disk folder, and
+  `Testbed/host/New-TestbedClone.ps1` put a clone and its export there too. A new VM now goes in a
+  folder of its own in the project folder, which the script reads from the testbed VMs that exist
+  (`-ProjectPath` when there are none): `New-VM -Path` makes its configuration folder, its disk goes in
+  its `Virtual Hard Disks` folder, its checkpoints and smart paging in the folder itself, and its spec
+  beside them. A clone goes in a folder of its own beside its source's, and the export is staged in the
+  project folder's `_exports`. Neither script asks the host for its default folders any more, which both
+  self-tests pin. `Testbed/testbed.json` names the Exchange VM's disk where it is now, and runbook
+  section 4.16 records the move and what was checked after it.
+
 - ♻️ **Five testbed scripts look at windows through Core's window calls (Q171).**
   `Set-OutlookProgrammaticAccess.ps1`'s prompt watch, `Measure-TrustRemoval.ps1`,
   `Measure-PinWindows.ps1`, `Start-OutlookUnelevated.ps1`'s starter and `Restart-Guest.ps1`'s quit
