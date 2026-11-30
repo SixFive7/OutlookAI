@@ -5866,6 +5866,31 @@ its run. But any run that lasts that long on a frozen guest meets Outlook at the
 old, for the rest of the run. Why the kernel resyncs from the virtual clock then is not known.
 
 
+### 4.16 The VMs' folders - every testbed VM, 2026-11-30
+
+**What changed.** All ten testbed VMs were moved with Hyper-V's `Move-VMStorage`, run elevated (it refuses
+unelevated, even for a member of Hyper-V Administrators), one at a time and each under a lease, into one
+folder per VM in the testbed's project folder: `E:\Hyper-V\OutlookAI\<VM>\`, with `Virtual Machines`,
+`Snapshots` and `Virtual Hard Disks` in it and the VM's `<VM>.spec.json` beside them. Until then the
+configurations and disks lay in the host's default folders, `E:\Hyper-V\VirtualMachines` and
+`E:\Hyper-V\VirtualHardDisks`. The host's default folders now point at `E:\Hyper-V\_Unsorted`, which is
+kept empty on purpose, so that a VM made without explicit paths stands out.
+
+**Checked afterwards, against a record taken before the move:** every checkpoint's id, name and parent,
+every setting and the time synchronisation of all ten are unchanged, and the disks and their chains read
+unelevated. `Move-VMStorage` set every checkpoint's creation time to the moment of the move. That is
+harmless: `Set-GuestClockFrozen.ps1 -Verify` reads the frozen instant from `Testbed/testbed.json`
+(`frozenUnix`), and the scripts only print a checkpoint's creation time. The times before the move are in
+`.work\hyperv-move-2026-11-30\before-checkpoints.tsv` of the main checkout.
+
+**The scripts follow the layout.** `Testbed/host/New-TestbedVm.ps1` puts a new VM in a folder of its own in
+the project folder - `New-VM -Path` makes its `Virtual Machines` folder, its disk goes in its
+`Virtual Hard Disks` folder, its checkpoints and smart paging in the folder itself, its spec beside them -
+and takes the project folder from the testbed VMs that exist (`-ProjectPath` when there are none).
+`Testbed/host/New-TestbedClone.ps1` puts a clone in a folder of its own beside its source's, and stages
+its export in the project folder's `_exports`. Neither asks the host for its default folders.
+`Testbed/testbed.json` names the Exchange VM's disk where it is now.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -

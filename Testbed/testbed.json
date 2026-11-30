@@ -295,7 +295,7 @@
       "memoryStartupBytes": 8589934592,
       "dynamicMemory": false,
       "vhdSizeBytes": 137438953472,
-      "vhdPath": "E:\\Hyper-V\\VirtualHardDisks\\OutlookAI-Exchange\\OutlookAI-Exchange.vhdx",
+      "vhdPath": "E:\\Hyper-V\\OutlookAI\\OutlookAI-Exchange\\Virtual Hard Disks\\OutlookAI-Exchange.vhdx",
       "checkpointType": "Standard",
       "automaticStartAction": "Nothing",
       "automaticStopAction": "Save",
