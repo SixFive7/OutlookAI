@@ -182,14 +182,14 @@ function Get-CloneRefusal {
 # meet one of the clone's. Never the host's default folders.
 function Get-ClonePaths {
     param([string] $Name, [string] $ProjectPath)
-    $vmDir = Join-Path $ProjectPath $Name
-    return [pscustomobject]@{ VmDir = $vmDir; VhdDir = (Join-Path $vmDir 'Virtual Hard Disks') }
+    $vmDir = [System.IO.Path]::Combine($ProjectPath, $Name)
+    return [pscustomobject]@{ VmDir = $vmDir; VhdDir = [System.IO.Path]::Combine($vmDir, 'Virtual Hard Disks') }
 }
 
 # Where the one export of a source is staged.
 function Get-ExportDir {
     param([string] $Source, [string] $ExportRoot)
-    return (Join-Path $ExportRoot "$Source-for-clones")
+    return [System.IO.Path]::Combine($ExportRoot, "$Source-for-clones")
 }
 
 # The checkpoint a source is cloned from: the one its runner restores, as testbed.json records it.
@@ -241,7 +241,7 @@ function Invoke-SelfTest {
     Write-Host '== where it goes =='
     $p = Get-ClonePaths -Name 'OutlookAI-Build2' -ProjectPath 'X:\VMs\OutlookAI'
     Check 'a folder of its own beside its source''s, its disks in "Virtual Hard Disks" in it' 'X:\VMs\OutlookAI\OutlookAI-Build2|X:\VMs\OutlookAI\OutlookAI-Build2\Virtual Hard Disks' ("$($p.VmDir)|$($p.VhdDir)")
-    Check 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot (Join-Path 'X:\VMs\OutlookAI' '_exports'))
+    Check 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot ([System.IO.Path]::Combine('X:\VMs\OutlookAI', '_exports')))
 
     Write-Host '== the checkpoint each source is cloned from (the committed testbed.json) =='
     $testbed = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json')) | ConvertFrom-Json
@@ -319,9 +319,9 @@ if ([string]$checkpoint.State -ne 'Saved') { Stop-Refused "'$checkpointName' hol
 $sourceTimeSync = Get-TimeSyncEnabled (@($checkpoint | Get-VMIntegrationService))
 
 # The project folder: the one that holds the source's own folder (2026-11-30). A clone goes beside it.
-$projectPath = Split-Path -Parent ([string]$sourceVm.Path)
+$projectPath = [System.IO.Path]::GetDirectoryName(([string]$sourceVm.Path).TrimEnd('\'))
 if (-not $projectPath) { Stop-Refused "Hyper-V gives '$Source' no folder ($($sourceVm.Path)), so a clone has no place beside it." }
-if (-not $ExportRoot) { $ExportRoot = Join-Path $projectPath '_exports' }
+if (-not $ExportRoot) { $ExportRoot = [System.IO.Path]::Combine($projectPath, '_exports') }
 $exportDir = Get-ExportDir -Source $Source -ExportRoot $ExportRoot
 $plans = @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Paths = (Get-ClonePaths -Name $_ -ProjectPath $projectPath) } })
 foreach ($dir in @(@($exportDir) + @($plans | ForEach-Object { $_.Paths.VmDir; $_.Paths.VhdDir }))) {
