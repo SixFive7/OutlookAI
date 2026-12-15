@@ -280,6 +280,20 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
+  On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
+  service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
+  property about as much (the load investigation of 2026-11-20, 238). The testbed's runners stopped
+  polling with them on 2026-11-18; `Tools/Checks/check-wmi-queries.ps1` keeps them from creeping back.
+  It reads every tracked code file - PowerShell, C#, the installer, batch and script files, comments and
+  help text left out - and refuses a `Win32_Process` query, through `Get-CimInstance`, `Get-WmiObject`,
+  a WQL text or a C# searcher, and `Win32_OperatingSystem` read without `-Property` or with
+  `SELECT *`; starting a process through `Win32_Process.Create` lists none, and passes. Its baseline,
+  `Tools/Checks/wmi-queries.json`, lets the 15 that were there stand, each with why: they run inside
+  a test machine or once at install, never on the host while runs wait, and one removed makes the
+  guard say the number can drop. The release runs it with the other guards, its `-SelfTest` runs on
+  the build machine, and `AGENTS.md` counts six guards.
+
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
   `Properties/AssemblyInfo.cs`, the mail server and its tools through
@@ -1245,6 +1259,20 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
+  A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
+  read less than 70 % busy, and under Windows 11's root scheduler Hyper-V's own processor caps and
+  weights are not enforced: a 25 % cap changed nothing, and a machine's virtual processors run above
+  every program of the maintainer's. Now a run also starts only when its machine's virtual processors
+  fit, beside those of the test machines in use, within 3/8 of the host's logical processors - 12 of
+  32: three build machines, two Outlook machines, or one of each. In use is a testbed machine with a
+  live lease, taken by hand or by a process that still runs, read from the lease files under the
+  gate's claim, so two runs never both fit on one reading; the sizes come from one `Get-VM` a run, and
+  a machine may always start while none is in use. Both runners name the machine they start, the
+  idle-saver and the pause switch's status take the testbed's machines from one list, and the pause
+  switch's self-test pins the budget, the decision and which leases count. Runbook section 4.13 and
+  `AGENTS.md` say so; fewer virtual processors per machine wait for the next rebuild.
 
 - 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
   On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in
@@ -2635,6 +2663,21 @@ its mailbox tests on, and change nothing you install.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **A frozen test machine's clock no longer jumps to today's date part-way through a long run.**
+  Windows on the Outlook test machines, whose clocks are frozen (Q130), compares its clock with the VM's
+  hardware clock about once an hour, from an hour after boot, while no time service is in control, and
+  corrects any gap over a minute. The hardware clock follows the host's real time, and every frozen
+  checkpoint was taken less than an hour after its boot, so any run longer than 38 minutes (the
+  unindexed machine) or 54 minutes (the indexed one) after the restore met its clock jumping about 46
+  days to the real date, and leaving summer time; stream K2's long hunts all did. Measured on a copy of
+  the unindexed machine: the clock jumped 43.6 minutes after the restore, and with periodic time
+  adjustment enabled at the normal rate right after it, one call, it did not move in the 52 minutes
+  watched. `Testbed/host/Invoke-LiveTierOnGuest.ps1` now makes that call through the new
+  `Testbed/guest/Set-GuestClockHold.ps1`, its own copy, after every restore of a frozen checkpoint, reads
+  it back, and runs no tests when it did not take; `summary.json` records the state. Its self-test and
+  the new script's pin the line between them, the verdict and where the step stands. Runbook section 4.5c
+  is the record; baking the same change into new frozen checkpoints waits for the next refreeze.
 
 - ✅ **The live tests read a draft's layout without promoting its window, the step Outlook's crash needs.**
   Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
