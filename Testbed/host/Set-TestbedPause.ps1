@@ -162,8 +162,9 @@ function Invoke-SelfTest {
             'OutlookAI-QSmoke'    = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'no testbed VM' }
         }
         foreach ($vm in $leases.Keys) { [System.IO.File]::WriteAllText((Join-Path (Get-TestbedLeaseDirectory) "$vm.lease.json"), ([pscustomobject]$leases[$vm] | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) }
-        $inUse = @(Get-TestbedVmsInUse -Processors @{ 'OutlookAI-Build' = 4; 'OutlookAI-Indexed' = 6 } -Except 'OutlookAI-Build3')
+        $inUse = @(Get-TestbedVmsInUse -Sizes @{ 'OutlookAI-Build' = [pscustomobject]@{ Processors = 4; HoldsBytes = 6GB }; 'OutlookAI-Indexed' = [pscustomobject]@{ Processors = 6; HoldsBytes = 2GB } } -Except 'OutlookAI-Build3')
         Check 'in use: a lease whose run runs, one taken by hand, and one whose VM''s size is not known, at the largest - not a lease whose process is gone, one expired, the VM about to start, or a VM not the testbed''s' 'OutlookAI-Build 4|OutlookAI-Indexed 6|OutlookAI-Exchange 6' (@($inUse | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join '|')
+        Check 'each at its realistic size and what it holds now - a VM not known holding nothing' 'OutlookAI-Build 6/6|OutlookAI-Indexed 6/2|OutlookAI-Exchange 8/0' (@($inUse | ForEach-Object { '{0} {1}/{2}' -f $_.Name, ($_.RealisticBytes / 1GB), ($_.HoldsBytes / 1GB) }) -join '|')
     }
     finally {
         $script:TestbedLeaseDirectoryOverride = ''
@@ -172,6 +173,21 @@ function Invoke-SelfTest {
     $loadCode = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
     $startAt = $loadCode.IndexOf('function Enter-TestbedStart')
     Check 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
+
+    Write-Host ''
+    Write-Host '== the memory budget (236 (d)) =='
+    Check 'realistic sizes: a build VM 6 GB, an Outlook guest 6, the Exchange VM 8, a name no pool lists the largest' '6|6|6|6|8|8' @(@('OutlookAI-Build', 'OutlookAI-Build3', 'OutlookAI-Indexed', 'OutlookAI-Unindexed3', 'OutlookAI-Exchange', 'OutlookAI-Spare') | ForEach-Object { (Get-TestbedVmRealisticBytes $_) / 1GB })
+    Check 'and 16 GB stay free for the maintainer' 16 ($TestbedHostReserveBytes / 1GB)
+    $growing = @([pscustomobject]@{ Name = 'OutlookAI-Build'; RealisticBytes = 6GB; HoldsBytes = 6GB }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 2GB })
+    Check 'a build VM starts while 40 GB are available beside a guest that will grow 4 GB more' '' (Get-TestbedMemoryVerdict -AvailableBytes 40GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
+    Check 'and waits with 24, counting the guest''s growth before it shows in the free memory' 'the host has 24.0 GB available, and the test VMs in use will take 4.0 GB more as they grow to their realistic sizes (OutlookAI-Indexed 4.0 GB more); OutlookAI-Build2 needs 6.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 24GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
+    Check 'a VM holding more than its realistic size takes nothing back' '' (Get-TestbedMemoryVerdict -AvailableBytes 22GB -InUse @([pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 7GB }) -Candidate 'OutlookAI-Build' -CandidateBytes 6GB)
+    Check 'with none in use, a VM waits until its size and the 16 GB fit' 'the host has 21.0 GB available; OutlookAI-Exchange needs 8.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 21GB -InUse @() -Candidate 'OutlookAI-Exchange' -CandidateBytes 8GB)
+    $loadText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
+    $startText = $loadText.Substring($loadText.IndexOf('function Enter-TestbedStart'))
+    Check 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedMemoryVerdict') -gt $startText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
+    $sizesText = [regex]::Match($loadText, '(?s)function Get-TestbedVmSizes \{.*?\n\}').Value
+    Check 'with one query of Msvm_SummaryInformation for what it reads, never Get-VM' $true ($sizesText.Contains('SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE') -and -not $sizesText.Contains('Get-VM '))
 
     Write-Host ''
     Write-Host '== the switch, the starts and the waiting runs, on a scratch directory =='

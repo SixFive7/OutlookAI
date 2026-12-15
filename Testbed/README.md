@@ -311,9 +311,9 @@ for as much parallel work as the host allows, extra VMs included. So `OutlookAI-
 exported once and imported as copies with new ids, each resting on a checkpoint of the same name, with
 the same computer name (`OAI-BUILD`), account, SDK and feed - so every member gives a commit the same
 run. `host/TestbedPool.ps1` lists them; the runner takes whichever is free, one run per VM, and prints
-which in its summary (`vm`), so three agents' runs go at once. A member other than `OutlookAI-Build` is
-taken only while the host has its 6 GB and 16 GB more available, so the maintainer's own work keeps its
-memory; `-VMName OutlookAI-Build2` pins one member. Budget, measured: 27.5 GB of disk a clone, and memory only
+which in its summary (`vm`), so three agents' runs go at once. Any member starts only within the gate's
+memory budget (section 5b), so the maintainer's own work keeps its memory; `-VMName OutlookAI-Build2` pins
+one member. Budget, measured: 27.5 GB of disk a clone, and memory only
 while it runs. **When the base is replaced** (above, or as on 2026-11-17), the clones are made again:
 remove each (`Remove-VM`, then its own folder, which `host/New-TestbedClone.ps1` made beside its
 source's and which holds every file of it), run `host/New-TestbedClone.ps1 -Source OutlookAI-Build -Name
@@ -1705,6 +1705,16 @@ work slowed down, and every run took about twice as long. So a run starts only t
   scheduler Hyper-V's own processor caps and weights are not enforced, and a VM's virtual processors
   run above every program of the maintainer's (runbook section 4.13): the budget bounds how many run.
   A VM may always start while no test VM is in use.
+- **The memory budget** (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf
+  by the coordinating chat, 2026-12-15). A VM starts only while the host's available memory covers its
+  realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free
+  for the maintainer. Realistic is what a VM holds once a run has it going: a build VM its static 6 GB, the
+  Exchange VM its static 8 GB, an Outlook guest about 6 GB of its dynamic memory (it resumes at about 2.5 GB
+  and held 3.9 to 5.0 GB in the runs measured). What the VMs in use hold now comes from one narrow Hyper-V
+  query at the start, about 16 ms, which gives the processor budget its sizes too; a run that waits asks
+  nothing. Until 2026-12-15 only a pool's second and third members were checked, at their startup memory -
+  12 GB for an Outlook guest - against the memory free at that moment, so runs that looked at once all
+  saw the same free memory.
 - **Where a run starts.** `host/Invoke-TestsOnBuildVm.ps1` looks at the gate on every turn of its queue
   before it touches a build VM - before its place in the queue, a lease or a lock;
   `host/Invoke-LiveTierOnGuest.ps1` before its build and on every turn of its wait for a guest, the
