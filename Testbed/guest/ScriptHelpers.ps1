@@ -427,9 +427,9 @@ function Test-OutlookInThisSession {
 # OutlookDialogUia.ps1's dialog helper, Measure-FolderIdResolution.ps1 and Measure-SignatureRoaming.ps1 each attached
 # their own way until 2026-11-18, and the probe could not attach where the first two could.
 # WITH -StartWithNoWindow, AND ONLY THEN, an Outlook that does not run in this session is started: through the class
-# factory, so that COM starts OUTLOOK.EXE with -Embedding, on the default profile and with no window - as the MCP
-# server starts one when none runs. Via is then 'StartedWithNoWindow'. Measure-FolderIdResolution.ps1 asks for it, for
-# the cold read of Q216 (5); without the switch nothing here ever starts an Outlook.
+# factory, as the MCP server's OutlookAutomation.CreateApplication starts one, so that COM starts OUTLOOK.EXE with
+# -Embedding and no window. Via is then 'StartedWithNoWindow'. Measure-FolderIdResolution.ps1 asks for it, for the
+# cold read of Q216 (5); without the switch nothing here ever starts an Outlook.
 function Connect-RunningOutlook {
     param([switch] $StartWithNoWindow)
     $running = Test-OutlookInThisSession
