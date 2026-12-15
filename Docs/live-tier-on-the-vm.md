@@ -6084,37 +6084,46 @@ once; both count on a stopwatch since 2e0f97e. Every run restores the frozen che
 its run. But any run that lasts that long on a frozen guest meets Outlook at the real date, with its test data 46 days
 old, for the rest of the run. Why the kernel resyncs from the virtual clock then is not known.
 
-**A crash with nothing promoted, 2026-12-15.** Stream R1's run `20261215-145819-unindexed-942468461835` on
-`OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`, at 9424684, with that commit's add-in installed over the checkpoint's)
-was an ordinary run of the suite, not a hunt. OUTLOOK.EXE pid 9136, which the runner had started with its window on
-the Inbox at 16:58:30 guest time, crashed at 17:04:53: an access violation at `mso40uiwin32client.dll+0x11DA7E`
-(`0xc0000005`, Office 16.0.17932.20996), the first catch's offset. WER's report names the same process - its
-`AppSessionGuid` begins with 0x23B0, 9136 - and reads `IsFatal` -1.
+**A crash with nothing promoted, as far as the run shows, 2026-12-15.** Stream R1's run
+`20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`, at 9424684, with that
+commit's add-in installed over the checkpoint's) was an ordinary run of the suite, not a hunt. OUTLOOK.EXE pid 9136,
+which the runner had started with its window on the Inbox at 16:58:30 guest time, crashed at 17:04:53: an access
+violation at `mso40uiwin32client.dll+0x11DA7E` (`0xc0000005`, Office 16.0.17932.20996), the first catch's offset.
+WER's report names the same process - its `AppSessionGuid` begins with 0x23B0, 9136 - and reads `IsFatal` -1.
 
 * **No dump.** The arming read `VERDICT: ARMED` and no `WerFault.exe` was left, yet the dump folder stayed empty.
   Event 1000 read `0xc0000005`, not `0xC000041D`, and the report `IsFatal` -1: the signs of the two crashes without a
-  debugger above, which Windows reported from the kernel's callback itself, the path on which no local dump was
-  written. Only a debugger on Outlook, as in the hunts, has caught this crash's dump.
-* **The call in flight.** 5.7 s into
+  debugger above. That is a match of signs; that Windows reported this one from the kernel's callback, the path on
+  which no local dump was written, is inferred as it was there. Only a debugger on Outlook, as in the hunts, has
+  caught this crash's dump.
+* **The call that failed.** 5.7 s into
   `LiveSignatureTests.ReplyDraft_WithSignature_InsertsAboveQuote_ThenUpdateSwapsItForAnother_ThenNoneRemovesIt`, the
   test U's and R1's crashes of 2026-11-18 struck at the same point: the product's forward with a signature
-  (`MailService.ForwardDraft`, `CreateDerived`), which failed with `0x800706BA` where a draft may already have been
-  saved. Just before it the product had made the test's reply with a signature, and the test had read that reply's
-  layout with `LiveOutlookTestMailer.ReadDraftLook` - directly, its inspector never activated, as since 2026-11-20.
-* **Nothing promoted.** Outlook showed its window, so the product took its direct route for every draft: it promotes
-  only in an Outlook with no window, or after a direct read was refused (Q208 B), and nothing in the run shows a
-  refusal - every draft test before the crash passed, though the route of each draft is not recorded. No test before
-  the crash promoted in that Outlook either: `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`,
+  (`MailService.ForwardDraft`, `CreateDerived`), with `0x800706BA` and the catch-all "a draft may have been saved".
+  Just before it the product had made the test's reply with a signature, and the test had read that reply's layout
+  with `LiveOutlookTestMailer.ReadDraftLook`: the draft re-opened by its EntryID, `WordEditor` read with the inspector
+  never activated and no "Message" form page added (`Q149Editor.ReadEditor`), then closed. `0x800706BA` is also what
+  a call meets when Outlook has already gone, so the crash may have struck as that read's inspector closed rather
+  than inside the forward; the logs cannot tell which.
+* **Nothing promoted, as far as the run shows.** No draft's route is recorded - not in the console, the guest's
+  log or the test host's logs. Outlook showed its window: the runner saw it come up, and `LiveShowMeTests` used the
+  active Explorer at 17:02:52 and passed. So by Q208 B's rule the product took its direct route for every draft. It
+  promotes in an Outlook with a window in two ways only, and neither leaves a record: after a direct read was refused
+  in that Outlook, and when reading Outlook's windows fails, which counts as no window. Every draft test before the
+  crash passed. No test before it promoted in that Outlook: `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`,
   the one that keeps the promotion exercised, ran at 17:06:24 and failed on the dead Outlook, and the Q149 and hunt
   tests did not run.
-* **Not the first draft.** From 17:03:19 that Outlook had made the product's drafts in `LiveUpdateDiscardTests` - ten
-  by those tests' source, nine new mails and a reply, most of them re-opened by the product's `update_draft` - then
-  two new drafts in `LiveSignatureTests`, and the reply just before the forward.
+* **Not the first draft.** From 17:00:22 the tests before it in that Outlook made the product's drafts: six calls of
+  `new_draft` in `LiveFolderScopeTests` and `LiveFolderIdentityTests`, ten in `LiveUpdateDiscardTests` - nine new
+  mails and a reply, most of them re-opened by the product's `update_draft` - two new drafts in `LiveSignatureTests`,
+  and the reply just before the forward: 19 by the calls in the source of tests that all passed.
 * **What it changes.** The ablations above found the crash needs each of the product's drafts re-opened and promoted,
-  and the product's drafts with nothing re-opened around them did not crash in 6,024. Here nothing was promoted or
-  displayed: the drafts were re-opened only directly - by the product's `update_draft` and by the test's read - the
-  way the product reads a draft in an Outlook with its window. So the crash does not need a promotion; whether it
-  needs a re-open, and how often the product's own direct route meets it, one crash cannot say.
+  and the 2026-11-20 paragraph above that the live tests, reading directly, no longer take that step. Here, by the
+  run's records, nothing was promoted or displayed, and Outlook crashed in the same test as on 2026-11-18. The drafts
+  were re-opened only directly: by the product's own route, which adds the form page, and by the test's read, which
+  does not. So the crash does not need a promotion, unless an unrecorded one happened. Whether it needs a re-open,
+  and how often the product's own `reply_draft`, `update_draft` and `forward_draft` meet it in an Outlook with its
+  window, was never hunted: one crash neither shows nor rules it out.
 
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
