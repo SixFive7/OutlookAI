@@ -326,15 +326,28 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates a folder-path walk snapshot.</summary>
         public ComFolderPathList(
-            IReadOnlyList<string> paths, bool walkCapReached = false, bool depthLimitReached = false)
+            IReadOnlyList<string> paths,
+            bool walkCapReached = false,
+            bool depthLimitReached = false,
+            IReadOnlyList<IReadOnlyList<string>>? segments = null)
         {
             Paths = paths;
             WalkCapReached = walkCapReached;
             DepthLimitReached = depthLimitReached;
+            Segments = segments;
         }
 
         /// <summary>Store-relative folder paths, '/'-joined, depth-first.</summary>
         public IReadOnlyList<string> Paths { get; }
+
+        /// <summary>
+        /// The same folders, in the same order, as their NAMES from the store's top down - or null from
+        /// a producer that only had the joined paths. A folder's name may itself hold <c>/</c>, so a
+        /// joined path cannot always be split back into its folders, and this can: the delegate folder
+        /// scope reads its subtree and leaf names from here when it is present
+        /// (<see cref="OutlookAI.Core.Services.FolderScopeResolver.ForDelegateStoreSegments"/>).
+        /// </summary>
+        public IReadOnlyList<IReadOnlyList<string>>? Segments { get; }
 
         /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
         public bool WalkCapReached { get; }
