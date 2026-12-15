@@ -1834,157 +1834,260 @@ function Invoke-Uninstall {
 # SELF-TEST. Pure: no socket, no process, no file, no registry.
 # =============================================================================================
 
-function Invoke-SelfTest {
-    $script:StChecks = 0
-    $script:StFailures = @()
+# The shared assertions (Q232 (1)): copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
+# check 4 holds identical, since this script travels to the guest alone (the travels-alone line above says
+# how). Change ScriptHelpers.ps1 first, then copy the change here.
+function ConvertTo-SelfTestText {
+    param($Value)
 
-    function Show-Value($v) {
-        if ($null -eq $v) { return '<null>' }
-        if ($v -is [array]) { return ('[' + ((@($v) | ForEach-Object { Show-Value $_ }) -join '|') + ']') }
-        return [string] $v
+    if ($null -eq $Value) { return '<null>' }
+    if ($Value -is [System.Array]) {
+        $parts = @()
+        foreach ($item in $Value) { $parts += (ConvertTo-SelfTestText $item) }
+        return '[' + ($parts -join ', ') + ']'
     }
-    function Test-Case([string] $What, $Expected, $Actual) {
-        $script:StChecks++
-        $e = Show-Value $Expected
-        $a = Show-Value $Actual
-        if ($e -cne $a) { $script:StFailures += "$What : expected $e, got $a" }
+    return [string] $Value
+}
+
+function Get-SelfTestUnreadableType {
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [string]) { return $null }
+    if ($Value -is [System.Array]) {
+        foreach ($item in $Value) {
+            $type = Get-SelfTestUnreadableType $item
+            if ($null -ne $type) { return $type }
+        }
+        return $null
     }
-    function Test-Throws([string] $What, [scriptblock] $Block, [string] $Fragment) {
-        $script:StChecks++
-        $threw = $false
-        $message = ''
-        try { & $Block | Out-Null } catch { $threw = $true; $message = $_.Exception.Message }
-        if (-not $threw) { $script:StFailures += "$What : expected a refusal, got none" }
-        elseif ($Fragment -and -not $message.Contains($Fragment)) { $script:StFailures += "$What : refused, but the message lacks '$Fragment': $message" }
+    if ($Value -is [System.Collections.IEnumerable]) { return $Value.GetType().ToString() }
+    return $null
+}
+
+function Test-SelfTestSame {
+    param($Expected, $Actual)
+
+    if ($null -eq $Expected -or $null -eq $Actual) { return ($null -eq $Expected -and $null -eq $Actual) }
+    $expectedIsArray = $Expected -is [System.Array]
+    $actualIsArray = $Actual -is [System.Array]
+    if ($expectedIsArray -or $actualIsArray) {
+        if (-not ($expectedIsArray -and $actualIsArray) -or $Expected.Length -ne $Actual.Length) { return $false }
+        for ($i = 0; $i -lt $Expected.Length; $i++) {
+            if (-not (Test-SelfTestSame $Expected[$i] $Actual[$i])) { return $false }
+        }
+        return $true
     }
+    return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
+}
+
+function Get-SelfTestMismatch {
+    param($Expected, $Actual)
+
+    $type = Get-SelfTestUnreadableType $Expected
+    if ($null -ne $type) { return "the expected value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    $type = Get-SelfTestUnreadableType $Actual
+    if ($null -ne $type) { return "the actual value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    if (Test-SelfTestSame $Expected $Actual) { return $null }
+
+    $expectedText = ConvertTo-SelfTestText $Expected
+    $actualText = ConvertTo-SelfTestText $Actual
+    if ($expectedText -eq '') { $expectedText = "''" }
+    if ($actualText -eq '') { $actualText = "''" }
+    $mismatch = "expected $expectedText, got $actualText"
+    if ([string]::Equals($expectedText, $actualText, [System.StringComparison]::Ordinal)) {
+        $mismatch += ' - written alike, but not the same value: $null, a string and an array never are, and an array is compared item by item'
+    }
+    return $mismatch
+}
+
+function Get-SelfTestRefusalMismatch {
+    param([scriptblock] $Block, [string] $Needle)
+
+    $message = $null
+    try { & $Block | Out-Null } catch { $message = $_.Exception.Message }
+    $wanted = 'a refusal'
+    if ($Needle) { $wanted = "a refusal containing [$Needle]" }
+    if ($null -eq $message) { return "expected $wanted, got none" }
+    if ($Needle -and -not $message.Contains($Needle)) { return "expected $wanted, got [$message]" }
+    return $null
+}
+
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
+
+    $script:SelfTestChecks++
+    if ($null -eq $Mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
+}
+
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+    Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
+}
+
+function Assert-SelfTestThrows {
+    param([string] $What, [scriptblock] $Block, [string] $Needle)
+    Write-SelfTestResult $What (Get-SelfTestRefusalMismatch $Block $Needle)
+}
+
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
+function Invoke-SelfTest {
+    Start-SelfTest
 
     # --- mailbox naming, mirroring Inbucket's parseMailboxName --------------------------------
-    Test-Case 'a plain address names its local part'            'tier'                  (Get-InbucketMailboxName 'tier@vm.invalid')
-    Test-Case 'mailbox names are lowercased'                    'tier'                  (Get-InbucketMailboxName 'Tier@VM.Invalid')
-    Test-Case 'a +tag is cut off'                               'tier'                  (Get-InbucketMailboxName 'tier+extra@vm.invalid')
-    Test-Case 'the identity account gets its own mailbox'       'identity'              (Get-InbucketMailboxName 'identity@vm.invalid')
-    Test-Case 'the probe mailbox'                               'outlookai-sink-probe'  (Get-InbucketMailboxName 'outlookai-sink-probe@vm.invalid')
-    Test-Throws 'an address with no @ is refused'               { Get-InbucketMailboxName 'no-at-sign' } "no '@'"
-    Test-Throws 'a space in the local part is refused'          { Get-InbucketMailboxName 'bad space@vm.invalid' } 'character'
-    Test-Throws 'an empty local part is refused'                { Get-InbucketMailboxName '@vm.invalid' } 'empty local part'
-    Test-Throws 'a local part that is only a +tag is refused'   { Get-InbucketMailboxName '+x@vm.invalid' } 'empty mailbox'
+    Assert-SelfTestEqual 'a plain address names its local part'            'tier'                  (Get-InbucketMailboxName 'tier@vm.invalid')
+    Assert-SelfTestEqual 'mailbox names are lowercased'                    'tier'                  (Get-InbucketMailboxName 'Tier@VM.Invalid')
+    Assert-SelfTestEqual 'a +tag is cut off'                               'tier'                  (Get-InbucketMailboxName 'tier+extra@vm.invalid')
+    Assert-SelfTestEqual 'the identity account gets its own mailbox'       'identity'              (Get-InbucketMailboxName 'identity@vm.invalid')
+    Assert-SelfTestEqual 'the probe mailbox'                               'outlookai-sink-probe'  (Get-InbucketMailboxName 'outlookai-sink-probe@vm.invalid')
+    Assert-SelfTestThrows 'an address with no @ is refused'               { Get-InbucketMailboxName 'no-at-sign' } "no '@'"
+    Assert-SelfTestThrows 'a space in the local part is refused'          { Get-InbucketMailboxName 'bad space@vm.invalid' } 'character'
+    Assert-SelfTestThrows 'an empty local part is refused'                { Get-InbucketMailboxName '@vm.invalid' } 'empty local part'
+    Assert-SelfTestThrows 'a local part that is only a +tag is refused'   { Get-InbucketMailboxName '+x@vm.invalid' } 'empty mailbox'
 
     # --- the probe never shares a mailbox with an account ------------------------------------
-    Test-Case 'the isolation twin'                              'outlookai-sink-probe-isolation@vm.invalid' (Get-IsolationAddress 'outlookai-sink-probe@vm.invalid')
-    Test-Case 'the defaults are disjoint'                       '<null>'                (Get-ProbeMailboxProblem -Probe 'outlookai-sink-probe@vm.invalid' -Accounts @('tier@vm.invalid', 'identity@vm.invalid'))
+    Assert-SelfTestEqual 'the isolation twin'                              'outlookai-sink-probe-isolation@vm.invalid' (Get-IsolationAddress 'outlookai-sink-probe@vm.invalid')
+    Assert-SelfTestEqual 'the defaults are disjoint'                       $null                (Get-ProbeMailboxProblem -Probe 'outlookai-sink-probe@vm.invalid' -Accounts @('tier@vm.invalid', 'identity@vm.invalid'))
     $clash = Get-ProbeMailboxProblem -Probe 'tier@elsewhere.invalid' -Accounts @('tier@vm.invalid')
-    Test-Case 'a probe in an account mailbox is refused'        $true                   ([bool] $clash -and $clash.Contains("mailbox 'tier'"))
-    Test-Case 'a probe that folds into an account after the naming rules is refused' $true ([bool] (Get-ProbeMailboxProblem -Probe 'TIER+probe@vm.invalid' -Accounts @('tier@vm.invalid')))
-    Test-Case 'an isolation twin that is an account is refused' $true                   ([bool] (Get-ProbeMailboxProblem -Probe 'x@vm.invalid' -Accounts @('x-isolation@vm.invalid')))
-    Test-Throws 'DELE in an account mailbox is refused'         { Assert-ProbeMailboxForDelete -Mailbox 'tier' -ProbeMailboxes @('outlookai-sink-probe', 'outlookai-sink-probe-isolation') } 'REFUSING to DELE'
-    Test-Throws 'DELE matches mailbox names ordinally'          { Assert-ProbeMailboxForDelete -Mailbox 'Outlookai-Sink-Probe' -ProbeMailboxes @('outlookai-sink-probe') } 'REFUSING to DELE'
+    Assert-SelfTestEqual 'a probe in an account mailbox is refused'        $true                   ([bool] $clash -and $clash.Contains("mailbox 'tier'"))
+    Assert-SelfTestEqual 'a probe that folds into an account after the naming rules is refused' $true ([bool] (Get-ProbeMailboxProblem -Probe 'TIER+probe@vm.invalid' -Accounts @('tier@vm.invalid')))
+    Assert-SelfTestEqual 'an isolation twin that is an account is refused' $true                   ([bool] (Get-ProbeMailboxProblem -Probe 'x@vm.invalid' -Accounts @('x-isolation@vm.invalid')))
+    Assert-SelfTestThrows 'DELE in an account mailbox is refused'         { Assert-ProbeMailboxForDelete -Mailbox 'tier' -ProbeMailboxes @('outlookai-sink-probe', 'outlookai-sink-probe-isolation') } 'REFUSING to DELE'
+    Assert-SelfTestThrows 'DELE matches mailbox names ordinally'          { Assert-ProbeMailboxForDelete -Mailbox 'Outlookai-Sink-Probe' -ProbeMailboxes @('outlookai-sink-probe') } 'REFUSING to DELE'
     $allowed = $true
     try { Assert-ProbeMailboxForDelete -Mailbox 'outlookai-sink-probe' -ProbeMailboxes @('outlookai-sink-probe', 'outlookai-sink-probe-isolation') } catch { $allowed = $false }
-    Test-Case 'DELE in a probe mailbox is allowed'              $true                   $allowed
+    Assert-SelfTestEqual 'DELE in a probe mailbox is allowed'              $true                   $allowed
 
     # --- the storage path and cmd safety -------------------------------------------------------
-    Test-Case 'the drive colon becomes $'                       'C$\OutlookAI-Sink\store' (ConvertTo-InbucketStoragePath 'C:\OutlookAI-Sink\store')
-    Test-Throws 'a comma is refused'                            { ConvertTo-InbucketStoragePath 'C:\a,b' } "','"
-    Test-Throws 'a relative path is refused'                    { ConvertTo-InbucketStoragePath 'relative\store' } 'absolute'
-    Test-Throws 'a $ in the path is refused'                    { ConvertTo-InbucketStoragePath 'C:\x$y' } "','"
-    Test-Case 'an ordinary path is cmd-safe'                    '<null>'                (Get-CmdUnsafeReason 'C:\OutlookAI-Sink\run-sink.cmd')
-    Test-Case 'a % is not'                                      $true                   ([bool] (Get-CmdUnsafeReason 'a%b'))
-    Test-Case 'an & is not'                                     $true                   ([bool] (Get-CmdUnsafeReason 'a&b'))
-    Test-Case 'a double quote is not'                           $true                   ([bool] (Get-CmdUnsafeReason 'a"b'))
-    Test-Case 'a line break is not'                             $true                   ([bool] (Get-CmdUnsafeReason "a`r`nb"))
+    Assert-SelfTestEqual 'the drive colon becomes $'                       'C$\OutlookAI-Sink\store' (ConvertTo-InbucketStoragePath 'C:\OutlookAI-Sink\store')
+    Assert-SelfTestThrows 'a comma is refused'                            { ConvertTo-InbucketStoragePath 'C:\a,b' } "','"
+    Assert-SelfTestThrows 'a relative path is refused'                    { ConvertTo-InbucketStoragePath 'relative\store' } 'absolute'
+    Assert-SelfTestThrows 'a $ in the path is refused'                    { ConvertTo-InbucketStoragePath 'C:\x$y' } "','"
+    Assert-SelfTestEqual 'an ordinary path is cmd-safe'                    $null                (Get-CmdUnsafeReason 'C:\OutlookAI-Sink\run-sink.cmd')
+    Assert-SelfTestEqual 'a % is not'                                      $true                   ([bool] (Get-CmdUnsafeReason 'a%b'))
+    Assert-SelfTestEqual 'an & is not'                                     $true                   ([bool] (Get-CmdUnsafeReason 'a&b'))
+    Assert-SelfTestEqual 'a double quote is not'                           $true                   ([bool] (Get-CmdUnsafeReason 'a"b'))
+    Assert-SelfTestEqual 'a line break is not'                             $true                   ([bool] (Get-CmdUnsafeReason "a`r`nb"))
 
     # --- install-root refusals, because -Uninstall deletes it recursively ------------------------
-    Test-Case 'the default install root is fine'                '<null>'                (Get-InstallRootProblem 'C:\OutlookAI-Sink')
-    Test-Case 'a drive root is refused'                         $true                   ([bool] (Get-InstallRootProblem 'C:\'))
-    Test-Case 'the Windows directory is refused'                $true                   ([bool] (Get-InstallRootProblem 'C:\Windows'))
-    Test-Case 'a directory inside Program Files is refused'     $true                   ([bool] (Get-InstallRootProblem 'C:\Program Files\Sink'))
-    Test-Case 'the Users directory is refused'                  $true                   ([bool] (Get-InstallRootProblem 'C:\Users'))
-    Test-Case 'a relative path is refused'                      $true                   ([bool] (Get-InstallRootProblem 'OutlookAI-Sink'))
-    Test-Case 'a UNC path is refused'                           $true                   ([bool] (Get-InstallRootProblem '\\server\share\sink'))
-    Test-Case 'whitespace is refused'                           $true                   ([bool] (Get-InstallRootProblem 'C:\Outlook Sink'))
+    Assert-SelfTestEqual 'the default install root is fine'                $null                (Get-InstallRootProblem 'C:\OutlookAI-Sink')
+    Assert-SelfTestEqual 'a drive root is refused'                         $true                   ([bool] (Get-InstallRootProblem 'C:\'))
+    Assert-SelfTestEqual 'the Windows directory is refused'                $true                   ([bool] (Get-InstallRootProblem 'C:\Windows'))
+    Assert-SelfTestEqual 'a directory inside Program Files is refused'     $true                   ([bool] (Get-InstallRootProblem 'C:\Program Files\Sink'))
+    Assert-SelfTestEqual 'the Users directory is refused'                  $true                   ([bool] (Get-InstallRootProblem 'C:\Users'))
+    Assert-SelfTestEqual 'a relative path is refused'                      $true                   ([bool] (Get-InstallRootProblem 'OutlookAI-Sink'))
+    Assert-SelfTestEqual 'a UNC path is refused'                           $true                   ([bool] (Get-InstallRootProblem '\\server\share\sink'))
+    Assert-SelfTestEqual 'whitespace is refused'                           $true                   ([bool] (Get-InstallRootProblem 'C:\Outlook Sink'))
 
     # --- the environment and the launcher ------------------------------------------------------
     $envList = @(Get-SinkEnvironment -Root 'C:\OutlookAI-Sink' -Smtp 25 -Pop3 110 -Web 9000 -Level 'info')
     $byName = @{}
     foreach ($e in $envList) { $byName[$e.Name] = $e.Value }
-    Test-Case 'the environment, in order' 'INBUCKET_LOGLEVEL,INBUCKET_MAILBOXNAMING,INBUCKET_SMTP_ADDR,INBUCKET_POP3_ADDR,INBUCKET_WEB_ADDR,INBUCKET_SMTP_TLSENABLED,INBUCKET_POP3_TLSENABLED,INBUCKET_STORAGE_TYPE,INBUCKET_STORAGE_PARAMS,INBUCKET_STORAGE_RETENTIONPERIOD,INBUCKET_STORAGE_MAILBOXMSGCAP' (($envList | ForEach-Object { $_.Name }) -join ',')
-    Test-Case 'every setting says why'                          $envList.Count          (@($envList | Where-Object { $_.Why -and $_.Why.Length -gt 20 }).Count)
-    Test-Case 'SMTP binds loopback'                             '127.0.0.1:25'          $byName['INBUCKET_SMTP_ADDR']
-    Test-Case 'POP3 binds loopback'                             '127.0.0.1:110'         $byName['INBUCKET_POP3_ADDR']
-    Test-Case 'the web UI binds loopback'                       '127.0.0.1:9000'        $byName['INBUCKET_WEB_ADDR']
-    Test-Case 'mailboxes are named by local part'               'local'                 $byName['INBUCKET_MAILBOXNAMING']
-    Test-Case 'the store is on disk'                            'file'                  $byName['INBUCKET_STORAGE_TYPE']
-    Test-Case 'the store path is written in the $ syntax'       'path:C$\OutlookAI-Sink\store' $byName['INBUCKET_STORAGE_PARAMS']
-    Test-Case 'TLS is off on both protocols'                    'false|false'           ($byName['INBUCKET_SMTP_TLSENABLED'] + '|' + $byName['INBUCKET_POP3_TLSENABLED'])
+    Assert-SelfTestEqual 'the environment, in order' 'INBUCKET_LOGLEVEL,INBUCKET_MAILBOXNAMING,INBUCKET_SMTP_ADDR,INBUCKET_POP3_ADDR,INBUCKET_WEB_ADDR,INBUCKET_SMTP_TLSENABLED,INBUCKET_POP3_TLSENABLED,INBUCKET_STORAGE_TYPE,INBUCKET_STORAGE_PARAMS,INBUCKET_STORAGE_RETENTIONPERIOD,INBUCKET_STORAGE_MAILBOXMSGCAP' (($envList | ForEach-Object { $_.Name }) -join ',')
+    Assert-SelfTestEqual 'every setting says why'                          $envList.Count          (@($envList | Where-Object { $_.Why -and $_.Why.Length -gt 20 }).Count)
+    Assert-SelfTestEqual 'SMTP binds loopback'                             '127.0.0.1:25'          $byName['INBUCKET_SMTP_ADDR']
+    Assert-SelfTestEqual 'POP3 binds loopback'                             '127.0.0.1:110'         $byName['INBUCKET_POP3_ADDR']
+    Assert-SelfTestEqual 'the web UI binds loopback'                       '127.0.0.1:9000'        $byName['INBUCKET_WEB_ADDR']
+    Assert-SelfTestEqual 'mailboxes are named by local part'               'local'                 $byName['INBUCKET_MAILBOXNAMING']
+    Assert-SelfTestEqual 'the store is on disk'                            'file'                  $byName['INBUCKET_STORAGE_TYPE']
+    Assert-SelfTestEqual 'the store path is written in the $ syntax'       'path:C$\OutlookAI-Sink\store' $byName['INBUCKET_STORAGE_PARAMS']
+    Assert-SelfTestEqual 'TLS is off on both protocols'                    'false|false'           ($byName['INBUCKET_SMTP_TLSENABLED'] + '|' + $byName['INBUCKET_POP3_TLSENABLED'])
 
     $exe = 'C:\OutlookAI-Sink\inbucket_3.1.1_windows_amd64\inbucket.exe'
     $appDir = 'C:\OutlookAI-Sink\inbucket_3.1.1_windows_amd64'
     $launcher = ConvertTo-LauncherText -ExePath $exe -AppDir $appDir -SinkLogPath 'C:\OutlookAI-Sink\inbucket.log' -Environment $envList
     $lfCount = ([regex]::Matches($launcher, "`n")).Count
     $crlfCount = ([regex]::Matches($launcher, "`r`n")).Count
-    Test-Case 'the launcher ends every line with CRLF'          $lfCount                $crlfCount
-    Test-Case 'the launcher is ASCII'                           $true                   ($launcher -cmatch '^[\x00-\x7F]*$')
-    Test-Case 'the launcher sets each variable exactly once'    $envList.Count          (@($envList | Where-Object { ([regex]::Matches($launcher, [regex]::Escape(('set "{0}={1}"' -f $_.Name, $_.Value)))).Count -eq 1 }).Count)
+    Assert-SelfTestEqual 'the launcher ends every line with CRLF'          $lfCount                $crlfCount
+    Assert-SelfTestEqual 'the launcher is ASCII'                           $true                   ($launcher -cmatch '^[\x00-\x7F]*$')
+    Assert-SelfTestEqual 'the launcher sets each variable exactly once'    $envList.Count          (@($envList | Where-Object { ([regex]::Matches($launcher, [regex]::Escape(('set "{0}={1}"' -f $_.Name, $_.Value)))).Count -eq 1 }).Count)
     $launcherLines = @($launcher.TrimEnd("`r", "`n") -split "`r`n")
-    Test-Case 'the launcher runs the exe last, logging to a file' ('"' + $exe + '" -logfile "C:\OutlookAI-Sink\inbucket.log"') $launcherLines[-1]
-    Test-Case 'and changes into its folder first'               ('cd /d "' + $appDir + '"') $launcherLines[-2]
+    Assert-SelfTestEqual 'the launcher runs the exe last, logging to a file' ('"' + $exe + '" -logfile "C:\OutlookAI-Sink\inbucket.log"') $launcherLines[-1]
+    Assert-SelfTestEqual 'and changes into its folder first'               ('cd /d "' + $appDir + '"') $launcherLines[-2]
     $other = ConvertTo-LauncherText -ExePath $exe -AppDir $appDir -SinkLogPath 'C:\OutlookAI-Sink\inbucket.log' -Environment (Get-SinkEnvironment -Root 'C:\OutlookAI-Sink' -Smtp 25 -Pop3 110 -Web 9000 -Level 'debug')
-    Test-Case 'a different log level renders a different launcher, so drift is visible' $true ($other -cne $launcher)
-    Test-Throws 'an exe path cmd would interpret is refused'    { ConvertTo-LauncherText -ExePath 'C:\a%b\inbucket.exe' -AppDir 'C:\a' -SinkLogPath 'C:\a\l.log' -Environment $envList } 'Refusing to write a launcher'
-    Test-Throws 'a setting cmd would interpret is refused'      { ConvertTo-LauncherText -ExePath $exe -AppDir $appDir -SinkLogPath 'C:\l.log' -Environment @([pscustomobject]@{ Name = 'X'; Value = 'a&b' }) } 'X is unusable'
+    Assert-SelfTestEqual 'a different log level renders a different launcher, so drift is visible' $true ($other -cne $launcher)
+    Assert-SelfTestThrows 'an exe path cmd would interpret is refused'    { ConvertTo-LauncherText -ExePath 'C:\a%b\inbucket.exe' -AppDir 'C:\a' -SinkLogPath 'C:\a\l.log' -Environment $envList } 'Refusing to write a launcher'
+    Assert-SelfTestThrows 'a setting cmd would interpret is refused'      { ConvertTo-LauncherText -ExePath $exe -AppDir $appDir -SinkLogPath 'C:\l.log' -Environment @([pscustomobject]@{ Name = 'X'; Value = 'a&b' }) } 'X is unusable'
 
     # --- the package layout ------------------------------------------------------------------
     $entries = @('inbucket_3.1.1_windows_amd64/LICENSE', 'inbucket_3.1.1_windows_amd64/ui/dist/index.html', 'inbucket_3.1.1_windows_amd64/inbucket.exe')
-    Test-Case 'the release zip holds the exe one folder deep'   'inbucket_3.1.1_windows_amd64' (Get-ZipAppFolder $entries)
-    Test-Case 'an exe at the root is reported as such'          ''                      (Get-ZipAppFolder @('inbucket.exe', 'LICENSE'))
-    Test-Case 'backslash separators are understood'             'inbucket_3.1.1_windows_amd64' (Get-ZipAppFolder @('inbucket_3.1.1_windows_amd64\inbucket.exe'))
-    Test-Case 'the exe name is matched case-insensitively'      'x'                     (Get-ZipAppFolder @('x/Inbucket.EXE'))
-    Test-Throws 'a package with no exe is refused'              { Get-ZipAppFolder @('README.md') } 'holds no'
-    Test-Throws 'a package with two exes is refused'            { Get-ZipAppFolder @('a/inbucket.exe', 'b/inbucket.exe') } 'Refusing to guess'
-    Test-Throws 'an exe buried deeper is refused'               { Get-ZipAppFolder @('a/b/inbucket.exe') } 'folders deep'
-    Test-Case 'the version is read off the folder name'         '3.1.1'                 (Get-VersionFromFolderName 'inbucket_3.1.1_windows_amd64')
-    Test-Case 'and nothing is invented for another name'        '<null>'                (Get-VersionFromFolderName 'something-else')
+    Assert-SelfTestEqual 'the release zip holds the exe one folder deep'   'inbucket_3.1.1_windows_amd64' (Get-ZipAppFolder $entries)
+    Assert-SelfTestEqual 'an exe at the root is reported as such'          ''                      (Get-ZipAppFolder @('inbucket.exe', 'LICENSE'))
+    Assert-SelfTestEqual 'backslash separators are understood'             'inbucket_3.1.1_windows_amd64' (Get-ZipAppFolder @('inbucket_3.1.1_windows_amd64\inbucket.exe'))
+    Assert-SelfTestEqual 'the exe name is matched case-insensitively'      'x'                     (Get-ZipAppFolder @('x/Inbucket.EXE'))
+    Assert-SelfTestThrows 'a package with no exe is refused'              { Get-ZipAppFolder @('README.md') } 'holds no'
+    Assert-SelfTestThrows 'a package with two exes is refused'            { Get-ZipAppFolder @('a/inbucket.exe', 'b/inbucket.exe') } 'Refusing to guess'
+    Assert-SelfTestThrows 'an exe buried deeper is refused'               { Get-ZipAppFolder @('a/b/inbucket.exe') } 'folders deep'
+    Assert-SelfTestEqual 'the version is read off the folder name'         '3.1.1'                 (Get-VersionFromFolderName 'inbucket_3.1.1_windows_amd64')
+    Assert-SelfTestEqual 'and nothing is invented for another name'        $null                (Get-VersionFromFolderName 'something-else')
 
     # --- the hash --------------------------------------------------------------------------------
     $good = '232fb49c92f88505be1feceb4be90b70ca59bb7853216dee7c8b2814c85235d0'
-    Test-Case 'a matching hash in either case passes'           '<null>'                (Get-Sha256Problem -Expected $good -Actual $good.ToUpperInvariant())
-    Test-Case 'surrounding whitespace is ignored'               '<null>'                (Get-Sha256Problem -Expected (" $good ") -Actual $good)
-    Test-Case 'a missing hash is refused, not defaulted'        $true                   ((Get-Sha256Problem -Expected '' -Actual $good).Contains('mandatory'))
-    Test-Case 'something that is not a SHA-256 is refused'      $true                   ((Get-Sha256Problem -Expected 'abc' -Actual $good).Contains('not a SHA-256'))
+    Assert-SelfTestEqual 'a matching hash in either case passes'           $null                (Get-Sha256Problem -Expected $good -Actual $good.ToUpperInvariant())
+    Assert-SelfTestEqual 'surrounding whitespace is ignored'               $null                (Get-Sha256Problem -Expected (" $good ") -Actual $good)
+    Assert-SelfTestEqual 'a missing hash is refused, not defaulted'        $true                   ((Get-Sha256Problem -Expected '' -Actual $good).Contains('mandatory'))
+    Assert-SelfTestEqual 'something that is not a SHA-256 is refused'      $true                   ((Get-Sha256Problem -Expected 'abc' -Actual $good).Contains('not a SHA-256'))
     $mismatch = Get-Sha256Problem -Expected $good -Actual ('0' * 64)
-    Test-Case 'a mismatch names both values'                    $true                   ($mismatch.Contains($good.ToUpperInvariant()) -and $mismatch.Contains('0' * 64))
+    Assert-SelfTestEqual 'a mismatch names both values'                    $true                   ($mismatch.Contains($good.ToUpperInvariant()) -and $mismatch.Contains('0' * 64))
 
     # --- reserved port ranges ----------------------------------------------------------------------
     $netsh = @('', 'Protocol tcp Port Exclusion Ranges', '', 'Start Port    End Port', '----------    --------', '      5357        5357', '     50000       50059     *', '     49709       49808', '', '* - Administered port exclusions.')
     $ranges = @(Get-ExcludedPortRangeFromText -Lines $netsh)
-    Test-Case 'three reserved ranges are read, the administered one included' 3 $ranges.Count
-    Test-Case 'with their bounds'                               '5357-5357|50000-50059|49709-49808' (($ranges | ForEach-Object { '{0}-{1}' -f $_.Start, $_.End }) -join '|')
-    Test-Case 'a port inside one is caught'                     $true                   (Test-PortInRange -Port 50010 -Ranges $ranges)
-    Test-Case 'the SMTP port is not'                            $false                  (Test-PortInRange -Port 25 -Ranges $ranges)
-    Test-Case 'an empty table has no ranges'                    0                       @(Get-ExcludedPortRangeFromText -Lines @()).Count
+    Assert-SelfTestEqual 'three reserved ranges are read, the administered one included' 3 $ranges.Count
+    Assert-SelfTestEqual 'with their bounds'                               '5357-5357|50000-50059|49709-49808' (($ranges | ForEach-Object { '{0}-{1}' -f $_.Start, $_.End }) -join '|')
+    Assert-SelfTestEqual 'a port inside one is caught'                     $true                   (Test-PortInRange -Port 50010 -Ranges $ranges)
+    Assert-SelfTestEqual 'the SMTP port is not'                            $false                  (Test-PortInRange -Port 25 -Ranges $ranges)
+    Assert-SelfTestEqual 'an empty table has no ranges'                    0                       @(Get-ExcludedPortRangeFromText -Lines @()).Count
 
     # --- SMTP replies and dot-stuffing -------------------------------------------------------------
-    Test-Case 'a one-line reply'                                220                     (ConvertFrom-SmtpReplyLines @('220 inbucket Inbucket SMTP ready')).Code
+    Assert-SelfTestEqual 'a one-line reply'                                220                     (ConvertFrom-SmtpReplyLines @('220 inbucket Inbucket SMTP ready')).Code
     $multi = ConvertFrom-SmtpReplyLines @('250-inbucket Hello', '250-8BITMIME', '250 SIZE 10240000')
-    Test-Case 'a multi-line reply takes its code from the last line' '250|3'           ('{0}|{1}' -f $multi.Code, $multi.LineCount)
-    Test-Case 'garbage has no code'                             0                       (ConvertFrom-SmtpReplyLines @('xyz')).Code
+    Assert-SelfTestEqual 'a multi-line reply takes its code from the last line' '250|3'           ('{0}|{1}' -f $multi.Code, $multi.LineCount)
+    Assert-SelfTestEqual 'garbage has no code'                             0                       (ConvertFrom-SmtpReplyLines @('xyz')).Code
     $plain = @('.', '.a', '..b', 'c', '')
     $stuffed = @(ConvertTo-DotStuffedLines $plain)
-    Test-Case 'every leading period gains one on the way out'   @('..', '..a', '...b', 'c', '') $stuffed
-    Test-Case 'a single line comes back as one line'            @('..x')               @(ConvertTo-DotStuffedLines @('.x'))
+    Assert-SelfTestEqual 'every leading period gains one on the way out'   @('..', '..a', '...b', 'c', '') $stuffed
+    Assert-SelfTestEqual 'a single line comes back as one line'            @('..x')               @(ConvertTo-DotStuffedLines @('.x'))
     $decoded = ConvertFrom-DotStuffedLines (@($stuffed) + @('.'))
-    Test-Case 'and loses exactly one on the way back'           $plain                  $decoded.Lines
-    Test-Case 'the terminator is recognised'                    $true                   $decoded.Terminated
-    Test-Case 'a response that just stops is not terminated'    $false                  (ConvertFrom-DotStuffedLines @('a', 'b')).Terminated
+    Assert-SelfTestEqual 'and loses exactly one on the way back'           $plain                  $decoded.Lines
+    Assert-SelfTestEqual 'the terminator is recognised'                    $true                   $decoded.Terminated
+    Assert-SelfTestEqual 'a response that just stops is not terminated'    $false                  (ConvertFrom-DotStuffedLines @('a', 'b')).Terminated
 
     # --- POP3 status lines -----------------------------------------------------------------------
     $stat = ConvertFrom-Pop3Stat '+OK 2 320'
-    Test-Case 'STAT is read'                                    '2|320'                 ('{0}|{1}' -f $stat.Count, $stat.Octets)
-    Test-Case 'an empty mailbox is read'                        0                       (ConvertFrom-Pop3Stat '+OK 0 0').Count
-    Test-Case 'an -ERR is not a STAT'                           '<null>'                (ConvertFrom-Pop3Stat '-ERR STAT command must have no arguments')
+    Assert-SelfTestEqual 'STAT is read'                                    '2|320'                 ('{0}|{1}' -f $stat.Count, $stat.Octets)
+    Assert-SelfTestEqual 'an empty mailbox is read'                        0                       (ConvertFrom-Pop3Stat '+OK 0 0').Count
+    Assert-SelfTestEqual 'an -ERR is not a STAT'                           $null                (ConvertFrom-Pop3Stat '-ERR STAT command must have no arguments')
     $uid = ConvertFrom-Pop3Uidl '+OK 1 20260924T150405-0000'
-    Test-Case 'a UIDL line is read'                             '1|20260924T150405-0000' ('{0}|{1}' -f $uid.Number, $uid.Id)
-    Test-Case 'a deleted message has no UIDL'                   '<null>'                (ConvertFrom-Pop3Uidl '-ERR You deleted message 1')
+    Assert-SelfTestEqual 'a UIDL line is read'                             '1|20260924T150405-0000' ('{0}|{1}' -f $uid.Number, $uid.Id)
+    Assert-SelfTestEqual 'a deleted message has no UIDL'                   $null                (ConvertFrom-Pop3Uidl '-ERR You deleted message 1')
 
     # --- the probe message, built under the guests' own formats culture ---------------------------
     $saved = [System.Threading.Thread]::CurrentThread.CurrentCulture
@@ -1993,26 +2096,26 @@ function Invoke-SelfTest {
         $probe = New-ProbeMessage -Address 'outlookai-sink-probe@vm.invalid' -Marker 'abc123def456' -DateUtc (New-Object DateTime(2026, 9, 24, 13, 5, 9, [DateTimeKind]::Utc))
     }
     finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $saved }
-    Test-Case 'the Date header is RFC 5322 whatever the culture' 'Date: Thu, 24 Sep 2026 13:05:09 +0000' $probe.DateHeader
+    Assert-SelfTestEqual 'the Date header is RFC 5322 whatever the culture' 'Date: Thu, 24 Sep 2026 13:05:09 +0000' $probe.DateHeader
     $saved = [System.Threading.Thread]::CurrentThread.CurrentCulture
     try {
         [System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object System.Globalization.CultureInfo('nl-NL')
         $printed = Format-Invariant '{0:N1} s, {1:N0} s after boot' @(1.5, 1234)
     }
     finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $saved }
-    Test-Case 'printed numbers ignore the guests'' nl-NL formats' '1.5 s, 1,234 s after boot' $printed
-    Test-Case 'the subject starts with the live-tier tag'       $true                   $probe.Subject.StartsWith('[OutlookAI-McpTest] ', [System.StringComparison]::Ordinal)
-    Test-Case 'and never carries the corpus tag'                $false                  $probe.Subject.Contains('OutlookAI-Corpus')
-    Test-Case 'the body has one bare period'                    1                       @($probe.Lines | Where-Object { $_ -ceq '.' }).Count
-    Test-Case 'an intact retrieval has no problems'             0                       @(Get-ProbeBodyProblems -Message $probe -Retrieved $probe.Lines).Count
+    Assert-SelfTestEqual 'printed numbers ignore the guests'' nl-NL formats' '1.5 s, 1,234 s after boot' $printed
+    Assert-SelfTestEqual 'the subject starts with the live-tier tag'       $true                   $probe.Subject.StartsWith('[OutlookAI-McpTest] ', [System.StringComparison]::Ordinal)
+    Assert-SelfTestEqual 'and never carries the corpus tag'                $false                  $probe.Subject.Contains('OutlookAI-Corpus')
+    Assert-SelfTestEqual 'the body has one bare period'                    1                       @($probe.Lines | Where-Object { $_ -ceq '.' }).Count
+    Assert-SelfTestEqual 'an intact retrieval has no problems'             0                       @(Get-ProbeBodyProblems -Message $probe -Retrieved $probe.Lines).Count
     $cut = @($probe.Lines[0..10])
-    Test-Case 'a body cut at the bare period is caught'         $true                   (@(Get-ProbeBodyProblems -Message $probe -Retrieved $cut).Count -ge 2)
+    Assert-SelfTestEqual 'a body cut at the bare period is caught'         $true                   (@(Get-ProbeBodyProblems -Message $probe -Retrieved $cut).Count -ge 2)
     $unstuffedWrong = @($probe.Lines | ForEach-Object { if ($_ -ceq '.leading period must survive') { '..leading period must survive' } else { $_ } })
-    Test-Case 'a path that did not unstuff is caught'           $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $unstuffedWrong) -join ' ').Contains('dot-stuffing'))
+    Assert-SelfTestEqual 'a path that did not unstuff is caught'           $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $unstuffedWrong) -join ' ').Contains('dot-stuffing'))
     $noAttachment = @($probe.Lines | Where-Object { $_ -cne $probe.AttachmentB64 })
-    Test-Case 'a lost attachment is caught'                     $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noAttachment) -join ' ').Contains('attachment'))
+    Assert-SelfTestEqual 'a lost attachment is caught'                     $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noAttachment) -join ' ').Contains('attachment'))
     $noSubject = @($probe.Lines | Where-Object { -not $_.StartsWith('Subject:') })
-    Test-Case 'a lost subject is caught'                        $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noSubject) -join ' ').Contains('subject'))
+    Assert-SelfTestEqual 'a lost subject is caught'                        $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noSubject) -join ' ').Contains('subject'))
 
     # --- the scheduled-task audit ------------------------------------------------------------------
     $launcherPath = 'C:\OutlookAI-Sink\run-sink.cmd'
@@ -2026,28 +2129,25 @@ function Invoke-SelfTest {
         foreach ($k in $changes.Keys) { $c.$k = $changes[$k] }
         return $c
     }
-    Test-Case 'a correct task has no problems'                  0                       @(Get-TaskDefinitionProblems -Snapshot $goodTask -LauncherPath $launcherPath).Count
-    Test-Case 'the SID spelling of SYSTEM is accepted'          0                       @(Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ UserId = 'S-1-5-18' }) -LauncherPath $launcherPath).Count
-    Test-Case 'a missing task is reported'                      'the scheduled task does not exist' ((Get-TaskDefinitionProblems -Snapshot ([pscustomobject]@{ Exists = $false }) -LauncherPath $launcherPath) -join '')
-    Test-Case 'the three-day default time limit is caught'      $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ ExecutionTimeLimit = 'PT72H' }) -LauncherPath $launcherPath) -join ' ').Contains('three days'))
-    Test-Case 'a task for a user is caught'                     $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ UserId = 'vmadmin' }) -LauncherPath $launcherPath) -join ' ').Contains('not SYSTEM'))
-    Test-Case 'a logon trigger is caught'                       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ TriggerKinds = @('MSFT_TaskLogonTrigger') }) -LauncherPath $launcherPath) -join ' ').Contains('at startup'))
-    Test-Case 'a second trigger is caught'                      $true                   (@(Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ TriggerKinds = @('MSFT_TaskBootTrigger', 'MSFT_TaskLogonTrigger') }) -LauncherPath $launcherPath).Count -ge 1)
-    Test-Case 'a task running another launcher is caught'       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ Arguments = '/d /c "C:\elsewhere\run.cmd"' }) -LauncherPath $launcherPath) -join ' ').Contains('do not name the launcher'))
-    Test-Case 'a disabled task is caught'                       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ Enabled = $false }) -LauncherPath $launcherPath) -join ' ').Contains('disabled'))
-    Test-Case 'two actions are caught'                          $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ ActionCount = 2 }) -LauncherPath $launcherPath) -join ' ').Contains('exactly one action'))
-    Test-Case 'parallel instances are caught'                   $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ MultipleInstances = 'Parallel' }) -LauncherPath $launcherPath) -join ' ').Contains('IgnoreNew'))
+    Assert-SelfTestEqual 'a correct task has no problems'                  0                       @(Get-TaskDefinitionProblems -Snapshot $goodTask -LauncherPath $launcherPath).Count
+    Assert-SelfTestEqual 'the SID spelling of SYSTEM is accepted'          0                       @(Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ UserId = 'S-1-5-18' }) -LauncherPath $launcherPath).Count
+    Assert-SelfTestEqual 'a missing task is reported'                      'the scheduled task does not exist' ((Get-TaskDefinitionProblems -Snapshot ([pscustomobject]@{ Exists = $false }) -LauncherPath $launcherPath) -join '')
+    Assert-SelfTestEqual 'the three-day default time limit is caught'      $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ ExecutionTimeLimit = 'PT72H' }) -LauncherPath $launcherPath) -join ' ').Contains('three days'))
+    Assert-SelfTestEqual 'a task for a user is caught'                     $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ UserId = 'vmadmin' }) -LauncherPath $launcherPath) -join ' ').Contains('not SYSTEM'))
+    Assert-SelfTestEqual 'a logon trigger is caught'                       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ TriggerKinds = @('MSFT_TaskLogonTrigger') }) -LauncherPath $launcherPath) -join ' ').Contains('at startup'))
+    Assert-SelfTestEqual 'a second trigger is caught'                      $true                   (@(Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ TriggerKinds = @('MSFT_TaskBootTrigger', 'MSFT_TaskLogonTrigger') }) -LauncherPath $launcherPath).Count -ge 1)
+    Assert-SelfTestEqual 'a task running another launcher is caught'       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ Arguments = '/d /c "C:\elsewhere\run.cmd"' }) -LauncherPath $launcherPath) -join ' ').Contains('do not name the launcher'))
+    Assert-SelfTestEqual 'a disabled task is caught'                       $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ Enabled = $false }) -LauncherPath $launcherPath) -join ' ').Contains('disabled'))
+    Assert-SelfTestEqual 'two actions are caught'                          $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ ActionCount = 2 }) -LauncherPath $launcherPath) -join ' ').Contains('exactly one action'))
+    Assert-SelfTestEqual 'parallel instances are caught'                   $true                   (((Get-TaskDefinitionProblems -Snapshot (Copy-Task $goodTask @{ MultipleInstances = 'Parallel' }) -LauncherPath $launcherPath) -join ' ').Contains('IgnoreNew'))
 
-    Write-Host ''
-    Write-Host ("SELF-TEST: {0} assertion(s), {1} failure(s)." -f $script:StChecks, $script:StFailures.Count)
-    foreach ($f in $script:StFailures) { Write-Host "  FAIL $f" }
     Write-Host ''
     Write-Host 'What -SelfTest cannot prove, and only a guest run can:'
     Write-Host '  - that Inbucket 3.1.1 behaves as its source reads: an empty PASS accepted, DELE at QUIT,'
     Write-Host '    numbers fixed after DELE, TOP working, mailboxes isolated, ids never reused (-Verify);'
     Write-Host '  - that the scheduled task starts it at boot as SYSTEM with no window (reboot, then -Verify);'
     Write-Host '  - whether Outlook, holding no stored password, logs in or prompts (Docs/live-tier-on-the-vm.md 2.7).'
-    return $script:StFailures.Count
+    return (Complete-SelfTest)
 }
 
 # =============================================================================================
