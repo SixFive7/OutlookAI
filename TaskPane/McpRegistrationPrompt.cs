@@ -323,8 +323,9 @@ namespace OutlookAI.TaskPane
         /// OUTLOOK.EXE, so it asks about its own process rather than hunting for one — and it
         /// applies the same test the mail server's compose surface uses
         /// (<c>ComposeSurface.CountUserVisibleWindows</c>): Win32 <c>IsWindowVisible</c>, which
-        /// stays true for a minimized or DWM-cloaked window, minus windows collapsed to nothing
-        /// and minus ones parked in the off-screen corner the invisible compose surface uses.
+        /// stays true for a minimized or DWM-cloaked window, minus tooltips and their shadows
+        /// (Q230 (a)), minus windows collapsed to nothing and minus ones parked in the off-screen
+        /// corner the invisible compose surface uses.
         /// </summary>
         private static bool AnyoneIsLooking()
         {
@@ -363,7 +364,8 @@ namespace OutlookAI.TaskPane
                         r.Left,
                         r.Top,
                         r.Right,
-                        r.Bottom));
+                        r.Bottom,
+                        NativeWindows.ClassNameOf(handle)));
                 }
 
                 return true;
