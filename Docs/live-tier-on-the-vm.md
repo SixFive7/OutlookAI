@@ -5089,7 +5089,8 @@ policy. No Outlook was started and nothing cut or read, and the second attempt r
    Outlook again, and its sign-in preflight passed.
 
 **What it means.** On this VM the store list's read of an online entry's top folder costs what a cached
-store's does, cold and with the server cut, and never waits: the 26 s above belong to `GetFolderFromID` of an
+store's does, cold and with the server cut, and did not wait in the three reads of each phase: the 26 s
+above belong to `GetFolderFromID` of an
 id no folder has. Both reads were local - with the wire cut, no round trip to the server answers in 2.4 ms -
 and this VM's one online entry is the automapped twin of the cached test mailbox, whose folder ids open in the
 cached entry (above). So what an online-only mailbox with no cached twin pays, such as a shared mailbox
