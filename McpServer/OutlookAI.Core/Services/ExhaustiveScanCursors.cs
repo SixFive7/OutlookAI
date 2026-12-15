@@ -81,7 +81,10 @@ namespace OutlookAI.Core.Services
         /// <summary>Entry id of that folder, for the hand resume by folder ID.</summary>
         public string? ResumeFolderEntryId { get; internal set; }
 
-        /// <summary>The next page's inclusive date bound, when the folder sorted.</summary>
+        /// <summary>
+        /// The whole second the next page resumes in, when the folder sorted: that page admits every mail received
+        /// before the second after it (Q229 (a)).
+        /// </summary>
         public DateTime? ResumeCursorUtc { get; internal set; }
 
         /// <summary>Which rung the next page will use.</summary>
@@ -115,12 +118,18 @@ namespace OutlookAI.Core.Services
                     .Append("')");
                 if (ResumeCursorUtc.HasValue)
                 {
+                    // 'before' is exclusive, so the bound is the second AFTER the cursor's: the cursor's own second
+                    // still holds mail no page returned (Q229 (a)), and only a token can tell the rest of it apart.
                     _ = text.Append(" and before:'")
-                        .Append(ResumeCursorUtc.Value.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))
+                        .Append(Com.ScanDateCursor.BoundBefore(ResumeCursorUtc.Value).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))
                         .Append('\'');
                 }
 
                 _ = text.Append('.');
+                if (ResumeCursorUtc.HasValue)
+                {
+                    _ = text.Append(" Mail of the second before that bound which the scan already returned comes back once more.");
+                }
             }
 
             return text.ToString();

@@ -2412,6 +2412,20 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
+  Each page handed the next one the received time of the last mail it returned, and the next page
+  restricted to mail received at or before it. That restriction's date holds whole seconds while
+  Outlook compares a received time to the millisecond, so a cursor at 10:59:35.865 became a bound of
+  10:59:35.000, and mail received between the two that no page had returned was never returned. And
+  a page carried forward only the mail it had returned itself at that exact instant, so when more
+  mail shared one instant than a page holds, the next page returned the earlier pages' share again
+  and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
+  the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
+  every mail already returned within that second is carried from page to page, so none comes twice
+  and none is skipped (Q229 (a), decided by the maintainer on 2026-11-30). The way to carry on
+  without a token names the second after the cursor's as its `before`, for the same reason. Found by
+  the live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
+
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
   refreshes a window's ribbon, and the add-in looked the window's pane up with the window as Office
