@@ -353,94 +353,83 @@ function Format-WscState {
 # SELF-TEST. Pure: no registry, no COM, no guard, no process.
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:StChecks = 0
-    $script:StFailures = @()
-    function Check([string] $What, $Expected, $Actual) {
-        $script:StChecks++
-        $e = [string]$Expected; $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join ' | ' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join ' | ' }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else { $script:StFailures += "$What : expected [$e], got [$a]"; Write-Host "  FAIL $What - expected [$e], got [$a]" }
-    }
+    Start-SelfTest
 
     Write-Host '== the values are exactly the documented set =='
-    Check 'nine values' 9 $PolicyValues.Count
-    Check 'AdminSecurityMode is 3 (GPO settings)' 3 (($PolicyValues | Where-Object { $_.Name -ceq 'AdminSecurityMode' }).Data)
+    Assert-SelfTestEqual 'nine values' 9 $PolicyValues.Count
+    Assert-SelfTestEqual 'AdminSecurityMode is 3 (GPO settings)' 3 (($PolicyValues | Where-Object { $_.Name -ceq 'AdminSecurityMode' }).Data)
     $prompts = @($PolicyValues | Where-Object { $_.Name.StartsWith('PromptOOM', [System.StringComparison]::Ordinal) })
-    Check 'eight PromptOOM* values' 8 $prompts.Count
-    Check 'every PromptOOM* value is 2 = Automatically approve' 'Automatically approve' (@($prompts | ForEach-Object { $PromptMeaning[[int]$_.Data] } | Sort-Object -Unique) -join ',')
-    Check 'no value name repeats' 9 (@($PolicyValues | ForEach-Object { $_.Name.ToLowerInvariant() } | Sort-Object -Unique).Count)
-    Check 'no Simple MAPI value (KB 926512: not in the product)' 0 (@($PolicyValues | Where-Object { $_.Name.Contains('SimpleMAPI') }).Count)
-    Check 'the key is the 16.0 per-user POLICY key' 'Software\Policies\Microsoft\Office\16.0\Outlook\Security' $PolicySubKey
-    Check 'PromptOOMAddressInformationAccess is set (the measured trigger)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMAddressInformationAccess' }).Count)
-    Check 'PromptOOMSend is set (the product''s own send)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMSend' }).Count)
+    Assert-SelfTestEqual 'eight PromptOOM* values' 8 $prompts.Count
+    Assert-SelfTestEqual 'every PromptOOM* value is 2 = Automatically approve' 'Automatically approve' (@($prompts | ForEach-Object { $PromptMeaning[[int]$_.Data] } | Sort-Object -Unique) -join ',')
+    Assert-SelfTestEqual 'no value name repeats' 9 (@($PolicyValues | ForEach-Object { $_.Name.ToLowerInvariant() } | Sort-Object -Unique).Count)
+    Assert-SelfTestEqual 'no Simple MAPI value (KB 926512: not in the product)' 0 (@($PolicyValues | Where-Object { $_.Name.Contains('SimpleMAPI') }).Count)
+    Assert-SelfTestEqual 'the key is the 16.0 per-user POLICY key' 'Software\Policies\Microsoft\Office\16.0\Outlook\Security' $PolicySubKey
+    Assert-SelfTestEqual 'PromptOOMAddressInformationAccess is set (the measured trigger)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMAddressInformationAccess' }).Count)
+    Assert-SelfTestEqual 'PromptOOMSend is set (the product''s own send)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMSend' }).Count)
 
     Write-Host '== reading the values back =='
     $good = @{}
     foreach ($v in $PolicyValues) { $good[$v.Name] = @{ Kind = 'DWord'; Data = $v.Data } }
-    Check 'all nine present and right: no problem' 0 (Get-PolicyProblems -Wanted $PolicyValues -Observed $good).Count
+    Assert-SelfTestEqual 'all nine present and right: no problem' 0 (Get-PolicyProblems -Wanted $PolicyValues -Observed $good).Count
     $missing = $good.Clone(); $missing.Remove('AdminSecurityMode')
-    Check 'AdminSecurityMode absent is named' 'AdminSecurityMode is absent (wanted REG_DWORD 3)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $missing)
+    Assert-SelfTestEqual 'AdminSecurityMode absent is named' 'AdminSecurityMode is absent (wanted REG_DWORD 3)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $missing)
     $wrongKind = $good.Clone(); $wrongKind['PromptOOMSend'] = @{ Kind = 'String'; Data = '2' }
-    Check 'a REG_SZ "2" is not a DWORD' 'PromptOOMSend is a String, not a REG_DWORD' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongKind)
+    Assert-SelfTestEqual 'a REG_SZ "2" is not a DWORD' 'PromptOOMSend is a String, not a REG_DWORD' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongKind)
     $wrongData = $good.Clone(); $wrongData['PromptOOMSaveAs'] = @{ Kind = 'DWord'; Data = 1 }
-    Check 'Prompt user (1) is a problem' 'PromptOOMSaveAs = 1, wanted 2' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongData)
+    Assert-SelfTestEqual 'Prompt user (1) is a problem' 'PromptOOMSaveAs = 1, wanted 2' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongData)
     $absentKind = $good.Clone(); $absentKind['PromptOOMCustomAction'] = @{ Kind = $null; Data = $null }
-    Check 'a null kind reads as absent' 'PromptOOMCustomAction is absent (wanted REG_DWORD 2)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $absentKind)
+    Assert-SelfTestEqual 'a null kind reads as absent' 'PromptOOMCustomAction is absent (wanted REG_DWORD 2)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $absentKind)
 
     Write-Host '== the verdict =='
-    Check 'all read, no prompt' $VerdictOk (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 2 -JobError '')
-    Check 'a prompt wins over reads that returned' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
-    Check 'a prompt while still blocked' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
-    Check 'no answer and no prompt' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
-    Check 'an empty SmtpAddress is not a pass' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 1 -JobError '')
-    Check 'session 0 cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 0 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
-    Check 'Outlook not running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $false -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
-    Check 'an attach that left a second Outlook running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $true -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
-    Check 'a prompt is still the finding when a second Outlook stayed' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $true -PromptSeen $true -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
-    Check 'a transient Outlook that went away again is not a second one' @() (Get-LastingNewPids -Before @(1468) -After @(1468))
-    Check 'a pid that stayed is named' @('524') (Get-LastingNewPids -Before @(1468) -After @(524, 1468))
-    Check 'a profile with no account cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
-    Check 'a COM error cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 0 -JobError 'boom')
+    Assert-SelfTestEqual 'all read, no prompt' $VerdictOk (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 2 -JobError '')
+    Assert-SelfTestEqual 'a prompt wins over reads that returned' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'a prompt while still blocked' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
+    Assert-SelfTestEqual 'no answer and no prompt' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
+    Assert-SelfTestEqual 'an empty SmtpAddress is not a pass' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'session 0 cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 0 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'Outlook not running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $false -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
+    Assert-SelfTestEqual 'an attach that left a second Outlook running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $true -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'a prompt is still the finding when a second Outlook stayed' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $true -PromptSeen $true -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'a transient Outlook that went away again is not a second one' @() (Get-LastingNewPids -Before @(1468) -After @(1468))
+    Assert-SelfTestEqual 'a pid that stayed is named' @('524') (Get-LastingNewPids -Before @(1468) -After @(524, 1468))
+    Assert-SelfTestEqual 'a profile with no account cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
+    Assert-SelfTestEqual 'a COM error cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 0 -JobError 'boom')
 
     Write-Host '== recognising a guard prompt =='
-    Check 'the address prompt' $true (Test-IsGuardPromptText 'A program is trying to access email address information stored in Outlook. If this is unexpected, click Deny')
-    Check 'the send prompt' $true (Test-IsGuardPromptText 'A program is trying to send an e-mail message on your behalf.')
-    Check 'the POP3 logon dialog is not one' $false (Test-IsGuardPromptText 'Enter your user name and password for the following server.')
-    Check 'empty text is not one' $false (Test-IsGuardPromptText '')
-    Check 'a bracketed text is not matched as a wildcard' $false (Test-IsGuardPromptText '[A program is trying to]')
+    Assert-SelfTestEqual 'the address prompt' $true (Test-IsGuardPromptText 'A program is trying to access email address information stored in Outlook. If this is unexpected, click Deny')
+    Assert-SelfTestEqual 'the send prompt' $true (Test-IsGuardPromptText 'A program is trying to send an e-mail message on your behalf.')
+    Assert-SelfTestEqual 'the POP3 logon dialog is not one' $false (Test-IsGuardPromptText 'Enter your user name and password for the following server.')
+    Assert-SelfTestEqual 'empty text is not one' $false (Test-IsGuardPromptText '')
+    Assert-SelfTestEqual 'a bracketed text is not matched as a wildcard' $false (Test-IsGuardPromptText '[A program is trying to]')
 
     Write-Host '== the guard =='
-    Check 'vmadmin on OAI-UNINDEXED passes' $true (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-UNINDEXED' -Users @('vmadmin') -Prefix 'OAI-')
-    Check 'the maintainer workstation is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
-    Check 'vmadmin on a machine not named OAI-* is refused' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
-    Check 'an empty prefix refuses everything' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-UNINDEXED' -Users @('vmadmin') -Prefix '')
+    Assert-SelfTestEqual 'vmadmin on OAI-UNINDEXED passes' $true (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-UNINDEXED' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'the maintainer workstation is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'vmadmin on a machine not named OAI-* is refused' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'an empty prefix refuses everything' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-UNINDEXED' -Users @('vmadmin') -Prefix '')
 
     Write-Host '== WSC context decoding =='
-    Check 'the guests state (0x061110)' '0x061110 (signatures OUT OF DATE)' (Format-WscState 397584)
-    Check 'a current Defender (0x061100)' '0x061100 (signatures up to date)' (Format-WscState 397568)
+    Assert-SelfTestEqual 'the guests state (0x061110)' '0x061110 (signatures OUT OF DATE)' (Format-WscState 397584)
+    Assert-SelfTestEqual 'a current Defender (0x061100)' '0x061100 (signatures up to date)' (Format-WscState 397568)
 
     Write-Host '== this file =='
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$parseErrors)
-    Check 'it parses' 0 @($parseErrors).Count
+    Assert-SelfTestEqual 'it parses' 0 @($parseErrors).Count
     $newItems = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Item' }, $true))
     # New-Item -Force on an EXISTING registry key deletes every value under it - that is how CP-05
     # lost three first-run values (New-TierProfile.ps1 banner). This file creates the key with
     # RegistryKey.CreateSubKey, which opens an existing key and never empties it.
-    Check 'no New-Item anywhere (CreateSubKey never empties a key)' 0 $newItems.Count
+    Assert-SelfTestEqual 'no New-Item anywhere (CreateSubKey never empties a key)' 0 $newItems.Count
     $bytes = [System.IO.File]::ReadAllBytes($PSCommandPath)
-    Check 'pure ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)' 0 (@($bytes | Where-Object { $_ -gt 127 }).Count)
+    Assert-SelfTestEqual 'pure ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)' 0 (@($bytes | Where-Object { $_ -gt 127 }).Count)
     $kills = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Stop-Process', 'taskkill', 'taskkill.exe') -contains $n.GetCommandName() }, $true))
-    Check 'nothing here can kill a process (Outlook least of all)' 0 $kills.Count
+    Assert-SelfTestEqual 'nothing here can kill a process (Outlook least of all)' 0 $kills.Count
     $quits = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -eq 'Quit' }, $true))
-    Check 'nothing here quits Outlook' 0 $quits.Count
+    Assert-SelfTestEqual 'nothing here quits Outlook' 0 $quits.Count
 
     Add-GuardWinType
-    Check 'the guard prompt''s window walk compiles with Core''s NativeWindows.cs, in this shell' 'OutlookAITestbed.GuardWin' ([string]('OutlookAITestbed.GuardWin' -as [type]))
-    Write-Host ''
-    Write-Host "$($script:StChecks) checks, $($script:StFailures.Count) failure(s)."
+    Assert-SelfTestEqual 'the guard prompt''s window walk compiles with Core''s NativeWindows.cs, in this shell' 'OutlookAITestbed.GuardWin' ([string]('OutlookAITestbed.GuardWin' -as [type]))
     Write-Host ''
     Write-Host 'NOT COVERED HERE - only a guest can settle these (see the banner for what a guest settled):'
     Write-Host '  * that Outlook honours these values - -Verify on a guest is the proof, and a control run'
@@ -450,8 +439,7 @@ function Invoke-SelfTest {
     Write-Host '  * that the child job reached the Outlook under test - -Verify compares the OUTLOOK.EXE pid'
     Write-Host '    set before and 30 s after, and calls a second Outlook that stayed NOT-VERIFIABLE;'
     Write-Host '  * that Deny through WM_COMMAND dismisses a real guard prompt, and -Execute -Revert.'
-    if ($script:StFailures.Count -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # The guard prompt's window walk, compiled once with the window calls Core declares, which are Core's
