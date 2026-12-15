@@ -101,7 +101,7 @@
   reason. Left: the self-test helpers (P04), which Q232 (1) folds into one strict shared set under
   new names, `Assert-SelfTestEqual`, `Assert-SelfTestTrue` and `Assert-SelfTestThrows` between
   `Start-SelfTest` and `Complete-SelfTest` in `ScriptHelpers.ps1`, one script a step, each proven on
-  the build VM. Fourteen scripts use it: the six in `Tools/` and the add-in installer, and the seven
+  the build VM. Fifteen scripts use it: the seven in `Tools/` and the add-in installer, and the seven
   `Measure-*.ps1`. Still to convert on 2026-12-15: 11 copies of `Test-Case` in 7 shapes and 20 of
   `Check` in 13, 16 of them in `Testbed/host/`, which waits until stream Q is done with the runners
   and the VM scripts; `Install-MailSink.ps1`'s `Test-Throws` and `New-LiveTestSettings.ps1`'s
