@@ -375,8 +375,8 @@ spelling".** See the decision log below.
 questions it did not decide itself under his rule (the next entry), and on 2026-12-15 he answered
 them. The questions as he saw them, each with its primer, options and recommendation, are in
 `.work\open-questions-2026-11-18.md` of his checkout, which is gitignored, so not in a clone; the
-letters below are that 2026-11-30 wording's, and for Q220, Q234 and Q241 they differ from the
-2026-11-23 wording's. His answers reached this record as the coordinator relayed them, and
+letters below are that 2026-11-30 wording's, and for Q217, Q218, Q220, Q234 and Q241 they differ
+from the 2026-11-23 wording's. His answers reached this record as the coordinator relayed them, and
 only his combined answer to Q225, Q226 and Q231 is quoted, word for word. Where his words leave a
 point open, the coordinator's reading is recorded too, as the chat's. Q246 is new and open.
 
@@ -412,8 +412,9 @@ point open, the coordinator's reading is recorded too, as the chat's. Q246 is ne
   until the resets are used up, with a runner that shows the grace days left and, once the grace is
   gone, runs only the tests that write nothing - recommended; (b) Microsoft 365 Apps on that VM now;
   (c) a volume key (SPLA MAK) he supplies; (d) the monthly resets alone. **His answer: (a), and once
-  the free resets are used up, (c):** a volume key he supplies, not Microsoft 365 Apps. Stream E2
-  carries it; the next reset is due before 2026-12-18.
+  the free resets are used up, (c):** a volume key he supplies. That order passes over the Microsoft
+  365 Apps step, which Q206 put before the key and which the Q206 paragraph of `AGENTS.md`
+  (Dependencies) still puts there. Stream E2 carries it; the next reset is due before 2026-12-18.
 - **Q225, Q226 and Q231 - when the add-in's AI picks a signature; answered together.** The add-in
   has a checkbox "Allow the AI to automatically choose the correct signature", on by default, and the
   AI picks the right signature - by the mail's language, for example (Q158, Q162 (b)); it is built,
@@ -644,9 +645,9 @@ way that day, because each ends in test runs. The stream that carries it is name
   on his workstation every search with no store and folder, the health check and the reading of an
   index hit failed with 0x80040111, which from a store means that its logon failed. A read-only
   check through the session's own OutlookAI tools on 2026-11-30 found the fault gone since an Outlook
-  restart that day: the health check reached every store, a search with no store or folder ran its
-  live sweep, and the folder list returned every store. Reading a search hit was not tested, because
-  it opens an item. One sample.
+  restart: the health check reached every store, a search with no store or folder ran its live sweep,
+  and the folder list returned every store. Reading a search hit was not tested, because it opens an
+  item. One sample. The check did not establish which store had failed.
 - **Q243 - one store that will not open breaks every unscoped search, a bug on master too.** OutlookAI
   walks Outlook's list of stores for several jobs. Fetching a store Outlook cannot open fails, and the
   walk is not protected at that call, so the whole job fails: a search with no store and folder, the
