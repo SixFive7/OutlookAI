@@ -54,6 +54,23 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **The add-in's AI chooses a mail's signature by itself, by the language of the mail it answers.**
+  Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)): OutlookAI Settings has one tick box on
+  its Claude Code tab, "Allow the AI to automatically choose the correct signature", on unless you
+  untick it, and no signature editor, list or menu, since Outlook has its own. With it on, the AI
+  picks the signature when it writes or rewrites the body in the task pane and when you start a reply
+  or a forward, from the signatures the sending account can use - by the language of the mail being
+  answered, so that a Dutch mail gets the Dutch signature, for one. A draft opened again, yours or
+  one an agent wrote, keeps its signature until the AI rewrites its body. It changes a signature
+  Outlook or the AI put in; it adds none to a mail that has none, chooses none while a policy or a
+  deployed setting names a default, and never replaces one a person chose or changed, which it
+  checks again after the AI answered. Nothing happens as a mail is sent, and nothing in a compose
+  window nobody sees, such as one an agent's draft is written in. The choice uses the rule the MCP
+  server's drafts use for the account's signatures (`SignatureSelector.Candidates`) and the prompt
+  of "Select the best signature"; when it
+  asks the AI at all is `SignatureAutoChoice`, in OutlookAI.Core, which T1 `SignatureAutoChoiceTests`
+  pins. A reply or forward costs one more request to Claude Code as it opens.
+
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
   When Outlook stops responding, or has been starting for two minutes without finishing, every mail
   tool answers `OutlookUnresponsive` with a report that says what is stuck and why, the process ID,
@@ -119,13 +136,13 @@ published under the MIT License and stay under it.
 - ✨ **A signature can be read in full and changed in place, pictures included.**
   list_signatures with a name returns all three versions Outlook keeps of a signature - the HTML one
   for HTML mail, the RTF one for Rich Text mail and the plain text - and every picture with its file
-  path. manage_signature then changes only what it is asked to: a version sent back replaces that one
-  file, a replace edit changes a piece of text in every version that has it and keeps its
-  formatting, and pictures are added, replaced or removed one file at a time. Each file keeps the
-  encoding it was stored in. In the RTF version the pictures are embedded, and they show as
-  [[picture:1]] tokens: each token left in place becomes the same picture again, byte for byte, and
-  [[picture-file:logo.png]] embeds a new one. A new signature can be made with pictures, and its RTF
-  version then embeds them too.
+  path. manage_signature then changes only what it is asked to: the versions sent back replace their
+  own files, and an update that sends one sends every version the signature has; a replace edit
+  changes a piece of text in every version that has it and keeps its formatting; and pictures are
+  added, replaced or removed one file at a time. Each file keeps the encoding it was stored in. In
+  the RTF version the pictures are embedded, and they show as [[picture:1]] tokens: each token left
+  in place becomes the same picture again, byte for byte, and [[picture-file:logo.png]] embeds a new
+  one. A new signature can be made with pictures, and its RTF version then embeds them too.
 
 - ✨ **A default signature can be set or cleared on its own, for a named profile and account.**
   manage_signature has two new actions, set_default and clear_default. A default could only be set
@@ -138,8 +155,8 @@ published under the MIT License and stay under it.
   The draft tools take signature "none" for no signature, and update_draft takes it to remove the
   draft's signature. Left out, a draft gets the sending account's default; a named signature must be
   one the sending account can use. The answer names the signature, where it came from (asked for, the
-  account's default, a policy's default, or none), the reason in one sentence and the profile, and
-  suggests the account's own default when the draft got something else. A reply from a shared or
+  account's default, or none), the reason in one sentence and the profile, and suggests the
+  account's own default when the draft got something else. A reply from a shared or
   delegate mailbox gets no default, as before, and now says so. The tool descriptions and the
   server's instructions spell all of this out.
 
@@ -272,7 +289,8 @@ published under the MIT License and stay under it.
   because its licence covers only open-source code. In its place every build of a shipped project
   holds them to the short list of classes `Tools/Build/RiskyCalls.targets` names, each with the
   reason what it is given is safe. A risky call is a file or folder written, created, copied, moved
-  or deleted, a Windows Search query, or a program started; a file opened only to read is not one.
+  or deleted, a Windows Search query, or a program started. A file opened only to read is not one,
+  nor a handle opened only to ask Windows about a file or a folder.
   After the compiler, an MSBuild task built from `Tools/Build/RiskyCalls.cs` reads the assembly it
   wrote, so a method group, a lambda, an async method, a P/Invoke and a late-bound COM call are seen
   as a direct call is. The build fails on every such call outside the list, naming the method, the
@@ -280,14 +298,161 @@ published under the MIT License and stay under it.
   It needs no package: MSBuild compiles it against the System.Reflection.Metadata it ships with. The
   repository's `Directory.Build.targets` brings it into the add-in's old-style project and every MCP
   server project; the test suite and the two test-machine tools, which never ship, are left out.
-  The list holds twelve classes: the two search-index clients, which run only what `WsSqlBuilder`
+  The list holds thirteen classes: the two search-index clients, which run only what `WsSqlBuilder`
   builds; the audit log's two writers, and Outlook's start log beside it; the signature writer;
-  `DraftBodyFile`, into which the temporary draft-body file moved out of the COM session;
+  `ComposeDocument`, which writes and deletes only its own temporary draft bodies;
   save_attachment's `AttachmentFileWriter`, which writes only into OutlookAI's download folder
-  (Q198 (a)); the COM host's supervisor; and the add-in's Claude service, MCP registration and
-  updater. Switched on, it found no risky call in the four shipped assemblies outside those
-  classes. `T1/RiskyCallScannerTests` proves
-  on 24 controls that it sees each shape of call and passes over the reads.
+  (Q198 (a)); the COM host's supervisor; `PrivateRuntime`, which fetches the mail server's own
+  .NET runtime; and the add-in's Claude service, MCP registration and updater. Switched on, it found
+  no risky call in the five shipped assemblies outside those classes. `T1/RiskyCallScannerTests`
+  proves on 26 controls that it sees each shape of call and passes over the reads.
+
+- ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
+  Every build that is not a release carries it: the add-in through the two version attributes in
+  `Properties/AssemblyInfo.cs`, the mail server and its tools through
+  `McpServer/Directory.Build.props`. `Tools/Switch-AddInBuild.ps1` stamps it into a dev build's
+  manifests, and `Testbed/host/Publish-AddInPayload.ps1` builds at it by default and refuses it for
+  a release. The add-in's updater takes a major of 99 for a developer build and never updates one.
+  Nothing tied the six places together; the code-sharing survey counted three of them (X04).
+  Invariant 17 of `check-pinned-constants.ps1` fails when the six disagree, when their value is not
+  four parts, or when its major is not the one the updater takes for a developer build: had the
+  add-in's version moved alone, a developer build would have updated itself to the latest release in
+  the Outlook that ran it. It was broken four ways on the workstation - one place drifting, the
+  updater's major drifting, an attribute gone and a version cut to two parts - and failed each time.
+
+- ✅ **A hunting run puts a debugger on Outlook to catch the mso40uiwin32client.dll crash in a dump.**
+  Two Outlook crashes in that module on 2026-11-18 left no dump, though Windows Error Reporting's
+  local dumps were armed, and the evidence says the dump was lost inside WER.
+  `Invoke-LiveTierOnGuest.ps1 -HuntFirstChance` attaches
+  `Testbed/guest/Watch-OutlookFirstChance.ps1`, Windows' own debugging API through `Add-Type`, to
+  every Outlook of the suite's session. It writes one full dump at the first first-chance access
+  violation in `mso40uiwin32client.dll`, before any handler runs, and one at any second-chance
+  exception, and passes every exception back to Outlook; kill-on-exit is off, so Outlook outlives
+  it. Meanwhile the suite repeats the tests the two crashes struck in, the Q149 typed-text tests and
+  the reply with a signature beside the forward that failed after it, each in a dotnet test of its
+  own, for up to 20 rounds or 60 minutes or until a dump. The dumps land beside the WER evidence,
+  and the summary says how many rounds ran. Off by default, so no ordinary run has a debugger
+  attached, and refused on the Exchange VM, with a filter or with a signature step; the runner's and
+  the debugger's self-tests pin the switch, the module and every decision (runbook section 4.15).
+  `-HuntVariant` narrows the trigger down. Legs, the default, is the run above, and LegsOtherFolder
+  runs the same tests after a step that moves the main window to the Calendar. Every other variant
+  runs `T2/LiveHuntDerivedDraftTests` instead, which makes derived drafts in a loop for
+  `-HuntLegMinutes` (10 by default) or until Outlook ends, and writes one line per draft, so a run
+  counts the drafts before a crash. ProductLoop, the control, makes the product's replies and forwards
+  in the windowed Outlook. OtherFolder does the same with the main window on the Calendar, and
+  NoWindow in an Outlook that COM started with no window. NoFormPage follows the product's direct
+  route through the object model without the "Message" form page, and BareCreators calls Reply() or
+  Forward() and releases the result unsaved. Only the hunt's suite script names a variant, so the loop
+  makes nothing in any other run. With `-HuntShowEach` every draft of a loop comes after a compose
+  window shown and closed: a reply or forward made through the object model, promoted the product's
+  own way and closed discarding, which is what the typed-text tests do before each of the product's
+  drafts, and with `-HuntTypeEach` that window is displayed on screen and typed into as those tests
+  do. PersonTyping keeps a compose window open on screen and types a line into it before each of
+  the product's drafts, five drafts a window, as a person writes while an agent drafts. ColdStarts
+  ends Outlook through the shared graceful stop and starts it with no window again and again, up to a
+  hundred times a leg, and has the product make a reply and a forward in each: the one place the
+  product promotes, its first draft in an Outlook with no window, and the derived draft after it.
+  Its first run made 100 starts and 200 drafts, the product promoting the first of each start, and
+  Outlook did not crash.
+  With
+  `-HuntAblate` the typed-text tests leave out one of their steps: the new mail beside the reply and
+  the forward, reading Word's layout, the test signature, or a source mail of their own. With
+  `-HuntTraceClr` the .NET runtime's own exception events are traced on the guest with Windows'
+  logman and tracerpt, and their XML is fetched. With `-HuntPromoteAfter` each draft a loop saves,
+  the product's or NoFormPage's, is re-opened, promoted the product's own way and closed as soon as it
+  is made, which is how the typed-text tests read every draft of the product's. With `-HuntReleaseAfterClose` the typed
+  window keeps its Word document until the window is closed and lets go of it after, as the
+  typed-text tests' window and the product's own compose do; the loop otherwise let go of it first.
+  With `-HuntDisplayEach` the product makes each draft with display on, the draft tools' default, and
+  the loop closes the window the product opened, as the person it was opened for would.
+  Three of the ablations still crashed the same way, so the crash needs neither the new mails, nor
+  the layout read, nor the test signature. PersonTyping made 2,431 of the product's replies and
+  forwards beside a compose window a line was typed into before each, and Outlook did not crash.
+  A loop of the product's drafts, each after a typed window and each re-opened and promoted as soon as
+  it was made, crashed the same way in 2 and in 8 minutes; without the re-opening it made 802 and did
+  not crash, so the re-opening of the product's drafts is the step the crash needs. Re-opening and
+  promoting each of them with no window before it crashed Outlook on the 121st. The product's drafts
+  displayed as the draft tools display them by default, and closed, did not crash in 943.
+  Every hunting run also records Office's build and
+  the hunted module's file, and the summary shows both, and the summary counts the .NET exceptions
+  Outlook threw, from the debugger's log, so a return of the add-in's failing ribbon callback shows. `-HuntWithoutAddIn` turns OutlookAI's own add-in off
+  for the run, LoadBehavior 0 before Outlook starts, and the restore after the run brings the
+  checkpoint's value back. Every Outlook guest's checkpoint holds the add-in installed and loading,
+  and inside Outlook it hooks every inspector and puts its task pane on each one that is activated.
+  Each round says whether Outlook holds the .NET runtime the add-in needs. A hunt with the add-in off
+  crashed the same way in round 18, so the crash does not need it. The hunt's minutes and the
+  debugger's time limit are counted on a stopwatch: two unindexed guests' frozen clocks jumped 46
+  days to the real date in the middle of a hunt, and a deadline on the guest's clock ended both the
+  rounds and the debugger's watch there.
+
+- ✅ **A live run keeps Windows' own report of every Outlook crash beside its dumps.**
+  Two Outlook crashes on 2026-11-18, both in `mso40uiwin32client.dll` while a draft was written,
+  left an Application Error event and no dump, though the run had armed Windows Error Reporting's
+  local dumps. On a test machine the arming checked out: the keys hold what
+  `Set-OutlookCrashDumps.ps1` writes, the folder takes a dump from Outlook's own account, and
+  programs crashed by hand or reporting through `ReportFault` left a full dump with the same event.
+  A program that files its crash through WER's own calls leaves no local dump, but no Application
+  Error event either, and WER keeps no dump with any report on these machines. So both crashes took
+  Windows' own crash path and lost the dump somewhere in it, and what WER recorded about them went
+  with the restore. A run now also keeps each crash's event 1001, which names WER's report and where
+  it filed it, in `guest\crash-events.log`, and copies that report's files from the machine's and
+  each user's WER queue and archive into `wer\<guest>\`; the summary counts both. Whether the next
+  such crash leaves a dump is not settled by this (runbook section 4.15).
+
+- ✅ **A live test drives the task pane on a test machine, with a stand-in for the Claude Code CLI.**
+  Decided by the maintainer on 2026-11-18 (Q168 (b)): nothing tested the pane, so the code-sharing
+  refactor's stage S4 could not show that it still worked. T2 `LivePaneTests` has the MCP server open
+  a tagged draft with a test signature in a compose window, types an instruction into the pane and
+  clicks "Edit current draft" with the Win32 messages typing and clicking send, and reads the open
+  window back, read only. The pane's requests go to `ClaudeCliStandIn`, which the test compiles with
+  the .NET Framework's own C# compiler to where the add-in runs Claude Code, answers the body and a
+  signature name the test chose, and keeps every prompt for the test to read. It goes only onto a
+  test machine - the live opt-in and a profile that is not Production come first - never over a real
+  CLI, and is removed when the test ends, so the product needs no automation entry point. The test
+  checks that the pane still writes one paragraph a line, that its AI's signature choice (Q162 (b))
+  follows the body and replaces the agent's signature, that the chosen signature's picture is
+  embedded (D47), and that "Select the best signature" then puts in the signature the stand-in
+  names next. `LiveOutlookTestMailer` gained the read of an open draft and the close that
+  discards it, both refusing a draft without this run's tag. A test machine's checkpoint holds the
+  add-in of the day it was made, so `Testbed/host/Invoke-LiveTierOnGuest.ps1 -WithAddIn` builds the
+  tested commit's add-in with `Publish-AddInPayload.ps1`, installs it on the frozen guest before
+  Outlook starts - elevated, then one start NOT elevated to `ADDIN-READY` - and marks the run for the
+  test; a run without it gets a PROVED NOTHING line from the test, as a machine without a population
+  does. On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane wrote the
+  stand-in's four lines as 4 paragraphs, its AI replaced the agent's signature with the one the
+  stand-in named, and that signature's picture was embedded, 0 of 1 left a link (runbook section
+  2.3). Beside it, the headless tests that count Outlook's windows found two more at their end than
+  at their start in two of eleven runs, both on an indexed guest. Named, they were a tooltip and its
+  shadow, there from the moment the pane test closed its compose window. A tooltip comes up at the
+  pointer, which nobody moves on a test machine, so the pane test now moves the pointer to the
+  screen's bottom-left corner before its compose window comes up and after it closes, and lists
+  what it leaves on screen with the headless tests' own window listing.
+
+- ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
+  Outlook reads an administrator's signature policy, a default deployed in its general mail settings
+  and an account's own defaults when it starts, and the live tests run without administrator rights,
+  where a policy cannot be written. So the live runner takes `-SignatureSettings GroupPolicy` or
+  `-SignatureSettings Preference` (Q200 (a) and Q201, decided by the maintainer 2026-11-18): after
+  the clock guard and before Outlook starts, a new guest script, `Set-SignatureSettings.ps1`, run as
+  administrator, writes Group Policy's NewSignature and ReplySignature, or the same two in Outlook's
+  own MailSettings, makes the test signatures they name and gives the hub account its own defaults
+  beside them, through the shipped manage_signature. The run is narrowed to one live test, which
+  opens a new mail, a reply and a forward the way Outlook's own commands do, reads which signature
+  Outlook put in and whether its Signature button is open, and holds OutlookAI to the same. Those
+  compose windows are the kind that crashed Outlook on 2026-10-04, and the runner keeps full crash
+  dumps. The checkpoint the guest is restored to afterwards removes the setting, so the step runs
+  only from a frozen checkpoint, never on the Exchange test machine and never with a green
+  checkpoint. The values are written as expandable strings unless `-SignatureValueKind String` asks
+  for plain ones. The guest scripts that drive the MCP server share one stdio client now.
+  A third scenario, `-SignatureSettings PreferenceNoOwnNew`, gives the hub account its own default
+  for replies under the deployed setting, so a new mail shows what that setting does for an account
+  with no new-mail default of its own, and a fourth, `NoSetting`, gives it both own defaults and makes
+  no setting at all, as the control. With `-SignatureDialog` a run reads Outlook's own Signatures
+  dialog before the suite instead, through `Measure-SignatureDialog.ps1`, which presses nothing but
+  Cancel: whether its default boxes, its signature list and its buttons are open, which a second
+  live test holds OutlookAI's refusals to. It runs apart from the insert test because opening the
+  dialog under a setting rewrites the accounts' own defaults. The two probes that read Outlook's
+  dialogs share one copy of that code, `OutlookDialogUia.ps1`.
 
 - ✅ **Tests pin the start policy, lock, record, log and report, and live tests time the settle wait.**
   T1 runs every branch of the start policy over every combination of its facts, the record's and the
@@ -460,8 +625,9 @@ published under the MIT License and stay under it.
   `OutlookAI-Tier` and `CorpusProfile` recorded as the default, a draft got the running profile's
   default; a folder moved while Outlook ran was listed, written to and used by OutlookAI, and
   Outlook's own list of signatures showed what was in it. What Outlook makes of a default deployed
-  for every account could not be read: its signature settings reported no default with it or
-  without it, written while Outlook ran, so that measurement stays open.
+  for every account could not be read that way, written while Outlook ran: its signature settings
+  reported no default with it or without it. The live runner's -SignatureSettings step measured it
+  on 2026-11-18, with the setting made before Outlook starts.
 
 - ✅ **The Exchange test machine checks folders by ID without writing: 66-character IDs and find_folder.**
   Folders and stores addressed by ID (Q131-Q136) reached a real Exchange mailbox through T1 and one
@@ -932,6 +1098,34 @@ published under the MIT License and stay under it.
   under the MIT License, and some of that code is still in the add-in, so
   `THIRD-PARTY-NOTICES.txt` keeps the notice that licence asks for.
 
+- 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
+  "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
+  code the MCP server's drafts use (the code-sharing refactor's stage S4, Q154). The signature's
+  pictures are embedded in the mail now, as the server's drafts embed them: the pane inserted them as
+  links to the signature's folder on this computer, which a recipient never sees (D47). The excerpts
+  the AI chooses by are read the way the server reads them: each file in its own encoding, the HTML
+  through the server's converter to text, and a signature that has only a Rich Text rendition
+  excerpted too. The recipients the pane tells the AI about carry the SMTP address of an
+  Exchange recipient where Outlook knows it, where the pane gave the Exchange (X.500) address. The
+  draft the pane writes is laid out as before, one paragraph a line.
+
+- 📦 **Setup puts the mail server's own .NET 11 runtime in your profile, with no administrator rights.**
+  The mail server runs on .NET 11 since the maintainer moved OutlookAI to it on 2026-11-18 (Q172),
+  and the installer no longer installs a .NET runtime for the whole machine. On every install and
+  every silent update it downloads Microsoft's runtime package, about 40 MB, checks its length and
+  SHA-512 against what Microsoft publishes, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`;
+  once the runtime is there, it downloads nothing. A silent update used to skip the runtime,
+  because installing it for the whole machine needed an administrator's answer. The installer stays
+  under the updater's 50 MB limit, since the runtime is never inside it. On a machine without
+  internet, Microsoft's `dotnet-runtime-11.0.0-win-x64.zip` beside the installer is used instead,
+  checked the same way. The server looks for its own copy first and then for a .NET 11 installed
+  for the whole machine, and uninstalling removes its copy. If setup could not put the runtime in
+  place, OutlookAI Settings says so and what to do. On a test machine whose only .NET is 10, a fresh
+  install and a silent update from v3.1.0.325 each left a mail server that answered on its own
+  runtime, with no administrator rights and nothing installed for the whole machine. Uninstalled
+  there as Settings runs it, both of the uninstaller's phases ran, its own runtime went, and the
+  machine-wide .NET stayed as it was.
+
 - 🔧 **OutlookAI opens no mailbox in a newly started Outlook until it has settled (Q175).**
   Settled means at least 20 seconds old, the OutlookAI add-in finished starting inside it, and its
   main thread idle: under a tenth of a 500 ms sample, and answering a message within a second. On
@@ -1054,23 +1248,272 @@ published under the MIT License and stay under it.
   running one, and shows each account's own defaults beside the ones a draft actually gets. It asks a
   running Outlook which profile it has open, and still never starts Outlook.
 
-- 🔧 **OutlookAI follows the administrator's signature policy.**
+- 🔧 **OutlookAI follows the administrator's signature settings the way Outlook itself does.**
   When Group Policy or Cloud Policy forbids signatures, a draft gets none and manage_signature changes
-  nothing. When a policy sets the default for every account, a draft gets that one and changing an
-  account's default is refused with the reason. While such a default is in force a draft may not use
-  another signature or none, until it is measured whether Outlook allows that per message. A default
-  deployed in Outlook's own settings (Common\MailSettings) is used the same way but leaves the choice
-  per message free. OutlookAI never writes a policy.
+  nothing. A default that a policy, or Outlook's own settings (Common\MailSettings), names for new
+  mail or for replies and forwards no longer decides which signature a draft gets: the account's own
+  default does. Outlook did that on the test machines on 2026-11-18 (Q200 (a), Q201), with the
+  settings made before it started, as plain and as expandable strings: it put the account's own
+  default in a new mail, a reply and a forward, put nothing in a reply or a forward of an account
+  with no reply default of its own, and kept its Signature button open under a policy, so one message
+  may have another signature or none there too. manage_signature changes no account's default, and
+  deletes no signature, that a policy or a deployed default names (Q156): Outlook's own Signatures
+  dialog shuts its default choice, its signature list and its New button under either, and rewrites
+  every account's own defaults to the setting's as it opens, so after that the setting's signature
+  goes in. With no setting the dialog leaves all of it open and changes nothing. OutlookAI never
+  writes a policy.
 
 - 🔧 **Signatures kept in an Exchange mailbox are left to Outlook.**
   Microsoft 365 Apps from Version 2303 can keep an Exchange Online account's signatures in its
   mailbox, with a copy on the computer named "Name (address)". OutlookAI treats that as possible on
   Microsoft 365 Apps unless DisableRoamingSignatures is set, and on perpetual Office, such as the
-  Office LTSC 2024 the test machines run, only where Outlook's own copies show it: LTSC 2024 showed no
-  sign of it on the Exchange test machine. Where an account's signatures may live in its mailbox,
+  Office LTSC 2024 the test machines run, only where Outlook's own copies show it. LTSC 2024 roams
+  too: on the Exchange test machine it showed no sign of it while the testbed's connected-experience
+  policy values were set, and had a signature from Outlook on the web within about three minutes once
+  they were removed, as such a copy. Where an account's signatures may live in its mailbox,
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- ♻️ **Five testbed scripts look at windows through Core's window calls (Q171).**
+  `Set-OutlookProgrammaticAccess.ps1`'s prompt watch, `Measure-TrustRemoval.ps1`,
+  `Measure-PinWindows.ps1`, `Start-OutlookUnelevated.ps1`'s starter and `Restart-Guest.ps1`'s quit
+  script each declared four to six of the window calls Core declares - EnumWindows,
+  GetWindowThreadProcessId, GetClassName, IsWindowVisible, IsWindow, IsIconic and GetWindowRect - in
+  C# of their own: 26 declarations, with five copies of the callback and two of the window
+  rectangle, P10 in the code-sharing survey. Core, the add-in and the tests have declared those
+  calls once, in `NativeWindows`, since the refactor's stage S4. Each script now compiles
+  `McpServer/OutlookAI.Core/AddIn/NativeWindows.cs` after its own C# in one Add-Type, as the release
+  script compiles `InstallerSignature.cs`, and keeps only the calls nobody else makes. The quit
+  script's read of Outlook's elevation from its token, which sat beside its window calls, is the
+  scripts' shared `Get-ProcessElevation` now, defined on the guest from its text in the quit
+  script's preamble. The file is C# 5 with its usings inside its namespace, so it
+  compiles after a script's own source in Windows PowerShell 5.1; its one part that is not, the way
+  from an Outlook window object to its window, moved to `NativeWindows.OleWindow.cs`, which only
+  Core compiles. A script reads the file beside itself on a guest, or from the checkout it runs in,
+  through `Get-NativeWindowsSource` in `Testbed/guest/ScriptHelpers.ps1`. The live runner, the
+  trust-removal probe's runner and step 4a of `Testbed/README.md` stage it with the guest scripts,
+  and `Restart-Guest.ps1` sends it to the guest inside the quit script. Invariant 16 of
+  `check-pinned-constants.ps1` fails when a script under `Testbed/` declares EnumWindows again, when
+  fewer than five compile the file, or when a route to a guest leaves it out. As the maintainer
+  decided on 2026-11-18 (Q171 (c)).
+
+- 📦 **The add-in's two builds share one set of guards, so each does what only one of them did.**
+  `Testbed/host/Publish-AddInPayload.ps1`, which builds every release and the test machines' add-in,
+  and `Tools/Switch-AddInBuild.ps1`, which builds a dev build for the maintainer's own Outlook, are
+  the two scripts that may build the add-in (Q81), and each restated the build's three guards and the
+  helpers around them: 21 functions, 6 of them alike and 15 drifted apart. They are one copy now, in
+  `Testbed/host/AddInBuild.ps1`, with the values the guards rest on, and
+  `Tools/Checks/check-powershell-51.ps1` check 4 holds them to it (Q154). Where the copies had
+  drifted, each build now does what only one did. The release's build pins Visual Studio's
+  registering behaviour off (`BuildingInsideVisualStudio=false`), as the dev build always had, so
+  a value in the environment cannot let `OutlookAI.csproj` register a build. And the dev build's
+  comparison of its stand-ins with Visual Studio's own VSTO targets (`-CompareInstalledTargets`, D7
+  (c)) also checks that the targets still call each writing task and still put
+  `RegisterOfficeAddin` and `VisualStudioForApplicationsBuild` on PrepareForRun, as the release's
+  did: eight checks where it made three. Each script keeps its own stand-ins' sentinel, throwaway
+  certificate and messages, and the dev build's self-test feeds the comparison the release's
+  synthetic targets.
+
+- ✅ **The guest scripts' copies of the test tag, prefix and account classes are held to the C# (Q171).**
+  Five guest scripts spell out values the C# holds, because they run on the test guests with no
+  assembly of this repository loaded. `Install-MailSink.ps1` writes the live tier's subject tag
+  `[OutlookAI-McpTest]`, `Measure-SignatureDialog.ps1` and `Measure-SignatureRoaming.ps1` the test
+  signatures' prefix `OutlookAI-McpTest-`, `Add-IdentityAccount.ps1` the POP3 account class, and
+  `ScriptHelpers.ps1`'s `Test-IsMailAccountEntry` the MAPI service class with the five data-file and
+  address-book service names. Nothing compared them. The new T1 `ScriptConstantCopyTests` reads
+  each declaration and holds it to `LiveOutlookTestMailer.SubjectTag`,
+  `SignatureCatalog.TestSignaturePrefix` and `ProfileAccountEntries`' classes and service names, and
+  changes no script: Q171's checked copies, settled for these on 2026-11-20.
+  `Connect-ExchangeAccount.ps1`'s `AccountType -eq 0` is not among them, because no C# here reads an
+  account's type, so it copies nothing.
+
+- ♻️ **Core and the testbed's settings script share one copy of their Windows file calls (Q171).**
+  `Testbed/host/New-LiveTestSettings.ps1` makes sure the file it writes does not really land in a
+  `live-fixtures` folder: it opens the folder for no access, asks Windows for its final path and
+  counts a file's hard links. It declared those calls in C# of its own, and took the `\\?\` prefix
+  off the final path again in PowerShell. Core makes the same calls in three places: the attachment
+  writer's folder check, which reads a folder's final path and strips the prefix the same way, the
+  audit log's identity of its file, which reads the same file information, and `Kernel32`'s
+  `CreateFileW`. They are one public C# 5 file now, `McpServer/OutlookAI.Core/Interop/Win32File.cs`:
+  the open, the final path with its prefix strip, the file information and `CreateFileW`, each
+  loading kernel32.dll from System32 only. Core's three use it, and the script compiles it in the
+  same Add-Type as its probe class, which keeps only the 8.3 short name Core has no use for. As the
+  maintainer decided on 2026-11-18 (Q171 (c)). The add-in reaches none of it, since it names nothing
+  of Core outside `OutlookAI.Core.AddIn` (check-pinned-constants.ps1, check 15).
+
+- ♻️ **A release checks the installer's signature with the updater's own code (Q171).**
+  Before an installed copy's updater runs an installer it has downloaded, WinVerifyTrust has to
+  answer 0 or CERT_E_UNTRUSTEDROOT - the answer a valid signature by the self-signed release
+  certificate gets - and the signer has to be the pinned certificate. `Tools/Publish-Release.ps1`
+  makes the same check of the installer it has just signed, and did so with a C# copy of the call
+  and the rule restated in PowerShell; its copy lacked the updater's fail-closed answer for a call
+  that throws. The check is now `InstallerSignature`, in OutlookAI.Core's add-in part: the add-in
+  calls it, and the release script compiles the same file with Add-Type, as the maintainer decided
+  on 2026-11-18 (Q171 (c)). The file is therefore C# 5, the language Windows PowerShell 5.1's
+  Add-Type compiles, and names nothing else of Core. Its call loads wintrust.dll from System32 only,
+  which Core and the add-in already required of every call they make and nothing required of what
+  Add-Type compiles. A refusal names what the update line would show, as in "every installed copy
+  would refuse this installer: Installer was not signed by the expected OutlookAI certificate."
+  Nothing outside Outlook ran the updater's check before; the new T1 `InstallerSignatureTests` pin
+  the rule against WinVerifyTrust answers written out by hand, and run the call on a file with no
+  signature, a missing file and the .NET runtime's own core library, which Microsoft signs.
+
+- ♻️ **A failed COM call is described in one place, where nine catch blocks wrote out its text (Q154).**
+  The COM session and the mail service named a failed call as "COMException 0x" and its HRESULT in
+  eight digits in nine catch blocks, each writing out the text of the shared
+  `ComObjects.DescribeFailure` - which the add-in's compose code and the rest of the COM session
+  already call - rather than calling it. They call it now, and say what they said before. The hex
+  stage of the code-sharing refactor found them.
+
+- ♻️ **Bytes are written as hex and read back in one place, and no id or hash changes case (Q154).**
+  The code-sharing refactor's hex stage. Nine writers of bytes as hexadecimal, six of a SHA-256,
+  two of a number and three readers each had their own copy - in the entry and store ids, the index
+  search's rows, the special and archive folders, the profile's sections, the COM session's tables
+  and properties, the send confirmation, the update_draft intents, the page tokens, the audit log,
+  a signature's RTF pictures and the private runtime's download check - and they all use Core's
+  `Hex` now, as do the server's and the corpus tool's calls of .NET's own writer. Each caller names
+  the case it writes, the one it wrote before: uppercase for every id, as Outlook writes an entry
+  id, and lowercase for the hashes and tokens that were. Five of those outputs were pinned first, to
+  values computed outside OutlookAI, and held before the fold and after it: the send confirmation's
+  hash, the update_draft intent key, a page token, the audit log's writer mutex and the picture
+  SHA-256 list_signatures reports. The reader of a conversation index, which .NET's hex number
+  parsing let take a space inside a byte, refuses one now, as the store id's reader did: all three
+  of its sources are Outlook's own `ConversationIndex` property, which Outlook writes as two digits
+  a byte with nothing between them. Three checks of hexadecimal digits that stage S6 had missed -
+  in a profile section's registry key, a resumable search's token and the audit log's reading of a
+  CRC - use `Hex` too, and the COM session reads a binary value that comes as an array of
+  single bytes in one place, where it had two copies. What stays is .NET's own formatting and
+  parsing of a number in a message or an escape, such as an HRESULT, a character's code or a store
+  hash's digits.
+
+- ♻️ **The mail server keeps one copy of what it had written two to five times over (Q154).**
+  The code-sharing refactor's stage S6 folds the server's own repetition that the survey of
+  2026-11-17 found, its groups S01 to S14. The index search and the exhaustive scan check a search
+  term through one rule, `SearchTermRules`, where each had a copy that differed only in how it
+  refused a bare `*`: both now say "Bare '*' is not a valid term." The index search renders its
+  dates with the exhaustive scan's `DaslDateLiteral`, the same format and the same rule for a local
+  time. Hexadecimal digits are checked in one place, `Hex`, in the add-in's part of OutlookAI.Core,
+  where the add-in's editor of `~/.claude.json` finds it too; the five copies differed in what they
+  made of an empty string, and each caller now says. The send confirmations, the resumable searches
+  and the update_draft intents make their random tokens with `Hex.NewRandom` and list their expired
+  entries with `ExpiringEntries`, where each had its own copy of both. Everything that lives under
+  `%LOCALAPPDATA%\OutlookAI` - the audit log, the session registry, Outlook's start log, attachment
+  downloads, signature backups, the add-in's temporary HTML and the private .NET runtime - finds
+  that folder through `SharedState.Root`, where six places built it; the check that no test names
+  the real audit log watches that name too. The COM session opens an item by its EntryID in one
+  place, `OpenItem`, where 21 work items wrote out the two calls; checks a mail item through
+  `OpenMailItem`; and reads where a moved item is through `ReadMoveOrigin`, for both moves.
+  move_mail and archive_mail walk their batch through one `MoveBatch`, and the index store map
+  decides a store found by name and one found by identity through one `DecideStoreMatch`. The corpus
+  tool's PNG writer takes its CRC-32 from the audit log's `AuditCrc32` and its designated Calendar,
+  Contacts and Tasks from the product's `SpecialFolders.OpenDesignated`, where it kept copies of
+  both; its build and re-index write one manifest header, its two populations one conversation
+  message, and its date and placement probes pick their rung through one `CorpusProbeLadder`. The
+  draft tools' descriptions that two or three tools wrote out word for word are constants, and the
+  writing rules each tool checked before its call are one `WritingDraftAsync`. Left as they are,
+  with their reasons in the TODO list: the two draft results' shared fields and the draft tools'
+  parameter lists. The COM host's supervisor, which declared the same six parameters for its gated
+  call and for its call past the gates, has one `InvokeAsync` since S13; its own warm-up and
+  liveness probe call it with `throughGates: false`. The corpus tool's thirteen operations, which
+  each opened Outlook, its namespace and its stores and released them the same way, do it through
+  one `WithOutlook` since S5b, the twelve that work in one store through `WithCorpusStore` on it.
+  The product's session, the live tests' mailer, the compose drafts and the corpus tool start
+  Outlook and find a store by its name through one `OutlookAutomation`, and the mailer and the
+  corpus tool release a COM object through Core's `ComObjects.Release`, where each kept a copy.
+  Since S6, Core declares each Win32 call once: the audit log's opening of its file and the
+  attachment writer's of a folder or a file were one declaration written twice, as were the session
+  registry's and the start observer's closing of a handle, and the audit log declared the current
+  process's id beside the one the add-in's window calls declare.
+
+- ♻️ **The live tests end and restart Outlook through one shared helper.**
+  The compose measurement's stop in `LiveComposeProbe`, whose `Application.Quit()` from a client
+  holding nothing else was private there, and the quit protocol `LiveDisconnectRecoveryTests`
+  carries are folded into `T2/LiveOutlookRestart.cs`, so AGENTS.md's rule 7 for Outlook is kept in
+  one place. The Inspector and Outbox counts come first, and an Outlook that ends by itself while
+  they are read ends the stop: in the Q149 smoke on 2026-11-18 a cell's stop met the Outlook the
+  cell before had just let go of, and the product's start guard reported it as an Outlook that
+  exited while it started. An Outlook that ends by itself while the stop first waits for it gets the
+  same five seconds before the next start as one a rung ended, where it used to get none: in that
+  smoke a start less than a second after such an exit was followed by a crash in
+  `mso40uiwin32client.dll`, though whether the one caused the other is not known. A step the stop
+  and the compose measurement bound in time throws its own failure, as a direct call would.
+  `Task.Wait` handed it on inside an `AggregateException`, which no catch around such a step looks
+  for, so the stop's catches never matched, and a compose that threw failed the whole Q149 test
+  instead of being recorded as its cell's result. A person's windows are closed only after three
+  minutes without input. The rungs go in order: WM_CLOSE to Outlook's windows, its hidden Explorers
+  closed, then `Application.Quit()`, and Outlook is never killed. One rung is new, for a window-less
+  Outlook that a client still holds, which `Application.Quit()` would only park: one Explorer shown
+  through the product's goto surface and closed the way a user closes it, as the disconnect test
+  ends Outlook. It counts only this Windows session's Outlook, by the product's own rule. A start
+  opens Outlook with its window through the shell, as the guest runner does, so the Outlook inherits
+  no handle of the test host: one the test host started itself held a live run's output pipe open
+  for 50 minutes after its suite had finished (Exchange VM, 2026-11-18). The measurement stops and
+  starts Outlook through it. The disconnect test keeps its own scenario, which is what it tests, and
+  takes from it its window probe, its Outbox refusal, its user-protection meanings and its one test
+  for a session that died under a call, the `ObjectDisposedException` it met on the Exchange test
+  machine among them (runbook section 4.4a, run 8). `T1/LiveOutlookRestartTests` pins the order of
+  the rungs, that test for a dead session, that a bounded step throws its own failure and not a
+  wrapper, that an Outlook that ended by itself is settled before the stop returns, and that nothing
+  in it kills Outlook.
+
+- ✅ **The testbed can build an installer that carries the mail server, to test the installed product.**
+  `Testbed/host/Publish-AddInPayload.ps1 -WithServer` publishes the mail server and
+  `OutlookAI.RuntimeSetup` into a testbed build's installer, as a release does, signed with the
+  throwaway certificate and versioned 99.99.99.0 like every testbed build. It proved the private
+  .NET 11 runtime on `OutlookAI-Unindexed2` (Q172, runbook section 4.12): a fresh install and a
+  silent update from v3.1.0.325, each run as the logged-on user without administrator rights, left
+  the runtime in place, the server answering `initialize` and `tools/list` on it, and the COM host
+  starting on it through `DOTNET_ROOT`, which without that variable refused to start there.
+
+- ⬆️ **The mail server, its tests and its tools build for .NET 11, and the add-in as C# 15 (Q172).**
+  The maintainer moved OutlookAI to .NET 11 on 2026-11-18. Every project under `McpServer/` targets
+  `net11.0-windows`, `OutlookAI.Core` and the audit-log stress writer keep their `net48` target
+  beside it, and the security analysers run at `11.0-all`, whose 94 rules are the ones `10.0-all`
+  ran, so the build found nothing new. System.Data.OleDb, Microsoft.Extensions.Hosting and
+  System.Drawing.Common move from 10.0.10 to 11.0.0 with it - OleDb's 11.0.0 still carries the .NET
+  Framework asset Core's `net48` build uses - and `Tools/Test-VulnerablePackages.ps1` finds no known
+  vulnerability in any package of the seven projects. The VSTO add-in stays on .NET Framework 4.8,
+  because a VSTO add-in cannot run on modern .NET, and compiles as C# 15 instead of the C# 7.3 a
+  .NET Framework project gets by default; `Properties/LanguageFeatureStandIns.cs` declares, as
+  source, the few types records, init accessors, required members and argument-expression guards
+  look up by name, and a feature that needs the modern runtime the compiler refuses there. What a
+  user sees of it is the runtime setup now brings for the mail server.
+
+- ✅ **A compose test names each window it finds on screen, at its start and in its failure.**
+  `LiveHeadlessComposeParityTests` failed twice on 2026-11-18 with "user-visible windows 1 -> 3" and
+  nothing else: it counted the windows, so nobody could say what the two new ones were. And some runs
+  found the two already showing when the tests began, counted 3 -> 3 and passed. Both of its tests
+  now list the counted windows in their output as they start, and again after composing, through
+  `ComposeSurface.UserVisibleWindowHandles`, a read-only list made with the count's own filter; when
+  the count goes up, the failure names them too, as does the first test's check that a window-less
+  Outlook starts with none. Each window is given by its class (`rctrl_renwnd32` is Outlook's own, a
+  compose window among them), its title with everything but the window's kind reduced to the test
+  tag and a hash, its process, its rectangle, whether it is cloaked or minimised, when it was read,
+  and whether it is new. The count and the list are set side by side, so a drift between their
+  filters shows. What the tests assert is unchanged.
+
+- ✅ **The test machines carry the .NET 11 SDK beside .NET 10, on new checkpoints (Q172).**
+  OutlookAI is moving to .NET 11 (Q172), and nothing on .NET 11 can be tested until the test
+  machines have its SDK. Each of the three build machines has a new base checkpoint,
+  `CP-04-SDK11-TEST-READY-UTC`, which the build runner now restores: SDK 11.0.100 and, beside it,
+  .NET 10's SDK 10.0.404, both staged as media and held to the SHA-512 in Microsoft's release
+  metadata. SDK 10.0.404 is there because a branch still on .NET 10 is built by the newest SDK on
+  the machine, and SDK 11 builds .NET 10 against the 10.0.15 targeting packs, which a machine with
+  no network has only from that SDK; it replaced 10.0.401 in place. Each build machine made its own
+  checkpoint by the same steps, one at a time, each under the runner's lock and a lease. The
+  Exchange test machine has both SDKs too, in a new checkpoint, `CP-10-SDK11`, made on the one with
+  Office re-armed. The two Outlook test machines have new frozen-clock checkpoints with
+  SDK 11 beside 10.0.401 (10.0.404's install took 7 minutes, more than the indexed machine's clock
+  margin allows); the live runner restores them since the code moved to .NET 11, because there a
+  .NET 10 branch would lack those packs, and the clones of those two machines are new copies of
+  them, `OutlookAI-Indexed3` and `OutlookAI-Unindexed3`. Every old checkpoint, and the clones that
+  copy the old ones, stay for the branches whose runners still name them. `Install-DotnetSdk.ps1`
+  installs SDK 11 by default, builds its probe for the major it is asked about and pins that SDK
+  there, and installs without verifying for a frozen machine, where every second before the
+  checkpoint moves its clock. The live runner
+  names the SDK each machine's install step must find, and a relative output folder no longer
+  breaks the live-tier payload's offline feed check.
 
 - 📝 **The README's section on Outlook's lifetime and tray icon describes the lifetime pin.**
   It was written before pins existed. It now says that the first draft written in an Outlook with no
@@ -1087,33 +1530,12 @@ published under the MIT License and stay under it.
   ms, which on the test machines took neither the foreground nor a key from a person typing in
   another program, and no later draft shows anything.
 
-- ✅ **The test machines carry the .NET 11 SDK beside .NET 10, on new checkpoints (Q172).**
-  OutlookAI is moving to .NET 11 (Q172), and nothing on .NET 11 can be tested until the test
-  machines have its SDK. Each of the three build machines has a new base checkpoint,
-  `CP-04-SDK11-TEST-READY-UTC`, which the build runner now restores: SDK 11.0.100 and, beside it,
-  .NET 10's SDK 10.0.404, both staged as media and held to the SHA-512 in Microsoft's release
-  metadata. SDK 10.0.404 is there because a branch still on .NET 10 is built by the newest SDK on
-  the machine, and SDK 11 builds .NET 10 against the 10.0.15 targeting packs, which a machine with
-  no network has only from that SDK; it replaced 10.0.401 in place. Each build machine made its own
-  checkpoint by the same steps, one at a time, each under the runner's lock and a lease. The
-  Exchange test machine has both SDKs too, in a new checkpoint, `CP-10-SDK11`, made on the one with
-  Office re-armed. The two Outlook test machines have new frozen-clock checkpoints with
-  SDK 11 beside 10.0.401 (10.0.404's install took 7 minutes, more than the indexed machine's clock
-  margin allows); the live runner moves to them in the change that moves the code to .NET 11,
-  because there a .NET 10 branch would lack those packs. Every old checkpoint stays for the
-  branches whose runners still name it. `Install-DotnetSdk.ps1` installs SDK 11 by default, builds
-  its probe for the major it is asked about and pins that SDK there, and installs without verifying
-  for a frozen machine, where every second before the checkpoint moves its clock. The live runner
-  names the SDK each machine's install step must find, still .NET 10's until the code moves, and a
-  relative output folder no longer breaks the live-tier payload's offline feed check.
-
 - ♻️ **The scripts share one copy of the helpers they restated, in Testbed/guest/ScriptHelpers.ps1 (Q166).**
   Seventeen scripts each declared the same `Invoke-NativeCommand`, the wrapper every program call
   goes through so that Windows PowerShell 5.1 cannot end a script on the first line a program writes
-  to stderr. Thirteen of them now dot-source it from `Testbed/guest/ScriptHelpers.ps1`, where
+  to stderr. All seventeen now dot-source it from `Testbed/guest/ScriptHelpers.ps1`, where
   decision 215 (a) put the helpers the scripts share, so that every route that carries the guest
-  scripts to a test machine carries the file too; the two test runners and the two guest scripts
-  left fold with the steps that prove them by a real run. It is a dot-sourced file and not a module
+  scripts to a test machine carries the file too. It is a dot-sourced file and not a module
   because a module does not pass the caller's error settings through: measured 2026-11-18, a script
   running a program through the wrapper from a module died on that first stderr line under Windows
   PowerShell 5.1, and came back with the program's exit code when the same function was dot-sourced.
@@ -1136,7 +1558,93 @@ published under the MIT License and stay under it.
   without the time now share `Write-ReportLine`. The mail sink's installer, whose log starts only
   once its guards have passed, calls its own `Write-SinkLog`, and the build-VM runner, which
   reaches the VM on its own and appends to its log in a way the host can read while it grows, its
-  own `Write-RunLog`.
+  own `Write-RunLog`. `Say` appends only to the log of the script that calls it, read as
+  `$script:LogPath`: it used to take `$LogPath` from whichever script up the chain had one, so
+  `Publish-LiveTierPayload.ps1`, which keeps no log, wrote its progress into the live runner's
+  run.log as well, which a live run showed on 2026-11-18. The live tier's runner and the
+  trust-removal probe, the last two runners with copies, dot-source the file too, for their program
+  calls, `Say` and `Stop-Refused`, and share with the build-VM runner `Format-Seconds`, which in the
+  live runner had shown 59.6 s as "60 s", the run directory's name (`New-RunId`, which takes the
+  guest's kind or the probe's scenario as a label), the TRX reader (`ConvertFrom-TrxText`), the lease
+  decision (`Get-LeaseDecision`, now handed the run's whole lease reason) and the exit code of a
+  task on a guest (`Get-TaskExit`, whose line the probe now writes as the live runner does). The
+  clone maker's `Stop-Refused` went the same way. What the live runner and the probe each wrote out
+  about a guest - its Hyper-V id, its state, the wait for its heartbeat and the restore of a
+  checkpoint over it - is `Get-TestbedVmId`, `Get-TestbedVmState`, `Wait-TestbedHeartbeat` and
+  `Restore-TestbedCheckpoint` in `Testbed/host/TestbedPool.ps1`, beside the narrow queries they ask,
+  and the build-VM runner waits for its heartbeat through the same function. So the probe now saves
+  a running guest before it restores a checkpoint over it, as the live runner has since 2026-11-18,
+  and asks for a heartbeat with one narrow query where it asked 23 WMI operations. `Restart-Guest.ps1`
+  and `Set-GuestClockFrozen.ps1`, which print what a heartbeat reads, share `Get-VmHeartbeatStatus`.
+  Check 4 now holds the host's pool and lease files, `TestbedPool.ps1` and `TestbedLeasePath.ps1`, to
+  one copy as well. The guest guard went the same way: whether a session is a test guest's - its
+  account and the prefix of its computer name - and the refusal a script throws on any other machine
+  are `Test-GuestIdentity` and `Assert-TestbedGuestIdentity` in the shared file, which each script
+  hands its own words for what it would have done there. Five guest scripts call them from the file;
+  five that reach a machine on their own - the first-logon script, the SDK and mail sink installers,
+  the crash-dump arming and the unelevated Outlook start - keep copies check 4 holds identical. Where
+  a guard took an empty prefix to match every computer name, the shared one refuses it, and the
+  Exchange VM's three measurements and the Outlook start now refuse in the same words as the rest.
+  `check-testbed-references` check 9 accepts the shared guard only after the script dot-sources the
+  file, and fails a shared guard that stops reading the account or stops throwing; both failures were
+  made on a scratch copy, and it reported each. The Outlook profile scripts' helpers went the same
+  way: whether a registry key is a real Outlook hive or the installer's shell, the note on the other
+  hives, the hives and the profiles on a machine, the profile a .prf names and whether a profile
+  entry is a mail account were restated in `New-OutlookProfile.ps1`, `Set-DefaultOutlookProfile.ps1`,
+  `New-TierProfile.ps1` and `Build-Corpus.ps1`, two to four copies each, and are one copy in the
+  shared file now; each script keeps the Office constants they read. `Build-Corpus.ps1`'s
+  `Write-Preflight` and `Reset-HubPopulation.ps1`'s `Write-Line`, one three-line function under two
+  names, are the shared `Write-LogLine`. And check 4 now reads a function defined inside another one,
+  as a self-test's helpers are, as well as one at the top of a script: a scratch copy that hid a copy
+  of a shared helper inside a self-test failed it. The other guest guards went the same way: whether
+  the session is elevated, whether PowerShell is 64-bit and whether Outlook is running are
+  `Assert-Elevated`, `Assert-Bitness` and `Assert-OutlookNotRunning` in the shared file, each refusing
+  in one form with the words its script hands it, in place of ten copies in six files, two of them
+  named `Assert-OutlookClosed` and one written inline. The profile writers' reason is said once, in
+  `OutlookMapiInterop.ps1`, and the SDK and mail sink installers keep copies check 4 holds identical. The choice of the hive a profile script works in (`Select-OutlookHive`,
+  two copies and an older one in `Build-Corpus.ps1`, which now reads the shared one's choice) and
+  what `-Verify` does about ImportPRF (`Resolve-ImportPrfClearance`, two copies) are one copy too,
+  and so is the one helper of the self-tests with a single form, `ConvertTo-SelfTestText`, which four
+  of them compared values by. The measurements' short hash went the same way: the two scripts on the
+  Exchange machine that print a value they may not show as a SHA-256 prefix each had their own
+  `Get-ShortHash`, one of 12 digits that ignores case and one of 8 that keeps it, and both call the
+  shared one now, each saying which it needs, so every hash they print is the one they printed before.
+  The second's hash call is proven by its self-test alone, which pins the exact digits: that script
+  runs only on the Exchange machine. The attach to a running Outlook went the same way. Four scripts
+  attached each their own way - `Reset-HubPopulation.ps1` through the Running Object Table and then
+  the class factory, `OutlookDialogUia.ps1`'s dialog helper through the class factory once it had
+  seen Outlook run in its session, and `Measure-FolderIdResolution.ps1` and
+  `Measure-SignatureRoaming.ps1` through the table alone, which an Outlook that has not yet lost the
+  focus is not in: the first could not attach on a test machine where Outlook had just started. All
+  four use `Connect-RunningOutlook` now, which asks the table first and the class factory only once an
+  OUTLOOK.EXE runs in the caller's own session, so it never starts one, and says which way it went.
+  The MCP server's stdio client is one copy too: `Invoke-GuestMeasure.ps1`, kept as
+  found until then, and `Measure-PinWindows.ps1`, whose sessions were a C# class of its own, both use
+  `Testbed/guest/McpStdioClient.ps1`. It took on what the second did that it did not: a read still
+  waiting when a reply's time runs out is kept for the next one, where the next read used to throw; a
+  server starts without the initialize for a caller that times it; a request goes out now and its
+  reply is read later; a silence can give back nothing instead of throwing; a reply must carry a
+  result or an error; and the end of the server's standard error is waited for. A server that cannot
+  be initialized is stopped, and the error says what it wrote. `Set-SignatureSettings.ps1`'s
+  self-test now talks to a stand-in server through it as well as checking its pure parts. The read
+  of whether another process's token is elevated, 1 or 0, or -1 when it cannot be read, was a class
+  of its own in four scripts, five times, and is `Get-ProcessElevation` in the shared file now.
+  `Register-InteractiveTask.ps1` dot-sources the file, which the trust-removal probe stages beside
+  it; the add-in installer's first-run job and `Restart-Guest.ps1`'s read of a guest's state run
+  where the file's functions are not, and are handed its text; and the unelevated Outlook start,
+  which travels alone, keeps a copy check 4 holds identical. `Restart-Guest.ps1`'s quit script kept
+  its own, inside the class that holds its window calls, until those calls became Core's: it is
+  handed the function's text too, in the preamble it runs after. The add-in's VSTO trust and
+  payload helpers went the same way: the guest's installer,
+  `Tools/Switch-AddInBuild.ps1` and `Testbed/host/Publish-AddInPayload.ps1` each restated how the VSTO
+  runtime keys and compares a trust entry, the key a signed manifest carries, how two keys compare,
+  the trust entries, Outlook's hard-disable list and the payload manifest's text forms, twelve
+  functions in 24 copies, and call one copy in the shared file now. The manifest check the builder
+  and the installer each had is one function: the builder hands it the pinned VSTO runtime and the
+  contract files, and it then holds the manifest to both, as the builder's copy did; the installer
+  hands it neither, and it checks the rest, as the installer's did, which compares each contract
+  file with the suite's itself and reports a drift. The trust entries' reader takes its registry
+  key, where the installer's copy read the script's own.
 
 - 📝 **If Office's own grace reset fails, the Exchange test machine may get Microsoft 365 Apps (Q206).**
   The maintainer's decision Q206, 2026-11-18, now in AGENTS.md beside the machine's internet
@@ -1149,7 +1657,7 @@ published under the MIT License and stay under it.
   maintainer supplies. Every other condition of the exception stands. `QUESTIONS.md` records the
   decision with his other answers of that day, to Q138, Q163 to Q182 and Q194 to Q215.
 
-- ♻️ **The test suite keeps one copy of each stand-in its files share, and of its paths (Q154).**
+- ♻️ **The test suite keeps one copy of each stand-in, helper and Win32 call its files share (Q154).**
   Nineteen test files each declared a stand-in for Outlook's connection that runs an operation
   straight against a fake session, seventeen of them byte for byte, and the suite held six more
   copies of it and of two other such stand-ins under four other names. Thirteen declared a stand-in
@@ -1161,35 +1669,62 @@ published under the MIT License and stay under it.
   reported as not connected while an operation still runs, and every operation refused as by an
   Outlook that does not answer), `DeadGateway`, `RecordingGateway`, `StubIndexClient`, which the
   three suites whose index answers in its own way derive from, `IndexRows`, `RepoPaths`, moved
-  there, and `ExampleLiveSettings`. `StoreIndexHashScopeTests` keeps its own index stand-in, which
-  answers different questions. Thirteen of the checks that read the suite's own compiled code or
-  source carried private copies of the same reading helpers - a walk over a method's instructions,
+  there, and `ExampleLiveSettings`. The settings template's tests and
+  `Testbed/host/New-LiveTestSettings.ps1`'s self-test each wrote out the same synthetic guest's
+  values, 36 lines of JSON; both read one committed fixture now,
+  `Testbed/live-test-settings.synthetic.json`, which check 8 of `check-testbed-references.ps1` holds
+  to the template's fields and to `.invalid` addresses. `StoreIndexHashScopeTests` keeps its own
+  index stand-in, which answers different questions. Thirteen of the checks that read the suite's
+  own compiled code or source carried private copies of the same reading helpers - a walk over a
+  method's instructions,
   the Category=Live trait, a collection attribute's argument, a live test's source file and the body
   of one member in it - and now share `IlReader`, moved there from `T1/`, `Traits` and `SourceText`;
   three of them read the instructions byte by byte, and now walk the opcodes as the others did.
   Smaller copies went the same way: the in-memory prompt registry (`FakePromptRegistry`, which also
   replaces the narrower one `PromptLintTests` kept), the setter of a stand-in's out parameter
-  (`ProxyArgs`), settings naming only the hub (`HubOnlyLiveSettings`) and a PST store's EntryID
-  (`TestFolders.PstStoreEntryId`). Six suites around the sweep and the exhaustive scan spelled out
-  the same one-mailbox profile - its SID, store, index prefix and frontier - and three of them its
-  mail, its sweep, an exhaustive search of its Inbox and a session that answers the store list, the
-  sweep and the scan as well: `AliceMailbox` holds it once, and `ThreadWalks` the conversation walks
-  three thread suites each built. The live tier went the same way. Its test tag is spelled once,
-  in `LiveOutlookTestMailer.TagText`, which the bracketed subject tag and the test-folder prefix
-  are made of, and the mailer's ten inline ordinal tag checks, and four more elsewhere, now ask one
-  ordinal predicate, `CarriesSubjectTag`; the reading filters that leave test items out of a
-  search, a census or a ground truth ask `MentionsSubjectTag`, which ignores letter case as each of
-  them did. A test's tagged subject is built once (`TaggedSubject`). `LiveDraftChecks` holds the
-  draft suites' reads of a draft and of where its body sits, which seven suites restated in up to
-  four copies each; `LiveDraftCleanup` deletes their drafts and proves none is left; the folder
-  suites' clean-up and zero-artifact proof are methods of the fixture they share; the two
-  post-suite sweeps run one proof, `LiveArtifactSweep.ProveNoTaggedArtifactRemains`; `AuditLines`
-  reads the audit lines six suites counted, each still naming which log; the stdio suites read the
-  tool surface through `ToolShapes`; the corpus helpers live in `HubCorpus`, scratch files go
-  through `ScratchFiles`, a store's id through `LiveIds`, an index scope through `LiveIndexScopes`
-  and the registry through `RawRegistryValues`; and four fixtures read the test project's folder
-  through `RepoPaths`. No test changed what it checks: the build machine ran the same tests, by
-  name, before and after each step, and the 164 live test methods are the same 164.
+  (`ProxyArgs`), settings naming only the hub (`HubOnlyLiveSettings`), a PST store's EntryID
+  (`TestFolders.PstStoreEntryId`) and the checks of an over-long subject's refusal, which an
+  in-process and a stdio test each wrote out (`DraftRefusals`). Six suites around the sweep and the
+  exhaustive scan spelled out the same one-mailbox profile - its SID, store, index prefix and
+  frontier - and three of them its mail, its sweep, an exhaustive search of its Inbox and a session
+  that answers the store list, the sweep and the scan as well: `AliceMailbox` holds it once, and
+  `ThreadWalks` the conversation walks three thread suites each built. Six more suites take that
+  SID, store, prefix and frontier from `AliceMailbox`, where they spelled them out, five of them
+  with the index that holds the store alone and the one that holds none, which four and three of
+  them each built,
+  and `ThreadWalks.Member` the thread member two of them wrote. The two thread suites' three pairs
+  of parallel tests - a named store raises its list's code, the sentence names the stores, a capped
+  list says how many more - keep their names and assert through `ThreadWalks`, each failure naming
+  its list. The suite's eighteen stand-ins for the COM session are two: eleven that answered the
+  same members - the profile's name, its stores, a folder's description and, all but one, the
+  freshness sweep - three of them word for word, are one `StandInSession`, on which a test scripts
+  any other member it needs, such as the exhaustive scan, an item read, a conversation walk or the
+  folder lists; and seven that handed every call to a fake of the test's own, three of them giving
+  each unanswered out argument and result its default, are one `ForwardingSession`. The live tier
+  went the same way. Its test tag is spelled once, in `LiveOutlookTestMailer.TagText`, which the
+  bracketed subject tag and the test-folder prefix are made of, and the mailer's twelve inline
+  ordinal tag checks, and four more elsewhere, now ask one ordinal predicate, `CarriesSubjectTag`;
+  the reading filters that leave test items out of a search, a census or a ground truth ask
+  `MentionsSubjectTag`, which ignores letter case as each of them did. A test's tagged subject is
+  built once (`TaggedSubject`), the subject the signature work's Outlook-made draft gets since among
+  them. `LiveDraftChecks` holds the draft suites' reads of a draft and of where its body sits, which
+  seven suites restated in up to four copies each; `LiveDraftCleanup` deletes their drafts and
+  proves none is left; the folder suites' clean-up and zero-artifact proof are methods of the
+  fixture they share, the move/archive suite's and its stdio test's since too; the two post-suite
+  sweeps run one proof, `LiveArtifactSweep.ProveNoTaggedArtifactRemains`; `AuditLines` reads the
+  audit lines six suites counted, each still naming which log; the stdio suites read the tool
+  surface through `ToolShapes` and write and read the wire through one `McpWire`, which the stdio
+  client and the conformance test each wrote out; the corpus helpers live in `HubCorpus`, scratch
+  files go through `ScratchFiles`, a store's id through `LiveIds`, an index scope through
+  `LiveIndexScopes` and the registry through `RawRegistryValues`; and four fixtures read the test
+  project's folder through `RepoPaths`. The live tests make the window calls the product makes too
+  through Core's `NativeWindows`, where six of their files declared their own - 24 declarations,
+  with two copies of its `RECT`, five of its callback and four of its constants - and `TestWin32`
+  declares the calls only tests make: the screen capture's, and those two or three test files each
+  declared, a foreground window, a child walk, a window's text and a posted message among them. Two
+  test helpers that wrote bytes as hex by hand use .NET's own writer. No test changed what it
+  checks: the build machine ran the same tests, by name, before and after each step, and the 164
+  live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
@@ -1446,6 +1981,39 @@ published under the MIT License and stay under it.
   machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
+
+- ♻️ **The signature and compose-document code is in OutlookAI.Core's add-in part (Q164).**
+  The signature catalog; the signature environment, which is the folder, the policy, roaming and the
+  Office build; the rule that chooses a draft's signature; the readers of the profile's accounts and
+  of Outlook's profile keys; the conversion of HTML to text; and the readers and writers of a
+  signature's three renditions and its pictures move from `OutlookAI.Core.Services` and
+  `OutlookAI.Core.Text` into `OutlookAI.Core.AddIn` (`McpServer/OutlookAI.Core/AddIn/`), the one part
+  of Core the add-in may use (the code-sharing refactor's stage S4, Q154). So does the code that reads
+  and writes the regions of a
+  compose document - the draft, the signature region Outlook marks `_MailAutoSig` and the quoted
+  original it marks `_MailOriginal` - which the server had ported from the pane and fixed since, now
+  `ComposeDocument`, with a choice between the server's soft line breaks and the pane's paragraphs,
+  and with the rule that puts a reply's own text above the quoted message's header block
+  (`QuoteSlotRules`, Q209 (a));
+  the release of a COM reference, the test for a failed COM call and a COM object's identity, now
+  `ComObjects`, to which `OutlookComSession`'s members of those names forward; the reading of a mail's
+  recipients with the SMTP address where Outlook knows one, now `MailRecipients`, which also replaces
+  the server's two copies of that loop; and the Win32 window calls, now `NativeWindows`, which three
+  files declared for themselves, each a different subset. The server and the tests use all of it from
+  there, unchanged, and T1 `ComChildObjectReleaseTests` reads `ComposeDocument` for a discarded
+  `Bookmarks.Add` as it read `OutlookComSession`. The add-in uses it in the place of its own copies:
+  `SignatureStore` is gone, the task pane reads and writes a draft through `ComposeDocument`, reads
+  recipients through `MailRecipients` and releases through `ComObjects`, and the MCP registration
+  prompt finds Outlook's windows through `NativeWindows`. Inside the add-in, the five handlers that
+  each handed an event from another thread to their window share `UiThread.Post`, the pane's three
+  edits and "Select the best signature" run in one scaffold around the compose document,
+  `RunDocumentActionAsync`, where each wrote it out, and the settings dialog's prompt sections build
+  their row of controls with the dialog's own button-row helper. Nothing in the namespace attaches
+  to Outlook, starts a COM thread or opens the search index, and check 15 holds that for every file
+  in it.
+  The word the draft tools read as "no signature" and the refusal a signature request can end in
+  move with the rule, out of `SignatureManager`, which stays where it is: it writes signature files,
+  and only the server does.
 
 - ♻️ **The fourteen files the add-in shared by linking are OutlookAI.Core's, in one namespace (Q163).**
   The MCP server, Core and the test project compiled fourteen of the add-in's source files as
@@ -1861,6 +2429,40 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
+  It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
+  refreshes a window's ribbon, and the add-in looked the window's pane up with the window as Office
+  names it, a value it types `dynamic`, which made the lookup run as Outlook ran. Its result was then
+  read through a class the VSTO runtime keeps to itself, which such a lookup cannot see into, and the
+  answer failed
+  instead: on every refresh of the ribbon of a compose window with the pane, about once for each
+  window a draft was shown in and twice for each one typed into, 446 and 820 times in two ten-minute
+  loops of stream K2's trace of Outlook on 2026-11-20. Every release since 2026-06-01 has had it, and
+  it is not what crashed Outlook on the test machines. The lookup is bound when the add-in is built
+  now, for the button's state and for its click, and nothing else in the add-in hands such a value
+  on. T1 `RibbonCallbackBindingTests` holds the source to it, and `T2/LivePaneTests` reads the button
+  pressed while the pane shows and not pressed once the button has hidden it, through two new calls
+  on the add-in's automation object, `IsAIAssistantPressed` and `ToggleAIAssistant`, which call the
+  ribbon's own code as Office does.
+
+- 🐛 **A `\u` escape or a numeric HTML entity with a space or a sign in it stays text.**
+  The add-in's reader of the values in `~/.claude.json` parsed a `\u` escape's four characters with
+  .NET's hex number parsing, which allows spaces around the digits, so `\u 41 ` read as `A`, though
+  JSON has no such escape. OutlookAI's reader of HTML as text, which gives a mail's body and a
+  signature's text, parsed a numeric entity's digits the same way, and a decimal one's with a sign
+  allowed too, so `&# 65;`, `&#+65;` and `&#x 41;` each read as `A`, where a browser shows them as
+  written. Both read hexadecimal digits through Core's `Hex` now, and a decimal entity's digits as
+  the ten digits alone, as the check that guards every write to `~/.claude.json` always read an
+  escape; anything else keeps each reader's fallback, the text as it stands. The code-sharing
+  refactor's hex stage found them, and T1 theories pin both.
+
+- 🐛 **The task pane finds a Claude Code installed while Outlook runs, without a restart.**
+  The pane remembered that Claude Code was missing when Outlook started, and every request then
+  failed with "not found" until Outlook was restarted, however soon Claude Code was installed. When
+  that is the error it remembers, it now looks for the program again before each request, and goes
+  ahead once it is there. Found while building the live pane test (Q168 (b)), whose stand-in for the
+  CLI arrives after the test machine's Outlook has started.
+
 - 🐛 **Another user's Outlook on the same computer is no longer taken for yours.**
   OutlookAI counted every OUTLOOK.EXE on the computer. With someone else signed in to it, by fast
   user switching or on a terminal server, their Outlook, whose windows are on another desktop,
@@ -2000,9 +2602,14 @@ published under the MIT License and stay under it.
 - 🐛 **Changing a signature keeps its pictures and its other versions.**
   An update deleted the signature's picture folder and rebuilt its RTF version from the plain text, so
   editing a signature Outlook had made with a logo lost the logo, and Rich Text mail lost its
-  formatting. An update now touches only the files it is asked to change. When it replaces one
-  version whole, the answer says which versions still read as before, because Outlook puts the HTML
-  version in HTML mail, the RTF version in Rich Text mail and the text version in plain-text mail.
+  formatting. An update now touches only the files it is asked to change and converts nothing from
+  one version to another. Because Outlook puts the HTML version in HTML mail, the RTF version in Rich
+  Text mail and the text version in plain-text mail, an update that replaces a version whole must
+  send every version the signature has, and one that leaves a version out is refused with the
+  missing ones named (Q205 (d), decided by the maintainer 2026-11-18). Until then such an update wrote
+  the one version and said in its answer which versions still read as before. The test machines'
+  `Set-AccountSignature.ps1` takes an RTF body beside the HTML one for the same reason: run again on
+  a signature it made, it has to send all three.
 
 - 🐛 **A draft whose signature could not be added says it has none.**
   Since the crash fix, a draft whose chosen signature could not be put in came out with no signature
@@ -2044,6 +2651,161 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **The live tests read a draft's layout without promoting its window, the step Outlook's crash needs.**
+  Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
+  hidden - is the step the mso40uiwin32client.dll crash on the test machines needs: a loop doing that
+  and nothing else crashed Outlook on its 121st draft (runbook section 4.15), and the typed-text
+  tests, the reply and forward layout checks and the HTML parity tests did it between the product's
+  drafts. Their two readers, `Q149Editor.ReadLookOf` and `LiveOutlookTestMailer.ReadDraftLook`, now
+  read the editor directly, the inspector never activated, as the product's direct route reads one
+  in a windowed Outlook. The promotions that stay say why beside them: the readers of Outlook's own
+  signature engine, which were measured through promoted windows; the crash hunt's; the windowless
+  cells that measure the promotion itself; and one new test,
+  `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`, which reads one of
+  the product's replies both ways and wants the same paragraphs, so the promotion stays exercised.
+  T1 `DraftReadPromotionTests` holds the two readers to the direct read and every other promotion in
+  the live tests to that list. Decided by the coordinator on 2026-11-20.
+
+- ✅ **The live pane test reads the draft only once the pane says which signature it chose.**
+  The pane puts a chosen signature into the draft, then embeds its pictures, and only then says
+  "The AI chose the signature" or "Applied signature". `T2/LivePaneTests` waited for the
+  signature's text alone, so a read could land between the two steps. Run
+  20261120-114454-unindexed-39e97e05fbb4 did: the AI's signature was in, its picture still a link,
+  the pane still at "Done!", and the check that the picture is embedded failed. Both of the test's
+  waits now also wait for the pane's own word, which comes after the embed.
+
+- ✅ **A test machine's lease is never taken or released while its holder still has it.**
+  `Testbed/host/Set-TestbedLease.ps1` wrote over whatever lease was there, and its `-Release`
+  deleted whatever lease was there, so a person who leased a machine a run was using took it from
+  the run without a word, and a live-tier run then stopped at its next renewal, which found the lease
+  somebody else's; the load investigation of 2026-11-20 found it. The script now refuses both, and
+  says whose lease it is, which script and process took it and until when. It still takes or
+  releases a lease that has expired, one with the caller's own `-Reason`, which is how the runners
+  tell their own lease, and one whose process has ended - a stopped run, a host that restarted -
+  judged as the queue's tickets are, by the process id and the second it started. Every script that
+  releases a lease now gives the `-Reason` it took it with. The runners judge a lease the same way,
+  through one function, `Get-LeaseDecision` in `Testbed/guest/ScriptHelpers.ps1`: a lease whose
+  process has ended no longer holds the live-tier runs, the build runs, the trust-removal probe or the
+  clone maker off until it expires, so a host restart leaves no run waiting out a dead run's lease. A
+  lease taken by hand, from a prompt, has no process that lasts as long as its holder, so only its
+  expiry or a release with its `-Reason` ends it; a lease written before this change is judged by
+  its process alone. By hand, the read and the write are one step under the lease's claim, as the
+  runners' are. The script's `-SelfTest` holds each case on a scratch directory with two hidden helper
+  processes and checks that every release a script makes gives its `-Reason`; the runners' and the
+  probe's self-tests pin how they judge a dead holder's lease. On this workstation a lease for a
+  machine that does not exist was refused, taken over and released as above under both PowerShells.
+
+- ✅ **A build-machine run cut off by a host restart gets a line in runs.log from the next run.**
+  The restart of 2026-11-18 at 20:34 stopped run `20261118-203146-3ca41927bf3c` and its janitor
+  together, and left its start line in `runs.log` with no end and its owner file naming a process
+  that was gone. A run that takes a build machine's lock now reads the owner file the run before it
+  left: when that run's process has ended and `runs.log` holds no end line for it, it writes a
+  `gone` line for it - not an end line, so a janitor still watching that run puts the machine back
+  as before. A queued run and a janitor waiting for a lock no longer name such a run as its holder,
+  and say "another run". Owner files record the second their process started, as queue tickets do,
+  so a process id Windows has given to another process since does not pass for the run. The build
+  runner's `-SelfTest` pins the line, the names, and the run's and the janitor's owner files.
+
+- ✅ **The guests' sweep measurement names its store and folder by ID, as the server asks.**
+  `Testbed/guest/Invoke-GuestMeasure.ps1` still passed the store's display name and the one-folder
+  scan's folder name, which `list_folders` and `search` refuse since stores and folders became
+  addressed by ID, so its folder inventory and both exhaustive scans measured a refusal. It now
+  looks the store up through `list_accounts`, by its display name, and the folder through
+  `list_folders`, by its path in that store, and passes `store_id` and `folder_id`. A name that
+  matches no store or folder, or more than one, is written down, and the scans that need it are not
+  run.
+
+- ✅ **Two package checks started in the same second get an output folder each.**
+  `Tools/Test-VulnerablePackages.ps1`, the release's check for NuGet packages with a known
+  vulnerability, named its output folder for the second it started and made it with
+  `New-Item -Force`, which hands a second check started in that second the first one's folder and
+  logs: the bug the test runners' results folders had until 2026-11-18. A check that names no
+  `-OutDir` now claims its folder through `New-RunDirectory` in `Testbed/guest/ScriptHelpers.ps1`,
+  so a taken name gets a number on the end, 2 and up, until one is free; a release names its own
+  folder and is unchanged. The script's self-test claims one second twice and gets two folders, and
+  checks that the run takes its folder this way.
+
+- ✅ **The guest scripts that drive the MCP server start it again, with its COM host beside it.**
+  Since the move to .NET 11 (19d9993) none of them could: `Set-AccountSignature.ps1`,
+  `Set-SignatureSettings.ps1` (the live runner's `-SignatureSettings` step, whose tests printed
+  PROVED NOTHING in every run since), `Invoke-GuestMeasure.ps1` and `Measure-PinWindows.ps1` each
+  found a server that exited at once, saying "The library 'hostpolicy.dll' required to execute the
+  application was not found in 'C:\Program Files\dotnet\'". `McpServer/Directory.Build.props` gives
+  the server's published apphost the search the installed product needs, its private runtime and
+  then the machine-wide one, and `Testbed/host/Publish-GuestPayload.ps1` publishes the guests' copy
+  self-contained, with its runtime beside it: under that search its apphost took the machine-wide
+  .NET, which cannot run a self-contained app. The props now set that search only when the server is
+  not published self-contained, so the guests' copy keeps the default search, which looks beside the
+  apphost first. A search property on the publish's command line does not do: measured on
+  2026-11-20, `-p:AppHostDotNetSearch=AppLocal` started the server and lost its COM host, and
+  `-p:AppHostRelativeDotNet` alone did the same. A property given there reaches the COM host's
+  project too, and the SDK leaves a referenced executable whose apphost has search options out of
+  the publish, so the guests' copy had no `OutlookAI.ComHost.exe` and `list_folders` on
+  OutlookAI-Unindexed3 answered that it was missing. `Tools/Checks/check-pinned-constants.ps1` holds
+  the condition and refuses either property on a script's command line. The installed product is
+  unchanged: published with `Testbed/host/Publish-AddInPayload.ps1`'s arguments, the server's
+  apphost still looks in the private runtime and then the machine-wide one, and
+  `OutlookAI.ComHost.exe` still ships beside it.
+
+- ✅ **Two test runs started in the same second get a results folder each.**
+  A run's folder is named for the second it started, its commit and the kind of machine it ran on, and
+  the live runner, the build-machine runner and the trust-removal probe each made it with
+  `New-Item -Force`, which hands a second run the first one's folder without a word. Stream K2 had two
+  runs on the indexed machines start at 12:14:18 on 2026-11-18: they wrote one log, one run's
+  `git worktree add` failed, and the other's build failed when the first deleted the tree. All three
+  runners now claim the folder through `New-RunDirectory` in `Testbed/guest/ScriptHelpers.ps1`, which
+  makes it under a name nobody else uses and renames it to the run's name, a rename that fails when
+  the name is taken; a taken name gets a number on the end, 2 and up, until one is free. The run goes
+  by that name from then on: its build tree, its folder on the guest, its lease, its queue ticket and
+  its summary, and the build-machine runner's janitor accepts it. The build-machine runner's
+  self-test pins the helper, two processes racing to claim one name 25 times each among its checks,
+  and each runner's self-test that it claims its folder this way before anything is named after the
+  run. `Tools/Switch-AddInBuild.ps1`, which names its build folder and the dev build it puts in
+  Outlook the same way, claims both with the same helper: two builds of one commit started in the
+  same second get a folder each, and a dev build's folder that another run made first refuses the
+  second, where it used to be copied into.
+
+- ✅ **The Exchange machine's preflight says when Outlook has refused an old .ost file.**
+  On 2026-11-18 the preflight stopped two live runs on the Exchange test machine: the real mailbox was
+  no longer signed in, it said, and it asked for `-Mode Reauth`, which then found no sign-in page to
+  answer. The machine had been restored to a checkpoint outside the runner with its .ost files left in
+  place, and at Outlook's next start Office raised "Outlook is using an old copy of your Outlook data
+  file (.ost)" (OAlerts event 300). From then on Outlook held that mailbox disconnected
+  (ExchangeConnectionMode 400), and the Windows AAD log held no token error at all. The preflight now
+  reads Office's alerts since the running Outlook started, and for an account at 400 after that alert
+  it says `OLD-OST` and names the remedy instead: the live runner's `-Checkpoint` path, or
+  `guest/Reset-OutlookOfflineStore.ps1`, each of which sets both .ost files aside. Its `-SelfTest` pins
+  the decision with that day's alert text and no real address. `Testbed/README.md` says a restore
+  outside the runner must set both .ost files aside as well: a restored .ost is older than the
+  server, and Outlook refuses it.
+
+- ✅ **A build-machine run that has to stage packages checks the known personal data again.**
+  When the build machine's offline feed lacked a package a revision needs, the runner staged it and
+  ran the machine's half a second time. That second run expanded the source afresh, after the first
+  had moved the private list of personal data into it, so the known identifiers went unchecked and
+  the run's summary said so. Every run of the move to .NET 11 stages its 11.0.0 packages, so it hit
+  every one of them (Q172, 2026-11-18). The runner stages the list again before the second run, and
+  its self-test checks that it does; the next run that staged packages checked the list on its second
+  run.
+
+- ✅ **A queued test run no longer stops when another run's ticket goes as it reads the queue.**
+  Stream M's build run 20261118-092047 ended as not tested before it started: "An object at the
+  specified path ...\queue\<ticket>.json does not exist". Two runs had found the same ended run's
+  ticket and both deleted it, and PowerShell's Remove-Item throws for a file that goes between its own
+  look and its delete - and under Windows PowerShell 5.1 says "Access is denied" for one already
+  pending delete - whatever -ErrorAction says. On a scratch queue whose tickets came and went, it threw
+  in 183 of 600 turns under PowerShell 7.7 and in 150 of 600 under 5.1. The queue, the gate's waiting
+  records, its pause switch and leaving the queue now list file names alone, count a file they cannot
+  read as gone, and delete through one helper that never throws: the same 600 turns threw in none. A
+  run whose own ticket has gone writes it again, and a write that cannot be made at that moment - the
+  old file still pending delete, which Windows PowerShell 5.1 answered with "Access is denied" in 5 of
+  3,000 turns - waits for the next turn instead of stopping the run. The self-tests pin a ticket
+  deleted between the list and the read, one ticket deleted twice, a run's own ticket that cannot be
+  written again, and a queue whose tickets come and go while 100 turns read it, as other runs join,
+  leave and delete the tickets of runs that ended. That churn used to delete the run's own ticket too,
+  which no run does, and it failed 1 build-VM run in 100. It now prints the exception of any turn that
+  throws, and it threw in none of 1,000 turns under either PowerShell.
 
 - ✅ **The disconnect test no longer fails when Outlook quits just before its pin is released.**
   Closing Outlook's last window can make it quit, so the test releases the lifetime pin only on a

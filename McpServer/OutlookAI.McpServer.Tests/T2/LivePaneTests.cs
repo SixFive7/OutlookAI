@@ -1,0 +1,419 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace OutlookAI.McpServer.Tests.T2;
+
+/// <summary>
+/// The add-in's task pane, driven on a test guest (Q168 (b), decided 2026-11-18): the code-sharing refactor's
+/// stage S4 moved the pane's reading and writing of a draft onto OutlookAI.Core's <see cref="ComposeDocument"/>
+/// and its signatures onto Core's catalog and selection rule, and nothing else drives the pane. A draft the MCP
+/// server opens in a compose window gets the pane, as any compose window does; the test types an instruction
+/// into it and clicks "Edit current draft" through Win32 messages, and the pane's AI requests go to
+/// <see cref="ClaudeCliStandIn"/>, which answers the body and a signature name the test chose. Then the open
+/// window is read, read only, through <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.
+/// <para>
+/// What it measures, for Q165 (c): the pane still writes one paragraph a line (its layout, which Core's writer
+/// keeps for it); the AI's own signature choice (Q162 (b)) follows the body it wrote and replaces the signature
+/// the agent put in; the chosen signature's picture is embedded, where the pane used to leave a link to the
+/// signature's folder (D47); the signature request lists the signatures with Core's catalog; "Select the
+/// best signature" puts in the signature its request was answered with (A12); and the compose ribbon's AI
+/// Assistant toggle reads pressed while the pane shows and not pressed once the toggle has hidden it - its
+/// getPressed callback threw on every refresh of such a window's ribbon until stream K2's trace of
+/// OUTLOOK.EXE found it (2026-11-20), read through the add-in's automation object, which calls the callback
+/// as Office does.
+/// </para>
+/// </summary>
+[Collection(LiveCollections.Phase4)]
+[Trait("Category", "Live")]
+public sealed class LivePaneTests
+{
+    private static readonly TimeSpan PaneTimeout = TimeSpan.FromSeconds(120);
+
+    private readonly LivePhase4Fixture _fixture;
+    private readonly ITestOutputHelper _output;
+
+    public LivePaneTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    {
+        _fixture = fixture;
+        _output = output;
+    }
+
+    private MailService Service => _fixture.Service;
+
+    private string Hub => _fixture.Settings.TestHubStoreDisplayName;
+
+    private string Marker => _fixture.RunMarker;
+
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void ThePaneRewritesTheDraftInParagraphs_ThenItsAIChoosesTheSignature_WithThePictureEmbedded()
+    {
+        // A test machine's checkpoint holds the add-in of the day it was made; only a run that installed the tested
+        // commit's (Invoke-LiveTierOnGuest.ps1 -WithAddIn) has the pane this test means to drive, and that run marks it.
+        string mark = Path.Combine(RepoPaths.RepoRoot(), TestedAddInMark);
+        IReadOnlyList<string> testedAddIn = LivePopulationCoverage.Require(
+            _fixture.Settings,
+            File.Exists(mark) ? new[] { File.ReadAllText(mark).Trim() } : Array.Empty<string>(),
+            "the tested commit's add-in, installed on this machine for this run",
+            "driving the task pane",
+            "run Testbed/host/Invoke-LiveTierOnGuest.ps1 with -WithAddIn, which installs it before Outlook starts and marks it",
+            _output.WriteLine);
+        foreach (string commit in testedAddIn)
+        {
+            _output.WriteLine("the add-in under test: " + commit);
+            DriveThePane();
+        }
+    }
+
+    /// <summary>The file a run with -WithAddIn writes into the suite's source folder once the tested add-in is ready.</summary>
+    private const string TestedAddInMark = ".tested-addin";
+
+    private void DriveThePane()
+    {
+        using TestSignature agentsChoice = TestSignature.Create(Marker);
+        using TestSignature aisChoice = TestSignature.Create(Marker, "B");
+        string body = "Stand-in draft, first line " + Marker + "\nStand-in draft, second line.\n\nStand-in draft, a paragraph of its own.";
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: aisChoice.Name, bodyAnswer: body);
+
+        // The test machine's pointer rests at the screen's centre, where this test's compose window comes up. Hovered
+        // there, a tooltip and its shadow came up and stayed after the window closed, and the headless tests that run
+        // after this one counted them as windows composing put on screen (2026-11-18, 1 -> 3 twice on OutlookAI-Indexed;
+        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). So the pointer goes to the screen's
+        // bottom-left corner, on the taskbar, first, and again once the window has closed.
+        PaneControls.ParkPointer();
+        string subject = _fixture.TaggedSubject("pane");
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, subject,
+            "The agent's text " + Marker, display: true, signature: agentsChoice.Name);
+        try
+        {
+            Assert.True(draft.SignatureApplied, $"the agent's signature must apply (error: {draft.SignatureError ?? "-"})");
+
+            // The compose window and its pane come up; the agent's signature is in it.
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window with the agent's signature",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(agentsChoice.BodyMarker, StringComparison.Ordinal));
+            _output.WriteLine($"opened: window 0x{opened.Window.ToInt64():X}, draft {opened.DraftParagraphs} paragraph(s), "
+                + $"signature pictures {opened.SignaturePictures} ({opened.SignaturePicturesLinked} linked)");
+
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            _output.WriteLine($"pane: instruction box {PaneControls.Describe(prompt)}, button {PaneControls.Describe(edit)}, "
+                + $"status \"{PaneControls.ReadStatus(opened.Window)}\"");
+            Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while the window's pane shows");
+            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            PaneControls.Click(edit);
+
+            // What the pane says along the way is what tells a click that never landed from a request that failed.
+            // And its last word is the wait's end: the pane puts the chosen signature in, then embeds its
+            // pictures, and only then says which it chose - a draft that already holds the signature's text can
+            // still hold its picture as a link. Run 20261120-114454-unindexed-39e97e05fbb4 read it there: the AI's
+            // signature in, one picture linked, and the pane still at "Done!".
+            List<string> statuses = new List<string>();
+            string chose = "The AI chose the signature \"" + aisChoice.Name + "\".";
+            OpenDraftReading after;
+            try
+            {
+                after = WaitFor(
+                    "the stand-in's body and the AI's signature in the open window, and the pane's word that it chose",
+                    () =>
+                    {
+                        string now = PaneControls.ReadStatus(opened.Window);
+                        if (statuses.Count == 0 || statuses[^1] != now)
+                        {
+                            statuses.Add(now);
+                        }
+
+                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
+                    },
+                    r => r.DraftText.Contains("Stand-in draft, first line", StringComparison.Ordinal)
+                         && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
+                         && statuses[^1].EndsWith(chose, StringComparison.Ordinal));
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
+                    + "\ninstruction box now: " + PaneControls.Describe(prompt) + "; button now: " + PaneControls.Describe(edit)
+                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
+                    + "\nprompts the stand-in received: " + standIn.Prompts().Count
+                    + "; the stand-in is still at " + ClaudeCliStandIn.CliPath + ": " + ClaudeCliStandIn.IsInPlace, ex);
+            }
+            IReadOnlyList<string> prompts = standIn.Prompts();
+            string status = PaneControls.ReadStatus(opened.Window);
+            _output.WriteLine($"after: draft {after.DraftParagraphs} paragraph(s), signature pictures {after.SignaturePictures} "
+                + $"({after.SignaturePicturesLinked} linked), {prompts.Count} prompt(s) to the stand-in, pane status \"{status}\"");
+            _output.WriteLine("draft text: " + after.DraftText.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\v", "\\v", StringComparison.Ordinal));
+
+            // The pane's layout, kept through Core's writer: every line its own paragraph, no soft line breaks.
+            Assert.DoesNotContain("\v", after.DraftText, StringComparison.Ordinal);
+            Assert.True(after.DraftParagraphs >= 4, $"one paragraph a line: 4 lines, {after.DraftParagraphs} paragraph(s)");
+
+            // Q162 (b): the AI chose after it wrote the body, and replaced the signature the agent put in.
+            Assert.DoesNotContain(agentsChoice.BodyMarker, after.SignatureText, StringComparison.Ordinal);
+            Assert.Contains(prompts, p => p.Contains("Rewrite this mail. " + Marker, StringComparison.Ordinal));
+            Assert.Contains(prompts, p => p.Contains("## Available Signatures", StringComparison.Ordinal)
+                                          && p.Contains(agentsChoice.Name, StringComparison.Ordinal)
+                                          && p.Contains(aisChoice.Name, StringComparison.Ordinal));
+
+            // D47: the chosen signature's picture is embedded, not a link to the signature's folder.
+            Assert.True(after.SignaturePictures >= 1, "the chosen signature's picture must be in the draft");
+            Assert.Equal(0, after.SignaturePicturesLinked);
+
+            // "Select the best signature" runs in the scaffold the edits run in (the code-sharing refactor's
+            // A12). Asked now, the stand-in names the agent's signature, so the click shows in the draft: the
+            // agent's signature is back, the AI's gone, and the body stays as the edit wrote it.
+            standIn.AnswerSignaturesWith(agentsChoice.Name);
+            IntPtr selectButton = WaitForWindow(
+                "the pane's Select the best signature button",
+                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            int promptsBefore = standIn.Prompts().Count;
+            PaneControls.Click(selectButton);
+            OpenDraftReading reselected;
+            try
+            {
+                // The same end as above: the pane's word that it applied the signature, which follows the embed.
+                reselected = WaitFor(
+                    "the agent's signature, chosen again through Select the best signature, and the pane's word that it applied it",
+                    () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
+                    r => r.SignatureText.Contains(agentsChoice.BodyMarker, StringComparison.Ordinal)
+                         && PaneControls.ReadStatus(opened.Window).Contains(
+                             "Applied signature \"" + agentsChoice.Name + "\"", StringComparison.Ordinal));
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    ex.Message + "\npane status now: \"" + PaneControls.ReadStatus(opened.Window) + "\""
+                    + "\nbutton now: " + PaneControls.Describe(selectButton)
+                    + "\nprompts the stand-in received since the click: " + (standIn.Prompts().Count - promptsBefore)
+                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none"), ex);
+            }
+            string reselectStatus = PaneControls.ReadStatus(opened.Window);
+            _output.WriteLine($"select the best signature: {standIn.Prompts().Count - promptsBefore} prompt(s) more, "
+                + $"pane status \"{reselectStatus}\"");
+            Assert.DoesNotContain(aisChoice.BodyMarker, reselected.SignatureText, StringComparison.Ordinal);
+            Assert.Contains("Stand-in draft, first line", reselected.DraftText, StringComparison.Ordinal);
+            Assert.Contains("Applied signature \"" + agentsChoice.Name + "\"", reselectStatus, StringComparison.Ordinal);
+            Assert.True(standIn.Prompts().Count > promptsBefore, "the click must have asked the stand-in");
+
+            // The toggle pressed again hides the pane, and then reads not pressed.
+            PressToggle(draft.EntryId);
+            _ = WaitFor<bool?>(
+                "the AI Assistant toggle to read not pressed once it has hidden the pane",
+                () => ToggleReadsPressed(draft.EntryId) ? null : true,
+                hidden => hidden == true);
+            _output.WriteLine("the AI Assistant toggle: pressed while the pane showed, not pressed once it hid it");
+        }
+        finally
+        {
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            TryDeleteArtifact(draft.EntryId);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            PaneControls.ParkPointer();
+            // What this test leaves on screen, for the headless tests that count Outlook's windows after it.
+            _output.WriteLine(UserVisibleWindows.List(
+                "after the pane test", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>
+    /// The compose ribbon's AI Assistant toggle for the window showing <paramref name="entryId"/>, as its getPressed
+    /// callback answers: the add-in's <c>IsAIAssistantPressed</c>, which hands the callback the window as Office does.
+    /// </summary>
+    private static bool ToggleReadsPressed(string entryId) => WithAddInAutomation(automation => (bool)automation.IsAIAssistantPressed(entryId));
+
+    /// <summary>That window's toggle pressed, as a click presses it: the add-in's <c>ToggleAIAssistant</c>.</summary>
+    private static void PressToggle(string entryId) => WithAddInAutomation(automation =>
+    {
+        automation.ToggleAIAssistant(entryId);
+        return true;
+    });
+
+    /// <summary>The loaded add-in's automation object (COMAddIn.Object), handed to <paramref name="call"/>, every reference released after.</summary>
+    private static T WithAddInAutomation<T>(Func<dynamic, T> call)
+    {
+        object app = OutlookAutomation.CreateApplication();
+        object? addIns = null;
+        object? addIn = null;
+        object? automation = null;
+        try
+        {
+            addIns = ((dynamic)app).COMAddIns;
+            addIn = ((dynamic)addIns).Item("OutlookAI");
+            automation = ((dynamic)addIn).Object;
+            Assert.True(automation != null, "the OutlookAI add-in answers with no automation object (COMAddIn.Object): it is not connected");
+            return call(automation!);
+        }
+        finally
+        {
+            ComObjects.Release(automation);
+            ComObjects.Release(addIn);
+            ComObjects.Release(addIns);
+            ComObjects.Release(app);
+        }
+    }
+
+    /// <summary>The last read of the open draft that failed while the pane wrote it, for a timeout to name.</summary>
+    private string? _lastOpenDraftReadError;
+
+    /// <summary>
+    /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
+    /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
+    /// requested member of the collection does not exist" is what a read then gets (OutlookAI-Indexed,
+    /// 2026-11-18, at c4e975d, just after "Select the best signature" was clicked). A timeout names the last
+    /// such error.
+    /// </summary>
+    private OpenDraftReading? ReadOpenDraftWhileThePaneWrites(string entryId)
+    {
+        try
+        {
+            return LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is COMException com)
+        {
+            _lastOpenDraftReadError = com.Message;
+            return null;
+        }
+    }
+
+    private static IntPtr WaitForWindow(string what, Func<IntPtr> find)
+    {
+        IntPtr? found = WaitFor<IntPtr?>(what, () => find() is IntPtr h && h != IntPtr.Zero ? h : null, h => h.HasValue);
+        return found!.Value;
+    }
+
+    private static T WaitFor<T>(string what, Func<T?> read, Func<T, bool> done)
+    {
+        LiveWaitBudget wait = LiveWaitBudget.Of(PaneTimeout);
+        T? last = default;
+        while (true)
+        {
+            last = read();
+            if (last != null && done(last))
+            {
+                return last;
+            }
+
+            if (!wait.HasTimeLeft)
+            {
+                throw new TimeoutException($"waited {PaneTimeout.TotalSeconds:F0} s for {what}; last seen: {last?.ToString() ?? "nothing"}");
+            }
+
+            Thread.Sleep(1000);
+        }
+    }
+
+    private void TryDeleteArtifact(string entryId)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                LiveOutlookTestMailer.DeleteItemByEntryId(Hub, entryId, Marker);
+                return;
+            }
+            catch (Exception) when (attempt < 2)
+            {
+                Thread.Sleep(1000);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The pane's controls, found under the compose window by their Win32 class and caption - WinForms
+    /// controls are real windows - and worked with the messages a person's typing and clicking send.
+    /// </summary>
+    private static class PaneControls
+    {
+        private const uint WmSetText = 0x000C;
+        private const uint BmClick = 0x00F5;
+
+        /// <summary>The first child of <paramref name="window"/> whose class starts with <paramref name="classPrefix"/> and whose text is <paramref name="text"/> (any, when null).</summary>
+        public static IntPtr Find(IntPtr window, string classPrefix, string? text)
+        {
+            IntPtr found = IntPtr.Zero;
+            _ = TestWin32.EnumChildWindows(window, (child, _) =>
+            {
+                StringBuilder name = new StringBuilder(256);
+                _ = NativeWindows.GetClassNameW(child, name, name.Capacity);
+                if (!name.ToString().StartsWith(classPrefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (text != null && !string.Equals(ReadText(child), text, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                found = child;
+                return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        /// <summary>The pane's status line, or empty: the WinForms label that is neither the title nor the version.</summary>
+        public static string ReadStatus(IntPtr window)
+        {
+            List<string> labels = new List<string>();
+            _ = TestWin32.EnumChildWindows(window, (child, _) =>
+            {
+                StringBuilder name = new StringBuilder(256);
+                _ = NativeWindows.GetClassNameW(child, name, name.Capacity);
+                if (name.ToString().StartsWith("WindowsForms10.STATIC", StringComparison.Ordinal))
+                {
+                    labels.Add(ReadText(child));
+                }
+
+                return true;
+            }, IntPtr.Zero);
+            return string.Join(" | ", labels.Where(l => l.Length > 0));
+        }
+
+        public static void SetText(IntPtr control, string text) => _ = SendMessageW(control, WmSetText, IntPtr.Zero, text);
+
+        /// <summary>A control's class, text, and whether it is enabled and visible: for a test's output.</summary>
+        public static string Describe(IntPtr control)
+        {
+            StringBuilder name = new StringBuilder(256);
+            _ = NativeWindows.GetClassNameW(control, name, name.Capacity);
+            return $"0x{control.ToInt64():X} {name} \"{ReadText(control)}\" enabled={IsWindowEnabled(control)} visible={NativeWindows.IsWindowVisible(control)}";
+        }
+
+        public static void Click(IntPtr button) => _ = TestWin32.PostMessageW(button, BmClick, IntPtr.Zero, IntPtr.Zero);
+
+        /// <summary>
+        /// Moves the pointer to the screen's bottom-left corner - Windows clamps the point to the screen - over the
+        /// taskbar, where no Outlook window is: nothing of Outlook's is hovered, so none of its tooltips comes up.
+        /// </summary>
+        public static void ParkPointer() => _ = SetCursorPos(0, short.MaxValue);
+
+        private static string ReadText(IntPtr window)
+        {
+            StringBuilder text = new StringBuilder(512);
+            _ = TestWin32.GetWindowTextW(window, text, text.Capacity);
+            return text.ToString();
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetCursorPos(int x, int y);
+    }
+}

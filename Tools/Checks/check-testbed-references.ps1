@@ -60,23 +60,26 @@
     8. THE LIVE-TEST SETTINGS TEMPLATE HOLDS TOKENS ONLY, AND ITS FIELDS ARE THE EXAMPLE'S. A test
        guest's gitignored live-test-settings.json is RENDERED, by Testbed/host/New-LiveTestSettings.ps1,
        from Testbed/live-test-settings.template.json and that guest's section of Testbed/testbed.json.
-       Three committed files describe one shape - the documented example, the template, and the
-       per-guest values - and nothing else ties them together. So this requires the template's
-       field set to equal the example's (_-prefixed notes aside) and every value in it to be the
-       double-brace token spelling its own path, never a value; every guest section of testbed.json
-       to name exactly the template's fields; the renderer's guest destination to sit under the
-       same source root Testbed/host/Publish-LiveTierPayload.ps1 stages the suite into; every
-       address-shaped value in the example - fields, lists and notes alike - to end in the RFC 2606
-       .invalid domain, so the documented shape can never carry a real mailbox (Q79, 2026-09-24);
-       and no file called live-test-settings.json to be tracked anywhere, since the real one names
-       real stores.
+       Four committed files describe one shape - the documented example, the template, the
+       per-guest values, and the synthetic guest's values in Testbed/live-test-settings.synthetic.json
+       that T1/LiveTestSettingsTemplateTests and the renderer's self-test both render the template
+       with - and nothing else ties them together. So this requires the template's field set to
+       equal the example's (_-prefixed notes aside) and every value in it to be the double-brace
+       token spelling its own path, never a value; every guest section of testbed.json, and the
+       synthetic guest's values, to name exactly the template's fields; the renderer's guest
+       destination to sit under the same source root Testbed/host/Publish-LiveTierPayload.ps1 stages
+       the suite into; every address-shaped value in the example and in the synthetic values -
+       fields, lists and notes alike - to end in the RFC 2606 .invalid domain, so neither can ever
+       carry a real mailbox (Q79, 2026-09-24); and no file called live-test-settings.json to be
+       tracked anywhere, since the real one names real stores.
        It lives here rather than in a T1 test because every one of those files is under Testbed/,
        and this script needs no build: it runs before every release, and in seconds from any
        checkout. T1/LiveTestSettingsTemplateTests covers the other half: that the template still
        renders into something the live tier's loader accepts.
 
     9. EVERY GUEST SCRIPT THAT WRITES CALLS THE GUEST GUARD, AND BEFORE ITS FIRST WRITE. The
-       guard (Assert-TestbedGuest, or a restated Assert-TestbedGuestLocal) is what keeps a
+       guard (Assert-TestbedGuest, the shared Assert-TestbedGuestIdentity, or a script's own
+       Assert-TestbedGuestLocal) is what keeps a
        testbed script off the maintainer's workstation, where the Outlook profile is real. Three
        scripts were found on 2026-09-24 writing without one - one of them renaming stores while
        its banner claimed an identity check it did not have. So this parses every script under
@@ -701,8 +704,34 @@ if ($null -ne $exampleJson) {
     }
 }
 
-# The per-guest values must name exactly the template's fields. A block may be null (none on that
+# A guest's values must name exactly the template's fields: each guest's section of testbed.json, and
+# the synthetic guest's values the two renderers' tests share. A block may be null (none on that
 # guest) or a placeholder still waiting to be read off the guest - but never a different shape.
+$topLevel = @($templateLeaves | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
+$blocks = @($templateLeaves | Where-Object { $_.Path.Contains('.') } | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
+function Get-GuestShapeProblems($values, [string] $where) {
+    if (-not ($values -is [System.Management.Automation.PSCustomObject])) { return "$where is not an object." }
+    $problems = @()
+    $guestTop = @($values.PSObject.Properties | Where-Object { -not $_.Name.StartsWith('_') } | ForEach-Object { $_.Name })
+    foreach ($name in @($topLevel | Where-Object { $guestTop -cnotcontains $_ })) { $problems += "$where lacks '$name'." }
+    foreach ($name in @($guestTop | Where-Object { $topLevel -cnotcontains $_ })) { $problems += "$where has '$name', which the template does not." }
+
+    foreach ($block in $blocks) {
+        $value = ($values.PSObject.Properties | Where-Object { $_.Name -ceq $block }).Value
+        if ($null -eq $value) { continue }
+        if ($value -is [string] -and $value.StartsWith('<FILL')) { continue }
+        if (-not ($value -is [System.Management.Automation.PSCustomObject])) {
+            $problems += "$where.$block must be an object carrying every field, null, or a placeholder."
+            continue
+        }
+        $want = @($templateLeaves | Where-Object { $_.Path.StartsWith($block + '.') } | ForEach-Object { $_.Path.Substring($block.Length + 1) })
+        $have = @($value.PSObject.Properties | Where-Object { -not $_.Name.StartsWith('_') } | ForEach-Object { $_.Name })
+        foreach ($name in @($want | Where-Object { $have -cnotcontains $_ })) { $problems += "$where.$block lacks '$name'." }
+        foreach ($name in @($have | Where-Object { $want -cnotcontains $_ })) { $problems += "$where.$block has '$name', which the template does not." }
+    }
+    return $problems
+}
+
 $guestCount = 0
 if ($null -ne $testbedJson -and $templateLeaves.Count -gt 0) {
     $section = $testbedJson.PSObject.Properties | Where-Object { $_.Name -ceq 'liveTestSettings' }
@@ -710,37 +739,29 @@ if ($null -ne $testbedJson -and $templateLeaves.Count -gt 0) {
         $settingsProblems += "Testbed/testbed.json has no liveTestSettings object, so $rendererRelative has nothing to render from."
     }
     else {
-        $topLevel = @($templateLeaves | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
-        $blocks = @($templateLeaves | Where-Object { $_.Path.Contains('.') } | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
         foreach ($guest in $section.Value.PSObject.Properties) {
             if ($guest.Name.StartsWith('_')) { continue }
             $guestCount++
-            $where = "Testbed/testbed.json liveTestSettings.$($guest.Name)"
-            if (-not ($guest.Value -is [System.Management.Automation.PSCustomObject])) {
-                $settingsProblems += "$where is not an object."
-                continue
-            }
-            $guestTop = @($guest.Value.PSObject.Properties | Where-Object { -not $_.Name.StartsWith('_') } | ForEach-Object { $_.Name })
-            foreach ($name in @($topLevel | Where-Object { $guestTop -cnotcontains $_ })) { $settingsProblems += "$where lacks '$name'." }
-            foreach ($name in @($guestTop | Where-Object { $topLevel -cnotcontains $_ })) { $settingsProblems += "$where has '$name', which the template does not." }
-
-            foreach ($block in $blocks) {
-                $value = ($guest.Value.PSObject.Properties | Where-Object { $_.Name -ceq $block }).Value
-                if ($null -eq $value) { continue }
-                if ($value -is [string] -and $value.StartsWith('<FILL')) { continue }
-                if (-not ($value -is [System.Management.Automation.PSCustomObject])) {
-                    $settingsProblems += "$where.$block must be an object carrying every field, null, or a placeholder."
-                    continue
-                }
-                $want = @($templateLeaves | Where-Object { $_.Path.StartsWith($block + '.') } | ForEach-Object { $_.Path.Substring($block.Length + 1) })
-                $have = @($value.PSObject.Properties | Where-Object { -not $_.Name.StartsWith('_') } | ForEach-Object { $_.Name })
-                foreach ($name in @($want | Where-Object { $have -cnotcontains $_ })) { $settingsProblems += "$where.$block lacks '$name'." }
-                foreach ($name in @($have | Where-Object { $want -cnotcontains $_ })) { $settingsProblems += "$where.$block has '$name', which the template does not." }
-            }
+            $settingsProblems += @(Get-GuestShapeProblems $guest.Value "Testbed/testbed.json liveTestSettings.$($guest.Name)")
         }
         if ($guestCount -eq 0) {
             $settingsProblems += "Testbed/testbed.json liveTestSettings names no guest, so this part of the check proves nothing."
         }
+    }
+}
+
+# The synthetic guest's values (the code-sharing survey's T16): T1/LiveTestSettingsTemplateTests and the
+# renderer's self-test render the template with them, so they are a guest's shape, and synthetic - every
+# address in them under .invalid, checked here before either test runs.
+$syntheticRelative = 'Testbed/live-test-settings.synthetic.json'
+$syntheticJson = Read-SettingsJson $syntheticRelative
+$syntheticAddressCount = 0
+if ($null -ne $syntheticJson -and $templateLeaves.Count -gt 0) {
+    $settingsProblems += @(Get-GuestShapeProblems $syntheticJson $syntheticRelative)
+    $syntheticRaw = Get-Content -LiteralPath (Join-Path $RepoRoot $syntheticRelative) -Raw
+    $syntheticAddressCount = [regex]::Matches($syntheticRaw, '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+').Count
+    foreach ($where in @(Get-AddressLeaks $syntheticJson '' | Select-Object -Unique)) {
+        $settingsProblems += "$syntheticRelative '$where' holds an address outside the RFC 2606 .invalid domain. The synthetic guest is committed to a public repository and must name no real mailbox - use one under .invalid (the value is not printed here)."
     }
 }
 
@@ -779,7 +800,7 @@ if ($settingsProblems.Count -gt 0) {
     Fail 'live-test settings template holds tokens only, with the example''s fields' (($settingsProblems | Sort-Object -Unique) -join "`n        ")
 }
 else {
-    Pass 'live-test settings template holds tokens only, with the example''s fields' "$($templateLeaves.Count) token(s) matching $exampleRelative, $guestCount guest section(s) in testbed.json of the same shape, the guest root agreeing with the stager, $exampleAddressCount address(es) in the example all under .invalid, no live-test-settings.json tracked"
+    Pass 'live-test settings template holds tokens only, with the example''s fields' "$($templateLeaves.Count) token(s) matching $exampleRelative, $guestCount guest section(s) in testbed.json and the synthetic guest of the same shape, the guest root agreeing with the stager, $exampleAddressCount address(es) in the example and $syntheticAddressCount in the synthetic guest all under .invalid, no live-test-settings.json tracked"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -809,10 +830,11 @@ $script:Checks++
 # workstation is already the harm: it is the real profile, with real delegate mailboxes.
 #
 # WHAT COUNTS AS THE GUARD. A call to Assert-TestbedGuest (OutlookMapiInterop.ps1, which the file
-# must dot-source first) or to Assert-TestbedGuestLocal (a restatement the file itself defines,
-# which must read $env:USERNAME and throw). And the shared one is itself checked: a guard whose
-# body stopped reading $env:USERNAME or stopped throwing would satisfy every call site while
-# guarding nothing.
+# must dot-source first), to Assert-TestbedGuestIdentity (ScriptHelpers.ps1, which the file must
+# dot-source first - or a copy the file itself defines, in a script that travels alone) or to
+# Assert-TestbedGuestLocal (a guard the file itself defines). A guard the file defines must read
+# $env:USERNAME and throw. And the shared ones are themselves checked: a guard whose body stopped
+# reading $env:USERNAME or stopped throwing would satisfy every call site while guarding nothing.
 #
 # BEFORE THE FIRST WRITE. Statements are walked in source order, expanding calls into the same
 # file's functions, and the first guard-or-write event must be the guard. Branches are NOT
@@ -857,7 +879,7 @@ $guardWriteCommands = @{
 }
 $guardItemCommands = @('New-Item', 'Remove-Item', 'Set-Item', 'Rename-Item', 'Move-Item', 'Copy-Item', 'Clear-Item')
 $guardRegistryMembers = @('SetValue', 'DeleteValue', 'CreateSubKey', 'DeleteSubKey', 'DeleteSubKeyTree')
-$guardNames = @('Assert-TestbedGuest', 'Assert-TestbedGuestLocal')
+$guardNames = @('Assert-TestbedGuest', 'Assert-TestbedGuestIdentity', 'Assert-TestbedGuestLocal')
 
 # EMPTY SINCE 2026-09-24, the same day it was written: its four entries - Build-Corpus.ps1,
 # Complete-FirstLogon.ps1, Measure-SweepCost.ps1 and Register-InteractiveTask.ps1 - were given
@@ -884,7 +906,7 @@ function Invoke-GuardWalk {
             }, $true) | Sort-Object { $_.Extent.StartOffset })
 
     foreach ($node in $nodes) {
-        if ($null -ne $State.Guard -and $null -ne $State.Write -and $null -ne $State.Interop) { return }
+        if ($null -ne $State.Guard -and $null -ne $State.Write -and $null -ne $State.Interop -and $null -ne $State.Helpers) { return }
 
         # A nested function's body runs only when called - and a call is expanded where it happens.
         $inner = $false
@@ -902,6 +924,9 @@ function Invoke-GuardWalk {
             $name = $node.GetCommandName()
             if ($node.InvocationOperator -eq 'Dot' -and $node.Extent.Text -match 'OutlookMapiInterop\.ps1') {
                 $kind = 'interop'; $what = 'the dot-source of OutlookMapiInterop.ps1'
+            }
+            elseif ($node.InvocationOperator -eq 'Dot' -and $node.Extent.Text -match 'ScriptHelpers\.ps1') {
+                $kind = 'helpers'; $what = 'the dot-source of ScriptHelpers.ps1'
             }
             elseif (-not $name) { continue }
             else {
@@ -952,6 +977,7 @@ function Invoke-GuardWalk {
         if ($kind -eq 'guard' -and $null -eq $State.Guard) { $State.Guard = $event }
         if ($kind -eq 'write' -and $null -eq $State.Write) { $State.Write = $event }
         if ($kind -eq 'interop' -and $null -eq $State.Interop) { $State.Interop = $event }
+        if ($kind -eq 'helpers' -and $null -eq $State.Helpers) { $State.Helpers = $event }
     }
 }
 
@@ -977,6 +1003,17 @@ else {
         $guardProblems += 'Assert-TestbedGuest in Testbed/guest/OutlookMapiInterop.ps1 is missing, duplicated, or no longer both reads $env:USERNAME and throws. Every guarded call site trusts it; a gutted guard passes them all while guarding nothing.'
     }
 }
+$helpersPath = Join-Path $guestDir 'ScriptHelpers.ps1'
+if (-not (Test-Path -LiteralPath $helpersPath)) {
+    $guardProblems += 'Testbed/guest/ScriptHelpers.ps1 does not exist, so Assert-TestbedGuestIdentity is defined nowhere and every script calling it fails - or this check is out of date.'
+}
+else {
+    $helpersAst = [System.Management.Automation.Language.Parser]::ParseFile($helpersPath, [ref]$null, [ref]$null)
+    $sharedIdentity = @($helpersAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-TestbedGuestIdentity' }, $true))
+    if ($sharedIdentity.Count -ne 1 -or $sharedIdentity[0].Body.Extent.Text -notmatch '\$env:USERNAME' -or $sharedIdentity[0].Body.Extent.Text -notmatch '\bthrow\b') {
+        $guardProblems += 'Assert-TestbedGuestIdentity in Testbed/guest/ScriptHelpers.ps1 is missing, duplicated, or no longer both reads $env:USERNAME and throws. Every guarded call site trusts it; a gutted guard passes them all while guarding nothing.'
+    }
+}
 
 $exemptionIndex = @{}
 foreach ($e in $guardExemptions) { $exemptionIndex[$e.Path.ToLowerInvariant()] = $e }
@@ -992,7 +1029,7 @@ foreach ($file in $guestScripts) {
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $functions[$fd.Name] = $fd
     }
-    $walk = @{ Events = 0; Guard = $null; Write = $null; Interop = $null }
+    $walk = @{ Events = 0; Guard = $null; Write = $null; Interop = $null; Helpers = $null }
     Invoke-GuardWalk -Ast $ast -Functions $functions -State $walk -Chain @() -Pure @{}
 
     $problem = $null
@@ -1005,6 +1042,18 @@ foreach ($file in $guestScripts) {
     }
     elseif ($walk.Write.Seq -lt $walk.Guard.Seq) {
         $problem = "$rel calls the guard, but only after it first writes: $($walk.Write.What), line $($walk.Write.Line), comes before $($walk.Guard.What), line $($walk.Guard.Line). A guard that runs after a write has already failed."
+    }
+    elseif ($walk.Guard.What -like 'Assert-TestbedGuestIdentity*') {
+        # The shared guard - or a copy of it in a script that travels alone, which must be a real one.
+        $copy = $functions['Assert-TestbedGuestIdentity']
+        if ($null -ne $copy) {
+            if ($copy.Body.Extent.Text -notmatch '\$env:USERNAME' -or $copy.Body.Extent.Text -notmatch '\bthrow\b') {
+                $problem = "$rel calls Assert-TestbedGuestIdentity, and its own copy of it no longer both reads `$env:USERNAME and throws."
+            }
+        }
+        elseif ($null -eq $walk.Helpers -or $walk.Helpers.Seq -gt $walk.Guard.Seq) {
+            $problem = "$rel calls Assert-TestbedGuestIdentity without first dot-sourcing ScriptHelpers.ps1, which is where it is defined - at run time that is a 'not recognized' error rather than a refusal."
+        }
     }
     elseif ($walk.Guard.What -like 'Assert-TestbedGuestLocal*') {
         # A restated guard must be a real one.

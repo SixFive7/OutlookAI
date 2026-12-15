@@ -762,6 +762,43 @@ its `\u00e9` came back as `é`. `b9a8b97` left every byte outside the `outlookai
 that entry on one line in its place: `{ "type": "stdio", "command": "${LOCALAPPDATA}/...", "env": {
 "OUTLOOKAI_LOG": "1" }, "args": [] }`.
 
+**The task pane on OutlookAI.Core's code (the code-sharing refactor's stage S4), driven - `OutlookAI-Unindexed`,
+from `CP-16B-FROZEN-CLOCK`, 2026-11-18, run `20261118-095640-unindexed-8cf5431a1050`.** `T2/LivePaneTests`
+through `host/Invoke-LiveTierOnGuest.ps1 -WithAddIn`, which installed the add-in of `8cf5431` over the
+checkpoint's and reached `ADDIN-READY`. The MCP server opened a tagged draft in a compose window with one test
+signature, holding a 1-pixel picture; the test typed an instruction into the pane, clicked "Edit current
+draft" with `BM_CLICK`, and the pane's two requests went to the Claude CLI stand-in. Read off the open window:
+the stand-in's four lines - the third one empty - became 4 paragraphs and no soft line break, as the pane has
+always written them; the pane's AI then chose the second test signature, as the stand-in answered, and it
+replaced the agent's (Q162 (b)); and its picture was in the document embedded, 0 of 1 left a link (D47). The
+first two pane runs that day failed before this one: their add-in was the checkpoint's, which still showed
+"Claude Code CLI was not found" for a CLI installed after Outlook started - which is what `-WithAddIn` and the
+add-in's new re-check of the CLI are for. Not measured here: the recipients' SMTP addresses, which only an
+Exchange recipient's X.500 one would change, and no PST guest has one.
+
+**The same test beside the headless ones - 2026-11-18, eleven runs with `-WithAddIn` and the draft, signature,
+headless and pane tests, from `6ba7b08` to `71c5d61`.** Every pane test from `2973eb7` on passed with two
+requests to the stand-in, the body's and the signature choice's - for example `20261118-110304-unindexed-2973eb72c9e1`
+(`OutlookAI-Unindexed2`, from `CP-16B-FROZEN-CLOCK`) and `20261118-110304-indexed-2973eb72c9e1` (`OutlookAI-Indexed`,
+from `CP-22C-FROZEN-CLOCK`), 49 of 49 each, and after the merge of .NET 11 `20261118-120100-unindexed-71c5d612ac23`
+(`OutlookAI-Unindexed`, from `CP-18B-FROZEN-CLOCK`) and `20261118-120100-indexed-71c5d612ac23` (`OutlookAI-Indexed3`,
+from `CP-24C-FROZEN-CLOCK`), 51 of 51 each. At `48c7d6e` the choice after the body was never made - one request,
+on `OutlookAI-Indexed` and `OutlookAI-Unindexed` both - because the pane asked the inspector through `IOleWindow`
+whether its window was visible; `2973eb7` asks the pane's own window. Twice, at `6ba7b08` on `OutlookAI-Indexed2`
+and at `8635669` on `OutlookAI-Indexed`, `LiveHeadlessComposeParityTests` counted Outlook's visible windows going
+from 1 to 3 while the MCP server composed a draft without showing it, and failed. It was not the draft. At
+`71c5d61` the tests named what they counted: a `tooltips_class32` window, 94 by 18 pixels at 500,402, and its
+`SysShadow`, on Outlook's own thread, there as soon as the pane test had closed its compose window and still
+there at both headless tests, which counted 3 before and after - as most of the passing runs before had. A
+tooltip comes up at the pointer, which nobody moves on a test machine; when this one came up during a headless
+test rather than before it, the test failed. The pane test now moves the pointer to the screen's bottom-left
+corner, on the taskbar, before its compose window comes up and after it closes; at `d1e0b1b` it left only
+Outlook's main window on screen, and both headless tests counted 1 before and after, on `OutlookAI-Unindexed`
+and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
+of 51 each). The guard `48c7d6e` and
+`2973eb7` added stays - the pane leaves the Word editor of a compose window nobody sees alone - but it was not
+what the failing count was about.
+
 **Checkpoint `CP-03-OUTLOOKAI-INSTALLED` once `-Phase FirstRun` prints `ADDIN-READY`.** `CP-05-ADDIN-TRUSTED`
 is no longer a separate manual step - the trust entry is part of the scripted install - and the name
 survives only as the hand-built guest's history.
@@ -1158,8 +1195,9 @@ make the protection depend on anyone remembering a flag. Three places, none of t
 * `New-OutlookProfile.ps1 -ClearImportPrf -Execute` still removes it by hand, unconditionally.
 
 The reasoning lives beside the code that acts on it: `Resolve-ImportPrfClearance` in
-`Testbed/guest/New-OutlookProfile.ps1` and `Test-CorpusImportPrfGuard` in
-`Testbed/guest/Build-Corpus.ps1`, each walked by its script's `-SelfTest`.
+`Testbed/guest/ScriptHelpers.ps1`, which `New-OutlookProfile.ps1` and `New-TierProfile.ps1` share,
+and `Test-CorpusImportPrfGuard` in `Testbed/guest/Build-Corpus.ps1`, each walked by its scripts'
+`-SelfTest`.
 
 **Turn AutoArchive OFF, on every store, in both profiles.** It is a client-side actor that
 moves items out of a PST on a schedule, and to a before/after census that is **indistinguishable
@@ -4420,6 +4458,57 @@ script does not set it, read from the script's syntax tree; its new `-SelfTest` 
 template and script. Not yet proved by an install: that takes a fresh unattended install from a volume built
 after this change.
 
+### 4.5b The throwaway data file every frozen checkpoint carries - both Outlook guests and their clones, found 2026-11-20
+
+**Why this section exists.** Since 2026-10-03 every frozen checkpoint of both Outlook guests, and every clone
+made from one, holds a store in the tier profile that nothing declares: `throwaway@vm.invalid`, the data
+file of Q96 (iv)'s created-folder proof. It was found on `OutlookAI-Unindexed3` on 2026-11-20, in
+`outlook_health`'s list of the stores the local index holds nothing for, and traced the same day through the
+run records (stream R2c). Taking it out means new frozen checkpoints, the maintainer's call under Q130:
+question 239.
+
+**Where it came from.** The guest script `Reset-ThrowawayStore.ps1` (step 9a-ii, Q96 (iv)) detached the last
+run's throwaway data file and attached a fresh `C:\OutlookAI-Tier\Throwaway\throwaway-<stamp>.pst` to the tier
+profile, renamed `throwaway@vm.invalid`, before each live run. `9614189` removed the script, with the proof it
+served, on 2026-10-03 at 18:19 local, when Q85's "must report" was dropped (section 8 item 25); nothing has
+detached a leftover since. Two checkpoints were taken while one was attached:
+
+| Guest | The attach | The checkpoint taken over it | Its log |
+| --- | --- | --- | --- |
+| `OutlookAI-Unindexed` | run 18 of section 4.1e, 2026-10-03 16:40:54 local: `throwaway-20261003T144058Z.pst`, `detach : none` | `CP-13B-LIVE-GREEN`, 16:49 local, right after that run | `.work\g2-live-green\logs\20261003-164054-run18-reset-throwaway.log` of the agent worktree `a634a99d` |
+| `OutlookAI-Indexed` | section 4.2e's P2, at `0e018bf`, a branch that did not have `9614189` yet, 19:31:20 local: `throwaway-20261003T173126Z.pst`, `detach : none` | `CP-18C-ALL-KINDS`, 19:42:43 local, after P2's live run and a restart | `.work\g1-d62\logs\20261003-193120-p2-reset-throwaway.log` of the agent worktree `a24876cb` |
+
+Neither section's record of its checkpoint names the store. `CP-17C-CORPUS-160K` has none: both of that
+afternoon's runs from it, `20261003-184107-indexed-e5bec941e298` and `20261003-195550-indexed-19e6021fb685`,
+logged `detach : none` before attaching their own, and each restored `CP-17C` at its end.
+
+**Carried since**, because the freezes (section 4.5), the password remake (4.5a) and the .NET 11 refreeze (4.12)
+each took the profile as it stood: `CP-14B`, `CP-16B` and `CP-18B-FROZEN-CLOCK` on `OutlookAI-Unindexed`,
+`CP-20C`, `CP-22C` and `CP-24C-FROZEN-CLOCK` on `OutlookAI-Indexed`, and the clones `OutlookAI-Unindexed2`
+(`CP-16B`), `OutlookAI-Unindexed3` (`CP-18B`), `OutlookAI-Indexed2` (`CP-22C`) and `OutlookAI-Indexed3`
+(`CP-24C`). `T2/LiveTableSortProbeTests` prints one `STORE` line for each store of the tier profile, and every
+run with that test shows this one - `STORE throwaway@vm.invalid - NOT PROBED (InvalidOperationException): Store
+'throwaway@vm.invalid' has no Inbox that can be opened without creating one` - from the first runs on `CP-18C`
+(`20261003-202603-indexed-dc1b5c5d51cd`) and `CP-14B` (`20261003-222830-unindexed-1b5da1e70f7e`) to
+2026-11-20 (`20261120-104630-indexed-2593d0bf07a8` on `OutlookAI-Indexed3`,
+`20261120-111254-unindexed-2593d0bf07a8`).
+
+**What it holds, and why no run has failed on it.** The file was made with Deleted Items alone - every reset's
+verify line reads `top-level folders [Deleted Items]` and `Drafts designation NotFound` - and no account
+delivers into it. Since `9614189` took out `throwawayStoreDisplayName` it is in no settings file, so neither
+the count tripwire nor the sweep watches it, as D68 of `Docs/overnight-review-2026-10-03.md` ruled for the
+throwaway from the start, and every run since has passed with it there. It shows in that probe's `NOT PROBED`
+line and in `outlook_health`'s list of stores the local index holds nothing for (on `OutlookAI-Unindexed3`,
+2026-11-20: the tier, identity, bystander and throwaway stores). `Testbed/testbed.json`'s "exactly three
+stores" are reads from before either attach (2026-09-24 and 2026-10-03 08:33) and stand as written.
+
+**The next refreeze detaches it**, through a small tested script rebuilt from the deleted script's detach
+step (`Reset-ThrowawayStore.ps1` as of `9614189^`); `TODO.md` holds the item. That is the
+recommendation put to the maintainer on 2026-11-20 as question 239: leave the store until a refreeze is needed
+anyway. One made for this alone moves each frozen instant by about five minutes, as section 4.12's did, and
+the indexed guest's hub has 1.8 minutes of its frontier margin to spare (section 4.12), so it would need a hub
+rebuild as well.
+
 ### 4.6 Crash dumps, and the compose crash they caught - both Outlook guests, 2026-10-04
 
 **Why this section exists.** OUTLOOK.EXE died now and then in the compose tests on both guests - `wwlib.dll`
@@ -5061,9 +5150,26 @@ and as `10.0.12 x64` by SDK 10.0.401, each pinned. **What the new instants leave
 longest run a frozen record allows (its instant plus 90 minutes), the indexed hub's newest dated item
 (17:25:22Z) is 113.2 minutes old, under the 115-minute frontier margin - 1.8 minutes to spare, where the
 old instant left 6.8 - and the unindexed hub's about 109 minutes. `testbed.json`'s
-`frozenClocks._dotnet11Next` records both; they become the guests' `frozenClocks` records, and
-`T1/FrozenGuestClockTests` proves them, in the commit that moves the code to .NET 11, which also makes
-the clones again from them (section 4.7: a frozen guest's clone cannot make its own).
+`frozenClocks._dotnet11Next` recorded both until the commit that moved the code to .NET 11 made them
+the guests' `frozenClocks` records - where `T1/FrozenGuestClockTests` proves them - and the live
+runner's resting checkpoints. A frozen guest's clone cannot make its own (section 4.7), so the clones
+are new copies of them, made the same day by `New-TestbedClone.ps1` (the coordinator's choice, Q-U2
+(b)): `OutlookAI-Indexed3` from `CP-24C-FROZEN-CLOCK`, exported in 43 s and imported in 56 s once the
+source's lease was free, and `OutlookAI-Unindexed3` from `CP-18B-FROZEN-CLOCK`, 26 s and 44 s. Each
+was proven by a live run that named it, on the code moved to .NET 11: `20261118-083041-indexed-981f7cbbdde5`,
+**PASS, 152 of 152**, and `20261118-083911-unindexed-0e5c4c2a18e0`, **PASS, 105 of 105** - both with no
+artifact left, no census failure and no crash, the frozen-clock guard passing, the suite built on the
+guest by SDK 11 from the run's own offline feed. `TestbedPool.ps1` lists them; `CP-22C-FROZEN-CLOCK`
+and `CP-16B-FROZEN-CLOCK` stay on the two sources, and `OutlookAI-Indexed2` and `OutlookAI-Unindexed2`,
+copies of those, on the host, for the branches whose runner still names them (`testbed.json`,
+`vmPools._formerClones`; `TODO.md` removes all four).
+
+**The build machines' feed, once the code was on .NET 11.** The move took System.Data.OleDb,
+Microsoft.Extensions.Hosting and System.Drawing.Common to 11.0.0, which the base checkpoint's feed
+predates; the build runner stages a revision's missing packages for its run by itself (55 s in run
+`20261118-081531-088f77d5612c`), so no checkpoint changed. That run found the runner's second attempt
+blind to personal data: the first had moved the private list into the source tree, which the second
+expands afresh. The runner now stages the list again before the second attempt.
 
 **`OutlookAI-Exchange`: `CP-10-SDK11`.** Its runs carry its state forward, so the SDKs belong in a
 checkpoint a run can restore. Under a lease, and by the coordinator's direction of 05:43: the first
@@ -5079,6 +5185,82 @@ not running in `CP-09`); `CP-10-SDK11` taken running at 2026-11-18T05:01:38Z, a 
 `CP-09-OFFICE-REARMED`, and the VM saved. It is the newest checkpoint: the live runner's resting
 checkpoint for this VM, the one a run that names `-Checkpoint` restores; a run that names none carries
 the state forward as before.
+
+**The mail server's own runtime (phase 3, 2026-11-18).** The installed server runs on a private copy of
+Microsoft's .NET 11 runtime in `%LOCALAPPDATA%\OutlookAI\dotnet`, which setup's helper,
+`OutlookAI.RuntimeSetup`, puts there on every install and every silent update (`McpServer/README.md`).
+Three things measured on the way, on this workstation with SDK 11.0.100, each on a scratch app or a
+scratch publish under `.work`:
+
+| What | Finding |
+| --- | --- |
+| The apphost's search options | `AppHostDotNetSearch` `AppRelative;Global` with `AppHostRelativeDotNet` set: the app ran on the copy beside it although a machine-wide .NET 11 was installed, and on the machine-wide one once the copy was gone; `AppRelative` alone and no copy, and it refused to start. The SDK writes the options into the **published** apphost only - a build's own keeps the default search - so a developer build and the test suite are unaffected. |
+| A referenced executable with those options | The server's publish **left out** `OutlookAI.ComHost.exe` (its publish apphost is made only when it is published itself); without the options the publish carries it. So only the server's apphost searches app-relative, and the server starts the COM host with `DOTNET_ROOT_X64` and `DOTNET_ROOT` naming its own runtime (`ComHostSupervisor.OwnRuntimeVariables`). |
+| The real download | `PrivateRuntime.Run` - the helper's own .NET Framework 4.8 code - against a scratch runtime folder: Microsoft's zip downloaded, 39,856,058 bytes and the SHA-512 as pinned, 202 entries unpacked and swapped in, 3 s in all; run again, `already installed`, nothing fetched. Nothing machine-wide was written. |
+
+The installer that carries the server and the helper, built by `Publish-AddInPayload.ps1 -WithServer`,
+is 43.7 MB - under the updater's 50 MB - because the runtime is never inside it.
+
+**The proof on a guest (phase 4, 2026-11-18): a fresh install and a silent update both end with a
+working mail server on the private runtime, with no administrator rights and nothing machine-wide.**
+On `OutlookAI-Unindexed2`, restored to `CP-16B-FROZEN-CLOCK` for each scenario and put back after - a
+guest whose only machine-wide .NET is 10.0.12, so nothing but the private copy can start the .NET 11
+server. The installer, built by `-WithServer` from `bb0cf73`, and Microsoft's runtime zip beside it
+under its own name, as the guest has no network (the coordinator's choice, Q-U3 (a)); the real
+download was proven on the workstation instead (above). Every install and every check ran in session 1
+as the logged-on user with a NOT elevated token (`Register-InteractiveTask.ps1 -RunLevel Limited`), so
+an elevation prompt would have stalled it into its time limit; setup's own log says `User privileges:
+None`, `Administrative install mode: No`. Driver and evidence: `.work\dotnet11\p4\runs\OutlookAI-Unindexed2-20261118-091257`
+of the worktree `stream-u-dotnet11-runtime`.
+
+| Scenario | Steps | What setup left | The server | The COM host |
+| --- | --- | --- | --- | --- |
+| **A, fresh** | the guest's OutlookAI uninstalled; the new installer `/SILENT` (23 s) | the helper took the zip beside the installer, checked 39,856,058 bytes and the SHA-512, unpacked 202 entries into `%LOCALAPPDATA%\OutlookAI\dotnet` (83.1 MB) and swapped it in, in 2.5 s; no work folder left; the machine-wide .NET unchanged; the add-in's own check, `OutlookAI.Core.AddIn.ServerDotnetRuntime` from the installed `OutlookAI.Core.dll`: complete, not machine-wide, available | answered `initialize` (protocol 2025-06-18) and `tools/list` (24 tools) over stdio and exited 0 when stdin closed; its host trace: `Using app-relative location [...\OutlookAI\dotnet] as runtime location` | started as the server starts it - `DOTNET_ROOT_X64` naming the private runtime, `--no-autostart`, no pipe - it loaded the private runtime and ran OutlookAI's code, which refused for want of a pipe (exit 2); **without** the variable its apphost found only the machine-wide 10.0.12 and refused to start (`0x80008096`) |
+| **B, silent update** | the guest's OutlookAI uninstalled; the current release, **v3.1.0.325**, `/SILENT` (17 s, `DisplayVersion 3.1.0.325`); the new installer with the updater's own arguments, `/SILENT /SP- /NOCANCEL /NORESTART /NORESTARTAPPLICATIONS` (26 s) | the same as A: the zip, both checks, 202 entries, no work folder, the machine-wide .NET unchanged, the add-in's check available | the same as A | the same as A |
+
+After A, the new installer's uninstaller removed the runtime folder and the helper's log, and left the
+user's own `audit.log`, `scratch`, `signature-backups` and `tmp` in `%LOCALAPPDATA%\OutlookAI`.
+
+**The interactive wizard waits on its Install button**, as it does for a user. The first attempt, at
+08:34, ran it with nobody at the guest and killed it after 4 minutes, so the fresh install ran
+`/SILENT`, as the updater runs it; `SetUpServerRuntime` runs the same on both paths, and only its
+failure message differs. And `ConvertTo-Json` in Windows PowerShell 5.1 spent minutes of CPU on the
+`PSPath` notes `Get-Content` puts on every line, which stalled the first attempt's scenario-B check;
+the verdicts above come from the second attempt, at 09:12, which read files with `ReadAllLines`.
+
+**The uninstaller as a user runs it (2026-11-18, the coordinator's follow-up).** Phase 4 uninstalled
+from the PowerShell Direct session, elevated, because this section said that Inno's uninstaller,
+started from the Limited scheduled task, never reached its second phase. The first attempt's own logs
+do not bear that out: both of its uninstalls from that task removed the uninstall key, after 597 s and
+130 s, for reasons not found, and the runs below took seconds. On `OutlookAI-Unindexed2` at
+`CP-16B-FROZEN-CLOCK`, restored for each scenario, the checkpoint's own OutlookAI was uninstalled from
+session 0 first; every other step ran through `Register-InteractiveTask.ps1 -RunLevel Limited`, the
+logged-on user's session, not elevated, which is the live tests' route. Each uninstall ran the
+uninstall key's `UninstallString` with only `/LOG` added, interactive, as Settings > Apps > Uninstall
+runs it. The step answered the uninstaller's two message boxes as a user would: Yes to "Are you sure
+you want to completely remove OutlookAI and all of its components?" and OK to "OutlookAI was
+successfully removed from your computer.". It pressed them by the buttons' ids through Win32
+messages, because UI Automation's managed client, from the task, saw no button in the first box.
+Driver and evidence: `.work\dotnet11\p5\runs\OutlookAI-Unindexed2-20261118-122609` of the worktree
+`stream-u-dotnet11-runtime`.
+
+| Installed, then uninstalled | The two phases | What the uninstall took away | Machine-wide .NET |
+| --- | --- | --- | --- |
+| v3.1.0.325 | phase 1, `unins000.exe`, the step's child; phase 2, `%TEMP%\is-*-uninstall.tmp\_unins.tmp /SECONDPHASE=...`, phase 1's child, which wrote the log; 2.4 s from phase 1 appearing to phase 2 ending, both message boxes answered | all its install added but Inno's temp folder; and all of `HKCU\Software\OutlookAI`, the user's settings with it | unchanged |
+| the build of `19d9993`, with the server | the same; 2.6 s | all its install added - the private runtime, 210 entries (`Deleting directory: ...\OutlookAI\dotnet`), and `dotnet-setup.log` among it - but Inno's temp folder and the testbed build's certificate; of `HKCU\Software\OutlookAI` only `InstallDir`, as Installer.iss has done since 7b17f2e | unchanged: Microsoft.NETCore.App 10.0.12, 5,579 files, the same registry values |
+| the same, `/VERYSILENT`, from a job that ended at once | phase 2 ran - its log spans 0.9 s | the same | unchanged |
+
+Of what the old uninstaller removed, the new one leaves only the user's settings, which it keeps on
+purpose. Two things stay after both, and neither is new. Inno's `is-*-uninstall.tmp` folder holds
+the second phase's own copy, which cannot delete itself; Inno's next run clears it ("Cleaning up any
+residual temporary files from previous Uninstall runs"). A testbed build also leaves its certificate
+in the user's TrustedPublisher store: setup adds `{app}\OutlookAI.cer` there, and the uninstaller
+deletes `OutlookAI` by name, which matches the release certificate (CN=OutlookAI, gone after the
+v3.1.0.325 uninstall) and not the testbed's (CN=OutlookAI Testbed). A process that a Limited
+interactive job starts outlives the job: `PING.EXE`, in the task's job, still ran 60 s after the job
+had ended (`p5\runs\probe-task-end-20261118-123401`). So the second phase can be driven from a task.
+Settings asks for its own confirmation and then starts the uninstaller from the shell, outside any
+task's job; from there the uninstaller runs as it did here.
 
 ### 4.13 The load limit and the pause switch - every testbed VM, 2026-11-18 (Q195 (e))
 
@@ -5166,6 +5348,523 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A queued build run waits at the gate holding nothing, keeps its place, and starts once the load drops | `20261118-081540-450d0af33ff9`, `Invoke-TestsOnBuildVm.ps1` at `450d0af` | Its first look took 30 s: `queued: the host's processors were 81 % busy over the last 30 s, not under the 70 % limit` at 08:16:16, then once a minute `still waiting, since 08:16:16 (n min)` at 70 to 89 %. At 08:20:54 the gate was open and the turn went on to the queue: `OutlookAI-Build is wanted first by run 20261118-080556-4850cdab3697, queued before this one`. While it waited its ticket stayed first among the build runs' - ahead of `20261118-082703-fcbe65d4c97a`, queued after it at 08:27 - and `Set-TestbedPause.ps1` listed it at 08:29: `since 08:16:16 (13 min), pid 113472 ... for the host's processors were 75 % busy over the last 30 s`. At 08:30:56: `gate: open - the pause switch is off, and the host's processors were 52 % busy over the last 52 s, under the 70 % limit - after 10 m 55 s at the gate`, and `VM: OutlookAI-Build2 is ours after 4 m 19 s in the queue`. Then the suite passed, 4513 of 4513, and the zone pass, 391 of 391; of its 43 self-tests one check failed, `Set-TestbedPause.ps1`'s that no start is written as `[]` - Windows PowerShell 5.1 writes `[`, two line breaks and `]` - and with the check reading it without white space every self-test passed in `20261118-084230-8a5dbdb8f31b`, 43 of 43, after `2 m 22 s` at the gate. 25 m 44 s in all: `gate 10 m 55 s`, `queue 4 m 19 s`. |
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
+
+### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
+
+**Why this section exists.** OutlookAI follows an administrator's signature rules (Q156). A Group Policy or
+Cloud Policy `NewSignature` / `ReplySignature` under `...\Common\MailSettings` was taken as every account's
+forced default, and a default deployed in Outlook's own `Common\MailSettings` was ranked above an account's own
+default, on the research's word (QUESTIONS.md, the Q147 decision log, item 5). Two questions were open: whether
+Outlook lets one message use another signature, or none, under a forced default - until measured, OutlookAI
+refused both - and where a deployed default ranks against an account's own. G2's first run (2026-11-17) could
+not tell, because the value was written while Outlook ran and Outlook reads these settings when it starts; and
+the live tier runs NOT elevated, where `HKCU\Software\Policies` is read-only. The maintainer decided on
+2026-11-18 (Q200 (a), Q201): a runner step sets the setting as administrator before Outlook starts, the guest's
+checkpoint undoes it, and a live test reads what Outlook inserts in a new mail, a reply and a forward. Raw
+results: `.work\guest-live-runs\` of the worktree `stream-l-signature-followups`.
+
+**How it runs, one call per scenario:**
+
+    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed <commit> -SignatureSettings GroupPolicy
+    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed <commit> -SignatureSettings Preference [-SignatureValueKind String]
+
+From the guest's frozen checkpoint, after the frozen-clock guard and before Outlook starts, the runner runs
+`Testbed/guest/Set-SignatureSettings.ps1 -Scenario <name> -ValueKind <kind> -Execute` in session 0 over
+PowerShell Direct - elevated, Outlook closed. Through the shipped MCP server over stdio it makes the scenario's
+test signatures (`manage_signature create`, each one's HTML its own name) and the hub account's own default
+(`manage_signature set_default`), then writes the two registry values, REG_EXPAND_SZ unless `String` is
+asked for, and says `SET`, or the run stops:
+
+| Scenario | Registry values | The hub account's own defaults |
+| --- | --- | --- |
+| `GroupPolicy` (Q200) | `HKCU\Software\Policies\Microsoft\Office\16.0\Common\MailSettings`: `NewSignature` = `OutlookAI-McpTest-Q200-Forced-New`, `ReplySignature` = `OutlookAI-McpTest-Q200-Forced-Reply` | replies and forwards `OutlookAI-McpTest-Q200-Own-Reply`; none for new mail |
+| `Preference` (Q201) | `HKCU\Software\Microsoft\Office\16.0\Common\MailSettings`: `NewSignature` = `OutlookAI-McpTest-Q201-Deployed-New`, `ReplySignature` = `OutlookAI-McpTest-Q201-Deployed-Reply` | new mail `OutlookAI-McpTest-Q201-Own-New`; none for replies |
+
+So each run ranks the setting against the account's own default for one scope and shows, for the other, what the
+setting does for an account with none of its own: the policy for new mail, the deployed setting for replies. (The
+first policy runs gave the hub its own default for both, and then for new mail only.) Outlook then starts NOT
+elevated on the tier profile, and the run is narrowed to
+`T2/LiveSignatureSettingsTests.SetBeforeOutlookStarted_WhatOutlookInsertsInANewMailAReplyAndAForward_IsWhatOutlookAIInserts`,
+told the scenario in `OUTLOOKAI_LIVE_SIGNATURE_SETTINGS`. The test checks that the step's state is what it
+promised, sends one tagged mail to the hub for the reply and the forward, and opens three compose windows the way
+Outlook's own New Email, Reply and Forward make them - an item added to the hub's Drafts with the hub account
+sending, `Reply()` and `Forward()` on that mail - each with an inspector on the object the creator returned:
+where Outlook inserts its default signature (section 4.6, item 6), and the shape that crashed Outlook on
+2026-10-04, so crash dumps are armed at every run. From each it reads the `_MailAutoSig` region and the
+document's text, the compose ribbon's Signature button (`SignatureInsertMenu`, `CommandBars.GetEnabledMso` and
+`GetVisibleMso`) and Word's `EmailSignature` view, and closes the inspector discarding: nothing is saved. Then
+OutlookAI's own drafts - `new_draft`, `reply_draft` and `forward_draft` with the signature left out, and
+`new_draft` with another signature and with `"none"` - and the contract: OutlookAI inserts what Outlook inserts,
+and allows another signature or none in one message exactly when Outlook's Signature button is open.
+
+**The runs.** Each rested on its frozen checkpoint, the guest saved and its lease released; crash dumps were
+armed in every one, and Outlook crashed in none. Every run that reached its test ended with the count tripwire's
+post-run census at 0 failures; the test deletes its drafts and its seed mail in a finally, and the two that passed
+counted no tagged item left.
+
+| Run (`.work\guest-live-runs\`) | Guest | Setting, kind | The hub's own defaults | What came back |
+| --- | --- | --- | --- | --- |
+| `20261118-033717-unindexed-b66dcbd4f2f6` | `OutlookAI-Unindexed2` | Group Policy, REG_SZ | new mail and replies | reply and forward: the account's own reply default; the new mail not read - its editor answered NoWordEditor (0x80004005), the session's first compose window while Word was still loading (the reading asks ten times since). FAIL against the rule of then |
+| `20261118-033720-indexed-b66dcbd4f2f6` | `OutlookAI-Indexed` | deployed, REG_SZ | new mail | INFRA: Outlook showed no main window within 10 minutes; other runs met the same on the indexed guests that day (the host under full load is one suspect) |
+| `20261118-040336-unindexed-8859ce1d66a3` | `OutlookAI-Unindexed` | Group Policy, REG_EXPAND_SZ | new mail and replies | new mail, reply and forward: the account's own defaults. FAIL against the rule of then |
+| `20261118-040340-indexed-8859ce1d66a3` | `OutlookAI-Indexed2` | Group Policy, REG_SZ | new mail and replies | BUILD: the guest's `dotnet --list-sdks` exited with no code at TEST-READY; not measured |
+| `20261118-043844-indexed-678c23c56249` | `OutlookAI-Indexed` | Group Policy, REG_EXPAND_SZ | new mail | INFRA: Outlook's start showed nothing but `MsoSplash 'Opening - Outlook'` for 10 minutes - the first start with the window listing |
+| `20261118-051741-unindexed-3d7655a42bb0` | `OutlookAI-Unindexed` | deployed, REG_EXPAND_SZ | new mail | new mail: the account's own default; reply and forward: NO signature. FAIL against the first follow-up, which used the setting where the account had none |
+| `20261118-052836-unindexed-82b81858ee37` | `OutlookAI-Unindexed2` | Group Policy, REG_EXPAND_SZ | new mail | new mail: the account's own default; reply and forward: NO signature. FAIL likewise |
+| `20261118-054317-unindexed-b96e49febb79` | `OutlookAI-Unindexed2` | Group Policy, REG_EXPAND_SZ | replies | new mail: NO signature; reply and forward: the account's own reply default. FAIL likewise |
+| `20261118-054923-unindexed-f1e1d4264337` | `OutlookAI-Unindexed2` | deployed, REG_EXPAND_SZ | new mail | the same as `051741` - and OutlookAI, following the account's own default only, inserted the same: PASS |
+| `20261118-055832-unindexed-f1e1d4264337` | `OutlookAI-Unindexed` | Group Policy, REG_EXPAND_SZ | replies | the same as `054317` - and OutlookAI the same: PASS |
+
+**What Outlook does - Office LTSC 2024, 16.0.17932:**
+
+1. **An account's own default is what goes in, whatever a policy or a deployed setting names.** A new mail, a
+   reply and a forward got the account's own default under Group Policy (REG_SZ and REG_EXPAND_SZ) and under the
+   deployed value (REG_EXPAND_SZ), in all seven runs that read a compose window with one.
+2. **The setting is not used for an account with no default of its own either.** A reply and a forward of the hub
+   with no reply default got no signature at all under the deployed `ReplySignature` and under Group Policy's;
+   a new mail with no new-mail default got none under Group Policy's `NewSignature`. Not measured: a new mail
+   with no default of its own under the deployed `NewSignature` - read as the other three. So on this Office
+   these values do not decide what Outlook inserts. A Microsoft support engineer's test of 2023 (Microsoft Q&A,
+   "Outlook 365: Signature forced by registry not working anymore") saw the same with an account's own default
+   set - the value shown, greyed out, in the Signatures dialog and the account's own default in the new mail - and
+   saw the value take effect where no default was set, which these runs did not. Writing the values as
+   REG_EXPAND_SZ, as signature vendors tell administrators to, made no difference here.
+3. **Outlook's Signature button stays open under a policy**, enabled and visible in every new mail, reply and
+   forward of every run: one message may still get another signature from it, or none.
+4. **Word's `EmailSignature` reported no default in any run, with or without a setting**, and listed every
+   signature in the folder. It is no view of what Outlook inserts - the reason G1 to G3 could not read one.
+5. **The first compose window of an Outlook session can refuse its editor for a moment** (NoWordEditor,
+   0x80004005): the new mail of every run since the reading asks again took two attempts, a second apart; the
+   reply and the forward one.
+
+**What OutlookAI does since:** `SignaturePolicy.EffectiveDefault` - the one rule the draft tools,
+`list_signatures` and `manage_signature` share - is the account's own default. A draft never gets a policy's or a
+deployed signature as its default (`signatureSource` `policyDefault` is gone), `list_signatures` gives the
+account's own as its effective defaults, another signature or `"none"` in one message is allowed under a policy,
+and the policy itself is still read and listed. `DisableSignatures` was not measured and still means no
+signature. Cloud Policy was not measured: the same values in a key of its own, treated as Group Policy. What
+`manage_signature` refuses under a setting follows the dialog, below.
+
+**The follow-up of the same day: a third scenario, a control, and Outlook's own Signatures dialog.** The
+maintainer decided (Q156 (d), and the open case of finding 2): measure whether Outlook's own Signatures dialog
+lets a user change the default, or delete the signature a setting names, and make OutlookAI follow; and measure
+the deployed `NewSignature` for an account with no new-mail default of its own. The runner gained two scenarios -
+`PreferenceNoOwnNew`, the deployed setting with the hub's own default for replies only, and `NoSetting`, the
+control: the hub's own defaults for both scopes and no registry value - and `-SignatureDialog`, which opens
+the dialog in the guest task before the suite and runs only the dialog's test
+(`T2/LiveSignatureSettingsTests.SetBeforeOutlookStarted_TheSignaturesDialog_...`). `guest/Measure-SignatureDialog.ps1`
+opens the dialog by Outlook's own command from a helper, waits up to 20 s for it to settle - its signature
+list enabled or holding a signature - reads it through UI Automation, closes it with Escape, and reads the
+signature folder's hashes and every profile's per-account defaults before and after.
+
+| Run (`.work\guest-live-runs\`) | Guest | Scenario | What came back |
+| --- | --- | --- | --- |
+| `20261118-091020-unindexed-fbe6da9bd585` | `OutlookAI-Unindexed` | PreferenceNoOwnNew, what Outlook inserts | new mail: NO signature; reply and forward: the account's own reply default; OutlookAI the same - the insert test PASSED |
+| `20261118-092318-unindexed-5b3f916ff672`, `092319`, `092929` | both | Group Policy, Preference, PreferenceNoOwnNew | the dialog read at once and closed with WM_CLOSE: every control of its signature tab disabled; the insert test that ran after it found the hub's own defaults no longer the step's |
+| `20261118-095528-unindexed-b484d04c8b48` | `OutlookAI-Unindexed2` | Group Policy | the same, closed with Escape after 20 s that did not settle it - and the defaults changed all the same: the dialog's opening, not its close |
+| `20261118-101838-unindexed-48f86f9628d1` | `OutlookAI-Unindexed2` | NoSetting | settled after 2.7 s: the signature list, New and the three boxes enabled, the boxes showing '(none)' for the account shown; nothing changed |
+| `20261118-101955-unindexed-48f86f9628d1` | `OutlookAI-Unindexed` | Group Policy | did not settle in 20 s: the list, New, Delete, Save, Rename and the three boxes disabled, the boxes empty; on opening, both accounts' own defaults became the policy's - the hub's reply default from its own to the policy's and a new-mail one added, the identity account's new-mail default from its own to the policy's and a reply one added |
+| `20261118-102112-unindexed-48f86f9628d1` | `OutlookAI-Unindexed` | Preference | the same as Group Policy, with the deployed values |
+| `20261118-102229-unindexed-48f86f9628d1` | `OutlookAI-Unindexed2` | PreferenceNoOwnNew | the same |
+
+6. **Under Group Policy and under the deployed setting alike, Outlook's Signatures dialog lets a user do nothing
+   with signatures.** It shuts its default choice - the account, New messages and Replies/forwards boxes - its
+   signature list and its New, Delete, Save and Rename buttons, and stays so for 20 s. Without a setting it opens
+   all of them within 3 s. So a user can change no default and delete no signature there, the setting's or another.
+7. **Opening that dialog under either setting rewrites every account's own defaults to the setting's**, with
+   nothing pressed and the dialog closed with Escape - both accounts of the tier profile, both scopes, in all four
+   runs with a setting; none in the control. From then on an account's own default is the setting's, so finding 1
+   holds only until somebody opens the dialog - and a probe that opens it before the insert test changes what
+   that test measures: the two run apart since.
+8. **The deployed `NewSignature` is not used for an account with no new-mail default of its own either** - finding
+   2's open case, measured: the four combinations of setting and scope now all say the same.
+9. **The dialog's signature list shows no items to UI Automation**, enabled or not, so no program can select one
+   signature there: the reading is the list's own state.
+
+**What OutlookAI does since the follow-up:** `manage_signature` refuses a change of an account's default, and
+deleting the signature the setting names, under a policy and under a deployed setting alike
+(`SignaturePolicy.TakesDefault` and `LocksSignature`), where until then a deployed setting left both open. A
+draft's default stays the account's own, read each time - after the dialog's rewrite that is the setting's, as in
+Outlook. Not followed, and open: the dialog also shuts creating, editing, renaming and deleting every other
+signature under a setting, which `manage_signature` still does.
+
+### 4.15 The Outlook crashes that left no dump - `OutlookAI-Indexed`, `OutlookAI-Unindexed` and `OutlookAI-Indexed2`, 2026-11-18 (stream K2)
+
+**Why this section exists.** OUTLOOK.EXE crashed twice that day with crash dumps armed, and neither crash left
+one: an access violation in `mso40uiwin32client.dll` at offset `0x11d8c7` in stream U's run
+`20261118-095132-unindexed-aa7f226fc8be` (`OutlookAI-Unindexed`, `CP-18B-FROZEN-CLOCK`, a forward drafted with a
+signature), and at `0x11da7e` in stream K2's `20261118-121556-indexed-65d391fef8df` (`OutlookAI-Indexed`,
+`CP-24C-FROZEN-CLOCK`, a reply drafted in the typed-text test of the Q149 measurement). Each run's arming said
+`VERDICT: ARMED`, each run's listing found no dump and no `WerFault.exe` still running, and each Application log
+held the crash's event 1000. Every earlier Outlook crash under the arming left its full dump: 32 in `OLMAPI32.DLL`
+(4.6) and 5 in `OUTLOOK.EXE` itself (4.11).
+
+**What was measured**, on `OutlookAI-Indexed2` (`CP-22C-FROZEN-CLOCK`, the same Office 16.0.17932.20996 and
+Windows 10.0.26200), restored to its checkpoint after each step, with throwaway programs only - never Outlook:
+
+* The arming is what the run thinks it is. After `Set-OutlookCrashDumps.ps1 -Execute` the `LocalDumps` keys of
+  `OUTLOOK.EXE`, `WINWORD.EXE` and the probe each hold `DumpFolder` (REG_EXPAND_SZ) `C:\OutlookAI-Q5\crash-dumps`,
+  `DumpType` 2 and `DumpCount` 10; the folder grants Authenticated Users Modify; no `Disabled` value or policy is
+  set; `WerSvc` starts on demand; `AeDebug` names no debugger, so nothing displaces the local dump; and C: has 84.5
+  GB free. `-Prove` left a full dump of 29.9 MB.
+* Every way of reporting a crash that writes event 1000 also wrote the local dump: a copy of `rundll32.exe` crashed
+  on `DebugBreak`; a program that let an access violation go unhandled (93 MB); one that caught it and handed it to
+  `faultrep.dll`'s `ReportFault` (92 MB).
+* A program that files its crash through WER's own calls - `WerReportCreate` (critical, or application crash),
+  `WerReportAddDump` with the exception, `WerReportSubmit` queued and out of process - wrote event 1001 and NO local
+  dump, as Microsoft's page on local dumps says of programs that do their own crash reporting. It wrote no event
+  1000 either.
+* WER keeps no dump with any report on these guests: every report folder held `Report.wer` alone, the crash's own and
+  the self-filed one, even with the dump asked for and `ChangeDumpTypeByTelemetryLevel` set to 0. Telemetry is at
+  `AllowTelemetry` 1.
+* No event channel records whether a local dump was written: `Microsoft-Windows-WER-Diag/Operational` and the other
+  WER channels stayed empty over a crash.
+
+**What it means.** Both crashes wrote event 1000, so neither was a crash Office reported itself: each took Windows'
+own crash path, on which the local dump was written every time it was measured, and lost the dump somewhere along
+it. Where is not known, because what WER recorded about the two crashes - event 1001 and its report folder - went
+with the guests' restores.
+
+**What a run keeps now.** `Invoke-LiveTierOnGuest.ps1` records each OUTLOOK.EXE crash's event 1001 whole, in
+`guest\crash-events.log`, and counts the reports those events name (WER logs 1001 more than once for one report:
+twice for one crash, measured); and it copies the files of every WER report folder of an OUTLOOK.EXE crash written
+during the run - the machine's queue and archive, and each user's - into `wer\<guest>\`, named after the folder,
+whether or not a dump was written. Proved on `OutlookAI-Indexed2` with the runner's own two steps, evaluated from
+its source, after a program named `OUTLOOK.EXE` - a copy of `rundll32.exe`, not Outlook - crashed there: `CRASHES 1`,
+`WER-REPORTS` and both events 1001, the local dump listed, and the report's `Report.wer` copied beside it. The next
+such crash will say which report WER filed, of what kind and with what status; whether it leaves a dump is not
+settled by this.
+
+**The hunt** (the coordinator's decision of 2026-11-18). `Invoke-LiveTierOnGuest.ps1 -HuntFirstChance` is the one
+run that leaves a dump of this crash for certain: `guest/Watch-OutlookFirstChance.ps1`, Windows' own debugging API
+through `Add-Type`, is attached to every OUTLOOK.EXE of the suite's session as it appears and writes one full
+dump at the first first-chance access violation in `mso40uiwin32client.dll` - before Outlook's, Office's or
+WER's handlers run - and one at any second-chance exception, then passes the exception back to Outlook. The
+suite repeats the tests the two crashes struck in, each leg in a dotnet test of its own: the Q149 typed-text
+tests (`LiveQ149TypedTextTests`, K2's crash was in its reply), and stream U's - the crash struck inside
+`LiveSignatureTests.ReplyDraft_WithSignature_InsertsAboveQuote_ThenUpdateSwapsItForAnother_ThenNoneRemovesIt`
+(17:07:35 to 17:08:00 by its TRX, the crash at 17:07:41.9), and
+`LiveDraftOptionsTests.ForwardDraft_CcBccAppend_AndSubjectOverrideKeepsTheForwardedContent`, which its summary
+named first, failed after it. Both crashes were the product's reply drafted with a signature in a windowed
+Outlook. Off by default and refused on the Exchange VM: a debugger changes what it is attached to, and a
+full dump holds the mailbox.
+
+**The first catch** - run `20261118-150312-indexed-3577d9a3f9fd` on `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`), in
+round 11 of 20, after ten rounds that passed. Outlook pid 5464 had been up 15.7 minutes, the same process through
+every round, when the debugger wrote `OUTLOOK.EXE.5464.firstchance.dmp` at the first-chance access violation, and
+`OUTLOOK.EXE.5464.secondchance.dmp` at the second chance; WER then wrote `OUTLOOK.EXE.5464.dmp` itself. All three,
+about 1.1 GB each, are kept whole in the run's `dumps\OutlookAI-Indexed\` with their reports, WER's report in its
+`wer\OutlookAI-Indexed\`, the debugger's log in its `results\OutlookAI-Indexed\first-chance.log`.
+
+* **The fault.** `mso40uiwin32client.dll+0x11DA7E`, in the function at `+0x11D910`: `lock inc dword ptr [rbx+8]`
+  (`F0 FF 43 08`) with `rbx` 0x40000, so a reference-count increment on an object pointer that is not one, WRITING
+  0x40008. The same offset as K2's crash of that morning; stream U's, at `+0x11D8C7`, lies just before this function.
+* **The stack**, from the bottom: Outlook's main thread; its message loop dispatching an incoming COM call -
+  `combase`, `rpcrt4!NdrStubCall2`, `oleaut32` - into Outlook's `IDispatch::Invoke` (`OUTLOOK.EXE+0x207C60`, the
+  slot 4.6 found), whose arguments on the stack read `wFlags` 3 and no argument; some fifteen Outlook frames; Word
+  (`WWLIB.DLL`) calling `SetWindowPos`; the kernel delivering the message that causes synchronously
+  (`ntdll!KiUserCallbackDispatcher`), through Office's window subclasses (`mso98win32client`, `mso20win32client`,
+  `comctl32`), into Word's window procedure (`WWLIB.DLL+0x256DC0`), which called `mso.dll` (`+0x1E9910`), which
+  called `mso40uiwin32client`.
+* **The call in flight.** The test was in `LiveQ149TypedTextTests.Q211_WhatOutlooksOwnComposeWindowMakesOfTypedText`,
+  at the product's forward of its source mail (`MailService.ForwardDraft`, `CreateDerived`), which failed with
+  `0x800706BE` "before Outlook was given anything to save": the derived draft's first call, `Forward()` on the source
+  item, a method with no argument, as the `Invoke` frame reads. Just before it the test had shown Outlook's own forward
+  window for the same mail, typed into it and closed it with `Close(olDiscard)`. Stream U's crash came six seconds into
+  `ReplyDraft_WithSignature_InsertsAboveQuote_ThenUpdateSwapsItForAnother_ThenNoneRemovesIt`, after product drafts
+  only; K2's earlier one at the product's reply in the same typed-text test.
+* **What it is not.** Not OutlookAI's use of Word's editor: `WordEditor` is not on the stack, and the draft had not
+  reached it. Not the timing after a fast restart: that Outlook had run 15.7 minutes and served ten rounds. It is
+  Office's own code - Word's window procedure handing a window message to `mso40uiwin32client`, whose object is bad -
+  reached while Outlook served the product's derived-draft call.
+* **Why the two crashes before left no dump** (inferred from three crashes' codes, events and dumps, not from Windows'
+  source). The access violation happens inside a kernel-to-user callback. Under the debugger it went to the debugger
+  first, then left the callback as `0xC000041D`, STATUS_FATAL_USER_CALLBACK_EXCEPTION, non-continuable, which took the
+  ordinary unhandled path: event 1000 read `0xc000041d`, and WER wrote its local dump. The two crashes without a
+  debugger wrote event 1000 with `0xc0000005` and no dump: Windows reported them from the callback itself, a path on
+  which no local dump was written.
+
+**The second hunt and the crashes beside it.** Run `20261118-153836-indexed-3c8d7619885c` (the same guest and
+checkpoint) caught a crash of the same component in another module, in round 10: an access violation WRITING freed
+memory at `dcomp.dll+0x26B0B` (DirectComposition), on a thread `mso40uiwin32client.dll` started itself
+(`+0x1A6140`), whose stack is `mso40uiwin32client` calling into `dcomp` - not in a window callback, so it stayed
+`0xC0000005` at the second chance and WER wrote its local dump of it, as it did of every earlier Outlook crash.
+Outlook's main thread was then in Outlook code called from `FM20.DLL` (Forms 2.0), and the product was at its reply
+with a signature in the typed-text test, past its save ("a draft may have been saved"). Two runs of stream R1 and U
+on `OutlookAI-Unindexed` (`CP-18B-FROZEN-CLOCK`), `20261118-152310-unindexed-d4637b195672` and
+`20261118-095132-unindexed-aa7f226fc8be`, crashed at `mso40uiwin32client.dll+0x11D8C7`, just before the function of
+the first catch, each six seconds or so into
+`LiveSignatureTests.ReplyDraft_WithSignature_InsertsAboveQuote_ThenUpdateSwapsItForAnother_ThenNoneRemovesIt`, with
+event 1000 reading `0xc0000005` and no local dump. R1's run kept WER's report: `IsFatal` -1 where the hunt's report of
+the first catch reads 1 - WER filed the crash that left no dump as one it did not count fatal, which fits the reading
+above. So five crashes: every one in `mso40uiwin32client.dll` or below it, every one while the product was creating
+a reply or a forward in an Outlook with its window, at its first call (`Forward()`) or after its save, with a
+signature or without; none in a new draft, which the same tests make as often.
+
+**The third catch, on an unindexed guest** - run `20261118-160758-unindexed-547718b16c6f` on `OutlookAI-Unindexed3`
+(`CP-18B-FROZEN-CLOCK`), in round 4. Its first-chance access violation is at `mso40uiwin32client.dll+0x11D8C7`, the
+offset of U's and R1's crashes, and it is the first catch's instruction, `lock inc dword ptr [rbx+8]` with `rbx`
+0x40000, in the function before it (`+0x11D74C`): two places that increment one reference count through one bad
+pointer. The incoming COM call under it reads `wFlags` 3 and one argument, the string "Message" - the product's
+`ModifiedFormPages.Add("Message")` on its reopened reply, after the save ("a draft may have been saved"), the step the
+editor route of Q208 B takes in an Outlook with its window. Beneath it: Word (`WWLIB.DLL`), Office's
+`mso98win32client.dll` and `mso.dll`, and `mso40uiwin32client` destroying a window (`NtUserDestroyWindow`), whose
+kernel callback re-entered `mso40uiwin32client`'s own window procedure; that walked its tree of UI elements ten levels
+deep to the bad one. Like the first catch it left the callback as `0xC000041D`, and WER wrote its dump.
+
+**What the five have in common.** The fault is in Office: one bad pointer, 0x40000, among `mso40uiwin32client`'s UI
+elements, met wherever Word makes that UI lay out a window, tear one down or compose it (the `dcomp.dll` crash).
+Every crash came while the product was making a reply or a forward in an Outlook with its window, and the call in
+flight differed: the creator itself (`Forward()`, before anything was saved) in one, the form page
+(`ModifiedFormPages.Add("Message")`, and Forms 2.0 on the main thread in the `dcomp.dll` one) in two, after the save.
+The new drafts the same tests make, as many and by the same route, never crashed.
+
+What OutlookAI does about it, if anything, is the maintainer's decision.
+
+**The variants** (the coordinator's direction of 2026-11-18, option (b)): which part of a reply or a forward the
+crash needs. `Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant <variant>` runs, instead of the legs above,
+one leg a round of `T2/LiveHuntDerivedDraftTests`, for `-HuntLegMinutes` each: a reply and a forward by turns
+from one mail the leg sends the hub itself, each deleted by its EntryID as soon as it is made, one attempt line a
+draft (cell `S5-hunt-<variant>`) and a summary line a leg - so a run counts the derived drafts that came before a
+crash. ProductLoop is the control: the product's `reply_draft` and `forward_draft`, display off, in the runner's
+windowed Outlook, its main window as Outlook opened it on the Inbox. Each other variant changes one thing:
+
+| Variant | What it changes |
+| --- | --- |
+| OtherFolder | the main window is moved to the Calendar before the first draft, so no mail is on screen |
+| NoWindow | the windowed Outlook is ended once the source has arrived, and the drafts are made in one COM starts, with no window (the product promotes its first draft, and reads the rest directly) |
+| NoFormPage | the drafts are made through the object model the product's direct way - Reply() or Forward() saved, re-opened by EntryID, the editor read, a line put above the quote, `Close(olSave)` - without `ModifiedFormPages.Add("Message")` |
+| BareCreators | only `Reply()` or `Forward()` on the source, the result released unsaved: nothing is written |
+| ColdStarts | Outlook ended through the shared graceful stop (`LiveComposeProbe.StopOutlook`, rule 7) and started with no window by a COM client, up to `HuntPlan.MostColdStarts` (100) times a leg; in each the product's reply, which it promotes as that process's first draft (Q208 B), and then its forward, the derived draft after a promotion. Every start records the guest's time and says when its clock jumped |
+
+`-HuntVariant LegsOtherFolder` runs the legs above instead, each round after a step of the same test,
+`CalendarOnly`, that moves the main window to the Calendar and makes nothing.
+
+Only the hunt's suite script sets the variables that name a variant, its leg minutes and whether a window is shown
+before each draft (`T2/HuntPlan.cs`), so the loop writes a NOT RUN line and makes nothing in any other run. With
+`-HuntShowEach`, every draft of the loop comes after a compose window shown and closed: a reply or forward the object
+model makes and saves, opened in an inspector and promoted the product's own way - parked off screen, activated,
+hidden, as the typed-text tests read every draft - then closed discarding and deleted; with `-HuntTypeEach` as well,
+that window is displayed on screen and two lines are typed at Outlook's insertion point through Word's own typing, as
+the typed-text tests do, before it is closed discarding. Without either a loop shows no window at all.
+With `-HuntPromoteAfter` each draft a loop saves - the product's, or NoFormPage's - is re-opened by its EntryID as soon
+as it is made, promoted the product's own way and closed discarding, as the typed-text tests read every draft of
+theirs. With
+`-HuntReleaseAfterClose` the typed window keeps its Word document until the window is closed and releases it after,
+as the typed-text tests' window does (`TypeIntoTheComposeWindow`) and as the product's own compose does
+(`ReviseHeldDocument`); without it the loop releases the document first and closes the window after, as the
+product's promotion read does (`Q149Editor.ReadLookOf`). With `-HuntDisplayEach` the product makes each of its drafts
+with display on - the draft tools' default, which opens the draft in a compose window for the person to review - and
+the loop closes that window, discarding nothing the product saved, before the next draft.
+
+Every hunting run also writes Office's Click-to-Run build, channel and update setting and the hunted module's file -
+its path, size, time and SHA-256 - to its console as `HUNT-OFFICE` lines, which the summary reads back. The
+summary's hunt line also counts the .NET exceptions every Outlook of the run threw, from the debugger's log
+(0xE0434352, `Get-HuntClrExceptionCount`): on these guests only OutlookAI's add-in runs .NET code inside Outlook, so
+a ribbon callback that fails again shows there.
+
+**OutlookAI's own add-in loads in every Outlook of these runs, and the crash does not need it.** Every Outlook
+guest's frozen checkpoint holds it installed and loading (`LoadBehavior` 3), and the first catch's dump has the .NET
+runtime it needs, `clr.dll`, in OUTLOOK.EXE, with 653 .NET exceptions thrown inside Outlook in the debugger's count.
+Inside Outlook the add-in hooks every new inspector and, when one is activated - every compose window the
+typed-text tests display - adds its "AI Assistant" task pane to it, which Office's own UI code hosts; it removes the
+pane when the inspector closes. So `-HuntWithoutAddIn` turns it off for a hunting run: `LoadBehavior` 0, written in
+the session Outlook runs in before the Outlook the suite is handed starts, and the restore at REST brings the
+checkpoint's value back. Each round writes a `HUNT-OUTLOOK` line per OUTLOOK.EXE saying whether it holds `clr.dll`.
+Run `20261118-172844-unindexed-f62b99283e2c` (`OutlookAI-Unindexed`, `CP-18B-FROZEN-CLOCK`) turned it off -
+`ADDIN-OFF 0 (was 3)` - and no OUTLOOK.EXE of any round held `clr.dll`; the Outlook that crashed threw no .NET
+exception at all. In round 18 the product's forward in the typed-text test, right after the test's own typed forward,
+met the first catch's fault: an access violation writing 0x40008 at `mso40uiwin32client.dll+0x11DA7E`, the same
+stack, which left the kernel's callback as 0xC000041D. Its first- and second-chance dumps and WER's are in the run.
+
+**How many derived drafts came before each crash** - every hunt that crashed, counted from its TRX files up to the
+call the crash struck: the typed-text tests' attempt lines, and the reply and forward tests by what each makes.
+
+| Run | Add-in | Round | The product's, the object model's | The call that crashed |
+| --- | --- | --- | --- | --- |
+| `20261118-150312-indexed-3577d9a3f9fd` | on | 11 | 156, 64 | the product's forward |
+| `20261118-153836-indexed-3c8d7619885c` | on | 10 | 136, 55 | the product's reply with a signature |
+| `20261118-160758-unindexed-547718b16c6f` | on | 4 | 46, 19 | the product's reply with a signature |
+| `20261118-172844-unindexed-f62b99283e2c` | off | 18 | 265, 108 | the product's forward |
+
+That is 603 of the product's replies and forwards and 246 of the object model's for four crashes: one crash in
+about 150 of the product's, or about 210 of all of them. Every one of them was made right after a compose window was
+displayed, typed into and discarded, or opened to read its layout and closed.
+
+**The loops did not crash.** The same Office, the add-in loaded, a debugger on every Outlook:
+
+| Run | Guest | Variant | Made, and no crash |
+| --- | --- | --- | --- |
+| `20261118-171541-unindexed-d9dd3c457f1e` | Unindexed3 | ProductLoop | 2,916 of the product's replies and forwards |
+| `20261118-171625-unindexed-d9dd3c457f1e` | Unindexed | OtherFolder | 3,108 of the product's, the main window on the Calendar |
+| `20261118-171603-indexed-d9dd3c457f1e` | Indexed | NoFormPage | 6,478 by the direct route without the form page |
+| `20261118-171647-indexed-d9dd3c457f1e` | Indexed3 | BareCreators | 15,936 calls of Reply() or Forward() |
+| `20261118-174218-indexed-21c2482d1e85` | Indexed3 | ProductLoop, a window shown before each | 1,704 of the product's, each after one |
+| `20261118-174257-unindexed-21c2482d1e85` | Unindexed3 | NoFormPage, a window shown before each | 2,231, each after one |
+| `20261118-174324-indexed-21c2482d1e85` | Indexed | BareCreators, a window shown before each | 3,874, each after one |
+
+The product's own replies and forwards with no compose window shown around them - the way an agent drafts through
+the MCP server - did not crash once in 6,024, with the main window on the Inbox or on the Calendar. Nor did the object
+model's direct route without the form page, in 6,478, nor Outlook's creator alone, in 15,936. A window shown and
+closed before each draft - a reply or forward promoted the product's own way, parked, activated and hidden, 7,809 of
+them, each of which the add-in put its task pane on (3,411 .NET exceptions in one such Outlook) - did not make it
+crash either. On loops that never crash, the variants cannot say which part of a reply or a forward the crash needs.
+What they do say is that it needs something the typed-text tests do and the loops do not.
+
+**The main window on the Calendar did not stop it.** `-HuntVariant LegsOtherFolder` ran the legs above with the
+main window moved to the Calendar before every round (its step's line reads `folder 'Calendar', item type 1, 0
+selected`). Run `20261118-183841-unindexed-1126c8381217` (`OutlookAI-Unindexed3`) went 20 rounds in its 30 minutes
+without a crash - 300 of the product's derived drafts and 120 of the object model's. Run
+`20261118-192835-unindexed-05575ea62dde` (`OutlookAI-Unindexed`) crashed in its first round, 16 seconds into the first of the
+typed-text tests: the product's forward, the fifth derived draft of a fresh Outlook, after two of the product's
+replies and the test's own typed reply and forward, met the same fault at `+0x11DA7E`, writing 0x40008. With those
+two, six hunts of the crashing tests crashed five times in 905 of the product's derived drafts and 368 of the object
+model's: one in about 180 of the product's.
+
+**Nor did a typed window before each draft.** Run `20261118-184723-indexed-05575ea62dde` (`OutlookAI-Indexed`, 30
+minutes, `-HuntShowEach -HuntTypeEach`): before each of the product's replies and forwards, the object model's reply
+or forward of the same mail was displayed on screen, two lines were typed at Outlook's insertion point through Word's
+own typing, and the window was closed discarding - 1,356 of each, and no crash, with the add-in's pane on every one
+of those windows (5,425 .NET exceptions in that Outlook). So the crashing tests add something more than a compose
+window shown or typed into. What they do and these loops do not: the new mails' windows beside the replies and
+forwards, Word's whole layout read from every window and from every one of the product's drafts re-opened and
+promoted after it is made, the test signature on half of the product's drafts, and a new source mail for each test.
+That is where the next hunt would look.
+
+**What the add-in's .NET exceptions are.** Both loops ran again for ten minutes with `-HuntTraceClr`, on
+`OutlookAI-Indexed`: run `20261120-115913-indexed-3ca41927bf3c`, 445 promoted windows and 893 exceptions, and run
+`20261120-121932-indexed-3ca41927bf3c`, 410 displayed and typed windows and 1,641. Every one was half of a pair on
+Outlook's UI thread: a `RuntimeBinderException`, "'object' does not contain a definition for 'Visible'", thrown in
+the getPressed callback of the compose ribbon's AI Assistant toggle, `Ribbon.GetAIAssistantPressed`, and the
+`TargetInvocationException` that wraps it on its way back to Office, which no managed code catches. The add-in embeds
+its interop types, so `control.Context` is `dynamic` there, `pane` is too, and `pane.Visible` is bound at run time
+against VSTO's internal task-pane class, which the binder cannot see into. So on every compose window that has the
+pane the toggle's pressed state cannot be read, and each refresh of its ribbon throws the pair: once per promoted
+window, twice per displayed one, and never on a window without a pane. The crash does not need them: with the add-in
+off it came all the same. The callbacks are bound when the add-in compiles since e66c27a (merged to master as
+b5c724b); the frozen checkpoints still hold the build from before it.
+
+**NoWindow was not run.** Its question - does the crash need Outlook's main window - can only be asked of something
+that crashes: the loops never did, even windowed, and the tests that do crash display their compose windows by
+design, which a window-less Outlook cannot be asked to do without showing windows.
+
+**The ablations** (the coordinator's direction of 2026-11-18, evening): the crashing tests run with one of their steps
+left out, to find the one the crash needs. `-HuntAblate` names it to the typed-text tests
+(`HuntPlan.AblateVariable`, read by `T2/LiveQ149TypedTextTests.cs`):
+
+| `-HuntAblate` | What the typed-text tests leave out |
+| --- | --- |
+| `new` | the new mail: only the reply and the forward are typed and made |
+| `layout` | reading Word's layout: no paragraph is walked, in the typed window or in the product's drafts, which are still re-opened and promoted |
+| `signature` | the test signature: the product's second draft of each kind is made without one, and none is made |
+| `source` | a source mail of each test's own: the tests of a leg share the first one's |
+
+And `-HuntVariant PersonTyping` asks the users' question directly: does a person typing in a compose window while an
+agent drafts set it off? A compose window - a new mail or a reply, by turns - stays open on screen, a line is typed into
+it before each of the product's replies and forwards, and it is closed discarding after five of them
+(`HuntPlan.DraftsPerOpenWindow`).
+
+**Three ablations, three crashes.** Each ran the legs above on `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) at
+3ca4192, the add-in loaded, and each crashed on the same fault: an access violation writing 0x40008, at
+`mso40uiwin32client.dll+0x11DA7E` in the first two and `+0x11D8C7` in the third, which left the kernel's callback as
+0xC000041D. Counted as in the table of crashes above, up to the call that crashed:
+
+| `-HuntAblate` | Run | Round | The product's, the object model's | The call that crashed |
+| --- | --- | --- | --- | --- |
+| `layout` | `20261120-093139-indexed-3ca41927bf3c` | 5 | 60, 25 | the product's reply, right after the test's own typed reply |
+| `new` | `20261120-105752-indexed-3ca41927bf3c` | 2 | 25, 12 | the product's forward, right after the test's own typed forward |
+| `signature` | `20261120-111457-indexed-3ca41927bf3c` | 18 | 258, 104 | the product's second forward, after its first was re-opened and promoted |
+
+So the crash needs neither the new mails' windows, nor Word's layout read, nor the test signature. The first two
+failed before Outlook was given anything to save (0x800706BE), the third where a draft may already have been saved
+(0x800706BA). With them,
+nine hunts of the crashing tests crashed eight times in 1,248 of the product's derived drafts: one in about 160.
+
+**A person typing while the product drafts did not set it off.** Run `20261120-100036-indexed-3ca41927bf3c`
+(`OutlookAI-Indexed`, three legs of 15 minutes) made 2,431 of the product's replies and forwards, each after a line
+typed into the compose window open on screen - 487 windows, new mails and replies by turns, each closed after five
+drafts - and Outlook did not crash.
+
+**Re-opening and promoting each of the product's drafts is the step the crash needs.** Six loops on
+`OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`), the add-in loaded, each for up to two legs of ten minutes, ProductLoop
+unless the first column says otherwise. "A typed window" is `-HuntShowEach -HuntTypeEach`, and "late" adds
+`-HuntReleaseAfterClose`; "re-opened and promoted" is `-HuntPromoteAfter`, and "displayed" `-HuntDisplayEach`:
+
+| Run | Before each draft | After each draft | Made | The crash |
+| --- | --- | --- | --- | --- |
+| `20261120-124029-indexed-4cd48e4fc28d` | a typed window, late | re-opened and promoted | 46 | the 47th, a reply, 120 s in |
+| `20261120-125328-indexed-4cd48e4fc28d` | a typed window, late | - | 802 | none in 20 minutes |
+| `20261120-132244-indexed-4cd48e4fc28d` | a typed window | re-opened and promoted | 290 | the 291st, a reply, 483 s in |
+| `20261120-134124-indexed-4cd48e4fc28d` | - | re-opened and promoted | 120 | the 121st, a reply, 275 s in |
+| `20261120-135734-indexed-fd92a6656f99` | - | displayed, and closed | 943 | none in 20 minutes |
+| `20261120-142641-indexed-120fb2e003b9`, NoFormPage | - | re-opened and promoted | 1,825 | none in 20 minutes |
+
+The three crashes met the fault of every one before them - an access violation writing 0x40008, at
+`mso40uiwin32client.dll+0x11DA7E` in the first two and `+0x11D8C7` in the third, the kernel's callback left as
+0xC000041D - in the product's next reply. So the step is the one the typed-text tests take to read every draft of the
+product's (`Q149Editor.ReadLookOf`): re-opening it by its EntryID as soon as it is made and promoting its inspector
+the product's way, `ComposeSurface.PromoteForWordEditor` - the windows that would show parked off screen, the
+inspector activated, whatever became visible hidden with `ShowWindow` - then closing it. Without a typed window it
+crashed all the same, and with one, whether that window let go of its Word document before or after it closed did not
+decide it. The loops
+share one source mail among all their drafts and pass the product no signature, so the crash needs neither a source
+of each test's own nor a signature, and the source ablation was not run.
+
+Promoting is not displaying. The product's drafts displayed the way the draft tools display them by default -
+`Display()`, no window parked or hidden - and closed with `Close(olDiscard)` as the person would, did not crash in
+943, and Outlook found the window open on each one. Nor did the object model's plain replies and forwards, promoted the
+same way before each of the product's (1,704 above). Nor did NoFormPage's, re-opened and promoted after each: the
+object model's direct route without the "Message" form page, 1,825 of them. In that last loop the add-in threw 115
+.NET exceptions in all, where every other loop with a promoted window threw about two a window, so most of those
+windows were closed before Outlook refreshed their ribbon; whether the form page the product adds, or the window
+coming up whole, is what the crash needs is not settled by it.
+
+In a windowed Outlook the product promotes nothing: it composes through the direct route and displays with
+`Display()`. It promotes in an Outlook with no window, once a process, for that process's first draft (Q208 B), and
+that was not hunted: NoWindow was not run. So none of the ways the product is used on a person's Outlook that these
+hunts tried crashed it: the agent's drafts with display off (6,024) and on (943), and a person typing in a compose
+window while the agent drafted (2,431).
+
+**Since 2026-11-20 the live tests read a draft without promoting it** (the coordinator's direction):
+`Q149Editor.ReadLookOf` and `LiveOutlookTestMailer.ReadDraftLook` read the editor directly, the inspector never
+activated, as the product's direct route reads one in a windowed Outlook. So the legs above no longer take the step
+the crash needs, and the Legs variant hunts tests that do not; `ProductLoop -HuntPromoteAfter` takes it on purpose,
+through `Q149Editor.ReadLookOfPromoted`. The promotions that stay - the readers of Outlook's own signature engine, the
+hunt's, the windowless cells W6 and W7, and `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`,
+which keeps the promotion exercised - say why beside them, and T1 `DraftReadPromotionTests` lists them.
+
+**The product's own promotion did not crash Outlook in 100 cold starts.** Run `20261120-161450-indexed-dd3f2c65a4c3`
+(`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at dd3f2c6, the checkpoint's add-in loaded) ran `-HuntVariant ColdStarts`
+as one leg. In 51 minutes it made 100 starts, each a new OUTLOOK.EXE with `-Embedding` and no window. The first stop
+ended the runner's windowed Outlook with a WM_CLOSE after the S7 counts (0 Inspectors, 0 items in the Outboxes); at
+every later one the Outlook before had ended by itself once its clients let go, and nothing was killed. In each start
+the product promoted its reply, that process's first draft (100 of 100), and made the forward after it through the
+direct route (100 of 100 not promoted): 200 drafts, every one deleted, none failed, and no crash and no dump, with the
+debugger on every one of the run's 102 OUTLOOK.EXE processes. Outlook answered in a median 2.0 s; the promoted reply
+took a median 20.9 s and the forward 0.6 s. None in 100 puts the rate under about 3 in 100 starts (95 %), which does
+not rule out, for one promotion, a risk as small as the loops' - one crash in 47 to 291 promoted drafts. What it does
+say is that the way the product promotes, once an Outlook and then on to the next draft, did not set the crash off in
+100.
+
+The guest's clock stood at its frozen date through all 100 starts and jumped 47.9 days (+4,138,140 s) to the real date
+during the last: after start 100 read it, at 17:11:21 local time - 53.8 minutes after the restore at 16:17:32 - and
+before the leg ended, at 17:13:13. That start was the slowest of the run: 34 s until Outlook answered, 38 s for its
+reply. No draft of the loop depends on the date: each is a reply or a forward of the one mail the leg sent itself,
+deleted as soon as it is made.
+
+**A frozen clock jumped in every hunt that ran past 35 minutes.** The guest's clock left its frozen instant for the
+real date in the middle of all seven: `OutlookAI-Unindexed` and `OutlookAI-Unindexed3` (both `CP-18B-FROZEN-CLOCK`)
+about 36 minutes into the suite, at the same guest time, and `OutlookAI-Indexed` and `OutlookAI-Indexed3`
+(`CP-24C-FROZEN-CLOCK`) about 51 minutes in. The System log reads "The system time has changed to
+2026-11-18T16:59:54.5Z from 2026-10-03T15:34:05.2Z ... Change Reason: System time synchronized with the hardware
+clock. Process: '' (PID 4)". Hyper-V's time synchronisation is off on every guest, Windows' time service was not
+running, sleep and hibernation are never allowed, there was no power event, and the host's Hyper-V log has no save,
+restore or checkpoint of the VM then. The runner saw each one (`clock MOVED` on the summary's clock line). In those
+runs a deadline on the guest's clock ended the hunt's rounds after the leg in progress, and the debugger's watch at
+once; both count on a stopwatch since 2e0f97e. Every run restores the frozen checkpoint at REST, so no jump outlived
+its run. But any run that lasts that long on a frozen guest meets Outlook at the real date, with its test data 46 days
+old, for the rest of the run. Why the kernel resyncs from the virtual clock then is not known.
+
 
 ## 5. Which tests are in which bucket, and how to find out
 
@@ -6324,12 +7023,16 @@ unrecorded or unverified.
   handling of them - an account's copies (`Name (address)`) read-only and its defaults left to
   Outlook where its signatures may roam - is proven in T1 only (`T1/SignatureEnvironmentTests`,
   `SignatureManagerTests`, `SignatureSelectionTests`), against fakes of the registry and the folder.
-  Office LTSC 2024, which every test machine runs, showed no roaming on the Exchange test VM (stream
-  A's R1, 2026-11-17); whether a copy appears there once a cloud signature exists is R3's question.
-  G2 is not settled either: what Outlook does with a default deployed for every account could not be
-  read on 2026-11-17 (its signature settings reported no default either way, with the value written
-  while Outlook ran), and a Group Policy or Cloud Policy value needs an elevated step the live tier
-  does not have (`TODO.md`).
+  Office LTSC 2024, which every test machine runs, showed no roaming on the Exchange test VM while the
+  testbed's four connected-experience policy values were set (stream A's R1 and R3, 2026-11-17); with
+  them removed it had a signature made in Outlook on the web within about three minutes, as a
+  `Name (address)` copy, and made it the account's default for new mail (stream E2's R3 run 2,
+  2026-11-18, decision 194 (b)). So the policy, not the Office version, kept roaming away, and the
+  copies told it both ways.
+  G2 is settled since 2026-11-18: with the setting made before Outlook starts, by the runner's
+  `-SignatureSettings` step (section 4.14), an account's own default ranks above a Group Policy's and a
+  deployed one. Cloud Policy was not measured: it is the same value in a key of its own, and OutlookAI
+  treats it as it treats Group Policy.
 * **The guest's SDK is PINNED to whatever the host was running when the payload was staged**,
   and nothing enforces that they stay equal. 10.0.401 was chosen for sameness rather than for any
   requirement - no `global.json` exists - so the two can drift the

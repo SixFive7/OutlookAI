@@ -93,6 +93,65 @@ $TaskName = 'OutlookAI-Unelevated'
 # 15 past its 30-day grace.
 $ActivationWizardTitle = 'Microsoft Office Activation Wizard'
 
+# The starter's window walks, compiled after Core's window calls (NativeWindows.cs) in the starter's one Add-Type
+# (Q171 (c)); the self-test compiles them too.
+$script:UnelevatedWinSource = @'
+using System; using System.Text; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
+public static class OaiUnelevatedWin {
+    // EnumWindows, GetWindowThreadProcessId, GetClassNameW, IsWindowVisible and IsWindow are Core's
+    // (NativeWindows.cs, compiled after this source - Q171 (c)).
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static string Explorer(uint pid) {
+        string found = null;
+        NativeWindows.EnumWindows(delegate (IntPtr h, IntPtr l) {
+            uint p; NativeWindows.GetWindowThreadProcessId(h, out p);
+            if (p != pid || !NativeWindows.IsWindowVisible(h)) return true;
+            StringBuilder c = new StringBuilder(256); NativeWindows.GetClassNameW(h, c, 256);
+            if (c.ToString() != "rctrl_renwnd32") return true;
+            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
+            found = t.ToString(); return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static string[] Visible(uint pid) {
+        System.Collections.Generic.List<string> found = new System.Collections.Generic.List<string>();
+        NativeWindows.EnumWindows(delegate (IntPtr h, IntPtr l) {
+            uint p; NativeWindows.GetWindowThreadProcessId(h, out p);
+            if (p != pid || !NativeWindows.IsWindowVisible(h)) return true;
+            StringBuilder c = new StringBuilder(256); NativeWindows.GetClassNameW(h, c, 256);
+            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
+            found.Add("class " + c.ToString() + ", title '" + t.ToString() + "'");
+            return found.Count < 10;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    public static IntPtr Titled(uint pid, string title) {
+        IntPtr found = IntPtr.Zero;
+        NativeWindows.EnumWindows(delegate (IntPtr h, IntPtr l) {
+            uint p; NativeWindows.GetWindowThreadProcessId(h, out p);
+            if (p != pid || !NativeWindows.IsWindowVisible(h)) return true;
+            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
+            if (t.ToString() != title) return true;
+            found = h; return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static string ClassOf(IntPtr h) { StringBuilder c = new StringBuilder(256); NativeWindows.GetClassNameW(h, c, 256); return c.ToString(); }
+    public static bool Shown(IntPtr h) { return NativeWindows.IsWindow(h) && NativeWindows.IsWindowVisible(h); }
+    public static bool PostClose(IntPtr h) { return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+}
+'@
+
+# travels-alone: it needs Core's NativeWindows.cs staged beside it, as Invoke-LiveTierOnGuest.ps1 stages it, wherever a run starts it from.
+# Get-NativeWindowsSource, a copy of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1 check 4 holds identical.
+function Get-NativeWindowsSource {
+    foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'))) {
+        if (Test-Path -LiteralPath $candidate) { return [System.IO.File]::ReadAllText($candidate) }
+    }
+    throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
+}
+
 # The script the task runs, in session 1, at RunLevel Limited: start Outlook on the profile, then
 # wait until its Explorer window (class rctrl_renwnd32) is visible. Office's activation wizard, if
 # it comes up, is closed by its own Close button - WM_CLOSE to that window alone if the button cannot
@@ -108,55 +167,7 @@ function New-StarterScript([string] $Exe, [string] $ProfileName, [int] $Minutes,
 try {
     if (-not ('OaiUnelevatedWin' -as [type])) {
         Add-Type -TypeDefinition @'
-using System; using System.Text; using System.Runtime.InteropServices;
-public static class OaiUnelevatedWin {
-    public delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-    public static string Explorer(uint pid) {
-        string found = null;
-        EnumWindows(delegate (IntPtr h, IntPtr l) {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p != pid || !IsWindowVisible(h)) return true;
-            StringBuilder c = new StringBuilder(256); GetClassName(h, c, 256);
-            if (c.ToString() != "rctrl_renwnd32") return true;
-            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
-            found = t.ToString(); return false;
-        }, IntPtr.Zero);
-        return found;
-    }
-    public static string[] Visible(uint pid) {
-        System.Collections.Generic.List<string> found = new System.Collections.Generic.List<string>();
-        EnumWindows(delegate (IntPtr h, IntPtr l) {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p != pid || !IsWindowVisible(h)) return true;
-            StringBuilder c = new StringBuilder(256); GetClassName(h, c, 256);
-            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
-            found.Add("class " + c.ToString() + ", title '" + t.ToString() + "'");
-            return found.Count < 10;
-        }, IntPtr.Zero);
-        return found.ToArray();
-    }
-    public static IntPtr Titled(uint pid, string title) {
-        IntPtr found = IntPtr.Zero;
-        EnumWindows(delegate (IntPtr h, IntPtr l) {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p != pid || !IsWindowVisible(h)) return true;
-            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
-            if (t.ToString() != title) return true;
-            found = h; return false;
-        }, IntPtr.Zero);
-        return found;
-    }
-    public static string ClassOf(IntPtr h) { StringBuilder c = new StringBuilder(256); GetClassName(h, c, 256); return c.ToString(); }
-    public static bool Shown(IntPtr h) { return IsWindow(h) && IsWindowVisible(h); }
-    public static bool PostClose(IntPtr h) { return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
-}
+$($script:UnelevatedWinSource + "`n" + (Get-NativeWindowsSource))
 '@
     }
     function Close-ActivationWizard([IntPtr] `$h, [System.Diagnostics.Stopwatch] `$clock) {
@@ -256,9 +267,47 @@ function Get-TaskDefinitionText {
     return "LogonType=Interactive RunLevel=Limited Hidden=True Action=powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File <job>\start.ps1"
 }
 
+# Whether a process's token is elevated: a copy of ScriptHelpers.ps1's, which check 4 of
+# Tools/Checks/check-powershell-51.ps1 holds identical - this script travels alone (above) - and here,
+# above the -SelfTest dispatch, so that the self-test reads a real token with it.
+function Get-ProcessElevation {
+    param([Parameter(Mandatory = $true)] [int] $ProcessId)
+    if (-not ('OaiProcessToken' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OaiProcessToken {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static int Elevation(int pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return -1;
+        try {
+            IntPtr token;
+            if (!OpenProcessToken(process, 0x0008, out token)) return -1;
+            try {
+                int elevated; int returned;
+                if (!GetTokenInformation(token, 20, out elevated, 4, out returned)) return -1;
+                return elevated != 0 ? 1 : 0;
+            } finally { CloseHandle(token); }
+        } finally { CloseHandle(process); }
+    }
+}
+'@
+    }
+    return [OaiProcessToken]::Elevation($ProcessId)
+}
+
 function Invoke-SelfTest {
     function Check([string] $name, [bool] $ok) { if ($ok) { $script:p++; Write-Host "  PASS  $name" } else { $script:f++; Write-Host "  FAIL  $name" } }
     $script:p = 0; $script:f = 0
+    # The token read the verdict below rests on, against a real token: this process's own reads elevated
+    # or not, never "unreadable", and process 0, the idle process, which OpenProcess refuses, reads -1.
+    $own = Get-ProcessElevation -ProcessId $PID
+    Check "the token read: this process's own token reads 0 or 1 ($own), not -1" (@(0, 1) -contains $own)
+    Check 'and a process it cannot open reads -1, unreadable' ((Get-ProcessElevation -ProcessId 0) -eq -1)
     $text = New-StarterScript -Exe 'C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE' -ProfileName "Corp'o Profile" -Minutes 7 -ResultPath 'C:\x\result.txt'
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref] $null, [ref] $errors)
@@ -284,6 +333,10 @@ function Invoke-SelfTest {
     Check 'a guest up longer than the minimum does not wait' ((Get-UptimeWait 480 240) -eq 0)
     Check 'no minimum, no wait - the default, for every guest but the Exchange VM' ((Get-UptimeWait 5 0) -eq 0)
     Check 'the task definition is Interactive and LIMITED' ((Get-TaskDefinitionText) -match 'LogonType=Interactive RunLevel=Limited')
+    Check 'the starter carries Core''s window calls after its own' ($text.Contains('public static partial class NativeWindows') -and $text.IndexOf('public static class OaiUnelevatedWin') -lt $text.IndexOf('public static partial class NativeWindows'))
+    $compiled = $true
+    try { if (-not ('OaiUnelevatedWin' -as [type])) { Add-Type -TypeDefinition ($script:UnelevatedWinSource + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
+    Check 'and the two compile together in this shell' ($compiled -and [bool]('OaiUnelevatedWin' -as [type]))
     # Read off the PARSED file, so the text of this check cannot count as a use of what it forbids.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $levels = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-ScheduledTaskPrincipal' }, $true) | ForEach-Object {
@@ -316,16 +369,29 @@ if ($SelfTest) { Invoke-SelfTest }
 
 if (-not $Profile) { throw '-Profile is mandatory: name the Outlook profile to open.' }
 
-# The guest guard: the autologon account on an OAI- guest, both. Restated locally so this script
-# needs nothing staged beside it; check 9 of Tools/Checks/check-testbed-references.ps1 recognises
-# Assert-TestbedGuestLocal by name and requires it before the first write (the scheduled task below).
-function Assert-TestbedGuestLocal {
-    $machineOk = $env:COMPUTERNAME -and $ExpectedComputerNamePrefix -and $env:COMPUTERNAME.StartsWith($ExpectedComputerNamePrefix, [StringComparison]::OrdinalIgnoreCase)
-    if (-not ($ExpectedUser -contains $env:USERNAME) -or -not $machineOk) {
-        throw "REFUSING TO RUN: '$env:USERNAME' on '$env:COMPUTERNAME' is not a testbed guest (allowed users: $($ExpectedUser -join ', '); computer prefix '$ExpectedComputerNamePrefix')."
-    }
+# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
+# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+function Test-GuestIdentity {
+    param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
+    $userOk = $false
+    foreach ($u in $Users) { if ($UserName -eq $u) { $userOk = $true } }
+    $machineOk = [bool]($Prefix -and $ComputerName -and $ComputerName.StartsWith($Prefix, [System.StringComparison]::OrdinalIgnoreCase))
+    return ($userOk -and $machineOk)
 }
-Assert-TestbedGuestLocal
+
+function Assert-TestbedGuestIdentity {
+    param([string] $Why)
+    $users = @($script:ExpectedUser)
+    $prefix = [string]$script:ExpectedComputerNamePrefix
+    if (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $users -Prefix $prefix) { return }
+    throw ("REFUSING TO RUN.`n`n  logged on as : '{0}'          (allowed: {1})`n  computer name: '{2}'      (must start with: '{3}')`n`n{4}" -f $env:USERNAME, ($users -join ', '), $env:COMPUTERNAME, $prefix, $Why)
+}
+
+$GuestGuardWhy = @"
+This script registers a scheduled task that starts Outlook on this machine's desktop: that belongs on a
+test guest, never on a machine with real mail on it.
+"@
+Assert-TestbedGuestIdentity -Why $GuestGuardWhy
 
 $running = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
@@ -370,21 +436,9 @@ foreach ($l in $lines) { Write-Host "  $l" }
 try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false } catch { }
 
 # The one thing this script exists for: an Outlook that is NOT elevated. Read its token.
-if (-not ('OaiUnelevatedToken' -as [type])) {
-    Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-public static class OaiUnelevatedToken {
-    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool i, int p);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr t, int c, out int i, int l, out int r);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-    public static int Elevation(int pid) { IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return -1; try { IntPtr t; if (!OpenProcessToken(p, 8, out t)) return -1; try { int e, r; if (!GetTokenInformation(t, 20, out e, 4, out r)) return -1; return e != 0 ? 1 : 0; } finally { CloseHandle(t); } } finally { CloseHandle(p); } }
-}
-'@
-}
 $outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
 if ($outlook.Count -eq 0) { Write-Host 'FAILED: OUTLOOK.EXE is not running after the start.'; exit 1 }
-$elevation = [OaiUnelevatedToken]::Elevation($outlook[0].Id)
+$elevation = Get-ProcessElevation -ProcessId $outlook[0].Id
 if ($elevation -ne 0) {
     Write-Host "FAILED: OUTLOOK.EXE pid $($outlook[0].Id) reads elevation=$elevation. An elevated Outlook does not feed the index; this start achieved nothing."
     exit 1

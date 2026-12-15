@@ -25,9 +25,10 @@
 //   * a COM class created from a ProgID RiskyCallList names (ADODB.*, WScript.Shell), read the
 //     same way in the method that asks Type.GetTypeFromProgID for it.
 // What it does not count: a file opened only to read - a FileStream, File.Open or FileInfo.Open
-// whose mode and access are the constants FileMode.Open and FileAccess.Read - and a COM class
-// created from any other ProgID, Outlook.Application included, although creating that one starts
-// Outlook when it is not running: that is what the COM host is for.
+// whose mode and access are the constants FileMode.Open and FileAccess.Read, or a CreateFile whose
+// constant access holds no right to change anything and whose disposition is OPEN_EXISTING - and a
+// COM class created from any other ProgID, Outlook.Application included, although creating that one
+// starts Outlook when it is not running: that is what the COM host is for.
 // What it cannot see: a call made through reflection (MethodInfo.Invoke), a function pointer
 // from GetProcAddress, a member name built at run time, and anything inside another assembly -
 // a NuGet package's own file writes are that package's. Those stay a reviewer's to catch.
@@ -234,6 +235,17 @@ namespace OutlookAI.Build
                     yield return name.Substring(0, name.Length - 1);
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="entryPoint"/> is CreateFile, with or without its W or A, which opens a file
+        /// or a folder with the access and disposition its arguments give: a call that provably only reads
+        /// or asks questions is not risky (RiskyCallScanner.OnlyQueries). CreateFile2 takes its flags in a
+        /// structure no instruction pushes, and always counts.
+        /// </summary>
+        public static bool OpensByAccess(string entryPoint)
+        {
+            return entryPoint == "CreateFile" || entryPoint == "CreateFileW" || entryPoint == "CreateFileA";
         }
 
         /// <summary>The kind of a COM member called late-bound, or null.</summary>
@@ -529,6 +541,47 @@ namespace OutlookAI.Build
             return Constant(il, steps[at - pushed]) == Open && Constant(il, steps[at - pushed + 1]) == Read;
         }
 
+        /// <summary>
+        /// Whether the call at <paramref name="at"/> - to CreateFile, which opens a file or a folder with
+        /// the access and the disposition its arguments give - provably only reads or asks questions: its
+        /// desired access holds no right to write, append, delete or change, its disposition is
+        /// OPEN_EXISTING, so nothing is created or truncated, and its flags hold no
+        /// FILE_FLAG_DELETE_ON_CLOSE. As with <see cref="OnlyReads"/>, every argument after the path must be
+        /// pushed by one instruction that takes nothing off the stack, and the three that decide must be
+        /// constants; anything else is not proved, and the call counts.
+        /// </summary>
+        private static bool OnlyQueries(byte[] il, List<IlStep> steps, int at, ImmutableArray<string> parameters)
+        {
+            const int Arguments = 7;
+            if (parameters.Length != Arguments || at < Arguments - 1)
+            {
+                return false;
+            }
+
+            for (int k = at - (Arguments - 1); k < at; k++)
+            {
+                if (!PushesOneValue(steps[k].Op))
+                {
+                    return false;
+                }
+            }
+
+            int? access = Constant(il, steps[at - 6]);
+            int? disposition = Constant(il, steps[at - 3]);
+            int? flags = Constant(il, steps[at - 2]);
+            if (access == null || disposition == null || flags == null)
+            {
+                return false;
+            }
+
+            // GENERIC_READ, GENERIC_EXECUTE, SYNCHRONIZE, READ_CONTROL, FILE_READ_ATTRIBUTES, FILE_EXECUTE,
+            // FILE_READ_EA and FILE_READ_DATA - and nothing else, so no write, append, delete or change.
+            const uint ReadOnly = 0x80000000 | 0x20000000 | 0x00100000 | 0x00020000 | 0x80 | 0x20 | 0x08 | 0x01;
+            const int OpenExisting = 3;
+            const int DeleteOnClose = 0x04000000;
+            return (unchecked((uint)access.Value) & ~ReadOnly) == 0 && disposition.Value == OpenExisting && (flags.Value & DeleteOnClose) == 0;
+        }
+
         /// <summary>An instruction that takes nothing off the stack, pushes one value, and falls through.</summary>
         private static bool PushesOneValue(OpCode op)
         {
@@ -706,7 +759,10 @@ namespace OutlookAI.Build
             {
                 if (EntryPoint != null)
                 {
-                    return RiskyCallList.EntryPoint(EntryPoint);
+                    RiskyKind? entryKind = RiskyCallList.EntryPoint(EntryPoint);
+                    return entryKind == RiskyKind.File && RiskyCallList.OpensByAccess(EntryPoint) && OnlyQueries(il, steps, at, Parameters(reader))
+                        ? null
+                        : entryKind;
                 }
 
                 foreach (RiskyMember member in RiskyCallList.Lookup(Type, Member))

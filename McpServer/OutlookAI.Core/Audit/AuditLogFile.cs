@@ -5,6 +5,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Interop;
 
 namespace OutlookAI.Core.Audit
 {
@@ -66,7 +68,7 @@ namespace OutlookAI.Core.Audit
         /// <param name="win32Error">0, or why the open failed.</param>
         internal static bool TryOpenForAppend(string path, bool writeThrough, out SafeFileHandle? handle, out int win32Error)
         {
-            SafeFileHandle opened = CreateFileW(
+            SafeFileHandle opened = Win32File.CreateFileW(
                 Win32Path(path),
                 FileAppendData | FileReadData | FileReadAttributes | Synchronize,
                 FileShareRead | FileShareWrite,
@@ -178,12 +180,12 @@ namespace OutlookAI.Core.Audit
         {
             if (GetFileInformationByHandleEx(handle, FileIdInfoClass, out FileIdInfo id, Marshal.SizeOf(typeof(FileIdInfo))))
             {
-                return "v" + Hex(id.VolumeSerialNumber, 16) + "-" + Hex(id.FileIdHigh, 16) + Hex(id.FileIdLow, 16);
+                return "v" + Hex.Lower(id.VolumeSerialNumber, 16) + "-" + Hex.Lower(id.FileIdHigh, 16) + Hex.Lower(id.FileIdLow, 16);
             }
 
-            if (GetFileInformationByHandle(handle, out ByHandleFileInformation info))
+            if (Win32File.GetFileInformationByHandle(handle, out Win32File.ByHandleFileInformation info))
             {
-                return "v" + Hex(info.VolumeSerialNumber, 8) + "-" + Hex(info.FileIndexHigh, 8) + Hex(info.FileIndexLow, 8);
+                return "v" + Hex.Lower(info.VolumeSerialNumber, 8) + "-" + Hex.Lower(info.FileIndexHigh, 8) + Hex.Lower(info.FileIndexLow, 8);
             }
 
             return null;
@@ -192,13 +194,13 @@ namespace OutlookAI.Core.Audit
         /// <summary>This process's id, without <c>Environment.ProcessId</c> (which .NET Framework does not have).</summary>
         internal static int CurrentProcessId()
         {
-            return unchecked((int)GetCurrentProcessId());
+            return unchecked((int)NativeWindows.GetCurrentProcessId());
         }
 
         /// <summary>
         /// The current UTC time from <c>GetSystemTimePreciseAsFileTime</c>. <c>DateTime.UtcNow</c> is
-        /// that on .NET 10 but the coarse clock on .NET Framework, which lags by up to a timer tick
-        /// (15.6 ms by default) - so a Framework writer taking its turn after a .NET 10 writer could
+        /// that on .NET 11 but the coarse clock on .NET Framework, which lags by up to a timer tick
+        /// (15.6 ms by default) - so a Framework writer taking its turn after a .NET 11 writer could
         /// stamp an EARLIER time on the later line, and the file would stop being in time order. One
         /// clock for both runtimes keeps the lock's promise across them.
         /// </summary>
@@ -220,11 +222,6 @@ namespace OutlookAI.Core.Audit
             return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
         }
 
-        private static string Hex(ulong value, int digits)
-        {
-            return value.ToString("x" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-        }
-
         [StructLayout(LayoutKind.Sequential)]
         private struct FileIdInfo
         {
@@ -232,34 +229,6 @@ namespace OutlookAI.Core.Audit
             public ulong FileIdLow;
             public ulong FileIdHigh;
         }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ByHandleFileInformation
-        {
-            public uint FileAttributes;
-            public uint CreationTimeLow;
-            public uint CreationTimeHigh;
-            public uint LastAccessTimeLow;
-            public uint LastAccessTimeHigh;
-            public uint LastWriteTimeLow;
-            public uint LastWriteTimeHigh;
-            public uint VolumeSerialNumber;
-            public uint FileSizeHigh;
-            public uint FileSizeLow;
-            public uint NumberOfLinks;
-            public uint FileIndexHigh;
-            public uint FileIndexLow;
-        }
-
-        [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern SafeFileHandle CreateFileW(
-            string lpFileName,
-            uint dwDesiredAccess,
-            uint dwShareMode,
-            IntPtr lpSecurityAttributes,
-            uint dwCreationDisposition,
-            uint dwFlagsAndAttributes,
-            IntPtr hTemplateFile);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -279,13 +248,6 @@ namespace OutlookAI.Core.Audit
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetFileInformationByHandleEx(
             SafeFileHandle hFile, int fileInformationClass, out FileIdInfo lpFileInformation, int dwBufferSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out ByHandleFileInformation lpFileInformation);
-
-        [DllImport("kernel32.dll")]
-        private static extern uint GetCurrentProcessId();
 
         [DllImport("kernel32.dll")]
         private static extern void GetSystemTimePreciseAsFileTime(out long lpSystemTimeAsFileTime);

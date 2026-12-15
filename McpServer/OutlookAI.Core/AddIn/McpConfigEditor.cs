@@ -28,7 +28,7 @@ namespace OutlookAI.Core.AddIn
     ///
     /// Framework-neutral by construction: no <c>JavaScriptSerializer</c> (net48-only) and
     /// no <c>System.Text.Json</c> (absent on net48), so the same source compiles into the
-    /// net48 add-in and into the .NET 10 test host.
+    /// net48 add-in and into the .NET 11 test host.
     /// </summary>
     public static class McpConfigEditor
     {
@@ -1131,15 +1131,14 @@ namespace OutlookAI.Core.AddIn
                     case 'b': sb.Append('\b'); break;
                     case 'f': sb.Append('\f'); break;
                     case 'u':
-                        if (i + 4 < s.Length)
+                        // Exactly four hex digits, as TryValidateJsonObject requires of a file: .NET's
+                        // hex number parsing, which read them until the code-sharing refactor's S5a,
+                        // let a space through, so "\u 41 " read as "A".
+                        if (i + 4 < s.Length && Hex.TryDecode(s.Substring(i + 1, 4), out byte[] unit))
                         {
-                            int code;
-                            if (int.TryParse(s.Substring(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code))
-                            {
-                                sb.Append((char)code);
-                                i += 4;
-                                break;
-                            }
+                            sb.Append((char)((unit[0] << 8) | unit[1]));
+                            i += 4;
+                            break;
                         }
                         sb.Append(c);
                         break;
@@ -1291,7 +1290,7 @@ namespace OutlookAI.Core.AddIn
                         return -1;
                     for (int k = 1; k <= 4; k++)
                     {
-                        if (!IsHex(json[i + k]))
+                        if (!Hex.IsDigit(json[i + k]))
                             return -1;
                     }
                     i += 5;
@@ -1302,11 +1301,6 @@ namespace OutlookAI.Core.AddIn
                 i++;
             }
             return -1;
-        }
-
-        private static bool IsHex(char c)
-        {
-            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
         }
 
         private static int MatchLiteral(string json, int i, string literal)

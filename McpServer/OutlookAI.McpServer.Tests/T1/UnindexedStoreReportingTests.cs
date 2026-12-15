@@ -63,17 +63,17 @@ namespace OutlookAI.McpServer.Tests.T1;
 [Trait("TimeZone", "Machine")]
 public sealed class UnindexedStoreReportingTests
 {
-    private const string Sid = "{S-1-5-21-1111111111-2222222222-3333333333-1001}";
+    private const string Sid = AliceMailbox.Sid;
 
     /// <summary>An ordinary Exchange store, present in both the profile and the index.</summary>
-    private const string IndexedStore = "alice@example.com";
+    private const string IndexedStore = AliceMailbox.Store;
 
-    private const string IndexedPrefix = "mapi16://" + Sid + "/" + IndexedStore + "($deadbeef)";
+    private const string IndexedPrefix = AliceMailbox.StorePrefix;
 
     /// <summary>The archive the profile has mounted and Windows Search has never opened.</summary>
     private const string PstStore = "Archive Old.pst";
 
-    private static readonly DateTime Frontier = new(2026, 8, 18, 9, 30, 0, DateTimeKind.Utc);
+    private static readonly DateTime Frontier = AliceMailbox.Frontier;
 
     private static readonly ComStoreDetail[] ProfileStores =
     {
@@ -90,7 +90,7 @@ public sealed class UnindexedStoreReportingTests
         // PST - where a 2019 archive's mail actually is - is in neither tier, because the
         // index has nothing for it and the sweep window ends 7 days back. The answer used to
         // be freshness:"live" with degraded absent over exactly that.
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(OldMailRequest());
 
@@ -107,7 +107,7 @@ public sealed class UnindexedStoreReportingTests
     {
         // The code and the sentence are two renderings of one decision, so a caller that
         // reads advice and a caller that branches on fields learn the same thing.
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(OldMailRequest());
 
@@ -124,7 +124,7 @@ public sealed class UnindexedStoreReportingTests
     {
         // Two independent holes: the sweep never opens an attachment, AND the index holds no
         // mail for one store. The answer has to say both - it is missing both tiers there.
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(new SearchRequest
         {
@@ -149,7 +149,7 @@ public sealed class UnindexedStoreReportingTests
         // Outlook answered for the store list and then threw on the sweep itself - a timeout
         // or a COM fault mid-walk. "The sweep failed" does not make "the index has nothing
         // for this store" go away, and the remedy differs: retry versus exhaustive:true.
-        using MailService service = Service(OnlyAliceIndexed(), FailingSweep);
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed(), FailingSweep);
 
         SearchOutcome outcome = service.Search(Request());
 
@@ -183,7 +183,7 @@ public sealed class UnindexedStoreReportingTests
         // Silence here means "not established", never "indexed". With no store list there is
         // no evidence, and inventing a missing store from an absent list would be the same
         // defect pointing the other way. The answer is still honestly index-only.
-        using MailService service = new MailService(new DeadGateway(), null, OnlyAliceIndexed());
+        using MailService service = new MailService(new DeadGateway(), null, AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(Request());
 
@@ -199,8 +199,8 @@ public sealed class UnindexedStoreReportingTests
         // A scoped search already knows: its frontier probe is scoped to the one store in
         // scope, so a null there IS the answer. Asking Outlook for a profile-wide list would
         // be a round trip that cannot change anything.
-        ProfileSession.Reset();
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = new MailService(
+            new DirectGateway(StandInSession.Create(ProfileStores, Sweep, null, out StandInSession session)), null, AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(new SearchRequest
         {
@@ -216,7 +216,7 @@ public sealed class UnindexedStoreReportingTests
 
         // One read only: the store-scope resolution that A4 added - which is also where the store's ID
         // is looked up since Q133. Not a second one for a list this path cannot use.
-        Assert.Equal(1, ProfileSession.StoreListReads);
+        Assert.Equal(1, session.StoreListReads);
     }
 
     // =================================================== the path that already worked
@@ -226,7 +226,7 @@ public sealed class UnindexedStoreReportingTests
     {
         // The regression guard on what 79c1827 shipped: when the sweep DOES run, its own
         // per-store counters are the store list, and no extra round trip is spent.
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(Request());
 
@@ -261,13 +261,7 @@ public sealed class UnindexedStoreReportingTests
     private static MailService Service(StubIndexClient index, Func<string?, ComSweepResult>? sweep = null)
     {
         return new MailService(
-            new DirectGateway(ProfileSession.Create(ProfileStores, sweep ?? Sweep)), null, index);
-    }
-
-    /// <summary>The mixed profile: the Exchange store indexed, the data file not.</summary>
-    private static StubIndexClient OnlyAliceIndexed()
-    {
-        return new StubIndexClient(new[] { IndexedPrefix }, Frontier);
+            new DirectGateway(StandInSession.Create(ProfileStores, sweep ?? Sweep)), null, index);
     }
 
     /// <summary>Both stores in the catalog, both with a frontier - nothing to report.</summary>
@@ -315,63 +309,5 @@ public sealed class UnindexedStoreReportingTests
     private static ComSweepResult FailingSweep(string? onlyStore)
     {
         throw new TimeoutException("The freshness sweep exceeded its 30s budget.");
-    }
-
-    /// <summary>
-    /// A session that answers the profile's store list and the freshness sweep, and refuses
-    /// everything else. A <see cref="DispatchProxy"/> rather than a stub per member, so a
-    /// method added to the contract needs no change here. Counts store-list reads, because
-    /// "does this path ask Outlook at all" is one of the things pinned above. Not sealed:
-    /// DispatchProxy derives from its TProxy at runtime and refuses a sealed one.
-    /// </summary>
-    private class ProfileSession : DispatchProxy
-    {
-        private static int _storeListReads;
-
-        private IReadOnlyList<ComStoreDetail> _stores = Array.Empty<ComStoreDetail>();
-        private Func<string?, ComSweepResult> _sweep = _ => throw new NotSupportedException();
-
-        internal static int StoreListReads => _storeListReads;
-
-        internal static void Reset()
-        {
-            _storeListReads = 0;
-        }
-
-        internal static IOutlookSession Create(
-            IReadOnlyList<ComStoreDetail> stores, Func<string?, ComSweepResult> sweep)
-        {
-            object proxy = Create<IOutlookSession, ProfileSession>()
-                ?? throw new InvalidOperationException("DispatchProxy.Create returned null.");
-            ((ProfileSession)proxy)._stores = stores;
-            ((ProfileSession)proxy)._sweep = sweep;
-            return (IOutlookSession)proxy;
-        }
-
-        /// <inheritdoc />
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            switch (targetMethod?.Name)
-            {
-                case nameof(IOutlookSession.GetProfileName):
-                    return "T1 stand-in profile";
-
-                case nameof(IOutlookSession.GetStoreDetails):
-                    System.Threading.Interlocked.Increment(ref _storeListReads);
-                    return TestFolders.WithRoots(_stores);
-
-                case nameof(IOutlookSession.TryDescribeFolder):
-                    return TestFolders.Describe(args);
-
-                // Argument 3 is onlyStoreDisplayName; see IOutlookSession.SweepFoldersNewerThan.
-                case nameof(IOutlookSession.SweepFoldersNewerThan):
-                    return _sweep(args?[3] as string);
-
-                default:
-                    throw new NotSupportedException(
-                        "The stand-in session was asked for " + (targetMethod?.Name ?? "an unnamed member")
-                        + ", which this test does not model.");
-            }
-        }
     }
 }

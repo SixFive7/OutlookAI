@@ -383,7 +383,8 @@ $ReadGuestLogBlock = {
 
 # Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
 # the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why; so are
+# Say, Stop-Refused, Format-Seconds, the run id and the TRX reader, which the live runner uses too.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # =============================================================================================
@@ -425,19 +426,12 @@ function Get-GuestRefusal {
     return ''
 }
 
-# A run directory's name: when it started, and which commit. Sortable, unique per second and
-# commit, and readable in a directory listing.
-function New-RunId {
-    param([DateTime] $When, [string] $Sha)
-    if ($Sha -notmatch '^[0-9a-f]{12,40}$') { throw "Not a commit id: '$Sha'." }
-    return ('{0:yyyyMMdd-HHmmss}-{1}' -f $When, $Sha.Substring(0, 12))
-}
-
-# Whether a string is a run id New-RunId could have made - what the janitor is handed on its
-# command line, and what it then searches runs.log for, so nothing else is accepted.
+# Whether a string is a run id New-RunId could have made, with the -2 to -99 New-RunDirectory adds to a
+# taken one - what the janitor is handed on its command line, and what it then searches runs.log for, so
+# nothing else is accepted.
 function Test-IsRunId {
     param([string] $Text)
-    return ([string]$Text) -cmatch '^\d{8}-\d{6}-[0-9a-f]{12}$'
+    return ([string]$Text) -cmatch '^\d{8}-\d{6}-[0-9a-f]{12}(-[1-9][0-9]?)?$'
 }
 
 # Whether runs.log says a run finished: its own end line, written after the lock is released and
@@ -450,43 +444,28 @@ function Test-RunEnded {
     return $false
 }
 
-# What a TRX file says. Outcomes are counted from the results themselves, and the file's own
-# counters are kept beside them so a disagreement can be seen; NotExecuted is how xUnit's skips
-# arrive. Failed tests carry the first line of their message.
-function ConvertFrom-TrxText {
-    param([string] $Text)
-    $doc = New-Object System.Xml.XmlDocument
-    $doc.LoadXml($Text)
-    $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
-    $ns.AddNamespace('t', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
-    $results = @($doc.SelectNodes('//t:Results/t:UnitTestResult', $ns))
-    $counts = [ordered]@{ total = $results.Count; passed = 0; failed = 0; skipped = 0; other = 0 }
-    $failed = @()
-    $skipped = @()
-    foreach ($r in $results) {
-        $outcome = $r.GetAttribute('outcome')
-        if ($outcome -eq 'Passed') { $counts['passed']++ }
-        elseif ($outcome -eq 'Failed') {
-            $counts['failed']++
-            $message = ''
-            $node = $r.SelectSingleNode('t:Output/t:ErrorInfo/t:Message', $ns)
-            if ($null -ne $node) { $message = (($node.InnerText -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -First 1) }
-            $failed += [pscustomobject]@{ name = $r.GetAttribute('testName'); message = [string]$message }
-        }
-        elseif ($outcome -eq 'NotExecuted') { $counts['skipped']++; $skipped += $r.GetAttribute('testName') }
-        else { $counts['other']++; $failed += [pscustomobject]@{ name = $r.GetAttribute('testName'); message = "outcome $outcome" } }
-    }
-    $counters = $doc.SelectSingleNode('//t:ResultSummary/t:Counters', $ns)
-    $declared = $null
-    if ($null -ne $counters) {
-        $declared = [ordered]@{
-            total       = [int]$counters.GetAttribute('total')
-            passed      = [int]$counters.GetAttribute('passed')
-            failed      = [int]$counters.GetAttribute('failed')
-            notExecuted = [int]$counters.GetAttribute('notExecuted')
-        }
-    }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
+# Who holds a member's lock, from its owner file's record, $null when it could not be read - what a
+# queued run and a janitor say while they wait. A record whose process has ended names nobody
+# (2026-11-20): a host that restarts mid-run leaves the run's owner file behind, and the next run
+# writes its own only once it holds the lock, so until then the file names a run that is gone.
+function Format-LockHolder {
+    param([object] $Owner, [bool] $Alive)
+    if ($null -eq $Owner -or -not $Alive) { return 'another run' }
+    return "run $($Owner.runId) (pid $($Owner.pid), $($Owner.ref) in $($Owner.repo), started $($Owner.startedLocal))"
+}
+
+# The line runs.log gets when a run takes a member's lock and finds the owner file of a run before it
+# whose process has ended with no end line written - a host that restarted under it, which stopped
+# its janitor too - so that the run's start line has an answer. '' for anything else: a run that
+# still runs, one that ended, a janitor's record, this run's own. It is not an end line, so a janitor
+# that still watches the run reads runs.log as it did (Test-RunEnded) and puts the VM back.
+function Get-GoneRunLine {
+    param([object] $Owner, [bool] $Alive, [string] $History, [string] $RunId, [string] $VmName)
+    if ($null -eq $Owner -or $Alive) { return '' }
+    $id = [string]$Owner.runId
+    if (-not (Test-IsRunId $id) -or $id -ceq $RunId) { return '' }
+    if (Test-RunEnded -History $History -RunId $id) { return '' }
+    return "gone   $id  its process had ended with no end line; run $RunId found its owner file as it took $VmName"
 }
 
 # The host's verdict, from what came back. WHEREVER THE GUEST'S run.json AND THE TRX FILE CAME
@@ -752,7 +731,7 @@ function Invoke-SelfTest {
     Check 'and every clone it lists is a build VM' 0 @($BuildVmPool | Where-Object { -not (Test-IsBuildVmName $_) }).Count
     Check 'OutlookAI-Indexed is not' $false (Test-IsBuildVmName 'OutlookAI-Indexed')
     Check 'OutlookAI-Unindexed is not' $false (Test-IsBuildVmName 'OutlookAI-Unindexed')
-    Check 'nor an Outlook guest''s clone' $false (Test-IsBuildVmName 'OutlookAI-Indexed2')
+    Check 'nor an Outlook guest''s clone' $false (Test-IsBuildVmName 'OutlookAI-Indexed3')
     Check 'nor the Exchange VM' $false (Test-IsBuildVmName 'OutlookAI-Exchange')
     Check 'a clone the pool does not list is not' $false (Test-IsBuildVmName 'OutlookAI-Build9')
     Check 'nor a name that merely starts the same way' $false (Test-IsBuildVmName 'OutlookAI-Builder')
@@ -785,6 +764,74 @@ function Invoke-SelfTest {
     Check 'a run id New-RunId makes is one the janitor accepts' $true (Test-IsRunId (New-RunId -When (Get-Date) -Sha 'ea40cc831e68ae3e4f09602309bbc98569394979'))
     Check 'the janitor accepts nothing else' $false (Test-IsRunId '20261003-041500-ea40cc831e68; Remove-Item')
     Check 'not an upper-case one either' $false (Test-IsRunId '20261003-041500-EA40CC831E68')
+    Check 'it accepts the name New-RunDirectory gives a run whose name was taken' $true (Test-IsRunId '20261003-041500-ea40cc831e68-2')
+    Check 'up to -99, and nothing else after the commit' 'True|False|False' ('{0}|{1}|{2}' -f (Test-IsRunId '20261003-041500-ea40cc831e68-99'), (Test-IsRunId '20261003-041500-ea40cc831e68-100'), (Test-IsRunId '20261003-041500-ea40cc831e68-x'))
+
+    Write-Host ''
+    Write-Host '== a run directory is claimed, never shared (New-RunDirectory, shared from ScriptHelpers.ps1) =='
+    # Stream K2, 2026-11-18: two runs started in the same second were handed one directory by New-Item
+    # -Force, wrote one log, and broke each other's build tree.
+    $claimScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-rundir-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $base = '20261003-041500-ea40cc831e68'
+        $first = New-RunDirectory -Parent $claimScratch -RunId $base
+        Check 'a free name is the run''s as it is, and the directory is made, the parent with it' "$base|True" ('{0}|{1}' -f $first.RunId, (Test-Path -LiteralPath $first.Path -PathType Container))
+        $second = New-RunDirectory -Parent $claimScratch -RunId $base
+        $third = New-RunDirectory -Parent $claimScratch -RunId $base
+        Check 'a taken name gets -2, then -3, each a directory of its own' "$base-2|$base-3|True" ('{0}|{1}|{2}' -f $second.RunId, $third.RunId, ((Test-Path -LiteralPath $second.Path) -and (Test-Path -LiteralPath $third.Path) -and $second.Path -ne $first.Path))
+        Check 'and the path it returns is the run directory under the parent' (Join-Path $claimScratch "$base-2") $second.Path
+        $again = $null
+        try { $again = New-Item -ItemType Directory -Force -Path $first.Path } catch { }
+        Check 'where New-Item -Force hands a second run the first one''s directory without a word, which is what went wrong' $true ($null -ne $again)
+        [System.IO.File]::WriteAllText((Join-Path $claimScratch "$base-4"), 'a file, not a directory')
+        Check 'a name a file holds is taken too' "$base-5" (New-RunDirectory -Parent $claimScratch -RunId $base).RunId
+        $threw = ''
+        try { [void](New-RunDirectory -Parent $claimScratch -RunId '..\escape') } catch { $threw = $_.Exception.Message }
+        Check 'a run id that is no plain name is refused' $true ($threw.Contains('Not a run id'))
+        $threw = ''
+        try { 1..4 | ForEach-Object { [void](New-RunDirectory -Parent $claimScratch -RunId 'full' -MaxTries 3) } } catch { $threw = $_.Exception.Message }
+        Check 'and when every name it may try is taken it refuses, saying so' $true ($threw.Contains('full and -2 to -3 are all taken'))
+        $threw = ''
+        try { [void](New-RunDirectory -Parent $claimScratch -RunId 'full' -MaxTries 1) } catch { $threw = $_.Exception.Message }
+        Check 'with -MaxTries 1 it claims the one name or refuses, trying no other' $true ($threw.Contains('full is already taken'))
+        Check 'no claim directory is left behind' 0 @(Get-ChildItem -LiteralPath $claimScratch -Force -Filter '.claim-*').Count
+
+        # The race as it happens: two creators, each a process of its own, claim one name 25 times at once.
+        $raceRoot = Join-Path $claimScratch 'race'
+        $go = Join-Path $claimScratch 'go'
+        # Each creator is handed the very function this runner dot-sourced, as text: a job is a process of
+        # its own, and the function is all it needs.
+        $definition = (Get-Command New-RunDirectory -CommandType Function).Definition
+        $racer = {
+            param($definitionText, $root, $scratchDir, $id, $n)
+            Set-Item -Path 'function:New-RunDirectory' -Value ([scriptblock]::Create($definitionText))
+            [System.IO.File]::WriteAllText((Join-Path $scratchDir "ready-$n"), 'ready')
+            $until = (Get-Date).AddSeconds(60)
+            while (-not (Test-Path -LiteralPath (Join-Path $scratchDir 'go')) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 2 }
+            $got = @()
+            for ($i = 0; $i -lt 25; $i++) { $got += (New-RunDirectory -Parent $root -RunId $id).RunId }
+            $got
+        }
+        $jobs = @(1, 2 | ForEach-Object { Start-Job -ScriptBlock $racer -ArgumentList $definition, $raceRoot, $claimScratch, $base, $_ })
+        $ids = @()
+        try {
+            # Both creators loaded and waiting, then one word starts them both.
+            $until = (Get-Date).AddSeconds(90)
+            while (@(Get-ChildItem -LiteralPath $claimScratch -Filter 'ready-*' -ErrorAction SilentlyContinue).Count -lt 2 -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 50 }
+            [System.IO.File]::WriteAllText($go, 'go')
+            $ids = @($jobs | Wait-Job -Timeout 120 | Receive-Job -ErrorAction SilentlyContinue)
+        }
+        finally { $jobs | Remove-Job -Force -ErrorAction SilentlyContinue }
+        $dirs = @(Get-ChildItem -LiteralPath $raceRoot -Directory -ErrorAction SilentlyContinue)
+        Check 'two creators racing for one name get 50 names between them, no two alike' '50|50' ('{0}|{1}' -f $ids.Count, @($ids | Sort-Object -Unique).Count)
+        Check 'and 50 directories, every one claimed once, with no claim left behind' '50|0' ('{0}|{1}' -f @($dirs | Where-Object { $_.Name -notlike '.claim-*' }).Count, @($dirs | Where-Object { $_.Name -like '.claim-*' }).Count)
+    }
+    finally { Remove-Item -LiteralPath $claimScratch -Recurse -Force -ErrorAction SilentlyContinue }
+    # The run's code only: what follows the -SelfTest dispatch, below this function.
+    $mainCode = [System.IO.File]::ReadAllText($PSCommandPath)
+    $mainCode = $mainCode.Substring($mainCode.LastIndexOf('if ($SelfTest) { exit (Invoke-SelfTest) }'))
+    Check 'this runner claims its directory with New-RunDirectory, from the run id New-RunId makes' $true ($mainCode.Contains('$made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId -When $tStart -Sha $sha)') -and $mainCode.Contains('$runId = $made.RunId'))
+    Check 'before anything is named after the run, and never with New-Item -Force' $true ($mainCode.IndexOf('$runId = $made.RunId') -gt 0 -and $mainCode.IndexOf('$runId = $made.RunId') -lt $mainCode.IndexOf("`$archive = Join-Path `$runDir 'Source.zip'") -and -not $mainCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
     $history = @(
         '2026-10-03 04:19:17  start  20261003-041915-ff55a603e9c2  HEAD  C:\x'
         '2026-10-03 04:23:15  end    20261003-041915-ff55a603e9c2  PASS  3 m 59 s'
@@ -793,6 +840,22 @@ function Invoke-SelfTest {
     Check 'a run with its end line has ended' $true (Test-RunEnded -History $history -RunId '20261003-041915-ff55a603e9c2')
     Check 'a run with only its start line has not' $false (Test-RunEnded -History $history -RunId '20261003-043453-01058213466b')
     Check 'a run the log never mentions has not' $false (Test-RunEnded -History $history -RunId '20261003-050000-0123456789ab')
+    $owner = [pscustomobject]@{ runId = '20261118-203146-3ca41927bf3c'; pid = 4242; processStartUnix = 1795117906; ref = '3ca4192'; repo = 'C:\x'; vm = 'OutlookAI-Build'; startedLocal = '2026-11-18 20:32:20' }
+    Check 'a queued run names the run that holds the lock' 'run 20261118-203146-3ca41927bf3c (pid 4242, 3ca4192 in C:\x, started 2026-11-18 20:32:20)' (Format-LockHolder -Owner $owner -Alive $true)
+    Check 'but not one whose process has ended - an owner file a host that restarted left behind' 'another run' (Format-LockHolder -Owner $owner -Alive $false)
+    Check 'nor an owner file it could not read' 'another run' (Format-LockHolder -Owner $null -Alive $true)
+    $goneLine = Get-GoneRunLine -Owner $owner -Alive $false -History $history -RunId '20261120-093115-3ca41927bf3c' -VmName 'OutlookAI-Build'
+    Check 'the run that takes the lock after a run whose process ended with no end line writes it a gone line' 'gone   20261118-203146-3ca41927bf3c  its process had ended with no end line; run 20261120-093115-3ca41927bf3c found its owner file as it took OutlookAI-Build' $goneLine
+    Check 'which is no end line: a janitor still watching that run does its work' $false (Test-RunEnded -History ($history + "`r`n2026-11-20 09:32:42  " + $goneLine) -RunId '20261118-203146-3ca41927bf3c')
+    Check 'no gone line for a run whose process runs, nor one that wrote its end line' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner $owner -Alive $true -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = '20261003-041915-ff55a603e9c2'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'))
+    Check 'nor for a janitor''s record, nor the run''s own' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = 'janitor for 20261118-203146-3ca41927bf3c'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner $owner -Alive $false -History $history -RunId '20261118-203146-3ca41927bf3c' -VmName 'OutlookAI-Build'))
+    $runOwner = '[ordered]@{ runId = $runId; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = $Ref'
+    Check 'a run''s owner file says when its process started, as a queue ticket does, and so does a janitor''s' $true ($mainCode.Contains($runOwner) -and $mainCode.Contains('[ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds();'))
+    Check 'the gone line is written before the run writes its own owner file over the old one' $true ($mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -gt 0 -and $mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -lt $mainCode.IndexOf($runOwner))
+    $leaseDecisions = [regex]::Matches($mainCode, 'Get-LeaseDecision \$lease "\$LeaseReasonPrefix \$runId" \(\[DateTimeOffset\]::UtcNow\.ToUnixTimeSeconds\(\)\) -IsAlive \$\{function:Test-TestbedTicketAlive\}\) -eq ''theirs''').Count
+    Check 'a lease that is not a build run''s holds a member back only while its process lives, on a turn and under the claim alike' 2 $leaseDecisions
+    Check 'a run and the janitor release a lease with the reason it was taken with' $true ($mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"') -and $mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId"'))
+    Check 'and the janitor says who holds a lock as a queued run does, in one place' $true ($mainCode.Contains('$who = Get-LockHolder $ownerPath') -and -not $mainCode.Contains('"run $($o.runId) (pid'))
 
     Write-Host ''
     Write-Host '== the TRX reader =='
@@ -952,6 +1015,12 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Check 'staged and placed: checked, nothing on the first line' 'checked |' "$($ok.State) |$($ok.Headline)"
     Check 'self-tests skipped: nothing to say' 'self-tests skipped' (Get-PersonalDataState $true '' $null @()).State
     Check 'the guest stages it where this stages it' $true ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\guest\$GuestScriptName")).Contains("'$GuestPrivateListRelative'"))
+    $ownText = [System.IO.File]::ReadAllText($PSCommandPath)
+    # Each needle is split in two, so that these lines cannot find themselves: written whole, the
+    # first found this line, ahead of the call it looks for, and the check failed on a correct runner.
+    $retry = $ownText.IndexOf('$code = Invoke-GuestRun' + ' -Attempt 2')
+    $restage = if ($retry -gt 0) { $ownText.LastIndexOf('if ($privateList) {' + ' Copy-Item', $retry) } else { -1 }
+    Check 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.IndexOf("packages: `$added package(s)"))
     $j = New-RunSummary -RunId 'x' -Verdict ([pscustomobject]@{ Verdict = 'PASS'; Why = '' }) -Revision ([ordered]@{}) -Filter '' -Trx $null -SelfTests @() -SelfTestSkips @() -GuestVerdict 'PASS' -HostError '' -BuildErrors @() -PackagesStaged $false -Timings ([ordered]@{}) -GuestPhases ([ordered]@{}) -Results 'C:\x' -Vm 'OutlookAI-Build' -PersonalData $none.State
     Check 'summary.json carries the state' 'not checked: no private list' $j.personalData
 
@@ -1051,7 +1120,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     $getVms = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PoolVms' }, $true))
     Check 'members are found by name in exactly one place, Get-PoolVms, which refuses a name that is no build VM before it asks' $true ((Get-RunCalls 'Get-TestbedVms').Count -eq 1 -and $getVms.Count -eq 1 -and $getVms[0].Body.Extent.Text.IndexOf('Test-IsBuildVmName') -ge 0 -and $getVms[0].Body.Extent.Text.IndexOf('Test-IsBuildVmName') -lt $getVms[0].Body.Extent.Text.IndexOf('Get-TestbedVms'))
-    Check 'and the state and the heartbeat by the held member''s id, one place each' '1|1' ("{0}|{1}" -f (Get-RunCalls 'Get-TestbedVmStateById').Count, (Get-RunCalls 'Test-TestbedHeartbeat').Count)
+    Check 'and the state and the heartbeat by the held member''s id, one place each' '1|1' ("{0}|{1}" -f (Get-RunCalls 'Get-TestbedVmStateById').Count, (Get-RunCalls 'Wait-TestbedHeartbeat').Count)
     Check 'Get-VMIntegrationService is asked nothing any more' 0 (Get-RunCalls 'Get-VMIntegrationService').Count
 
     Write-Host ''
@@ -1076,7 +1145,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     $guestRun = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-GuestRun' }, $true))
     $guestDone = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Wait-GuestDone' }, $true))
     Check 'a running run asks its guest every 15 s, and so does the wait for a guest that outlives its run' $true ($guestRun.Count -eq 1 -and $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and $guestDone.Count -eq 1 -and $guestDone[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and -not $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds 3'))
-    Check 'the heartbeat is one narrow query every 2 s' $true ($runText.Contains('while (-not (Test-TestbedHeartbeat (Get-BuildVmId)))') -and $runText.Contains('Start-Sleep -Seconds $TestbedHeartbeatSeconds'))
+    $waitAt = $poolText.IndexOf('function Wait-TestbedHeartbeat')
+    $waitBody = ''
+    if ($waitAt -ge 0) { $waitBody = $poolText.Substring($waitAt, [Math]::Min(600, $poolText.Length - $waitAt)) }
+    Check 'the heartbeat is one narrow query every 2 s' $true ($waitBody.Contains('while (-not (Test-TestbedHeartbeat $Id))') -and $waitBody.Contains('Start-Sleep -Seconds $TestbedHeartbeatSeconds'))
     $restoreBase = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Restore-Base' }, $true))
     $restoreText = ''
     if ($restoreBase.Count -eq 1) { $restoreText = $restoreBase[0].Body.Extent.Text }
@@ -1131,6 +1203,95 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Exit-TestbedQueue $first
         Exit-TestbedQueue $second
         Check 'leaving the queue deletes the ticket' 0 @(Get-ChildItem -LiteralPath $queueScratch -Filter '*.json').Count
+
+        # A ticket that goes between the list and the read (stream M's build run 20261118-092047 ended
+        # there, 2026-11-18): the list is made, then a live run's ticket and an ended run's are deleted -
+        # its run leaving the queue, another run deleting it - before the tickets are read.
+        $gone = Join-TestbedQueue -Run 'r-gone' -What 'self-test, gone before the read' -Candidates $pool
+        $ended = Join-Path $queueScratch ('{0:D19}-4343.json' -f 2L)
+        [System.IO.File]::WriteAllText($ended, (ConvertTo-Json -InputObject ([ordered]@{ pid = $PID; processStartUnix = 1; run = 'r-ended'; what = 'x'; candidates = @($pool); joinedUnix = 1 })))
+        Start-Sleep -Milliseconds 20
+        $kept = Join-TestbedQueue -Run 'r-kept' -What 'self-test, still there' -Candidates $pool
+        $listed = @(Get-TestbedStateFiles $queueScratch)
+        [System.IO.File]::Delete($gone.Path)
+        [System.IO.File]::Delete($ended)
+        $threw = ''
+        $read = @()
+        try { $read = @(Read-TestbedLiveRecords -Paths $listed) } catch { $threw = $_.Exception.Message }
+        Check 'a ticket deleted between the list and the read counts as gone, and nothing throws' '3||r-kept' ("{0}|{1}|{2}" -f $listed.Count, $threw, ((@($read | ForEach-Object { [string]$_.Record.run })) -join ','))
+        $threw = ''
+        $removed = @()
+        try { $removed = @((Remove-TestbedStateFile $kept.Path), (Remove-TestbedStateFile $kept.Path), (Remove-TestbedStateFile (Join-Path $queueScratch 'never-there.json'))) } catch { $threw = $_.Exception.Message }
+        Check 'and a ticket two runs delete at once is deleted once, the second told it was gone - never a throw' 'True|False|False|' ("{0}|{1}" -f ($removed -join '|'), $threw)
+        $pending = Join-Path $queueScratch 'pending-delete.json'
+        [System.IO.File]::WriteAllText($pending, '{}')
+        $hold = [System.IO.File]::Open($pending, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        $threw = ''
+        $whilePending = $null
+        try { [System.IO.File]::Delete($pending); $whilePending = Remove-TestbedStateFile $pending } catch { $threw = $_.Exception.Message } finally { $hold.Dispose() }
+        Check 'nor for one already pending delete, which made Remove-Item say "Access is denied" under Windows PowerShell 5.1' 'False|' ("{0}|{1}" -f $whilePending, $threw)
+        # The race as it happens, with what real runs do to the queue: other runs join and leave - their own
+        # tickets written and deleted - and their turns delete the tickets of runs that have ended, the
+        # same ones this run's turns delete, all the while 100 turns read the queue. Remove-Item threw in
+        # 183 of 600 such turns under PowerShell 7.7 and 150 under 5.1. No run deletes the ticket of a run
+        # that lives, so the churn never touches this run's own: until 2026-11-18 it did, and this run's
+        # writing it again over one still pending delete threw in 1 of 100 turns on OutlookAI-Build3
+        # under Windows PowerShell 5.1 (stream U).
+        $me = Join-TestbedQueue -Run 'r-me' -What 'self-test, under churn' -Candidates $pool
+        $churn = Start-Job -ArgumentList $queueScratch -ScriptBlock {
+            param($dir)
+            $startUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds()
+            $until = (Get-Date).AddSeconds(60)
+            $i = 0
+            while ((Get-Date) -lt $until) {
+                $i++
+                $json = '{"pid": 1, "processStartUnix": 1, "run": "r-churn-ended", "candidates": ["OutlookAI-Build"]}'
+                if ($i % 2 -eq 0) { $json = '{"pid": ' + $PID + ', "processStartUnix": ' + $startUnix + ', "run": "r-churn-live", "candidates": ["OutlookAI-Build"]}' }
+                try { [System.IO.File]::WriteAllText((Join-Path $dir ('{0:D19}-{1}.json' -f (100 + ($i % 30)), $i)), $json) } catch { }
+                foreach ($f in [System.IO.Directory]::GetFiles($dir, '*.json')) {
+                    if ([System.IO.Path]::GetFileName($f) -notmatch '^0{16}1\d\d-\d+\.json$') { continue }
+                    if ((Get-Random -Maximum 3) -eq 0) { try { [System.IO.File]::Delete($f) } catch { } }
+                }
+            }
+        }
+        $threw = 0
+        $firstThrow = ''
+        $turns = 0
+        try {
+            $wait = (Get-Date).AddSeconds(30)
+            while (@(Get-TestbedStateFiles $queueScratch).Count -lt 5 -and (Get-Date) -lt $wait) { Start-Sleep -Milliseconds 100 }
+            for ($n = 0; $n -lt 100; $n++) {
+                $turns++
+                try { [void](Get-TestbedQueueTurn -Ticket $me -Run 'r-me' -Candidates $pool) }
+                catch {
+                    $threw++
+                    if (-not $firstThrow) { $firstThrow = "$($_.Exception.GetType().FullName): $($_.Exception.Message) at: $($_.InvocationInfo.Line.Trim())" }
+                }
+            }
+        }
+        finally { $churn | Stop-Job -PassThru | Remove-Job -Force }
+        Check 'and a queue whose tickets come and go while 100 turns read it throws in none' '100|0|' ("{0}|{1}|{2}" -f $turns, $threw, $firstThrow)
+        Check 'and the run''s own ticket is still there, for the runs after it' $true ([System.IO.File]::Exists($me.Path))
+        # A turn whose own ticket cannot be written again now goes on without it: here a folder of its
+        # name, which no file can be written over, stands in for a ticket still pending delete.
+        $blocked = Join-TestbedQueue -Run 'r-blocked' -What 'self-test, its own ticket not writable' -Candidates $pool
+        [System.IO.File]::Delete($blocked.Path)
+        [void][System.IO.Directory]::CreateDirectory($blocked.Path)
+        $threw = ''
+        try { [void](Get-TestbedQueueTurn -Ticket $blocked -Run 'r-blocked' -Candidates $pool) } catch { $threw = "$($_.Exception.GetType().FullName): $($_.Exception.Message)" }
+        [System.IO.Directory]::Delete($blocked.Path)
+        Check 'a turn whose own ticket cannot be written again now does not throw: the next turn writes it' '' $threw
+        Exit-TestbedQueue $me
+        $pool2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
+        $load2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
+        $shared = @()
+        foreach ($pair in @(@($pool2, 'Exit-TestbedQueue'), @($pool2, 'Read-TestbedLiveRecords'), @($pool2, 'Get-TestbedQueueTurn'), @($load2, 'Set-TestbedPauseOff'), @($load2, 'Remove-TestbedWaiting'), @($load2, 'Get-TestbedWaiting'))) {
+            $fn = @([System.Management.Automation.Language.Parser]::ParseInput($pair[0], [ref] $null, [ref] $null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $pair[1] }, $true))
+            $body = ''
+            if ($fn.Count -eq 1) { $body = $fn[0].Body.Extent.Text }
+            $shared += ("{0}:{1}" -f $pair[1], ($body.Length -gt 0 -and -not $body.Contains('Remove-Item') -and -not $body.Contains('Get-ChildItem')))
+        }
+        Check 'the shared files are listed and deleted only through the helpers: no Remove-Item, no Get-ChildItem' 'Exit-TestbedQueue:True|Read-TestbedLiveRecords:True|Get-TestbedQueueTurn:True|Set-TestbedPauseOff:True|Remove-TestbedWaiting:True|Get-TestbedWaiting:True' ($shared -join '|')
     }
     finally {
         $script:TestbedQueueDirectoryOverride = ''
@@ -1258,13 +1419,15 @@ function Use-PoolVm([string] $Name) {
     $script:ownerPath = Join-Path $lockDir $names.Owner
 }
 
-# Who holds a member's lock, from its owner file - what a queued run says while it waits.
+# Who holds a member's lock, from its owner file - what a queued run and the janitor say while they
+# wait (Format-LockHolder): its process asked about as a queue ticket's is (TestbedPool.ps1's
+# Test-TestbedTicketAlive), so an owner file whose run has gone names nobody.
+function Read-LockOwner([string] $OwnerFile) {
+    try { return ([System.IO.File]::ReadAllText($OwnerFile) | ConvertFrom-Json) } catch { return $null }
+}
 function Get-LockHolder([string] $OwnerFile) {
-    try {
-        $o = [System.IO.File]::ReadAllText($OwnerFile) | ConvertFrom-Json
-        return "run $($o.runId) (pid $($o.pid), $($o.ref) in $($o.repo), started $($o.startedLocal))"
-    }
-    catch { return 'another run' }
+    $o = Read-LockOwner $OwnerFile
+    return (Format-LockHolder -Owner $o -Alive ($null -ne $o -and (Test-TestbedTicketAlive $o)))
 }
 
 # A RUN TAKES WHICHEVER BUILD VM IS FREE (2026-11-17), AND WAITS FOR ONE ASKING HYPER-V NOTHING
@@ -1326,7 +1489,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     if ($here -notcontains $name) { $why.Add("$name is not on this host"); continue }
                     if ($ahead.ContainsKey($name)) { $why.Add("$name is wanted first by run $($ahead[$name]), queued before this one"); continue }
                     $lease = Get-TestbedLease -VMName $name
-                    if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix)) { $why.Add("$name is leased by hand until $($lease.expiresUtc) - '$($lease.reason)'"); continue }
+                    if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix) -and (Get-LeaseDecision $lease "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $why.Add("$name is leased by hand until $($lease.expiresUtc) - '$($lease.reason)'"); continue }
                     if ($i -gt 0) {
                         # The reserve: the startup memory read before the wait, the host's memory now - no WMI.
                         if (-not $startupBytes.ContainsKey($name)) { $why.Add("$name is passed over: Hyper-V did not say its startup memory before the wait"); continue }
@@ -1350,7 +1513,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                         $claim = Enter-TestbedLeaseClaim -VMName $name
                         try {
                             $lease = Get-TestbedLease -VMName $name
-                            if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix)) { $byHand = $lease }
+                            if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix) -and (Get-LeaseDecision $lease "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $byHand = $lease }
                             else {
                                 $leaseOutput = & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $name -Minutes ([Math]::Min(480, $RunTimeoutMinutes + 20)) -Reason "$LeaseReasonPrefix $runId"
                                 $script:leaseTaken = $true
@@ -1399,12 +1562,7 @@ function Enter-RunnerLock([int] $TimeoutMinutes) {
         catch [System.IO.IOException] {
             if ((Get-Date) -ge $deadline) { return $null }
             if (((Get-Date) - $lastSaid).TotalSeconds -ge 60) {
-                $who = 'another run'
-                try {
-                    $o = [System.IO.File]::ReadAllText($ownerPath) | ConvertFrom-Json
-                    $who = "run $($o.runId) (pid $($o.pid), $($o.ref) in $($o.repo), started $($o.startedLocal))"
-                }
-                catch { }
+                $who = Get-LockHolder $ownerPath
                 if (-not $queued) { Say "queued: the build VM is busy with $who" } else { Say "  still waiting for $who" }
                 $queued = $true
                 $lastSaid = Get-Date
@@ -1452,7 +1610,8 @@ function Get-PoolVms([string[]] $Names) {
 }
 
 # The Hyper-V id of the member this run or janitor holds, asked once (Enter-PoolVm sets it as it
-# takes the member; the janitor asks here).
+# takes the member; the janitor asks here). Not TestbedPool.ps1's Get-TestbedVmId, which the guest
+# runners ask: this one asks only through the pool's allowlist, Get-PoolVms.
 function Get-BuildVmId {
     if ($script:BuildVmId) { return $script:BuildVmId }
     $rows = @(Get-PoolVms @($BuildVmName))
@@ -1551,7 +1710,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
     $janitorLock = Enter-RunnerLock -TimeoutMinutes 10
     if ($null -eq $janitorLock) { Write-JanitorLine 'another run held the VM for ten minutes; it restores the checkpoint itself'; exit 0 }
     try {
-        [ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; ref = '-'; sha = '-'; repo = '-'; startedLocal = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } |
+        [ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = '-'; sha = '-'; repo = '-'; startedLocal = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } |
             ConvertTo-Json | Set-Content -LiteralPath $ownerPath -Encoding UTF8
         $vm = Get-BuildVm
         $checkpoint = Get-BaseCheckpoint
@@ -1563,7 +1722,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
         }
         $lease = Get-TestbedLease -VMName $BuildVmName
         if ($null -ne $lease -and ([string]$lease.reason) -eq "$LeaseReasonPrefix $JanitorRunId") {
-            & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release | Out-Null
+            & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId" | Out-Null
             Write-JanitorLine 'released the dead run''s lease'
         }
         Write-History "janitor $JanitorRunId  its caller stopped part-way; the janitor put the VM back"
@@ -1581,10 +1740,6 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
 # =============================================================================================
 $tStart = Get-Date
 $timings = [ordered]@{}
-function Stop-Refused([string] $Why) {
-    Say "REFUSED: $Why"
-    exit $ExitCodes['REFUSED']
-}
 function Measure-Phase([string] $Name, [DateTime] $Since) { $timings[$Name] = [math]::Round(((Get-Date) - $Since).TotalSeconds, 1) }
 
 if ($QueueTimeoutMinutes -lt 1 -or $RunTimeoutMinutes -lt 5) { Stop-Refused '-QueueTimeoutMinutes must be at least 1 and -RunTimeoutMinutes at least 5.' }
@@ -1622,9 +1777,12 @@ $privateList = $null
 if (-not $SkipSelfTests) { $privateList = Find-PrivateList $repo $CredentialRepoRoot }
 
 if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\build-vm-runs' }
-$runId = New-RunId -When $tStart -Sha $sha
-$runDir = Join-Path $ResultsRoot $runId
-New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+# The run's own directory, claimed before anything is named after the run: a run of the same commit
+# started in the same second gets -2, -3 ... (New-RunDirectory), and the name it gives is the run's from
+# here on - its archive, its owner file, runs.log and the janitor's command line.
+$made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId -When $tStart -Sha $sha)
+$runId = $made.RunId
+$runDir = $made.Path
 $archive = Join-Path $runDir 'Source.zip'
 
 Say "== Invoke-TestsOnBuildVm: run $runId =="
@@ -1684,7 +1842,16 @@ if ($null -eq $lock) {
     Say "INFRA: no build VM could be taken in $QueueTimeoutMinutes minute(s) - $($script:queueWhy). This run did not start; nothing on a VM was touched."
     exit $ExitCodes['INFRA']
 }
-[ordered]@{ runId = $runId; pid = $PID; ref = $Ref; sha = $sha; repo = $repo; vm = $BuildVmName; startedLocal = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } |
+# The owner file the run before this one left, when its process ended without removing it: runs.log
+# says so once (Get-GoneRunLine). Then this run's own, over it.
+$previousOwner = Read-LockOwner $ownerPath
+if ($null -ne $previousOwner) {
+    $history = ''
+    try { $history = [System.IO.File]::ReadAllText($historyPath) } catch { }
+    $goneLine = Get-GoneRunLine -Owner $previousOwner -Alive (Test-TestbedTicketAlive $previousOwner) -History $history -RunId $runId -VmName $BuildVmName
+    if ($goneLine) { Write-History $goneLine }
+}
+[ordered]@{ runId = $runId; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = $Ref; sha = $sha; repo = $repo; vm = $BuildVmName; startedLocal = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } |
     ConvertTo-Json | Set-Content -LiteralPath $ownerPath -Encoding UTF8
 $gateText = Format-TestbedGateOpen -Look $script:gateLook
 if ($null -ne $script:gateStart) { $gateText = Format-TestbedGateOpen -Look $script:gateLook -PendingPercent $script:gateStart.PendingPercent -PendingCount $script:gateStart.PendingCount }
@@ -1826,13 +1993,9 @@ try {
     # 2026-10-03: Running -> Running); applied to a saved or stopped one it leaves it saved.
     if ($stateAfter -ne 'Running') { Start-VM -VM $vm }
     # The heartbeat, every 2 s, by one narrow query on the VM's id (TestbedPool.ps1's
-    # Test-TestbedHeartbeat) - Get-VMIntegrationService, every second until 2026-11-18, cost 23 WMI
+    # Wait-TestbedHeartbeat) - Get-VMIntegrationService, every second until 2026-11-18, cost 23 WMI
     # operations a look.
-    $hbDeadline = (Get-Date).AddMinutes(3)
-    while (-not (Test-TestbedHeartbeat (Get-BuildVmId))) {
-        if ((Get-Date) -ge $hbDeadline) { throw "the VM's heartbeat did not read OK within 3 minutes of Start-VM" }
-        Start-Sleep -Seconds $TestbedHeartbeatSeconds
-    }
+    Wait-TestbedHeartbeat -Id (Get-BuildVmId) -Minutes 3 -What 'the VM'
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
@@ -1922,6 +2085,10 @@ try {
         $packagesStaged = $true
         Measure-Phase 'packages' $tp
         Say "packages: $added package(s) added to the VM's feed for this run only - the base checkpoint keeps its own feed"
+        # The private list again: the first attempt moved it into the source tree, which the second
+        # expands afresh, so without this the known identifiers went unchecked on every run that
+        # staged packages (found 2026-11-18, Q172: 11.0.0 packages the base feed predates).
+        if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
         $t0 = Get-Date
         $code = Invoke-GuestRun -Attempt 2
     }
@@ -2006,7 +2173,7 @@ finally {
     if ($leaseTaken) {
         try {
             $current = Get-TestbedLease -VMName $BuildVmName
-            if ($null -ne $current -and ([string]$current.reason) -eq "$LeaseReasonPrefix $runId") { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release | Out-Null }
+            if ($null -ne $current -and ([string]$current.reason) -eq "$LeaseReasonPrefix $runId") { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId" | Out-Null }
         }
         catch { Say "lease: could not release it ($($_.Exception.Message)); it expires by itself" }
     }

@@ -14,7 +14,7 @@
       program  a program started: Process.Start, CreateProcess, ShellExecute.
     Tools/Build/RiskyCalls.cs holds the full list of members, says how the check reads them from
     the compiled assembly, and says what it cannot see. A file opened only to read - FileMode.Open
-    with FileAccess.Read, both constants - is not risky.
+    with FileAccess.Read, both constants - is not risky, nor a CreateFile that only asks questions.
 
     WHAT HAPPENS. Every project under the repository imports this file through the repository's
     Directory.Build.targets: the MCP server's SDK-style projects, and the add-in's old-style
@@ -33,7 +33,8 @@
     machine but a developer's or a test VM's - the test suite, which writes scratch files all the
     time; the corpus console OutlookAI.RemediationTools, an operator's tool for the test VMs; and
     OutlookAI.AuditLogStress, the audit log's stress writer. Everything the installer carries is
-    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer and OutlookAI.ComHost. A scratch
+    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer, OutlookAI.ComHost and
+    OutlookAI.RuntimeSetup, which sets up the mail server's private .NET runtime. A scratch
     project under .work, which is not the repository's and never ships, leaves the check the way
     any project leaves a Directory.Build.targets: ImportDirectoryBuildTargets false in its own
     project file. A tracked project never does.
@@ -79,14 +80,18 @@
                       Reason="Writes only its own log, outlook-start.log, beside the audit log - OutlookAI's folder under %LOCALAPPDATA% in every shipped process - making that folder, and once the log passes its size limit deletes outlook-start.1.log and moves the log to that name. Its lines go through the audit log's own append handle (AuditLogFile). Nothing it is given names a path." />
     <RiskyCallWrapper Include="OutlookAI.Core.Services.SignatureManager" Assembly="OutlookAI.Core" Calls="file"
                       Reason="Writes, backs up and deletes only the files of one signature: in Outlook's Signatures folder, read from Office's own settings, and in its backups under %LOCALAPPDATA%\OutlookAI\signature-backups. Every signature name is held to ValidateName first - a plain file name with no folder separator, no reserved device name, no trailing dot, at most 128 characters - and every picture to a plain file name in that signature's own picture folder." />
-    <RiskyCallWrapper Include="OutlookAI.Core.Com.DraftBodyFile" Assembly="OutlookAI.Core" Calls="file"
-                      Reason="Is handed HTML, never a path. Writes only draft-body-GUID.htm files, with a new GUID, in %LOCALAPPDATA%\OutlookAI\tmp, for Word to insert into a draft, and deletes only files with such a name in that folder, whatever path it is asked to delete." />
+    <RiskyCallWrapper Include="OutlookAI.Core.AddIn.ComposeDocument" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Writes and deletes only its own temporary draft bodies: draft-body-GUID.htm files, with a GUID it makes itself, in %LOCALAPPDATA%\OutlookAI\tmp, which Word inserts into a draft and which it deletes straight after, and those of them an hour old or older that a crashed run left. What it is given is the draft's text, never a path." />
     <RiskyCallWrapper Include="OutlookAI.Core.Services.AttachmentFileWriter" Assembly="OutlookAI.Core" Calls="file"
                       Reason="save_attachment's writer (Q198 (a)): it writes an attachment only into OutlookAI's download folder, %LOCALAPPDATA%\OutlookAI\scratch\attachments, or a folder inside it. A folder is checked on its text - no share, device, relative or stream path, no name Windows would change - and then on the final path Windows reports for it, which resolves every junction, link and short name: before anything is made, once the folder exists, and right before the write. The attachment's own name is made safe, the file is claimed with CREATE_NEW so that nothing is ever replaced, and it deletes only the empty file it claimed when a write fails." />
 
     <!-- OutlookAI.ComHost -->
     <RiskyCallWrapper Include="OutlookAI.ComHost.Supervision.ComHostSupervisor" Assembly="OutlookAI.ComHost" Calls="program"
                       Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument but --no-autostart, and the pipe name and its own process id in the child's environment." />
+
+    <!-- OutlookAI.RuntimeSetup -->
+    <RiskyCallWrapper Include="OutlookAI.RuntimeSetup.PrivateRuntime" Assembly="OutlookAI.RuntimeSetup" Calls="file"
+                      Reason="Fetches the mail server's private .NET runtime: Microsoft's own win-x64 zip, from its pinned address, or a copy setup leaves beside the installer under Microsoft's own file name. It writes the package into a work folder beside the runtime folder, never more than one byte past the pinned length, and checks its length and SHA-512 against the values Microsoft's release metadata publishes before anything is unpacked. A zip with one entry that would land outside the work folder is refused whole. It writes, renames and deletes nowhere but %LOCALAPPDATA%\OutlookAI\dotnet, the dotnet.setup work folders beside it and its log there, and starts no program." />
 
     <!-- OutlookAI, the add-in -->
     <RiskyCallWrapper Include="OutlookAI.Services.ClaudeService" Assembly="OutlookAI" Calls="program"

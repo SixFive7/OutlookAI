@@ -71,6 +71,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Outlook's dialogs through UI Automation, and the signature folder: one copy, shared with Measure-SignatureDialog.ps1 (Q154).
+. (Join-Path $PSScriptRoot 'OutlookDialogUia.ps1')
 $SignaturePrefix = 'OutlookAI-McpTest-'
 $RoamingFolderGuid = '49499048-0129-47f5-b95e-f9d315b861a6'
 
@@ -93,19 +95,13 @@ $ProbeTags = [ordered]@{
 # PURE PARTS
 # =============================================================================================
 
-function Get-ShortHash([string] $Text) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $h = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes([string]$Text)) } finally { $sha.Dispose() }
-    return (($h[0..3] | ForEach-Object { $_.ToString('x2') }) -join '')
-}
-
 # A name as it may be printed: the test prefix's and GUID-shaped ones as they are, any other hashed.
 function Get-PrintableName([string] $Name, [string] $BystanderAddress) {
     if ([string]::IsNullOrEmpty($Name)) { return '(empty)' }
-    if ($BystanderAddress -and $Name.IndexOf($BystanderAddress, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'name#' + (Get-ShortHash $Name) + ' (carries the bystander''s address)' }
+    if ($BystanderAddress -and $Name.IndexOf($BystanderAddress, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'name#' + (Get-ShortHash $Name -Digits 8) + ' (carries the bystander''s address)' }
     if ($Name.StartsWith($SignaturePrefix, [StringComparison]::Ordinal)) { return $Name }
     if ($Name -match '^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$') { return $Name }
-    return 'name#' + (Get-ShortHash $Name)
+    return 'name#' + (Get-ShortHash $Name -Digits 8)
 }
 
 # The local copy classic Outlook keeps of a roaming signature is named '<name> (<address>)' (report
@@ -162,6 +158,7 @@ function Invoke-SelfTest {
     Check 'a test-prefixed signature name prints as it is' ((Get-PrintableName 'OutlookAI-McpTest-Roam1117' 'b@example.invalid') -eq 'OutlookAI-McpTest-Roam1117')
     Check 'a GUID-shaped folder name prints as it is' ((Get-PrintableName '49499048-0129-47f5-b95e-f9d315b861a6' 'b@example.invalid') -eq '49499048-0129-47f5-b95e-f9d315b861a6')
     Check 'any other name is hashed' ((Get-PrintableName 'Alex work' 'b@example.invalid') -match '^name#[0-9a-f]{8}$')
+    Check 'to the first 8 hex digits of its SHA-256, case kept, as this script''s own copy made it (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-PrintableName 'Alex work' 'b@example.invalid') -eq 'name#5a04527f' -and (Get-PrintableName 'ALEX WORK' 'b@example.invalid') -ne 'name#5a04527f')
     Check 'a name carrying the bystander''s address is hashed and says so' ((Get-PrintableName 'Sig (b@example.invalid)' 'b@example.invalid') -match '^name#[0-9a-f]{8} \(carries the bystander')
     Check 'even a test-prefixed one, when it carries the bystander''s address' ((Get-PrintableName 'OutlookAI-McpTest-X (b@example.invalid)' 'b@example.invalid') -match '^name#')
     Check 'the roaming copy''s address is read off "<name> (<address>)"' ((Get-RoamingCopyAddress 'Work (a@example.com)') -eq 'a@example.com')
@@ -205,6 +202,11 @@ function Invoke-SelfTest {
     exit 0
 }
 
+# Write-ReportLine prints a line and keeps it in $ReportLines, and Get-ShortHash is how a name is printed;
+# both are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which travels with the
+# guest scripts (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds the hash too.
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 if ($SelfTest) { Invoke-SelfTest }
 if (-not $Hub) { $Hub = Get-StagedSettingsValue $SettingsPath 'testHubStoreDisplayName' }
 if (-not $Hub) { throw "No -Hub, and no staged live-test settings at $SettingsPath name one: give the test account's address, or stage the settings (Invoke-LiveTierOnGuest.ps1 does on every run)." }
@@ -212,19 +214,15 @@ if (-not $Bystander) { $Bystander = Get-StagedSettingsValue $SettingsPath 'bysta
 if (-not $Step) { throw '-Step is mandatory: R0, R1 or R2.' }
 
 # The guest guard: the autologon account on the Exchange VM, both.
-function Assert-TestbedGuestLocal {
-    $machineOk = $env:COMPUTERNAME -and $ExpectedComputerNamePrefix -and $env:COMPUTERNAME.StartsWith($ExpectedComputerNamePrefix, [StringComparison]::OrdinalIgnoreCase)
-    if (-not ($ExpectedUser -contains $env:USERNAME) -or -not $machineOk) {
-        throw "REFUSING TO RUN: '$env:USERNAME' on '$env:COMPUTERNAME' is not the Exchange test VM (allowed users: $($ExpectedUser -join ', '); computer prefix '$ExpectedComputerNamePrefix')."
-    }
-}
-Assert-TestbedGuestLocal
+# The guest guard is Assert-TestbedGuestIdentity, one of the helpers the scripts share (Q154, S7c),
+# dot-sourced from ScriptHelpers.ps1: this is what it says this script would have done elsewhere.
+$GuestGuardWhy = @"
+This measurement runs on the Exchange test VM, OutlookAI-Exchange, and on no other machine.
+"@
+Assert-TestbedGuestIdentity -Why $GuestGuardWhy
 
 if (-not $OutPath) { $OutPath = "C:\OutlookAI-Q5\measure\signatures-$Step.txt" }
 $ReportLines = New-Object System.Collections.Generic.List[string]
-# Write-ReportLine prints a line and keeps it in $ReportLines; it is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)).
-. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 function Write-Result {
     $dir = Split-Path -Parent $OutPath
     if (-not (Test-Path -LiteralPath $dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
@@ -232,23 +230,17 @@ function Write-Result {
 }
 Write-ReportLine ("MEASURE-SIGNATURE-ROAMING {0} on {1} at {2}" -f $Step, $env:COMPUTERNAME, (Get-Date).ToString('o'))
 
+# The running Outlook, through the attach the scripts share (Connect-RunningOutlook, ScriptHelpers.ps1): it attached
+# through the Running Object Table alone until 2026-11-18, which an Outlook that has not lost the focus is not in.
 function Get-Outlook {
-    try { return [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') }
-    catch { throw 'Outlook is not running in this session - start it first (Testbed/guest/Start-OutlookUnelevated.ps1 -Profile Outlook).' }
+    $attach = Connect-RunningOutlook
+    if ($null -eq $attach.App) { throw "Outlook is not running in this session - start it first (Testbed/guest/Start-OutlookUnelevated.ps1 -Profile Outlook): $($attach.Why)" }
+    return $attach.App
 }
 
 # ---------------------------------------------------------------------------------------------
 # R0
 # ---------------------------------------------------------------------------------------------
-function Get-SignatureFiles {
-    $folderName = 'Signatures'
-    try { $v = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'Signatures' -ErrorAction Stop).Signatures; if ($v) { $folderName = $v } } catch { }
-    $folder = Join-Path $env:APPDATA ('Microsoft\' + $folderName)
-    $files = @()
-    if (Test-Path -LiteralPath $folder) { $files = @(Get-ChildItem -LiteralPath $folder -File -Recurse -ErrorAction SilentlyContinue) }
-    return [pscustomobject]@{ Folder = $folder; FolderName = $folderName; Files = $files }
-}
-
 function Invoke-R0 {
     Write-ReportLine '== R0: Office =='
     $c2r = 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration'
@@ -327,11 +319,8 @@ function Invoke-R0 {
 # ---------------------------------------------------------------------------------------------
 function Get-UiaNames($Element, [int] $Max = 1500) {
     $names = New-Object System.Collections.Generic.List[string]
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-    $stack = New-Object System.Collections.Stack
-    $stack.Push($Element)
-    while ($stack.Count -gt 0 -and $names.Count -lt $Max) {
-        $e = $stack.Pop()
+    foreach ($e in (Get-UiaTree $Element ($Max * 4))) {
+        if ($names.Count -ge $Max) { break }
         try {
             $type = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
             $name = [string]$e.Current.Name
@@ -342,56 +331,8 @@ function Get-UiaNames($Element, [int] $Max = 1500) {
             }
         }
         catch { }
-        $child = $null
-        try { $child = $walker.GetFirstChild($e) } catch { }
-        $kids = @()
-        while ($child) { $kids += $child; try { $child = $walker.GetNextSibling($child) } catch { $child = $null } }
-        for ($i = $kids.Count - 1; $i -ge 0; $i--) { $stack.Push($kids[$i]) }
     }
     return $names
-}
-
-function Find-TopWindow([string] $Name, [int] $Seconds) {
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $until = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $until) {
-        $w = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-        if ($w) { return $w }
-        # An owned dialog can sit one level down, under Outlook's window.
-        $w = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
-        if ($w -and $w.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { return $w }
-        Start-Sleep -Milliseconds 500
-    }
-    return $null
-}
-
-function Find-Named($Parent, [System.Windows.Automation.ControlType] $Type, [string] $Name) {
-    $c = New-Object System.Windows.Automation.AndCondition(
-        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)),
-        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)))
-    return $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
-}
-
-function Invoke-Button($Button) {
-    $Button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-}
-
-# Closes a dialog as Cancel does - the one way this probe ever closes anything: its own Cancel button, or,
-# where UI Automation shows none (the Signatures dialog, class bosa_sdm_Mso96, measured 2026-11-17),
-# WM_CLOSE to that one window, which a dialog treats as Cancel.
-function Close-WithCancel($Window, [string] $What) {
-    $cancel = Find-Named $Window ([System.Windows.Automation.ControlType]::Button) 'Cancel'
-    if ($cancel) { Invoke-Button $cancel; Start-Sleep -Seconds 2; return $true }
-    if (-not ('OaiProbeWin' -as [type])) {
-        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class OaiProbeWin { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h); }'
-    }
-    $handle = [IntPtr]$Window.Current.NativeWindowHandle
-    [void][OaiProbeWin]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-    Start-Sleep -Seconds 3
-    $closed = -not [OaiProbeWin]::IsWindow($handle)
-    Write-ReportLine ("  {0}: no Cancel button through UI Automation; WM_CLOSE to the dialog's own window - closed {1}" -f $What, $closed)
-    return $closed
 }
 
 function Select-NavigationPage($Options, [string] $Page) {
@@ -401,20 +342,6 @@ function Select-NavigationPage($Options, [string] $Page) {
     Start-Sleep -Seconds 2
     return $true
 }
-
-# A helper process of its own for each command that opens a modal dialog: the command returns only when
-# the dialog closes, so the probe must be free to read and Cancel it meanwhile.
-function Start-Helper([string] $Script) {
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
-    return Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
-}
-
-# The helper that opens the Signatures dialog by its own command. GetLabelMso('SignaturesStationeryDialog')
-# reads 'Signatures...' and enabled from the explorer, ApplicationOptionsDialog disabled (measured 2026-11-17).
-$SignaturesHelper = @'
-$app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
-try { $app.ActiveExplorer().CommandBars.ExecuteMso('SignaturesStationeryDialog') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
-'@
 
 # The helper that opens Options through the File tab: the tab is invoked, then the backstage's Options.
 $OptionsHelper = @'
@@ -437,7 +364,7 @@ function Invoke-R1 {
     $signatureNames = @(); $generalNames = @()
 
     Write-ReportLine '== R1: the Signatures dialog, opened through ExecuteMso(''SignaturesStationeryDialog'') =='
-    $process = Start-Helper $SignaturesHelper
+    $process = Start-SignaturesDialog
     $dialog = Find-TopWindow 'Signatures and Stationery' $DialogWaitSeconds
     if ($dialog) {
         try {

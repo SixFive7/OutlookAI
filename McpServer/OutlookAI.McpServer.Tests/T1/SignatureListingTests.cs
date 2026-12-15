@@ -1,5 +1,6 @@
 using System.Text;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.AddIn;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -75,14 +76,33 @@ public sealed class SignatureListingTests : IDisposable
 
         SignaturesOutcome forced = SignatureListing.Build(
             Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate")), "Outlook", null, null);
+        // The account's own default is what a draft gets, whatever the policy names (measured 2026-11-18, Q200 (a)): an
+        // account with none gets none. Neither account's default may be changed through OutlookAI while the policy names
+        // one (Q156); the policy itself is listed.
         SignatureAccountView pop = forced.Profiles[0].Accounts[0];
-        Assert.Equal("Corporate", pop.EffectiveNewMessage);
+        Assert.Equal("Own", pop.EffectiveNewMessage);
         Assert.Equal("Own", pop.NewMessage);
-        Assert.Equal("groupPolicy", pop.DefaultsFrom);
+        Assert.Equal("account", pop.DefaultsFrom);
         Assert.False(pop.DefaultsEditable);
-        Assert.Contains("Group Policy", pop.DefaultsLocked, StringComparison.Ordinal);
+        Assert.Contains("Group Policy names a default signature", pop.DefaultsLocked, StringComparison.Ordinal);
+        SignatureAccountView exchange = forced.Profiles[0].Accounts[1];
+        Assert.Null(exchange.EffectiveNewMessage);
+        Assert.Null(exchange.NewMessage);
+        Assert.Equal("account", exchange.DefaultsFrom);
         Assert.Equal("Corporate", forced.Policy!.NewMessage);
         Assert.Equal("groupPolicy", forced.Policy.NewMessageFrom);
+
+        // A deployed default decides nothing either, and locks the account's defaults as a policy does: Outlook's own
+        // Signatures dialog shuts the default choice under it too (measured 2026-11-18, Q156 (d)).
+        SignaturesOutcome deployed = SignatureListing.Build(
+            Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed")), "Outlook", null, null);
+        Assert.Equal("Own", deployed.Profiles[0].Accounts[0].EffectiveNewMessage);
+        Assert.False(deployed.Profiles[0].Accounts[0].DefaultsEditable);
+        Assert.Contains("a deployed Outlook setting (Common\\MailSettings) names a default signature", deployed.Profiles[0].Accounts[0].DefaultsLocked,
+            StringComparison.Ordinal);
+        Assert.Null(deployed.Profiles[0].Accounts[1].EffectiveNewMessage);
+        Assert.Equal("Deployed", deployed.Policy!.NewMessage);
+        Assert.Equal("preference", deployed.Policy.NewMessageFrom);
 
         SignaturesOutcome roaming = SignatureListing.Build(Environment(accounts, new FakeSignatureSettings().Microsoft365()), "Outlook", null, null);
         Assert.True(roaming.Profiles[0].Accounts[0].DefaultsEditable);
@@ -137,7 +157,12 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Equal(1, rtfPicture.Number);
         Assert.Equal("png", rtfPicture.Kind);
         Assert.Equal(120, rtfPicture.Width);
-        Assert.Equal(SignatureRtf.Sha256Hex(embedded), rtfPicture.Sha256);
+
+        // The picture's SHA-256 is list_signatures output, so its case may not move: pinned to a value computed
+        // outside OutlookAI from TestPictures.Png(2, 2, 6)'s 67 bytes, not to the product's own code, so that
+        // folding its hex writers together (the code-sharing refactor, Q154) cannot change it unseen.
+        Assert.Equal(67, embedded.Length);
+        Assert.Equal("72CDFD84D652948BDB15C6C5DE3E49FBB069D6ECF67B57BA5A02988E83F7B725", rtfPicture.Sha256);
     }
 
     [Fact]

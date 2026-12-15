@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Win32;
 
-namespace OutlookAI.Core.Services
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// What one entry of a profile's account-manager key is. <see cref="ProfileAccountEntries"/>
@@ -390,9 +390,10 @@ namespace OutlookAI.Core.Services
             ReplyForwardSignatureValueName,
         });
 
-        private static readonly string[] DataFileServiceNames = { "MSUPST MS", "MSPST MS" };
+        // Internal for T1 ScriptConstantCopyTests, which holds ScriptHelpers.ps1's copy of both to them (Q171).
+        internal static readonly string[] DataFileServiceNames = { "MSUPST MS", "MSPST MS" };
 
-        private static readonly string[] AddressBookServiceNames = { "CONTAB", "EMABLT", "MSPST AB" };
+        internal static readonly string[] AddressBookServiceNames = { "CONTAB", "EMABLT", "MSPST AB" };
 
         /// <summary>
         /// Classifies an entry by its class and wrapped service alone - see the type summary.

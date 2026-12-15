@@ -54,14 +54,21 @@
       - and a run that runs reads its VM's state and heartbeat with one narrow CIM query each, by
         the VM's id, on a session kept for the process (Get-TestbedVms, Get-TestbedVmStateById,
         Test-TestbedHeartbeat) - never Get-VM or Get-VMIntegrationService, which cost 4 and 23 WMI
-        operations a call (stream W, 2026-11-18).
+        operations a call (stream W, 2026-11-18). The live runner and the trust-removal probe ask
+        them by the guest's name (Get-TestbedVmId, Get-TestbedVmState, Wait-TestbedHeartbeat), and
+        restore a checkpoint over a guest the one way, saving a running guest first
+        (Restore-TestbedCheckpoint).
 #>
 
-# The pools, the source first: the member every run tried first before there were clones.
+# The pools, the source first: the member every run tried first before there were clones. The
+# Outlook guests' clones are OutlookAI-Indexed3 and OutlookAI-Unindexed3 since the move to .NET 11
+# (Q172, 2026-11-18): copies of the frozen checkpoints that hold the .NET 11 SDK, which a clone
+# cannot make for itself. OutlookAI-Indexed2 and OutlookAI-Unindexed2, copies of the ones before,
+# stay on the host for the branches whose runners still name them, and go with them (TODO.md).
 $TestbedPools = [ordered]@{
     build     = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
-    indexed   = @('OutlookAI-Indexed', 'OutlookAI-Indexed2')
-    unindexed = @('OutlookAI-Unindexed', 'OutlookAI-Unindexed2')
+    indexed   = @('OutlookAI-Indexed', 'OutlookAI-Indexed3')
+    unindexed = @('OutlookAI-Unindexed', 'OutlookAI-Unindexed3')
 }
 
 # What a pool member must leave free for the maintainer: see the banner.
@@ -257,39 +264,91 @@ function Join-TestbedQueue {
     return [pscustomobject]@{ Path = $path; Name = $name; Json = $json }
 }
 
+# THE TESTBED'S SHARED FILES - the queue's tickets, the gate's waiting records and its switch - are
+# written and deleted by several runs at once: eight runs were queued at 09:58 on 2026-11-18. A file
+# listed a moment ago can be gone when it is read, and two runs can find the same ended run's ticket and
+# delete it in the same instant. So these files are listed by name alone (Get-TestbedStateFiles), a
+# file that cannot be read counts as gone (Read-TestbedLiveRecords), and a delete goes through
+# Remove-TestbedStateFile - never Remove-Item, which throws for a file that goes between its own look
+# and its delete, "An object at the specified path ... does not exist" or, under Windows PowerShell
+# 5.1, "Access is denied" for a file already pending delete, whatever -ErrorAction says. That ended
+# stream M's build run 20261118-092047 before it started; on a scratch queue whose tickets came and
+# went, 183 of 600 turns threw under PowerShell 7.7 and 150 of 600 under 5.1.
+
+# The .json files of one of the testbed's state directories: full paths, in ordinal order of their
+# names - for the queue, its order. Names only, so nothing is asked of a file that has gone since. None
+# when the directory cannot be listed.
+function Get-TestbedStateFiles {
+    param([string] $Directory)
+    [string[]] $paths = @()
+    try { $paths = [System.IO.Directory]::GetFiles($Directory, '*.json') } catch { return @() }
+    [Array]::Sort($paths, [System.StringComparer]::OrdinalIgnoreCase)
+    return $paths
+}
+
+# Deletes one of those files: $true when this call deleted it, $false when it had gone already or
+# could not be deleted - another run deleting it at the same instant. Never throws.
+function Remove-TestbedStateFile {
+    param([string] $Path)
+    try {
+        if (-not [System.IO.File]::Exists($Path)) { return $false }
+        [System.IO.File]::Delete($Path)
+        return $true
+    }
+    catch { return $false }
+}
+
 # Leaves the queue: the ticket goes. Never throws.
 function Exit-TestbedQueue {
     param([object] $Ticket)
-    try { if ($null -ne $Ticket -and (Test-Path -LiteralPath $Ticket.Path)) { Remove-Item -LiteralPath $Ticket.Path -Force } } catch { }
+    try { if ($null -ne $Ticket) { [void](Remove-TestbedStateFile ([string]$Ticket.Path)) } } catch { }
 }
 
-# Whether a ticket's run still lives: its process, started when the ticket says - not another that
-# took its id since.
+# Whether a record's run still lives - a ticket's, a waiting record's, or a lease's holder
+# (Set-TestbedLease.ps1): its process, started when the record says - not another that took its id
+# since. A record that does not say when its process started - a lease written before 2026-11-20 -
+# lives while a process of its id runs.
 function Test-TestbedTicketAlive {
     param([object] $Record)
     $p = $null
     try { $p = Get-Process -Id ([int]$Record.pid) -ErrorAction SilentlyContinue } catch { }
     if ($null -eq $p) { return $false }
+    if ($null -eq $Record.processStartUnix) { return $true }
     try { return (([DateTimeOffset]$p.StartTime).ToUnixTimeSeconds() -eq [long]$Record.processStartUnix) } catch { return $true }
+}
+
+# The records of $Paths - tickets, waiting records - in their order, up to the one named $Until: each
+# read, and Name, Path and Record given back for every one whose run still lives. One that cannot be
+# read is passed over as gone - another run may have deleted it since the list was made, or still be
+# writing it - and one whose run has ended is deleted. Never throws for a file that goes meanwhile.
+function Read-TestbedLiveRecords {
+    param([string[]] $Paths, [string] $Until = '')
+    $live = @()
+    foreach ($path in @($Paths)) {
+        $name = [System.IO.Path]::GetFileName($path)
+        if ($Until -and $name -eq $Until) { break }
+        $record = $null
+        try { $record = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { continue }
+        if ($null -eq $record) { continue }
+        if (-not (Test-TestbedTicketAlive $record)) { [void](Remove-TestbedStateFile $path); continue }
+        $live += [pscustomobject]@{ Name = $name; Path = $path; Record = $record }
+    }
+    return $live
 }
 
 # This run's turn in the queue: the tickets ahead of its own are read, those of runs that have ended -
 # stopped while they waited - deleted, and Select-TestbedQueueTurn says which of $Candidates it may
 # not try yet. A ticket of its own that has gone is written again under its name, so the run keeps
-# its place. Files only.
+# its place; a write that cannot be made now - the old file still pending delete, which Windows
+# PowerShell 5.1 answered with "Access is denied" in 5 of 3,000 turns over a queue whose files came
+# and went (2026-11-18) - is tried again on the next turn, and never stops this one. No other run
+# deletes a ticket whose run lives (Read-TestbedLiveRecords), so only a person can take it away. Files
+# only.
 function Get-TestbedQueueTurn {
     param([object] $Ticket, [string] $Run, [string[]] $Candidates)
     $dir = Get-TestbedQueueDirectory
-    if (-not (Test-Path -LiteralPath $Ticket.Path)) { [System.IO.File]::WriteAllText($Ticket.Path, $Ticket.Json, (New-Object System.Text.UTF8Encoding($false))) }
-    $live = @()
-    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        if ($f.Name -eq $Ticket.Name) { break }
-        $t = $null
-        try { $t = [System.IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
-        if ($null -eq $t) { continue }
-        if (-not (Test-TestbedTicketAlive $t)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue; continue }
-        $live += [pscustomobject]@{ Name = $f.Name; Run = [string]$t.run; Candidates = @($t.candidates) }
-    }
+    try { if (-not [System.IO.File]::Exists($Ticket.Path)) { [System.IO.File]::WriteAllText($Ticket.Path, $Ticket.Json, (New-Object System.Text.UTF8Encoding($false))) } } catch { }
+    $live = @(Read-TestbedLiveRecords -Paths @(Get-TestbedStateFiles $dir) -Until $Ticket.Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Run = [string]$_.Record.run; Candidates = @($_.Record.candidates) } })
     $live += [pscustomobject]@{ Name = $Ticket.Name; Run = $Run; Candidates = @($Candidates) }
     return (Select-TestbedQueueTurn -Tickets $live -Mine $Ticket.Name -Candidates $Candidates)
 }
@@ -361,4 +420,58 @@ function Test-TestbedHeartbeat {
     if ($rows.Count -lt 1) { return $false }
     $status = @($rows[0].OperationalStatus)
     return ($status.Count -gt 0 -and [int]$status[0] -eq 2)
+}
+
+# A VM's Hyper-V id by its name: Get-TestbedVms the first time a script asks, and the answer kept for
+# the rest of it - an id does not change while the VM exists. Throws unless exactly one VM has the
+# name. The build-VM runner keeps its own, Get-BuildVmId: it asks only through its pool's allowlist,
+# and is handed the id as it takes a VM.
+function Get-TestbedVmId {
+    param([string] $Name)
+    if ($null -eq $script:TestbedVmIds) { $script:TestbedVmIds = @{} }
+    if (-not $script:TestbedVmIds.ContainsKey($Name)) {
+        $rows = @(Get-TestbedVms -Name @($Name))
+        if ($rows.Count -ne 1) { throw "expected one VM named '$Name' on this host and found $($rows.Count)" }
+        $script:TestbedVmIds[$Name] = [string]$rows[0].Id
+    }
+    return $script:TestbedVmIds[$Name]
+}
+
+# A VM's state by its name - Running, Saved, Off, Paused, or on its way - by one keyed query on its id,
+# never Get-VM. Throws when Hyper-V no longer has the VM.
+function Get-TestbedVmState {
+    param([string] $Name)
+    $state = Get-TestbedVmStateById (Get-TestbedVmId $Name)
+    if (-not $state) { throw "Hyper-V no longer has '$Name' on this host" }
+    return [string]$state
+}
+
+# Waits until a VM's heartbeat reads OK, asking Test-TestbedHeartbeat every $TestbedHeartbeatSeconds,
+# and throws once -Minutes have passed without it. Get-VMIntegrationService, asked every 1 to 3 s until
+# 2026-11-18, cost 23 WMI operations a look (stream W).
+function Wait-TestbedHeartbeat {
+    param([string] $Id, [int] $Minutes, [string] $What)
+    $deadline = (Get-Date).AddMinutes($Minutes)
+    while (-not (Test-TestbedHeartbeat $Id)) {
+        if ((Get-Date) -ge $deadline) { throw "$What's heartbeat did not read OK within $Minutes minute(s)" }
+        Start-Sleep -Seconds $TestbedHeartbeatSeconds
+    }
+}
+
+# A checkpoint restored over a test guest, by the guest's name. A guest that runs - or is paused - is
+# SAVED first (2026-11-18): a restore over a running guest left it out of PowerShell Direct's reach for
+# six minutes in stream R1's runs, where saved first and then restored it answered in seconds. -Start
+# starts a guest the restore left stopped or saved, and waits up to 5 minutes for its heartbeat.
+# Returns the state the restore left the guest in, before any start.
+function Restore-TestbedCheckpoint {
+    param([string] $Name, [string] $Checkpoint, [switch] $Start)
+    $state = Get-TestbedVmState $Name
+    if ($state -eq 'Running' -or $state -eq 'Paused') { Save-VM -Name $Name }
+    Restore-VMSnapshot -VMName $Name -Name $Checkpoint -Confirm:$false
+    $after = Get-TestbedVmState $Name
+    if ($Start) {
+        if ($after -ne 'Running') { Start-VM -Name $Name }
+        Wait-TestbedHeartbeat -Id (Get-TestbedVmId $Name) -Minutes 5 -What $Name
+    }
+    return $after
 }

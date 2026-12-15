@@ -245,87 +245,9 @@ $script:OfficeRootKeyPath = 'HKCU:\Software\Microsoft\Office'
 # Outlook version this product supports: OutlookProfileRegistry.AccountsSubKeyName.
 $script:AccountsSubKeyName = '9375CFF0413111d3B88A00104B2A6676'
 
-# NOT EVERY ENTRY IN THAT CONTAINER IS A MAIL ACCOUNT - measured on OAI-UNINDEXED 2026-09-24, and
-# the preflight's first guest run refused the real corpus profile over it. Outlook lists EVERY
-# MAPI service of the profile there, wrapping the non-account ones under one CLSID: CorpusProfile,
-# whose COM Accounts.Count is 0, holds two entries - clsid {ED475414-...} 'Outlook Address Book'
-# (Service Name CONTAB) and {ED475414-...} 'Outlook Data File' (MSUPST MS) - and the tier
-# profile holds the same two plus its POP3 account, clsid {ED475411-...}. A wrapper around a data
-# file or an address book is not an account; anything else is counted, including a wrapper around
-# a service not named here (an Exchange mailbox is a wrapper around MSEMS), so an unknown shape
-# refuses rather than slipping through. The service names are the ones section 6 of this
-# project's .prf files maps.
-$script:ServiceWrapperClsid = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'
-$script:NonMailServiceNames = @('MSUPST MS', 'MSPST MS', 'CONTAB', 'EMABLT', 'MSPST AB')
-
 # =============================================================================================
 # PURE PREFLIGHT DECISIONS. No registry, no processes, no tool, no Outlook, no output.
 # =============================================================================================
-
-<#
-    Mirrors OfficeVersions.IsOutlookHive: at least one VALUE, or at least one subkey that is not
-    'Resiliency' - which this product's own installer writes under every supported major, so a
-    bare key-exists probe answers 16.0 on a machine running Outlook 2013.
-#>
-function Test-IsOutlookHive {
-    param([string[]] $ValueNames, [string[]] $SubKeyNames)
-
-    if ($null -ne $ValueNames -and $ValueNames.Count -gt 0) { return $true }
-    if ($null -eq $SubKeyNames) { return $false }
-
-    foreach ($subKey in $SubKeyNames) {
-        if ($subKey -ne $script:InstallerFootprintSubKeyName) { return $true }
-    }
-    return $false
-}
-
-<#
-    The first candidate that is a real hive, in the product's probe order - or the one named by
-    -OfficeVersion, if it is a real hive. $null when nothing qualifies.
-
-    Candidates are shaped @{ Version = '16.0'; Path = '...'; ValueNames = @(); SubKeyNames = @() }.
-#>
-function Select-OutlookHive {
-    param([object[]] $Candidates, [string] $RequestedVersion)
-
-    if ($null -eq $Candidates) { return $null }
-
-    if (-not [string]::IsNullOrWhiteSpace($RequestedVersion)) {
-        foreach ($candidate in $Candidates) {
-            if ($candidate.Version -eq $RequestedVersion -and
-                (Test-IsOutlookHive -ValueNames $candidate.ValueNames -SubKeyNames $candidate.SubKeyNames)) {
-                return $candidate
-            }
-        }
-        return $null
-    }
-
-    foreach ($version in $script:SupportedOfficeVersions) {
-        foreach ($candidate in $Candidates) {
-            if ($candidate.Version -eq $version -and
-                (Test-IsOutlookHive -ValueNames $candidate.ValueNames -SubKeyNames $candidate.SubKeyNames)) {
-                return $candidate
-            }
-        }
-    }
-    return $null
-}
-
-<#
-    Whether one entry of the account-manager container is a MAIL account. Pure.
-
-    $false only for a service wrapper ($script:ServiceWrapperClsid) around a data file or an
-    address book. Everything else is an account - including a wrapper around a service this list
-    does not name, and an entry whose clsid cannot be read - because the cost of calling a real
-    account "not one" is a build that queues mail, and the cost of the opposite is a refusal that
-    names the entry.
-#>
-function Test-IsMailAccountEntry {
-    param([string] $Clsid, [string] $ServiceName)
-
-    if ($Clsid -eq $script:ServiceWrapperClsid -and $script:NonMailServiceNames -contains $ServiceName) { return $false }
-    return $true
-}
 
 <#
     Precondition 3, and the one that protects the CORPUS rather than predicting the build.
@@ -601,14 +523,14 @@ function Invoke-SelfTest {
     $shell16 = New-HiveFact -Version '16.0' -SubKeyNames @('Resiliency')
     $shell17 = New-HiveFact -Version '17.0' -SubKeyNames @('Resiliency')
 
-    Test-Case '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Version
-    Test-Case '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Version
-    Test-Case '15.0 is read when it is the only real one' '15.0' (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Version
-    Test-Case 'all-footprint finds nothing' '<null>' (Select-OutlookHive -Candidates @($shell16, $shell17))
-    Test-Case 'no candidates at all finds nothing' '<null>' (Select-OutlookHive -Candidates @())
-    Test-Case 'a null candidate list finds nothing, and does not throw' '<null>' (Select-OutlookHive -Candidates $null)
-    Test-Case '-OfficeVersion overrides the probe order' '15.0' (Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0').Version
-    Test-Case '-OfficeVersion does NOT override the shape rule' '<null>' (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0')
+    Test-Case '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
+    Test-Case '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
+    Test-Case '15.0 is read when it is the only real one' '15.0' (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen.Version
+    Test-Case 'all-footprint finds nothing' '<null>' (Select-OutlookHive -Candidates @($shell16, $shell17)).Chosen
+    Test-Case 'no candidates at all finds nothing' '<null>' (Select-OutlookHive -Candidates @()).Chosen
+    Test-Case 'a null candidate list finds nothing, and does not throw' '<null>' (Select-OutlookHive -Candidates $null).Chosen
+    Test-Case '-OfficeVersion overrides the probe order' '15.0' (Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0').Chosen.Version
+    Test-Case '-OfficeVersion does NOT override the shape rule' '<null>' (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0').Chosen
 
     Write-Host ''
     Write-Host '== both preconditions met =='
@@ -770,6 +692,10 @@ function Invoke-SelfTest {
     return 0
 }
 
+# The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1
+# beside this script (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds them too.
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
@@ -796,37 +722,6 @@ then on the guest: Expand-Archive C:\OutlookAI-Q5\Tools.zip -DestinationPath C:\
 $identity = @('--corpus-id', $CorpusId, '--seed', "$Seed", '--anchor', $Anchor, '--count', "$Count")
 $target = @('--store', $Store, '--allow-store', $Store)
 
-# A NATIVE PROGRAM WHOSE STDERR IS REDIRECTED RUNS THROUGH HERE (Q78). Under
-# $ErrorActionPreference = 'Stop', Windows PowerShell 5.1 turns the first line a native program
-# writes to a redirected stderr - 2>$null, 2>&1 and *> alike - into a terminating
-# NativeCommandError, so one warning or progress line ends the script before its exit code can be
-# read. PowerShell 7 does not. Measured on the host 2026-09-24. So, here and only here:
-#   * 'Continue' holds in THIS function's scope. The caller's 'Stop' is never changed, so there is
-#     nothing to restore and nothing else is relaxed.
-#   * The try is load-bearing. Without one, 'Continue' also demotes a terminating error inside the
-#     block - the program not being found at all - to a printed message, and the caller goes on to
-#     read a stale $LASTEXITCODE. Inside a try it stops the caller exactly as it always did.
-#     Measured in both shells.
-#   * Stderr lines come back as plain strings in both shells, never as ErrorRecords: 5.1 renders
-#     those with a position block around every line, and an empty one as an exception type name.
-#   * The exit code is left in $LASTEXITCODE, and the caller checks it.
-# Restated in each script that needs it, as this repository restates its shared rules.
-# Tools/Checks/check-powershell-51.ps1 fails the build on a redirected native call that does
-# not go through a function like this one.
-function Invoke-NativeCommand {
-    param([Parameter(Mandatory = $true)] [scriptblock] $NativeCommand)
-
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $NativeCommand | ForEach-Object {
-            if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ }
-        }
-    }
-    catch {
-        throw
-    }
-}
-
 function Invoke-Corpus {
     param([string] $Verb, [string[]] $Arguments, [switch] $Fatal)
 
@@ -849,13 +744,6 @@ function Invoke-Corpus {
 
     if ($code -ne 0 -and $Fatal) { throw "$Verb failed with exit $code. Log: $LogPath" }
     return $code
-}
-
-function Write-Preflight {
-    param([string] $Text)
-
-    Write-Host $Text
-    Add-Content -LiteralPath $LogPath -Value $Text -ErrorAction SilentlyContinue
 }
 
 <#
@@ -886,7 +774,7 @@ function Get-CorpusPreflightFact {
         }
     }
 
-    $hive = Select-OutlookHive -Candidates $candidates -RequestedVersion $RequestedOfficeVersion
+    $hive = (Select-OutlookHive -Candidates $candidates -RequestedVersion $RequestedOfficeVersion).Chosen
 
     $hivePath = ''
     $defaultProfile = ''
@@ -930,7 +818,7 @@ function Get-CorpusPreflightFact {
             $accountsKeyPath = Join-Path (Join-Path $profilesKeyPath $defaultProfile) $script:AccountsSubKeyName
             try {
                 if (Test-Path -LiteralPath $accountsKeyPath) {
-                    # MAIL accounts, not entries: see $script:ServiceWrapperClsid for why the two differ.
+                    # MAIL accounts, not entries: Test-IsMailAccountEntry (ScriptHelpers.ps1) says why the two differ.
                     $accountEntryCount = 0
                     foreach ($entry in @(Get-ChildItem -LiteralPath $accountsKeyPath -ErrorAction Stop)) {
                         $clsid = [string] $entry.GetValue('clsid', '')
@@ -1027,35 +915,35 @@ if ($SkipPreflight) {
     # Preconditions 1 and 2 predict whether the build SUCCEEDS, and -SkipPreflight exists for a
     # machine they read wrongly. Precondition 3 protects the corpus, and nothing downstream
     # re-checks it - so it is not skipped. See Test-CorpusImportPrfGuard.
-    Write-Preflight ''
-    Write-Preflight '=== preflight SKIPPED (-SkipPreflight) for the default profile and warmth. The tool''s own'
-    Write-Preflight '    store guard still applies, and the ImportPRF check below is NOT skipped.'
-    Write-Preflight "  ImportPRF       : $importText"
+    Write-LogLine ''
+    Write-LogLine '=== preflight SKIPPED (-SkipPreflight) for the default profile and warmth. The tool''s own'
+    Write-LogLine '    store guard still applies, and the ImportPRF check below is NOT skipped.'
+    Write-LogLine "  ImportPRF       : $importText"
     $guard = Test-CorpusImportPrfGuard -Facts $facts
     if ($null -ne $guard) {
         $refusal = Format-CorpusPreflightRefusal -Problems @($guard)
         Add-Content -LiteralPath $LogPath -Value $refusal -ErrorAction SilentlyContinue
         throw $refusal
     }
-    Write-Preflight '  OK - nothing is waiting to rebuild the profile.'
+    Write-LogLine '  OK - nothing is waiting to rebuild the profile.'
 }
 else {
-    Write-Preflight ''
-    Write-Preflight '=== preflight: default profile, a warm Outlook, and nothing waiting to rebuild the profile'
+    Write-LogLine ''
+    Write-LogLine '=== preflight: default profile, a warm Outlook, and nothing waiting to rebuild the profile'
 
     $uptimeText = '(unreadable)'
     if ($null -ne $facts.OutlookUptimeSeconds) { $uptimeText = "$([int]$facts.OutlookUptimeSeconds)s" }
     $accountsText = '(unreadable)'
     if ($null -ne $facts.AccountEntryCount) { $accountsText = "$($facts.AccountEntryCount)" }
 
-    Write-Preflight "  hive            : $($facts.HivePath)"
-    Write-Preflight "  DefaultProfile  : $($facts.DefaultProfile)"
-    Write-Preflight "  mail accounts   : $accountsText   (registry, data-file and address-book entries excluded; the tool's COM count is the authoritative one)"
-    Write-Preflight "  OUTLOOK.EXE     : $($facts.OutlookProcessCount) running, up $uptimeText, wanted $($facts.WarmupSeconds)s"
-    Write-Preflight "  ImportPRF       : $importText"
+    Write-LogLine "  hive            : $($facts.HivePath)"
+    Write-LogLine "  DefaultProfile  : $($facts.DefaultProfile)"
+    Write-LogLine "  mail accounts   : $accountsText   (registry, data-file and address-book entries excluded; the tool's COM count is the authoritative one)"
+    Write-LogLine "  OUTLOOK.EXE     : $($facts.OutlookProcessCount) running, up $uptimeText, wanted $($facts.WarmupSeconds)s"
+    Write-LogLine "  ImportPRF       : $importText"
 
     $verdict = Test-CorpusPrecondition -Facts $facts
-    foreach ($note in $verdict.Notes) { Write-Preflight "  note: $note" }
+    foreach ($note in $verdict.Notes) { Write-LogLine "  note: $note" }
 
     if (-not $verdict.Ok) {
         $refusal = Format-CorpusPreflightRefusal -Problems $verdict.Problems
@@ -1063,7 +951,7 @@ else {
         throw $refusal
     }
 
-    Write-Preflight '  OK - the default profile has no accounts, Outlook is up and warm, and ImportPRF is not set.'
+    Write-LogLine '  OK - the default profile has no accounts, Outlook is up and warm, and ImportPRF is not set.'
 }
 
 if (-not $Execute) {
