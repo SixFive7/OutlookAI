@@ -177,14 +177,7 @@ function Get-DestinationProblem {
 # =============================================================================================
 
 function Invoke-SelfTest {
-    $script:StChecks = 0
-    $script:StFailures = @()
-    function Test-Case([string] $What, $Expected, $Actual) {
-        $script:StChecks++
-        $e = if ($null -eq $Expected) { '<null>' } else { (@($Expected) -join '|') }
-        $a = if ($null -eq $Actual) { '<null>' } else { (@($Actual) -join '|') }
-        if ($e -cne $a) { $script:StFailures += "$What : expected $e, got $a" }
-    }
+    Start-SelfTest
 
     $h = '232fb49c92f88505be1feceb4be90b70ca59bb7853216dee7c8b2814c85235d0'
     $other = 'f5b7942557a81e07c1d69a17c2f258d0676898d6ed177eaabbdda42ca8b6bd7b'
@@ -194,40 +187,42 @@ function Invoke-SelfTest {
         "d6d3018a522e71c3231766adb2668ae15a5708f29259755d2f0b7b805a6ed27d  inbucket_3.1.1_windows_arm64.zip"
     )
 
-    Test-Case 'the asset name'                       'inbucket_3.1.1_windows_amd64.zip' (Get-AssetName '3.1.1')
-    Test-Case 'the checksums name'                   'inbucket_3.1.1_checksums.txt'     (Get-ChecksumsName '3.1.1')
-    Test-Case 'the download URL'                     'https://github.com/inbucket/inbucket/releases/download/v3.1.1/inbucket_3.1.1_windows_amd64.zip' (Get-ReleaseAssetUrl '3.1.1' 'inbucket_3.1.1_windows_amd64.zip')
-    Test-Case 'the published hash is found'          $h       (Get-PublishedHash -Lines $list -Name 'inbucket_3.1.1_windows_amd64.zip')
-    Test-Case 'a binary-mode * is understood'        $h       (Get-PublishedHash -Lines @("$h *inbucket_3.1.1_windows_amd64.zip") -Name 'inbucket_3.1.1_windows_amd64.zip')
-    Test-Case 'upper-case hex is normalised'         $h       (Get-PublishedHash -Lines @(($h.ToUpperInvariant()) + '  x.zip') -Name 'x.zip')
-    Test-Case 'the arm64 zip is not taken for amd64' '<null>' (Get-PublishedHash -Lines @($list[2]) -Name 'inbucket_3.1.1_windows_amd64.zip')
-    Test-Case 'a prefix is not a match'              '<null>' (Get-PublishedHash -Lines @("$h  inbucket_3.1.1_windows_amd64.zip.sig") -Name 'inbucket_3.1.1_windows_amd64.zip')
-    Test-Case 'a name is matched case-sensitively'   '<null>' (Get-PublishedHash -Lines @("$h  INBUCKET_3.1.1_windows_amd64.zip") -Name 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'the asset name'                       'inbucket_3.1.1_windows_amd64.zip' (Get-AssetName '3.1.1')
+    Assert-SelfTestEqual 'the checksums name'                   'inbucket_3.1.1_checksums.txt'     (Get-ChecksumsName '3.1.1')
+    Assert-SelfTestEqual 'the download URL'                     'https://github.com/inbucket/inbucket/releases/download/v3.1.1/inbucket_3.1.1_windows_amd64.zip' (Get-ReleaseAssetUrl '3.1.1' 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'the published hash is found'          $h       (Get-PublishedHash -Lines $list -Name 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'a binary-mode * is understood'        $h       (Get-PublishedHash -Lines @("$h *inbucket_3.1.1_windows_amd64.zip") -Name 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'upper-case hex is normalised'         $h       (Get-PublishedHash -Lines @(($h.ToUpperInvariant()) + '  x.zip') -Name 'x.zip')
+    Assert-SelfTestEqual 'the arm64 zip is not taken for amd64' $null (Get-PublishedHash -Lines @($list[2]) -Name 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'a prefix is not a match'              $null (Get-PublishedHash -Lines @("$h  inbucket_3.1.1_windows_amd64.zip.sig") -Name 'inbucket_3.1.1_windows_amd64.zip')
+    Assert-SelfTestEqual 'a name is matched case-sensitively'   $null (Get-PublishedHash -Lines @("$h  INBUCKET_3.1.1_windows_amd64.zip") -Name 'inbucket_3.1.1_windows_amd64.zip')
     $threw = $false
     try { [void](Get-PublishedHash -Lines @("$h  a.zip", "$other  a.zip") -Name 'a.zip') } catch { $threw = $true }
-    Test-Case 'a file named twice is refused'        $true    $threw
+    Assert-SelfTestEqual 'a file named twice is refused'        $true    $threw
 
-    Test-Case 'three agreeing hashes are staged'     0        @(Get-StagingProblems -Actual $h -Published $h -Recorded $h.ToUpperInvariant()).Count
-    Test-Case 'a corrupt download is caught'         $true    (((Get-StagingProblems -Actual $other -Published $h -Recorded $h) -join ' ').Contains('corrupt or substituted'))
-    Test-Case 'a re-uploaded release is caught'      $true    (((Get-StagingProblems -Actual $other -Published $other -Recorded $h) -join ' ').Contains('changed after it was chosen'))
-    Test-Case 'a missing published line is caught'   $true    (((Get-StagingProblems -Actual $h -Published $null -Recorded $h) -join ' ').Contains('does not name this zip'))
-    Test-Case 'a malformed record is caught'         $true    (((Get-StagingProblems -Actual $h -Published $h -Recorded 'abc') -join ' ').Contains('not a SHA-256'))
+    Assert-SelfTestEqual 'three agreeing hashes are staged'     0        @(Get-StagingProblems -Actual $h -Published $h -Recorded $h.ToUpperInvariant()).Count
+    Assert-SelfTestEqual 'a corrupt download is caught'         $true    (((Get-StagingProblems -Actual $other -Published $h -Recorded $h) -join ' ').Contains('corrupt or substituted'))
+    Assert-SelfTestEqual 'a re-uploaded release is caught'      $true    (((Get-StagingProblems -Actual $other -Published $other -Recorded $h) -join ' ').Contains('changed after it was chosen'))
+    Assert-SelfTestEqual 'a missing published line is caught'   $true    (((Get-StagingProblems -Actual $h -Published $null -Recorded $h) -join ' ').Contains('does not name this zip'))
+    Assert-SelfTestEqual 'a malformed record is caught'         $true    (((Get-StagingProblems -Actual $h -Published $h -Recorded 'abc') -join ' ').Contains('not a SHA-256'))
 
     $root = 'C:\repo'
-    Test-Case '.work\media is allowed'               '<null>' (Get-DestinationProblem -Root $root -Path 'C:\repo\.work\media')
-    Test-Case '.work itself is allowed'              '<null>' (Get-DestinationProblem -Root $root -Path 'C:\repo\.work')
-    Test-Case 'outside the repository is allowed'    '<null>' (Get-DestinationProblem -Root $root -Path 'D:\media')
-    Test-Case 'a tracked directory is refused'       $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo\Testbed\media'))
-    Test-Case 'the repository root is refused'       $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo'))
-    Test-Case 'a look-alike sibling is not inside'   '<null>' (Get-DestinationProblem -Root $root -Path 'C:\repo-other\media')
-    Test-Case '.. is resolved before judging'        $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo\.work\..\Testbed'))
+    Assert-SelfTestEqual '.work\media is allowed'               $null (Get-DestinationProblem -Root $root -Path 'C:\repo\.work\media')
+    Assert-SelfTestEqual '.work itself is allowed'              $null (Get-DestinationProblem -Root $root -Path 'C:\repo\.work')
+    Assert-SelfTestEqual 'outside the repository is allowed'    $null (Get-DestinationProblem -Root $root -Path 'D:\media')
+    Assert-SelfTestEqual 'a tracked directory is refused'       $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo\Testbed\media'))
+    Assert-SelfTestEqual 'the repository root is refused'       $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo'))
+    Assert-SelfTestEqual 'a look-alike sibling is not inside'   $null (Get-DestinationProblem -Root $root -Path 'C:\repo-other\media')
+    Assert-SelfTestEqual '.. is resolved before judging'        $true    ([bool] (Get-DestinationProblem -Root $root -Path 'C:\repo\.work\..\Testbed'))
 
-    Test-Case 'the recorded 3.1.1 hash is well formed' $true  ($RecordedSha256['3.1.1'] -match '^[0-9a-f]{64}$')
+    Assert-SelfTestEqual 'the recorded 3.1.1 hash is well formed' $true  ($RecordedSha256['3.1.1'] -match '^[0-9a-f]{64}$')
 
-    Write-Host ("SELF-TEST: {0} assertion(s), {1} failure(s)." -f $script:StChecks, $script:StFailures.Count)
-    foreach ($f in $script:StFailures) { Write-Host "  FAIL $f" }
-    return $script:StFailures.Count
+    return (Complete-SelfTest)
 }
+
+# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
+# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) {
     $failed = [int] (@(Invoke-SelfTest)[-1])

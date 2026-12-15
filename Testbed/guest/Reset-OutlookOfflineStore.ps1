@@ -140,39 +140,37 @@ function Read-IndexRoots {
 . "$PSScriptRoot\StagedLiveTestSettings.ps1"
 if (-not $SettingsPath) { $SettingsPath = $StagedSettingsPath }
 
+# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
+# ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)).
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 if ($SelfTest) {
     Write-Host "Reset-OutlookOfflineStore.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No guest, no Outlook."
-    $script:fails = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        if ("$Expected" -ceq "$Actual") { Write-Host "  PASS  $Name" } else { $script:fails++; Write-Host "  FAIL  $Name - expected '$Expected', got '$Actual'" }
-    }
+    Start-SelfTest
     $names = @('mailbox@example.invalid.ost', 'b@example.com.ost', 'archive.pst', 'old.ost.stale-20261008T120000Z', 'x.nst', '', 'UPPER.OST')
-    Check 'only the .ost files are set aside, sorted' 'b@example.com.ost|mailbox@example.invalid.ost|UPPER.OST' ((Get-StoresToSetAside $names) -join '|')
-    Check 'none in an empty folder' 0 @(Get-StoresToSetAside @()).Count
-    Check 'the aside name carries the UTC stamp' 'a.ost.stale-20261008T153000Z' (Get-SetAsideName 'a.ost' ([DateTime]::SpecifyKind([DateTime]::new(2026, 10, 8, 15, 30, 0), [DateTimeKind]::Utc)))
+    Assert-SelfTestEqual 'only the .ost files are set aside, sorted' 'b@example.com.ost|mailbox@example.invalid.ost|UPPER.OST' ((Get-StoresToSetAside $names) -join '|')
+    Assert-SelfTestEqual 'none in an empty folder' 0 @(Get-StoresToSetAside @()).Count
+    Assert-SelfTestEqual 'the aside name carries the UTC stamp' 'a.ost.stale-20261008T153000Z' (Get-SetAsideName 'a.ost' ([DateTime]::SpecifyKind([DateTime]::new(2026, 10, 8, 15, 30, 0), [DateTimeKind]::Utc)))
     $scope = 'mapi16://{S-1-5-21-1}/'
-    Check 'an item URL gives its root' 'hub@example.invalid($9b7b502)' (Get-IndexRootName 'mapi16://{S-1-5-21-1}/hub@example.invalid($9b7b502)/0/Inbox/at=1' $scope)
-    Check 'a URL outside the scope gives none' '' ([string](Get-IndexRootName 'file:///C:/x.txt' $scope))
+    Assert-SelfTestEqual 'an item URL gives its root' 'hub@example.invalid($9b7b502)' (Get-IndexRootName 'mapi16://{S-1-5-21-1}/hub@example.invalid($9b7b502)/0/Inbox/at=1' $scope)
+    Assert-SelfTestEqual 'a URL outside the scope gives none' '' ([string](Get-IndexRootName 'file:///C:/x.txt' $scope))
     $stores = @('hub@example.invalid', 'real@example.invalid')
-    Check 'a store with no root is not ready' 'hub@example.invalid' ((Get-StoresNotReady $stores @{ 'real@example.invalid($2)' = 40 }) -join '|')
-    Check 'nor one with two roots, whichever is fuller' 'real@example.invalid' ((Get-StoresNotReady $stores @{ 'hub@example.invalid($1)' = 19; 'real@example.invalid($2)' = 40; 'REAL@example.invalid($3)' = 2 }) -join '|')
-    Check 'nor one whose one root holds nothing' 'hub@example.invalid' ((Get-StoresNotReady $stores @{ 'hub@example.invalid($1)' = 0; 'real@example.invalid($2)' = 40 }) -join '|')
-    Check 'one root each, with rows, is ready' 0 @(Get-StoresNotReady $stores @{ 'Hub@Example.invalid($1)' = 19; 'real@example.invalid($2)' = 40 }).Count
-    Check 'a root of a longer name is not the store''s' 'hub@example.invalid' ((Get-StoresNotReady @('hub@example.invalid') @{ 'hub@example.invalid.test($1)' = 5 }) -join '|')
-    Check 'the indexed stores are read from the staged settings' 'hub@example.invalid|real@example.invalid' ((Get-SettingsStrings '{ "indexedStoreDisplayNames": [ "hub@example.invalid", "", "real@example.invalid" ] }' 'indexedStoreDisplayNames') -join '|')
-    Check 'an absent list is empty' 0 @(Get-SettingsStrings '{ "probeTerm": "" }' 'indexedStoreDisplayNames').Count
+    Assert-SelfTestEqual 'a store with no root is not ready' 'hub@example.invalid' ((Get-StoresNotReady $stores @{ 'real@example.invalid($2)' = 40 }) -join '|')
+    Assert-SelfTestEqual 'nor one with two roots, whichever is fuller' 'real@example.invalid' ((Get-StoresNotReady $stores @{ 'hub@example.invalid($1)' = 19; 'real@example.invalid($2)' = 40; 'REAL@example.invalid($3)' = 2 }) -join '|')
+    Assert-SelfTestEqual 'nor one whose one root holds nothing' 'hub@example.invalid' ((Get-StoresNotReady $stores @{ 'hub@example.invalid($1)' = 0; 'real@example.invalid($2)' = 40 }) -join '|')
+    Assert-SelfTestEqual 'one root each, with rows, is ready' 0 @(Get-StoresNotReady $stores @{ 'Hub@Example.invalid($1)' = 19; 'real@example.invalid($2)' = 40 }).Count
+    Assert-SelfTestEqual 'a root of a longer name is not the store''s' 'hub@example.invalid' ((Get-StoresNotReady @('hub@example.invalid') @{ 'hub@example.invalid.test($1)' = 5 }) -join '|')
+    Assert-SelfTestEqual 'the indexed stores are read from the staged settings' 'hub@example.invalid|real@example.invalid' ((Get-SettingsStrings '{ "indexedStoreDisplayNames": [ "hub@example.invalid", "", "real@example.invalid" ] }' 'indexedStoreDisplayNames') -join '|')
+    Assert-SelfTestEqual 'an absent list is empty' 0 @(Get-SettingsStrings '{ "probeTerm": "" }' 'indexedStoreDisplayNames').Count
     # StagedLiveTestSettings.ps1, which the Exchange VM's probes share: a field's first string, from text or a file.
     $staged = '{ "testHubStoreDisplayName": "hub@example.invalid", "bystanderStoreDisplayNames": [ "", "real@example.invalid" ], "probeTerm": "" }'
-    Check 'the hub is the one the staged settings name' 'hub@example.invalid' (Get-SettingsValue $staged 'testHubStoreDisplayName')
-    Check 'a list gives its first non-empty name' 'real@example.invalid' (Get-SettingsValue $staged 'bystanderStoreDisplayNames')
-    Check 'an empty field gives nothing' $true ($null -eq (Get-SettingsValue $staged 'probeTerm'))
-    Check 'an absent field gives nothing' $true ($null -eq (Get-SettingsValue $staged 'mailSink'))
-    Check 'no staged settings give nothing' $true ($null -eq (Get-StagedSettingsValue (Join-Path ([System.IO.Path]::GetTempPath()) ('no-such-settings-' + [guid]::NewGuid().ToString('N') + '.json')) 'testHubStoreDisplayName'))
-    Check 'the staged file is where the live runner puts it' 'C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json' $StagedSettingsPath
-    Write-Host ''
-    if ($script:fails -gt 0) { Write-Host "$script:fails FAILED"; exit 1 }
-    Write-Host 'All passed.'
-    exit 0
+    Assert-SelfTestEqual 'the hub is the one the staged settings name' 'hub@example.invalid' (Get-SettingsValue $staged 'testHubStoreDisplayName')
+    Assert-SelfTestEqual 'a list gives its first non-empty name' 'real@example.invalid' (Get-SettingsValue $staged 'bystanderStoreDisplayNames')
+    Assert-SelfTestEqual 'an empty field gives nothing' $true ($null -eq (Get-SettingsValue $staged 'probeTerm'))
+    Assert-SelfTestEqual 'an absent field gives nothing' $true ($null -eq (Get-SettingsValue $staged 'mailSink'))
+    Assert-SelfTestEqual 'no staged settings give nothing' $true ($null -eq (Get-StagedSettingsValue (Join-Path ([System.IO.Path]::GetTempPath()) ('no-such-settings-' + [guid]::NewGuid().ToString('N') + '.json')) 'testHubStoreDisplayName'))
+    Assert-SelfTestEqual 'the staged file is where the live runner puts it' 'C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json' $StagedSettingsPath
+    exit (Complete-SelfTest)
 }
 
 # THE GUARD, FIRST: this renames an Outlook profile's data files, so only on a testbed guest.
