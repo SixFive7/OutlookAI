@@ -60,6 +60,7 @@ public sealed class LiveQ149WindowlessComposeTests
     private const int DraftsPerProcessP6 = 4;
     private const int DraftsP6Control = 3;
     private const int DraftsP7 = 3;
+    private const int AttemptsP8 = 3;
 
     /// <summary>Windows' default foreground lock time-out (200 s), which the test machines never have in effect (Q223 (b)).</summary>
     private const uint WindowsDefaultForegroundLockMs = 200_000;
@@ -310,6 +311,18 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     [Fact]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P8_TheControls_TheInstrumentsSeeALoss_AndWhetherTheLockLetsAProgramTakeTheForeground()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        Controls(Q149Cells.P8, AttemptsP8);
+    }
+
+    [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     public void Smoke_EveryWindowlessCellOnce()
@@ -332,9 +345,8 @@ public sealed class LiveQ149WindowlessComposeTests
         ComStartWithAWindow(Q149Cells.P3, 2);
         ProductOncePerStart(Q149Cells.P4, 1, 2, typing: true);
         ComStartWithAWindow(Q149Cells.P5, 2, typing: true);
-        ProductOncePerStart(Q149Cells.P6, 1, 2, foregroundLockMs: WindowsDefaultForegroundLockMs);
-        ProductOncePerStart(Q149Cells.P6Control, 1, 2, typing: true, foregroundLockMs: WindowsDefaultForegroundLockMs);
-        ComStartWithAWindow(Q149Cells.P7, 2, foregroundLockMs: WindowsDefaultForegroundLockMs);
+
+        // P6 to P8 are left out: each waits until the desktop has had no input for 215 s, and they run alone.
     }
 
     // ------------------------------------------------------------------ L1: the shipped compose
@@ -1137,28 +1149,146 @@ public sealed class LiveQ149WindowlessComposeTests
         Q149ForegroundLock foregroundLock = Q149ForegroundLock.Set(holder, milliseconds.Value, record, Run.Write);
         if (waitUntilItRunsOut)
         {
-            Stopwatch waited = Stopwatch.StartNew();
-            double idle = WindowProbe.UserIdleSeconds();
-            record.Set("idleSecondsAtTheStart", Math.Round(idle, 1));
-            while (idle < IdleBeyondTheLockSeconds)
+            try
             {
-                if (waited.Elapsed > TimeSpan.FromMinutes(10))
-                {
-                    foregroundLock.Dispose();
-                    throw new InvalidOperationException("Q223 (b): the desktop kept receiving input; " + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture)
-                        + " s without any never came, so the lock never ran out");
-                }
-
-                Run.Log(cell + ": " + idle.ToString("0", CultureInfo.InvariantCulture) + " s since the last input; waiting, sending nothing, until "
-                    + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture) + " s, so the foreground lock has run out");
-                Thread.Sleep(TimeSpan.FromSeconds(Math.Min(30, IdleBeyondTheLockSeconds - idle + 1)));
-                idle = WindowProbe.UserIdleSeconds();
+                WaitUntilIdle(cell, record);
             }
-
-            record.Set("idleWaitSeconds", Math.Round(waited.Elapsed.TotalSeconds, 1)).Set("idleSecondsAfterTheWait", Math.Round(idle, 1));
+            catch (InvalidOperationException)
+            {
+                foregroundLock.Dispose();
+                throw;
+            }
         }
 
         return foregroundLock;
+    }
+
+    /// <summary>
+    /// Waits, sending nothing, until the desktop has had no input for <see cref="IdleBeyondTheLockSeconds"/> - a 200 s lock
+    /// has then run out - and records how long that took on <paramref name="record"/>. Throws after ten minutes: a desktop
+    /// that keeps receiving input cannot be measured so.
+    /// </summary>
+    private void WaitUntilIdle(string cell, Q149Attempt record)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        double idle = WindowProbe.UserIdleSeconds();
+        record.Set("idleSecondsAtTheStart", Math.Round(idle, 1));
+        while (idle < IdleBeyondTheLockSeconds)
+        {
+            if (waited.Elapsed > TimeSpan.FromMinutes(10))
+            {
+                throw new InvalidOperationException("Q223 (b): the desktop kept receiving input; " + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture)
+                    + " s without any never came, so the lock never ran out");
+            }
+
+            Run.Log(cell + ": " + idle.ToString("0", CultureInfo.InvariantCulture) + " s since the last input; waiting, sending nothing, until "
+                + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture) + " s, so the foreground lock has run out");
+            Thread.Sleep(TimeSpan.FromSeconds(Math.Min(30, IdleBeyondTheLockSeconds - idle + 1)));
+            idle = WindowProbe.UserIdleSeconds();
+        }
+
+        record.Set("idleWaitSeconds", Math.Round(waited.Elapsed.TotalSeconds, 1)).Set("idleSecondsAfterTheWait", Math.Round(idle, 1));
+    }
+
+    /// <summary>
+    /// P8, the controls of P6 and P7 (Q223 (b)). First the instruments: a second window of the test's own takes the
+    /// foreground for 300 ms - the 10 ms poll must show it and the holder count its deactivation, or a "no loss" says
+    /// nothing. Then a program of its own (<see cref="Q149ForegroundRequester"/>, started before the holder) asks Windows for
+    /// the foreground, <paramref name="attempts"/> times in each of three arms: the machine's own lock after more than
+    /// 215 s without input (Windows should refuse), Windows' default 200 s lock after the same (it has run out: Windows
+    /// should let it), and that lock with a person typing (Windows should refuse). Only if all three come out so does the
+    /// 200 s lock running out mean, on these machines, what Windows documents.
+    /// </summary>
+    private void Controls(string cell, int attempts)
+    {
+        _fixture.ReleaseService();
+        using Q149ForegroundRequester requester = Q149ForegroundRequester.Start(TimeSpan.FromSeconds(60));
+        using Q149ForegroundHolder holder = new();
+        _holder = holder;
+        _typing = false;
+        Q149Attempt process = new(cell + "-process", 1);
+        Dictionary<string, (int Taken, int Asked)> arms = new(StringComparer.Ordinal);
+        int iteration = 0;
+        try
+        {
+            using (Q149ForegroundHolder second = new())
+            {
+                for (int i = 1; i <= attempts; i++)
+                {
+                    Q149Attempt attempt = new(cell, ++iteration);
+                    attempt.Set("arm", "instruments").Set("lockMs", Q149Native.ForegroundLockTimeoutMs());
+                    (long Mark, (int, int, int) Losses) since = WatchTheForeground(holder);
+                    bool took = second.TakeForeground();
+                    Thread.Sleep(300);
+                    _ = holder.TakeForeground();
+                    Thread.Sleep(200);
+                    attempt.Set("secondWindowTookTheForeground", took);
+                    RecordTheForeground(holder, since, attempt, string.Empty);
+                    Run.Write(attempt);
+                }
+            }
+
+            WaitUntilIdle(cell, process);
+            Ask(requester, holder, cell, "machinesLock", attempts, ref iteration, arms);
+
+            Q149Attempt lockRecord = new(cell + "-lock", 1);
+            using (Q149ForegroundLock foregroundLock = Q149ForegroundLock.Set(holder, WindowsDefaultForegroundLockMs, lockRecord, Run.Write))
+            {
+                WaitUntilIdle(cell, lockRecord);
+                Ask(requester, holder, cell, "lockRunOut", attempts, ref iteration, arms);
+                _typing = true;
+                Ask(requester, holder, cell, "lockWithTyping", attempts, ref iteration, arms);
+                _typing = false;
+            }
+        }
+        finally
+        {
+            _typing = false;
+            Run.Write(process);
+        }
+
+        Summary(cell, attempts, string.Join("; ", arms.Select(a => a.Key + ": the requester took the foreground in " + a.Value.Taken.ToString(CultureInfo.InvariantCulture)
+            + " of " + a.Value.Asked.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    /// <summary>
+    /// One arm of <see cref="Controls"/>: with the holder in the foreground - and typing in it, while <see cref="_typing"/> -
+    /// the requester asks for the foreground; its answer and the holder's view of the next half second go on one line each.
+    /// </summary>
+    private void Ask(Q149ForegroundRequester requester, Q149ForegroundHolder holder, string cell, string arm, int attempts, ref int iteration, Dictionary<string, (int Taken, int Asked)> arms)
+    {
+        int taken = 0;
+        for (int i = 1; i <= attempts; i++)
+        {
+            Q149Attempt attempt = new(cell, ++iteration);
+            (long Mark, (int, int, int) Losses) since = WatchTheForeground(holder);
+            attempt.Set("arm", arm)
+                .Set("lockMs", Q149Native.ForegroundLockTimeoutMs())
+                .Set("idleSeconds", Math.Round(WindowProbe.UserIdleSeconds(), 1))
+                .Set("holderHadForeground", holder.HasForeground);
+            if (_typing)
+            {
+                holder.StartTyping(TypingIntervalMs);
+                Thread.Sleep(TypingLeadMs);
+                attempt.Set("idleSecondsWhenAsked", Math.Round(WindowProbe.UserIdleSeconds(), 1));
+            }
+
+            (bool? returned, bool? got, string? failure) = requester.Request(iteration, TimeSpan.FromSeconds(10));
+            ((int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo) Keys, int WhileOutlookForeground, int WhileOutlookFocus)? typed = holder.StopTypingCounted();
+            Thread.Sleep(300);
+            attempt.Set("requesterReturned", returned)
+                .Set("requesterGotTheForeground", got)
+                .Set("requesterFailure", failure)
+                .Set("keysSent", typed?.Keys.Sent)
+                .Set("keysHeldBack", typed?.Keys.Skipped);
+            RecordTheForeground(holder, since, attempt, string.Empty);
+            taken += got == true ? 1 : 0;
+            Run.Write(attempt);
+            _ = holder.TakeForeground();
+            Thread.Sleep(200);
+        }
+
+        arms[arm] = (taken, attempts);
     }
 
     /// <summary>Where the holder's view of the foreground stands now: its timelines' mark and its deactivation counts.</summary>

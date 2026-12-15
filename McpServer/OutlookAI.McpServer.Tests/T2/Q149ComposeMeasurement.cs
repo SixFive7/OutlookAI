@@ -149,6 +149,13 @@ public static class Q149Cells
     /// </summary>
     public const string P7 = "S1-P7-with-a-window-after-the-lock-runs-out";
 
+    /// <summary>
+    /// The controls of P6 and P7: can the instruments see a real loss - a second window of the test's own takes the
+    /// foreground for 300 ms - and does the 200 s lock running out let a program take the foreground at all - a program of
+    /// its own asks for it under the machine's lock, under the 200 s lock run out, and under that lock with a person typing.
+    /// </summary>
+    public const string P8 = "S1-P8-the-controls-a-window-and-a-program-of-its-own";
+
     // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
 
     /// <summary>

@@ -1561,6 +1561,145 @@ internal sealed class Q149ForegroundLock : IDisposable
     }
 }
 
+/// <summary>
+/// Q223 (b)'s positive control: a program of its own - Windows PowerShell showing a small window - that asks Windows to
+/// put its window in the foreground (<c>SetForegroundWindow</c>) each time it is signalled, and says what Windows
+/// answered and whether its window then had the foreground. Started before the foreground holder exists, so it holds no
+/// right a program started by the foreground one gets. It sends no input and touches no mail; its script, signals and
+/// answers are in a folder of its own under the guest's temporary folder, and the guest's checkpoint takes them back.
+/// </summary>
+internal sealed class Q149ForegroundRequester : IDisposable
+{
+    private const string Script = @"param([string]$Dir)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Q223Foreground { [DllImport(""user32.dll"")] public static extern bool SetForegroundWindow(IntPtr window); [DllImport(""user32.dll"")] public static extern IntPtr GetForegroundWindow(); }'
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Q223 requester'
+$form.StartPosition = 'Manual'
+$form.Left = 420
+$form.Top = 40
+$form.Width = 320
+$form.Height = 120
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 50
+$timer.Add_Tick({
+    $request = Join-Path $Dir 'request.txt'
+    if (Test-Path -LiteralPath $request) {
+        $id = (Get-Content -LiteralPath $request -Raw).Trim()
+        Remove-Item -LiteralPath $request
+        $returned = [Q223Foreground]::SetForegroundWindow($form.Handle)
+        Start-Sleep -Milliseconds 300
+        $got = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
+        Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $returned + ' ' + $got)
+    }
+    if (Test-Path -LiteralPath (Join-Path $Dir 'quit.txt')) {
+        $timer.Stop()
+        $form.Close()
+    }
+})
+$form.Add_Shown({
+    Set-Content -LiteralPath (Join-Path $Dir 'shown.txt') -Value $form.Handle.ToInt64()
+    $timer.Start()
+})
+[System.Windows.Forms.Application]::Run($form)
+";
+
+    private readonly string _dir;
+    private readonly Process _process;
+
+    private Q149ForegroundRequester(string dir, Process process, IntPtr window)
+    {
+        _dir = dir;
+        _process = process;
+        Window = window;
+    }
+
+    /// <summary>The requester's window.</summary>
+    public IntPtr Window { get; }
+
+    /// <summary>Starts the requester and waits until its window shows; throws when it does not within <paramref name="timeout"/>.</summary>
+    public static Q149ForegroundRequester Start(TimeSpan timeout)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-Q223-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string script = Path.Combine(dir, "requester.ps1");
+        File.WriteAllText(script, Script, new UTF8Encoding(true));
+        ProcessStartInfo start = new("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (string argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-Sta", "-File", script, "-Dir", dir })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("Q223 (b): the requester did not start.");
+        string shown = Path.Combine(dir, "shown.txt");
+        Stopwatch waited = Stopwatch.StartNew();
+        while (!File.Exists(shown))
+        {
+            if (waited.Elapsed > timeout || process.HasExited)
+            {
+                string why = process.HasExited ? "it ended with exit code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) : "no window within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                process.Dispose();
+                throw new InvalidOperationException("Q223 (b): the requester showed no window: " + why + ".");
+            }
+
+            Thread.Sleep(100);
+        }
+
+        Thread.Sleep(200);
+        long handle = long.Parse(File.ReadAllText(shown).Trim(), CultureInfo.InvariantCulture);
+        return new Q149ForegroundRequester(dir, process, new IntPtr(handle));
+    }
+
+    /// <summary>
+    /// Signals the requester to ask for the foreground and waits for its answer: what SetForegroundWindow returned and
+    /// whether its window had the foreground 300 ms later. Null fields and a failure when no answer came in time.
+    /// </summary>
+    public (bool? Returned, bool? Got, string? Failure) Request(int id, TimeSpan timeout)
+    {
+        string temporary = Path.Combine(_dir, "request.tmp");
+        File.WriteAllText(temporary, id.ToString(CultureInfo.InvariantCulture));
+        File.Move(temporary, Path.Combine(_dir, "request.txt"));
+        string answer = Path.Combine(_dir, "answer-" + id.ToString(CultureInfo.InvariantCulture) + ".txt");
+        Stopwatch waited = Stopwatch.StartNew();
+        while (waited.Elapsed < timeout)
+        {
+            if (File.Exists(answer))
+            {
+                Thread.Sleep(50);
+                string[] parts = File.ReadAllText(answer).Trim().Split(' ');
+                return parts.Length == 2
+                    ? (bool.Parse(parts[0]), bool.Parse(parts[1]), null)
+                    : (null, null, "an answer of another shape: " + string.Join(" ", parts));
+            }
+
+            Thread.Sleep(50);
+        }
+
+        return (null, null, "no answer within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s");
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(_dir, "quit.txt"), "quit");
+            if (!_process.WaitForExit(10_000))
+            {
+                // The test's own helper, never Outlook: ended so it does not outlive the cell.
+                _process.Kill();
+            }
+        }
+        catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+        {
+        }
+        finally
+        {
+            _process.Dispose();
+        }
+    }
+}
+
 /// <summary>The Windows calls the measurement makes.</summary>
 internal static class Q149Native
 {
