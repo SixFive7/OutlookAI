@@ -25,9 +25,11 @@
     the same identity. It is in no pool, and New-TestbedClone.ps1 refuses it by name.
 
     ONE MORE VM ONLY WHEN THE HOST HAS THE MEMORY FOR IT, AND SOME TO SPARE. The maintainer works
-    on this PC. A pool's first member is taken whenever it is free, as the one VM always was. Any
-    other member is taken only when the host's available memory covers that VM's startup memory
-    plus $TestbedHostReserveBytes, 16 GB - read from kernel32's GlobalMemoryStatusEx, which is what
+    on this PC. Since 2026-12-15 every VM, a pool's first member and the Exchange VM included, is started
+    only through the gate's memory budget (TestbedLoad.ps1, 236 (d)): the host's available memory must
+    cover the VM's realistic size and what the VMs in use will still take, plus
+    $TestbedHostReserveBytes, 16 GB. Until then only a pool's other members were checked, at their startup
+    memory, as each turn found them. Available memory is read from kernel32's GlobalMemoryStatusEx, which is what
     Windows calls available, free and standby together, and costs no WMI call (2026-11-18: 28.0 GB
     there where Win32_OperatingSystem.FreePhysicalMemory, read until then, said 28.1 GB - and that
     read took about 2 s, stream W measured). A run that finds no member it may take waits, as
@@ -315,14 +317,19 @@ function Exit-TestbedQueue {
 # Whether a record's run still lives - a ticket's, a waiting record's, or a lease's holder
 # (Set-TestbedLease.ps1): its process, started when the record says - not another that took its id
 # since. A record that does not say when its process started - a lease written before 2026-11-20 -
-# lives while a process of its id runs.
+# lives while a process of its id runs. Asked for that one process by its id (238 (b)): Get-Process -Id
+# took 21 ms a call under Windows PowerShell 5.1 on the testbed host, where this takes 0.4 ms (2026-12-15),
+# and the gate asks it for every live lease at every start.
 function Test-TestbedTicketAlive {
     param([object] $Record)
     $p = $null
-    try { $p = Get-Process -Id ([int]$Record.pid) -ErrorAction SilentlyContinue } catch { }
+    try { $p = [System.Diagnostics.Process]::GetProcessById([int]$Record.pid) } catch { }
     if ($null -eq $p) { return $false }
-    if ($null -eq $Record.processStartUnix) { return $true }
-    try { return (([DateTimeOffset]$p.StartTime).ToUnixTimeSeconds() -eq [long]$Record.processStartUnix) } catch { return $true }
+    try {
+        if ($null -eq $Record.processStartUnix) { return $true }
+        try { return (([DateTimeOffset]$p.StartTime).ToUnixTimeSeconds() -eq [long]$Record.processStartUnix) } catch { return $true }
+    }
+    finally { $p.Dispose() }
 }
 
 # The records of $Paths - tickets, waiting records - in their order, up to the one named $Until: each
