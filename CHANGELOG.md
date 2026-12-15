@@ -280,6 +280,20 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
+  On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
+  service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
+  property about as much (the load investigation of 2026-11-20, 238). The testbed's runners stopped
+  polling with them on 2026-11-18; `Tools/Checks/check-wmi-queries.ps1` keeps them from creeping back.
+  It reads every tracked code file - PowerShell, C#, the installer, batch and script files, comments and
+  help text left out - and refuses a `Win32_Process` query, through `Get-CimInstance`, `Get-WmiObject`,
+  a WQL text or a C# searcher, and `Win32_OperatingSystem` read without `-Property` or with
+  `SELECT *`; starting a process through `Win32_Process.Create` lists none, and passes. Its baseline,
+  `Tools/Checks/wmi-queries.json`, lets the 15 that were there stand, each with why: they run inside
+  a test machine or once at install, never on the host while runs wait, and one removed makes the
+  guard say the number can drop. The release runs it with the other guards, its `-SelfTest` runs on
+  the build machine, and `AGENTS.md` counts six guards.
+
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
   `Properties/AssemblyInfo.cs`, the mail server and its tools through
