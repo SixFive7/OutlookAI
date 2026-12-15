@@ -53,6 +53,28 @@ public sealed class FolderIdToolTests
     }
 
     [Fact]
+    public void AFolderRowWithAnEdgeName_GivesItsNamesWhole_AndANestedTrailingSpaceKeepsItsParentsSeparator()
+    {
+        // The edge names of the Q99 follow-up's review (runbook section 8 item 30), through the route a
+        // mail file's folder ID is searched by first: its own index row. A '/' at either end of a name is
+        // %2F in the URL, never a separator; a trailing-space folder inside a trailing-space folder is bound
+        // by its parent's URL WITH the separator (re-review N4), the shape the index was measured to match.
+        Assert.Equal("Edge//lead", FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/%2Flead", true).RequestedFolder);
+        Assert.Equal("Edge/trail/", FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/trail%2F", true).RequestedFolder);
+        Assert.Equal(
+            "/tier@vm.invalid/Edge/trail/",
+            Assert.Single(FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/trail%2F", false).FolderPaths!));
+        Assert.Equal("Edge/a//b", FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/a%2F%2Fb", true).RequestedFolder);
+
+        FolderScopeResolution nested = FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/outer /inner ", includeSubfolders: false);
+        Assert.Equal(Prefix + "/0/Edge/outer /", nested.Scope);
+        Assert.Equal("/tier@vm.invalid/Edge/outer /inner ", Assert.Single(nested.FolderPaths!));
+        Assert.Equal(
+            Prefix + "/0/Edge/outer /inner /",
+            FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/outer /inner ", includeSubfolders: true).Scope);
+    }
+
+    [Fact]
     public void ARowOfAnotherStore_IsRefused()
     {
         Assert.Throws<ArgumentException>(() => FolderScopeResolver.ForIndexedFolder(

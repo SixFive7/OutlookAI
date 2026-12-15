@@ -280,6 +280,18 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **Live tests search and print folders with a `/` or a space at either end of their names, by ID.**
+  Outlook keeps a folder name that begins or ends with `/` or a space, or holds `//` (measured on the
+  indexed test machine in October, runbook section 8 item 30), and the index matches no scope that
+  ends with a space, so OutlookAI scopes such a folder by its separator, or by its parent. Two tests
+  in `T2/LiveFolderNameEncodingTests` make five such folders and a trailing-space folder inside a
+  trailing-space folder, the case whose test the October follow-up wrote and never ran. One searches
+  each folder by its ID through the index, with and without subfolders, and records which way the
+  search found the folder; the other needs no index and checks that list_folders, find_folder, read,
+  a full scan and a move and its undo all print the folder as its names joined by `/`, with its ID
+  beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
+  over onto folder IDs from branch `q99-name-encoding-followup`.
+
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
   service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
