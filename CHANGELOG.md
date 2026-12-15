@@ -1382,8 +1382,11 @@ its mailbox tests on, and change nothing you install.
   both; its build and re-index write one manifest header, its two populations one conversation
   message, and its date and placement probes pick their rung through one `CorpusProbeLadder`. The
   draft tools' descriptions that two or three tools wrote out word for word are constants, and the
-  writing rules each tool checked before its call are one `WritingDraftAsync`. Left as they are,
-  with their reasons in the TODO list: the two draft results' shared fields and the draft tools'
+  writing rules each tool checked before its call are one `WritingDraftAsync`. The two draft
+  results declare their 23 common fields once, in `DraftOutcomeBase`, each with its JSON position,
+  so new_draft's and update_draft's answers keep their field order key by key (question 233 (c),
+  T1 `DraftOutcomeOrderTests`); the four signature fields both declare stay in each, because the two
+  place them differently. Left as they are, with their reasons in the TODO list: the draft tools'
   parameter lists. The COM host's supervisor, which declared the same six parameters for its gated
   call and for its call past the gates, has one `InvokeAsync` since S13; its own warm-up and
   liveness probe call it with `throughGates: false`. The corpus tool's thirteen operations, which
@@ -2399,6 +2402,35 @@ its mailbox tests on, and change nothing you install.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit (243).**
+  In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers
+  COMException 0x80040111, which from a store means "logon failed", as a shared mailbox does once
+  its permission is taken away - failed every search without a store and folder, outlook_health and
+  every read or reply on an index search hit, reported on 2026-11-23. Every walk over the store list
+  fetched each store unguarded or stopped at the first failure, and the walk that opens a folder by
+  its ID answered "no folder has this ID" for a folder in any store after the bad one. Every walk
+  now goes through one, Core's `StoreWalker` (decided 2026-11-30, 243 (b)): each store is fetched
+  once, one that will not open is passed over under a label - `(store 3, would not open)` - with
+  what it answered, and the walk goes on; Outlook going away still leaves the walk, so the session
+  is rebuilt as before. A search hit is re-opened in the store it was just found in, by the StoreID
+  of its own folder, instead of a second walk that looked its store up again by name (243 (c)). And
+  the answers say what happened (243 (d)): outlook_health tells a store that will not open apart
+  from Outlook not answering, names it by its position, what it answered in words -
+  MAPI_E_LOGON_FAILED, MAPI_E_FAILONEPROVIDER, MAPI_E_NETWORK_ERROR or MAPI_E_NOT_FOUND - and, when
+  exactly one store and one account's own mailbox would not open, that account, under
+  `outlook.storesNotOpened`; it says "did not answer within 5s" only for a wait it gave up on, where
+  it said so for every failure. list_accounts lists the store with `openFailure`, an unscoped search
+  and list_folders say which store they could not cover, and a store_id or folder ID nothing has
+  says it may be in that store. A store_id lookup in a server that never listed its stores works
+  again, and when no list can be read the refusal says what failed instead of "Outlook is not
+  answering". The live tests' mailer and the corpus tool walk with the same walker and still stop on
+  a store they cannot open. After Outlook restarted on 2026-11-30 the reporting machine had no such
+  store, so this is proven on stand-ins, never against a real store that will not open: T1
+  `StoreWalkerTests` walks a store list that throws 0x80040111 at one position, and its controls
+  hold a disconnect leaving the walk; `UnopenedStoreReportingTests` holds each answer above through
+  the stand-in session; `ComHostProtocolTests` carries every new field across the COM host's wire;
+  and `StoreWalkPinTests` holds that no C# walks the store list but the walker.
 
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
