@@ -2426,7 +2426,12 @@ its mailbox tests on, and change nothing you install.
   WinForms' copy of it, which the add-in's pane uses, and of `SysShadow`, through one check in Core,
   `McpRegistrationDecision.IsTooltipOrItsShadow`, and one read of a window's class,
   `NativeWindows.ClassNameOf`, which the live tests' window listing uses too. That listing now also
-  names the tooltips the count skipped. T1 tests pin the classes and the add-in's rule.
+  names the tooltips the count skipped. T1 tests pin the classes and the add-in's rule. On
+  `OutlookAI-Indexed` on 2026-12-15, with the add-in built from the change, the draft, signature,
+  headless and pane tests passed twice, 53 of 53 each. With the pane test's pointer moved away, as it
+  stays, no tooltip came up. With that move taken out for one run, Outlook's tooltip, 94 by 18 pixels
+  at 500,402, and its shadow stood on screen after the pane test and came up again during the second
+  headless test, which counted 1 window before and after and named the two it had left out.
 
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
