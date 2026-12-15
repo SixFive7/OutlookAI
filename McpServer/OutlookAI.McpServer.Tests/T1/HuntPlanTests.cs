@@ -18,6 +18,7 @@ public sealed class HuntPlanTests
     [InlineData("NoFormPage", HuntMaker.NoFormPage, false, false)]
     [InlineData("BareCreators", HuntMaker.Bare, false, false)]
     [InlineData("ColdStarts", HuntMaker.Product, true, false)]
+    [InlineData("AgentLoop", HuntMaker.Product, false, false)]
     public void EveryVariant_VariesOneThingFromTheControl(string variant, HuntMaker maker, bool windowless, bool showsCalendar)
     {
         HuntPlan? plan = HuntPlan.Parse(variant, "10", out string? why);
@@ -84,6 +85,48 @@ public sealed class HuntPlanTests
         Assert.NotNull(plan);
         Assert.Null(why);
         Assert.Equal(promotes, plan!.PromotesAfter);
+    }
+
+    [Fact]
+    public void AgentLoop_MakesTheAgentsCycle_AReplyItsUpdateAndAForward()
+    {
+        // The coordinator's direction of 2026-12-15: the product's drafts the way an agent makes them.
+        Assert.True(HuntPlan.Parse("AgentLoop", "10", null, out _)!.AgentCycle);
+        Assert.False(HuntPlan.Parse("ProductLoop", "10", null, out _)!.AgentCycle);
+        Assert.Equal(
+            new[] { "reply", "update", "forward", "reply", "update", "forward", "reply" },
+            Enumerable.Range(1, 7).Select(HuntPlan.AgentStep).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => HuntPlan.AgentStep(0));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheDrafts_AreReadDirectlyAfterwards_WhenAskedByOne(string? value, bool reads)
+    {
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(reads, plan!.ReadsAfter);
+        Assert.False(plan.PromotesAfter);
+    }
+
+    [Fact]
+    public void ReadAfter_IsRefusedWhereTheLoopSavesNothing_BesideAPromotion_OrForAnythingButOneOrZero()
+    {
+        Assert.True(HuntPlan.Parse("NoFormPage", "10", null, out _)!.WithReadAfter("1", out _)!.ReadsAfter);
+        Assert.True(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithReadAfter("1", out _)!.ReadsAfter);
+        Assert.Null(HuntPlan.Parse("BareCreators", "10", null, out _)!.WithReadAfter("1", out string? bare));
+        Assert.Contains("makes none", bare, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("ColdStarts", "10", null, out _)!.WithReadAfter("1", out string? cold));
+        Assert.Contains("ColdStarts", cold, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithPromoteAfter("1", out _)!.WithReadAfter("1", out string? both));
+        Assert.Contains("give one", both, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,6 +294,7 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntPromoteAfterVariable = '" + HuntPlan.PromoteAfterVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntReleaseAfterCloseVariable = '" + HuntPlan.ReleaseAfterCloseVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntDisplayVariable = '" + HuntPlan.DisplayVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntReadAfterVariable = '" + HuntPlan.ReadAfterVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 
