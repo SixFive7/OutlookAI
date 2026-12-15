@@ -365,8 +365,9 @@ its mailbox tests on, and change nothing you install.
   0.2 s and removed in 0.4 s, the add-in's old `${LOCALAPPDATA}/...` entry read as ours by the install
   folder alone and replaced when written over, and, with `.config.json` in Claude Code's folder, the
   entry put there and read back from there. The compiled installer then ran on a test guest as its
-  user, not elevated: install, silent update and uninstall each recorded its pass, with Codex not
-  found there.
+  user, not elevated, on 2026-12-15: a fresh install, a silent update, an update with the old Claude
+  Code "no" stored and the uninstall each recorded its pass for both apps, neither of which the guest
+  has, and the stored "no" kept Claude Code out.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
