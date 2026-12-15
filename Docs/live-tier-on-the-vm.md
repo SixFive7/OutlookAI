@@ -506,9 +506,9 @@ the install record, so a state older than the last `-Phase Install` reads `INSTA
    `Start-OutlookUnelevated.ps1` does, and an elevated one is `BROKEN`.
 6. **Proof, not exit codes**: `LastReconcileUtc` written AFTER that start, `Initialized` and
    `Enabled` of the right type, `LoadBehavior` still 3, nothing in Outlook's disabled list, the
-   add-in connected and answering a call into it, no Claude Code registration question pending (it
-   would surface as a modal dialog mid-tier), no window left on screen by the run, and the installed
-   build the payload's.
+   add-in connected and answering a call into it, no window left on screen by the run, and the
+   installed build the payload's. Until 2026-12-15 also no Claude Code registration question pending,
+   which would have surfaced as a modal dialog mid-tier; the add-in asks none since Q250 and Q252.
 
 **It does not disturb the index exclusion or the corpora.** The add-in's tuning service
 (`Services/OutlookTuningService.cs`) writes only under HKCU - Outlook's Search key (four search-box
