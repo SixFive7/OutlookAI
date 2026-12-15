@@ -156,6 +156,30 @@ public static class Q149Cells
     /// </summary>
     public const string P8 = "S1-P8-the-controls-a-window-and-a-program-of-its-own";
 
+    // Q223 (b) once more, the condition made explicit: P6's one loss came 249 s after the holder last took the foreground,
+    // every other trial within 90 s of it. Windows' lock may run from the last foreground change too, not from input alone.
+
+    /// <summary>
+    /// The promotion after a quiet spell: the person's window takes the foreground once, then nothing types and nothing
+    /// changes the foreground for 215 s, under Windows' default 200 s lock - two starts.
+    /// </summary>
+    public const string P9a = "S1-P9a-promotion-after-a-quiet-spell";
+
+    /// <summary>P9a under the test machine's own lock, which never runs out - one start.</summary>
+    public const string P9b = "S1-P9b-the-same-under-the-machines-lock";
+
+    /// <summary>
+    /// P9a with the person's window in a program of its own, as in use - another process than the one that calls Outlook,
+    /// which the test host hands the foreground to before the quiet spell - two starts.
+    /// </summary>
+    public const string P9c = "S1-P9c-with-the-person-in-another-process";
+
+    /// <summary>
+    /// One direct draft after a quiet spell, in an Outlook already promoted, and an Explorer displayed after one - whether a
+    /// draft that shows no window, or the user's own opening of Outlook, takes the foreground then.
+    /// </summary>
+    public const string P9d = "S1-P9d-a-direct-draft-and-a-display-after-a-quiet-spell";
+
     // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
 
     /// <summary>

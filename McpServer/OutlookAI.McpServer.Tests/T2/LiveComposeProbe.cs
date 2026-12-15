@@ -548,6 +548,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private readonly object _gate = new();
     private readonly List<(long Ms, bool Holder, string What)> _foreground = new();
     private readonly List<(long Ms, bool Holder, string What)> _sampled = new();
+    private readonly List<(long Ms, IntPtr Window)> _sampledWindows = new();
     private Thread? _sampler;
     private volatile bool _closing;
     private WndProc? _proc;
@@ -590,6 +591,56 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     /// <summary>True when the holder's window exists.</summary>
     public bool Created => _hwnd != IntPtr.Zero;
+
+    /// <summary>The holder's window.</summary>
+    public IntPtr Window => _hwnd;
+
+    /// <summary>
+    /// How long since <paramref name="mark"/> the 10 ms poll found another window than <paramref name="window"/> in the
+    /// foreground - the person's window when it is not the holder's but a program of its own (P9c). The window is taken to
+    /// have had the foreground at the mark when the poll's last answer before it named it.
+    /// </summary>
+    public long SampledAwayFrom(IntPtr window, long mark)
+    {
+        lock (_gate)
+        {
+            bool startsOn = true;
+            foreach ((long ms, IntPtr seen) in _sampledWindows)
+            {
+                if (ms < mark)
+                {
+                    startsOn = seen == window;
+                }
+            }
+
+            long away = 0;
+            long? leftAt = startsOn ? null : mark;
+            foreach ((long ms, IntPtr seen) in _sampledWindows)
+            {
+                if (ms < mark)
+                {
+                    continue;
+                }
+
+                if (seen != window && leftAt == null)
+                {
+                    leftAt = ms;
+                }
+                else if (seen == window && leftAt != null)
+                {
+                    away += ms - leftAt.Value;
+                    leftAt = null;
+                }
+            }
+
+            if (leftAt != null)
+            {
+                away += _since.ElapsedMilliseconds - leftAt.Value;
+            }
+
+            return away;
+        }
+    }
 
     /// <summary>True when the holder's window is the foreground window now.</summary>
     public bool HasForeground => _hwnd != IntPtr.Zero && TestWin32.GetForegroundWindow() == _hwnd;
@@ -875,6 +926,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
                     if (_sampled.Count < 4000)
                     {
                         _sampled.Add((at, now == _hwnd, what));
+                        _sampledWindows.Add((at, now));
                     }
                 }
             }
@@ -1583,15 +1635,25 @@ $form.Width = 320
 $form.Height = 120
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 50
+$script:deactivated = 0
+$script:activated = 0
+$form.Add_Deactivate({ $script:deactivated++ })
+$form.Add_Activated({ $script:activated++ })
 $timer.Add_Tick({
     $request = Join-Path $Dir 'request.txt'
     if (Test-Path -LiteralPath $request) {
-        $id = (Get-Content -LiteralPath $request -Raw).Trim()
+        $kind, $id = (Get-Content -LiteralPath $request -Raw).Trim().Split(' ')
         Remove-Item -LiteralPath $request
-        $returned = [Q223Foreground]::SetForegroundWindow($form.Handle)
-        Start-Sleep -Milliseconds 300
-        $got = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
-        Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $returned + ' ' + $got)
+        if ($kind -eq 'stats') {
+            $mine = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
+            Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $script:deactivated + ' ' + $script:activated + ' ' + $mine)
+        }
+        else {
+            $returned = [Q223Foreground]::SetForegroundWindow($form.Handle)
+            Start-Sleep -Milliseconds 300
+            $got = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
+            Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $returned + ' ' + $got)
+        }
     }
     if (Test-Path -LiteralPath (Join-Path $Dir 'quit.txt')) {
         $timer.Stop()
@@ -1617,6 +1679,9 @@ $form.Add_Shown({
 
     /// <summary>The requester's window.</summary>
     public IntPtr Window { get; }
+
+    /// <summary>The requester's process, which the test host hands the foreground to (<c>AllowSetForegroundWindow</c>).</summary>
+    public int ProcessId => _process.Id;
 
     /// <summary>Starts the requester and waits until its window shows; throws when it does not within <paramref name="timeout"/>.</summary>
     public static Q149ForegroundRequester Start(TimeSpan timeout)
@@ -1657,8 +1722,30 @@ $form.Add_Shown({
     /// </summary>
     public (bool? Returned, bool? Got, string? Failure) Request(int id, TimeSpan timeout)
     {
+        string[]? parts = Ask("take", id, timeout);
+        return parts == null
+            ? (null, null, "no answer within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s")
+            : parts.Length == 2
+                ? (bool.Parse(parts[0]), bool.Parse(parts[1]), null)
+                : (null, null, "an answer of another shape: " + string.Join(" ", parts));
+    }
+
+    /// <summary>
+    /// The requester's own view, read without changing anything: how often its window was deactivated and activated since
+    /// it started, and whether it has the foreground now. Null when it did not answer in time.
+    /// </summary>
+    public (int Deactivated, int Activated, bool Mine)? Stats(int id, TimeSpan timeout)
+    {
+        string[]? parts = Ask("stats", id, timeout);
+        return parts is { Length: 3 }
+            ? (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), bool.Parse(parts[2]))
+            : null;
+    }
+
+    private string[]? Ask(string kind, int id, TimeSpan timeout)
+    {
         string temporary = Path.Combine(_dir, "request.tmp");
-        File.WriteAllText(temporary, id.ToString(CultureInfo.InvariantCulture));
+        File.WriteAllText(temporary, kind + " " + id.ToString(CultureInfo.InvariantCulture));
         File.Move(temporary, Path.Combine(_dir, "request.txt"));
         string answer = Path.Combine(_dir, "answer-" + id.ToString(CultureInfo.InvariantCulture) + ".txt");
         Stopwatch waited = Stopwatch.StartNew();
@@ -1667,16 +1754,13 @@ $form.Add_Shown({
             if (File.Exists(answer))
             {
                 Thread.Sleep(50);
-                string[] parts = File.ReadAllText(answer).Trim().Split(' ');
-                return parts.Length == 2
-                    ? (bool.Parse(parts[0]), bool.Parse(parts[1]), null)
-                    : (null, null, "an answer of another shape: " + string.Join(" ", parts));
+                return File.ReadAllText(answer).Trim().Split(' ');
             }
 
             Thread.Sleep(50);
         }
 
-        return (null, null, "no answer within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s");
+        return null;
     }
 
     public void Dispose()
@@ -1965,6 +2049,11 @@ internal static class Q149Native
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfoValue(uint action, uint param, IntPtr value, uint winIni);
+
+    /// <summary>Lets <paramref name="processId"/> take the foreground once - only the foreground process may grant it.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AllowSetForegroundWindow(int processId);
 
     internal static void Park(IntPtr hwnd)
     {
