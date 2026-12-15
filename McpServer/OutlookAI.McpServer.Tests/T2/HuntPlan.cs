@@ -82,6 +82,15 @@ public sealed class HuntPlan
     public const string ReadAfterVariable = "OUTLOOKAI_HUNT_READ_AFTER";
 
     /// <summary>
+    /// The variable that, set to 1, has the loop name the leg's test signature (<c>TestSignature</c>, prefixed
+    /// <c>OutlookAI-McpTest-</c>) on every one of the product's drafts - reply_draft, forward_draft, and AgentLoop's
+    /// update_draft, which with the signature the draft already carries replaces that region - as an agent passes one.
+    /// The suite run that crashed Outlook on 2026-12-15 crashed in the test of a reply and a forward with a signature
+    /// (runbook 4.15); the hub has no default signature on the test guests, so without this the loop's drafts carry none.
+    /// </summary>
+    public const string SignatureVariable = "OUTLOOKAI_HUNT_SIGNATURE";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -280,6 +289,45 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = ReadAfterVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether every one of the product's drafts names the leg's test signature (<see cref="SignatureVariable"/>).</summary>
+    public bool NamesSignature { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="NamesSignature"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with
+    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature - or for ColdStarts,
+    /// which measures the product's own promotion with nothing else around it.
+    /// </summary>
+    public HuntPlan? WithSignature(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                NamesSignature = false;
+                return this;
+            case "1":
+                if (Maker != HuntMaker.Product)
+                {
+                    why = SignatureVariable + " names a signature on the product's drafts: " + Variant + " makes none";
+                    return null;
+                }
+
+                if (ColdStarts)
+                {
+                    why = SignatureVariable + " names a signature on the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
+                    return null;
+                }
+
+                NamesSignature = true;
+                return this;
+            default:
+                why = SignatureVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }

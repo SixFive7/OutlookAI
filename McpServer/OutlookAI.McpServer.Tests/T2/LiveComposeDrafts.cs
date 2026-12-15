@@ -161,6 +161,38 @@ internal static class Q149Drafts
     }
 
     /// <summary>
+    /// READ-ONLY, through <paramref name="client"/>: how many items the hub's Deleted Items holds, and how many
+    /// inspectors Outlook has open - the hunt's readings (<c>LiveHuntDerivedDraftTests.Readings</c>). Counts only:
+    /// nothing of any item is read.
+    /// </summary>
+    internal static (int DeletedItems, int Inspectors) HubDeletedItemsAndInspectors(Q149Run run, Q149OutlookClient client)
+    {
+        return client.Run<(int DeletedItems, int Inspectors)>((app, ns) =>
+        {
+            dynamic? inspectors = null;
+            dynamic? store = null;
+            dynamic? deletedItems = null;
+            dynamic? items = null;
+            try
+            {
+                inspectors = app.Inspectors;
+                int open = (int)inspectors.Count;
+                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("Q149: the hub store is not in the profile.");
+                deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems: every mail store has one
+                items = deletedItems.Items;
+                return ((int)items.Count, open);
+            }
+            finally
+            {
+                Q149Com.Release(items);
+                Q149Com.Release(deletedItems);
+                Q149Com.Release(store);
+                Q149Com.Release(inspectors);
+            }
+        });
+    }
+
+    /// <summary>
     /// The HTML-only draft (c): a new draft in the hub, its pictures attached and marked inline
     /// (<c>PR_ATTACH_CONTENT_ID</c>, hidden, MIME type), its <c>HTMLBody</c> written whole, saved - no
     /// inspector, no Word. <paramref name="buildHtml"/> gets the cid of every picture, in order, and the

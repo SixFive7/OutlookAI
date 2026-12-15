@@ -129,6 +129,37 @@ public sealed class HuntPlanTests
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheProductsDrafts_NameTheTestSignature_WhenAskedByOne(string? value, bool names)
+    {
+        // The coordinator's decision of 2026-12-15 on question 6 (b): the agent's pattern with a signature on every draft.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter("1", out _)!.WithSignature(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(names, plan!.NamesSignature);
+        Assert.True(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void Signature_IsRefusedWhereTheProductMakesNoDraft_ForColdStarts_OrForAnythingButOneOrZero()
+    {
+        Assert.True(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
+        Assert.True(HuntPlan.Parse("PersonTyping", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
+        Assert.Null(HuntPlan.Parse("NoFormPage", "10", null, out _)!.WithSignature("1", out string? noFormPage));
+        Assert.Contains("makes none", noFormPage, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("BareCreators", "10", null, out _)!.WithSignature("1", out string? bare));
+        Assert.Contains("makes none", bare, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("ColdStarts", "10", null, out _)!.WithSignature("1", out string? cold));
+        Assert.Contains("ColdStarts", cold, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void PromoteAfter_IsRefusedWhereTheLoopSavesNothing_OrForAnythingButOneOrZero()
     {
@@ -295,6 +326,7 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntReleaseAfterCloseVariable = '" + HuntPlan.ReleaseAfterCloseVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntDisplayVariable = '" + HuntPlan.DisplayVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntReadAfterVariable = '" + HuntPlan.ReadAfterVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntSignatureVariable = '" + HuntPlan.SignatureVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 
