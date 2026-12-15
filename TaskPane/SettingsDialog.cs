@@ -1975,9 +1975,9 @@ namespace OutlookAI.TaskPane
             LoadModelFromStore();
 
             RefreshMcpLine();
-            // Starts a RegisterAI reading on the thread pool; its answer repaints the ChatGPT tab and
-            // the Claude Code group's RegisterAI line when it comes back.
-            RefreshChatGpt();
+            // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
+            // either repaints the ChatGPT tab and the Claude Code group's RegisterAI line.
+            RefreshChatGpt(false);
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 

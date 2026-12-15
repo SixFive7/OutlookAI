@@ -3261,6 +3261,15 @@ namespace OutlookAI.Core.Services
         public string? InstallDir { get; set; }
 
         /// <summary>
+        /// When the reading was taken (ISO 8601 UTC), or null when there is none. The block shows one at
+        /// most ten minutes old (<c>McpClientStatusCache.MaxAge</c>); outlook_health never runs RegisterAI.
+        /// </summary>
+        public string? ReadUtc { get; set; }
+
+        /// <summary>True while a new reading is being taken in the background; the next call shows it.</summary>
+        public bool? Refreshing { get; set; }
+
+        /// <summary>
         /// Whether RegisterAI answered. False means nothing is known about any app - which is not
         /// "nothing registered" - and <see cref="Problem"/> says why.
         /// </summary>

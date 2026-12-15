@@ -68,13 +68,18 @@ its mailbox tests on, and change nothing you install.
   codex-cli 0.166.0-alpha.6), and an entry that is already right needs no rewrite; a stale one still
   loses them. `outlook_health` reports RegisterAI's reading of every app, Claude Code included, in
   `registration.registerAi`, with the last pass in Codex, which is recorded under
-  `HKCU\Software\OutlookAI\Mcp\Clients\codex`. Registering needs the server and its .NET runtime, so
-  a machine without the runtime registers nothing in Codex until the next install brings it.
-  RegisterAI is never ended: each run gets its own `--timeout` a little under the wait, and one that
-  outlasts the wait finishes on its own. Claude Code keeps the add-in's own registration, with your
-  choice. The registration sets no tool approval mode yet, because RegisterAI 0.3.0 has no option
-  for it, so Codex asks before each tool until you choose to always allow it; and its timeouts stay
-  Codex's defaults, by its documentation 10 s to start and 60 s per tool.
+  `HKCU\Software\OutlookAI\Mcp\Clients\codex`. It never runs RegisterAI itself: agents call it
+  often, on a budget of seconds, so it shows the last reading every process of the user shares when
+  that is at most 10 minutes old, and otherwise starts one in the background, one at a time across
+  the user's processes, for the next call to show. The ChatGPT tab shows that reading too, and takes
+  a new one when there is none, on Check again and after Register or Remove. Registering needs the
+  server and its .NET runtime, so a machine without the runtime registers nothing in Codex until the
+  next install brings it. RegisterAI is never ended: each run gets its own `--timeout` a little
+  under the wait, and one that outlasts the wait finishes on its own. Claude Code keeps the add-in's
+  own registration, with your choice. The registration sets no tool approval mode yet, because
+  RegisterAI 0.3.0 has no option for it, so Codex asks before each tool until you choose to always
+  allow it; and its timeouts stay Codex's defaults, by its documentation 10 s to start and 60 s per
+  tool.
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
@@ -1335,6 +1340,17 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- ♻️ **Claude Code's configuration and RegisterAI's answers are read by one JSON grammar.**
+  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which validates and walks
+  `~/.claude.json` before it splices a byte of it, carried a strict scanner of its own, and the
+  registration in the ChatGPT app (Q246) added `JsonTree`, a reader for RegisterAI's documents with
+  the same string, number and literal rules. `JsonTree` now holds the grammar once, read into values
+  or only walked, and the editor's validator, its member walk, its string reading and its value skip
+  all use it; about 260 lines of the editor's own scanning are gone. Nothing it accepts or refuses
+  changed: white space between tokens is still whatever `char.IsWhiteSpace` says, nesting is still
+  bounded at 200, and its four refusal sentences are the same. `T1/McpConfigEditorTests` holds the
+  editor to all of it, and `T1/RegisterAiReadingTests` the grammar's two entry points.
 
 - 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
   A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host

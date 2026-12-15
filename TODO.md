@@ -160,14 +160,6 @@
   The add-in build's guards and helpers are one copy, `Testbed/host/AddInBuild.ps1`, for the two
   scripts that may build the add-in (the survey's P07).
 
-- [ ] **Fold `JsonTree`'s lexing and `McpConfigEditor`'s strict scanner into one (Q154, found 2026-12-15).**
-  `McpServer/OutlookAI.Core/AddIn/JsonTree.cs`, added for RegisterAI's documents (Q246), reads JSON
-  into values with its own string, number and literal rules, and
-  `McpConfigEditor.TryValidateJsonObject` checks the same grammar with a scanner of its own, for the
-  Claude Code file it rewrites. One reader would do for both: the validator could be
-  `JsonTree.Parse` and a test that the root is an object, once its nesting bound (200 there, 64
-  here) and its four error sentences are carried over, and `T1/McpConfigEditorTests` still passes.
-
 - [ ] **Remove the Cached Mode policy values OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the
   maintainer says so (Q151 (a), decided 2026-11-17).** Those versions wrote the five values as
   Outlook policies under `HKCU\Software\Policies` wherever the user's token could - the maintainer's
