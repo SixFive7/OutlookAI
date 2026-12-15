@@ -429,43 +429,29 @@ function Test-ThumbprintText { param([string] $Value) return [bool]($Value -matc
 # SELF-TEST
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
+    Start-SelfTest
 
     # Compared with -ceq and searched with String.Contains. Never -like: Testbed/README.md
     # section 4b records the false greens a bracket in a -like pattern produced.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
 
     Write-Host '== host identity guard =='
-    Test-Case 'the maintainer workstation is not a guest' $false (Test-IsTestbedGuestIdentity -ComputerName 'DEV-PC' -UserName 'devuser')
-    Test-Case 'an OAI- machine is a guest' $true (Test-IsTestbedGuestIdentity -ComputerName 'OAI-INDEXED' -UserName 'someone')
-    Test-Case 'the prefix is case-insensitive' $true (Test-IsTestbedGuestIdentity -ComputerName 'oai-unindexed' -UserName 'x')
-    Test-Case 'vmadmin anywhere is a guest' $true (Test-IsTestbedGuestIdentity -ComputerName 'DEV-PC' -UserName 'vmadmin')
+    Assert-SelfTestEqual 'the maintainer workstation is not a guest' $false (Test-IsTestbedGuestIdentity -ComputerName 'DEV-PC' -UserName 'devuser')
+    Assert-SelfTestEqual 'an OAI- machine is a guest' $true (Test-IsTestbedGuestIdentity -ComputerName 'OAI-INDEXED' -UserName 'someone')
+    Assert-SelfTestEqual 'the prefix is case-insensitive' $true (Test-IsTestbedGuestIdentity -ComputerName 'oai-unindexed' -UserName 'x')
+    Assert-SelfTestEqual 'vmadmin anywhere is a guest' $true (Test-IsTestbedGuestIdentity -ComputerName 'DEV-PC' -UserName 'vmadmin')
 
     Write-Host ''
     Write-Host '== version =='
-    Test-Case 'the developer version is accepted' $true (Test-FourPartVersion '99.99.99.0')
-    Test-Case 'three parts are refused' $false (Test-FourPartVersion '3.1.0')
-    Test-Case 'a part over 65535 is refused' $false (Test-FourPartVersion '1.2.3.70000')
-    Test-Case 'text is refused' $false (Test-FourPartVersion '1.2.3.x')
+    Assert-SelfTestEqual 'the developer version is accepted' $true (Test-FourPartVersion '99.99.99.0')
+    Assert-SelfTestEqual 'three parts are refused' $false (Test-FourPartVersion '3.1.0')
+    Assert-SelfTestEqual 'a part over 65535 is refused' $false (Test-FourPartVersion '1.2.3.70000')
+    Assert-SelfTestEqual 'text is refused' $false (Test-FourPartVersion '1.2.3.x')
 
     Write-Host ''
     Write-Host '== guard 1: RegisterOfficeAddin is not scheduled =='
     $chain = Get-PrepareForRunOverride
-    Test-Case 'the chain is exactly the VSTO one minus registration' 'CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild' $chain
-    Test-Case 'the chain does not name RegisterOfficeAddin' $false ($chain.Contains('RegisterOfficeAddin'))
+    Assert-SelfTestEqual 'the chain is exactly the VSTO one minus registration' 'CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild' $chain
+    Assert-SelfTestEqual 'the chain does not name RegisterOfficeAddin' $false ($chain.Contains('RegisterOfficeAddin'))
 
     Write-Host ''
     Write-Host '== guard 2: the stand-in targets =='
@@ -473,28 +459,28 @@ function Invoke-SelfTest {
     $doc = New-Object System.Xml.XmlDocument
     $parsed = $true
     try { $doc.LoadXml($targets) } catch { $parsed = $false }
-    Test-Case 'the generated targets file is well-formed XML' $true $parsed
+    Assert-SelfTestEqual 'the generated targets file is well-formed XML' $true $parsed
     if ($parsed) {
         $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
         $ns.AddNamespace('m', 'http://schemas.microsoft.com/developer/msbuild/2003')
         $tasks = $doc.SelectNodes('//m:UsingTask', $ns)
-        Test-Case 'it declares exactly three tasks' 3 $tasks.Count
+        Assert-SelfTestEqual 'it declares exactly three tasks' 3 $tasks.Count
         foreach ($t in $tasks) {
             $name = $t.GetAttribute('TaskName')
-            Test-Case "$name overrides (Override=true)" 'true' $t.GetAttribute('Override')
-            Test-Case "$name is an inline task" 'RoslynCodeTaskFactory' $t.GetAttribute('TaskFactory')
+            Assert-SelfTestEqual "$name overrides (Override=true)" 'true' $t.GetAttribute('Override')
+            Assert-SelfTestEqual "$name is an inline task" 'RoslynCodeTaskFactory' $t.GetAttribute('TaskFactory')
             $declared = @($t.SelectNodes('m:ParameterGroup/*', $ns) | ForEach-Object { $_.LocalName })
             foreach ($p in $StandInTasks[$name].Parameters) {
-                Test-Case "$name declares $p" $true ($declared -contains $p)
+                Assert-SelfTestEqual "$name declares $p" $true ($declared -contains $p)
             }
             $code = $t.SelectSingleNode('m:Task/m:Code', $ns).InnerText
-            Test-Case "$name only logs" $true ($code.Contains('Log.LogMessage') -and -not $code.Contains('Registry') -and -not $code.Contains('File.'))
-            Test-Case "$name logs the sentinel" $true ($code.Contains("$StandInSentinel`: $name did not run"))
+            Assert-SelfTestEqual "$name only logs" $true ($code.Contains('Log.LogMessage') -and -not $code.Contains('Registry') -and -not $code.Contains('File.'))
+            Assert-SelfTestEqual "$name logs the sentinel" $true ($code.Contains("$StandInSentinel`: $name did not run"))
         }
-        Test-Case 'the output of RegisterFormRegions is declared as an output' 'true' ($doc.SelectSingleNode("//m:UsingTask[@TaskName='RegisterFormRegions']/m:ParameterGroup/m:FormRegionNamesAndMessageClasses", $ns).GetAttribute('Output'))
+        Assert-SelfTestEqual 'the output of RegisterFormRegions is declared as an output' 'true' ($doc.SelectSingleNode("//m:UsingTask[@TaskName='RegisterFormRegions']/m:ParameterGroup/m:FormRegionNamesAndMessageClasses", $ns).GetAttribute('Output'))
         $import = $doc.SelectSingleNode('//m:Import', $ns)
-        Test-Case 'the machine hook it replaces is chained, from MSBuild''s own expression' '$(MSBuildExtensionsPath)\v$(MSBuildToolsVersion)\Custom.Before.Microsoft.Common.targets' $import.GetAttribute('Project')
-        Test-Case 'and only when it exists' $true ($import.GetAttribute('Condition').StartsWith('Exists('))
+        Assert-SelfTestEqual 'the machine hook it replaces is chained, from MSBuild''s own expression' '$(MSBuildExtensionsPath)\v$(MSBuildToolsVersion)\Custom.Before.Microsoft.Common.targets' $import.GetAttribute('Project')
+        Assert-SelfTestEqual 'and only when it exists' $true ($import.GetAttribute('Condition').StartsWith('Exists('))
     }
 
     # Against the REAL VSTO targets, when this machine has them: every attribute the targets pass
@@ -503,7 +489,7 @@ function Invoke-SelfTest {
     $installedTargets = @(Find-InstalledVstoTargets)
     if ($installedTargets.Count -gt 0) {
         foreach ($r in @(Compare-StandInsWithTargets -TargetsText (Get-Content -LiteralPath $installedTargets[0] -Raw))) {
-            Test-Case $r.What $r.Expected $r.Actual
+            Assert-SelfTestEqual $r.What $r.Expected $r.Actual
         }
         Write-Host "       (read: $($installedTargets[0]))"
     }
@@ -521,107 +507,107 @@ function Invoke-SelfTest {
 </Project>
 '@
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic)
-    Test-Case 'targets the stand-ins cover pass every assertion' 0 @($r | Where-Object { [string]$_.Expected -cne [string]$_.Actual }).Count
-    Test-Case 'one assertion pair per stand-in, and two about the chain' 8 $r.Count
+    Assert-SelfTestEqual 'targets the stand-ins cover pass every assertion' 0 @($r | Where-Object { [string]$_.Expected -cne [string]$_.Actual }).Count
+    Assert-SelfTestEqual 'one assertion pair per stand-in, and two about the chain' 8 $r.Count
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic.Replace('CertificateThumbprint="t"', 'CertificateThumbprint="t" NewWriterSwitch="x"'))
-    Test-Case 'a parameter the stand-in lacks is named' 'NewWriterSwitch' (@($r | Where-Object { $_.What -eq 'SetInclusionListEntry - the installed targets pass nothing the stand-in lacks' })[0].Actual)
+    Assert-SelfTestEqual 'a parameter the stand-in lacks is named' 'NewWriterSwitch' (@($r | Where-Object { $_.What -eq 'SetInclusionListEntry - the installed targets pass nothing the stand-in lacks' })[0].Actual)
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic.Replace('RegisterOfficeAddin;', ''))
-    Test-Case 'a chain that lost RegisterOfficeAddin; fails' 'False' ([string](@($r | Where-Object { $_.What -eq 'the installed targets still put RegisterOfficeAddin on PrepareForRun' })[0].Actual))
+    Assert-SelfTestEqual 'a chain that lost RegisterOfficeAddin; fails' 'False' ([string](@($r | Where-Object { $_.What -eq 'the installed targets still put RegisterOfficeAddin on PrepareForRun' })[0].Actual))
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic.Replace('<RegisterFormRegions AddInName="n" AssemblyName="a" OfficeApplication="o" />', ''))
-    Test-Case 'a writer the targets stopped calling fails' 'False' ([string](@($r | Where-Object { $_.What -eq 'RegisterFormRegions - the installed targets do call it' })[0].Actual))
+    Assert-SelfTestEqual 'a writer the targets stopped calling fails' 'False' ([string](@($r | Where-Object { $_.What -eq 'RegisterFormRegions - the installed targets do call it' })[0].Actual))
 
     Write-Host ''
     Write-Host '== the MSBuild command line =='
     $args1 = Get-MSBuildArgumentList -ProjectPath 'C:\b\source\OutlookAI.csproj' -Thumbprint 'ABCDEF' -StandInTargets 'C:\b\NoHostWrite.targets' -ApplicationVersion '99.99.99.0' -FileLog 'C:\b\msbuild.log'
     $joined = $args1 -join ' '
-    Test-Case 'publishes, like every release' $true ($args1 -contains '/t:Publish')
-    Test-Case 'semicolons in DefineConstants are escaped' $true ($args1 -contains '/p:DefineConstants=VSTO40%3BTRACE')
-    Test-Case 'the chain is ONE quoted global property with a REAL semicolon' $true ($args1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"')
-    Test-Case 'and never the %3B spelling, which names one bogus target' $false ($joined.Contains('CopyFilesToOutputDirectory%3B'))
-    Test-Case 'the detailed log is asked for' $true ($joined.Contains('Verbosity=detailed'))
-    Test-Case 'the stand-ins are imported' $true ($args1 -contains '/p:CustomBeforeMicrosoftCommonTargets=C:\b\NoHostWrite.targets')
-    Test-Case 'the throwaway key signs' $true ($args1 -contains '/p:ManifestCertificateThumbprint=ABCDEF')
-    Test-Case 'the IDE''s registering behaviour is pinned off, as in the dev build' $true ($args1 -contains '/p:BuildingInsideVisualStudio=false')
-    Test-Case 'no compiler server' $true ($args1 -contains '/p:UseSharedCompilation=false')
-    Test-Case 'no reused nodes' $true ($args1 -contains '/nodeReuse:false')
-    Test-Case 'nothing registers by name' $false ($joined.Contains('RegisterOfficeAddin'))
-    Test-Case 'the build restores OutlookAI.Core''s packages first (Q167)' $true ($args1 -contains '/restore')
-    Test-Case 'a testbed build sets no Version property - Core keeps the developer version' 0 @($args1 | Where-Object { $_.StartsWith('/p:Version=') }).Count
+    Assert-SelfTestEqual 'publishes, like every release' $true ($args1 -contains '/t:Publish')
+    Assert-SelfTestEqual 'semicolons in DefineConstants are escaped' $true ($args1 -contains '/p:DefineConstants=VSTO40%3BTRACE')
+    Assert-SelfTestEqual 'the chain is ONE quoted global property with a REAL semicolon' $true ($args1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"')
+    Assert-SelfTestEqual 'and never the %3B spelling, which names one bogus target' $false ($joined.Contains('CopyFilesToOutputDirectory%3B'))
+    Assert-SelfTestEqual 'the detailed log is asked for' $true ($joined.Contains('Verbosity=detailed'))
+    Assert-SelfTestEqual 'the stand-ins are imported' $true ($args1 -contains '/p:CustomBeforeMicrosoftCommonTargets=C:\b\NoHostWrite.targets')
+    Assert-SelfTestEqual 'the throwaway key signs' $true ($args1 -contains '/p:ManifestCertificateThumbprint=ABCDEF')
+    Assert-SelfTestEqual 'the IDE''s registering behaviour is pinned off, as in the dev build' $true ($args1 -contains '/p:BuildingInsideVisualStudio=false')
+    Assert-SelfTestEqual 'no compiler server' $true ($args1 -contains '/p:UseSharedCompilation=false')
+    Assert-SelfTestEqual 'no reused nodes' $true ($args1 -contains '/nodeReuse:false')
+    Assert-SelfTestEqual 'nothing registers by name' $false ($joined.Contains('RegisterOfficeAddin'))
+    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first (Q167)' $true ($args1 -contains '/restore')
+    Assert-SelfTestEqual 'a testbed build sets no Version property - Core keeps the developer version' 0 @($args1 | Where-Object { $_.StartsWith('/p:Version=') }).Count
     $argsRelease = Get-MSBuildArgumentList -ProjectPath 'C:\b\source\OutlookAI.csproj' -Thumbprint 'ABCDEF' -StandInTargets 'C:\b\NoHostWrite.targets' -ApplicationVersion '3.1.1.900' -FileLog 'C:\b\msbuild.log' -AssemblyVersion '3.1.1.900'
-    Test-Case 'a release build carries its version into Core''s build' $true ($argsRelease -contains '/p:Version=3.1.1.900')
+    Assert-SelfTestEqual 'a release build carries its version into Core''s build' $true ($argsRelease -contains '/p:Version=3.1.1.900')
     $evalArgs1 = @(Get-MSBuildEvaluationArgumentList -BuildArguments $args1)
-    Test-Case 'guard 1''s evaluation runs no target' 0 @($evalArgs1 | Where-Object { $_.StartsWith('/t:') }).Count
-    Test-Case 'and restores nothing' $false ($evalArgs1 -contains '/restore')
-    Test-Case 'and writes no file log' 0 @($evalArgs1 | Where-Object { $_.StartsWith('/flp:') }).Count
-    Test-Case 'it asks for the chain' '-getProperty:PrepareForRunDependsOn' $evalArgs1[$evalArgs1.Count - 1]
-    Test-Case 'with the build''s own global properties' $true (($evalArgs1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"') -and ($evalArgs1 -contains '/p:CustomBeforeMicrosoftCommonTargets=C:\b\NoHostWrite.targets'))
+    Assert-SelfTestEqual 'guard 1''s evaluation runs no target' 0 @($evalArgs1 | Where-Object { $_.StartsWith('/t:') }).Count
+    Assert-SelfTestEqual 'and restores nothing' $false ($evalArgs1 -contains '/restore')
+    Assert-SelfTestEqual 'and writes no file log' 0 @($evalArgs1 | Where-Object { $_.StartsWith('/flp:') }).Count
+    Assert-SelfTestEqual 'it asks for the chain' '-getProperty:PrepareForRunDependsOn' $evalArgs1[$evalArgs1.Count - 1]
+    Assert-SelfTestEqual 'with the build''s own global properties' $true (($evalArgs1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"') -and ($evalArgs1 -contains '/p:CustomBeforeMicrosoftCommonTargets=C:\b\NoHostWrite.targets'))
     $args2 = Get-MSBuildArgumentList -ProjectPath 'C:\a b\OutlookAI.csproj' -Thumbprint 'AB' -StandInTargets 'C:\a b\t.targets' -ApplicationVersion '1.2.3.4' -FileLog 'C:\a b\l.log'
-    Test-Case 'a project path with a space is quoted' '"C:\a b\OutlookAI.csproj"' $args2[0]
-    Test-Case 'a property value with a space is quoted' $true ($args2 -contains '/p:CustomBeforeMicrosoftCommonTargets="C:\a b\t.targets"')
-    Test-Case 'a file log path with a space is quoted whole' $true ($args2 -contains '/flp:"LogFile=C:\a b\l.log;Verbosity=detailed;Encoding=UTF-8"')
+    Assert-SelfTestEqual 'a project path with a space is quoted' '"C:\a b\OutlookAI.csproj"' $args2[0]
+    Assert-SelfTestEqual 'a property value with a space is quoted' $true ($args2 -contains '/p:CustomBeforeMicrosoftCommonTargets="C:\a b\t.targets"')
+    Assert-SelfTestEqual 'a file log path with a space is quoted whole' $true ($args2 -contains '/flp:"LogFile=C:\a b\l.log;Verbosity=detailed;Encoding=UTF-8"')
 
     Write-Host ''
     Write-Host '== guard 1 proof: MSBuild''s own evaluation =='
-    Test-Case 'the evaluated chain is accepted' 0 (Test-EvaluatedPrepareForRun "`r`n      CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild`r`n").Count
-    Test-Case 'a chain still carrying RegisterOfficeAddin is refused' $true ((Test-EvaluatedPrepareForRun 'CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild;RegisterOfficeAddin;') -join ' ').Contains('guard 1 did not take')
-    Test-Case 'an empty evaluation is refused' 2 (Test-EvaluatedPrepareForRun '').Count
+    Assert-SelfTestEqual 'the evaluated chain is accepted' 0 (Test-EvaluatedPrepareForRun "`r`n      CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild`r`n").Count
+    Assert-SelfTestEqual 'a chain still carrying RegisterOfficeAddin is refused' $true ((Test-EvaluatedPrepareForRun 'CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild;RegisterOfficeAddin;') -join ' ').Contains('guard 1 did not take')
+    Assert-SelfTestEqual 'an empty evaluation is refused' 2 (Test-EvaluatedPrepareForRun '').Count
 
     Write-Host ''
     Write-Host '== guards 1 and 2, proven from the build log =='
     $vsfab = 'Done building target "VisualStudioForApplicationsBuild" in project "OutlookAI.csproj".'
     $good = "a`r`n$StandInSentinel`: SetInclusionListEntry did not run on the build host; nothing was written.`r`n$StandInSentinel`: RegisterFormRegions did not run on the build host; nothing was written.`r`n$vsfab"
     $v = Test-StandInSentinels -LogText $good
-    Test-Case 'both scheduled stand-ins logged and the manifests were made: accepted' $true $v.Ok
-    Test-Case 'and nothing to note' 0 $v.Notes.Count
+    Assert-SelfTestEqual 'both scheduled stand-ins logged and the manifests were made: accepted' $true $v.Ok
+    Assert-SelfTestEqual 'and nothing to note' 0 $v.Notes.Count
     $v = Test-StandInSentinels -LogText $vsfab
-    Test-Case 'a log with no stand-in lines is refused' $false $v.Ok
-    Test-Case 'naming both scheduled tasks' 2 $v.Problems.Count
+    Assert-SelfTestEqual 'a log with no stand-in lines is refused' $false $v.Ok
+    Assert-SelfTestEqual 'naming both scheduled tasks' 2 $v.Problems.Count
     $v = Test-StandInSentinels -LogText ($good.Replace($vsfab, ''))
-    Test-Case 'a build that never made the manifests is refused' $true (($v.Problems -join ' ').Contains('never finished'))
+    Assert-SelfTestEqual 'a build that never made the manifests is refused' $true (($v.Problems -join ' ').Contains('never finished'))
     $v = Test-StandInSentinels -LogText ($good + "`r`nTarget ""RegisterOfficeAddin"" in file ""x.targets"":")
-    Test-Case 'the registration TARGET appearing is refused' $true (($v.Problems -join ' ').Contains('guard 1 did not hold'))
+    Assert-SelfTestEqual 'the registration TARGET appearing is refused' $true (($v.Problems -join ' ').Contains('guard 1 did not hold'))
     $v = Test-StandInSentinels -LogText ($good + "`r`n$StandInSentinel`: SetOffice2007AddInRegistration did not run on the build host; nothing was written.")
-    Test-Case 'the registration stand-in running is accepted' $true $v.Ok
-    Test-Case 'but noted as guard 1 failing' 1 $v.Notes.Count
+    Assert-SelfTestEqual 'the registration stand-in running is accepted' $true $v.Ok
+    Assert-SelfTestEqual 'but noted as guard 1 failing' 1 $v.Notes.Count
 
     Write-Host ''
     Write-Host '== form regions =='
-    Test-Case 'the designer boilerplate is not a form region' 0 (Find-FormRegionDeclarations -SourceTexts @('internal sealed partial class ThisFormRegionCollection : Microsoft.Office.Tools.Outlook.FormRegionCollectionBase')).Count
-    Test-Case 'a declared form region is found' '[FormRegionMessageClass' ((Find-FormRegionDeclarations -SourceTexts @('[FormRegionMessageClass("IPM.Note")]')) -join ',')
+    Assert-SelfTestEqual 'the designer boilerplate is not a form region' 0 (Find-FormRegionDeclarations -SourceTexts @('internal sealed partial class ThisFormRegionCollection : Microsoft.Office.Tools.Outlook.FormRegionCollectionBase')).Count
+    Assert-SelfTestEqual 'a declared form region is found' '[FormRegionMessageClass' ((Find-FormRegionDeclarations -SourceTexts @('[FormRegionMessageClass("IPM.Note")]')) -join ',')
 
     Write-Host ''
     Write-Host '== the signing key, as the VSTO trust store holds it =='
     $manifest = '<asmv1:assembly xmlns:asmv1="urn:schemas-microsoft-com:asm.v1"><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><KeyInfo><KeyValue><RSAKeyValue><Modulus>AAEC
 AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Signature><x><RSAKeyValue xmlns="http://www.w3.org/2000/09/xmldsig#"><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></x></asmv1:assembly>'
-    Test-Case 'namespace and line breaks do not matter' '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' (Get-ManifestSigningKeyXml -ManifestXml $manifest)
+    Assert-SelfTestEqual 'namespace and line breaks do not matter' '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' (Get-ManifestSigningKeyXml -ManifestXml $manifest)
     $twoKeys = $manifest.Replace('<x><RSAKeyValue xmlns="http://www.w3.org/2000/09/xmldsig#"><Modulus>AAECAwQ=', '<x><RSAKeyValue xmlns="http://www.w3.org/2000/09/xmldsig#"><Modulus>BBBBBBB=')
     $threw = $false
     try { $null = Get-ManifestSigningKeyXml -ManifestXml $twoKeys } catch { $threw = $true }
-    Test-Case 'a manifest signed by two keys is refused' $true $threw
+    Assert-SelfTestEqual 'a manifest signed by two keys is refused' $true $threw
     $threw = $false
     try { $null = Get-ManifestSigningKeyXml -ManifestXml '<a/>' } catch { $threw = $true }
-    Test-Case 'an unsigned manifest is refused' $true $threw
+    Assert-SelfTestEqual 'an unsigned manifest is refused' $true $threw
 
     Write-Host ''
     Write-Host '== guard 3: the host snapshot =='
     $before = @('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI|Manifest=String:file:///C:/Source/SixFive7/OutlookAI/bin/Release/OutlookAI.vsto|vstolocal', 'CERT\My\AAAA')
     $same = Compare-HostSnapshot -Before $before -After $before
-    Test-Case 'an unchanged host is the same' $true $same.Same
+    Assert-SelfTestEqual 'an unchanged host is the same' $true $same.Same
     $after = @('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI|Manifest=String:file:///C:/w/.work/testbed-addin-payload/source/bin/Release/OutlookAI.vsto|vstolocal', 'CERT\My\AAAA')
     $diff = Compare-HostSnapshot -Before $before -After $after
-    Test-Case 'a repointed registration is a difference' $false $diff.Same
-    Test-Case 'with one line added' 1 $diff.Added.Count
-    Test-Case 'and one removed' 1 $diff.Removed.Count
+    Assert-SelfTestEqual 'a repointed registration is a difference' $false $diff.Same
+    Assert-SelfTestEqual 'with one line added' 1 $diff.Added.Count
+    Assert-SelfTestEqual 'and one removed' 1 $diff.Removed.Count
     $reg = Select-KeyLines -Lines $after -KeyPath 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
-    Test-Case 'the registration key is selected on its own' 1 $reg.Count
-    Test-Case 'a sibling add-in is not selected' 0 (Select-KeyLines -Lines @('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAIX|Manifest=String:x') -KeyPath 'Software\Microsoft\Office\Outlook\Addins\OutlookAI').Count
+    Assert-SelfTestEqual 'the registration key is selected on its own' 1 $reg.Count
+    Assert-SelfTestEqual 'a sibling add-in is not selected' 0 (Select-KeyLines -Lines @('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAIX|Manifest=String:x') -KeyPath 'Software\Microsoft\Office\Outlook\Addins\OutlookAI').Count
     $fp = Find-BuildFootprint -Lines $after -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 ''
-    Test-Case 'the build directory is found in forward-slash form' 1 $fp.Count
+    Assert-SelfTestEqual 'the build directory is found in forward-slash form' 1 $fp.Count
     $fp = Find-BuildFootprint -Lines @('CERT\TrustedPublisher\ABCDEF0123') -BuildDirectory 'C:\nowhere' -Thumbprint 'abcdef0123' -ModulusBase64 ''
-    Test-Case 'the throwaway thumbprint is found, any case' 1 $fp.Count
+    Assert-SelfTestEqual 'the throwaway thumbprint is found, any case' 1 $fp.Count
     $fp = Find-BuildFootprint -Lines @('HKCU\Software\Microsoft\VSTO\Security\Inclusion\{g}|PublicKey=String:<RSAKeyValue><Modulus>xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKL</Modulus>') -BuildDirectory '' -Thumbprint '' -ModulusBase64 'xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKLzZrFlPsG'
-    Test-Case 'the throwaway public key is found in a trust entry' 1 $fp.Count
-    Test-Case 'the maintainer own entries are not a footprint' 0 (Find-BuildFootprint -Lines $before -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 'ZZZZ').Count
+    Assert-SelfTestEqual 'the throwaway public key is found in a trust entry' 1 $fp.Count
+    Assert-SelfTestEqual 'the maintainer own entries are not a footprint' 0 (Find-BuildFootprint -Lines $before -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 'ZZZZ').Count
 
     Write-Host ''
     Write-Host '== the payload manifest =='
@@ -634,58 +620,58 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         vstoRuntime = [pscustomobject]@{ sha256 = $VstoRuntimeSha256 }
         contract    = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64); 'McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs' = ('F' * 64) }
     }
-    Test-Case 'a complete manifest has no problems' 0 (Test-PayloadManifestShape $okManifest $VstoRuntimeSha256 $ContractFiles).Count
+    Assert-SelfTestEqual 'a complete manifest has no problems' 0 (Test-PayloadManifestShape $okManifest $VstoRuntimeSha256 $ContractFiles).Count
     $bad = $okManifest.PSObject.Copy()
     $bad.commit = 'HEAD'
-    Test-Case 'a symbolic ref is not a commit' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('commit:')
+    Assert-SelfTestEqual 'a symbolic ref is not a commit' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('commit:')
     $bad = $okManifest.PSObject.Copy()
     $bad.contract = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64) }
-    Test-Case 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs')
+    Assert-SelfTestEqual 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs')
 
     Write-Host ''
     Write-Host '== the release build (-ReleaseSigningThumbprint) =='
     $info = "using System.Reflection;`r`n[assembly: AssemblyVersion(""99.99.99.0"")]`r`n[assembly: AssemblyFileVersion(""99.99.99.0"")]`r`n"
     $stampedInfo = Set-AssemblyInfoVersion -Text $info -Version '3.1.1.900'
-    Test-Case 'AssemblyVersion is stamped' $true ($stampedInfo.Contains('AssemblyVersion("3.1.1.900")'))
-    Test-Case 'AssemblyFileVersion is stamped' $true ($stampedInfo.Contains('AssemblyFileVersion("3.1.1.900")'))
-    Test-Case 'and nothing else changes' $info.Replace('99.99.99.0', '3.1.1.900') $stampedInfo
-    Test-Case 'a source without AssemblyFileVersion is refused' $true ($null -eq (Set-AssemblyInfoVersion -Text 'AssemblyVersion("1.0.0.0")' -Version '3.1.1.900'))
-    Test-Case 'a source without AssemblyVersion is refused' $true ($null -eq (Set-AssemblyInfoVersion -Text 'AssemblyFileVersion("1.0.0.0")' -Version '3.1.1.900'))
-    Test-Case 'a 40-character thumbprint is accepted' $true (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E995')
-    Test-Case 'a short one is refused' $false (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E99')
-    Test-Case 'a non-hex one is refused' $false (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E99Z')
+    Assert-SelfTestEqual 'AssemblyVersion is stamped' $true ($stampedInfo.Contains('AssemblyVersion("3.1.1.900")'))
+    Assert-SelfTestEqual 'AssemblyFileVersion is stamped' $true ($stampedInfo.Contains('AssemblyFileVersion("3.1.1.900")'))
+    Assert-SelfTestEqual 'and nothing else changes' $info.Replace('99.99.99.0', '3.1.1.900') $stampedInfo
+    Assert-SelfTestEqual 'a source without AssemblyFileVersion is refused' $true ($null -eq (Set-AssemblyInfoVersion -Text 'AssemblyVersion("1.0.0.0")' -Version '3.1.1.900'))
+    Assert-SelfTestEqual 'a source without AssemblyVersion is refused' $true ($null -eq (Set-AssemblyInfoVersion -Text 'AssemblyFileVersion("1.0.0.0")' -Version '3.1.1.900'))
+    Assert-SelfTestEqual 'a 40-character thumbprint is accepted' $true (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E995')
+    Assert-SelfTestEqual 'a short one is refused' $false (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E99')
+    Assert-SelfTestEqual 'a non-hex one is refused' $false (Test-ThumbprintText '2578F7B869383572E751DD6B61B5374C55C6E99Z')
     $releaseKey = @('CERT\My\2578F7B869383572E751DD6B61B5374C55C6E995|CN=OutlookAI', 'CERT\TrustedPublisher\2578F7B869383572E751DD6B61B5374C55C6E995|CN=OutlookAI')
-    Test-Case 'the release key, there before and after, is no trace' 0 (Find-HostTraces -Before $releaseKey -After $releaseKey -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995' -KeyExistedBefore).Count
-    Test-Case 'but the same lines ARE a trace of a throwaway key' 2 (Find-HostTraces -Before $releaseKey -After $releaseKey -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995').Count
+    Assert-SelfTestEqual 'the release key, there before and after, is no trace' 0 (Find-HostTraces -Before $releaseKey -After $releaseKey -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995' -KeyExistedBefore).Count
+    Assert-SelfTestEqual 'but the same lines ARE a trace of a throwaway key' 2 (Find-HostTraces -Before $releaseKey -After $releaseKey -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995').Count
     $newTrust = 'HKCU\Software\Microsoft\VSTO\Security\Inclusion\{g}|Thumbprint=String:2578f7b869383572e751dd6b61b5374c55c6e995'
-    Test-Case 'a line the build added naming the release key is a trace' 1 (Find-HostTraces -Before $releaseKey -After ($releaseKey + $newTrust) -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995' -KeyExistedBefore).Count
+    Assert-SelfTestEqual 'a line the build added naming the release key is a trace' 1 (Find-HostTraces -Before $releaseKey -After ($releaseKey + $newTrust) -BuildDirectory 'C:\w\.work\release' -Thumbprint '2578F7B869383572E751DD6B61B5374C55C6E995' -KeyExistedBefore).Count
     $oldDirTrace = 'HKCU\Software\Microsoft\VSTO\Security\Inclusion\{h}|Url=String:file:///C:/w/.work/release/source/publish/OutlookAI.vsto'
-    Test-Case 'the build directory is a trace even on a line that was already there' 1 (Find-HostTraces -Before @($oldDirTrace) -After @($oldDirTrace) -BuildDirectory 'C:\w\.work\release' -Thumbprint 'FFFF' -KeyExistedBefore).Count
+    Assert-SelfTestEqual 'the build directory is a trace even on a line that was already there' 1 (Find-HostTraces -Before @($oldDirTrace) -After @($oldDirTrace) -BuildDirectory 'C:\w\.work\release' -Thumbprint 'FFFF' -KeyExistedBefore).Count
     $publishArgs = Get-ServerPublishArgumentList -ProjectPath 'C:\b\source\McpServer\OutlookAI.McpServer\OutlookAI.McpServer.csproj' -Version '3.1.1.900' -OutputDir 'C:\b\source\publish\McpServer'
-    Test-Case 'the server is published, Release, win-x64' 'publish|-c Release|-r win-x64' ('{0}|{1} {2}|{3} {4}' -f $publishArgs[0], $publishArgs[2], $publishArgs[3], $publishArgs[4], $publishArgs[5])
-    Test-Case 'framework-dependent - self-contained would pass the 50 MB cap' $true (($publishArgs -join ' ').Contains('--self-contained false'))
-    Test-Case 'with the release version' $true ($publishArgs -contains '-p:Version=3.1.1.900')
-    Test-Case 'into publish\McpServer, where Installer.iss picks it up' $true ($publishArgs -contains 'C:\b\source\publish\McpServer')
-    Test-Case 'with no build server left behind' $true ($publishArgs -contains '--disable-build-servers')
+    Assert-SelfTestEqual 'the server is published, Release, win-x64' 'publish|-c Release|-r win-x64' ('{0}|{1} {2}|{3} {4}' -f $publishArgs[0], $publishArgs[2], $publishArgs[3], $publishArgs[4], $publishArgs[5])
+    Assert-SelfTestEqual 'framework-dependent - self-contained would pass the 50 MB cap' $true (($publishArgs -join ' ').Contains('--self-contained false'))
+    Assert-SelfTestEqual 'with the release version' $true ($publishArgs -contains '-p:Version=3.1.1.900')
+    Assert-SelfTestEqual 'into publish\McpServer, where Installer.iss picks it up' $true ($publishArgs -contains 'C:\b\source\publish\McpServer')
+    Assert-SelfTestEqual 'with no build server left behind' $true ($publishArgs -contains '--disable-build-servers')
     $spaced = Get-ServerPublishArgumentList -ProjectPath 'C:\a b\s.csproj' -Version '1.2.3.4' -OutputDir 'C:\a b\out'
-    Test-Case 'paths with a space are quoted' '"C:\a b\s.csproj"|"C:\a b\out"' ($spaced[1] + '|' + $spaced[10])
-    Test-Case 'the two executables the release must stamp' 'OutlookAI.McpServer.exe,OutlookAI.ComHost.exe' ($ServerExecutables -join ',')
+    Assert-SelfTestEqual 'paths with a space are quoted' '"C:\a b\s.csproj"|"C:\a b\out"' ($spaced[1] + '|' + $spaced[10])
+    Assert-SelfTestEqual 'the two executables the release must stamp' 'OutlookAI.McpServer.exe,OutlookAI.ComHost.exe' ($ServerExecutables -join ',')
     $setupArgs = Get-RuntimeSetupPublishArgumentList -ProjectPath 'C:\b\source\McpServer\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj' -Version '3.1.1.900' -OutputDir 'C:\b\source\publish\RuntimeSetup'
-    Test-Case 'the runtime helper is published, Release, for .NET Framework 4.8' 'publish|-c Release|-f net48' ('{0}|{1} {2}|{3} {4}' -f $setupArgs[0], $setupArgs[2], $setupArgs[3], $setupArgs[4], $setupArgs[5])
-    Test-Case 'with the release version' $true ($setupArgs -contains '-p:Version=3.1.1.900')
-    Test-Case 'into publish\RuntimeSetup, where Installer.iss runs it from' $true ($setupArgs -contains 'C:\b\source\publish\RuntimeSetup')
-    Test-Case 'with no runtime identifier - a .NET Framework executable has none' $false (($setupArgs -contains '-r') -or (($setupArgs -join ' ').Contains('--self-contained')))
-    Test-Case 'the executable Installer.iss runs' $true ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss')).Contains("{app}\RuntimeSetup\$RuntimeSetupExecutable"))
+    Assert-SelfTestEqual 'the runtime helper is published, Release, for .NET Framework 4.8' 'publish|-c Release|-f net48' ('{0}|{1} {2}|{3} {4}' -f $setupArgs[0], $setupArgs[2], $setupArgs[3], $setupArgs[4], $setupArgs[5])
+    Assert-SelfTestEqual 'with the release version' $true ($setupArgs -contains '-p:Version=3.1.1.900')
+    Assert-SelfTestEqual 'into publish\RuntimeSetup, where Installer.iss runs it from' $true ($setupArgs -contains 'C:\b\source\publish\RuntimeSetup')
+    Assert-SelfTestEqual 'with no runtime identifier - a .NET Framework executable has none' $false (($setupArgs -contains '-r') -or (($setupArgs -join ' ').Contains('--self-contained')))
+    Assert-SelfTestEqual 'the executable Installer.iss runs' $true ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss')).Contains("{app}\RuntimeSetup\$RuntimeSetupExecutable"))
 
     Write-Host ''
     Write-Host '== the output directory =='
-    Test-Case 'under .work is allowed' $false (Test-IsUnderGitWorkTreeButNotWork -Path 'C:\r\.work\testbed-addin-payload' -WorkTreeRoot 'C:\r')
-    Test-Case 'elsewhere in the working tree is refused' $true (Test-IsUnderGitWorkTreeButNotWork -Path 'C:\r\Testbed\out' -WorkTreeRoot 'C:\r')
-    Test-Case 'outside the working tree is allowed' $false (Test-IsUnderGitWorkTreeButNotWork -Path 'D:\payloads' -WorkTreeRoot 'C:\r')
-    Test-Case 'an -OutDir with a comma is refused - MSBuild would split it' $true ([string](Get-MSBuildPathProblem 'C:\w\.work\testbed-addin-payload-A,B')).Contains("contains ','")
-    Test-Case 'and one with a semicolon' $true ([string](Get-MSBuildPathProblem 'C:\w\.work\a;b')).Contains("contains ';'")
-    Test-Case 'a path with both is refused naming both' $true ([string](Get-MSBuildPathProblem 'C:\a,b;c')).Contains("',' and ';'")
-    Test-Case 'a space is accepted - Format-MSBuildProperty quotes it' '' ([string](Get-MSBuildPathProblem 'C:\a b\.work\testbed-addin-payload'))
+    Assert-SelfTestEqual 'under .work is allowed' $false (Test-IsUnderGitWorkTreeButNotWork -Path 'C:\r\.work\testbed-addin-payload' -WorkTreeRoot 'C:\r')
+    Assert-SelfTestEqual 'elsewhere in the working tree is refused' $true (Test-IsUnderGitWorkTreeButNotWork -Path 'C:\r\Testbed\out' -WorkTreeRoot 'C:\r')
+    Assert-SelfTestEqual 'outside the working tree is allowed' $false (Test-IsUnderGitWorkTreeButNotWork -Path 'D:\payloads' -WorkTreeRoot 'C:\r')
+    Assert-SelfTestEqual 'an -OutDir with a comma is refused - MSBuild would split it' $true ([string](Get-MSBuildPathProblem 'C:\w\.work\testbed-addin-payload-A,B')).Contains("contains ','")
+    Assert-SelfTestEqual 'and one with a semicolon' $true ([string](Get-MSBuildPathProblem 'C:\w\.work\a;b')).Contains("contains ';'")
+    Assert-SelfTestEqual 'a path with both is refused naming both' $true ([string](Get-MSBuildPathProblem 'C:\a,b;c')).Contains("',' and ';'")
+    Assert-SelfTestEqual 'a space is accepted - Format-MSBuildProperty quotes it' '' ([string](Get-MSBuildPathProblem 'C:\a b\.work\testbed-addin-payload'))
 
     Write-Host '== the toolchain refusal belongs to the VSTO check (this file''s own syntax tree) =='
     # edc9dfd inserted the release block between `if ($vstoTargets.Count -gt 0)` and its else, so the
@@ -696,13 +682,12 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
                 $n -is [System.Management.Automation.Language.IfStatementAst] -and $null -ne $n.ElseClause -and
                 $n.ElseClause.Extent.Text.Contains('vswhere found no VSTO build targets')
             }, $true))
-    Test-Case 'one if statement carries the no-VSTO-targets refusal in its else' 1 $refusalIfs.Count
+    Assert-SelfTestEqual 'one if statement carries the no-VSTO-targets refusal in its else' 1 $refusalIfs.Count
     $refusalCondition = ''
     if ($refusalIfs.Count -eq 1) { $refusalCondition = $refusalIfs[0].Clauses[0].Item1.Extent.Text }
-    Test-Case 'and its condition is the VSTO targets count, not the release switch' '$vstoTargets.Count -gt 0' $refusalCondition
+    Assert-SelfTestEqual 'and its condition is the VSTO targets count, not the release switch' '$vstoTargets.Count -gt 0' $refusalCondition
 
     Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a real build, and then a guest, can settle these:'
     Write-Host '  * that MSBuild on this machine honours Override="true" and the stand-ins actually run'
@@ -713,12 +698,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Write-Host '  * that the installer this produces installs silently and the add-in LOADS on a guest'
     Write-Host '    - which is Testbed/guest/Install-OutlookAIAddIn.ps1''s job, not this script''s'
 
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ''
-        foreach ($f in $script:Failures) { Write-Host "  $f" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # =============================================================================================
