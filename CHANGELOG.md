@@ -280,6 +280,20 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live test pins that an attachment's file name reaches the index, and the agent, unencoded.**
+  The index writes `%`, `/`, `\`, `*` and `?` in a folder's or a store's name as codes, but not in an
+  attachment's file name: `OutlookAI 50% off.txt` and `OutlookAI %2A look-alike.txt` appear in an
+  attachment row's address exactly as they are (measured on the indexed test machine in October,
+  runbook section 8 item 29), so OutlookAI decodes nothing there, and must not. The runbook cited
+  `T2/LiveAttachmentNameEncodingTests` for that pin while the test stayed on the unmerged October
+  follow-up (branch `q99-name-encoding-followup`); it is carried over onto today's tools. It attaches
+  files whose names hold `%`, a display name holding all five and an embedded item, waits for the
+  attachment rows, and follows each name the way an agent does: the hit's `attachmentFileName`,
+  `read`'s attachment list and `save_attachment` into the download folder. It also checks that
+  Outlook still strips `/ \ * ?` from an embedded item's file name. T1 `AttachmentNameEncodingTests`
+  pins the parser's half and the guard of its helper,
+  `LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments`.
+
 - ✅ **Live tests search and print folders with a `/` or a space at either end of their names, by ID.**
   Outlook keeps a folder name that begins or ends with `/` or a space, or holds `//` (measured on the
   indexed test machine in October, runbook section 8 item 30), and the index matches no scope that

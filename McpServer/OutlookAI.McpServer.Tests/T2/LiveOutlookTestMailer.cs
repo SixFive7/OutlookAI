@@ -1238,6 +1238,203 @@ public static class LiveOutlookTestMailer
         });
     }
 
+    /// <summary><c>OlAttachmentType.olByValue</c>.</summary>
+    private const int OlByValue = 1;
+
+    /// <summary><c>OlAttachmentType.olEmbeddeditem</c>.</summary>
+    private const int OlEmbeddedItem = 5;
+
+    /// <summary>
+    /// As <see cref="SaveTaggedDraftWithAttachments"/>, with each attachment's NAME chosen by the caller, for
+    /// the attachment-name encoding proof (<c>T2/LiveAttachmentNameEncodingTests</c>, carried over from the
+    /// Q99 follow-up). Three routes, because Outlook leaves only these open: the FILE's own name (which may
+    /// hold <c>%</c> but none of <c>/ \ * ?</c> - no file on disk can), a <c>DisplayName</c> set on the
+    /// attachment (anything at all), and an embedded ITEM, which Outlook names after the item's subject.
+    /// Writing PR_ATTACH_LONG_FILENAME through the PropertyAccessor is not one of them: measured
+    /// 2026-10-03, Outlook refuses it with "does not support this operation" (runbook section 8 item 29).
+    /// Every attachment is read back after the one save, so what Outlook KEPT is the record, and a route
+    /// Outlook refuses is reported per attachment rather than thrown - that is a measurement too.
+    /// <para>
+    /// Same rules as its sibling, each refused before Outlook is asked anything
+    /// (<see cref="RefuseNamedAttachmentDraft"/>): a draft, in the store's own Drafts, asserted as a
+    /// <see cref="StoreWriteKind.Draft"/> write, its subject carrying <see cref="SubjectTag"/> and, where the
+    /// run records its items, this run's marker. An embedded item must be this run's own item in the same
+    /// store - its subject carrying both <see cref="SubjectTag"/> and <paramref name="uniqueMarker"/>, the S3
+    /// double match - or nothing is saved; the copy rides inside the draft and goes with it, and the item
+    /// itself stays where it was, for the caller's cleanup and the tagged sweep.
+    /// </para>
+    /// </summary>
+    public static NamedAttachmentDraft SaveTaggedDraftWithNamedAttachments(
+        string storeDisplayName,
+        string subject,
+        string body,
+        IReadOnlyList<NamedAttachment> attachments,
+        string? uniqueMarker = null)
+    {
+        string? refusal = RefuseNamedAttachmentDraft(subject, attachments, uniqueMarker);
+        if (refusal != null)
+        {
+            throw new ArgumentException(refusal, nameof(attachments));
+        }
+
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveTaggedDraftWithNamedAttachments));
+        RefuseUnmarkedSubject(subject, nameof(SaveTaggedDraftWithNamedAttachments));
+
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? drafts = null;
+            dynamic? items = null;
+            dynamic? mail = null;
+            dynamic? collection = null;
+            List<string?> setErrors = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the named-attachment draft.");
+                string storeId = (string)store.StoreID;
+
+                // The store's own Drafts: a plain CreateItem draft lands in the DEFAULT store's (Phase-4 footgun).
+                drafts = store.GetDefaultFolder(16);
+                items = drafts.Items;
+                mail = items.Add(0); // olMailItem
+                mail.Subject = subject;
+                mail.Body = body;
+
+                collection = mail.Attachments;
+                foreach (NamedAttachment requested in attachments)
+                {
+                    dynamic? attachment = null;
+                    dynamic? source = null;
+                    try
+                    {
+                        if (requested.EmbeddedEntryId != null)
+                        {
+                            source = ns.GetItemFromID(requested.EmbeddedEntryId, storeId);
+                            string? sourceSubject = (string?)source.Subject;
+                            if (!CarriesSubjectTag(sourceSubject) || !sourceSubject.Contains(uniqueMarker!, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException(
+                                    "Refusing to embed an item that is not this run's own tagged item (S3); nothing was saved.");
+                            }
+
+                            attachment = collection.Add(source, OlEmbeddedItem);
+                        }
+                        else
+                        {
+                            attachment = collection.Add(requested.Path!, OlByValue);
+                            if (requested.DisplayName != null)
+                            {
+                                attachment.DisplayName = requested.DisplayName;
+                            }
+                        }
+
+                        setErrors.Add(null);
+                    }
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException)
+                    {
+                        setErrors.Add(ex.GetType().Name + ": " + ex.Message);
+                    }
+                    finally
+                    {
+                        Release(source);
+                        Release(attachment);
+                    }
+                }
+
+                mail.Save();
+                string entryId = (string)mail.EntryID;
+
+                // Read back what Outlook kept, in attachment order.
+                List<NamedAttachmentReading> readings = new();
+                int count = (int)collection.Count;
+                for (int i = 0; i < attachments.Count; i++)
+                {
+                    string? fileName = null;
+                    string? displayName = null;
+                    if (i + 1 <= count)
+                    {
+                        dynamic? attachment = null;
+                        try
+                        {
+                            attachment = collection[i + 1];
+                            fileName = (string?)attachment.FileName;
+                            displayName = (string?)attachment.DisplayName;
+                        }
+                        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                        {
+                            setErrors[i] ??= "read back: " + ex.GetType().Name;
+                        }
+                        finally
+                        {
+                            Release(attachment);
+                        }
+                    }
+
+                    readings.Add(new NamedAttachmentReading(attachments[i].Describe(), fileName, displayName, setErrors[i]));
+                }
+
+                return new NamedAttachmentDraft(entryId, readings);
+            }
+            finally
+            {
+                Release(collection);
+                Release(mail);
+                Release(items);
+                Release(drafts);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Why <see cref="SaveTaggedDraftWithNamedAttachments"/> refuses a request, or null when it may run. Pure,
+    /// so T1 drives every branch (<c>T1/AttachmentNameEncodingTests</c>): the subject must carry
+    /// <see cref="SubjectTag"/>; every attachment is a file or an embedded item, exactly one of the two, and only
+    /// a file takes a display name; and embedding an item needs this run's marker, strong enough for the S3
+    /// match, to prove the item is this run's own.
+    /// </summary>
+    internal static string? RefuseNamedAttachmentDraft(string? subject, IReadOnlyList<NamedAttachment>? attachments, string? uniqueMarker)
+    {
+        if (!CarriesSubjectTag(subject))
+        {
+            return "Test draft subject must carry the " + SubjectTag + " tag (S3).";
+        }
+
+        if (attachments == null || attachments.Count == 0)
+        {
+            return "A named-attachment draft needs at least one attachment.";
+        }
+
+        foreach (NamedAttachment attachment in attachments)
+        {
+            if ((attachment.Path == null) == (attachment.EmbeddedEntryId == null))
+            {
+                return "Each attachment is a file or an embedded item - exactly one of the two.";
+            }
+
+            if (attachment.EmbeddedEntryId != null && attachment.DisplayName != null)
+            {
+                return "An embedded item is named after its subject; only a file takes a display name.";
+            }
+        }
+
+        if (attachments.Any(a => a.EmbeddedEntryId != null) && (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12))
+        {
+            return "Embedding an item needs this run's marker, to prove the item is this run's (S3).";
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Creates ONE test folder with an EXACT name - one the product's own <c>move_mail</c> cannot
     /// make - and moves one tagged item of this run into it. For the folder-name encoding proof
@@ -4214,6 +4411,33 @@ public sealed record OutlookOwnSignatureReading(
 /// </summary>
 public sealed record TestFolderFiling(
     bool FolderCreated, string? FolderName, string? FolderEntryId, string? NewItemEntryId, string? Error);
+
+/// <summary>
+/// One attachment for <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/>: a FILE
+/// (<paramref name="Path"/>, whose name on disk becomes the attachment's file name), optionally shown under
+/// <paramref name="DisplayName"/>; or an embedded ITEM (<paramref name="EmbeddedEntryId"/>, this run's own
+/// tagged item in the same store), which Outlook names after its subject.
+/// </summary>
+public sealed record NamedAttachment(string? Path, string? DisplayName = null, string? EmbeddedEntryId = null)
+{
+    /// <summary>What was asked for, for the test's record.</summary>
+    public string Describe()
+    {
+        if (EmbeddedEntryId != null)
+        {
+            return "embedded item";
+        }
+
+        string file = "file '" + System.IO.Path.GetFileName(Path) + "'";
+        return DisplayName == null ? file : file + " shown as '" + DisplayName + "'";
+    }
+}
+
+/// <summary>What one named attachment holds after the draft's save, read back from Outlook.</summary>
+public sealed record NamedAttachmentReading(string Requested, string? StoredFileName, string? StoredDisplayName, string? Error);
+
+/// <summary>The draft <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/> saved, and what each attachment holds.</summary>
+public sealed record NamedAttachmentDraft(string EntryId, IReadOnlyList<NamedAttachmentReading> Attachments);
 
 /// <summary>
 /// What <see cref="LiveOutlookTestMailer.ReadStoreIdentity"/> read off a store (Q114): its
