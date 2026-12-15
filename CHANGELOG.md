@@ -347,22 +347,23 @@ published under the MIT License and stay under it.
   holds them to the short list of classes `Tools/Build/RiskyCalls.targets` names, each with the
   reason what it is given is safe. A risky call is a file or folder written, created, copied, moved
   or deleted, a Windows Search query, or a program started. A file opened only to read is not one,
-  nor a handle opened only to ask Windows about a file or a folder.
-  After the compiler, an MSBuild task built from `Tools/Build/RiskyCalls.cs` reads the assembly it
-  wrote, so a method group, a lambda, an async method, a P/Invoke and a late-bound COM call are seen
-  as a direct call is. The build fails on every such call outside the list, naming the method, the
-  call and, from a portable PDB, the file and line, and on an entry of the list that no longer holds.
-  It needs no package: MSBuild compiles it against the System.Reflection.Metadata it ships with. The
-  repository's `Directory.Build.targets` brings it into the add-in's old-style project and every MCP
-  server project; the test suite and the two test-machine tools, which never ship, are left out.
-  The list holds thirteen classes: the two search-index clients, which run only what `WsSqlBuilder`
-  builds; the audit log's two writers, and Outlook's start log beside it; the signature writer;
-  `ComposeDocument`, which writes and deletes only its own temporary draft bodies;
-  save_attachment's `AttachmentFileWriter`, which writes only into OutlookAI's download folder
-  (Q198 (a)); the COM host's supervisor; `PrivateRuntime`, which fetches the mail server's own
-  .NET runtime; and the add-in's Claude service, MCP registration and updater. Switched on, it found
-  no risky call in the five shipped assemblies outside those classes. `T1/RiskyCallScannerTests`
-  proves on 29 controls that it sees each shape of call and passes over the reads.
+  nor a handle opened only to ask Windows about a file or a folder. After the compiler, an MSBuild
+  task built from `Tools/Build/RiskyCalls.cs` reads the assembly it wrote, so a method group, a
+  lambda, an async method, a P/Invoke and a late-bound COM call are seen as a direct call is. The
+  build fails on every such call outside the list, naming the method, the call and, from a portable
+  PDB, the file and line, and on an entry of the list that no longer holds. It needs no package:
+  MSBuild compiles it against the System.Reflection.Metadata it ships with. The repository's
+  `Directory.Build.targets` brings it into the add-in's old-style project and every MCP server
+  project; the test suite and the two test-machine tools, which never ship, are left out. The list
+  holds fourteen classes: the two search-index clients, which run only what `WsSqlBuilder` builds;
+  the audit log's two writers, and Outlook's start log beside it; the signature writer;
+  `ComposeDocument`, which writes and deletes only its own temporary draft bodies; save_attachment's
+  `AttachmentFileWriter`, which writes only into OutlookAI's download folder (Q198 (a));
+  `RegisterAiTool`, which starts only the RegisterAI.exe the install carries (Q246); the COM host's
+  supervisor; `PrivateRuntime`, which fetches the mail server's own .NET runtime; and the add-in's
+  Claude service, MCP registration and updater. Switched on, it found no risky call in the five
+  shipped assemblies outside those classes. `T1/RiskyCallScannerTests` proves on 29 controls that it
+  sees each shape of call and passes over the reads.
 
 - 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
   The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.
