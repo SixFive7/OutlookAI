@@ -719,68 +719,97 @@ public sealed class SignatureManagerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(SignaturePolicySource.GroupPolicy)]
-    [InlineData(SignaturePolicySource.CloudPolicy)]
-    public void Policy_ADefaultAPolicyNames_RefusesADefaultChange(SignaturePolicySource source)
+    [InlineData(SignaturePolicySource.GroupPolicy, false)]
+    [InlineData(SignaturePolicySource.GroupPolicy, true)]
+    [InlineData(SignaturePolicySource.CloudPolicy, false)]
+    [InlineData(SignaturePolicySource.Preference, false)] // a deployed default: Outlook's own dialog shuts under it too (Q156 (d))
+    [InlineData(SignaturePolicySource.Preference, true)]
+    public void Policy_ADefaultASettingNames_RefusesEveryWrite_ForEitherScope(SignaturePolicySource source, bool namesReplies)
     {
-        // Q156: under a policy's default OutlookAI changes no account's default.
-        SeedSignature("S", withResources: false);
-        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
+        // Q228 (b): while a policy or a deployed setting names a default signature - for one scope is enough - nothing is
+        // created, changed or deleted and no default is set or cleared, the setting's signature or any other, for the
+        // scope the setting names or the other: Outlook's own Signatures dialog lets a user do none of it then.
+        SeedSignature("Corporate", withResources: false);
+        SeedSignature("Personal", withResources: true);
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", newMessage: "Personal");
+        FakeSignatureSettings settings = namesReplies
+            ? new FakeSignatureSettings().Policy(source, reply: "Corporate")
+            : new FakeSignatureSettings().Policy(source, newMessage: "Corporate");
+        Dictionary<string, byte[]> before = Directory.GetFiles(Dir, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
 
-        SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Manage(
-            SetDefault("S", Profile, "jan@example.com"), store, settings: new FakeSignatureSettings().Policy(source, newMessage: "Corporate")));
+        foreach (ManageSignatureRequest request in new[]
+        {
+            new ManageSignatureRequest { Action = "create", Name = "New one", BodyText = "x" },
+            new ManageSignatureRequest { Action = "update", Name = "Personal", BodyHtml = "<p>x</p>", BodyText = "x" },
+            new ManageSignatureRequest { Action = "update", Name = "Personal", Replace = new List<SignatureTextEdit> { new() { Find = "old", Replace = "new" } } },
+            new ManageSignatureRequest { Action = "delete", Name = "Personal" },
+            new ManageSignatureRequest { Action = "delete", Name = "corporate" },
+            SetDefault("Personal", Profile, "jan@example.com", "new"),
+            SetDefault("Personal", Profile, "jan@example.com", "reply"),
+            SetDefault("Personal", Profile, "jan@example.com", "both"),
+            new ManageSignatureRequest
+            {
+                Action = "clear_default", Name = "Personal", DefaultForProfile = Profile, DefaultForAccount = "jan@example.com", DefaultForScope = "new",
+            },
+        })
+        {
+            SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Manage(request, store, settings: settings));
+            Assert.Equal("default_set_by_policy", refusal.Reason);
+            Assert.Contains("'Corporate' for " + (namesReplies ? "replies and forwards" : "new messages"), refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("OutlookAI creates, changes or deletes no signature and sets or clears no default", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("Nothing was written.", refusal.Message, StringComparison.Ordinal);
+        }
 
-        Assert.Equal("default_set_by_policy", refusal.Reason);
-        Assert.Contains("does not change an account's default while such a setting names one", refusal.Message, StringComparison.Ordinal);
-        Assert.Contains("'Corporate'", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(before.Keys.OrderBy(k => k, StringComparer.Ordinal), Directory.GetFiles(Dir, "*", SearchOption.AllDirectories).OrderBy(k => k, StringComparer.Ordinal));
+        Assert.All(before, file => Assert.Equal(file.Value, File.ReadAllBytes(file.Key)));
         Assert.Empty(store.Writes);
-
-        // The scope the policy leaves alone is the account's to change.
-        Manage(SetDefault("S", Profile, "jan@example.com", "reply"), store, settings: new FakeSignatureSettings().Policy(source, newMessage: "Corporate"));
-        Assert.Equal(new[] { ("k", SignatureManager.ReplyForwardSignatureValueName, "S") }, store.Writes);
+        Assert.Empty(store.Clears);
+        Assert.False(Directory.Exists(_folder.BackupRoot), "a refusal comes before the backup");
     }
 
     [Fact]
-    public void Policy_ADeployedDefault_RefusesADefaultChangeToo_AsOutlooksOwnDialogDoes()
+    public void Policy_TheRefusal_NamesWhatTheSettingNames_AndWhere()
     {
-        // Q156 (d), measured 2026-11-18: under a default deployed in Outlook's Common\MailSettings, Outlook's own
-        // Signatures dialog shuts its default choice as under a policy, so OutlookAI changes no account's default there.
         SeedSignature("S", withResources: false);
-        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
-        FakeSignatureSettings deployed = new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed");
+        FakeSignatureSettings both = new FakeSignatureSettings()
+            .Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate")
+            .Policy(SignaturePolicySource.Preference, reply: "Deployed reply");
 
         SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Manage(
-            SetDefault("S", Profile, "jan@example.com", "both"), store, settings: deployed));
+            new ManageSignatureRequest { Action = "delete", Name = "S" }, settings: both));
 
-        Assert.Equal("default_set_by_policy", refusal.Reason);
-        Assert.Contains("a deployed Outlook setting (Common\\MailSettings) names the default signature for new messages", refusal.Message,
-            StringComparison.Ordinal);
-        Assert.Empty(store.Writes);
-
-        // The scope the setting leaves alone is the account's to change.
-        Manage(SetDefault("S", Profile, "jan@example.com", "reply"), store, settings: deployed);
-        Assert.Equal(new[] { ("k", SignatureManager.ReplyForwardSignatureValueName, "S") }, store.Writes);
+        Assert.StartsWith("Group Policy names the default signature 'Corporate' for new messages, and a deployed Outlook setting "
+            + "(Common\\MailSettings) 'Deployed reply' for replies and forwards, and while an administrator's setting names a default "
+            + "signature, OutlookAI creates", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("One message may still get another signature, or none", refusal.Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(Dir, "S.htm")));
     }
 
     [Theory]
-    [InlineData(SignaturePolicySource.GroupPolicy)]
-    [InlineData(SignaturePolicySource.Preference)]
-    public void Policy_TheSignatureASettingNames_CannotBeDeleted(SignaturePolicySource source)
+    [MemberData(nameof(SignatureEnvironmentTests.ValuesThatNameNothing), MemberType = typeof(SignatureEnvironmentTests))]
+    public void Policy_AValueThatNamesNothing_LocksNothing(object value)
     {
-        SeedSignature("Corporate", withResources: false);
+        // A false positive here would make manage_signature read-only: an empty or blank value, or one of another type
+        // than a string, names no signature (SignaturePolicy.Read), so nothing is refused for it.
+        Manage(new ManageSignatureRequest { Action = "create", Name = "Allowed", BodyText = "x" },
+            settings: new FakeSignatureSettings().DefaultValuesEverywhere(value));
+        Assert.True(File.Exists(Path.Combine(Dir, "Allowed.htm")));
+    }
 
-        SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Manage(
-            new ManageSignatureRequest { Action = "delete", Name = "corporate" },
-            settings: new FakeSignatureSettings().Policy(source, reply: "Corporate")));
+    [Fact]
+    public void Policy_WithNoSettingNamingADefault_EveryWriteIsAllowed()
+    {
+        // The other direction of Q228 (b), as the dialog opens everything without a setting: a DisableSignatures of 0
+        // changes nothing either.
+        FakeSignatureSettings settings = new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: false);
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
 
-        Assert.Equal("signature_forced_by_policy", refusal.Reason);
-        Assert.Contains("deleting it would leave the setting naming a signature that is not there", refusal.Message, StringComparison.Ordinal);
-        Assert.True(File.Exists(Path.Combine(Dir, "Corporate.htm")));
+        Manage(new ManageSignatureRequest { Action = "create", Name = "Mine", BodyText = "x" }, store, settings: settings);
+        Manage(SetDefault("Mine", Profile, "jan@example.com", "both"), store, settings: settings);
+        Manage(new ManageSignatureRequest { Action = "delete", Name = "Mine" }, store, settings: settings);
 
-        // Any other signature may still go.
-        SeedSignature("Personal", withResources: false);
-        Manage(new ManageSignatureRequest { Action = "delete", Name = "Personal" }, settings: new FakeSignatureSettings().Policy(source, reply: "Corporate"));
-        Assert.False(File.Exists(Path.Combine(Dir, "Personal.htm")));
+        Assert.False(File.Exists(Path.Combine(Dir, "Mine.htm")));
+        Assert.Contains(("k", SignatureManager.NewSignatureValueName, "Mine"), store.Writes);
     }
 
     // ------------------------------------------------------------------ roaming (Q152)

@@ -175,6 +175,32 @@ public sealed class LiveSignatureSettingsTests
             SignatureRefusedException locked = Assert.Throws<SignatureRefusedException>(() => SetDefault(own.Name, running, hubRow.Account, "new"));
             Assert.Equal("default_set_by_policy", locked.Reason);
 
+            // Q228 (b): nor is anything else written while it names one - no signature created, changed or deleted, the
+            // setting's or another, and no default for the scope it leaves alone. Each refusal comes before anything is
+            // written; a create that went through all the same would go with `deployed`, whose name it starts with.
+            string notCreated = deployed.Name + "-New";
+            foreach (ManageSignatureRequest refused in new[]
+            {
+                new ManageSignatureRequest { Action = "create", Name = notCreated, BodyText = "G2 " + Marker },
+                new ManageSignatureRequest { Action = "update", Name = own.Name, Replace = new[] { new SignatureTextEdit { Find = own.BodyMarker, Replace = "G2 changed" } } },
+                new ManageSignatureRequest { Action = "delete", Name = own.Name },
+                new ManageSignatureRequest { Action = "delete", Name = deployed.Name },
+                new ManageSignatureRequest
+                {
+                    Action = "set_default", Name = own.Name, DefaultForProfile = running, DefaultForAccount = hubRow.Account, DefaultForScope = "reply",
+                },
+            })
+            {
+                SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Service.ManageSignature(refused));
+                Assert.Equal("default_set_by_policy", refusal.Reason);
+            }
+
+            Assert.False(File.Exists(Path.Combine(SignatureCatalog.DefaultSignatureDirectory, notCreated + ".htm")), "a refused create wrote a signature");
+            Assert.Contains(own.BodyMarker, File.ReadAllText(own.FilePath), StringComparison.Ordinal);
+            Assert.True(File.Exists(deployed.FilePath), "a refused delete removed the setting's signature");
+            _output.WriteLine("MEASURED G2: with the deployed default written, manage_signature refused create, update, delete and a default "
+                + "for the other scope (default_set_by_policy), and the signature folder kept both test signatures as they were");
+
             DraftOutcome byDefault = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
                 _fixture.TaggedSubject("g2-own-default"), "G2 own default " + Marker, display: false, signature: null);
@@ -410,12 +436,13 @@ public sealed class LiveSignatureSettingsTests
     /// Q156, decided by the maintainer 2026-11-18 ((d) of the measurement's decisions): with the same signature setting
     /// made before Outlook started, what Outlook's OWN Signatures dialog lets a user do - read by the runner before the
     /// suite (<c>Testbed/guest/Measure-SignatureDialog.ps1</c>, closed as Cancel does), handed over in
-    /// <see cref="LiveSignatureSettingsStep.DialogVariableName"/> - and that OutlookAI allows the same: a default the
-    /// dialog's New messages or Replies/forwards box will not let a user change is one manage_signature refuses to change
-    /// (<see cref="SignaturePolicy.TakesDefault"/>), and a signature the dialog's Delete button will not delete is one
-    /// manage_signature refuses to delete (<see cref="SignaturePolicy.LocksSignature"/>). Read-only: OutlookAI's side is
-    /// the decision it takes, asked of the policy it reads. MEASURED lines first, then the contract. A run without the
-    /// step proves nothing.
+    /// <see cref="LiveSignatureSettingsStep.DialogVariableName"/> - and that OutlookAI allows the same (Q228 (b)): while the
+    /// dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut, manage_signature
+    /// refuses every write - a default changed, a signature created, edited, renamed or deleted - and while they are
+    /// open it refuses none for the setting (<see cref="SignaturePolicy.LocksSignatures"/>, the rule the refusal itself
+    /// asks, which T1 <c>SignatureManagerTests</c> holds to every action). Read-only: OutlookAI's side is the decision it
+    /// takes, asked of the policy it reads. MEASURED lines first, then the contract. A run without the step proves
+    /// nothing.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -490,9 +517,10 @@ public sealed class LiveSignatureSettingsTests
 
         _output.WriteLine($"MEASURED {scenario} Signatures dialog: {dialog.Controls.Count} named controls - "
             + string.Join(" | ", dialog.Controls.Select(c => c.Type + " '" + c.Name + "'" + (c.Enabled == false ? " disabled" : string.Empty))));
-        _output.WriteLine($"MEASURED {scenario}: OutlookAI {(policy.TakesDefault(false) ? "refuses" : "allows")} a change of the new-mail default, "
-            + $"{(policy.TakesDefault(true) ? "refuses" : "allows")} one of the reply default; it refuses to delete "
-            + (roles.Keys.Where(policy.LocksSignature).DefaultIfEmpty("none of them").Aggregate((a, b) => a + ", " + b)));
+        _output.WriteLine($"MEASURED {scenario}: OutlookAI "
+            + (policy.LocksSignatures
+                ? "refuses every manage_signature write - " + policy.DescribeNamedDefaults()
+                : "refuses no manage_signature write for a setting - none names a default"));
 
         // The reading is whole, and the probe pressed nothing: the folder is as it was, and without a setting - the
         // control - so is every signature default. Under a setting the dialog rewrites the defaults as it opens,
@@ -507,26 +535,25 @@ public sealed class LiveSignatureSettingsTests
                 + string.Join(", ", dialog.DefaultsChanges));
         }
 
-        Assert.True(dialog.NewMessages?.Enabled != null && dialog.RepliesForwards?.Enabled != null && dialog.SignatureList?.Enabled != null,
-            "the dialog's default boxes or its signature list could not be read");
+        Assert.True(dialog.NewMessages?.Enabled != null && dialog.RepliesForwards?.Enabled != null && dialog.SignatureList?.Enabled != null
+            && dialog.NewButton?.Enabled != null,
+            "the dialog's default boxes, its signature list or its New button could not be read");
 
-        // THE CONTRACT: OutlookAI refuses what Outlook's own dialog will not let a user do, and allows what it does - a
-        // change of each scope's default, and deleting the signature the setting names, which a user can do only from
-        // the signature list.
-        bool newLocked = dialog.NewMessages!.Enabled == false;
-        bool replyLocked = dialog.RepliesForwards!.Enabled == false;
-        bool listShut = dialog.SignatureList!.Enabled == false;
-        Assert.True(newLocked == policy.TakesDefault(false),
-            $"the dialog's New messages box is {(newLocked ? "disabled" : "enabled")}, and OutlookAI "
-            + $"{(policy.TakesDefault(false) ? "refuses" : "allows")} a change of the new-mail default");
-        Assert.True(replyLocked == policy.TakesDefault(true),
-            $"the dialog's Replies/forwards box is {(replyLocked ? "disabled" : "enabled")}, and OutlookAI "
-            + $"{(policy.TakesDefault(true) ? "refuses" : "allows")} a change of the reply default");
-        foreach (string name in new[] { policy.NewMessage, policy.ReplyForward }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+        // THE CONTRACT (Q228 (b)): OutlookAI refuses what Outlook's own dialog will not let a user do, and allows what it
+        // does - a change of each scope's default in its two boxes, a new signature with its New button, and editing,
+        // renaming or deleting one, which a user can do only after picking it from its signature list.
+        string verdict = policy.LocksSignatures ? "refuses every write" : "refuses no write for a setting";
+        foreach ((string what, SignatureDialogControl control) in new[]
         {
-            Assert.True(listShut == policy.LocksSignature(name),
-                $"the dialog's signature list is {(listShut ? "disabled, so no signature can be deleted there" : "enabled")}, and OutlookAI "
-                + $"{(policy.LocksSignature(name) ? "refuses" : "allows")} deleting '{name}', which the setting names");
+            ("New messages box", dialog.NewMessages!),
+            ("Replies/forwards box", dialog.RepliesForwards!),
+            ("signature list", dialog.SignatureList!),
+            ("New button", dialog.NewButton!),
+        })
+        {
+            bool shut = control.Enabled == false;
+            Assert.True(shut == policy.LocksSignatures,
+                $"the dialog's {what} is {(shut ? "disabled" : "enabled")}, and OutlookAI {verdict} (SignaturePolicy.LocksSignatures)");
         }
     }
 

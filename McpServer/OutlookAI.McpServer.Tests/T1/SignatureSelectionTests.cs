@@ -298,10 +298,15 @@ public sealed class SignatureSelectionTests : IDisposable
         }
 
         Assert.Equal("Home", Decide(environment, SignatureRequest.Named("Office"), false, "Outlook").Suggestion);
-        Assert.True(SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null), "Outlook").DefaultsForced);
+
+        // And the add-in's own choice for one message chooses from the same signatures as without the policy (Q231).
+        SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null), "Outlook");
+        Assert.False(candidates.SignaturesDisabled);
+        Assert.Contains(candidates.Usable, s => s.Name == "Office");
+        Assert.Contains(candidates.Usable, s => s.Name == "Corporate");
     }
 
-    // ------------------------------------------------------------------ the add-in's future pick (Q158/Q162 (b))
+    // ------------------------------------------------------------------ the add-in's own choice (Q158, Q162 (b))
 
     [Fact]
     public void Candidates_WhatAnAccountMayChooseFrom()
@@ -318,7 +323,6 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Contains(candidates.Usable, s => s.Name == "Roam (jan@example.com)");
         Assert.DoesNotContain(candidates.Usable, s => s.Name == "Roam (other@example.com)");
         Assert.False(candidates.SignaturesDisabled);
-        Assert.False(candidates.DefaultsForced);
     }
 
     [Fact]
