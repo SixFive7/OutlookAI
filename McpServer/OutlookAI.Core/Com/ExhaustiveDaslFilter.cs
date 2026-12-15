@@ -15,6 +15,14 @@ namespace OutlookAI.Core.Com
         /// semantics, fast even on big folders. Supported in Restrict/GetTable (NOT
         /// Find/FindRow); gated on <c>Store.IsInstantSearchEnabled</c> and
         /// feature-detected at runtime (v3.MD section 12).
+        /// <para>
+        /// Outlook answers these clauses from Windows Search's index - Microsoft calls them
+        /// "content indexer keywords" - so a mail the indexer has not taken yet does not match:
+        /// one just arrived or filed, or any mail of a store whose index is still being built,
+        /// which <c>IsInstantSearchEnabled</c> reports as enabled all the same. Seen 2026-12-15
+        /// on the indexed guest: six drafts filed seconds before a scan were not found until
+        /// the index had them (Docs/completeness-gaps.md F6).
+        /// </para>
         /// </summary>
         CiPhraseMatch = 0,
 
@@ -180,6 +188,35 @@ namespace OutlookAI.Core.Com
             }
 
             return sql.ToString();
+        }
+
+        /// <summary>
+        /// Whether the <see cref="ExhaustiveEngine.CiPhraseMatch"/> filter for <paramref name="terms"/> holds a
+        /// <c>ci_phrasematch</c> clause at all: true when at least one term is a whole word. Those clauses are the
+        /// only part of the restriction Outlook answers from Windows Search's index - the date bounds,
+        /// <see cref="AdmitEveryClassClause"/> and every <c>like</c> clause are evaluated by the store against the
+        /// folder's own contents - so they are what makes a scan of a store with Instant Search miss mail the indexer
+        /// has not taken yet (Docs/completeness-gaps.md F6). Prefix terms alone (<c>stem*</c>), or no terms, build the
+        /// same filter under both engines, and the scan runs and reports that filter as <c>like</c>: it used to report
+        /// <c>ci_phrasematch</c>, and with it whole-word matching, for a match that was a substring match.
+        /// </summary>
+        public static bool MatchesThroughContentIndex(IReadOnlyList<string>? terms)
+        {
+            if (terms == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < terms.Count; i++)
+            {
+                string term = terms[i]?.Trim() ?? string.Empty;
+                if (term.Length > 0 && !term.EndsWith("*", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string BuildTermClause(string term, ExhaustiveEngine engine, SearchIn searchIn)

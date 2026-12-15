@@ -21,8 +21,11 @@ namespace OutlookAI.Core.Services
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
         /// <summary>
-        /// True = folder/date-bounded COM scan that BYPASSES the index (correctness
-        /// beats speed; also works when the SystemIndex is broken). Requires a store
+        /// True = folder/date-bounded COM scan in place of the index query (correctness
+        /// beats speed; also works when the SystemIndex query is broken). On a store with
+        /// Instant Search its whole-word terms still go through Windows Search's index
+        /// (ci_phrasematch), so mail not yet indexed is not found (Docs/completeness-gaps.md
+        /// F6). Requires a store
         /// plus a bound (folder or after date) to avoid multi-minute scans. False
         /// (default) = index search + freshness gap-sweep, merged and deduped (D19/D34).
         /// </summary>
@@ -768,7 +771,12 @@ namespace OutlookAI.Core.Services
     /// <summary>Exhaustive-scan diagnostics attached to exhaustive:true results.</summary>
     public sealed class ExhaustiveInfo
     {
-        /// <summary>Term engine used: "ci_phrasematch" (index-backed DASL), "like" (substring scan), or "ci_phrasematch+like".</summary>
+        /// <summary>
+        /// Term engine used: "ci_phrasematch" (index-backed DASL), "like" (substring scan), or "ci_phrasematch+like".
+        /// "ci_phrasematch" means Windows Search's index answered the terms, so mail it has not indexed yet was not
+        /// matched (Docs/completeness-gaps.md F6). "like" also for a scan whose terms are all prefix terms, or that has
+        /// none: no ci_phrasematch clause ran (since 2026-12-15; they were reported as "ci_phrasematch").
+        /// </summary>
         public string Engine { get; set; } = string.Empty;
 
         /// <summary>Store.IsInstantSearchEnabled as reported by Outlook (the ci_* gate).</summary>
@@ -1001,7 +1009,10 @@ namespace OutlookAI.Core.Services
         /// wrong way round: an agent reading <c>sweep.attachmentTextCovered: false</c> and
         /// nothing on the exhaustive block could reasonably conclude that switching to
         /// <c>exhaustive:true</c> would find the attachment. It will not - only the index tier
-        /// ever reads attachment text, and exhaustive mode is the one that bypasses it.
+        /// ever reads attachment text. Exhaustive mode does not query that tier, and where its
+        /// terms do go through Windows Search's index - <c>ci_phrasematch</c> on a store with
+        /// Instant Search (Docs/completeness-gaps.md F6) - they are matched against the subject
+        /// and the plain-text body only.
         /// </para>
         /// </summary>
         public bool? AttachmentTextCovered { get; set; }
@@ -1077,7 +1088,7 @@ namespace OutlookAI.Core.Services
 
     /// <summary>
     /// What the INDEX TIER did on this search: present on every non-exhaustive search,
-    /// absent on an exhaustive one, which bypasses the index by design.
+    /// absent on an exhaustive one, which does not run the index tier's query.
     /// <para>
     /// It exists because these three numbers were computed on every search and reached
     /// nobody. <c>IndexSearchResult.RowsDropped</c> was the count of what the tier refused,

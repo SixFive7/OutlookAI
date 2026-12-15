@@ -1097,7 +1097,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Folders where both filter engines failed.</summary>
         public int FoldersSkipped { get; }
 
-        /// <summary>"ci_phrasematch", "like", or "ci_phrasematch+like" (per-folder downgrades).</summary>
+        /// <summary>
+        /// "ci_phrasematch", "like", or "ci_phrasematch+like" (per-folder downgrades). "ci_phrasematch" only when a
+        /// ci_phrasematch clause ran - a whole-word term on a store with Instant Search - so prefix terms alone, or no
+        /// terms, read "like" (2026-12-15, Docs/completeness-gaps.md F6).
+        /// </summary>
         public string Engine { get; }
 
         /// <summary>Store.IsInstantSearchEnabled as reported by Outlook.</summary>

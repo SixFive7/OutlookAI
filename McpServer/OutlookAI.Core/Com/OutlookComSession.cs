@@ -8603,10 +8603,12 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Exhaustive folder/date-bounded COM scan (search exhaustive:true): filters each
         /// mail folder in scope with a DASL restriction via Folder.GetTable -
-        /// ci_phrasematch when Store.IsInstantSearchEnabled (feature-detected, per-folder
-        /// LIKE downgrade on failure; v3.MD section 12: ci_* is valid in Restrict/GetTable
-        /// only), plain LIKE otherwise. Matches are opened for authoritative snapshots
-        /// carrying REAL EntryIDs. Scope = one folder (path given) or every folder of the
+        /// ci_phrasematch for whole-word terms when Store.IsInstantSearchEnabled
+        /// (feature-detected, per-folder LIKE downgrade on failure; v3.MD section 12: ci_* is
+        /// valid in Restrict/GetTable only), plain LIKE otherwise. ci_phrasematch is answered
+        /// from Windows Search's index, so on such a store mail the indexer has not taken yet
+        /// is not matched (Docs/completeness-gaps.md F6). Matches are opened for authoritative
+        /// snapshots carrying REAL EntryIDs. Scope = one folder (path given) or every folder of the
         /// store. Bounded by <paramref name="maxItems"/> and <paramref name="timeBudgetMs"/>.
         /// <paramref name="searchIn"/> selects which properties the terms must appear in
         /// (subject and/or body) - the same three scopes the index tier offers (D40).
@@ -8747,7 +8749,12 @@ namespace OutlookAI.Core.Com
                     BeforeUtc = beforeUtc,
                     SearchIn = searchIn,
                     InstantSearch = instantSearch,
-                    CiFilter = instantSearch
+
+                    // Only a whole-word term puts a ci_phrasematch clause in the filter; prefix terms alone, or none,
+                    // build the same filter under both engines. Without a ci clause there is no ci filter, so the scan
+                    // runs, and reports, LIKE - it reported ci_phrasematch, and whole-word matching, for a substring
+                    // match (2026-12-15, Docs/completeness-gaps.md F6).
+                    CiFilter = instantSearch && ExhaustiveDaslFilter.MatchesThroughContentIndex(terms)
                         ? ExhaustiveDaslFilter.Build(terms, sinceUtc, beforeUtc, ExhaustiveEngine.CiPhraseMatch, searchIn)
                         : null,
                     LikeFilter = ExhaustiveDaslFilter.Build(terms, sinceUtc, beforeUtc, ExhaustiveEngine.Like, searchIn),
