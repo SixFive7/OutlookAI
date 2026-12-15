@@ -246,34 +246,13 @@ if ($codeStatuses -and $serverRow) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 7. The ADD-IN's registration status vocabulary.
-#    McpRegistrationService.Status* == the list McpServer/README.md publishes for
-#    registration.addInStatus. A DIFFERENT vocabulary from #6, for a different field, and the one
-#    with weaker protection of the two: the server surfaces these strings VERBATIM (it never
-#    compares them against anything), so no compilation anywhere can notice a rename - the add-in
-#    keeps writing, the server keeps reporting, and only the published meaning is wrong. That is
-#    also why the docs are the second copy again: Markdown cannot read a C# constant.
-#
-#    Compared as a SET, in both directions, because both directions are real failures here: a
-#    RENAMED code leaves the README describing a value the add-in no longer writes, and an ADDED
-#    one (awaiting_choice was missing from this list until it was added by hand) leaves an agent
-#    reading a status the reference does not explain.
+# 7. Retired 2026-12-15. It held McpRegistrationService's status codes to the list McpServer/README.md
+#    published for outlook_health's registration.addInStatus. The maintainer's answer to Q250 and Q252
+#    took the add-in's own Claude Code registration out - RegisterAI keeps every app as OutlookAI
+#    Settings say - and with it those codes and that field. The words that took their place, each app's
+#    last pass and outcome, are held to the README's lists by T1 McpClientRegistrarTests. The number
+#    stays empty, so the checks after it keep the numbers the code and the documents cite.
 # ---------------------------------------------------------------------------------------------
-$script:Checks++
-$addInStatuses = Get-PinnedAll 'Services/McpRegistrationService.cs' `
-    '(?m)^\s*internal const string Status[A-Za-z]+\s*=\s*"([^"]+)"\s*;' 'add-in status codes (McpRegistrationService.cs)'
-$addInDocList = Get-Pinned 'McpServer/README.md' `
-    'Status codes:\s*([^.]*)\.' 'add-in status codes (McpServer/README.md)'
-if ($addInStatuses -and $addInDocList) {
-    $docStatuses = @([regex]::Matches($addInDocList, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-    $left = (@($addInStatuses) | Sort-Object) -join ','
-    $right = (@($docStatuses) | Sort-Object) -join ','
-    if ($left -cne $right) {
-        Fail "add-in status vocabulary (McpServer/README.md)" "McpRegistrationService writes {$left} but McpServer/README.md documents {$right} for outlook_health's registration.addInStatus. The server passes this string through untouched, so nothing else in the product can notice the difference."
-    } else {
-        Pass "add-in status vocabulary (McpServer/README.md)" $left
-    }
-}
 
 # ---------------------------------------------------------------------------------------------
 # 8. The mail server's private .NET runtime (Q172, decided by the maintainer 2026-11-18).

@@ -10,17 +10,17 @@ namespace OutlookAI.RuntimeSetup
     /// download would be. Everything else is <see cref="PrivateRuntime"/>'s: this reads the arguments
     /// and nothing more.
     /// <para>
-    /// Setup runs it for one more step, with <c>--register-codex install|update</c> and, from the
-    /// uninstaller, <c>--unregister-codex</c>: the mail server's entry in the ChatGPT app (Q246),
-    /// which is <see cref="CodexRegistrationStep"/>'s.
+    /// Setup runs it for one more step, with <c>--reconcile-clients install|update</c> and, from the
+    /// uninstaller, <c>--unregister-clients</c>: the mail server's entries in Claude Code and the ChatGPT
+    /// app (Q246, Q250, Q252), which are <see cref="McpClientsStep"/>'s.
     /// </para>
     /// </summary>
     internal static class Program
     {
         private static int Main(string[] args)
         {
-            if (CodexRegistrationStep.Wants(args))
-                return CodexRegistrationStep.Run(args);
+            if (McpClientsStep.Wants(args))
+                return McpClientsStep.Run(args);
 
             string? from = null;
             if (args.Length == 2 && args[0] == "--from" && args[1].Length > 0)

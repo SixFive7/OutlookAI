@@ -525,9 +525,8 @@ namespace OutlookAI.Core.Services
         // The registration.status vocabulary. These five strings are also PUBLISHED - README.md
         // lists them for agents and McpServer/README.md explains each one - and Markdown cannot
         // read a C# constant, so Tools/Checks/check-pinned-constants.ps1 (#6) compares the two
-        // rather than leaving it to memory. Note this set is the SERVER's own verdict about
-        // ~/.claude.json; the add-in's own status codes (McpRegistrationService.Status*, surfaced
-        // here verbatim as AddInStatus) are a different vocabulary for a different field.
+        // rather than leaving it to memory. This set is the SERVER's own verdict about Claude Code's
+        // user configuration; what RegisterAI reads every app to hold is registration.registerAi.
 
         /// <summary>registration.status: the registered command IS the running executable.</summary>
         public const string RegistrationOk = "ok";
@@ -578,8 +577,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The observed registration plus what the add-in last recorded. Never throws, and
-        /// never writes: health only ever reports on this file, the add-in owns repairing it.
+        /// The observed registration in Claude Code's user configuration. Never throws, and never
+        /// writes: health only ever reports on the file. What keeps it registered is the reconcile setup
+        /// and the add-in run through RegisterAI (registration.registerAi); until 2026-12-15 the add-in
+        /// wrote the file itself and recorded its own status beside it, which this reported too.
         /// </summary>
         public static McpRegistrationHealthView ReadMcpRegistration(string? runningFrom)
         {
@@ -590,42 +591,13 @@ namespace OutlookAI.Core.Services
             view.Status = readable
                 ? DescribeMcpRegistration(view.RegisteredCommand, runningFrom)
                 : RegistrationUnreadable;
-
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(McpRegistrationKeyPath, writable: false))
-                {
-                    if (key != null)
-                    {
-                        // Value names from the shared contract - the add-in's Persist() writes
-                        // these very constants.
-                        view.AddInStatus = key.GetValue(Contract.McpStatusValueName) as string;
-                        view.AddInLastReconcileUtc = key.GetValue(Contract.McpLastReconcileUtcValueName) as string;
-                        view.AddInResolvedServerPath = key.GetValue(Contract.McpResolvedServerPathValueName) as string;
-                        object? healed = key.GetValue(Contract.McpHealedValueName);
-                        if (healed is int healedInt)
-                        {
-                            view.AddInHealed = healedInt != 0;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                // Leave the add-in fields null; the observed status above still stands.
-            }
-
-            if (string.IsNullOrEmpty(view.AddInStatus)) view.AddInStatus = null;
-            if (string.IsNullOrEmpty(view.AddInLastReconcileUtc)) view.AddInLastReconcileUtc = null;
-            if (string.IsNullOrEmpty(view.AddInResolvedServerPath)) view.AddInResolvedServerPath = null;
-
             return view;
         }
 
         /// <summary>
-        /// The registration.registerAi block (Q246): what RegisterAI reads each app to hold under
-        /// OutlookAI's name, at most <see cref="McpClientStatusCache.MaxAge"/> old, and the record of the
-        /// last pass in Codex. <b>It never runs RegisterAI</b> (the coordinator's rule of 2026-12-15, under
+        /// The registration.registerAi block (Q246, Q250, Q252): what OutlookAI Settings keep each app at,
+        /// what RegisterAI reads each app to hold under OutlookAI's name, at most
+        /// <see cref="McpClientStatusCache.MaxAge"/> old, and each app's last check. <b>It never runs RegisterAI</b> (the coordinator's rule of 2026-12-15, under
         /// the maintainer's): agents call outlook_health often and on a budget of seconds, and a RegisterAI
         /// run starts Codex's command line. The reading comes from <see cref="McpClientStatusCache"/>, which
         /// every process of the user shares; when it is older, or there is none, one is started in the
@@ -637,11 +609,15 @@ namespace OutlookAI.Core.Services
         {
             string? installDir = McpClientRegistrar.InstalledDirectory() ?? InstallDirOf(runningFrom);
             McpClientStatusSnapshot? snapshot = installDir == null ? null : StatusCacheFor(installDir).Current();
+            var lastPasses = new Dictionary<string, McpClientPassReport?>(StringComparer.Ordinal);
+            foreach (string client in McpClients.All)
+                lastPasses[client] = McpClientRecord.Read(client);
             return ReadRegisterAi(
                 installDir,
                 installDir == null ? null : RegisterAiTool.PathUnder(installDir),
                 snapshot,
-                McpClientRecord.Read(McpClients.Codex));
+                McpClientSettingsStore.Read(),
+                lastPasses);
         }
 
         private static readonly object StatusCacheGate = new object();
@@ -664,21 +640,45 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>The block from its inputs (pure, T1-pinned).</summary>
-        public static RegisterAiHealthView ReadRegisterAi(string? installDir, string? registerAiPath, McpClientStatusSnapshot? snapshot, McpClientPassReport? codexLastPass)
+        public static RegisterAiHealthView ReadRegisterAi(
+            string? installDir,
+            string? registerAiPath,
+            McpClientStatusSnapshot? snapshot,
+            McpClientSettings settings,
+            IReadOnlyDictionary<string, McpClientPassReport?> lastPasses)
         {
             var view = new RegisterAiHealthView
             {
                 InstallDir = installDir,
-                CodexLastPass = codexLastPass == null ? null : new RegisterAiPassHealthView
-                {
-                    Pass = McpClientPassReport.Word(codexLastPass.Pass),
-                    Outcome = McpClientPassReport.Word(codexLastPass.Outcome),
-                    Action = codexLastPass.Action,
-                    Detail = codexLastPass.Detail,
-                    Command = codexLastPass.Command,
-                    Utc = codexLastPass.Utc == default(DateTime) ? null : DateTime.SpecifyKind(codexLastPass.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                },
+                Settings = McpClients.All
+                    .Select(client => new RegisterAiSettingHealthView
+                    {
+                        Client = client,
+                        Registered = settings.Wants(client),
+                        ToolApproval = client == McpClients.Codex ? settings.CodexToolApproval : null,
+                    })
+                    .ToList(),
             };
+
+            var passes = new List<RegisterAiPassHealthView>();
+            foreach (string client in McpClients.All)
+            {
+                McpClientPassReport? last;
+                if (lastPasses == null || !lastPasses.TryGetValue(client, out last) || last == null)
+                    continue;
+                passes.Add(new RegisterAiPassHealthView
+                {
+                    Client = client,
+                    Pass = McpClientPassReport.Word(last.Pass),
+                    Outcome = McpClientPassReport.Word(last.Outcome),
+                    Action = last.Action,
+                    Detail = last.Detail,
+                    Command = last.Command,
+                    Utc = last.Utc == default(DateTime) ? null : DateTime.SpecifyKind(last.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                });
+            }
+
+            view.LastPasses = passes.Count > 0 ? passes : null;
 
             if (installDir == null || snapshot == null)
             {
@@ -716,6 +716,7 @@ namespace OutlookAI.Core.Services
                         ClientPath = r.ClientPath,
                         Error = r.Error,
                         Advice = r.AdviceCodes.Count > 0 ? r.AdviceCodes : null,
+                        ToolApproval = r.CodexToolApproval,
                     })
                     .ToList();
             }

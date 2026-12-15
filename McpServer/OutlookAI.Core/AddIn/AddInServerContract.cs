@@ -145,35 +145,25 @@ namespace OutlookAI.Core.AddIn
         public const string DisableServerAssistedSearchValueName = "DisableServerAssistedSearch";
 
         // ===== HKCU\Software\OutlookAI\Mcp =====
-        // Written by McpRegistrationService on every reconcile; read by
-        // HealthReporting.ReadMcpRegistration so outlook_health can report what the add-in did
-        // instead of guessing. This key IS the contract - see McpServer/README.md.
+        // Until 2026-12-15 the add-in's own registration reconcile for Claude Code wrote its status here
+        // (Status, Detail, Command, ResolvedServerPath, Healed), and outlook_health reported it. Since the
+        // maintainer's answer to Q250 and Q252 RegisterAI writes every app's entry, and the per-app
+        // settings and records are under Clients, below. Two values remain:
 
         /// <summary>The MCP registration key, under HKEY_CURRENT_USER.</summary>
         public const string McpKeyPath = AppKeyPath + @"\Mcp";
 
-        /// <summary>String: one of McpRegistrationService's status codes.</summary>
-        public const string McpStatusValueName = "Status";
-
-        /// <summary>String: the human-readable detail behind that status (shown in Settings).</summary>
-        public const string McpDetailValueName = "Detail";
-
-        /// <summary>String: the command currently registered in the Claude Code configuration.</summary>
-        public const string McpCommandValueName = "Command";
-
-        /// <summary>String: the installed server path the reconcile resolved, when it found one.</summary>
-        public const string McpResolvedServerPathValueName = "ResolvedServerPath";
-
-        /// <summary>DWORD: whether that reconcile had to rewrite the registration.</summary>
-        public const string McpHealedValueName = "Healed";
-
-        /// <summary>String: ISO 8601 ("o") timestamp of the last reconcile.</summary>
+        /// <summary>
+        /// String: ISO 8601 ("o") UTC time of the add-in's last start, written once its reconcile of the
+        /// apps' registrations is done, failed or not. Nothing in the product reads it; the testbed's
+        /// <c>Install-OutlookAIAddIn.ps1</c> tells by it that the add-in started.
+        /// </summary>
         public const string McpLastReconcileUtcValueName = "LastReconcileUtc";
 
         /// <summary>
-        /// Tri-state DWORD opt-in for user-scope registration: 1 on, 0 off, ABSENT never decided.
-        /// The absent state is what separates "the user does not want this" from "the user has
-        /// not been asked yet", and only the first may be acted on.
+        /// The add-in's old tri-state DWORD opt-in for Claude Code: 1 on, 0 off, ABSENT never asked.
+        /// Nothing writes it since 2026-12-15; <c>McpClientSettingsStore</c> reads its 0, so a user who
+        /// said no to the old question keeps that no while Claude Code's own switch was never set.
         /// </summary>
         public const string McpGlobalRegistrationValueName = "GlobalRegistrationEnabled";
 
@@ -185,14 +175,37 @@ namespace OutlookAI.Core.AddIn
         public const string InstallDirValueName = "InstallDir";
 
         // ===== HKCU\Software\OutlookAI\Mcp\Clients\<client> =====
-        // Written by McpClientRecord after every registration pass in another app (Q246): setup's at
-        // install, update and uninstall, through OutlookAI.RuntimeSetup, and OutlookAI Settings' Register
-        // and Remove. Read by OutlookAI Settings and by HealthReporting for outlook_health's
-        // registration.codexLastPass. A record for a person: the client's own configuration is what is
-        // registered, and nothing decides anything from this key.
+        // One subkey per app, named by RegisterAI's id for it (claude-code, codex). Two kinds of value:
+        //
+        // The SETTINGS a person chose in OutlookAI Settings (the maintainer's answer of 2026-12-15, Q250
+        // and Q252): whether OutlookAI keeps itself registered in that app, and for Codex its approval
+        // line. Read by McpClientSettingsStore wherever the registration is reconciled - setup's helper at
+        // install and update, the add-in at every Outlook start, Settings when one changes - and by
+        // outlook_health.
+        //
+        // The RECORD of the last pass, written by McpClientRecord after every reconcile, and read by
+        // OutlookAI Settings and by HealthReporting for outlook_health's registration.registerAi. A record
+        // for a person: nothing decides anything from it.
 
-        /// <summary>The key holding one subkey per client, named by RegisterAI's id for it (<c>codex</c>).</summary>
+        /// <summary>The key holding one subkey per client, named by RegisterAI's id for it.</summary>
         public const string McpClientsKeyPath = McpKeyPath + @"\Clients";
+
+        /// <summary>
+        /// DWORD on a client's subkey: 1 keeps OutlookAI registered in that app, 0 keeps it out. ABSENT
+        /// is on - the default, in the maintainer's words "if enabled ... and by default it is" - except
+        /// for Claude Code where the add-in's old <see cref="McpGlobalRegistrationValueName"/> says 0: a
+        /// user who said no to the old question keeps that no.
+        /// </summary>
+        public const string McpClientRegisteredValueName = "Registered";
+
+        /// <summary>
+        /// String on the codex subkey: the approval mode OutlookAI keeps Codex's
+        /// <c>default_tools_approval_mode</c> line at - <c>approve</c>, <c>prompt</c>, <c>writes</c> or
+        /// <c>auto</c> - or <c>unset</c> to keep the line out. ABSENT leaves the line as it is: what the
+        /// default is waits on the maintainer's answer to BrowserAI's question 231, and a line written by
+        /// hand stays. Applied only by a RegisterAI that can set it (<c>RegisterAiCodexOptions</c>).
+        /// </summary>
+        public const string McpClientToolApprovalValueName = "ToolApproval";
 
         /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
         public const string McpClientLastPassValueName = "LastPass";
@@ -229,6 +242,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: the RegisterAI that was asked.</summary>
         public const string McpClientsStatusRegisterAiValueName = "StatusRegisterAi";
 
+        /// <summary>String: the version that RegisterAI gave in its answer, or empty.</summary>
+        public const string McpClientsStatusVersionValueName = "StatusVersion";
+
         // And on each client's subkey, what the reading found for that client:
 
         /// <summary>String: RegisterAI's state word for the client's entry.</summary>
@@ -249,15 +265,18 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: RegisterAI's advice codes, ';'-joined, or empty.</summary>
         public const string McpClientStatusAdviceValueName = "StatusAdvice";
 
+        /// <summary>String: Codex's approval line for the entry, as a RegisterAI that reads it says, or empty.</summary>
+        public const string McpClientStatusToolApprovalValueName = "StatusToolApproval";
+
         // ===== Claude Code's configuration =====
-        // The add-in writes this file (McpConfigEditor's splice discipline); the server only ever
-        // reads it, to answer "is this executable the one Claude Code is configured to spawn?".
-        // Read-side and write-side therefore have to agree on the file and on three names in it.
+        // RegisterAI writes OutlookAI's entry in the user configuration, through Claude Code's own command
+        // line, and the add-in's project button writes a project's .mcp.json (McpConfigEditor's splice
+        // discipline); the server only ever reads, to answer "is this executable the one Claude Code is
+        // configured to spawn?". Every side has to agree on three names in the file.
 
         /// <summary>
-        /// User-scope configuration file name. Both sides resolve it against
-        /// <c>Environment.SpecialFolder.UserProfile</c>, so the whole path is the same on both
-        /// sides once this name is.
+        /// User-scope configuration file name, beside the profile or in <c>CLAUDE_CONFIG_DIR</c> - unless
+        /// Claude Code's <c>.config.json</c> is there (<c>McpConfigEditor.UserConfigPath</c>).
         /// </summary>
         public const string ClaudeConfigFileName = ".claude.json";
 
