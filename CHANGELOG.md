@@ -324,6 +324,22 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A hunting run can make the product's drafts the way an agent does, and read each one directly.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant AgentLoop` makes the
+  product's drafts in cycles of `reply_draft`, `update_draft` of that reply and `forward_draft`,
+  display off, in the runner's windowed Outlook, and `-HuntReadAfter` re-opens every draft the loop
+  makes or revises as soon as it is made and reads its editor directly - the inspector never
+  activated, Word's layout walked, the inspector closed discarding - as the live tests have read
+  drafts since 2026-11-20, never promoted. Together they repeat what a suite run did when it crashed
+  Outlook on 2026-12-15 with nothing promoted, as far as it recorded (runbook section 4.15), with a
+  debugger on Outlook to keep the crash's dump. The loop's summary line counts the replies, updates,
+  forwards and direct reads. T1 `HuntPlanTests` pins the variant, its cycle and the switch's
+  refusals, and the runner's self-test pins the switch's line in the suite script and its refusals.
+  The coordinator's direction of 2026-12-15. Run on both guest kinds that day, three legs of 20
+  minutes each with a debugger on Outlook, it made 6,519 of the product's calls - 4,347 replies and
+  forwards and 2,172 updates - each read directly after, and Outlook did not crash (runbook section
+  4.15). The summary's hunt line names the direct read.
+
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
   Outlook at `mso40uiwin32client.dll+0x11DA7E`, 5.7 s into the reply-signature test; the call that
