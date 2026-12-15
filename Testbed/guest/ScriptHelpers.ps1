@@ -491,10 +491,11 @@ function ConvertTo-SelfTestText {
 # place of the Test-Case and Check helpers the self-tests each defined - 18 and 27 copies in 7 and 14 shapes
 # on 2026-12-15 - which did not agree on what is equal: some took $null for '', most a one-item array for its
 # item, and every one that compared text did it with -ceq. A self-test calls Start-SelfTest, then
-# Assert-SelfTestEqual and Assert-SelfTestTrue, and returns or exits with what Complete-SelfTest returns.
-# The tally is $script:SelfTestChecks and $script:SelfTestFailures, in the calling script's scope. What the
-# two assertions decide is Get-SelfTestMismatch and Get-SelfTestConditionMismatch, which say nothing and
-# count nothing, so a self-test can pin them; Tools/Install-GitHooks.ps1's does.
+# Assert-SelfTestEqual, Assert-SelfTestTrue and Assert-SelfTestThrows, and returns or exits with what
+# Complete-SelfTest returns. The tally is $script:SelfTestChecks and $script:SelfTestFailures, in the calling
+# script's scope. What the three assertions decide is Get-SelfTestMismatch, Get-SelfTestConditionMismatch and
+# Get-SelfTestRefusalMismatch, which count nothing, so a self-test can pin them; Tools/Install-GitHooks.ps1's
+# does.
 
 # The type of the first value in $Value, or in an array's items, whose text would not show what it holds: a
 # dictionary, a list that is no array, an XML node - each reads as its type name or as its items run
@@ -575,39 +576,56 @@ function Get-SelfTestConditionMismatch {
     return "expected True, got $kind, which is no bool: a condition is a comparison or a test that gives one"
 }
 
+# Whether a script block refuses: $null when it throws and its message holds $Needle, character for
+# character - any message when $Needle is empty - else why not. It runs the block, and counts nothing.
+function Get-SelfTestRefusalMismatch {
+    param([scriptblock] $Block, [string] $Needle)
+
+    $message = $null
+    try { & $Block | Out-Null } catch { $message = $_.Exception.Message }
+    $wanted = 'a refusal'
+    if ($Needle) { $wanted = "a refusal containing [$Needle]" }
+    if ($null -eq $message) { return "expected $wanted, got none" }
+    if ($Needle -and -not $message.Contains($Needle)) { return "expected $wanted, got [$message]" }
+    return $null
+}
+
 # Starts a self-test's tally.
 function Start-SelfTest {
     $script:SelfTestChecks = 0
     $script:SelfTestFailures = @()
 }
 
-# One assertion: $Actual is what $Expected says (Get-SelfTestMismatch). Prints OK or FAIL, and counts it.
-function Assert-SelfTestEqual {
-    param([string] $What, $Expected, $Actual)
+# Counts one assertion and prints it: OK when $Mismatch is $null, else FAIL with it, kept for
+# Complete-SelfTest.
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
 
     $script:SelfTestChecks++
-    $mismatch = Get-SelfTestMismatch $Expected $Actual
-    if ($null -eq $mismatch) {
+    if ($null -eq $Mismatch) {
         Write-Host ('  OK   {0}' -f $What)
         return
     }
-    $script:SelfTestFailures += "$What : $mismatch"
-    Write-Host ('  FAIL {0} - {1}' -f $What, $mismatch)
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
 }
 
-# One assertion: $Condition is a [bool] and true (Get-SelfTestConditionMismatch). Prints OK or FAIL, and
-# counts it.
+# One assertion: $Actual is what $Expected says (Get-SelfTestMismatch).
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+    Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
+}
+
+# One assertion: $Condition is a [bool] and true (Get-SelfTestConditionMismatch).
 function Assert-SelfTestTrue {
     param([string] $What, $Condition)
+    Write-SelfTestResult $What (Get-SelfTestConditionMismatch $Condition)
+}
 
-    $script:SelfTestChecks++
-    $mismatch = Get-SelfTestConditionMismatch $Condition
-    if ($null -eq $mismatch) {
-        Write-Host ('  OK   {0}' -f $What)
-        return
-    }
-    $script:SelfTestFailures += "$What : $mismatch"
-    Write-Host ('  FAIL {0} - {1}' -f $What, $mismatch)
+# One assertion: $Block refuses, with $Needle in its message (Get-SelfTestRefusalMismatch).
+function Assert-SelfTestThrows {
+    param([string] $What, [scriptblock] $Block, [string] $Needle)
+    Write-SelfTestResult $What (Get-SelfTestRefusalMismatch $Block $Needle)
 }
 
 # The end of a self-test: the tally on one line, -Note after it, every failure again, and the one value it

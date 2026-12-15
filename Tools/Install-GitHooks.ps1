@@ -253,6 +253,10 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'nor a number' ([string](Get-SelfTestConditionMismatch 1)).Contains('System.Int32, which is no bool')
     Assert-SelfTestTrue 'nor an array holding $true' ([string](Get-SelfTestConditionMismatch @($true))).Contains('System.Object[], which is no bool')
     Assert-SelfTestTrue 'nor $null' ([string](Get-SelfTestConditionMismatch $null)).Contains('got nothing, which is no bool')
+    Assert-SelfTestTrue 'a block that refuses with the words asked for holds' ($null -eq (Get-SelfTestRefusalMismatch { throw 'REFUSED: no AppId' } 'AppId'))
+    Assert-SelfTestEqual 'one that refuses with other words fails, and says what it said' 'expected a refusal containing [AppId], got [REFUSED: other]' (Get-SelfTestRefusalMismatch { throw 'REFUSED: other' } 'AppId')
+    Assert-SelfTestEqual 'one that does not refuse fails' 'expected a refusal containing [AppId], got none' (Get-SelfTestRefusalMismatch { 'fine' } 'AppId')
+    Assert-SelfTestTrue 'with no words asked for, any refusal holds' ($null -eq (Get-SelfTestRefusalMismatch { throw 'anything' } ''))
     $checks = $script:SelfTestChecks
     $failures = $script:SelfTestFailures
     Write-Host '  (three sample tallies follow, none of them this self-test''s)'
