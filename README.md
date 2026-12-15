@@ -132,12 +132,12 @@ The Cached Mode settings are written as your own Outlook settings (`HKCU\Softwar
 
 An **OutlookAI Settings** button on the main Mail ribbon opens a small dialog (light/dark theme aware) where each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
-The dialog also carries a **Mail server in Claude Code** section — where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
+The dialog also carries a **Mail server in Claude Code** section, and a **ChatGPT** tab for the same in Codex — where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
-- **Make available in all my Claude Code projects** — the opt-in for your personal Claude Code configuration. Outlook asks you this once rather than deciding for you; unticking it removes the entry it added.
+- **Keep OutlookAI registered in Claude Code** — on by default; OutlookAI checks the entry at every install, update and Outlook start and puts it back if need be. Unticking it removes OutlookAI's entry and keeps it out. See [Setup and Registration](#setup-and-registration).
 - **Add to a specific project…** — pick a folder and the server is registered for that project alone, via its `.mcp.json`. See [Registering for a Single Project](#registering-for-a-single-project).
 - **Copy CLI command** — the same registration as a `claude mcp add` line, for when you would rather type it.
-- a status line: what is registered and which executable it points at, or what is standing in the way (Claude Code not found, no server installed alongside the add-in, or the mail server's .NET 11 runtime missing, with what to do about it).
+- a status line: what the last check found and did, or what is standing in the way (Claude Code not found, no installed server, or the mail server's .NET 11 runtime missing, with what to do about it), and RegisterAI's reading of the entry.
 
 **Apply now** re-runs the tuning reconcile *and* the registration check, so something you have just fixed is picked up without restarting Outlook.
 
@@ -206,48 +206,30 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 
 **Its .NET runtime — the installer brings it.** The server is a framework-dependent .NET 11 application and runs on the *base* .NET runtime (`Microsoft.NETCore.App` 11.x; **not** the Desktop runtime — the server uses no WinForms or WPF). The installer downloads Microsoft's own runtime package, about 40 MB, checks it against the SHA-512 Microsoft publishes for it, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`: your profile, with no administrator rights and nothing installed machine-wide. It does that on every install and every silent update, and once the runtime is there it downloads nothing. The installer itself stays small, because the runtime is never inside it. On a machine without internet, put Microsoft's `dotnet-runtime-11.0.0-win-x64.zip` beside the installer and it is used instead, checked the same way. The server looks for its own copy first and then for a machine-wide .NET 11, if you have one; uninstalling removes its copy. The add-in itself never needs it — if the runtime is missing, the compose sidebar keeps working and only the mail server is unavailable. The add-in says so in [OutlookAI Settings](#outlook-tuning-and-settings): run the installer again, or install the .NET 11 runtime from <https://dotnet.microsoft.com/download/dotnet/11.0>, restart Outlook, and the registration completes itself.
 
-**In Claude Code, nothing is registered until you say so.** A fresh install registers the server with Claude Code *nowhere*; the ChatGPT app is the other way round, below. You choose where it applies, in [OutlookAI Settings](#outlook-tuning-and-settings) under **Mail server in Claude Code**:
+**Registered for you in Claude Code and the ChatGPT app, as OutlookAI Settings say.** Setup registers the server in Claude Code and in Codex, the ChatGPT app's agent, for your Windows user, and OutlookAI keeps it that way: every install, every update and every Outlook start checks each app's entry and puts it right where it differs from your settings. That is the maintainer's decision of 2026-12-15 (Q246, Q250, Q252), the way BrowserAI does it, and both apps are on by default. It works through RegisterAI, the maintainer's own registrar, which ships with OutlookAI (`%LOCALAPPDATA%\OutlookAI\Setup\RegisterAI\RegisterAI.exe`): RegisterAI makes each change with the app's own command line (`claude mcp add`, `codex mcp add` and their `remove`), reads the entry back, and never edits an app's configuration file itself.
 
-| Choice | What it writes | Who it covers |
-|---|---|---|
-| **Make available in all my Claude Code projects** (tick box) | `mcpServers.outlookai` in your personal `~/.claude.json` | every project you open on this machine, as you |
-| **Add to a specific project…** (button) | `.mcp.json` in the folder you pick | that one project — and, since that file is normally committed, your teammates too |
+| In [OutlookAI Settings](#outlook-tuning-and-settings) | What it does |
+|---|---|
+| **Keep OutlookAI registered in Claude Code** (Claude Code tab, on by default) | keeps `outlookai` in your Claude Code user configuration, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out |
+| **Keep OutlookAI registered in the ChatGPT app** (ChatGPT tab, on by default) | the same for Codex |
+| **Let Codex run OutlookAI's tools without asking each time** (ChatGPT tab) | shaded, as installed, leaves Codex's approval line as it is; ticked keeps it at `approve`; cleared keeps it out - applied once OutlookAI carries a RegisterAI that can set it (below) |
+| **Add to a specific project…** (button, Claude Code tab) | `.mcp.json` in the folder you pick: that one project, and, since that file is normally committed, your teammates too |
 
-**Outlook asks — it never guesses.** The first time you run it, Outlook puts the question to you directly: register the mail server for all your projects, or leave Claude Code's configuration alone. Until you answer, nothing is written anywhere. It asks again — at most once per Outlook session, and never more than that — whenever what it finds contradicts what you chose: the entry has gone while the setting is on, an entry has appeared while the setting is off, or an `outlookai` entry is already there naming something other than the installed server. That last one is never adopted, overwritten or deleted on your behalf: if you registered a wrapper of your own under that name, it stays exactly as you left it unless you say otherwise. Every answer can be changed later in OutlookAI Settings.
+- A check reads both apps once, in about a fifth of a second, and writes only where an entry differs: a machine already as your settings say is not written to.
+- An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path. An entry of OutlookAI's that names another file - an older install's - is pointed at this one. The `${LOCALAPPDATA}/...` entry earlier versions wrote in Claude Code counts as OutlookAI's and current, and is left as it is.
+- An `outlookai` entry OutlookAI did not write - a wrapper of your own, a developer build - is never adopted, overwritten or removed, whatever the settings say, and OutlookAI Settings say what to run to replace it.
+- If you said no to the question earlier versions asked about Claude Code, that answer stands: the Claude Code switch starts off.
+- Turning a switch off removes OutlookAI's entry at once, and it stays out at every update and every Outlook start until you turn it on again. Uninstalling removes OutlookAI's entries from both apps, and only those.
+- An app that is not installed is left alone, and OutlookAI registers itself there at the first Outlook start after you install it. RegisterAI finds Claude Code's command line on PATH or at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's own installer puts it.
+- A session already open in Claude Code, or a conversation open in Codex, does not see a change; a new one does.
+- A machine without the server's .NET runtime registers nothing until the runtime is there.
 
-Upgrading from an earlier version changes nothing, and asks you nothing: a machine whose `outlookai` entry already points at the installed server is treated as having opted in, and the tick box starts on.
-
-An Outlook that started in the background for an agent session has no window to put a question in, so it asks nothing and changes nothing — the next Outlook you actually sit in front of asks instead.
-
-**The "all my projects" tick box keeps itself correct.** The server speaks MCP over stdio, and while the box is ticked, every Outlook start reconciles `~/.claude.json` so that `mcpServers.outlookai.command` names the installed server. That heals drift on its own — a stale entry left over from an earlier install path, for example. Unticking the box removes the entry it added, and only that one; that *is* how you unregister, and there is no separate step for it. Projects with their own `.mcp.json` are unaffected either way.
-
-**The registered command is portable.** What gets written is `${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe`, not a resolved absolute path — Claude Code expands `${VAR}` (and `${VAR:-default}`) itself. The registration therefore survives a roaming profile and a renamed Windows account, neither of which a hard-coded `C:\Users\<you>\…` path survives. An install outside the default location, or a developer build, is registered by its real path instead, because there the portable spelling would name a different file.
-
-The reconcile is deliberately conservative with a file it does not own:
-
-- a configuration it cannot parse is never rewritten — it is reported instead
-- only the `mcpServers` value is re-rendered; every other byte of the file is spliced through unchanged, so no unrelated setting is reformatted or reordered, and other MCP servers stay exactly as they were
-- the replacement is atomic and keeps the previous file as `~/.claude.json.outlookai-backup`
-- an entry that is already correct writes nothing at all — including a hand-written one that leaves `"type"` out, which is a perfectly valid way to spell a stdio server
-
-It also stands down and reports instead of guessing: when Claude Code is not installed on the machine, when there is no server next to the add-in (the developer case below), or when the mail server's .NET 11 runtime is missing.
+Two Codex settings wait for RegisterAI: Codex's approval line and its timeouts. RegisterAI 0.3.0, which this OutlookAI carries, can set neither, so OutlookAI leaves both as they are. Until the line says `approve`, Codex asks before each OutlookAI tool, and the timeouts stay at Codex's defaults - by its documentation 10 seconds to start and 60 seconds per tool. A search across a large mailbox can take longer than 60 seconds; at that default Codex would stop waiting for it, which was not measured at the Codex version of December 2026. What the approval switch starts at waits on the maintainer's answer for BrowserAI, and the timeouts on his answer to Q251.
 
 **Where the state is reported** — two places:
 
-- the status line in the **Mail server in Claude Code** section of the [OutlookAI Settings](#outlook-tuning-and-settings) dialog, in plain language, with **Apply now** to re-check
-- the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom`, `registeredCommand`, plus what the add-in last recorded (`addInStatus`, `addInHealed`, `addInLastReconcileUtc`, `addInResolvedServerPath`). The status is computed by comparing the registered command against the executable the server is actually running from, so drift is visible even when the add-in has never reconciled. `outlook_health` only ever reports on the file — repairing it is the add-in's job.
-
-**The ChatGPT app (Codex): registered for you, the way BrowserAI does it.** Setup registers the server in Codex, the ChatGPT app's agent, for your Windows user, on every install and every update - the maintainer's decision of 2026-12-15 (Q246). It does that through RegisterAI, the maintainer's own registrar, which ships with OutlookAI (`%LOCALAPPDATA%\OutlookAI\Setup\RegisterAI\RegisterAI.exe`): RegisterAI makes the change with Codex's own `codex mcp add`, reads the entry back, and never edits Codex's configuration file itself.
-
-- An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path, because Codex expands no variable in a command.
-- An entry of OutlookAI's that names an older install is pointed at this one. One that names this install's server spelled exactly as setup writes it (case aside) is left exactly as it is, with any timeouts or tool approvals you set on it. Spelled any other way - with forward slashes, say - it is written again, and loses them: Codex builds a fresh entry on every add.
-- An OutlookAI installed before this version gets its entry at its next update, without being asked.
-- An `outlookai` entry OutlookAI did not write is never adopted, overwritten or removed.
-- Uninstalling removes OutlookAI's entry, and only that one.
-- The **ChatGPT** tab of [OutlookAI Settings](#outlook-tuning-and-settings) shows what Codex holds, with **Register**, **Remove** and **Check again**. Remove lasts until the next install or update, which registers the server again.
-- A conversation already open in Codex does not see a change; a new one does.
-
-Two things the registration does not set, because RegisterAI cannot yet: Codex's tool approval mode, so Codex asks before each OutlookAI tool until you choose to always allow it; and Codex's timeouts, which stay at Codex's defaults - by its documentation 10 seconds to start and 60 seconds per tool. A search across a large mailbox can take longer than 60 seconds; at that default Codex would stop waiting for it, which was not measured at the Codex version of December 2026. A machine without the server's .NET runtime registers nothing in Codex until the runtime is there. Each change is recorded, and `outlook_health` reports what each app holds in its `registration.registerAi` block - a reading at most ten minutes old, taken in the background, so the tool never waits for it.
+- the **Mail server in Claude Code** section and the **ChatGPT** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: RegisterAI's reading of each app and its last check, with **Apply now** and **Check again** to check now
+- the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom` and `registeredCommand` from Claude Code's user configuration, and `registerAi`: what OutlookAI Settings keep each app at, what RegisterAI reads each app to hold, and each app's last check. Its reading is at most ten minutes old and taken in the background, so the tool never waits for it. The status compares the registered command with the executable the server is actually running from, so drift is visible at once; `outlook_health` only ever reports.
 
 **Updates and running server processes.** Claude Code spawns one server process per agent session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A session whose server was stopped simply spawns a fresh one on its next mail call; nothing is persisted in the server process, so nothing is lost.
 
@@ -258,7 +240,7 @@ dotnet build McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release
 claude mcp add --scope user outlookai <repo>\McpServer\OutlookAI.McpServer\bin\Release\net11.0-windows\OutlookAI.McpServer.exe
 ```
 
-A developer add-in build has no server installed beside it, so the reconcile recognizes that case and leaves such a registration alone. If an installed OutlookAI is also present, it *will* take the registration over on the next Outlook start — that is the drift healing doing its job, and re-running the command above points it back at your build.
+That entry names a file outside the install folder, so to an installed OutlookAI it is someone else's: it is left alone, and OutlookAI Settings say so. To go back to the installed server, run `claude mcp remove outlookai --scope user`; OutlookAI registers itself again at the next Outlook start. A developer add-in build has no install folder of its own, and registers nothing anywhere.
 
 ### Registering for a Single Project
 
