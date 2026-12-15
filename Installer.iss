@@ -551,6 +551,94 @@ begin
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 
+// THE MAIL SERVER IN THE CHATGPT APP (Q246, decided by the maintainer 2026-12-15: "do it the same as
+// browserai"). The helper that set up the server's runtime registers the server in Codex, the ChatGPT
+// app's agent, through RegisterAI ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar),
+// which runs Codex's own `codex mcp add` and reads the entry back. It adds an absent entry, points an
+// entry of OutlookAI's that names an older install at this one, leaves one that names this install as
+// it is, and never touches an entry OutlookAI did not write. The uninstaller removes only an entry of
+// OutlookAI's. Every outcome is logged here by its exit code, and recorded with its sentence under
+// HKCU\Software\OutlookAI\Mcp\Clients\codex, which OutlookAI Settings and outlook_health show.
+// McpServer\OutlookAI.RuntimeSetup\CodexRegistrationStep.cs has the exit codes.
+//
+// Setup runs again for every update - the add-in's updater starts it silently - and nothing limits
+// how long setup waits, so install and update are this one step: WasInstalled only names which it was.
+// No message box on either path: Codex is optional, and Settings says what happened.
+var
+  WasInstalled: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  // Read before anything is written: setup's own InstallDir value is there exactly when OutlookAI is,
+  // because the uninstaller deletes it.
+  WasInstalled := RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir');
+  Result := True;
+end;
+
+procedure LogCodexPass(const Verb: String; ResultCode: Integer);
+begin
+  case ResultCode of
+    0: Log('Codex ' + Verb + ': done - or Codex is not installed for this user.');
+    20: Log('Codex ' + Verb + ': refused - an outlookai entry OutlookAI did not write, or a configuration that could not be read. Nothing was changed.');
+    21: Log('Codex ' + Verb + ': failed - RegisterAI or Codex did not make the change, or RegisterAI gave no answer.');
+    22: Log('Codex ' + Verb + ': not attempted - RegisterAI, the mail server or its runtime is not installed.');
+  else
+    Log('Codex ' + Verb + ': the helper ended with code ' + IntToStr(ResultCode) + '.');
+  end;
+  Log('What happened, in a sentence: HKCU\Software\OutlookAI\Mcp\Clients\codex.');
+end;
+
+procedure RegisterWithCodex;
+var
+  Helper: string;
+  Pass: string;
+  ResultCode: Integer;
+begin
+  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
+  if not FileExists(Helper) then
+  begin
+    Log('No ' + Helper + ': this installer carries no mail server, so it registers none in Codex.');
+    exit;
+  end;
+
+  if WasInstalled then
+    Pass := 'update'
+  else
+    Pass := 'install';
+
+  if not WizardSilent then
+  begin
+    WizardForm.StatusLabel.Caption := 'Registering the mail server in the ChatGPT app...';
+    WizardForm.ProgressGauge.Style := npbstMarquee;
+  end;
+
+  if not Exec(Helper, '--register-codex ' + Pass, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    ResultCode := -1;
+
+  if not WizardSilent then
+    WizardForm.ProgressGauge.Style := npbstNormal;
+
+  LogCodexPass('register (' + Pass + ')', ResultCode);
+end;
+
+procedure UnregisterFromCodex;
+var
+  Helper: string;
+  ResultCode: Integer;
+begin
+  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
+  if not FileExists(Helper) then
+  begin
+    Log('No ' + Helper + ': nothing of OutlookAI''s to remove from Codex with.');
+    exit;
+  end;
+
+  if not Exec(Helper, '--unregister-codex', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    ResultCode := -1;
+
+  LogCodexPass('unregister', ResultCode);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   // Before any file is written, not after: by ssPostInstall the copy has already been
@@ -590,14 +678,19 @@ begin
     RemoveCompromisedCertificate;
 
     // Needed only by the mail server, never by the add-in itself, so a failure is reported and
-    // then tolerated: setup still completes and Outlook still gets the add-in. Last, because it
-    // is the one step that may wait on the network.
+    // then tolerated: setup still completes and Outlook still gets the add-in. It may wait on the
+    // network.
     SetUpServerRuntime;
+
+    // After the runtime, which registering needs: the helper registers no server that could not
+    // start (Q246).
+    RegisterWithCodex;
   end;
 end;
 
 // Uninstalling removes the compromised key's VSTO trust entries and its certificate too: an
-// uninstall is no reason to go on trusting it.
+// uninstall is no reason to go on trusting it. And it takes OutlookAI's entry out of Codex while
+// the helper and RegisterAI are still on disk (Q246).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
@@ -605,4 +698,8 @@ begin
     RemoveCompromisedTrustEntries;
     RemoveCompromisedCertificate;
   end;
+
+  // Still at usUninstall, so before the uninstaller removes the helper and RegisterAI (Q246).
+  if CurUninstallStep = usUninstall then
+    UnregisterFromCodex;
 end;

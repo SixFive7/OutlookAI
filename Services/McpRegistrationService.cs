@@ -66,13 +66,13 @@ namespace OutlookAI.Services
         /// each side claiming to mirror the other.
         /// </summary>
         internal const string McpKeyPath = AddInServerContract.McpKeyPath;
-        internal const string InstallDirValueName = "InstallDir";
+        internal const string InstallDirValueName = AddInServerContract.InstallDirValueName;
         internal const string AppKeyPath = AddInServerContract.AppKeyPath;
 
         /// <summary>Server name under <c>mcpServers</c>; matches what Phase 2 registered.</summary>
         internal const string ServerName = McpConfigEditor.ServerName;
 
-        internal const string RelativeServerPath = @"McpServer\OutlookAI.McpServer.exe";
+        internal const string RelativeServerPath = McpClientRegistrar.InstalledServerRelativePath;
 
         /// <summary>
         /// Tri-state opt-in for user-scope registration: 1 on, 0 off, ABSENT never decided.
