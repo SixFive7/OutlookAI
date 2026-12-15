@@ -388,9 +388,9 @@ record as the coordinating chat relayed them, and are quoted word for word.
   are gone (`CHANGELOG.md`; `McpServer/README.md`, "Registration follows OutlookAI Settings"). A
   switch turned off removes OutlookAI's entry and keeps it out at every update and start, which is
   Q252's answer.
-- **What his words left to the chat, decided on his behalf the same day as the work's smaller
-  choices**: a "no" given to the old Claude Code question carries over, so that switch starts off for
-  that user; an `outlookai` entry OutlookAI did not write stays untouched whatever the settings say,
+- **What his words left open, chosen by the stream that built it, for the coordinating chat to
+  confirm**: a "no" given to the old Claude Code question carries over, so that switch starts off for
+  that user - every 0 a released version stored came from a person's answer or click; an `outlookai` entry OutlookAI did not write stays untouched whatever the settings say,
   RegisterAI's rule, where the old tick box took the name over; the button that adds the server to
   one project's `.mcp.json` stays the add-in's own, since it was never part of `~/.claude.json`; the
   add-in's own status fields leave `outlook_health`, whose `registration.registerAi` block now carries
