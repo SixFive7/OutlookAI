@@ -4590,6 +4590,38 @@ anyway. One made for this alone moves each frozen instant by about five minutes,
 the indexed guest's hub has 1.8 minutes of its frontier margin to spare (section 4.12), so it would need a hub
 rebuild as well.
 
+### 4.5c The hourly clock check, turned off after every restore - both Outlook guests and their clones, measured 2026-11-20, in the runner since 2026-12-15 (240 (a))
+
+**What jumped the frozen clocks.** Stream K2's seven hunting runs that lasted past about 35 minutes all met the
+guest's clock leaving its frozen instant for the real date (section 4.15): about 36 minutes into the suite on
+`CP-18B-FROZEN-CLOCK`, about 51 on `CP-24C-FROZEN-CLOCK`, each time at the same guest time. The System log calls it
+"System time synchronized with the hardware clock", process 4. With no time service in control - time
+synchronisation off, Windows' time service stopped - Windows keeps periodic time adjustment disabled, and in that
+mode, Microsoft writes, "the system may adjust the time of day using its own internal time synchronization
+mechanisms", which "can include noticeable jumps in time": it compares its clock with the hardware clock about
+once an hour, from an hour after boot, and corrects any gap of more than a minute. A VM's hardware clock follows
+the host's real time, and a restore does not take it back. Every frozen checkpoint was taken less than an hour
+after its guest's boot - `CP-16B` 16.6 minutes after, `CP-18B` 21.8, `CP-24C` about 6 - and the saved state keeps
+the countdown, so every restore meets the first check: 43.4, 38.3 and 53.8 minutes after the restore.
+
+**Measured on `OutlookAI-Unindexed2`, from `CP-16B-FROZEN-CLOCK`, under a lease, restored and saved after each
+run.** Without the fix the clock jumped 43.6 minutes after the restore, from 2026-10-03T15:34:05.42Z - the very
+guest time K2's `CP-18B` runs jumped at, though `CP-16B` is five minutes older, so the moment is tied to the guest's
+uptime (3,600.4 s), not to the checkpoint or the restore - to the host's time, then left summer time (a second
+event, the zone's offset +2 to +1). With periodic time adjustment enabled at the normal rate three seconds after
+the restore - one call, `SetSystemTimeAdjustment(increment, FALSE)` - the clock did not move in the 52 minutes
+watched, 8.6 minutes past the check, and kept the host's pace to 0.1 s; Microsoft documents that in that mode "the
+system will not interfere with the time adjustment scheme, and will not attempt to synchronize time of day on its
+own". It is kernel memory: a restore puts the checkpoint's state back. The measurement's script and logs are in
+`.work\q-clock\` of the main checkout.
+
+**Since 2026-12-15 the live runner makes that call after every restore of a frozen checkpoint**, as soon as
+`Testbed/guest/Set-GuestClockHold.ps1` - this checkout's copy, whatever commit is tested - is on the guest, before the
+payload swap, the frozen-clock guard and the suite. It reads the state back, and when the check is not off the run
+stops before the tests, not tested (exit 3), and the guest rests as after any run; `summary.json`'s `clockHold`
+records the state. Branches without it stay unprotected. Question 240 (b), the same change baked into new frozen
+checkpoints, waits for the next refreeze that is needed anyway.
+
 ### 4.6 Crash dumps, and the compose crash they caught - both Outlook guests, 2026-10-04
 
 **Why this section exists.** OUTLOOK.EXE died now and then in the compose tests on both guests - `wwlib.dll`
@@ -5465,6 +5497,19 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A queued build run waits at the gate holding nothing, keeps its place, and starts once the load drops | `20261118-081540-450d0af33ff9`, `Invoke-TestsOnBuildVm.ps1` at `450d0af` | Its first look took 30 s: `queued: the host's processors were 81 % busy over the last 30 s, not under the 70 % limit` at 08:16:16, then once a minute `still waiting, since 08:16:16 (n min)` at 70 to 89 %. At 08:20:54 the gate was open and the turn went on to the queue: `OutlookAI-Build is wanted first by run 20261118-080556-4850cdab3697, queued before this one`. While it waited its ticket stayed first among the build runs' - ahead of `20261118-082703-fcbe65d4c97a`, queued after it at 08:27 - and `Set-TestbedPause.ps1` listed it at 08:29: `since 08:16:16 (13 min), pid 113472 ... for the host's processors were 75 % busy over the last 30 s`. At 08:30:56: `gate: open - the pause switch is off, and the host's processors were 52 % busy over the last 52 s, under the 70 % limit - after 10 m 55 s at the gate`, and `VM: OutlookAI-Build2 is ours after 4 m 19 s in the queue`. Then the suite passed, 4513 of 4513, and the zone pass, 391 of 391; of its 43 self-tests one check failed, `Set-TestbedPause.ps1`'s that no start is written as `[]` - Windows PowerShell 5.1 writes `[`, two line breaks and `]` - and with the check reading it without white space every self-test passed in `20261118-084230-8a5dbdb8f31b`, 43 of 43, after `2 m 22 s` at the gate. 25 m 44 s in all: `gate 10 m 55 s`, `queue 4 m 19 s`. |
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
+
+**The processor budget (237 (a), decided by the maintainer 2026-11-30; in the gate since 2026-12-15).** The
+load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
+Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
+and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
+used against 3.74 uncapped. Each VM's virtual processors run as threads at priority 15, above every normal program
+thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
+most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
+(4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
+lease, taken by hand or by a process that still runs; the sizes come from one `Get-VM` a run, the leases from their
+files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
+test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
+wait for the next base rebuild or refreeze.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
