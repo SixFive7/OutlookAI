@@ -1246,6 +1246,20 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
+  A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
+  read less than 70 % busy, and under Windows 11's root scheduler Hyper-V's own processor caps and
+  weights are not enforced: a 25 % cap changed nothing, and a machine's virtual processors run above
+  every program of the maintainer's. Now a run also starts only when its machine's virtual processors
+  fit, beside those of the test machines in use, within 3/8 of the host's logical processors - 12 of
+  32: three build machines, two Outlook machines, or one of each. In use is a testbed machine with a
+  live lease, taken by hand or by a process that still runs, read from the lease files under the
+  gate's claim, so two runs never both fit on one reading; the sizes come from one `Get-VM` a run, and
+  a machine may always start while none is in use. Both runners name the machine they start, the
+  idle-saver and the pause switch's status take the testbed's machines from one list, and the pause
+  switch's self-test pins the budget, the decision and which leases count. Runbook section 4.13 and
+  `AGENTS.md` say so; fewer virtual processors per machine wait for the next rebuild.
+
 - 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
   On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in
   the testbed's project folder, and the host's default folders were pointed at a folder kept empty on

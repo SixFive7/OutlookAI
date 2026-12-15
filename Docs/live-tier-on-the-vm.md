@@ -5381,6 +5381,19 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
 
+**The processor budget (237 (a), decided by the maintainer 2026-11-30; in the gate since 2026-12-15).** The
+load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
+Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
+and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
+used against 3.74 uncapped. Each VM's virtual processors run as threads at priority 15, above every normal program
+thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
+most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
+(4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
+lease, taken by hand or by a process that still runs; the sizes come from one `Get-VM` a run, the leases from their
+files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
+test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
+wait for the next base rebuild or refreeze.
+
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
 **Why this section exists.** OutlookAI follows an administrator's signature rules (Q156). A Group Policy or

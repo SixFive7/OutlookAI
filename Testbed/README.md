@@ -1696,6 +1696,15 @@ work slowed down, and every run took about twice as long. So a run starts only t
   what `\Processor(_Total)\% Processor Time` reads, in any language, and it includes the VMs because
   this host runs the hypervisor's root scheduler (runbook section 4.13 has the measurements). Task
   Manager shows a higher figure, % Processor Utility, which weighs frequency boost in.
+- **The processor budget** (237 (a), decided by the maintainer 2026-11-30). The test VMs in use may hold
+  at most 3/8 of the host's logical processors together - 12 of the testbed host's 32 - so a run starts
+  only when its VM's virtual processors fit beside theirs: three build VMs, or two Outlook guests, or one
+  of each, but not more. In use is a testbed VM with a live lease, taken by hand or by a process that
+  still runs: a run leases its VM before it starts it and until it has saved it again, so the leases
+  are read, from their files, and Hyper-V is asked only once a run for each VM's size. Under the root
+  scheduler Hyper-V's own processor caps and weights are not enforced, and a VM's virtual processors
+  run above every program of the maintainer's (runbook section 4.13): the budget bounds how many run.
+  A VM may always start while no test VM is in use.
 - **Where a run starts.** `host/Invoke-TestsOnBuildVm.ps1` looks at the gate on every turn of its queue
   before it touches a build VM - before its place in the queue, a lease or a lock;
   `host/Invoke-LiveTierOnGuest.ps1` before its build and on every turn of its wait for a guest, the
