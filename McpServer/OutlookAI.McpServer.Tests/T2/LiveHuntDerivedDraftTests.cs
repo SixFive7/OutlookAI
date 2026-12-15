@@ -28,7 +28,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// turns - with a line typed into it before each of them: a person writing in Outlook while an agent drafts.</item>
 /// <item>ColdStarts: Outlook ended and started with no window again and again, the product's reply and forward in
 /// each - the one place the product promotes, its first draft in an Outlook with no window (Q208 B).</item>
+/// <item>AgentLoop: the product's drafts the way an agent makes them, a cycle of reply_draft, update_draft of that reply
+/// and forward_draft, in the runner's windowed Outlook (the coordinator's direction of 2026-12-15).</item>
 /// </list>
+/// With <see cref="HuntPlan.ReadsAfter"/> every draft the loop makes or revises is re-opened at once and its editor read
+/// directly, the inspector never activated - the way the live tests read drafts since 2026-11-20, never promoted.
 /// With <see cref="HuntPlan.ShowsEach"/> every draft comes after a compose window shown and closed - a reply or forward
 /// the object model made, promoted the product's own way and closed discarding - as the typed-text tests do before each
 /// of the product's drafts; the loops without it make no window at all. With <see cref="HuntPlan.DisplaysEach"/> the
@@ -75,7 +79,8 @@ public sealed class LiveHuntDerivedDraftTests
             Environment.GetEnvironmentVariable(HuntPlan.ShowEachVariable),
             out string? why)?.WithPromoteAfter(Environment.GetEnvironmentVariable(HuntPlan.PromoteAfterVariable), out why)
             ?.WithReleaseAfterClose(Environment.GetEnvironmentVariable(HuntPlan.ReleaseAfterCloseVariable), out why)
-            ?.WithDisplay(Environment.GetEnvironmentVariable(HuntPlan.DisplayVariable), out why);
+            ?.WithDisplay(Environment.GetEnvironmentVariable(HuntPlan.DisplayVariable), out why)
+            ?.WithReadAfter(Environment.GetEnvironmentVariable(HuntPlan.ReadAfterVariable), out why);
         if (plan == null)
         {
             _output.WriteLine("NOT RUN: " + why + ".");
@@ -151,7 +156,9 @@ public sealed class LiveHuntDerivedDraftTests
             .Set("typesEach", plan.TypesEach)
             .Set("promotesAfter", plan.PromotesAfter)
             .Set("releasesAfterClose", plan.ReleasesAfterClose)
-            .Set("displaysEach", plan.DisplaysEach);
+            .Set("displaysEach", plan.DisplaysEach)
+            .Set("readsAfter", plan.ReadsAfter)
+            .Set("agentCycle", plan.AgentCycle);
         if (plan.ShowsCalendar)
         {
             start.Set("moved", MoveMainWindowToTheCalendar(client));
@@ -171,14 +178,23 @@ public sealed class LiveHuntDerivedDraftTests
         int made = 0;
         int failed = 0;
         int failedInARow = 0;
+        int replies = 0;
+        int updates = 0;
+        int forwards = 0;
+        int readsAfter = 0;
         bool alive = true;
+
+        // AgentLoop keeps each cycle's reply for the update after it, and deletes it once updated.
+        string? agentReply = null;
         for (int i = 1; leg.Elapsed < budget; i++)
         {
-            bool forward = i % 2 == 0;
+            string kind = plan.AgentCycle ? HuntPlan.AgentStep(i) : (i % 2 == 0 ? "forward" : "reply");
+            bool forward = kind == "forward";
             Q149Attempt attempt = new(plan.Cell, i);
-            attempt.Set("kind", forward ? "forward" : "reply").Set("pid", pid);
+            attempt.Set("kind", kind).Set("pid", pid);
             Stopwatch one = Stopwatch.StartNew();
             string? entryId = null;
+            string? updatedFrom = null;
             string? failure = null;
             bool going = false;
             try
@@ -200,14 +216,44 @@ public sealed class LiveHuntDerivedDraftTests
                     ShowAndClose(drafts, client, sourceEntryId, storeId, forward, i, attempt, plan.TypesEach, plan.ReleasesAfterClose);
                 }
 
-                entryId = plan.Maker switch
+                if (kind == "update")
                 {
-                    HuntMaker.Product => ProductDraft(sourceEntryId, forward, i, plan.DisplaysEach),
-                    HuntMaker.NoFormPage => DirectWithoutTheFormPage(drafts, client, sourceEntryId, storeId, forward, i, attempt),
-                    _ => BareCreator(client, sourceEntryId, storeId, forward),
-                };
-                made++;
-                failedInARow = 0;
+                    if (agentReply == null)
+                    {
+                        attempt.Set("skipped", "no reply to update: the cycle's reply failed");
+                    }
+                    else
+                    {
+                        // Whatever the update does, its own outcome decides what is deleted after it.
+                        updatedFrom = agentReply;
+                        agentReply = null;
+                        entryId = ProductUpdate(updatedFrom, i, plan.DisplaysEach);
+                        attempt.Set("entryIdKept", string.Equals(entryId, updatedFrom, StringComparison.OrdinalIgnoreCase));
+                        updates++;
+                        made++;
+                        failedInARow = 0;
+                    }
+                }
+                else
+                {
+                    entryId = plan.Maker switch
+                    {
+                        HuntMaker.Product => ProductDraft(sourceEntryId, forward, i, plan.DisplaysEach),
+                        HuntMaker.NoFormPage => DirectWithoutTheFormPage(drafts, client, sourceEntryId, storeId, forward, i, attempt),
+                        _ => BareCreator(client, sourceEntryId, storeId, forward),
+                    };
+                    made++;
+                    if (forward)
+                    {
+                        forwards++;
+                    }
+                    else
+                    {
+                        replies++;
+                    }
+
+                    failedInARow = 0;
+                }
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or AggregateException or ArgumentException or OutlookUnavailableException
                 || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
@@ -252,9 +298,43 @@ public sealed class LiveHuntDerivedDraftTests
                 }
             }
 
-            if (entryId != null)
+            if (entryId != null && plan.ReadsAfter)
+            {
+                // READ DIRECTLY, NEVER PROMOTED: re-opened, its editor read with the inspector never activated, Word's
+                // layout walked, closed discarding - the way the live tests read every draft since 2026-11-20. A suite run
+                // crashed Outlook that way on 2026-12-15 with nothing promoted, as far as it recorded (runbook 4.15).
+                try
+                {
+                    (_, string? readFailure) = Q149Editor.ReadLookOf(drafts, client, entryId, storeId, readLayout: true);
+                    if (readFailure == null)
+                    {
+                        readsAfter++;
+                    }
+
+                    attempt.Set("readAfter", readFailure ?? "read");
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+                {
+                    attempt.Set("readAfterFailure", Q149Com.Failure(ex));
+                    failure ??= Describe(ex);
+                    going = going || HuntPlan.SaysOutlookIsGoing(failure) || LiveOutlookRestart.IsSessionGone(ex);
+                }
+            }
+
+            if (entryId != null && plan.AgentCycle && kind == "reply")
+            {
+                // Kept for the cycle's update, which deletes it.
+                agentReply = entryId;
+            }
+            else if (entryId != null)
             {
                 Delete(entryId, attempt);
+            }
+
+            if (updatedFrom != null && !string.Equals(entryId, updatedFrom, StringComparison.OrdinalIgnoreCase))
+            {
+                // The update failed, or left the reply under another EntryID: the reply it was given goes too.
+                Delete(updatedFrom, attempt);
             }
 
             alive = failure == null ? Alive(pid) : StaysAlive(pid, going ? GoingWait : FailureWait);
@@ -278,7 +358,14 @@ public sealed class LiveHuntDerivedDraftTests
         }
 
         Q149Attempt end = new(plan.Cell + "-summary", 0);
-        end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid);
+        if (agentReply != null && alive)
+        {
+            // The leg's minutes ended between a cycle's reply and its update.
+            Delete(agentReply, end);
+        }
+
+        end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid)
+            .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter);
         if (alive)
         {
             end.Set("mainWindow", DescribeMainWindow(client));
@@ -304,6 +391,18 @@ public sealed class LiveHuntDerivedDraftTests
         return forward
             ? _fixture.Service.ForwardDraft(sourceEntryId, text, to: Run.Hub, display: display, signature: null)
             : _fixture.Service.ReplyDraft(sourceEntryId, text, replyAll: false, display: display, signature: null);
+    }
+
+    /// <summary>
+    /// AgentLoop: the product's own update_draft of the cycle's reply - its body replaced, display off, or on with
+    /// <paramref name="display"/> - and the EntryID the updated draft has.
+    /// </summary>
+    private string ProductUpdate(string replyEntryId, int i, bool display = false)
+    {
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "hunt update_draft");
+        string text = "Hunt update " + i.ToString(CultureInfo.InvariantCulture) + " " + Run.Marker;
+        UpdateDraftOutcome updated = _fixture.Service.UpdateDraft(replyEntryId, body: text, display: display);
+        return string.IsNullOrEmpty(updated.EntryId) ? replyEntryId : updated.EntryId;
     }
 
     /// <summary>
