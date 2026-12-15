@@ -85,8 +85,9 @@ public sealed class LivePaneTests
         // The test machine's pointer rests at the screen's centre, where this test's compose window comes up. Hovered
         // there, a tooltip and its shadow came up and stayed after the window closed, and the headless tests that run
         // after this one counted them as windows composing put on screen (2026-11-18, 1 -> 3 twice on OutlookAI-Indexed;
-        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). So the pointer goes to the screen's
-        // bottom-left corner, on the taskbar, first, and again once the window has closed.
+        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). The count skips those classes since
+        // Q230 (a); the pointer still goes to the screen's bottom-left corner, on the taskbar, first, and again once the
+        // window has closed, so that no tooltip of a class the count does not know comes up over the window either.
         PaneControls.ParkPointer();
         string subject = _fixture.TaggedSubject("pane");
         DraftOutcome draft = Service.NewDraft(
