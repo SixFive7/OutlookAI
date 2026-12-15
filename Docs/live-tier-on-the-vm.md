@@ -4230,9 +4230,28 @@ EntryID the maintainer has not confirmed - its new one - so it waits for his dec
 returned copy's `Delete()` did not purge is not established - a copy opened afresh by its new EntryID is
 the obvious next try, in the test account first.
 
-**The grace runs out again about 02:56 on 2026-12-18** (TODO.md). Past it every write test fails at its
-first item again; until a re-arm, a run narrows itself with `-FilterSuffix '&Writes=Nothing'`. A re-arm
-is the steps above; what follows the last of the two left is the maintainer's to decide.
+**Decision 220 (a): Office's grace re-armed a second time (2026-12-15).** The maintainer's order of
+that day: re-arm again before the grace runs out; make the runner read the licence and show the grace
+left in every summary, and run only the tests that write nothing once it is gone; and when the free
+re-arms are used up, a volume key (SPLA MAK) that he supplies - asked of him, and never obtained any
+other way (220 (c)). Under a lease, local times (UTC+1):
+
+1. 13:36, read over PowerShell Direct with the licence query of `Testbed/MEDIA.md`: `LicenseStatus` 2,
+   reason 0x4004F00C, `GracePeriodRemaining` 3,680 minutes - 2.56 days, to about 02:56 on 2026-12-18 as
+   recorded above - and two re-arms left of each count. Outlook had run since 11:58 on 2026-11-18, the VM
+   saved in between, and both accounts read `ExchangeConnectionMode` 400 after the 27 days saved.
+2. 13:36:52: `OSPPREARM.EXE`, no argument, elevated: exit 0, "Microsoft Office rearm successful." Read
+   again: `LicenseStatus` 2, 43,200 minutes - 30 days, to about 13:37 on 2027-01-14 - and **one re-arm
+   left** of each count.
+3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest,
+   and the one a run that names a checkpoint restores. No restart: Office was in its grace throughout,
+   and a run from the checkpoint restarts Windows and sets both .ost files aside anyway. **Never restore
+   `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
+
+**The last re-arm, about 2027-01-14, and after it a volume key** (TODO.md). The steps are those of
+2026-12-15, then a checkpoint `CP-12-OFFICE-REARMED-3` and the runner's resting checkpoint moved to it.
+The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
+supplies keeps Outlook creating items (220 (c)).
 
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
