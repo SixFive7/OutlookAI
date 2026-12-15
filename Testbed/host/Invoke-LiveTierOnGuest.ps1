@@ -68,8 +68,11 @@
     its server, which Outlook does not use). Its filter is LiveRunFilters.ExchangeTestAccount, the write run's
     own, again since 2026-11-18: the VM's never-activated Office had passed its grace and Outlook created no
     item, until decision 206 (a) re-armed the grace once with Office's own OSPPREARM.EXE (Docs/live-tier-on-the-vm.md
-    section 4.4a). Past the grace - next on 2026-12-18 - every write test fails at its first item again; -FilterSuffix
-    '&Writes=Nothing' narrows a run to LiveRunFilters.ExchangeTestAccountWritesNothing until it is re-armed. And every
+    section 4.4a); decision 220 (a) re-armed it again on 2026-12-15, to about 2027-01-14. Past the grace every
+    write test fails at its first item, so PREPARE reads Office's licence after the preflight (decision 220 (a)),
+    the summary shows the grace left, and past the grace the run keeps to the tests that write nothing - the
+    filter with '&Writes=Nothing', LiveRunFilters.ExchangeTestAccountWritesNothing for the derived one - and says
+    so on its first line. A licence it could not read leaves the filter as it is. And every
     run gets a RUN MARKER - 'oair' and
     the UTC start to the second - recorded in the host's ledger, C:\OutlookAI-Testbed\exchange-runs\
     ledger.jsonl, BEFORE the suite starts, and handed to the run in OUTLOOKAI_LIVE_RUN_MARKER with the
@@ -351,7 +354,7 @@ $Guests = [ordered]@{
     'OutlookAI-Unindexed' = [ordered]@{ ComputerName = 'OAI-UNINDEXED'; Indexed = $false; Checkpoint = 'CP-18B-FROZEN-CLOCK'; Exchange = $false }
     # The Exchange VM (2026-10-08): never frozen, never cloned; its resting checkpoint is the newest
     # testbed.json's exchangeVm.checkpoints records, and -SelfTest holds the two equal.
-    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-10-SDK11'; Exchange = $true }
+    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-11-OFFICE-REARMED-2'; Exchange = $true }
 }
 # AND THEIR CLONES (2026-11-17): TestbedPool.ps1's indexed and unindexed pools. A clone is its
 # source copied at the source's frozen checkpoint - New-TestbedClone.ps1 - and rests on a checkpoint
@@ -422,9 +425,9 @@ $SignatureDialogReading = 'signature-dialog.json'
 # Install-DotnetSdk.ps1 -Execute and -Verify, the commit's own copy, told all three below, so that
 # copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
 # 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
-# CP-10-SDK11 beside 10.0.404 - so a run installs nothing. A branch still on .NET 10 keeps the
-# runner that names 10.0.401 and the frozen checkpoints before these (Testbed/MEDIA.md). Hashed on
-# the host before every run.
+# CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
+# A branch still on .NET 10 keeps the runner that names 10.0.401 and the frozen checkpoints before
+# these (Testbed/MEDIA.md). Hashed on the host before every run.
 $SdkInstallerName = 'dotnet-sdk-11.0.100-win-x64.exe'
 $SdkSha512 = '9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff'
 $SdkVersionPrefix = '11.'
@@ -432,7 +435,8 @@ $FilterBase = 'Category=Live&Requires!=DelegateStore&Requires!=CachedExchange'
 $FilterUnindexedExtra = '&Requires!=SearchIndex'
 # The Exchange VM with its test account as the hub: LiveRunFilters.ExchangeTestAccount, read and write. From
 # 2026-11-17 to decision 206 (a) on 2026-11-18 it was narrowed to the tests that write nothing, because Office
-# there was past its grace and created no item (Docs/live-tier-on-the-vm.md section 4.4a).
+# there was past its grace and created no item (Docs/live-tier-on-the-vm.md section 4.4a); since decision
+# 220 (a) a run narrows itself so whenever it reads Office there past its grace (Read-OfficeLicence).
 $FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover'
 # The host's record of the Exchange VM's run markers: beside the leases, machine state, not the repository.
 $ExchangeLedgerRelative = 'exchange-runs\ledger.jsonl'
@@ -843,6 +847,142 @@ function Format-OutlookStartLine {
     return "outlook    started by this run, NOT elevated, on profile '$($Facts['profile'])'; $wizard"
 }
 
+# OFFICE'S LICENCE ON THE EXCHANGE VM (decision 220 (a), 2026-12-15). Its Office is never activated, and
+# past the grace Outlook there creates no item through its object model, so every write test fails at its
+# first item (Docs/live-tier-on-the-vm.md section 4.4a). So a run there reads the licence before the
+# suite, shows the grace left in its summary, and past the grace keeps to the tests that write nothing.
+# The query is Testbed/MEDIA.md's: filtered in the query, by Office's application id and a product key.
+# It can return no row while the licensing service starts, so the guest asks again for a minute, and no
+# row at all reads as NOT READ - never as past the grace, and never as fine.
+$OfficeApplicationId = '0ff1ce15-a989-479d-af46-f275c6370663'
+$WritesNothingClause = 'Writes=Nothing'
+
+# The guest's half: one OFFICE-LICENCE-ROW line a licence row, then OFFICE-LICENCE-ROWS and the count.
+function Get-OfficeLicenceScript {
+    param([string] $ApplicationId)
+    $text = @'
+$rows = @()
+for ($try = 1; $try -le 6; $try++) {
+    try { $rows = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID = '<office>' AND PartialProductKey IS NOT NULL" -ErrorAction Stop) }
+    catch { 'OFFICE-LICENCE-ERROR ' + $_.Exception.Message }
+    if ($rows.Count -gt 0) { break }
+    Start-Sleep -Seconds 10
+}
+foreach ($r in $rows) { 'OFFICE-LICENCE-ROW status={0} reason=0x{1:X8} graceMinutes={2} appReArms={3} skuReArms={4} family={5}' -f $r.LicenseStatus, [uint32]$r.LicenseStatusReason, $r.GracePeriodRemaining, $r.RemainingAppReArmCount, $r.RemainingSkuReArmCount, $r.LicenseFamily }
+'OFFICE-LICENCE-ROWS ' + $rows.Count
+'@
+    return $text.Replace('<office>', $ApplicationId)
+}
+
+# What the guest's output says, read at $ReadUtc: State is 'licensed', 'grace', 'expired' or 'unread'.
+# Branch on the status before the number (MEDIA.md): 1 is activated, whatever its countdown says; 2, 3, 4
+# and 6 are a grace, with GracePeriodRemaining minutes left; 0 (unlicensed), 5 (notifications) or a grace
+# at 0 minutes is past it. Any other status, or no row, is unread. With more than one row the worst
+# decides. Pure.
+function Read-OfficeLicence {
+    param([string] $Text, [DateTime] $ReadUtc)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($m in [regex]::Matches([string]$Text, '(?m)^OFFICE-LICENCE-ROW status=(\d+) reason=0x([0-9A-Fa-f]{8}) graceMinutes=(\d+) appReArms=(\d+) skuReArms=(\d+) family=(\S*)')) {
+        $status = [int]$m.Groups[1].Value
+        $minutes = [long]$m.Groups[3].Value
+        $state = 'unread'
+        if ($status -eq 1) { $state = 'licensed' }
+        elseif (@(2, 3, 4, 6) -contains $status) { if ($minutes -gt 0) { $state = 'grace' } else { $state = 'expired' } }
+        elseif ($status -eq 0 -or $status -eq 5) { $state = 'expired' }
+        $rows.Add([pscustomobject]@{ State = $state; Status = $status; Reason = '0x' + $m.Groups[2].Value.ToUpperInvariant(); GraceMinutes = $minutes; ReArms = [Math]::Min([int]$m.Groups[4].Value, [int]$m.Groups[5].Value); Family = $m.Groups[6].Value })
+    }
+    $why = ''
+    $count = [regex]::Match([string]$Text, '(?m)^OFFICE-LICENCE-ROWS (\d+)')
+    if ($rows.Count -eq 0) {
+        $why = 'the guest''s query returned no licence row'
+        if (-not $count.Success) { $why = 'the guest''s output holds no licence reading' }
+        $error1 = [regex]::Match([string]$Text, '(?m)^OFFICE-LICENCE-ERROR (.*)$')
+        if ($error1.Success) { $why += " ($($error1.Groups[1].Value.Trim()))" }
+    }
+    elseif ($count.Success -and [int]$count.Groups[1].Value -ne $rows.Count) { $why = "the guest counted $($count.Groups[1].Value) row(s) and wrote $($rows.Count)" }
+    # The row that decides: past the grace, then unread, then the shortest grace, then activated.
+    $rank = @{ expired = 0; unread = 1; grace = 2; licensed = 3 }
+    $decides = $null
+    foreach ($r in $rows) {
+        if ($null -eq $decides -or $rank[$r.State] -lt $rank[$decides.State] -or ($r.State -eq 'grace' -and $decides.State -eq 'grace' -and $r.GraceMinutes -lt $decides.GraceMinutes)) { $decides = $r }
+    }
+    $state = 'unread'
+    if ($null -ne $decides -and -not $why) { $state = $decides.State }
+    if ($null -ne $decides -and $decides.State -eq 'unread' -and -not $why) { $why = "LicenseStatus $($decides.Status) is none this run knows" }
+    $ends = $null
+    if ($state -eq 'grace') { $ends = $ReadUtc.ToUniversalTime().AddMinutes($decides.GraceMinutes) }
+    $result = [pscustomobject]@{ State = $state; Why = $why; Rows = $rows.Count; Status = $null; Reason = $null; GraceMinutes = $null; GraceEndsUtc = $ends; ReArms = $null; Family = $null; ReadUtc = $ReadUtc.ToUniversalTime() }
+    if ($null -ne $decides) { $result.Status = $decides.Status; $result.Reason = $decides.Reason; $result.GraceMinutes = $decides.GraceMinutes; $result.ReArms = $decides.ReArms; $result.Family = $decides.Family }
+    return $result
+}
+
+# The filter past the grace: the run's own, kept to the tests that write nothing. A filter with an OR in it
+# is put in brackets first, as the test platform binds & before |. A filter that already keeps to them - one
+# with no OR that holds the clause as one of its terms - or a licence not past its grace, leaves it as it is.
+# Pure.
+function Get-OfficeLicenceFilter {
+    param([string] $Filter, [object] $Licence)
+    if ($null -eq $Licence -or $Licence.State -ne 'expired') { return [pscustomobject]@{ Filter = $Filter; Narrowed = $false; Already = $false } }
+    if (-not $Filter.Contains('|') -and $Filter -match ('(^|[&(])' + [regex]::Escape($WritesNothingClause) + '([&)]|$)')) { return [pscustomobject]@{ Filter = $Filter; Narrowed = $false; Already = $true } }
+    $kept = $Filter
+    if ($kept.Contains('|')) { $kept = "($kept)" }
+    return [pscustomobject]@{ Filter = "$kept&$WritesNothingClause"; Narrowed = $true; Already = $false }
+}
+
+# The summary's line, run.log's too. $null is a run that stopped before it read the licence. Pure.
+function Format-OfficeLicenceLine {
+    param([object] $Licence, [bool] $NarrowedByIt)
+    if ($null -eq $Licence) { return 'licence    not read: the run stopped before it read Office''s licence' }
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $reArms = ''
+    $next = ''
+    if ($null -ne $Licence.ReArms) {
+        $reArms = "; $($Licence.ReArms) re-arm(s) left"
+        $next = ' - re-arm it (TODO.md)'
+        if ($Licence.ReArms -eq 0) {
+            $reArms = '; no re-arm left: a volume key the maintainer supplies is next (decision 220 (c))'
+            $next = ''
+        }
+    }
+    switch ($Licence.State) {
+        'licensed' { return "licence    Office is activated (LicenseStatus 1, reason $($Licence.Reason))" }
+        'grace' {
+            $days = ([double]$Licence.GraceMinutes / 1440.0).ToString('0.0', $inv)
+            return "licence    in Office's grace: $days day(s) left, to about $($Licence.GraceEndsUtc.ToString('yyyy-MM-dd HH:mm', $inv)) UTC$reArms (LicenseStatus $($Licence.Status), reason $($Licence.Reason))"
+        }
+        'expired' {
+            $kept = 'so this run kept to the tests that write nothing'
+            if (-not $NarrowedByIt) { $kept = 'and this run''s filter already kept to the tests that write nothing' }
+            return "licence    PAST OFFICE'S GRACE (LicenseStatus $($Licence.Status), reason $($Licence.Reason), $($Licence.GraceMinutes) minute(s) left): Outlook creates no item there, $kept$reArms$next"
+        }
+    }
+    return "licence    NOT READ: $($Licence.Why) - the run kept its filter (guest\office-licence.log)"
+}
+
+# summary.json's record of it. Pure.
+function New-OfficeLicenceJson {
+    param([object] $Licence, [bool] $NarrowedByIt)
+    if ($null -eq $Licence) { return [ordered]@{ state = 'not read'; why = 'the run stopped before it read Office''s licence'; narrowedTheRun = $false } }
+    $ends = $null
+    if ($null -ne $Licence.GraceEndsUtc) { $ends = $Licence.GraceEndsUtc.ToString('o') }
+    $days = $null
+    if ($Licence.State -eq 'grace') { $days = [Math]::Round([double]$Licence.GraceMinutes / 1440.0, 2) }
+    return [ordered]@{
+        state          = $Licence.State
+        why            = $Licence.Why
+        rows           = $Licence.Rows
+        licenseStatus  = $Licence.Status
+        reason         = $Licence.Reason
+        graceMinutes   = $Licence.GraceMinutes
+        graceDays      = $days
+        graceEndsUtc   = $ends
+        reArmsLeft     = $Licence.ReArms
+        family         = $Licence.Family
+        readUtc        = $Licence.ReadUtc.ToString('o')
+        narrowedTheRun = $NarrowedByIt
+    }
+}
+
 # The Exchange VM's run marker: 'oair' and the run's UTC start to the second - lower-case letters and
 # digits, 18 of them, the shape T2/LiveRunMarker.cs accepts. One run at a time holds the guest's lease, so
 # two runs never share a second.
@@ -1217,7 +1357,7 @@ function Invoke-SelfTest {
     Check 'the crash search takes the guest''s clock read before the suite' $true $own.Contains("`$since = Get-CrashEventsSince -GuestRunStartUtc `$guestRunStartUtc")
     Check 'the frozen branch calls the guard with -Verify' $true $own.Contains("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify")
     $x = Get-GuestFacts 'OutlookAI-Exchange'
-    Check 'the Exchange VM is one, never frozen, resting on its newest checkpoint' 'OAI-EXCHANGE|True|True|CP-10-SDK11' @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
+    Check 'the Exchange VM is one, never frozen, resting on its newest checkpoint' 'OAI-EXCHANGE|True|True|CP-11-OFFICE-REARMED-2' @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
     Check 'the PST guests are not' 'False|False' @((Get-GuestFacts 'OutlookAI-Indexed').Exchange, (Get-GuestFacts 'OutlookAI-Unindexed').Exchange)
     Check 'the build VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-Build'))
     Check 'the retired test VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-TestVM'))
@@ -1287,7 +1427,7 @@ function Invoke-SelfTest {
     $claimAt = $mainCode.IndexOf('$made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId $started $sha (Get-RunLabel $facts.Name))')
     Check 'the run claims its directory with New-RunDirectory (ScriptHelpers.ps1), from the run id New-RunId makes, and goes by the name it gives' $true ($claimAt -gt 0 -and $mainCode.IndexOf('$runId = $made.RunId') -gt $claimAt)
     Check 'before its log, its build tree or its folder on the guest is named after it, and never with New-Item -Force' $true ($claimAt -gt 0 -and $claimAt -lt $mainCode.IndexOf("`$script:LogPath = Join-Path `$runDir 'run.log'") -and $claimAt -lt $mainCode.IndexOf("`$tree = Join-Path `$runDir 'tree'") -and $claimAt -lt $mainCode.IndexOf('$guestRunDir = Join-Path $GuestRunsRoot $runId') -and -not $mainCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
-    foreach ($mark in @('$gate = Wait-TestbedGate -Run $runId', "& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')", '$look = Test-TestbedGate', 'if ($gated) { $why += $look.Why }', '$ticket = Join-TestbedQueue -Run $runId', '$ahead = Get-TestbedQueueTurn', '$held = Get-TestbedLease -VMName $guest.Name', '$refusals[$guest.Name] = Get-GuestRunRefusal $guest', '$startupBytes[$guest.Name] = [long](Get-VM -Name $guest.Name).MemoryStartup', '$start = Enter-TestbedStart -Look $look -Run $runId', 'if (-not $start.Go) { $gated = $true', '$holder = Request-GuestLease $guest.Name 60', 'Register-TestbedStart -Start $start', 'finally { Exit-TestbedStart $start }', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }', '# ---- STAGE.')) { $at[$mark] = $runCode.IndexOf($mark) }
+    foreach ($mark in @('$gate = Wait-TestbedGate -Run $runId', "& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')", '$look = Test-TestbedGate', 'if ($gated) { $why += $look.Why }', '$ticket = Join-TestbedQueue -Run $runId', '$ahead = Get-TestbedQueueTurn', '$held = Get-TestbedLease -VMName $guest.Name', '$refusals[$guest.Name] = Get-GuestRunRefusal $guest', '$start = Enter-TestbedStart -Look $look -Run $runId', 'if (-not $start.Go) { $gated = $true', '$holder = Request-GuestLease $guest.Name 60', 'Register-TestbedStart -Start $start', 'finally { Exit-TestbedStart $start }', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }', '# ---- STAGE.')) { $at[$mark] = $runCode.IndexOf($mark) }
     Check 'the gate is passed before the build - the run''s first load on this host' $true ($at['$gate = Wait-TestbedGate -Run $runId'] -gt 0 -and $at['$gate = Wait-TestbedGate -Run $runId'] -lt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"])
     Check 'every turn of the lease wait looks at it again before it tries a guest' $true ($at['$look = Test-TestbedGate'] -gt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"] -and $at['if ($gated) { $why += $look.Why }'] -gt $at['$look = Test-TestbedGate'] -and $at['if ($gated) { $why += $look.Why }'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
     Check 'the lease is taken only once the start is decided under the gate''s claim' $true ($at['$start = Enter-TestbedStart -Look $look -Run $runId'] -gt $at['$look = Test-TestbedGate'] -and $at['$start = Enter-TestbedStart -Look $look -Run $runId'] -lt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['if (-not $start.Go) { $gated = $true'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
@@ -1295,8 +1435,8 @@ function Invoke-SelfTest {
     Check 'and the guest is touched only after all of it' $true ($at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['finally { Exit-TestbedStart $start }'] -and $at['# ---- STAGE.'] -gt $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'])
     Check 'the gate comes before the turn''s place in the queue, so a turn it holds back keeps the ticket and tries no guest' $true ($at['$look = Test-TestbedGate'] -lt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$ahead = Get-TestbedQueueTurn'] -lt $at['$held = Get-TestbedLease -VMName $guest.Name'])
     Check 'a run waiting for a guest holds a ticket and reads its turn on every pass' $true ($at['$ticket = Join-TestbedQueue -Run $runId'] -gt 0 -and $at['$ahead = Get-TestbedQueueTurn'] -gt $at['$ticket = Join-TestbedQueue -Run $runId'])
-    Check 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['$refusals[$guest.Name] = Get-GuestRunRefusal $guest'] -and $at['$refusals[$guest.Name] = Get-GuestRunRefusal $guest'] -lt $at['$startupBytes[$guest.Name] = [long](Get-VM -Name $guest.Name).MemoryStartup'])
-    Check 'and what does not change in a run - its checkpoints, its startup memory - is asked once a run' $true ($runCode.Contains('if (-not $refusals.ContainsKey($guest.Name))') -and $runCode.Contains('if (-not $startupBytes.ContainsKey($guest.Name))'))
+    Check 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['$refusals[$guest.Name] = Get-GuestRunRefusal $guest'])
+    Check 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('if (-not $refusals.ContainsKey($guest.Name))') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
     Check 'between passes it sleeps on the testbed''s files, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
     # TestbedPool.ps1's functions, which the run asks Hyper-V through, by name.
     $poolAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'TestbedPool.ps1'), [ref] $null, [ref] $null)
@@ -1627,6 +1767,76 @@ STACK      the faulting thread
         Check "$name is indexed exactly when testbed.json indexes its stores" $Guests[$name].Indexed $indexed
     }
 
+    Write-Host '== Office''s licence on the Exchange VM (decision 220 (a)): read before the suite, in the summary, and past the grace only the tests that write nothing =='
+    $readAt = [DateTime]::SpecifyKind([DateTime]::new(2026, 12, 15, 12, 37, 0), [DateTimeKind]::Utc)
+    $family = 'Office24ProPlus2024VL_KMS_Client_AE'
+    $graceOut = "GUEST-CLOCK-BEFORE 2026-12-15T12:36:58.0000000Z UTC`r`nOFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=43200 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1`r`nGUEST-CLOCK-AFTER 2026-12-15T12:37:01.0000000Z UTC`r`n"
+    $grace = Read-OfficeLicence $graceOut $readAt
+    Check 'a grace with minutes left is a grace, to the minute it ends, with the re-arms left' "grace|2|0x4004F00C|43200|2027-01-14T12:37:00.0000000Z|1|$family|" @($grace.State, $grace.Status, $grace.Reason, $grace.GraceMinutes, $grace.GraceEndsUtc.ToString('o'), $grace.ReArms, $grace.Family, $grace.Why)
+    Check 'its summary line gives the days left, the day it ends and the re-arms left' "licence    in Office's grace: 30.0 day(s) left, to about 2027-01-14 12:37 UTC; 1 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)" (Format-OfficeLicenceLine $grace $false)
+    $kept = Get-OfficeLicenceFilter $FilterExchange $grace
+    Check 'and in the grace the filter stays as it is' "$FilterExchange|False" @($kept.Filter, $kept.Narrowed)
+    $graceJson = New-OfficeLicenceJson $grace $false
+    Check 'summary.json records the state, the days, the end, the re-arms, and that it did not narrow the run' 'grace|30|2027-01-14T12:37:00.0000000Z|1|False' @($graceJson['state'], $graceJson['graceDays'], $graceJson['graceEndsUtc'], $graceJson['reArmsLeft'], $graceJson['narrowedTheRun'])
+    $low = Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=3680 appReArms=2 skuReArms=2 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
+    Check 'the days are written the same in every culture' "licence    in Office's grace: 2.6 day(s) left, to about 2026-12-18 01:57 UTC; 2 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)" (Format-OfficeLicenceLine $low $false)
+    $expiredOut = "OFFICE-LICENCE-ROW status=5 reason=0xC004F056 graceMinutes=0 appReArms=3 skuReArms=3 family=$family`r`nOFFICE-LICENCE-ROWS 1`r`n"
+    $expired = Read-OfficeLicence $expiredOut $readAt
+    Check 'notifications are past the grace' 'expired|5|0xC004F056|0|3' @($expired.State, $expired.Status, $expired.Reason, $expired.GraceMinutes, $expired.ReArms)
+    $past = Get-OfficeLicenceFilter $FilterExchange $expired
+    Check 'past it the Exchange VM''s filter keeps to the tests that write nothing' "$FilterExchange&Writes=Nothing|True" @($past.Filter, $past.Narrowed)
+    Check 'which is LiveRunFilters.ExchangeTestAccountWritesNothing, as LiveRunFilters.cs makes it' $true $filters.Contains('ExchangeTestAccountWritesNothing { get; } = ExchangeTestAccount + "&" + WritesTrait + "=" + WritesNothing')
+    Check 'and the clause is the trait and value LiveRunFilters.cs names' $true ($filters.Contains('WritesTrait = "Writes"') -and $filters.Contains('WritesNothing = "Nothing"') -and $WritesNothingClause -ceq 'Writes=Nothing')
+    $again = Get-OfficeLicenceFilter $past.Filter $expired
+    Check 'a filter that already keeps to them is left as it is, and the licence did not narrow it' "$FilterExchange&Writes=Nothing|False|True" @($again.Filter, $again.Narrowed, $again.Already)
+    Check 'a named filter is kept to them too' 'Category=Live&Requires=ConfirmedLeftover&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&Requires=ConfirmedLeftover' $expired).Filter
+    Check 'a filter with an OR goes in brackets first, as & binds before |' '(Category=Live&FullyQualifiedName~A|FullyQualifiedName~B)&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&FullyQualifiedName~A|FullyQualifiedName~B' $expired).Filter
+    Check 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' '(Category=Live&(Writes=Nothing|FullyQualifiedName~A))&Writes=Nothing|True' @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
+    Check 'and one inside brackets with no OR counts as kept' 'False|True' @((Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Narrowed, (Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Already)
+    Check 'Writes!=Nothing is not the clause' $true (Get-OfficeLicenceFilter 'Category=Live&Writes!=Nothing' $expired).Narrowed
+    Check 'the summary line says it is past the grace, that the run kept to them, and what is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; 3 re-arm(s) left - re-arm it (TODO.md)" (Format-OfficeLicenceLine $expired $true)
+    Check 'or that its filter already did' $true (Format-OfficeLicenceLine $expired $false).Contains('and this run''s filter already kept to the tests that write nothing')
+    $none = Read-OfficeLicence "OFFICE-LICENCE-ROW status=5 reason=0xC004F056 graceMinutes=0 appReArms=0 skuReArms=0 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
+    Check 'and with no re-arm left, that the maintainer''s volume key is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; no re-arm left: a volume key the maintainer supplies is next (decision 220 (c))" (Format-OfficeLicenceLine $none $true)
+    Check 'summary.json says the licence narrowed the run' 'expired|0|True' @((New-OfficeLicenceJson $expired $true)['state'], (New-OfficeLicenceJson $expired $true)['graceMinutes'], (New-OfficeLicenceJson $expired $true)['narrowedTheRun'])
+    Check 'a grace at no minutes is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
+    Check 'unlicensed is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=0 reason=0xC004F014 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
+    $activated = Read-OfficeLicence "OFFICE-LICENCE-ROW status=1 reason=0x00000000 graceMinutes=259200 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
+    Check 'activated is activated, whatever its renewal countdown says' 'licensed|' @($activated.State, $activated.GraceEndsUtc)
+    Check 'and leaves the filter' $false (Get-OfficeLicenceFilter $FilterExchange $activated).Narrowed
+    Check 'its summary line says so' 'licence    Office is activated (LicenseStatus 1, reason 0x00000000)' (Format-OfficeLicenceLine $activated $false)
+    $noRow = Read-OfficeLicence "OFFICE-LICENCE-ROWS 0`r`n" $readAt
+    Check 'no row is NOT READ - neither past the grace nor fine' 'unread|the guest''s query returned no licence row' @($noRow.State, $noRow.Why)
+    Check 'and leaves the filter as it is' "$FilterExchange|False" @((Get-OfficeLicenceFilter $FilterExchange $noRow).Filter, (Get-OfficeLicenceFilter $FilterExchange $noRow).Narrowed)
+    Check 'the query''s error goes with it' 'unread|the guest''s query returned no licence row (Invalid class)' @((Read-OfficeLicence "OFFICE-LICENCE-ERROR Invalid class `r`nOFFICE-LICENCE-ROWS 0" $readAt).State, (Read-OfficeLicence "OFFICE-LICENCE-ERROR Invalid class `r`nOFFICE-LICENCE-ROWS 0" $readAt).Why)
+    Check 'an output with no reading at all is NOT READ too' 'unread|the guest''s output holds no licence reading' @((Read-OfficeLicence 'GUEST-CALL-THREW: The pipe has been ended.' $readAt).State, (Read-OfficeLicence 'GUEST-CALL-THREW: The pipe has been ended.' $readAt).Why)
+    Check 'a status this run does not know is NOT READ' 'unread|LicenseStatus 7 is none this run knows' @((Read-OfficeLicence "OFFICE-LICENCE-ROW status=7 reason=0x00000000 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "OFFICE-LICENCE-ROW status=7 reason=0x00000000 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).Why)
+    Check 'a count the rows do not match is NOT READ' 'unread' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=600 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 2" $readAt).State
+    Check 'its summary line says so, and that the filter was kept' "licence    NOT READ: the guest's query returned no licence row - the run kept its filter (guest\office-licence.log)" (Format-OfficeLicenceLine $noRow $false)
+    $two = Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=600 appReArms=1 skuReArms=1 family=A`r`nOFFICE-LICENCE-ROW status=5 reason=0xC004F056 graceMinutes=0 appReArms=1 skuReArms=1 family=B`r`nOFFICE-LICENCE-ROWS 2" $readAt
+    Check 'with two rows the worst decides' 'expired|B' @($two.State, $two.Family)
+    $twoGraces = Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=900 appReArms=2 skuReArms=1 family=A`r`nOFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=600 appReArms=1 skuReArms=1 family=B`r`nOFFICE-LICENCE-ROWS 2" $readAt
+    Check 'and of two graces the shorter, its re-arms the fewer of its two counts' 'grace|600|B|1' @($twoGraces.State, $twoGraces.GraceMinutes, $twoGraces.Family, $twoGraces.ReArms)
+    Check 'a run that never read it says so' "licence    not read: the run stopped before it read Office's licence" (Format-OfficeLicenceLine $null $false)
+    Check 'and so does summary.json' 'not read|False' @((New-OfficeLicenceJson $null $false)['state'], (New-OfficeLicenceJson $null $false)['narrowedTheRun'])
+    $licenceScript = Get-OfficeLicenceScript $OfficeApplicationId
+    Check 'the guest asks MEDIA.md''s query, filtered in the query by Office''s application id and a product key' $true ($licenceScript.Contains("SoftwareLicensingProduct -Filter `"ApplicationID = '$OfficeApplicationId' AND PartialProductKey IS NOT NULL`"") -and $media.Contains("ApplicationID = '$OfficeApplicationId'") -and $media.Contains('PartialProductKey IS NOT NULL'))
+    Check 'and asks again while it finds no row, as the licensing service may still be starting' $true ($licenceScript.Contains('if ($rows.Count -gt 0) { break }') -and $licenceScript.Contains('Start-Sleep -Seconds 10'))
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($licenceScript, [ref] $null, [ref] $parseErrors)
+    Check 'the guest''s half parses' 0 @($parseErrors).Count
+    $rowLine = [regex]::Match($licenceScript, "'OFFICE-LICENCE-ROW [^']*'").Value
+    Check 'and writes its row in the form this reads' "'OFFICE-LICENCE-ROW status={0} reason=0x{1:X8} graceMinutes={2} appReArms={3} skuReArms={4} family={5}'" $rowLine
+    $formatted = 'OFFICE-LICENCE-ROW status={0} reason=0x{1:X8} graceMinutes={2} appReArms={3} skuReArms={4} family={5}' -f 2, [uint32]1074065420, 43200, 1, 1, $family
+    Check 'which reads back as written' 'grace|0x4004F00C|43200' @((Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).Reason, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).GraceMinutes)
+    $preflightAt = $mainCode.IndexOf("-Mode Preflight -RepoRoot `$CredentialRepoRoot *> (Join-Path `$runDir 'preflight.log')")
+    $licenceAt = $mainCode.IndexOf("`$o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript `$OfficeApplicationId) 300 -Session0")
+    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry))")
+    Check 'the Exchange VM''s run reads it after the preflight and before the suite''s script is made' $true ($preflightAt -gt 0 -and $licenceAt -gt $preflightAt -and $planAt -gt $licenceAt -and $mainCode.IndexOf("`$liveScript = @`"") -gt $planAt)
+    Check 'a narrowing reaches the suite''s filter, the verdict and summary.json' $true $mainCode.Contains("if (`$licenceFilter.Narrowed) { `$runFilter = `$licenceFilter.Filter; `$narrowed = `$true; `$licenceNarrowed = `$true }")
+    Check 'and the summary''s first line, and its licence line on every Exchange VM run' $true ($mainCode.Contains("if (`$licenceNarrowed) { `$head += `" - NARROWED BY OFFICE'S LICENCE") -and $mainCode.Contains("if (`$facts.Exchange) { `$lines.Add((Format-OfficeLicenceLine `$officeLicence `$licenceNarrowed)) }") -and $mainCode.Contains("if (`$facts.Exchange) { `$summary['officeLicence'] = New-OfficeLicenceJson `$officeLicence `$licenceNarrowed }"))
+    Check 'a licence-narrowed run is not held to the sweep a whole run must prove' 'PASS' (Get-LiveVerdict '' '' ([pscustomobject]@{ Counts = @{ total = 3; passed = 3; failed = 0; skipped = 0; other = 0 }; Failed = @(); Skipped = @() }) ([pscustomobject]@{ ProvedNothing = @(); SweepRan = $false; ArtifactsLeft = $null; Tripwire = $null }) 0 0 $true).Verdict
+
     Write-Host ''
     if ($script:stFailures.Count -gt 0) {
         Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
@@ -1788,6 +1998,9 @@ if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $Sign
 # Set when this run starts Outlook itself: what the start met, Office's activation wizard included.
 $outlookStart = $null
 $indexRoots = $null
+# The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
+$officeLicence = $null
+$licenceNarrowed = $false
 $script:dumpsFound = @()
 $script:werFound = @()
 $huntRoundsRun = -1
@@ -2036,7 +2249,6 @@ try {
     $waitingSince = $null
     $takenGuest = $null
     $refusals = @{}
-    $startupBytes = @{}
     $look = $null
     $leaseStart = $null
     # The gate's readings from before the build are dropped: the first look here starts after it, so
@@ -2059,12 +2271,6 @@ try {
                     if ($Kind) {
                         if (-not $refusals.ContainsKey($guest.Name)) { $refusals[$guest.Name] = Get-GuestRunRefusal $guest }
                         if ($refusals[$guest.Name]) { $why += $refusals[$guest.Name]; continue }
-                        if ($i -gt 0) {
-                            if (-not $startupBytes.ContainsKey($guest.Name)) { $startupBytes[$guest.Name] = [long](Get-VM -Name $guest.Name).MemoryStartup }
-                            $need = $startupBytes[$guest.Name]
-                            $available = Get-HostAvailableBytes
-                            if (-not (Test-HostHasRoom -NeedBytes $need -AvailableBytes $available)) { $why += ("{0} waits for memory: the host has {1:N1} GB available, under its {2:N0} GB and the {3:N0} GB kept free" -f $guest.Name, ($available / 1GB), ($need / 1GB), ($TestbedHostReserveBytes / 1GB)); continue }
-                        }
                     }
                     $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name
                     if (-not $start.Go) { $gated = $true; $why = @($start.Why); break }
@@ -2243,6 +2449,14 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight.log')
             if ($LASTEXITCODE -ne 0) { throw "Invoke-ExchangeSignIn.ps1 -Mode Preflight did not pass (exit $LASTEXITCODE) - preflight.log: Defender's signatures, or an account no longer signed in (-Mode Reauth -Account <address>)" }
+            # Office's licence (decision 220 (a)): the grace left goes into the summary, and past the grace the run
+            # keeps to the tests that write nothing - Outlook there then creates no item, and every write test fails.
+            $o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript $OfficeApplicationId) 300 -Session0
+            $officeLicence = Read-OfficeLicence $o ([DateTime]::UtcNow)
+            $licenceFilter = Get-OfficeLicenceFilter $runFilter $officeLicence
+            if ($licenceFilter.Narrowed) { $runFilter = $licenceFilter.Filter; $narrowed = $true; $licenceNarrowed = $true }
+            Say (Format-OfficeLicenceLine $officeLicence $licenceNarrowed)
+            if ($licenceNarrowed) { Say "  filter    $runFilter" }
             $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry))
         }
         elseif ($startIsFrozen) {
@@ -2485,6 +2699,7 @@ if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; 
 $summary['outlookStart'] = $outlookStart
 $summary['signatureSettings'] = $signatureSettingsState
 $summary['indexRoots'] = $indexRoots
+if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
 $huntDumps = @(@($crashDumpState['files']) | Where-Object { [string]$_['name'] -match 'chance\.dmp$' } | ForEach-Object { [string]$_['name'] })
@@ -2498,8 +2713,10 @@ $summary['guestClock'] = New-GuestClockSummaryJson $guestClockRecords.ToArray()
 $lines = New-Object System.Collections.Generic.List[string]
 $head = "== $runId - $($verdict.Verdict) (exit $($ExitCodes[$verdict.Verdict]))"
 if ($verdict.Why) { $head += " - $($verdict.Why)" }
+if ($licenceNarrowed) { $head += " - NARROWED BY OFFICE'S LICENCE: past its grace, only the tests that write nothing ran" }
 $lines.Add("$head ==")
 $lines.Add("guest      $($facts.Name) from $Checkpoint; filter $runFilter")
+if ($facts.Exchange) { $lines.Add((Format-OfficeLicenceLine $officeLicence $licenceNarrowed)) }
 if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs swept by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' })") }
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }

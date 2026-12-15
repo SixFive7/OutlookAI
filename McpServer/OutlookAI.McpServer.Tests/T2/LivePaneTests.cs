@@ -19,9 +19,12 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// What it measures, for Q165 (c): the pane still writes one paragraph a line (its layout, which Core's writer
 /// keeps for it); the AI's own signature choice (Q162 (b)) follows the body it wrote and replaces the signature
-/// the agent put in; the chosen signature's picture is embedded, where the pane used to leave a link to the
-/// signature's folder (D47); the signature request lists the signatures with Core's catalog; "Select the
-/// best signature" puts in the signature its request was answered with (A12); and the compose ribbon's AI
+/// the agent put in, and on a draft the agent made without one adds it (Q226); nothing asked the AI anything
+/// before the click - on a saved draft, which the add-in's opening choice of before Q225 left alone too, so its
+/// removal is T1 <c>TaskPaneSignatureChoiceTests</c>' to hold; the chosen signature's picture is embedded, where the
+/// pane used to leave a link to the signature's folder (D47); the signature request lists the signatures with
+/// Core's catalog; "Select the best signature" puts in the signature its request was answered with (A12); and
+/// the compose ribbon's AI
 /// Assistant toggle reads pressed while the pane shows and not pressed once the toggle has hidden it - its
 /// getPressed callback threw on every refresh of such a window's ribbon until stream K2's trace of
 /// OUTLOOK.EXE found it (2026-11-20), read through the add-in's automation object, which calls the callback
@@ -69,6 +72,7 @@ public sealed class LivePaneTests
         {
             _output.WriteLine("the add-in under test: " + commit);
             DriveThePane();
+            DriveThePaneOnADraftWithoutASignature();
         }
     }
 
@@ -85,8 +89,9 @@ public sealed class LivePaneTests
         // The test machine's pointer rests at the screen's centre, where this test's compose window comes up. Hovered
         // there, a tooltip and its shadow came up and stayed after the window closed, and the headless tests that run
         // after this one counted them as windows composing put on screen (2026-11-18, 1 -> 3 twice on OutlookAI-Indexed;
-        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). So the pointer goes to the screen's
-        // bottom-left corner, on the taskbar, first, and again once the window has closed.
+        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). The count skips those classes since
+        // Q230 (a); the pointer still goes to the screen's bottom-left corner, on the taskbar, first, and again once the
+        // window has closed, so that no tooltip of a class the count does not know comes up over the window either.
         PaneControls.ParkPointer();
         string subject = _fixture.TaggedSubject("pane");
         DraftOutcome draft = Service.NewDraft(
@@ -109,6 +114,10 @@ public sealed class LivePaneTests
             _output.WriteLine($"pane: instruction box {PaneControls.Describe(prompt)}, button {PaneControls.Describe(edit)}, "
                 + $"status \"{PaneControls.ReadStatus(opened.Window)}\"");
             Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while the window's pane shows");
+
+            // The window opened and its pane came up, and nothing has asked the AI anything yet. A saved draft: the
+            // opening choice removed by Q225 chose only for an unsaved reply or forward, so this holds either way.
+            Assert.Empty(standIn.Prompts());
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
 
@@ -221,6 +230,89 @@ public sealed class LivePaneTests
             // What this test leaves on screen, for the headless tests that count Outlook's windows after it.
             _output.WriteLine(UserVisibleWindows.List(
                 "after the pane test", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>
+    /// Q226: a draft the agent made with no signature ("none") gets the AI's choice added when the pane rewrites its
+    /// body - between the pane's text and the end, picture embedded. Until Q225 the pane read a draft's empty signature
+    /// region as it opened and then added nothing.
+    /// </summary>
+    private void DriveThePaneOnADraftWithoutASignature()
+    {
+        using TestSignature other = TestSignature.Create(Marker, "C");
+        using TestSignature aisChoice = TestSignature.Create(Marker, "D");
+        string body = "Stand-in draft without a signature " + Marker + "\nIts second line.";
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: aisChoice.Name, bodyAnswer: body);
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-nosig"),
+            "The agent's text " + Marker, display: true, signature: "none");
+        try
+        {
+            Assert.Equal("none", draft.SignatureSource);
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window, without a signature",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero);
+            Assert.True(opened.SignatureText.Trim().Length == 0, "the agent's draft must have no signature: \"" + opened.SignatureText + "\"");
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            Assert.Empty(standIn.Prompts());
+            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            PaneControls.Click(edit);
+
+            List<string> statuses = new List<string>();
+            string chose = "The AI chose the signature \"" + aisChoice.Name + "\".";
+            OpenDraftReading after;
+            try
+            {
+                after = WaitFor(
+                    "the stand-in's body and the AI's signature added in the open window, and the pane's word that it chose",
+                    () =>
+                    {
+                        string now = PaneControls.ReadStatus(opened.Window);
+                        if (statuses.Count == 0 || statuses[^1] != now)
+                        {
+                            statuses.Add(now);
+                        }
+
+                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
+                    },
+                    r => r.DraftText.Contains("Stand-in draft without a signature", StringComparison.Ordinal)
+                         && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
+                         && statuses[^1].EndsWith(chose, StringComparison.Ordinal));
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
+                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
+                    + "\nprompts the stand-in received: " + standIn.Prompts().Count, ex);
+            }
+
+            IReadOnlyList<string> prompts = standIn.Prompts();
+            _output.WriteLine($"no signature, then: draft {after.DraftParagraphs} paragraph(s), signature pictures {after.SignaturePictures} "
+                + $"({after.SignaturePicturesLinked} linked), {prompts.Count} prompt(s) to the stand-in, pane status \"{statuses[^1]}\"");
+            Assert.DoesNotContain(other.BodyMarker, after.SignatureText, StringComparison.Ordinal);
+            Assert.DoesNotContain(aisChoice.BodyMarker, after.DraftText, StringComparison.Ordinal);
+            Assert.Contains(prompts, p => p.Contains("## Available Signatures", StringComparison.Ordinal)
+                                          && p.Contains(other.Name, StringComparison.Ordinal)
+                                          && p.Contains(aisChoice.Name, StringComparison.Ordinal));
+            Assert.True(after.SignaturePictures >= 1, "the added signature's picture must be in the draft");
+            Assert.Equal(0, after.SignaturePicturesLinked);
+        }
+        finally
+        {
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            TryDeleteArtifact(draft.EntryId);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            PaneControls.ParkPointer();
+            _output.WriteLine(UserVisibleWindows.List(
+                "after the pane test without a signature", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));

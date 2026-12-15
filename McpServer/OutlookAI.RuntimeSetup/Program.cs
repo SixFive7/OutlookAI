@@ -9,11 +9,19 @@ namespace OutlookAI.RuntimeSetup
     /// (<see cref="PrivateRuntime.PackageFileName"/>); it is held to the same length and SHA-512 as a
     /// download would be. Everything else is <see cref="PrivateRuntime"/>'s: this reads the arguments
     /// and nothing more.
+    /// <para>
+    /// Setup runs it for one more step, with <c>--register-codex install|update</c> and, from the
+    /// uninstaller, <c>--unregister-codex</c>: the mail server's entry in the ChatGPT app (Q246),
+    /// which is <see cref="CodexRegistrationStep"/>'s.
+    /// </para>
     /// </summary>
     internal static class Program
     {
         private static int Main(string[] args)
         {
+            if (CodexRegistrationStep.Wants(args))
+                return CodexRegistrationStep.Run(args);
+
             string? from = null;
             if (args.Length == 2 && args[0] == "--from" && args[1].Length > 0)
                 from = args[1];

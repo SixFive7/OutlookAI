@@ -14,7 +14,7 @@ namespace OutlookAI.TaskPane
     /// user change. Modeless, single instance, opened from the Explorer ribbon button and from
     /// the COM automation hook; every call arrives on Outlook's UI thread.
     ///
-    /// FIVE TABS, and what is on them:
+    /// SIX TABS, and what is on them:
     ///   Outlook     - the master switch and the three Outlook tuning groups, plus the restart
     ///                 line. The caching group lists the four Cached Mode settings one per row -
     ///                 what Outlook uses, the value OutlookAI writes (a list to change it), and
@@ -22,6 +22,9 @@ namespace OutlookAI.TaskPane
     ///                 existing account's own offline period. Nothing on it needs an
     ///                 administrator (Q145 (a)).
     ///   Claude Code - which model requests run on, and where the mail server is registered.
+    ///   ChatGPT     - the mail server's entry in Codex, the ChatGPT app's agent, which setup makes
+    ///                 through RegisterAI (Q246); Register, Remove and RegisterAI's reading of it, in
+    ///                 SettingsDialog.ChatGpt.cs.
     ///   Prompts     - the five prompt sections every request is assembled from.
     ///   Buttons     - the quick buttons the compose sidebar shows, in order.
     ///   Updates     - the version line, the last check's error, and "Check for updates".
@@ -459,12 +462,18 @@ namespace OutlookAI.TaskPane
             // --- Claude Code tab: the signature ---
             chkAutoSignature = NewCheck("chkAutoSignature", "Allow the AI to automatically choose the correct signature");
             lblAutoSignatureHelp = NewLabel(
-                "When the AI writes or rewrites a mail, and when you open a reply or a forward, it picks "
+                "When the AI writes or rewrites a mail in the AI Assistant sidebar, it also puts in "
                 + "the signature that suits the mail - its language, for one - from the signatures the "
-                + "sending account can use. It never replaces a signature you chose yourself.",
+                + "sending account can use, also where the mail had none. Nothing happens to a signature "
+                + "when you open, start or edit a mail yourself, and the AI leaves a signature you "
+                + "changed after it put one in or while it was writing.",
                 LabelRole.Secondary, wrap: true);
             lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
             grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);
+
+            // --- ChatGPT tab (SettingsDialog.ChatGpt.cs) ---
+            // First, because the Claude Code group below shows one line of the same reading.
+            BuildChatGptControls();
 
             // --- Claude Code tab: the mail server ---
             chkGlobalMcp = NewCheck("chkGlobalMcp", "Make available in all my Claude Code projects");
@@ -481,7 +490,7 @@ namespace OutlookAI.TaskPane
             btnAddProject = NewButton("Add to a specific project…", "btnAddProject");
             btnCopyCommand = NewButton("Copy CLI command", "btnCopyCommand");
             grpClaude = NewGroup("grpClaude", "Mail server in Claude Code",
-                                 chkGlobalMcp, lblGlobalMcpHelp, lblMcp,
+                                 chkGlobalMcp, lblGlobalMcpHelp, lblMcp, lblClaudeRegisterAi,
                                  NewButtonRow("claudeButtons", btnAddProject, btnCopyCommand));
 
             // --- Updates tab ---
@@ -507,6 +516,8 @@ namespace OutlookAI.TaskPane
                     lblHeader, chkMaster, grpSearch, grpCaching, grpOst, lblRestart)));
             _tabClaude = NewPage("Claude Code", "tabClaude",
                 NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature, grpClaude)));
+            _tabChatGpt = NewPage("ChatGPT", "tabChatGpt",
+                NewScroller("chatgptPage", NewStack("chatgptStack", grpCodex)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
             _tabButtons = NewPage("Buttons", "tabButtons", BuildButtonsPage());
             _tabUpdates = NewPage("Updates", "tabUpdates",
@@ -520,6 +531,7 @@ namespace OutlookAI.TaskPane
             };
             _pageTabs.TabPages.Add(_tabOutlook);
             _pageTabs.TabPages.Add(_tabClaude);
+            _pageTabs.TabPages.Add(_tabChatGpt);
             _pageTabs.TabPages.Add(_tabPrompts);
             _pageTabs.TabPages.Add(_tabButtons);
             _pageTabs.TabPages.Add(_tabUpdates);
@@ -913,7 +925,7 @@ namespace OutlookAI.TaskPane
 
                 _root.Padding = new Padding(pad, gap, pad, gap);
 
-                foreach (string stackName in new[] { "outlookStack", "claudeStack", "updatesStack" })
+                foreach (string stackName in new[] { "outlookStack", "claudeStack", "chatgptStack", "updatesStack" })
                 {
                     Control found = FindByName(this, stackName);
                     if (found != null)
@@ -972,6 +984,7 @@ namespace OutlookAI.TaskPane
                 }
 
                 ApplyPromptMetrics(pad, gap, rowHeight);
+                ApplyChatGptMetrics(pad, gap, rowHeight);
             }
             catch (Exception ex)
             {
@@ -1962,6 +1975,9 @@ namespace OutlookAI.TaskPane
             LoadModelFromStore();
 
             RefreshMcpLine();
+            // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
+            // either repaints the ChatGPT tab and the Claude Code group's RegisterAI line.
+            RefreshChatGpt(false);
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 
@@ -2065,6 +2081,7 @@ namespace OutlookAI.TaskPane
                 // mail-server line is red only while there is a problem, and the footer status
                 // is green after a save and red after a failed one.
                 RefreshMcpLine();
+                PaintChatGptLines();
                 _lblStatus.ForeColor = StatusColour();
 
                 // The tab strip and the page frame are painted, not coloured, so the flip has to

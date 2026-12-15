@@ -18,6 +18,7 @@ been unrebuildable. Hence the rule at the bottom of this file.
 | .NET SDK | The .NET 11 SDK, and a .NET 10 SDK beside it, **win-x64**, as `.exe` installers | **STAGED 2026-11-18** (Q172): `.work/media/dotnet-sdk-11.0.100-win-x64.exe` (236,244,816 bytes) and `.work/media/dotnet-sdk-10.0.404-win-x64.exe` (218,476,784 bytes), gitignored, each SHA-512 **matched against Microsoft's published hash**. The checkpoints made before that day hold `.work/media/dotnet-sdk-10.0.401-win-x64.exe` (215,437,248 bytes, staged 2026-09-17), kept for the branches whose runners still name them. They are what let a guest run `dotnet test` at all - see "The .NET SDK" below for the versions, the sources and the hashes. |
 | Mail sink | Inbucket **3.1.1**, the Windows x64 release zip | **STAGED 2026-09-24**: `.work/media/inbucket_3.1.1_windows_amd64.zip` (11,444,052 bytes, gitignored), SHA-256 **matched three ways** - the maintainers' own checksums file, GitHub's asset digest, and the file itself. The one third-party program on the guests, by the maintainer's decision - see "The mail sink" below. `Testbed/host/Get-MailSinkMedia.ps1` stages it. |
 | VSTO runtime | `vstor_redist.exe` 10.0.60917.00, the Visual Studio 2010 Tools for Office runtime redistributable — **the same file every release compiles into its installer** | **Declared 2026-09-24; its home is `.work/media/vstor_redist.exe`.** On this machine an identical copy (same SHA-256, Microsoft-signed) sits at `Redist/vstor_redist.exe`, where a local release build expects it, and that is what the first host builds used. See "The add-in" below. |
+| RegisterAI | `RegisterAI.exe` **0.3.0**, the maintainer's own registrar, which setup runs to register the mail server in the ChatGPT app's Codex (Q246) - **every release carries it** | **Declared 2026-12-15; its home is `.work/media/RegisterAI.exe`** (2,765,824 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
 
 ### Windows — staged, and it is NOT the edition the old guest ran
 
@@ -572,6 +573,36 @@ unindexed guest too. **Take the checkpoint after `ADDIN-READY`**, which only the
 not after the install, which ends `INSTALLED-NEVER-RAN` by design: an installed runtime, an installed
 add-in and a trust entry are a real change to the machine, and the add-in has not run yet.
 
+## RegisterAI - the registrar setup runs for the ChatGPT app (Q246)
+
+**OutlookAI registers its mail server in Codex, the ChatGPT app's agent, through RegisterAI**, by the
+maintainer's decision of 2026-12-15 (Q246, in his words: *"do it the same as browserai"*). RegisterAI
+is his own program, from its own repository, and runs each app's own command line - `codex mcp add`,
+`codex mcp remove`, `codex mcp list --json` - and reads every write back; it never edits an app's
+file itself. Setup's helper `OutlookAI.RuntimeSetup` runs it on every install, every silent update
+and the uninstall, and OutlookAI Settings' ChatGPT tab and `outlook_health` run it too
+(`McpServer/OutlookAI.Core/AddIn/McpClientRegistrar.cs`).
+
+| | Value |
+| --- | --- |
+| Product | RegisterAI, one NativeAOT executable for Windows x64, no runtime needed |
+| File | `RegisterAI.exe`, version **0.3.0** (`RegisterAI.exe --version`), **2,765,824 bytes**, not Authenticode-signed |
+| SHA-256 | `4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D` |
+| Where it comes from | `https://github.com/SixFive7/RegisterAI/releases/download/v0.3.0/RegisterAI.exe`, with `SHA256SUMS` beside it on the same release |
+| Hash provenance | **Three-way match, 2026-12-15**: the line for `RegisterAI.exe` in the release's own `SHA256SUMS`; GitHub's asset `digest` in the release API; the SHA-256 of the file as downloaded. The same bytes BrowserAI's payload carries |
+| Licence | The RegisterAI License, FSL 1.1 with an MIT future licence after five years, the maintainer's own. Its terms travel inside the executable: `RegisterAI.exe license` prints them |
+| Staged at | `.work/media/RegisterAI.exe` on the host - per checkout, as every file under `.work` is |
+| Pinned in | `Testbed/host/Publish-AddInPayload.ps1` (`$RegisterAiVersion`, `$RegisterAiSha256`, `$RegisterAiBytes`), which builds every release; `Tools/Publish-Release.ps1 -RegisterAiPath` passes another place through |
+| Lands at | `publish\RegisterAI\RegisterAI.exe` in the build tree, so `{app}\RegisterAI\RegisterAI.exe` once installed |
+
+**Not downloaded by any build.** BrowserAI's build takes the newest release from GitHub every time it
+builds; OutlookAI's build downloads nothing beyond the media this file names, so RegisterAI is staged
+once and pinned, like the VSTO runtime. A new version is a deliberate edit of the four values in
+`Publish-AddInPayload.ps1`, from that release's own `SHA256SUMS`, and of this section.
+
+**A build without the mail server needs none of it**: a plain testbed build carries neither the server
+nor setup's helper, and setup then registers nothing.
+
 ## The licence clocks, and the corrections worth reading
 
 Both clocks were measured on the guest on 2026-08-24, and the Office one again on 2026-09-15:
@@ -789,6 +820,16 @@ a healthy machine as one about to die.
 fails **open** on exactly the fault it exists to catch.
 
 ### The preflight check was NOT built, and the query above is kept anyway
+
+**Built for the Exchange VM after all, on 2026-12-15 (decision 220 (a)).** The measurement this
+section asked for came on 2026-11-17: past the grace Outlook there creates no item through its
+object model, so every write test fails at its first item (above, and runbook §4.4a). Since then
+`Testbed/host/Invoke-LiveTierOnGuest.ps1` runs the query above on the Exchange VM before every run,
+retried for a minute while it returns no row; puts the grace left, the day it ends and the re-arms left
+in the summary; and past the grace keeps the run to the tests that write nothing instead of failing
+every write test. It branches on the status before the number, and no row reads as NOT READ, which
+leaves the run's filter as it is - the two rules below. The Outlook guests have no such check: the
+effect was measured on the Exchange VM alone. What follows is the record of 2026-09-15.
 
 **DECIDED 2026-09-15: not building it.** Both justifications it was ever given were measured
 false. It was first written on "past grace, Office drops into reduced functionality" — a term

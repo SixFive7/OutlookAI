@@ -384,8 +384,9 @@ processors at 82 to 100 % busy and slowed his own work. Both runners and `New-Te
 wait - holding no VM's lock or lease, and saying what they wait for and since when - while the host's
 processors were 70 % busy or more over the last 30 seconds, the VMs other runs took in the last two
 minutes counted at their size, while the test VMs in use would hold more than 3/8 of the host's logical
-processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - and while the pause switch is
-on. The switch is his, for when he needs
+processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - while its available memory
+would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
+kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:
 
     pwsh -File Testbed/host/Set-TestbedPause.ps1 -On -Reason 'gaming'
@@ -483,6 +484,17 @@ all of them:
 - **proven before anything is pushed**: the same number of commits, and the audit's scanner finding
   no value in the result. The force-push needs the maintainer's explicit word (Q191).
 It does not generalise to "Python is fine", nor to other history tools.
+
+**A fourth exception, decided by the maintainer 2026-12-15 (Q246): RegisterAI, his own registrar.** In his
+words, *"do it the same as browserai"*: OutlookAI registers its mail server in Codex, the ChatGPT app's agent,
+the way BrowserAI does, through `RegisterAI.exe` - his own program, from his own repository, under his own
+RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries it. Conditions, all of them:
+- **the one release `Testbed/MEDIA.md` names**, staged once under the gitignored `.work\media\` and held by
+  `Testbed/host/Publish-AddInPayload.ps1` to the SHA-256 and length its release's own `SHA256SUMS` publishes;
+  never downloaded by a build, and moved to a new version only by a deliberate edit of that pin;
+- **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar`);
+- **it changes an app's configuration only through that app's own command line**.
+It does not generalise to his other programs, nor to "the maintainer's own is fine".
 
 ## The add-in on the maintainer's workstation (Q81)
 

@@ -119,8 +119,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// A deployed preference (<c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Common\MailSettings</c>) - not a
-        /// policy, but Outlook's own Signatures dialog treats it as one: it shuts the default choice under it and rewrites
-        /// every account's own defaults to it as it opens (measured 2026-11-18, <see cref="SignaturePolicy.TakesDefault"/>).
+        /// policy, but Outlook's own Signatures dialog treats it as one: it shuts the dialog under it and rewrites every
+        /// account's own defaults to it as it opens (measured 2026-11-18, <see cref="SignaturePolicy.LocksSignatures"/>).
         /// </summary>
         Preference,
     }
@@ -133,8 +133,8 @@ namespace OutlookAI.Core.AddIn
     /// messages") - no signature at all.</item>
     /// <item><c>NewSignature</c> / <c>ReplySignature</c> (a string, a signature name) - a default an administrator
     /// names for new mail and for replies and forwards, from a policy source or from the preference key, where it is a
-    /// deployed default. Under either OutlookAI changes no account's default and deletes no signature it names (Q156),
-    /// as Outlook's own Signatures dialog does not (<see cref="TakesDefault"/>).</item>
+    /// deployed default. Under either manage_signature writes nothing (Q156, Q228 (b)), as Outlook's own Signatures
+    /// dialog lets a user change nothing (<see cref="LocksSignatures"/>).</item>
     /// </list>
     /// Precedence among them: Cloud Policy over Group Policy (documented, ms-cloudpol) over the preference. But they
     /// do not decide which signature a draft gets. MEASURED 2026-11-18 on Office LTSC 2024 (Q200 (a), Q201;
@@ -200,7 +200,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>True when the reply/forward default is forced by a POLICY.</summary>
         public bool ReplyForwardForced => ReplyForward != null && IsPolicy(ReplyForwardSource);
 
-        /// <summary>True when anything here takes defaults out of the per-account values' hands.</summary>
+        /// <summary>True when a policy or a deployed setting names a default for new mail, for replies and forwards, or both.</summary>
         public bool AnyDefaultSet => NewMessage != null || ReplyForward != null;
 
         /// <summary>The default named for one scope (new mail or replies), or null.</summary>
@@ -221,27 +221,44 @@ namespace OutlookAI.Core.AddIn
         public string? EffectiveDefault(bool replyOrForward, string? accountsOwn) => accountsOwn;
 
         /// <summary>
-        /// True when an administrator's setting - a policy or a deployed default - names that scope's default, so
-        /// manage_signature refuses to change the account's own (Q156), as Outlook's own Signatures dialog does. MEASURED
-        /// 2026-11-18 (Q156 (d), <c>Docs/live-tier-on-the-vm.md</c> section 4.14): under Group Policy and under the deployed
-        /// setting alike that dialog shuts its New messages and Replies/forwards boxes - and its signature list and its New
-        /// button - and rewrites every account's own defaults to the setting's as it opens; with no setting it leaves them
-        /// open and changes nothing. Until then a deployed default left the account's own to change (Q201).
+        /// True when an administrator's setting - a policy or a deployed default - names a default signature, for new mail,
+        /// for replies and forwards or for both, so manage_signature writes nothing at all: it creates, changes and deletes
+        /// no signature, and so renames none, and sets or clears no default (Q228 (b)). That is what Outlook's
+        /// own Signatures dialog lets a user do under such a setting. MEASURED 2026-11-18 (Q156 (d),
+        /// <c>Docs/live-tier-on-the-vm.md</c> section 4.14): under Group Policy and under the deployed setting alike that
+        /// dialog shuts its account, New messages and Replies/forwards boxes, its signature list and its New, Delete, Save
+        /// and Rename buttons, and rewrites every account's own defaults to the setting's as it opens; with no setting it
+        /// opens all of them and changes nothing. Every setting measured named both scopes: one that names a single scope
+        /// was not measured, and is taken to shut the dialog the same way. A value that is empty, blank or not a string
+        /// names nothing (<see cref="Read"/>). The ONE rule manage_signature, list_signatures and the live tier's contract
+        /// with that dialog share (Q154). It limits what is stored, never one message: a draft may still get another
+        /// signature, or none, as Outlook's compose window allows (Q200 (a), Q231).
         /// </summary>
-        public bool TakesDefault(bool replyOrForward) => DefaultFor(replyOrForward) != null;
+        public bool LocksSignatures => AnyDefaultSet;
 
         /// <summary>
-        /// True when an administrator's setting names <paramref name="name"/> as that scope's default, so manage_signature
-        /// refuses to delete it (Q156): Outlook's own Signatures dialog lets no signature be selected, let alone deleted,
-        /// under such a setting, and deleting it would leave the setting naming a signature that is not there. Ignoring
-        /// case, as signature names are file names. The one rule the refusal and the live tier's contract with that dialog
-        /// share.
+        /// The defaults a setting names, in words, for answers and refusals - "Group Policy names the default signature
+        /// 'Corporate' for new messages and 'Corporate reply' for replies and forwards". Null when it names none.
         /// </summary>
-        public bool LocksSignatureFor(bool replyOrForward, string name) =>
-            DefaultFor(replyOrForward) != null && string.Equals(DefaultFor(replyOrForward), name, StringComparison.OrdinalIgnoreCase);
+        public string? DescribeNamedDefaults()
+        {
+            string? Named(bool reply) => DefaultFor(reply) == null
+                ? null
+                : "'" + DefaultFor(reply) + "' for " + (reply ? "replies and forwards" : "new messages");
 
-        /// <summary>True when a setting names <paramref name="name"/> as either scope's default (<see cref="LocksSignatureFor"/>).</summary>
-        public bool LocksSignature(string name) => LocksSignatureFor(false, name) || LocksSignatureFor(true, name);
+            string? forNew = Named(false);
+            string? forReply = Named(true);
+            if (forNew == null || forReply == null)
+            {
+                string? only = forNew ?? forReply;
+                return only == null ? null : Describe(SourceFor(forNew == null)) + " names the default signature " + only;
+            }
+
+            return SourceFor(false) == SourceFor(true)
+                ? Describe(SourceFor(false)) + " names the default signature " + forNew + " and " + forReply
+                : Describe(SourceFor(false)) + " names the default signature " + forNew + ", and " + Describe(SourceFor(true))
+                    + " " + forReply;
+        }
 
         /// <summary>The source in words, for answers and refusals.</summary>
         public static string Describe(SignaturePolicySource? source)

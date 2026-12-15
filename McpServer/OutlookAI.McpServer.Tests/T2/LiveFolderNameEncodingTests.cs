@@ -35,6 +35,12 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// one of the characters got as far as the index proves nothing and fails.
 /// </para>
 /// <para>
+/// <b>Edge names</b> (two more tests, carried over from the Q99 follow-up's review onto folder IDs):
+/// a folder whose name begins or ends with <c>/</c> or a space, or holds <c>//</c>, and a trailing-space
+/// folder inside a trailing-space folder - each searched by its ID through the index, and printed by
+/// every tool that prints a folder, with its ID beside it.
+/// </para>
+/// <para>
 /// SAFETY: every write targets the hub (S2), every item carries the tag and this run's marker (S3),
 /// every folder carries <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/> and is made inside
 /// this test's own parent folder, and all of it is removed through the tested helpers; the index is
@@ -100,7 +106,7 @@ public sealed class LiveFolderNameEncodingTests
 
             IIndexClient client = IndexClientFactory.CreateAuto(out string providerReport);
             _output.WriteLine("index client: " + providerReport);
-            string? hubPrefix = WaitForIndex(client, runTerm, cases);
+            string? hubPrefix = WaitForIndex(client, runTerm, cases, Parent);
             if (hubPrefix != null)
             {
                 ReportFolderRows(client, hubPrefix, cases);
@@ -129,6 +135,342 @@ public sealed class LiveFolderNameEncodingTests
         }
 
         AssertHubClean();
+    }
+
+    // ------------------------------------------------------------------ edge names: '/' or a space at either end, '//'
+
+    /// <summary>
+    /// The index half of the edge names (the Q99 follow-up's review, runbook section 8 item 30, carried
+    /// over onto folder IDs): a folder whose name begins or ends with <c>/</c> or a space, or holds
+    /// <c>//</c>, and a trailing-space folder inside a trailing-space folder. Outlook keeps every one of
+    /// those names (measured 2026-10-03) and the index keeps them in the URL and the display path, but
+    /// it matches no SCOPE that ends with a space, so the product scopes such a folder by its separator,
+    /// or by its parent narrowed by its display path - a parent whose own name ends with a space keeping
+    /// its separator too (re-review N4, whose live case was written and never run). Each folder is
+    /// searched by its ID, index tier only, with and without subfolders, and the route that found the
+    /// folder (its own index row, or Outlook) is recorded.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "MailAccount")]
+    public void FolderNamesWithEdgeSlashesOrSpaces_AreSearchedByTheirIds_InTheIndex()
+    {
+        LiveOutlookTestMailer.DeleteTestFolders(Hub);
+
+        string runTerm = "fnedgei" + Marker;
+        List<EdgeCase> cases = BuildEdgeCases(runTerm);
+        List<string> entryIds = new();
+        try
+        {
+            SeedEdgeCases(cases, runTerm, entryIds);
+
+            IIndexClient client = IndexClientFactory.CreateAuto(out string providerReport);
+            _output.WriteLine("index client: " + providerReport);
+            string? hubPrefix = WaitForIndex(client, runTerm, cases, EdgeParent);
+            if (hubPrefix != null)
+            {
+                // The folders' own rows - what a folder ID of a mail file is searched by first (Q132) - for
+                // the record: whether a row's URL keeps a name's edge space or '/'.
+                ListDirectory(client, hubPrefix + "/0/" + EdgeParent);
+                EdgeCase? nested = cases.FirstOrDefault(c => c.Names.Count > 2 && c.Placed);
+                if (nested != null)
+                {
+                    ListDirectory(client, hubPrefix + "/0/" + EdgeParent + "/" + MapiUrlSegment.Encode(nested.Names[1]));
+                }
+
+                foreach (EdgeCase c in cases.Where(c => c.ItemUrl != null))
+                {
+                    c.Recursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: true);
+                    c.NonRecursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: false);
+                }
+            }
+
+            foreach (EdgeCase c in cases)
+            {
+                _output.WriteLine(c.Describe());
+            }
+
+            Assert.True(
+                cases.Any(c => c.ItemUrl != null),
+                "PROVED NOTHING: no folder with an edge name got as far as the index - "
+                + string.Join("; ", cases.Select(c => c.Label + ": " + (c.Refusal ?? (c.Placed ? "placed, never indexed" : "not placed")))));
+
+            List<string> problems = new();
+            foreach (EdgeCase c in cases.Where(c => c.Placed && c.ItemUrl == null))
+            {
+                problems.Add(c.Label + ": filed in its folder but not in the index after " + IndexWaitSeconds + " s");
+            }
+
+            foreach (EdgeCase c in cases.Where(c => c.ItemUrl != null))
+            {
+                string expectedSpelling = string.Join("/", c.KeptNames.Select(MapiUrlSegment.Encode));
+                if (!string.Equals(c.UrlFolderSpelling, expectedSpelling, StringComparison.Ordinal))
+                {
+                    problems.Add(c.Label + ": the index spells the folder '" + c.UrlFolderSpelling + "', the encoder '" + expectedSpelling + "'");
+                }
+
+                Check(problems, c, "recursive, by its ID", c.Recursive, c.Path);
+                Check(problems, c, "non-recursive, by its ID", c.NonRecursive, c.Path);
+            }
+
+            Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        }
+        finally
+        {
+            CleanUp(entryIds);
+        }
+
+        AssertHubClean();
+    }
+
+    /// <summary>
+    /// The Outlook half of the edge names, which needs no index and so runs on both guests: whether
+    /// Outlook keeps each name, and whether every tool that prints a folder prints it as its names joined
+    /// by <c>/</c> - list_folders, find_folder (by its name), read, a full scan's hit and a move's
+    /// <c>fromFolder</c> and <c>toFolder</c> - with its own ID beside it. The move goes out to the parent
+    /// and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A hit of the
+    /// check of recent mail is recorded too, and held to the same print where one comes back.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void FolderNamesWithEdgeSlashesOrSpaces_AreKeptAndPrintedByTheirNames_ThroughOutlook()
+    {
+        LiveOutlookTestMailer.DeleteTestFolders(Hub);
+
+        string runTerm = "fnedgeo" + Marker;
+        List<EdgeCase> cases = BuildEdgeCases(runTerm);
+        List<string> entryIds = new();
+        try
+        {
+            SeedEdgeCases(cases, runTerm, entryIds);
+
+            string storeId = LiveIds.StoreId(Service, Hub);
+            string parentId = LiveIds.FolderId(Service, Hub, EdgeParent);
+            IReadOnlyList<FolderView> tree = LiveIds.Folders(Service, Hub);
+            foreach (EdgeCase c in cases.Where(c => c.Placed))
+            {
+                c.Listed = tree.FirstOrDefault(f => SameId(f.FolderId, c.FolderId))?.Path;
+                c.FindFolderMatch = Service.FindFolder(c.KeptNames[^1], storeId).Candidates
+                    .FirstOrDefault(f => SameId(f.FolderId, c.FolderId))?.Match;
+
+                ReadOutcome read = Service.Read(c.EntryId!, maxBodyChars: 0);
+                c.ReadFolder = read.Folder;
+                c.ReadFolderId = read.FolderId;
+
+                c.ScanHit = FindHit(c, exhaustive: true);
+                c.SweepHit = FindHit(c, exhaustive: false);
+
+                MoveItemView moveOut = Assert.Single(Service.MoveMail(new[] { c.EntryId! }, parentId).Items);
+                c.MoveOut = moveOut;
+                if (moveOut.Ok && moveOut.NewEntryId != null)
+                {
+                    entryIds.Add(moveOut.NewEntryId);
+                    c.EntryId = moveOut.NewEntryId;
+                    MoveItemView moveBack = Assert.Single(Service.MoveMail(new[] { moveOut.NewEntryId }, moveOut.FromFolderId!).Items);
+                    c.MoveBack = moveBack;
+                    if (moveBack.Ok && moveBack.NewEntryId != null)
+                    {
+                        entryIds.Add(moveBack.NewEntryId);
+                        c.EntryId = moveBack.NewEntryId;
+                    }
+                }
+            }
+
+            foreach (EdgeCase c in cases)
+            {
+                _output.WriteLine(c.Describe());
+            }
+
+            Assert.True(
+                cases.Any(c => c.Placed),
+                "PROVED NOTHING: no folder with an edge name was made - "
+                + string.Join("; ", cases.Select(c => c.Label + ": " + (c.Refusal ?? "not placed"))));
+
+            List<string> problems = new();
+            foreach (EdgeCase c in cases.Where(c => c.Placed))
+            {
+                ExpectPrint(problems, c, "list_folders", c.Listed, c.FolderId);
+                ExpectPrint(problems, c, "read", c.ReadFolder, c.ReadFolderId);
+                ExpectPrint(problems, c, "the full scan's hit", c.ScanHit?.Folder, c.ScanHit?.FolderId);
+                ExpectPrint(problems, c, "move_mail's fromFolder", c.MoveOut?.FromFolder, c.MoveOut?.FromFolderId);
+                ExpectPrint(problems, c, "move_mail's toFolder on the way back", c.MoveBack?.ToFolder, c.MoveBack?.ToFolderId);
+                if (c.FindFolderMatch == null)
+                {
+                    problems.Add(c.Label + ": find_folder did not offer the folder for its own name");
+                }
+
+                if (c.ScanHit != null && !string.Equals(c.ScanHit.Source, "exhaustive", StringComparison.Ordinal))
+                {
+                    problems.Add(c.Label + ": the full scan's hit came from '" + c.ScanHit.Source + "'");
+                }
+
+                if (c.SweepHit != null && string.Equals(c.SweepHit.Source, "live", StringComparison.Ordinal))
+                {
+                    ExpectPrint(problems, c, "the check of recent mail's hit", c.SweepHit.Folder, c.SweepHit.FolderId);
+                }
+            }
+
+            Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        }
+        finally
+        {
+            CleanUp(entryIds);
+        }
+
+        AssertHubClean();
+    }
+
+    /// <summary>The edge cases' own parent - no special character in its name, so it is made plainly.</summary>
+    private static string EdgeParent => LiveOutlookTestMailer.TestFolderNamePrefix + "-Edge";
+
+    /// <summary>
+    /// The five names of the review's measurement (runbook section 8 item 30) and the nested case of its
+    /// re-review (N4), each inside <see cref="EdgeParent"/>, each carrying the test-folder prefix.
+    /// </summary>
+    private static List<EdgeCase> BuildEdgeCases(string runTerm)
+    {
+        string prefix = LiveOutlookTestMailer.TestFolderNamePrefix;
+        return new List<EdgeCase>
+        {
+            new("leading slash", new[] { EdgeParent, "/" + prefix + " lead" }, runTerm + "lead"),
+            new("trailing slash", new[] { EdgeParent, prefix + " trail/" }, runTerm + "trail"),
+            new("double slash", new[] { EdgeParent, prefix + " a//b" }, runTerm + "double"),
+            new("leading space", new[] { EdgeParent, " " + prefix + " lead space" }, runTerm + "lspace"),
+            new("trailing space", new[] { EdgeParent, prefix + " trail space " }, runTerm + "tspace"),
+            new("nested trailing space", new[] { EdgeParent, prefix + " outer ", prefix + " inner " }, runTerm + "nested"),
+        };
+    }
+
+    /// <summary>
+    /// One tagged draft per case, filed into the case's folder. A folder whose name starts with the
+    /// test-folder prefix is made by the product's own create_folder, by its parent's ID, and the draft
+    /// moved in by move_mail; a name that begins with '/' or a space - which the live tier's create_folder
+    /// wrapper does not make, since it makes only names that START with the prefix - is made by
+    /// <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/>. Outlook refusing a name is
+    /// recorded, and the draft stays in Drafts, where the tagged sweep removes it.
+    /// </summary>
+    private void SeedEdgeCases(List<EdgeCase> cases, string runTerm, List<string> entryIds)
+    {
+        string prefix = LiveOutlookTestMailer.TestFolderNamePrefix;
+        string parentId = LiveIds.EnsureTestFolder(Service, Hub, EdgeParent);
+        Dictionary<string, string> made = new(StringComparer.Ordinal);
+        foreach (EdgeCase c in cases)
+        {
+            c.Subject = _fixture.TaggedSubject("edge folder name " + runTerm + " " + c.Term);
+            DraftOutcome draft = Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: c.Subject,
+                body: "Edge folder-name probe " + c.Term + " (Q99 follow-up, carried over).", display: false);
+            Assert.False(string.IsNullOrEmpty(draft.EntryId));
+            entryIds.Add(draft.EntryId);
+
+            string leaf = c.Names[^1];
+            if (!leaf.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                TestFolderFiling filing = LiveOutlookTestMailer.FileTaggedItemInNewTestFolder(
+                    Hub, Marker, draft.EntryId, c.Names.Take(c.Names.Count - 1).ToList(), leaf);
+                if (filing.FolderCreated && filing.NewItemEntryId != null)
+                {
+                    c.Placed = true;
+                    c.EntryId = filing.NewItemEntryId;
+                    entryIds.Add(filing.NewItemEntryId);
+                    c.FolderId = OutlookIds.FolderIdFromEntryId(filing.FolderEntryId);
+                    c.KeptName = filing.FolderName;
+                    c.Creation = "Folders.Add made '" + filing.FolderName + "'";
+                }
+                else
+                {
+                    c.Refusal = "Folders.Add refused: " + filing.Error;
+                }
+
+                continue;
+            }
+
+            string currentId = parentId;
+            for (int i = 1; i < c.Names.Count && c.Refusal == null; i++)
+            {
+                string key = string.Join("\u001F", c.Names.Take(i + 1));
+                if (!made.TryGetValue(key, out string? id))
+                {
+                    try
+                    {
+                        CreateFolderOutcome folder = LiveIds.CreateTestFolder(Service, Hub, currentId, c.Names[i]);
+                        id = folder.FolderId;
+                        made[key] = id;
+                        if (i == c.Names.Count - 1)
+                        {
+                            c.KeptName = folder.Name;
+                        }
+                    }
+                    catch (Exception ex) when (ex is OperationOutcomeException or ArgumentException)
+                    {
+                        c.Refusal = "create_folder refused '" + c.Names[i] + "': " + ex.Message;
+                        break;
+                    }
+                }
+
+                currentId = id;
+            }
+
+            if (c.Refusal != null)
+            {
+                continue;
+            }
+
+            c.FolderId = currentId;
+            MoveItemView item = Assert.Single(Service.MoveMail(new[] { draft.EntryId }, currentId).Items);
+            if (item.Ok && item.NewEntryId != null)
+            {
+                c.Placed = true;
+                c.EntryId = item.NewEntryId;
+                entryIds.Add(item.NewEntryId);
+                c.Creation = "create_folder made '" + c.KeptName + "', move_mail filed into its ID and printed '" + item.ToFolder + "'";
+            }
+            else
+            {
+                c.Refusal = "move_mail: " + item.Error + " (outcome " + (item.Outcome ?? "-") + ")";
+            }
+        }
+    }
+
+    /// <summary>The case's item as a folder-ID search finds it: through a full scan, or the default tiers.</summary>
+    private HitSummary? FindHit(EdgeCase c, bool exhaustive)
+    {
+        try
+        {
+            return Service.Search(new SearchRequest
+            {
+                Query = c.Term,
+                FolderId = c.FolderId,
+                IncludeSubfolders = false,
+                Exhaustive = exhaustive,
+                Top = 10,
+                SnippetChars = 0,
+            }).Hits.FirstOrDefault(h => h.Subject == c.Subject);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            c.Notes.Add((exhaustive ? "full scan" : "search") + " THREW " + ex.GetType().Name + ": " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>A tool printed the case's folder as its names joined by '/', with the folder's own ID beside it.</summary>
+    private static void ExpectPrint(List<string> problems, EdgeCase c, string where, string? printed, string? folderId)
+    {
+        if (!string.Equals(printed, c.Path, StringComparison.Ordinal))
+        {
+            problems.Add(c.Label + ": " + where + " printed '" + printed + "', expected '" + c.Path + "'");
+        }
+
+        if (!SameId(folderId, c.FolderId))
+        {
+            problems.Add(c.Label + ": " + where + " gave folder ID '" + folderId + "', the folder's is '" + c.FolderId + "'");
+        }
+    }
+
+    private static bool SameId(string? a, string? b)
+    {
+        return a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------ the cases
@@ -229,16 +571,17 @@ public sealed class LiveFolderNameEncodingTests
 
     /// <summary>
     /// Polls the user's MAPI root for this run's items until each placed one has a row in its new
-    /// folder (not the Drafts row it had first), or the budget is spent. Returns the hub's store
-    /// prefix as the index spells it, read off the first such row, or null when none arrived.
+    /// folder under <paramref name="parent"/> (not the Drafts row it had first), or the budget is spent.
+    /// Returns the hub's store prefix as the index spells it, read off the first such row, or null when
+    /// none arrived.
     /// </summary>
-    private string? WaitForIndex(IIndexClient client, string runTerm, List<EncodingCase> cases)
+    private string? WaitForIndex(IIndexClient client, string runTerm, IReadOnlyList<FolderCase> cases, string parent)
     {
         string userRoot = IndexSearchService.CurrentUserMapiRoot();
         string sql = "SELECT TOP 200 System.ItemUrl, System.Subject, System.ItemFolderPathDisplay, System.ItemPathDisplay, "
             + "System.ItemNameDisplay FROM SystemIndex WHERE SCOPE='" + userRoot + "' AND CONTAINS(System.Subject, '\""
             + runTerm + "\"')";
-        string marker = "/0/" + Parent + "/";
+        string marker = "/0/" + parent + "/";
         string? hubPrefix = null;
         int completed = 0;
         int lost = 0;
@@ -257,7 +600,7 @@ public sealed class LiveFolderNameEncodingTests
                         continue;
                     }
 
-                    EncodingCase? c = cases.FirstOrDefault(k => subject.EndsWith(" " + k.Term, StringComparison.Ordinal));
+                    FolderCase? c = cases.FirstOrDefault(k => subject.EndsWith(" " + k.Term, StringComparison.Ordinal));
                     if (c == null || c.ItemUrl != null)
                     {
                         continue;
@@ -432,16 +775,24 @@ public sealed class LiveFolderNameEncodingTests
         }
     }
 
-    private ProductProbe Probe(EncodingCase c, string folder, bool includeSubfolders)
+    private ProductProbe Probe(EncodingCase c, string folder, bool includeSubfolders) =>
+        ProbeFolder(c.Term, c.Subject, folder, () => LiveIds.FolderId(Service, Hub, folder), includeSubfolders);
+
+    /// <summary>
+    /// One index-only folder search by the folder's ID: whether the item came back, as what, how the
+    /// folder was found (its own index row, or Outlook), and how read located the hit.
+    /// <paramref name="folder"/> is the folder's path, for the record only.
+    /// </summary>
+    private ProductProbe ProbeFolder(string term, string subject, string folder, Func<string> folderId, bool includeSubfolders)
     {
         SearchOutcome outcome;
         try
         {
             outcome = Service.Search(new SearchRequest
             {
-                Query = c.Term,
+                Query = term,
                 StoreId = LiveIds.StoreId(Service, Hub),
-                FolderId = LiveIds.FolderId(Service, Hub, folder),
+                FolderId = folderId(),
                 IncludeSubfolders = includeSubfolders,
                 IndexOnly = true,
                 Top = 10,
@@ -455,10 +806,11 @@ public sealed class LiveFolderNameEncodingTests
 
         bool unresolved = (outcome.Advice ?? Array.Empty<string>())
             .Any(a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
-        HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == c.Subject);
+        string? foundVia = outcome.Scope?.FolderFoundVia;
+        HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == subject);
         if (hit == null)
         {
-            return new ProductProbe(folder, includeSubfolders, false, null, null, null, unresolved, null);
+            return new ProductProbe(folder, includeSubfolders, false, null, null, null, unresolved, null, foundVia);
         }
 
         string? locatedVia;
@@ -471,7 +823,7 @@ public sealed class LiveFolderNameEncodingTests
             locatedVia = "THREW " + ex.GetType().Name + ": " + ex.Message;
         }
 
-        return new ProductProbe(folder, includeSubfolders, true, hit.Folder, hit.Source, locatedVia, unresolved, null);
+        return new ProductProbe(folder, includeSubfolders, true, hit.Folder, hit.Source, locatedVia, unresolved, null, foundVia);
     }
 
     // ------------------------------------------------------------------ the verdict
@@ -523,7 +875,7 @@ public sealed class LiveFolderNameEncodingTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    private static void Check(List<string> problems, EncodingCase c, string shape, ProductProbe? probe, string reportedFolder)
+    private static void Check(List<string> problems, FolderCase c, string shape, ProductProbe? probe, string reportedFolder)
     {
         if (probe == null || !probe.Found)
         {
@@ -553,10 +905,13 @@ public sealed class LiveFolderNameEncodingTests
 
     private void AssertHubClean() => _fixture.AssertHubClean(_output.WriteLine);
 
-    /// <summary>One product search: whether the item came back, as what, and how read located it.</summary>
+    /// <summary>
+    /// One product search: whether the item came back, as what, how read located it, and how the search
+    /// found the folder in the index (<see cref="SearchScopeInfo.FolderFoundVia"/>).
+    /// </summary>
     private sealed record ProductProbe(
         string Folder, bool IncludeSubfolders, bool Found, string? HitFolder, string? Source, string? LocatedVia,
-        bool Unresolved, string? Error)
+        bool Unresolved, string? Error, string? FolderFoundVia = null)
     {
         public override string ToString()
         {
@@ -564,32 +919,24 @@ public sealed class LiveFolderNameEncodingTests
                 + (Error ?? (Found
                     ? "FOUND, hit folder='" + HitFolder + "' source=" + Source + " locatedVia=" + LocatedVia
                     : "not found"))
+                + (FolderFoundVia != null ? " [folder found via " + FolderFoundVia + "]" : string.Empty)
                 + (Unresolved ? " [advice: the folder has NO rows in the index]" : string.Empty);
         }
     }
 
-    /// <summary>One folder name under test, and everything measured about it.</summary>
-    private sealed class EncodingCase
+    /// <summary>What every folder case carries: its item, and where the index has it.</summary>
+    private abstract class FolderCase
     {
-        public EncodingCase(string label, IReadOnlyList<string> segments, string term)
+        protected FolderCase(string label, string term)
         {
             Label = label;
-            Segments = segments;
             Term = term;
         }
 
         public string Label { get; }
 
-        /// <summary>Folder names from the store root down, as Outlook is asked to name them.</summary>
-        public IReadOnlyList<string> Segments { get; }
-
+        /// <summary>The case's own term, last in its item's subject; what each search asks for.</summary>
         public string Term { get; }
-
-        /// <summary>A name holding '/' cannot be a product folder path; the helper makes it.</summary>
-        public bool NeedsHelper => Segments.Any(s => s.IndexOf('/') >= 0);
-
-        /// <summary>The path an agent would pass as <c>folder</c>.</summary>
-        public string ProductPath => string.Join("/", Segments);
 
         public string Subject { get; set; } = string.Empty;
 
@@ -601,10 +948,6 @@ public sealed class LiveFolderNameEncodingTests
 
         public string? Refusal { get; set; }
 
-        public string? ActualLeafName { get; set; }
-
-        public bool? ListedByListFolders { get; set; }
-
         public string? ItemUrl { get; set; }
 
         public string? ItemFolderPathDisplay { get; set; }
@@ -612,6 +955,124 @@ public sealed class LiveFolderNameEncodingTests
         public string? ItemPathDisplay { get; set; }
 
         public TimeSpan? IndexedAfter { get; set; }
+
+        /// <summary>
+        /// The folder path exactly as the index spells it in the item's URL: everything between
+        /// <c>/0/</c> and the encoded EntryID.
+        /// </summary>
+        public string? UrlFolderSpelling
+        {
+            get
+            {
+                if (ItemUrl == null)
+                {
+                    return null;
+                }
+
+                int start = ItemUrl.IndexOf("/0/", StringComparison.Ordinal);
+                int end = ItemUrl.LastIndexOf('/');
+                return start < 0 || end <= start + 3 ? null : ItemUrl.Substring(start + 3, end - start - 3);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One folder with an edge name, and everything the two edge tests read about it. Its names from
+    /// the store's top down, the last as Outlook kept it, joined by '/' are how every tool should print it.
+    /// </summary>
+    private sealed class EdgeCase : FolderCase
+    {
+        public EdgeCase(string label, IReadOnlyList<string> names, string term)
+            : base(label, term)
+        {
+            Names = names;
+        }
+
+        /// <summary>Folder names from the store root down, as Outlook is asked to name them.</summary>
+        public IReadOnlyList<string> Names { get; }
+
+        /// <summary>The name Outlook gave the case's own folder, read back after it was made.</summary>
+        public string? KeptName { get; set; }
+
+        /// <summary><see cref="Names"/> with the last as Outlook kept it.</summary>
+        public IReadOnlyList<string> KeptNames => Names.Take(Names.Count - 1).Append(KeptName ?? Names[^1]).ToList();
+
+        /// <summary>The folder as every tool should print it: <see cref="KeptNames"/> joined by '/'.</summary>
+        public string Path => string.Join("/", KeptNames);
+
+        /// <summary>The folder's ID, from create_folder or from the entry id the helper read.</summary>
+        public string? FolderId { get; set; }
+
+        public ProductProbe? Recursive { get; set; }
+
+        public ProductProbe? NonRecursive { get; set; }
+
+        public string? Listed { get; set; }
+
+        /// <summary>How find_folder offered the folder for its own name (<c>exact</c>, <c>path</c>, <c>partial</c>), or null.</summary>
+        public string? FindFolderMatch { get; set; }
+
+        public string? ReadFolder { get; set; }
+
+        public string? ReadFolderId { get; set; }
+
+        public HitSummary? ScanHit { get; set; }
+
+        public HitSummary? SweepHit { get; set; }
+
+        public MoveItemView? MoveOut { get; set; }
+
+        public MoveItemView? MoveBack { get; set; }
+
+        public List<string> Notes { get; } = new();
+
+        public string Describe()
+        {
+            return "edge case '" + Label + "': requested [" + string.Join(" > ", Names.Select(n => "'" + n + "'")) + "]"
+                + (Placed ? " -> " + Creation + ", folder ID " + FolderId : " -> REFUSED: " + Refusal)
+                + Environment.NewLine + "    url folder spelling: " + (UrlFolderSpelling ?? "(no row)")
+                + (IndexedAfter.HasValue ? " (in the index after " + IndexedAfter.Value.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) + " s)" : string.Empty)
+                + Environment.NewLine + "    ItemFolderPathDisplay: '" + (ItemFolderPathDisplay ?? "-") + "'"
+                + Environment.NewLine + "    by ID: recursive " + (Recursive?.ToString() ?? "-") + "; non-recursive " + (NonRecursive?.ToString() ?? "-")
+                + Environment.NewLine + "    list_folders '" + (Listed ?? "-") + "'; find_folder " + (FindFolderMatch ?? "-")
+                + "; read '" + (ReadFolder ?? "-") + "' (" + (ReadFolderId ?? "-") + ")"
+                + Environment.NewLine + "    full scan hit " + DescribeHit(ScanHit) + "; check of recent mail hit " + DescribeHit(SweepHit)
+                + Environment.NewLine + "    move out: " + DescribeMove(MoveOut) + "; move back: " + DescribeMove(MoveBack)
+                + (Notes.Count > 0 ? Environment.NewLine + "    notes: " + string.Join("; ", Notes) : string.Empty);
+        }
+
+        private static string DescribeHit(HitSummary? hit) =>
+            hit == null ? "-" : "'" + hit.Folder + "' (" + hit.FolderId + ", " + hit.Source + ")";
+
+        private static string DescribeMove(MoveItemView? move) =>
+            move == null
+                ? "-"
+                : move.Ok
+                    ? "from '" + move.FromFolder + "' (" + move.FromFolderId + ") to '" + move.ToFolder + "' (" + move.ToFolderId + ")"
+                    : "FAILED " + move.Error + " (outcome " + (move.Outcome ?? "-") + ")";
+    }
+
+    /// <summary>One folder name under test, and everything measured about it.</summary>
+    private sealed class EncodingCase : FolderCase
+    {
+        public EncodingCase(string label, IReadOnlyList<string> segments, string term)
+            : base(label, term)
+        {
+            Segments = segments;
+        }
+
+        /// <summary>Folder names from the store root down, as Outlook is asked to name them.</summary>
+        public IReadOnlyList<string> Segments { get; }
+
+        /// <summary>A name holding '/' cannot be a product folder path; the helper makes it.</summary>
+        public bool NeedsHelper => Segments.Any(s => s.IndexOf('/') >= 0);
+
+        /// <summary>The path an agent would pass as <c>folder</c>.</summary>
+        public string ProductPath => string.Join("/", Segments);
+
+        public string? ActualLeafName { get; set; }
+
+        public bool? ListedByListFolders { get; set; }
 
         public string? RawRecursive { get; set; }
 
@@ -636,25 +1097,6 @@ public sealed class LiveFolderNameEncodingTests
         public ProductProbe? FromParentWithoutSubfolders { get; set; }
 
         public ProductProbe? DirectRequestOfASlashName { get; set; }
-
-        /// <summary>
-        /// The folder path exactly as the index spells it in the item's URL: everything between
-        /// <c>/0/</c> and the encoded EntryID.
-        /// </summary>
-        public string? UrlFolderSpelling
-        {
-            get
-            {
-                if (ItemUrl == null)
-                {
-                    return null;
-                }
-
-                int start = ItemUrl.IndexOf("/0/", StringComparison.Ordinal);
-                int end = ItemUrl.LastIndexOf('/');
-                return start < 0 || end <= start + 3 ? null : ItemUrl.Substring(start + 3, end - start - 3);
-            }
-        }
 
         public string Describe()
         {

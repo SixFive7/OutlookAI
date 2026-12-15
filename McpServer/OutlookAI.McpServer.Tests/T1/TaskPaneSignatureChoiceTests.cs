@@ -1,0 +1,154 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// Q225, Q226 and Q231, the maintainer's answer of 2026-12: the add-in's AI changes a signature only as part of
+/// what its task pane does to a mail - after the pane wrote or rewrote the body, or when "Select the best signature"
+/// is clicked - and nothing signature-related happens as a person opens, starts or edits a mail in Outlook by hand.
+/// Until then the pane looked for the compose window's document on a timer as it opened, and chose a new reply's or
+/// forward's signature there (Q162 (b)). The add-in is built only on the maintainer's workstation, through its
+/// scripts, never on the build VM, so this reads its source, as <c>EarlierPolicyRemovalTests</c> does; what the
+/// choice decides is <c>SignatureAutoChoiceTests</c>'s, and the pane itself is driven by T2 <c>LivePaneTests</c>.
+/// </summary>
+public sealed class TaskPaneSignatureChoiceTests
+{
+    /// <summary>The pane's methods that read, choose or put a signature: every one runs inside a pane action.</summary>
+    private static readonly string[] PaneActionMethods =
+    {
+        "ProcessAction",                        // the edit buttons: reads the region, then the choice after the body
+        "ProcessSelectSignature",               // "Select the best signature"
+        "ChooseSignatureAutomaticallyAsync",    // the AI's choice, asked by ProcessAction alone
+        "ApplySignatureToDocument",             // puts the chosen signature in
+        "RememberSignature",                    // what the pane put
+    };
+
+    private static readonly string[] SignatureCalls =
+    {
+        "ComposeDocument.ReadSignatureText(",
+        "ComposeDocument.ApplySignature(",
+        "ComposeDocument.RemoveSignature(",
+        "SignatureAutoChoice.Plan(",
+        "ClaudeService.SelectSignatureAsync(",
+        "ReadSignatureCandidates(",
+    };
+
+    private static string PaneSource() => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs"));
+
+    [Fact]
+    public void NothingLooksAtASignature_AsTheComposeWindowOpens()
+    {
+        string source = PaneSource();
+
+        // The opening check and its timer are gone, and the one timer left is the version line's.
+        Assert.DoesNotContain("OpeningSignature", source, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("IsNewItem", source, StringComparison.Ordinal);
+        Assert.Equal(new[] { "_versionTimer" }, Regex.Matches(source, @"(\w+)\s*=\s*new\s+Timer\s*\(").Select(m => m.Groups[1].Value));
+
+        // Neither the constructor nor the reset for another mail calls anything that reads, chooses or puts one.
+        foreach (string method in new[] { "AITaskPane", "ResetForNewEmail" })
+        {
+            string body = MethodText(source, method);
+            Assert.DoesNotContain(body.Split('\n'), line => SignatureCalls.Any(call => line.Contains(call, StringComparison.Ordinal))
+                || PaneActionMethods.Any(m => line.Contains(m + "(", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
+    public void EverySignatureCall_IsInAPaneAction()
+    {
+        string source = PaneSource();
+
+        List<string> outside = new List<string>();
+        foreach (string call in SignatureCalls)
+        {
+            foreach (int at in IndexesOf(source, call))
+            {
+                if (IsInComment(source, at))
+                {
+                    continue;
+                }
+
+                string method = EnclosingMethod(source, at);
+                if (!PaneActionMethods.Contains(method) && method != "ReadSignatureCandidates")
+                {
+                    outside.Add(call + " in " + method);
+                }
+            }
+        }
+
+        Assert.Empty(outside);
+    }
+
+    [Fact]
+    public void TheAIsChoice_IsAskedOnlyByTheEditAction_AfterItWroteTheBody()
+    {
+        string source = PaneSource();
+
+        List<string> callers = IndexesOf(source, "ChooseSignatureAutomaticallyAsync(")
+            .Where(at => !IsInComment(source, at) && !source.Substring(0, at).TrimEnd().EndsWith("private async Task", StringComparison.Ordinal))
+            .Select(at => EnclosingMethod(source, at))
+            .ToList();
+        Assert.Equal(new[] { "ProcessAction" }, callers);
+        Assert.Matches(@"if \(bodyWritten\)\s*await ChooseSignatureAutomaticallyAsync\(signatureText\);", MethodText(source, "ProcessAction"));
+
+        // And ReadSignatureCandidates, which reads the account and the profile, serves the choice alone.
+        List<string> candidateReaders = IndexesOf(source, "ReadSignatureCandidates(")
+            .Where(at => !IsInComment(source, at) && !source.Substring(0, at).TrimEnd().EndsWith("private SignatureCandidates", StringComparison.Ordinal))
+            .Select(at => EnclosingMethod(source, at))
+            .Distinct()
+            .ToList();
+        Assert.Equal(new[] { "ChooseSignatureAutomaticallyAsync" }, candidateReaders);
+    }
+
+    // ------------------------------------------------------------------ reading the source
+
+    /// <summary>A member's declaration at the class's indentation: eight spaces, then its modifiers.</summary>
+    private static readonly Regex MemberDeclaration = new Regex(
+        @"^ {8}(?:public|private|internal|protected)(?:\s+(?:static|async|override|virtual|new|sealed|partial))*\s+(?:[\w<>\[\],\.\?]+\s+)?(\w+)\s*\(",
+        RegexOptions.Multiline);
+
+    private static string EnclosingMethod(string source, int at)
+    {
+        Match? last = null;
+        foreach (Match match in MemberDeclaration.Matches(source))
+        {
+            if (match.Index > at)
+            {
+                break;
+            }
+
+            last = match;
+        }
+
+        return last?.Groups[1].Value ?? "(none)";
+    }
+
+    /// <summary>A member's text, from its declaration to the next member's.</summary>
+    private static string MethodText(string source, string name)
+    {
+        List<Match> members = MemberDeclaration.Matches(source).Cast<Match>().ToList();
+        int index = members.FindIndex(m => m.Groups[1].Value == name);
+        Assert.True(index >= 0, "no member " + name + " in TaskPane/AITaskPane.cs");
+        int end = index + 1 < members.Count ? members[index + 1].Index : source.Length;
+        return source.Substring(members[index].Index, end - members[index].Index);
+    }
+
+    private static bool IsInComment(string source, int at)
+    {
+        int lineStart = source.LastIndexOf('\n', at) + 1;
+        return source.Substring(lineStart, at - lineStart).Contains("//", StringComparison.Ordinal);
+    }
+
+    private static List<int> IndexesOf(string text, string needle)
+    {
+        List<int> found = new List<int>();
+        for (int at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            found.Add(at);
+        }
+
+        return found;
+    }
+}

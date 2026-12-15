@@ -8,9 +8,9 @@
 
 .DESCRIPTION
     RUN ON A GUEST, in session 1 through Testbed/guest/Register-InteractiveTask.ps1 -RunLevel Limited,
-    with Outlook ALREADY RUNNING: it attaches to that Outlook and never starts one. On the Exchange VM
-    a start past Office's activation grace raises the activation wizard, and a start is not what is
-    being measured. Windows PowerShell 5.1.
+    with Outlook ALREADY RUNNING: it attaches to that Outlook and, unless -StartWithNoWindow asks for a
+    cold read (below), never starts one. On the Exchange VM a start past Office's activation grace raises
+    the activation wizard, so start it so only inside the grace. Windows PowerShell 5.1.
 
     -Section Roots (written for option (b) of the uncached Exchange store's ID). A store's ID is S and the
     provider UID at bytes 4..19 of its top folder's entry id - except an Exchange store Outlook does not
@@ -22,6 +22,24 @@
     every store with every other by StoreID and by top-folder provider UID: Exchange automaps a mailbox the
     profile's account has Full Access to as a second, online entry beside the mailbox's own cached store
     (Docs/live-tier-on-the-vm.md section 4.4a) - one mailbox in two entries.
+
+    -StartWithNoWindow (Q216 (5), decided 2026-11-30 on the maintainer's behalf: a cold read). When no Outlook
+    runs in this session, the probe starts one through Outlook's class factory, as the MCP server's
+    OutlookAutomation.CreateApplication does, so that COM starts it with -Embedding, with no window
+    (Connect-RunningOutlook, ScriptHelpers.ps1); then, as OutlookComSession does, the namespace and its Logon on the
+    default profile. In place of the server's settle wait (OutlookStartGuard) it reads nothing but the store count,
+    once a second, until the profile's store list has stood still for 20 s (at most 180 s): Outlook adds the
+    mailboxes Exchange maps in as it starts. Then it reads every store once, and that first read is a COLD one, as
+    nothing has held any top folder open: the Roots lines give it as rootColdMs and storeColdMs. Without the switch
+    it never starts an Outlook.
+
+    -HostCut <folder> (the same decision's second half: a read with the server unreachable). After the Roots
+    section the probe writes roots-done.txt into the folder and waits, up to -HostCutWaitSeconds, for the host's
+    server-cut.txt: the host disconnects the VM's network adapter and then writes that file over PowerShell
+    Direct, which needs no network. The probe reads the namespace's and every account's connection mode and the
+    Roots section again ('unreachable'), writes unreachable-done.txt, waits for server-back.txt - the adapter
+    connected again - and reads them a third time ('reconnected'). The host makes the folder; the four marker
+    files are all the probe writes there.
 
     -Section FolderIds (the twin entries and the ID no folder has). For every store whose top folder has a
     46-byte Exchange entry id: that id, and the same id with its six counter bytes set to FF - the ID
@@ -44,9 +62,10 @@
 
     WHAT MAKES IT SAFE: GetFolderFromID, GetRootFolder, Restrict, EntryID and property reads, and a SELECT
     against the search index - no Save, Delete, Move, Add, Send or Display. Keep it that way if you extend
-    it; -SelfTest checks the script for a member that changes anything. Guarded like every guest script
-    (Assert-TestbedGuest, so Testbed/guest/OutlookMapiInterop.ps1 must sit beside it) before it writes its
-    result file or binds Outlook.
+    it; -SelfTest checks the script for a member that changes anything. It writes its result file, and with
+    -HostCut its marker files, and nothing else; with -StartWithNoWindow it starts an Outlook that has no window
+    and never quits it. Guarded like every guest script (Assert-TestbedGuest, so Testbed/guest/
+    OutlookMapiInterop.ps1 must sit beside it) before it writes its result file or binds Outlook.
 
 .PARAMETER Section
     Roots, FolderIds, IndexHits, or All (the default).
@@ -56,6 +75,15 @@
 
 .PARAMETER Hub
     The test account's store, for -Section IndexHits. Default: the hub the staged live-test settings name.
+
+.PARAMETER StartWithNoWindow
+    Start Outlook with no window when none runs in this session, and read every store's top folder cold.
+
+.PARAMETER HostCut
+    The folder the host made for the read with the server unreachable; see the description.
+
+.PARAMETER HostCutWaitSeconds
+    How long the probe waits for each of the host's two markers. Default 900.
 
 .PARAMETER OutPath
     Where the result is written as well as printed. Default C:\OutlookAI-StreamK\measure\folder-id-resolution.txt.
@@ -74,6 +102,9 @@ param(
     [string] $Hub,
     [string] $OutPath = 'C:\OutlookAI-StreamK\measure\folder-id-resolution.txt',
     [string[]] $ExpectedUser = @('vmadmin'),
+    [switch] $StartWithNoWindow,
+    [string] $HostCut,
+    [ValidateRange(30, 3600)] [int] $HostCutWaitSeconds = 900,
     [switch] $SelfTest
 )
 
@@ -173,74 +204,101 @@ function Format-SecondsFrom($IndexUtc, $OutlookLocal) {
     return (($utc - [DateTime]$IndexUtc).TotalSeconds).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
 }
 
+# Whether a store count read once a second has settled: the same over its last $StableSeconds + 1 readings
+# ('settled'), still moving ('waiting'), or out of readings ('timeout'). Pure.
+function Get-SettleState([int[]] $Counts, [int] $StableSeconds, [int] $MaxReadings) {
+    if ($Counts.Count -gt $StableSeconds) {
+        $last = $Counts[$Counts.Count - 1]
+        $same = $true
+        for ($i = $Counts.Count - 1 - $StableSeconds; $i -lt $Counts.Count; $i++) { if ($Counts[$i] -ne $last) { $same = $false } }
+        if ($same) { return 'settled' }
+    }
+    if ($Counts.Count -ge $MaxReadings) { return 'timeout' }
+    return 'waiting'
+}
+
+# A marker file of -HostCut, by name: the two this side writes and the two the host does. Pure.
+function Get-HostCutFile([string] $Folder, [string] $Name) {
+    if (@('roots-done', 'server-cut', 'unreachable-done', 'server-back') -notcontains $Name) { throw "no marker file is called '$Name'" }
+    return (Join-Path $Folder ($Name + '.txt'))
+}
+
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $Name, [bool] $Ok) { if ($Ok) { $script:p++; Write-Host "  PASS  $Name" } else { $script:f++; Write-Host "  FAIL  $Name" } }
+    Start-SelfTest
 
     $exchange = '00000000' + ('A1' * 16) + '0100' + ('22' * 16) + '000000001234' + '0000'
-    Check 'the provider UID is bytes 4..19' ((Get-ProviderUidHex $exchange) -eq ('A1' * 16))
-    Check 'lower-case hex gives the same UID' ((Get-ProviderUidHex $exchange.ToLowerInvariant()) -eq ('A1' * 16))
-    Check 'an id shorter than 20 bytes has none' ($null -eq (Get-ProviderUidHex ('00' * 19)))
-    Check 'an all-zero UID is none' ($null -eq (Get-ProviderUidHex ('00' * 24)))
-    Check 'a value that is not hex has none' ($null -eq (Get-ProviderUidHex ('ZZ' * 24)))
-    Check 'a short hash is 12 hex digits (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-ShortHash 'abc' -IgnoreCase) -match '^[0-9a-f]{12}$')
-    Check 'the hash ignores case' ((Get-ShortHash 'abc' -IgnoreCase) -eq (Get-ShortHash 'ABC' -IgnoreCase))
-    Check 'different values hash apart' ((Get-ShortHash 'abc' -IgnoreCase) -ne (Get-ShortHash 'abd' -IgnoreCase))
-    Check 'it is the first 12 hex digits of the SHA-256 of the upper-case spelling, as this script''s own copy made it' ((Get-ShortHash 'abc' -IgnoreCase) -eq 'b5d4045c3f46')
+    Assert-SelfTestTrue 'the provider UID is bytes 4..19' ((Get-ProviderUidHex $exchange) -eq ('A1' * 16))
+    Assert-SelfTestTrue 'lower-case hex gives the same UID' ((Get-ProviderUidHex $exchange.ToLowerInvariant()) -eq ('A1' * 16))
+    Assert-SelfTestTrue 'an id shorter than 20 bytes has none' ($null -eq (Get-ProviderUidHex ('00' * 19)))
+    Assert-SelfTestTrue 'an all-zero UID is none' ($null -eq (Get-ProviderUidHex ('00' * 24)))
+    Assert-SelfTestTrue 'a value that is not hex has none' ($null -eq (Get-ProviderUidHex ('ZZ' * 24)))
+    Assert-SelfTestTrue 'a short hash is 12 hex digits (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-ShortHash 'abc' -IgnoreCase) -match '^[0-9a-f]{12}$')
+    Assert-SelfTestTrue 'the hash ignores case' ((Get-ShortHash 'abc' -IgnoreCase) -eq (Get-ShortHash 'ABC' -IgnoreCase))
+    Assert-SelfTestTrue 'different values hash apart' ((Get-ShortHash 'abc' -IgnoreCase) -ne (Get-ShortHash 'abd' -IgnoreCase))
+    Assert-SelfTestTrue 'it is the first 12 hex digits of the SHA-256 of the upper-case spelling, as this script''s own copy made it' ((Get-ShortHash 'abc' -IgnoreCase) -eq 'b5d4045c3f46')
     # The attach the scripts share (Connect-RunningOutlook, ScriptHelpers.ps1). Its refusal is taken only where no
     # Outlook runs in this session, as on the build VM: anywhere else it would attach.
     if (-not (Test-OutlookInThisSession)) {
         $attach = Connect-RunningOutlook
-        Check 'with no OUTLOOK.EXE in this session the attach refuses, attaches nothing and says why' ($null -eq $attach.App -and -not $attach.Running -and $null -eq $attach.Via -and ([string]$attach.Why).StartsWith('no OUTLOOK.EXE runs in this session'))
-        Check 'and starts no Outlook' (-not (Test-OutlookInThisSession))
+        Assert-SelfTestTrue 'with no OUTLOOK.EXE in this session the attach refuses, attaches nothing and says why' ($null -eq $attach.App -and -not $attach.Running -and $null -eq $attach.Via -and ([string]$attach.Why).StartsWith('no OUTLOOK.EXE runs in this session'))
+        Assert-SelfTestTrue 'and starts no Outlook' (-not (Test-OutlookInThisSession))
     }
     else {
         Write-Host '  NOTE  an OUTLOOK.EXE runs in this session, so the no-Outlook refusal is not taken here'
     }
     $attachText = [string]${function:Connect-RunningOutlook}
     $factoryAt = $attachText.IndexOf('New-Object -ComObject Outlook.Application')
-    Check 'it asks this session''s processes, then the Running Object Table, before the class factory' ($factoryAt -gt 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -ge 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -lt $factoryAt -and $attachText.IndexOf('GetActiveObject') -lt $factoryAt)
-    Check 'no value has no hash' ($null -eq (Get-ShortHash '' -IgnoreCase))
+    Assert-SelfTestTrue 'it asks this session''s processes, then the Running Object Table, before the class factory' ($factoryAt -gt 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -ge 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -lt $factoryAt -and $attachText.IndexOf('GetActiveObject') -lt $factoryAt)
+    $startAt = $attachText.IndexOf("Via = 'StartedWithNoWindow'")
+    Assert-SelfTestTrue 'the attach starts an Outlook only with -StartWithNoWindow, and only when none runs in this session' ($attachText.Contains('if (-not $running -and -not $StartWithNoWindow) {') -and $startAt -gt $attachText.IndexOf('if ($running) {') -and $startAt -gt $attachText.LastIndexOf("Via = 'ClassFactory'"))
+    Assert-SelfTestTrue 'a count the same over its last readings has settled' ((Get-SettleState @(2, 3, 3, 3) 2 180) -eq 'settled')
+    Assert-SelfTestTrue 'one still moving is waiting' ((Get-SettleState @(2, 2, 2, 3) 2 180) -eq 'waiting')
+    Assert-SelfTestTrue 'too few readings are waiting' ((Get-SettleState @(3, 3) 2 180) -eq 'waiting')
+    Assert-SelfTestTrue 'out of readings is a timeout, unless the last ones settled' (((Get-SettleState @(1, 2, 3) 2 3) -eq 'timeout') -and ((Get-SettleState @(3, 3, 3) 2 3) -eq 'settled'))
+    Assert-SelfTestTrue 'the marker files are the four named, in the folder given' (((Get-HostCutFile 'C:\x' 'server-cut') -eq 'C:\x\server-cut.txt') -and $(try { [void](Get-HostCutFile 'C:\x' 'other'); $false } catch { $true }))
+    Assert-SelfTestTrue 'no value has no hash' ($null -eq (Get-ShortHash '' -IgnoreCase))
     $shared = Get-SharedWith @('X', 'y', 'x', $null, 'Z')
-    Check 'equal values name each other' (($shared[0] -eq '3') -and ($shared[2] -eq '1'))
-    Check 'a value of its own shares with none' (($shared[1] -eq '-') -and ($shared[4] -eq '-'))
-    Check 'no value shares with none' ($shared[3] -eq '-')
-    Check 'three equal values name both others' ((Get-SharedWith @('a', 'a', 'a'))[1] -eq '1,3')
-    Check 'the spread is min/median/max' ((Format-Spread @(5, 1, 3)) -eq '1.0/3.0/5.0')
-    Check 'an empty spread says so' ((Format-Spread @()) -eq 'n/a')
-    Check 'a pass that was never timed is left out, not counted as 0' ((Format-Spread @($null, 4, 2)) -eq '2.0/2.0/4.0')
-    Check 'no shared UID is said so' ((Get-IdentityVerdict @('-', '-') @('-', '-')) -eq 'NO-SHARED-UID')
-    Check 'a shared UID with one StoreID is named once' ((Get-IdentityVerdict @('2', '1') @('2', '1')) -eq 'SHARED-UID 1~2(same StoreID)')
-    Check 'a shared UID with two StoreIDs says they differ' ((Get-IdentityVerdict @('-', '3', '2') @('-', '-', '-')) -eq 'SHARED-UID 2~3(StoreIDs differ)')
+    Assert-SelfTestTrue 'equal values name each other' (($shared[0] -eq '3') -and ($shared[2] -eq '1'))
+    Assert-SelfTestTrue 'a value of its own shares with none' (($shared[1] -eq '-') -and ($shared[4] -eq '-'))
+    Assert-SelfTestTrue 'no value shares with none' ($shared[3] -eq '-')
+    Assert-SelfTestTrue 'three equal values name both others' ((Get-SharedWith @('a', 'a', 'a'))[1] -eq '1,3')
+    Assert-SelfTestTrue 'the spread is min/median/max' ((Format-Spread @(5, 1, 3)) -eq '1.0/3.0/5.0')
+    Assert-SelfTestTrue 'an empty spread says so' ((Format-Spread @()) -eq 'n/a')
+    Assert-SelfTestTrue 'a pass that was never timed is left out, not counted as 0' ((Format-Spread @($null, 4, 2)) -eq '2.0/2.0/4.0')
+    Assert-SelfTestTrue 'no shared UID is said so' ((Get-IdentityVerdict @('-', '-') @('-', '-')) -eq 'NO-SHARED-UID')
+    Assert-SelfTestTrue 'a shared UID with one StoreID is named once' ((Get-IdentityVerdict @('2', '1') @('2', '1')) -eq 'SHARED-UID 1~2(same StoreID)')
+    Assert-SelfTestTrue 'a shared UID with two StoreIDs says they differ' ((Get-IdentityVerdict @('-', '3', '2') @('-', '-', '-')) -eq 'SHARED-UID 2~3(StoreIDs differ)')
     $unknown = Get-UnknownExchangeFolderId $exchange
-    Check 'the unknown ID keeps the flags, UID, type and database GUID' ($unknown.Substring(0, 76) -eq $exchange.Substring(0, 76).ToUpperInvariant())
-    Check 'and sets the six counter bytes to FF' ($unknown.Substring(76, 12) -eq 'FFFFFFFFFFFF')
-    Check 'and keeps the pad' ($unknown.Substring(88) -eq '0000')
-    Check 'a PST-sized id has no unknown twin here' ($null -eq (Get-UnknownExchangeFolderId ('00' * 24)))
+    Assert-SelfTestTrue 'the unknown ID keeps the flags, UID, type and database GUID' ($unknown.Substring(0, 76) -eq $exchange.Substring(0, 76).ToUpperInvariant())
+    Assert-SelfTestTrue 'and sets the six counter bytes to FF' ($unknown.Substring(76, 12) -eq 'FFFFFFFFFFFF')
+    Assert-SelfTestTrue 'and keeps the pad' ($unknown.Substring(88) -eq '0000')
+    Assert-SelfTestTrue 'a PST-sized id has no unknown twin here' ($null -eq (Get-UnknownExchangeFolderId ('00' * 24)))
     $root = 'mapi16://{S-1-5-21-1}/someone($abc)'
     $segs = Get-UrlFolderSegments ($root + '/0/Inbox/Sub%2Fname/at=x') $root
-    Check 'a URL gives its folder names, the item segment left out' (($segs.Count -eq 2) -and ($segs[0] -eq 'Inbox') -and ($segs[1] -eq 'Sub/name'))
-    Check 'a URL of another root gives none' ((Get-UrlFolderSegments ('mapi16://{S-1-5-21-1}/other($1)/0/Inbox/x') $root).Count -eq 0)
-    Check 'an encoded percent is decoded last, once' ((Get-UrlFolderSegments ($root + '/0/50%252A off/x') $root)[0] -eq '50%2A off')
-    Check 'a missing time is n/a' ((Format-SecondsFrom $null (Get-Date)) -eq 'n/a')
-    Check 'Outlook''s no-date (4501) is none' ((Format-SecondsFrom ([DateTime]::UtcNow) ([DateTime]'4501-01-01')) -eq 'none')
+    Assert-SelfTestTrue 'a URL gives its folder names, the item segment left out' (($segs.Count -eq 2) -and ($segs[0] -eq 'Inbox') -and ($segs[1] -eq 'Sub/name'))
+    Assert-SelfTestTrue 'a URL of another root gives none' ((Get-UrlFolderSegments ('mapi16://{S-1-5-21-1}/other($1)/0/Inbox/x') $root).Count -eq 0)
+    Assert-SelfTestTrue 'an encoded percent is decoded last, once' ((Get-UrlFolderSegments ($root + '/0/50%252A off/x') $root)[0] -eq '50%2A off')
+    Assert-SelfTestTrue 'a missing time is n/a' ((Format-SecondsFrom $null (Get-Date)) -eq 'n/a')
+    Assert-SelfTestTrue 'Outlook''s no-date (4501) is none' ((Format-SecondsFrom ([DateTime]::UtcNow) ([DateTime]'4501-01-01')) -eq 'none')
 
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     # The index's ADODB recordset and connection are closed, and nothing else is: $rs and $conn are the only Close targets allowed.
     $members = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | Where-Object { -not ($_.Member.Extent.Text -eq 'Close' -and @('$rs', '$conn') -contains $_.Expression.Extent.Text) } | ForEach-Object { $_.Member.Extent.Text.Trim("'", '"') })
     $bad = @($members | Where-Object { $_ -match '^(Delete|Save|Move|Send|SetProperty|SetProperties|DeleteProperties|Remove|Copy|Close|Quit|Display|SaveAs|ExecuteMso|MoveTo|CopyTo)$' })
-    Check ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
-    Check 'it attaches only through the shared Connect-RunningOutlook: no GetActiveObject and no Outlook.Application of its own' (@($members | Where-Object { $_ -eq 'GetActiveObject' }).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Object' -and $n.Extent.Text.Contains('Outlook.Application') }, $true)).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true)).Count -ge 1)
+    Assert-SelfTestTrue ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
+    Assert-SelfTestTrue 'it attaches only through the shared Connect-RunningOutlook: no GetActiveObject and no Outlook.Application of its own' (@($members | Where-Object { $_ -eq 'GetActiveObject' }).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Object' -and $n.Extent.Text.Contains('Outlook.Application') }, $true)).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true)).Count -ge 1)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^(Set-(?!Content$)|New-Item|Remove-|Rename-|Move-|Add-Content|Out-File)' })
     # Its own result file is the one thing written: Set-Content once, and New-Item for its directory.
     $writers = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -in @('Set-Content', 'New-Item') })
-    Check ('no cmdlet that writes, but the result file: ' + ($commands -join ', ')) ($commands.Count -eq 0 -or (@($commands | Where-Object { $_ -ne 'New-Item' }).Count -eq 0))
-    Check 'the result file is written in one place' ($writers.Count -eq 2)
+    Assert-SelfTestTrue ('no cmdlet that writes, but the result file: ' + ($commands -join ', ')) ($commands.Count -eq 0 -or (@($commands | Where-Object { $_ -ne 'New-Item' }).Count -eq 0))
+    Assert-SelfTestTrue 'the result file is written in one place' ($writers.Count -eq 2)
+    $fileWrites = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -eq 'WriteAllText' }, $true))
+    $signal = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Send-HostSignal' }, $true))
+    Assert-SelfTestTrue 'and the marker files in one place: Send-HostSignal, into the -HostCut folder, by name' ($fileWrites.Count -eq 1 -and $signal.Count -eq 1 -and $signal[0].Extent.Text.Contains('[System.IO.File]::WriteAllText((Get-HostCutFile $HostCut $Name)'))
+    $connects = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true) | ForEach-Object { $_.Extent.Text })
+    Assert-SelfTestTrue 'it asks the attach for a start only through its own -StartWithNoWindow' (@($connects | Where-Object { $_ -match 'StartWithNoWindow' }).Count -eq 1 -and @($connects | Where-Object { $_ -eq 'Connect-RunningOutlook -StartWithNoWindow:$StartWithNoWindow' }).Count -eq 1)
 
-    Write-Host ''
-    Write-Host ("Measure-FolderIdResolution.ps1 -SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # Get-ShortHash, by which it compares and prints ids and names, is one of the helpers the scripts share,
@@ -274,9 +332,17 @@ function Ms([double] $Value) { return $Value.ToString('0.0', [Globalization.Cult
 # the Running Object Table first, the class factory once an OUTLOOK.EXE is seen in this session - never a new Outlook.
 # Through the table alone it could not attach to an Outlook that had not yet lost the focus (OutlookAI-Indexed3,
 # 2026-11-18: ATTACH-FAILED 0x800401E3).
-$attach = Connect-RunningOutlook
+# With -StartWithNoWindow, and only then, an Outlook that does not run here is started with no window (Q216 (5)).
+if ($HostCut -and -not (Test-Path -LiteralPath $HostCut -PathType Container)) {
+    Out-Line ('HOST-CUT-REFUSED: the folder ' + $HostCut + ' does not exist - the host makes it before the probe starts. Nothing measured.')
+    exit 4
+}
+$startWatch = [Diagnostics.Stopwatch]::StartNew()
+$attach = Connect-RunningOutlook -StartWithNoWindow:$StartWithNoWindow
+$startMs = $startWatch.Elapsed.TotalMilliseconds
 if (-not $attach.Running) {
-    Out-Line 'OUTLOOK-NOT-RUNNING: this probe attaches to the Outlook running in its own session and never starts one. Nothing measured.'
+    if ($StartWithNoWindow) { Out-Line ('OUTLOOK-NOT-STARTED: ' + $attach.Why + '. Nothing measured.') }
+    else { Out-Line 'OUTLOOK-NOT-RUNNING: this probe attaches to the Outlook running in its own session, and starts one only with -StartWithNoWindow. Nothing measured.' }
     exit 3
 }
 if ($null -eq $attach.App) {
@@ -284,32 +350,75 @@ if ($null -eq $attach.App) {
     exit 3
 }
 $outlook = $attach.App
-Out-Line ('attached through the ' + $(if ($attach.Via -eq 'RunningObjectTable') { 'Running Object Table' } else { 'class factory' }))
+$startedHere = ($attach.Via -eq 'StartedWithNoWindow')
+if ($startedHere) { Out-Line ('started Outlook with no window through its class factory, on the default profile, in ' + (Ms $startMs) + ' ms') }
+else { Out-Line ('attached through the ' + $(if ($attach.Via -eq 'RunningObjectTable') { 'Running Object Table' } else { 'class factory' })) }
 
 $ns = $outlook.GetNamespace('MAPI')
-$explorers = -1
-try { $explorers = [int]$outlook.Explorers.Count } catch { }
-$mode = 'unreadable'
-try { $mode = [string][int]$ns.ExchangeConnectionMode } catch { }
-$offline = 'unreadable'
-try { $offline = [string][bool]$ns.Offline } catch { }
-Out-Line ('RUN ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + ' computer=' + $env:COMPUTERNAME + ' outlook=' + [string]$outlook.Version + ' section=' + $Section + ' repeat=' + $Repeat)
-Out-Line ('NamespaceState explorers=' + $explorers + ' exchangeConnectionMode=' + $mode + ' offline=' + $offline)
+# An Outlook this probe started is logged on as the product's session logs on one it started: the default profile,
+# no dialog (OutlookComSession).
+if ($startedHere) {
+    try { $ns.Logon([Type]::Missing, [Type]::Missing, $false, $false) } catch { Out-Line ('LOGON ' + (Get-HResult $_) + ' - read on regardless') }
+}
+# The namespace's connection mode and offline flag, every account's mode by position, and the explorers.
+function Get-NamespaceStateLine([string] $Label) {
+    $explorers = -1
+    try { $explorers = [int]$outlook.Explorers.Count } catch { }
+    $mode = 'unreadable'
+    try { $mode = [string][int]$ns.ExchangeConnectionMode } catch { }
+    $offline = 'unreadable'
+    try { $offline = [string][bool]$ns.Offline } catch { }
+    $modes = @()
+    $accounts = $null
+    try {
+        $accounts = $ns.Accounts
+        for ($a = 1; $a -le [int]$accounts.Count; $a++) {
+            $account = $null
+            try { $account = $accounts.Item($a); $modes += [string][int]$account.ExchangeConnectionMode } catch { $modes += 'unreadable' } finally { Release $account }
+        }
+    }
+    catch { $modes = @('unreadable') }
+    finally { Release $accounts }
+    return ($Label + ' explorers=' + $explorers + ' exchangeConnectionMode=' + $mode + ' offline=' + $offline + ' accountModes=' + ($modes -join ','))
+}
+Out-Line ('RUN ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + ' computer=' + $env:COMPUTERNAME + ' outlook=' + [string]$outlook.Version + ' section=' + $Section + ' repeat=' + $Repeat + ' startedWithNoWindow=' + $startedHere + ' profileHash=' + (Get-ShortHash ([string]$ns.CurrentProfileName) -IgnoreCase))
+Out-Line (Get-NamespaceStateLine 'NamespaceState')
 
-# Every store once: what tells two entries apart, and the top folder's id.
+# An Outlook this probe started has opened no top folder yet. Its store list grows as it adds the mailboxes
+# Exchange maps in, so only the count is read, once a second, until it has stood still for 20 s - at most 180 s.
+if ($startedHere) {
+    $counts = New-Object System.Collections.Generic.List[int]
+    $settle = 'waiting'
+    while ($settle -eq 'waiting') {
+        $listed = $null
+        try { $listed = $ns.Stores; $counts.Add([int]$listed.Count) } catch { $counts.Add(-1) } finally { Release $listed }
+        $settle = Get-SettleState $counts.ToArray() 20 180
+        if ($settle -eq 'waiting') { Start-Sleep -Seconds 1 }
+    }
+    Out-Line ('STORES-' + $settle.ToUpperInvariant() + ' count=' + $counts[$counts.Count - 1] + ' after ' + $counts.Count + ' reading(s) a second apart; counts seen ' + ((@($counts | Select-Object -Unique)) -join ','))
+    Out-Line (Get-NamespaceStateLine 'NamespaceState settled')
+}
+
+# Every store once: what tells two entries apart, and the top folder's id - timed, as the probe's first read of each,
+# which is a cold one in an Outlook it started with no window: the reads GetStoreDetails always makes, then the top folder.
 $stores = $ns.Stores
 $count = [int]$stores.Count
 $entries = @()
 for ($i = 1; $i -le $count; $i++) {
     $store = $null; $root = $null
     try {
+        $sw = [Diagnostics.Stopwatch]::StartNew()
         $store = $stores.Item($i)
+        $name = [string]$store.DisplayName
+        $storeId = [string]$store.StoreID
         $type = $null; $cached = $null
         try { $type = [int]$store.ExchangeStoreType } catch { }
         try { $cached = [bool]$store.IsCachedExchange } catch { }
-        $rootId = $null
-        try { $root = $store.GetRootFolder(); $rootId = [string]$root.EntryID } catch { }
-        $entries += [pscustomobject]@{ Index = $i; Type = $type; Cached = $cached; Name = [string]$store.DisplayName; StoreId = [string]$store.StoreID; RootId = $rootId }
+        $storeCold = $sw.Elapsed.TotalMilliseconds
+        $rootId = $null; $rootCold = $null; $coldError = $null
+        try { $root = $store.GetRootFolder(); $rootId = [string]$root.EntryID; $rootCold = $sw.Elapsed.TotalMilliseconds - $storeCold }
+        catch { $coldError = (Get-HResult $_) + ' after ' + (Ms ($sw.Elapsed.TotalMilliseconds - $storeCold)) + ' ms' }
+        $entries += [pscustomobject]@{ Index = $i; Type = $type; Cached = $cached; Name = $name; StoreId = $storeId; RootId = $rootId; StoreColdMs = $storeCold; RootColdMs = $rootCold; ColdError = $coldError }
     }
     finally {
         Release $root
@@ -329,8 +438,11 @@ function Get-EntryPosition($StoreObject) {
     return '?(' + $hit.Count + ' match)'
 }
 
-if ($Section -eq 'All' -or $Section -eq 'Roots') {
-    Out-Line '== Roots: the top-folder read GetStoreDetails would pay, and the stores'' identities =='
+# The Roots section; again in each phase of -HostCut, whose name it then carries. The cold read is the first phase's.
+function Invoke-RootsSection([string] $Phase) {
+    $label = ''
+    if ($Phase) { $label = ' (' + $Phase + ')' }
+    Out-Line ('== Roots' + $label + ': the top-folder read GetStoreDetails would pay, and the stores'' identities ==')
     $rows = @()
     for ($i = 1; $i -le $count; $i++) {
         $first = $null
@@ -375,20 +487,64 @@ if ($Section -eq 'All' -or $Section -eq 'Roots') {
         if ($null -ne $row.First) { $firstText = Ms ([double]$row.First) }
         $errorPart = ''
         if ($row.Error) { $errorPart = ' error=' + $row.Error }
+        $coldPart = ''
+        if (-not $Phase) {
+            $coldText = 'n/a'
+            if ($null -ne $e.RootColdMs) { $coldText = Ms ([double]$e.RootColdMs) }
+            if ($e.ColdError) { $coldText = 'FAILED ' + $e.ColdError }
+            $coldPart = ' rootColdMs=' + $coldText + ' storeColdMs=' + (Ms ([double]$e.StoreColdMs))
+        }
         $text = 'STORE ' + $row.Index + ' exchangeStoreType=' + $e.Type + ' cached=' + $e.Cached +
             ' storeIdHash=' + (Get-ShortHash $e.StoreId -IgnoreCase) + ' sameStoreIdAs=' + $storeIdShared[$k] +
             ' rootUidHash=' + (Get-ShortHash (Get-ProviderUidHex $e.RootId) -IgnoreCase) + ' sameRootUidAs=' + $uidShared[$k] +
-            ' rootFirstMs=' + $firstText + ' rootLaterMs=' + (Format-Spread $row.Later) +
+            $coldPart + ' rootFirstMs=' + $firstText + ' rootLaterMs=' + (Format-Spread $row.Later) +
             ' alwaysReadPropsMs=' + (Format-Spread $row.Props) + $errorPart
         Out-Line $text
     }
 
     $uncached = @($rows | Where-Object { $null -ne $entries[$_.Index - 1].Type -and $entries[$_.Index - 1].Type -ne 3 -and $entries[$_.Index - 1].Cached -ne $true })
-    $answer = 'ANSWER-ROOTS uncachedExchangeStores=' + $uncached.Count +
-        ' rootFirstMs=' + (Format-Spread @($uncached | ForEach-Object { $_.First })) +
+    $answer = 'ANSWER-ROOTS uncachedExchangeStores=' + $uncached.Count
+    if ($Phase) { $answer += ' phase=' + $Phase }
+    else { $answer += ' rootColdMs=' + (Format-Spread @($uncached | ForEach-Object { $entries[$_.Index - 1].RootColdMs })) + ' startedWithNoWindow=' + $startedHere }
+    $answer += ' rootFirstMs=' + (Format-Spread @($uncached | ForEach-Object { $_.First })) +
         ' rootLaterMs=' + (Format-Spread @($uncached | ForEach-Object { $_.Later })) +
         ' identity=' + (Get-IdentityVerdict $uidShared $storeIdShared)
     Out-Line $answer
+}
+
+# The host's half of -HostCut: a marker this side writes, and one it waits for - bounded, looked for twice a second.
+function Send-HostSignal([string] $Name) {
+    [System.IO.File]::WriteAllText((Get-HostCutFile $HostCut $Name), (Get-Date).ToUniversalTime().ToString('o'))
+}
+function Wait-HostSignal([string] $Name) {
+    $path = Get-HostCutFile $HostCut $Name
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $HostCutWaitSeconds) {
+        if (Test-Path -LiteralPath $path) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+if ($Section -eq 'All' -or $Section -eq 'Roots') {
+    Invoke-RootsSection ''
+    if ($HostCut) {
+        Send-HostSignal 'roots-done'
+        Out-Line ('HOST-CUT roots-done written; waiting up to ' + $HostCutWaitSeconds + ' s for the host''s server-cut')
+        if (Wait-HostSignal 'server-cut') {
+            Out-Line (Get-NamespaceStateLine 'NamespaceState unreachable')
+            Invoke-RootsSection 'unreachable'
+            Out-Line (Get-NamespaceStateLine 'NamespaceState unreachable, after')
+            Send-HostSignal 'unreachable-done'
+            if (Wait-HostSignal 'server-back') {
+                Out-Line (Get-NamespaceStateLine 'NamespaceState reconnected')
+                Invoke-RootsSection 'reconnected'
+                Out-Line (Get-NamespaceStateLine 'NamespaceState reconnected, after')
+            }
+            else { Out-Line ('HOST-CUT no server-back within ' + $HostCutWaitSeconds + ' s') }
+        }
+        else { Out-Line ('HOST-CUT no server-cut within ' + $HostCutWaitSeconds + ' s: no read was made with the server unreachable') }
+    }
 }
 
 # One GetFolderFromID attempt, described: where it opened, and whether the folder answers.
