@@ -286,6 +286,36 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live test pins that an attachment's file name reaches the index, and the agent, unencoded.**
+  The index writes `%`, `/`, `\`, `*` and `?` in a folder's or a store's name as codes, but not in an
+  attachment's file name: `OutlookAI 50% off.txt` and `OutlookAI %2A look-alike.txt` appear in an
+  attachment row's address exactly as they are (measured on the indexed test machine in October,
+  runbook section 8 item 29), so OutlookAI decodes nothing there, and must not. The runbook cited
+  `T2/LiveAttachmentNameEncodingTests` for that pin while the test stayed on the unmerged October
+  follow-up (branch `q99-name-encoding-followup`); it is carried over onto today's tools. It attaches
+  files whose names hold `%`, a display name holding all five and an embedded item, waits for the
+  attachment rows, and follows each name the way an agent does: the hit's `attachmentFileName`,
+  `read`'s attachment list and `save_attachment` into the download folder. It also checks that
+  Outlook still strips `/ \ * ?` from an embedded item's file name. T1 `AttachmentNameEncodingTests`
+  pins the parser's half and the guard of its helper,
+  `LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments`. Its first run on master's code, on the
+  indexed test machine on 2026-12-15, passed in 34 s with the October spellings (runbook section 8
+  item 29).
+
+- ✅ **Live tests search and print folders with a `/` or a space at either end of their names, by ID.**
+  Outlook keeps a folder name that begins or ends with `/` or a space, or holds `//` (measured on the
+  indexed test machine in October, runbook section 8 item 30), and the index matches no scope that
+  ends with a space, so OutlookAI scopes such a folder by its separator, or by its parent. Two tests
+  in `T2/LiveFolderNameEncodingTests` make five such folders and a trailing-space folder inside a
+  trailing-space folder, the case whose test the October follow-up wrote and never ran. One searches
+  each folder by its ID through the index, with and without subfolders, and records which way the
+  search found the folder; the other needs no index and checks that list_folders, find_folder, read,
+  a full scan and a move and its undo all print the folder as its names joined by `/`, with its ID
+  beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
+  over onto folder IDs from branch `q99-name-encoding-followup`. Both passed on master's code on
+  2026-12-15, the index half on the indexed test machine and the other on both kinds; every folder
+  was found by its own index row, the nested one included (runbook section 8 item 30).
+
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
   service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
@@ -1097,6 +1127,19 @@ its mailbox tests on, and change nothing you install.
 
 ### Changed
 
+- 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
+  Hits found by the check of recent mail, by a full scan (`exhaustive`) and by a conversation walk
+  (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
+  and `read` show as `Inbox/Projects`. They show the folder's names from the top of the mail file
+  joined by `/` now. The scan and the check read the path from the folders they walk, once a folder
+  and never once a mail; the check of the default folders and the conversation walk read it from
+  Outlook's own folder path, as `read` does. A folder whose path could not be read is still shown by
+  its own name, and `folderId` beside it stays the folder's address. Carried over from the October
+  follow-up on folder names (branch `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and
+  `ComHostProtocolTests` pin it. On the unindexed test machine on 2026-12-15, the check of recent mail
+  and a full scan each gave six folders with a `/` or a space at the ends of their names by their
+  whole paths (runbook section 8 item 30).
+
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
   code the MCP server's drafts use (the code-sharing refactor's stage S4, Q154). The signature's
@@ -1277,6 +1320,17 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- 📝 **The README and the runbook say what became of the October follow-up on folder names.**
+  `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
+  argument, and listed a store's name in a display path and an attachment's file name as not
+  measured. Since Q131-Q136 every folder is named by its ID, and both were measured in October
+  (runbook section 8 items 27 and 29); the fact says so now, and names the delegate folder's name as
+  the one still unmeasured. Runbook items 29 and 30 record the runs, on master's code, of the
+  attachment test and of the edge-name cases carried over on 2026-12-15, and items 26, 28 and 30 say
+  where the October raw output went when its worktree was retired. The October entry on folder names
+  holding `%`, `*`, `?` or `\` said a folder holding `/` could be searched only through the folder
+  above it; it says now that such a folder is searched by its ID like any other.
 
 - 🔧 **A test machine starts only while the host's memory covers it, at its realistic size (236 (d)).**
   Only a pool's second and third machines were checked, at their startup memory - 6 GB for a build
@@ -2481,6 +2535,20 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
+  A delegate or shared mailbox's search index files every folder under its own name, without the
+  folders above it, so OutlookAI narrows a search of one of its folders by that name. It took the
+  name from the folder's path, after the path's last `/`, and trimmed spaces and `/` off the path's
+  ends: for a folder named `2024/25` it searched a folder named `25`, another folder or none, and a
+  name ending with a space lost the space. The folder ID gives the folder's names, and the walk of
+  the mailbox's folders now reads every folder's names beside its path, so the whole name is used,
+  and a folder whose path merely starts like another's is no longer taken for one of its
+  subfolders. Carried over from the October follow-up on folder names (branch
+  `q99-name-encoding-followup`). Not measured on Exchange, where such mailboxes live: it applies to
+  them what the indexed test machine measured for a mail file's folders, that the index keeps every
+  name whole (runbook section 8 items 26 and 30). T1 `FolderScopeResolverTests`,
+  `FolderWalkReportingTests` and `ComHostProtocolTests` pin it.
+
 - 🐛 **A tooltip or its shadow no longer counts as an Outlook window that somebody can see.**
   Q230 (a), decided on the maintainer's behalf on 2026-11-30. Two rules ask whether a person can see
   Outlook: the add-in's, before it puts its question about registering the mail server with Claude
@@ -2979,8 +3047,8 @@ its mailbox tests on, and change nothing you install.
   does, measured on a test machine for all five characters. Results from such folders now also show
   the folder's real name instead of the coded one, open directly, and are no longer listed twice
   when the index and OutlookAI's check of recent mail both find them. A folder whose name contains
-  `/` can still only be searched through the folder above it, because folder paths use `/` to
-  separate folders.
+  `/` is searched by its ID like any other, since tools name folders by ID (Q131-Q135), and a `/`
+  inside its name is coded on its own, so it is never read as two folders.
 
 - 🐛 **A discard that failed before the delete was attempted says the draft was NOT deleted.**
   That is a failure while Outlook was still reading the draft and its folder. It used to say that
