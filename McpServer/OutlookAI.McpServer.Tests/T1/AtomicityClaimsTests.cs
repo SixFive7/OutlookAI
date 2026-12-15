@@ -413,16 +413,23 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- Q234 (b): Outlook crashed while the draft was made
+    // ---------------------------------------------------------------- Q234 (b): Outlook went away while the draft was made
+
+    /// <summary>
+    /// The opening every route gives a draft whose Outlook went away under it: the chat's wording of 2026-12-15, decided
+    /// under the maintainer's rule, because a failed call cannot tell a crash from a close. Written out here, not taken
+    /// from <see cref="MailService.DescribeOutlookWentAway"/>, so a change to the words fails this file.
+    /// </summary>
+    private const string OutlookWentAway = "Outlook went away (it crashed or was closed) while the draft was being made";
 
     [Theory]
     [InlineData("new")]
     [InlineData("reply")]
     [InlineData("forward")]
-    public void ADraftWhoseOutlookCrashedBeforeTheCompose_SaysPlainlyThatOutlookCrashed_AndThatNoDraftWasSaved(string tool)
+    public void ADraftWhoseOutlookWentAwayBeforeTheCompose_SaysSoPlainly_AndThatNoDraftWasSaved(string tool)
     {
-        // Q234 (b), decided by the maintainer 2026-11-30. The hunts of November saw Outlook crash inside Reply() and
-        // Forward() themselves (runbook section 4.15), and the agent was told only that "the draft could not be created".
+        // Q234 (b), decided on the maintainer's behalf 2026-11-30. The hunts of November saw Outlook crash inside Reply()
+        // and Forward() themselves (runbook section 4.15), and the agent was told only that "the draft could not be created".
         RecordingSession session = new RecordingSession
         {
             CreateRefusal = ComErrorTokens.With(ComErrorTokens.DraftNotStarted, "COMException 0x800706BE"),
@@ -440,15 +447,14 @@ public sealed class AtomicityClaimsTests
         });
 
         Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
-        Assert.StartsWith("Outlook crashed while the draft was being made", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("COMException 0x800706BE", failure.Message, StringComparison.Ordinal);
+        Assert.StartsWith(OutlookWentAway + " (COMException 0x800706BE).", failure.Message, StringComparison.Ordinal);
         Assert.Contains("NO DRAFT WAS SAVED", failure.Message, StringComparison.Ordinal);
         Assert.Contains("outlook_health", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("could not be created", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void ANewDraftWhoseOutlookCrashedAfterTheSave_SaysPlainlyThatOutlookCrashed_AndWhereTheDraftIs()
+    public void ANewDraftWhoseOutlookWentAwayAfterTheSave_SaysSoPlainly_AndWhereTheDraftIs()
     {
         RecordingSession session = new RecordingSession
         {
@@ -461,7 +467,7 @@ public sealed class AtomicityClaimsTests
             () => service.NewDraft("me@example.com", "them@example.com", null, "A subject", "body"));
 
         Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
-        Assert.StartsWith("Outlook crashed while the draft was being made", failure.Message, StringComparison.Ordinal);
+        Assert.StartsWith(OutlookWentAway + " (COMException 0x800706BA).", failure.Message, StringComparison.Ordinal);
         Assert.Contains("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
         Assert.Contains(DraftId, failure.Message, StringComparison.Ordinal);
         Assert.Contains("outlook_health", failure.Message, StringComparison.Ordinal);
@@ -469,7 +475,7 @@ public sealed class AtomicityClaimsTests
     }
 
     [Fact]
-    public void AReplyWhoseOutlookWentAwayPartWay_SaysPlainlyThatOutlookCrashed_AndToLookInDrafts()
+    public void AReplyWhoseOutlookWentAwayPartWay_SaysSoPlainly_AndToLookInDrafts()
     {
         // The detached reference the exit watcher leaves when it releases a dead Outlook's objects mid-call.
         RecordingSession session = new RecordingSession { CreateRefusal = "InvalidComObjectException" };
@@ -479,28 +485,41 @@ public sealed class AtomicityClaimsTests
             () => service.ReplyDraft(ItemId, "body", display: false));
 
         Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
-        Assert.StartsWith("Outlook crashed while the reply or forward was being made", failure.Message, StringComparison.Ordinal);
+        Assert.StartsWith(OutlookWentAway + " (InvalidComObjectException).", failure.Message, StringComparison.Ordinal);
         Assert.Contains("MAY HAVE BEEN SAVED", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AComFailureOfALiveOutlook_DoesNotSayOutlookCrashed()
+    public void ADraftsFolderLookupWhoseOutlookWentAway_SaysSoPlainly_AndNamesTheAccount()
     {
-        // E_FAIL is Outlook refusing a call while it runs: there is no crash to report, and saying so would send the
-        // agent and its user after the wrong thing.
+        string message = MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80010108");
+
+        Assert.StartsWith(OutlookWentAway + " (COMException 0x80010108).", message, StringComparison.Ordinal);
+        Assert.Contains("NO DRAFT WAS CREATED", message, StringComparison.Ordinal);
+        Assert.Contains("account 'me@example.com'", message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AComFailureOfALiveOutlook_DoesNotSayOutlookWentAway()
+    {
+        // E_FAIL is Outlook refusing a call while it runs: Outlook did not go away, and saying so would send the agent
+        // and its user after the wrong thing.
         RecordingSession session = new RecordingSession { CreateRefusal = "COMException 0x80004005" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
         OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
             () => service.NewDraft("me@example.com", "them@example.com", null, "A subject", "body"));
+        string lookup = MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80004005");
 
-        Assert.DoesNotContain("crashed", failure.Message, StringComparison.OrdinalIgnoreCase);
         Assert.StartsWith("The draft creation did not complete", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("crashed", MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80004005"), StringComparison.OrdinalIgnoreCase);
-        Assert.StartsWith(
-            "Outlook crashed while opening the Drafts folder of account 'me@example.com'",
-            MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80010108"),
-            StringComparison.Ordinal);
+        Assert.StartsWith("Outlook failed while opening the Drafts folder", lookup, StringComparison.Ordinal);
+        foreach (string message in new[] { failure.Message, lookup })
+        {
+            Assert.DoesNotContain("went away", message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("crashed", message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Theory]

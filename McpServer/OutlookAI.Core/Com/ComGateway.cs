@@ -425,9 +425,11 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The RPC_E_DISCONNECTED family: Outlook exited (or is exiting) under a live
         /// proxy. Includes the RCW-separated and disposed shapes those calls take after
-        /// the SF-2 watcher released the refs mid-flight.
+        /// the SF-2 watcher released the refs mid-flight. Public because the server's tool
+        /// layer tells a draft that failed this way that Outlook went away, in the draft
+        /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>).
         /// </summary>
-        private static bool IsDisconnectException(Exception ex)
+        public static bool IsDisconnectException(Exception ex)
         {
             if (ex is InvalidComObjectException || ex is ObjectDisposedException)
             {
@@ -453,9 +455,10 @@ namespace OutlookAI.Core.Com
         /// Whether a COM failure, as <see cref="AddIn.ComObjects.DescribeFailure"/> describes one, says Outlook went away
         /// under the call: an HRESULT of the disconnect family (<see cref="IsDisconnectHResult"/>), or the detached
         /// reference the process-exit watcher leaves behind (<see cref="InvalidComObjectException"/>). The draft tools
-        /// tell an agent plainly that Outlook crashed on it (Q234 (b), decided by the maintainer 2026-11-30): a call that
-        /// failed this way failed because Outlook's process ended while the call ran. Pure, and public so T1 holds it to
-        /// what <c>DescribeFailure</c> writes.
+        /// tell an agent plainly that Outlook went away under it (Q234 (b), decided on the maintainer's behalf 2026-11-30;
+        /// <see cref="Services.MailService.DescribeOutlookWentAway"/>): a call that failed this way failed because Outlook's
+        /// process ended while the call ran, whether it crashed or was closed. Pure, and public so T1 holds it to what
+        /// <c>DescribeFailure</c> writes.
         /// </summary>
         public static bool DescribesOutlookEnded(string? failure)
         {
