@@ -280,6 +280,16 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
+  Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe, `Measure-
+  FolderIdResolution.ps1`, can now start Outlook itself with no window, as the MCP server does, and
+  time each store's first top-folder read; and between two markers it hands the host, the test
+  machine's network adapter can be cut and connected again. On the Exchange test machine on
+  2026-12-15 the online entry's first read took 2.2 ms, and 2.4 ms with the adapter cut before
+  Outlook noticed; no read waited. Both were local, and that entry is the automapped twin of a
+  cached mailbox, so a shared mailbox with no cached twin is still to be measured. The shared attach
+  the test scripts use starts an Outlook only when a script asks for it with `-StartWithNoWindow`.
+
 - ✅ **Live runs on the Exchange test machine show Office's grace left, and past it run only read tests.**
   Decided by the maintainer on 2026-12-15 (220 (a)). Office there is never activated, and past its
   30-day grace Outlook creates no item through its object model, so on 2026-11-17 every write test
