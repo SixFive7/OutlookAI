@@ -5500,6 +5500,21 @@ string names nothing (T1 pins it), so it locks nothing. One message's signature 
 Outlook's Signature button left it (finding 3, Q231): the draft tools, and the add-in's own choice after its task
 pane wrote the body, may put another signature in, or none.
 
+**The runs of 2026-12-15**, at `98c1d8ac` of the worktree `stream-l-signature-choice`, one at a time. The
+change also took the add-in's own choice off the opening of a compose window (Q225, Q226, Q231), so the two
+runs with the add-in drove the pane. Each guest rested on its frozen checkpoint, saved, its lease released;
+crash dumps were armed in every run and Outlook crashed in none; every count-tripwire census found 0
+failures. The runner's artifact sweep was in none of these selections, so it says NOT PROVEN; each test that
+makes items checks at its end that none of its run's tagged items is left.
+
+| Run (`.work\build-vm-runs\`, `.work\guest-live-runs\`) | Machine | What ran | What came back |
+| --- | --- | --- | --- |
+| `20261215-141747-98c1d8aceda0` | `OutlookAI-Build2` | the non-live suite, the zone pass and every self-test | PASS: 5003 of 5003, 391 of 391, 47 of 47 |
+| `20261215-142919-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | `-WithAddIn`, the 22 live tests whose names hold `LivePaneTests` or `Signature` | PASS, 22 of 22. G2 had create, update, delete and the other scope's default refused with the deployed default written, both test signatures unchanged. The pane asked nothing before its button was clicked, then replaced the agent's signature with its AI's choice and added its choice to a draft made with `"none"`, the picture embedded each time (0 of 1 linked). `update_draft` added a signature to a reply that had none, between the text and the quote |
+| `20261215-144232-indexed-98c1d8aceda0` | `OutlookAI-Indexed` | the same | PASS, 22 of 22, the same lines |
+| `20261215-145525-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed3` | Group Policy, `-SignatureDialog` | PASS: the account, New messages and Replies/forwards boxes, the signature list, New and Delete disabled, the boxes empty, and OutlookAI refuses every write; opening the dialog rewrote both accounts' own defaults to the policy's, as finding 7 says |
+| `20261215-150611-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | NoSetting, `-SignatureDialog` | PASS: settled after 2.2 s, the three boxes, the list and New enabled, the boxes showing '(none)', and OutlookAI refuses no write for a setting; no default changed |
+
 ### 4.15 The Outlook crashes that left no dump - `OutlookAI-Indexed`, `OutlookAI-Unindexed` and `OutlookAI-Indexed2`, 2026-11-18 (stream K2)
 
 **Why this section exists.** OUTLOOK.EXE crashed twice that day with crash dumps armed, and neither crash left
