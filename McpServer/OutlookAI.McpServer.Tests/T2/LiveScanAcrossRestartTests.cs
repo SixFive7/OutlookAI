@@ -156,8 +156,9 @@ public sealed class LiveScanAcrossRestartTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(hub, _fixture.RunMarker, LiveArtifactSweep.FoldersFor(_fixture.Settings)));
 
         // S3, the run's proof: this test writes in the Lifecycle collection, which runs after the sweeps of
-        // LiveDraftTests and LiveSendTests, so it ends with the same sweep. Every store at zero tagged items, after this
-        // test's writes - which is what closes the Exchange VM's run ledger clean when this test runs alone.
+        // LiveDraftTests and LiveSendTests, so it ends with the same sweep. It proves, after this test's writes, that the
+        // run left no tagged item in any store - which is what closes the Exchange VM's run ledger clean when this test
+        // runs alone. A store no test may write to may keep the tagged items it held before the run.
         LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);
     }
 
