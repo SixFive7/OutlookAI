@@ -19,8 +19,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// What it measures, for Q165 (c): the pane still writes one paragraph a line (its layout, which Core's writer
 /// keeps for it); the AI's own signature choice (Q162 (b)) follows the body it wrote and replaces the signature
-/// the agent put in, and on a draft the agent made without one adds it (Q226); nothing asks the AI anything as
-/// the compose window opens, only the click does (Q225); the chosen signature's picture is embedded, where the
+/// the agent put in, and on a draft the agent made without one adds it (Q226); nothing asked the AI anything
+/// before the click - on a saved draft, which the add-in's opening choice of before Q225 left alone too, so its
+/// removal is T1 <c>TaskPaneSignatureChoiceTests</c>' to hold; the chosen signature's picture is embedded, where the
 /// pane used to leave a link to the signature's folder (D47); the signature request lists the signatures with
 /// Core's catalog; "Select the best signature" puts in the signature its request was answered with (A12); and
 /// the compose ribbon's AI
@@ -113,7 +114,8 @@ public sealed class LivePaneTests
                 + $"status \"{PaneControls.ReadStatus(opened.Window)}\"");
             Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while the window's pane shows");
 
-            // Q225: the window opened and its pane came up, and nothing has asked the AI anything.
+            // The window opened and its pane came up, and nothing has asked the AI anything yet. A saved draft: the
+            // opening choice removed by Q225 chose only for an unsaved reply or forward, so this holds either way.
             Assert.Empty(standIn.Prompts());
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
@@ -234,8 +236,8 @@ public sealed class LivePaneTests
 
     /// <summary>
     /// Q226: a draft the agent made with no signature ("none") gets the AI's choice added when the pane rewrites its
-    /// body - between the pane's text and the end, picture embedded - and nothing asked the AI anything as the window
-    /// opened (Q225).
+    /// body - between the pane's text and the end, picture embedded. Until Q225 the pane read a draft's empty signature
+    /// region as it opened and then added nothing.
     /// </summary>
     private void DriveThePaneOnADraftWithoutASignature()
     {
