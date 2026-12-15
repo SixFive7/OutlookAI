@@ -63,46 +63,36 @@ $ErrorActionPreference = 'Stop'
 $Command = 'pwsh -File Testbed/host/Set-TestbedPause.ps1'
 
 function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = @()
-    function Check([string] $What, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else { $script:stFailures += "$What : expected [$e], got [$a]"; Write-Host "  FAIL $What - expected [$e], got [$a]" }
-    }
+    Start-SelfTest
     Write-Host "Set-TestbedPause.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No Hyper-V; the gate's files on a scratch directory."
 
     Write-Host ''
     Write-Host '== the decision''s numbers (Q195 (e)) =='
-    Check 'a run starts only under 70 % busy' 70 $TestbedLoadLimitPercent
-    Check 'measured over the last 30 s' 30 $TestbedLoadWindowSeconds
-    Check 'a VM taken counts at its full size for 120 s' 120 $TestbedStartSettleSeconds
-    Check 'the gate''s claim is on a name no VM has' '' (Get-TestbedPoolOf $TestbedGateClaimName)
+    Assert-SelfTestEqual 'a run starts only under 70 % busy' 70 $TestbedLoadLimitPercent
+    Assert-SelfTestEqual 'measured over the last 30 s' 30 $TestbedLoadWindowSeconds
+    Assert-SelfTestEqual 'a VM taken counts at its full size for 120 s' 120 $TestbedStartSettleSeconds
+    Assert-SelfTestEqual 'the gate''s claim is on a name no VM has' '' (Get-TestbedPoolOf $TestbedGateClaimName)
 
     Write-Host ''
     Write-Host '== the busy share and the window =='
     $a = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1000L; Total = 2000L }
     $b = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1300L; Total = 3000L }
-    Check 'idle 300 of 1000 is 70 % busy' 70 (Get-BusyPercent $a $b)
-    Check 'no time passed is no answer' $true ($null -eq (Get-BusyPercent $a $a))
-    Check 'nor is a reading missing' $true ($null -eq (Get-BusyPercent $null $b))
-    Check 'it never reads above 100' 100 (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Total = 3000L }))
+    Assert-SelfTestEqual 'idle 300 of 1000 is 70 % busy' 70 (Get-BusyPercent $a $b)
+    Assert-SelfTestEqual 'no time passed is no answer' $true ($null -eq (Get-BusyPercent $a $a))
+    Assert-SelfTestEqual 'nor is a reading missing' $true ($null -eq (Get-BusyPercent $null $b))
+    Assert-SelfTestEqual 'it never reads above 100' 100 (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Total = 3000L }))
     $now = [DateTime]::new(2026, 11, 18, 12, 0, 0, [DateTimeKind]::Utc)
     $r = @(65, 40, 31, 29, 5) | ForEach-Object { [pscustomobject]@{ When = $now.AddSeconds(-$_); Idle = 0L; Total = 0L; Age = $_ } }
-    Check 'a look starts from the newest reading at least a window old' 31 (Select-LoadBaseline -Readings $r -Now $now -WindowSeconds 30).Age
-    Check 'none that old: a fresh window is waited out' $true ($null -eq (Select-LoadBaseline -Readings @($r[3], $r[4]) -Now $now -WindowSeconds 30))
-    Check 'one more than two windows old is too old - a run''s own build lies between' $true ($null -eq (Select-LoadBaseline -Readings @($r[0], $r[4]) -Now $now -WindowSeconds 30))
-    Check 'no readings at all: a fresh window' $true ($null -eq (Select-LoadBaseline -Readings @() -Now $now -WindowSeconds 30))
+    Assert-SelfTestEqual 'a look starts from the newest reading at least a window old' 31 (Select-LoadBaseline -Readings $r -Now $now -WindowSeconds 30).Age
+    Assert-SelfTestEqual 'none that old: a fresh window is waited out' $true ($null -eq (Select-LoadBaseline -Readings @($r[3], $r[4]) -Now $now -WindowSeconds 30))
+    Assert-SelfTestEqual 'one more than two windows old is too old - a run''s own build lies between' $true ($null -eq (Select-LoadBaseline -Readings @($r[0], $r[4]) -Now $now -WindowSeconds 30))
+    Assert-SelfTestEqual 'no readings at all: a fresh window' $true ($null -eq (Select-LoadBaseline -Readings @() -Now $now -WindowSeconds 30))
 
     Write-Host ''
     Write-Host '== the VMs other runs took lately =='
-    Check 'a build VM is an eighth of a 32-processor host' 12.5 (Get-VmSharePercent 4 32)
-    Check 'an Outlook guest 6 of 32' 18.75 (Get-VmSharePercent 6 32)
-    Check 'a VM whose size is not known counts as one processor' 3.125 (Get-VmSharePercent 0 32)
+    Assert-SelfTestEqual 'a build VM is an eighth of a 32-processor host' 12.5 (Get-VmSharePercent 4 32)
+    Assert-SelfTestEqual 'an Outlook guest 6 of 32' 18.75 (Get-VmSharePercent 6 32)
+    Assert-SelfTestEqual 'a VM whose size is not known counts as one processor' 3.125 (Get-VmSharePercent 0 32)
     $t = 1800000000L
     $starts = @(
         [pscustomobject]@{ unix = $t - 10; share = 12.5; vm = 'OutlookAI-Build2'; run = 'r1' },
@@ -113,40 +103,40 @@ function Invoke-SelfTest {
         [pscustomobject]@{ unix = $t - 5; share = 12.5; vm = 'OutlookAI-Build'; run = 'mine' }
     )
     $p = Get-PendingStarts -Starts $starts -NowUnix $t -SettleSeconds 120 -ExceptRun 'mine'
-    Check 'the starts of the last 120 s count, an expired, unreadable or own one does not' '31.25|2' "$($p.Percent)|$($p.Count)"
-    Check 'none is nothing' '0|0' ("{0}|{1}" -f (Get-PendingStarts -Starts @() -NowUnix $t).Percent, (Get-PendingStarts -Starts @() -NowUnix $t).Count)
+    Assert-SelfTestEqual 'the starts of the last 120 s count, an expired, unreadable or own one does not' '31.25|2' "$($p.Percent)|$($p.Count)"
+    Assert-SelfTestEqual 'none is nothing' '0|0' ("{0}|{1}" -f (Get-PendingStarts -Starts @() -NowUnix $t).Percent, (Get-PendingStarts -Starts @() -NowUnix $t).Count)
 
     Write-Host ''
     Write-Host '== the decision =='
-    Check 'under the limit, switch off: go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 69.9 -WindowSeconds 30)
+    Assert-SelfTestEqual 'under the limit, switch off: go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 69.9 -WindowSeconds 30)
     $why = Get-TestbedGateVerdict -Pause $null -BusyPercent 70 -WindowSeconds 30
-    Check 'at the limit: wait, saying the load, the window and the limit' "the host's processors were 70 % busy over the last 30 s, not under the 70 % limit" $why
-    Check 'a share just under the limit never prints as the limit' '69 %' (Format-Percent 69.96)
+    Assert-SelfTestEqual 'at the limit: wait, saying the load, the window and the limit' "the host's processors were 70 % busy over the last 30 s, not under the 70 % limit" $why
+    Assert-SelfTestEqual 'a share just under the limit never prints as the limit' '69 %' (Format-Percent 69.96)
     $why = Get-TestbedGateVerdict -Pause $null -BusyPercent 50 -WindowSeconds 30 -PendingPercent 25 -PendingCount 2
-    Check 'the VMs taken lately push it over: wait, naming them' $true ($why.Contains('50 % busy') -and $why.Contains('2 VM(s)') -and $why.Contains('25 % more') -and $why.Contains('75 %, not under the 70 % limit'))
-    Check 'and under it with them, go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 50 -WindowSeconds 30 -PendingPercent 12.5 -PendingCount 1)
-    Check 'a load that could not be read is no reason to wait' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent $null -WindowSeconds 30 -PendingPercent 90 -PendingCount 5)
+    Assert-SelfTestEqual 'the VMs taken lately push it over: wait, naming them' $true ($why.Contains('50 % busy') -and $why.Contains('2 VM(s)') -and $why.Contains('25 % more') -and $why.Contains('75 %, not under the 70 % limit'))
+    Assert-SelfTestEqual 'and under it with them, go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 50 -WindowSeconds 30 -PendingPercent 12.5 -PendingCount 1)
+    Assert-SelfTestEqual 'a load that could not be read is no reason to wait' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent $null -WindowSeconds 30 -PendingPercent 90 -PendingCount 5)
     $pauseRecord = [pscustomobject]@{ paused = $true; sinceUnix = 1795000000L; reason = 'gaming' }
     $why = Get-TestbedGateVerdict -Pause $pauseRecord -BusyPercent 1 -WindowSeconds 30
-    Check 'the switch on outranks a quiet host, and says since when, why, and how to turn it off' $true ($why.StartsWith('the testbed is paused, since ') -and $why.Contains("('gaming')") -and $why.EndsWith('Set-TestbedPause.ps1 -Off'))
+    Assert-SelfTestEqual 'the switch on outranks a quiet host, and says since when, why, and how to turn it off' $true ($why.StartsWith('the testbed is paused, since ') -and $why.Contains("('gaming')") -and $why.EndsWith('Set-TestbedPause.ps1 -Off'))
     $why = Get-TestbedGateVerdict -Pause ([pscustomobject]@{ unreadable = 'bad json'; path = 'X:\gate\paused.json'; sinceUnix = 0; reason = '' }) -BusyPercent 1 -WindowSeconds 30
-    Check 'an unreadable switch counts as ON, naming its file' $true ($why.Contains('X:\gate\paused.json') -and $why.Contains('counts as ON'))
+    Assert-SelfTestEqual 'an unreadable switch counts as ON, naming its file' $true ($why.Contains('X:\gate\paused.json') -and $why.Contains('counts as ON'))
     $since = [DateTime]::new(2026, 11, 18, 20, 15, 3)
-    Check 'the first line of a wait says what for' 'waiting: x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $true -Now $since)
-    Check 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
+    Assert-SelfTestEqual 'the first line of a wait says what for' 'waiting: x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $true -Now $since)
+    Assert-SelfTestEqual 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
     $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
-    Check 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 41 % busy over the last 30 s, 12 % more for 1 VM(s) other runs took in the last 120 s, under the 70 % limit" $open
+    Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 41 % busy over the last 30 s, 12 % more for 1 VM(s) other runs took in the last 120 s, under the 70 % limit" $open
 
     Write-Host ''
     Write-Host '== the processor budget (237 (a)) =='
-    Check 'the test VMs in use may hold 3/8 of the host''s logical processors: 12 of 32' 12 (Get-TestbedProcessorBudget 32)
-    Check 'rounded down, and at least one' '1|1' @((Get-TestbedProcessorBudget 3), (Get-TestbedProcessorBudget 1))
+    Assert-SelfTestEqual 'the test VMs in use may hold 3/8 of the host''s logical processors: 12 of 32' 12 (Get-TestbedProcessorBudget 32)
+    Assert-SelfTestEqual 'rounded down, and at least one' @('1', '1') @((Get-TestbedProcessorBudget 3), (Get-TestbedProcessorBudget 1))
     $two = @([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; Processors = 6 })
-    Check 'a build VM beside a build VM and an Outlook guest - 14 - waits' 'the test VMs in use hold 10 of the 12 logical processors they may have together, 3/8 of this host''s 32 (OutlookAI-Build 4, OutlookAI-Indexed 6), and OutlookAI-Build2 needs 4 more' (Get-TestbedBudgetVerdict -InUse $two -Candidate 'OutlookAI-Build2' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
-    Check 'three build VMs - 12 - start' '' (Get-TestbedBudgetVerdict -InUse @($two[0], [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }) -Candidate 'OutlookAI-Build3' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
-    Check 'and two Outlook guests' '' (Get-TestbedBudgetVerdict -InUse @($two[1]) -Candidate 'OutlookAI-Unindexed' -CandidateProcessors 6 -Budget 12 -HostProcessors 32)
-    Check 'a VM larger than the budget still starts when no test VM is in use' '' (Get-TestbedBudgetVerdict -InUse @() -Candidate 'OutlookAI-Big' -CandidateProcessors 16 -Budget 12 -HostProcessors 32)
-    Check 'every testbed VM is counted: the pools'' members and the Exchange VM' 'OutlookAI-Build|OutlookAI-Build2|OutlookAI-Build3|OutlookAI-Indexed|OutlookAI-Indexed3|OutlookAI-Unindexed|OutlookAI-Unindexed3|OutlookAI-Exchange' (@(Get-TestbedVmNames) -join '|')
+    Assert-SelfTestEqual 'a build VM beside a build VM and an Outlook guest - 14 - waits' 'the test VMs in use hold 10 of the 12 logical processors they may have together, 3/8 of this host''s 32 (OutlookAI-Build 4, OutlookAI-Indexed 6), and OutlookAI-Build2 needs 4 more' (Get-TestbedBudgetVerdict -InUse $two -Candidate 'OutlookAI-Build2' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
+    Assert-SelfTestEqual 'three build VMs - 12 - start' '' (Get-TestbedBudgetVerdict -InUse @($two[0], [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }) -Candidate 'OutlookAI-Build3' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
+    Assert-SelfTestEqual 'and two Outlook guests' '' (Get-TestbedBudgetVerdict -InUse @($two[1]) -Candidate 'OutlookAI-Unindexed' -CandidateProcessors 6 -Budget 12 -HostProcessors 32)
+    Assert-SelfTestEqual 'a VM larger than the budget still starts when no test VM is in use' '' (Get-TestbedBudgetVerdict -InUse @() -Candidate 'OutlookAI-Big' -CandidateProcessors 16 -Budget 12 -HostProcessors 32)
+    Assert-SelfTestEqual 'every testbed VM is counted: the pools'' members and the Exchange VM' 'OutlookAI-Build|OutlookAI-Build2|OutlookAI-Build3|OutlookAI-Indexed|OutlookAI-Indexed3|OutlookAI-Unindexed|OutlookAI-Unindexed3|OutlookAI-Exchange' (@(Get-TestbedVmNames) -join '|')
     $leaseScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-budget-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = $leaseScratch
     try {
@@ -163,8 +153,8 @@ function Invoke-SelfTest {
         }
         foreach ($vm in $leases.Keys) { [System.IO.File]::WriteAllText((Join-Path (Get-TestbedLeaseDirectory) "$vm.lease.json"), ([pscustomobject]$leases[$vm] | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) }
         $inUse = @(Get-TestbedVmsInUse -Sizes @{ 'OutlookAI-Build' = [pscustomobject]@{ Processors = 4; HoldsBytes = 6GB }; 'OutlookAI-Indexed' = [pscustomobject]@{ Processors = 6; HoldsBytes = 2GB } } -Except 'OutlookAI-Build3')
-        Check 'in use: a lease whose run runs, one taken by hand, and one whose VM''s size is not known, at the largest - not a lease whose process is gone, one expired, the VM about to start, or a VM not the testbed''s' 'OutlookAI-Build 4|OutlookAI-Indexed 6|OutlookAI-Exchange 6' (@($inUse | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join '|')
-        Check 'each at its realistic size and what it holds now - a VM not known holding nothing' 'OutlookAI-Build 6/6|OutlookAI-Indexed 6/2|OutlookAI-Exchange 8/0' (@($inUse | ForEach-Object { '{0} {1}/{2}' -f $_.Name, ($_.RealisticBytes / 1GB), ($_.HoldsBytes / 1GB) }) -join '|')
+        Assert-SelfTestEqual 'in use: a lease whose run runs, one taken by hand, and one whose VM''s size is not known, at the largest - not a lease whose process is gone, one expired, the VM about to start, or a VM not the testbed''s' 'OutlookAI-Build 4|OutlookAI-Indexed 6|OutlookAI-Exchange 6' (@($inUse | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join '|')
+        Assert-SelfTestEqual 'each at its realistic size and what it holds now - a VM not known holding nothing' 'OutlookAI-Build 6/6|OutlookAI-Indexed 6/2|OutlookAI-Exchange 8/0' (@($inUse | ForEach-Object { '{0} {1}/{2}' -f $_.Name, ($_.RealisticBytes / 1GB), ($_.HoldsBytes / 1GB) }) -join '|')
     }
     finally {
         $script:TestbedLeaseDirectoryOverride = ''
@@ -172,65 +162,65 @@ function Invoke-SelfTest {
     }
     $loadCode = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
     $startAt = $loadCode.IndexOf('function Enter-TestbedStart')
-    Check 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
+    Assert-SelfTestEqual 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
 
     Write-Host ''
     Write-Host '== the memory budget (236 (d)) =='
-    Check 'realistic sizes: a build VM 6 GB, an Outlook guest 6, the Exchange VM 8, a name no pool lists the largest' '6|6|6|6|8|8' @(@('OutlookAI-Build', 'OutlookAI-Build3', 'OutlookAI-Indexed', 'OutlookAI-Unindexed3', 'OutlookAI-Exchange', 'OutlookAI-Spare') | ForEach-Object { (Get-TestbedVmRealisticBytes $_) / 1GB })
-    Check 'and 16 GB stay free for the maintainer' 16 ($TestbedHostReserveBytes / 1GB)
+    Assert-SelfTestEqual 'realistic sizes: a build VM 6 GB, an Outlook guest 6, the Exchange VM 8, a name no pool lists the largest' @('6', '6', '6', '6', '8', '8') @(@('OutlookAI-Build', 'OutlookAI-Build3', 'OutlookAI-Indexed', 'OutlookAI-Unindexed3', 'OutlookAI-Exchange', 'OutlookAI-Spare') | ForEach-Object { (Get-TestbedVmRealisticBytes $_) / 1GB })
+    Assert-SelfTestEqual 'and 16 GB stay free for the maintainer' 16 ($TestbedHostReserveBytes / 1GB)
     $growing = @([pscustomobject]@{ Name = 'OutlookAI-Build'; RealisticBytes = 6GB; HoldsBytes = 6GB }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 2GB })
-    Check 'a build VM starts while 40 GB are available beside a guest that will grow 4 GB more' '' (Get-TestbedMemoryVerdict -AvailableBytes 40GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
-    Check 'and waits with 24, counting the guest''s growth before it shows in the free memory' 'the host has 24.0 GB available, and the test VMs in use will take 4.0 GB more as they grow to their realistic sizes (OutlookAI-Indexed 4.0 GB more); OutlookAI-Build2 needs 6.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 24GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
-    Check 'a VM holding more than its realistic size takes nothing back' '' (Get-TestbedMemoryVerdict -AvailableBytes 22GB -InUse @([pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 7GB }) -Candidate 'OutlookAI-Build' -CandidateBytes 6GB)
-    Check 'with none in use, a VM waits until its size and the 16 GB fit' 'the host has 21.0 GB available; OutlookAI-Exchange needs 8.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 21GB -InUse @() -Candidate 'OutlookAI-Exchange' -CandidateBytes 8GB)
+    Assert-SelfTestEqual 'a build VM starts while 40 GB are available beside a guest that will grow 4 GB more' '' (Get-TestbedMemoryVerdict -AvailableBytes 40GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
+    Assert-SelfTestEqual 'and waits with 24, counting the guest''s growth before it shows in the free memory' 'the host has 24.0 GB available, and the test VMs in use will take 4.0 GB more as they grow to their realistic sizes (OutlookAI-Indexed 4.0 GB more); OutlookAI-Build2 needs 6.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 24GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
+    Assert-SelfTestEqual 'a VM holding more than its realistic size takes nothing back' '' (Get-TestbedMemoryVerdict -AvailableBytes 22GB -InUse @([pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 7GB }) -Candidate 'OutlookAI-Build' -CandidateBytes 6GB)
+    Assert-SelfTestEqual 'with none in use, a VM waits until its size and the 16 GB fit' 'the host has 21.0 GB available; OutlookAI-Exchange needs 8.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 21GB -InUse @() -Candidate 'OutlookAI-Exchange' -CandidateBytes 8GB)
     $loadText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
     $startText = $loadText.Substring($loadText.IndexOf('function Enter-TestbedStart'))
-    Check 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedMemoryVerdict') -gt $startText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
+    Assert-SelfTestEqual 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedMemoryVerdict') -gt $startText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
     $sizesText = [regex]::Match($loadText, '(?s)function Get-TestbedVmSizes \{.*?\n\}').Value
-    Check 'with one query of Msvm_SummaryInformation for what it reads, never Get-VM' $true ($sizesText.Contains('SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE') -and -not $sizesText.Contains('Get-VM '))
+    Assert-SelfTestEqual 'with one query of Msvm_SummaryInformation for what it reads, never Get-VM' $true ($sizesText.Contains('SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE') -and -not $sizesText.Contains('Get-VM '))
 
     Write-Host ''
     Write-Host '== the switch, the starts and the waiting runs, on a scratch directory =='
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-gate-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedGateDirectoryOverride = $scratch
     try {
-        Check 'the gate lives where it is pointed' $scratch (Get-TestbedGateDirectory)
-        Check 'no file: the switch is off' $true ($null -eq (Get-TestbedPause))
+        Assert-SelfTestEqual 'the gate lives where it is pointed' $scratch (Get-TestbedGateDirectory)
+        Assert-SelfTestEqual 'no file: the switch is off' $true ($null -eq (Get-TestbedPause))
         $on = Set-TestbedPauseOn -Reason 'gaming'
-        Check 'on: read back with its reason' 'True|gaming' "$($on.paused)|$($on.reason)"
-        Check 'and since now' $true ([Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$on.sinceUnix) -le 5)
+        Assert-SelfTestEqual 'on: read back with its reason' 'True|gaming' "$($on.paused)|$($on.reason)"
+        Assert-SelfTestEqual 'and since now' $true ([Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$on.sinceUnix) -le 5)
         $sinceBefore = [long]$on.sinceUnix
         [System.IO.File]::WriteAllText((Join-Path $scratch 'paused.json'), (([ordered]@{ paused = $true; sinceUnix = $sinceBefore - 600; sinceUtc = ''; reason = 'gaming' }) | ConvertTo-Json))
         $again = Set-TestbedPauseOn
-        Check 'turned on again: the first moment and the reason are kept' "$($sinceBefore - 600)|gaming" "$($again.sinceUnix)|$($again.reason)"
-        Check 'off: it was on' $true (Set-TestbedPauseOff)
-        Check 'and is off now' $true ($null -eq (Get-TestbedPause))
-        Check 'off again: it was not on' $false (Set-TestbedPauseOff)
+        Assert-SelfTestEqual 'turned on again: the first moment and the reason are kept' "$($sinceBefore - 600)|gaming" "$($again.sinceUnix)|$($again.reason)"
+        Assert-SelfTestEqual 'off: it was on' $true (Set-TestbedPauseOff)
+        Assert-SelfTestEqual 'and is off now' $true ($null -eq (Get-TestbedPause))
+        Assert-SelfTestEqual 'off again: it was not on' $false (Set-TestbedPauseOff)
         [System.IO.File]::WriteAllText((Join-Path $scratch 'paused.json'), '{ "paused": tr')
         $bad = Get-TestbedPause
-        Check 'a half-written switch is read as ON, with why' $true ($null -ne $bad -and [string]$bad.unreadable -ne '')
+        Assert-SelfTestEqual 'a half-written switch is read as ON, with why' $true ($null -ne $bad -and [string]$bad.unreadable -ne '')
         [void](Set-TestbedPauseOff)
-        Check 'and -Off deletes it' $true ($null -eq (Get-TestbedPause))
+        Assert-SelfTestEqual 'and -Off deletes it' $true ($null -eq (Get-TestbedPause))
 
-        Check 'no starts file: no starts' 0 @(Read-TestbedStarts).Count
+        Assert-SelfTestEqual 'no starts file: no starts' 0 @(Read-TestbedStarts).Count
         Write-TestbedStarts @([pscustomobject]@{ unix = 5; share = 12.5; vm = 'OutlookAI-Build'; run = 'a' })
-        Check 'one start is written as an array of one and read back as one' $true (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))).TrimStart().StartsWith('[') -and @(Read-TestbedStarts).Count -eq 1)
+        Assert-SelfTestEqual 'one start is written as an array of one and read back as one' $true (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))).TrimStart().StartsWith('[') -and @(Read-TestbedStarts).Count -eq 1)
         Write-TestbedStarts @()
         # Without its white space: Windows PowerShell 5.1 writes an empty array as '[', two line breaks
         # and ']', where PowerShell 7 writes '[]' (build VM run 20261118-081540-450d0af33ff9).
-        Check 'none is written as an empty array' '[]' (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))) -replace '\s', '')
+        Assert-SelfTestEqual 'none is written as an empty array' '[]' (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))) -replace '\s', '')
         [System.IO.File]::WriteAllText((Join-Path $scratch 'starts.json'), 'not json')
-        Check 'an unreadable starts file is no starts' 0 @(Read-TestbedStarts).Count
+        Assert-SelfTestEqual 'an unreadable starts file is no starts' 0 @(Read-TestbedStarts).Count
         Write-TestbedStarts @()
 
         Set-TestbedWaiting -What 'build run r1' -Why 'the testbed is paused' -Since ([DateTime]::Now.AddMinutes(-3))
         $w = @(Get-TestbedWaiting)
-        Check 'a waiting run is listed: what, why and since when' "1|build run r1|the testbed is paused|$PID" ("{0}|{1}|{2}|{3}" -f $w.Count, $w[0].what, $w[0].why, $w[0].pid)
+        Assert-SelfTestEqual 'a waiting run is listed: what, why and since when' "1|build run r1|the testbed is paused|$PID" ("{0}|{1}|{2}|{3}" -f $w.Count, $w[0].what, $w[0].why, $w[0].pid)
         Remove-TestbedWaiting
-        Check 'and is gone when its wait ends' 0 @(Get-TestbedWaiting).Count
+        Assert-SelfTestEqual 'and is gone when its wait ends' 0 @(Get-TestbedWaiting).Count
         $stale = [ordered]@{ pid = $PID; processStartUnix = 1; what = 'a run that was stopped'; why = 'x'; sinceUnix = 1; updatedUnix = 1 }
         [System.IO.File]::WriteAllText((Join-Path (Join-Path $scratch 'waiting') '424242.json'), ($stale | ConvertTo-Json))
-        Check 'one whose process is gone - or is another process now - is dropped, not listed' '0|False' ("{0}|{1}" -f @(Get-TestbedWaiting).Count, (Test-Path -LiteralPath (Join-Path (Join-Path $scratch 'waiting') '424242.json')))
+        Assert-SelfTestEqual 'one whose process is gone - or is another process now - is dropped, not listed' '0|False' ("{0}|{1}" -f @(Get-TestbedWaiting).Count, (Test-Path -LiteralPath (Join-Path (Join-Path $scratch 'waiting') '424242.json')))
         # A record that goes between the list and the read is passed over, not a throw (2026-11-18).
         Set-TestbedWaiting -What 'a self-test run' -Why 'the switch' -Since (Get-Date)
         $waitingDir = Join-Path (Get-TestbedGateDirectory) 'waiting'
@@ -239,64 +229,64 @@ function Invoke-SelfTest {
         $threw = ''
         $read = @()
         try { $read = @(Read-TestbedLiveRecords -Paths $listed) } catch { $threw = $_.Exception.Message }
-        Check 'a waiting record deleted between the list and the read is passed over, and nothing throws' '1|0|' ("{0}|{1}|{2}" -f $listed.Count, $read.Count, $threw)
+        Assert-SelfTestEqual 'a waiting record deleted between the list and the read is passed over, and nothing throws' '1|0|' ("{0}|{1}|{2}" -f $listed.Count, $read.Count, $threw)
 
         Write-Host ''
         Write-Host '== this machine''s processor times, read for real =='
         $reading = Get-HostProcessorTimes
-        Check 'GetSystemTimes answers, idle within total' $true ($null -ne $reading -and $reading.Total -gt 0 -and $reading.Idle -ge 0 -and $reading.Idle -le $reading.Total)
+        Assert-SelfTestEqual 'GetSystemTimes answers, idle within total' $true ($null -ne $reading -and $reading.Total -gt 0 -and $reading.Idle -ge 0 -and $reading.Idle -le $reading.Total)
         if ($null -eq $reading) { Write-Host "       ($TestbedLoadReadError)" }
         $m = Measure-HostBusy -WindowSeconds 1
-        Check 'a first look waits out its window and reads 0 to 100 %' $true ($null -ne $m -and $m.Seconds -ge 0.9 -and $m.Percent -ge 0 -and $m.Percent -le 100)
+        Assert-SelfTestEqual 'a first look waits out its window and reads 0 to 100 %' $true ($null -ne $m -and $m.Seconds -ge 0.9 -and $m.Percent -ge 0 -and $m.Percent -le 100)
         $t0 = Get-Date
         $m2 = Measure-HostBusy -WindowSeconds 1
-        Check 'the next look at once, from the readings kept' $true ($null -ne $m2 -and ((Get-Date) - $t0).TotalSeconds -lt 0.9 -and $m2.Seconds -ge 1)
+        Assert-SelfTestEqual 'the next look at once, from the readings kept' $true ($null -ne $m2 -and ((Get-Date) - $t0).TotalSeconds -lt 0.9 -and $m2.Seconds -ge 1)
 
         Write-Host ''
         Write-Host '== the gate, end to end on the scratch directory =='
         $look = Test-TestbedGate -LimitPercent 101 -WindowSeconds 1
-        Check 'switch off, any load under 101 %: go' 'True|' "$($look.Go)|$($look.Why)"
+        Assert-SelfTestEqual 'switch off, any load under 101 %: go' 'True|' "$($look.Go)|$($look.Why)"
         $look = Test-TestbedGate -LimitPercent 0 -WindowSeconds 1
-        Check 'under a 0 % limit: wait, for the load' $true ((-not $look.Go) -and $look.Why.Contains('not under the 0 % limit'))
+        Assert-SelfTestEqual 'under a 0 % limit: wait, for the load' $true ((-not $look.Go) -and $look.Why.Contains('not under the 0 % limit'))
         [void](Set-TestbedPauseOn -Reason 'self-test')
         $t0 = Get-Date
         $look = Test-TestbedGate -LimitPercent 101 -WindowSeconds 1
-        Check 'switch on: wait, for the switch, without measuring' $true ((-not $look.Go) -and $look.Paused -and $look.Why.Contains("('self-test')") -and ((Get-Date) - $t0).TotalSeconds -lt 0.9)
+        Assert-SelfTestEqual 'switch on: wait, for the switch, without measuring' $true ((-not $look.Go) -and $look.Paused -and $look.Why.Contains("('self-test')") -and ((Get-Date) - $t0).TotalSeconds -lt 0.9)
         $said = New-Object System.Collections.Generic.List[string]
         $waited = Wait-TestbedGate -Run 'r-wait' -What 'a self-test wait' -TimeoutMinutes 0 -Say { param($line) $said.Add($line) } -LimitPercent 101 -WindowSeconds 1 -PollSeconds 1
-        Check 'a wait that runs out says no, and why' $true ((-not $waited.Go) -and $waited.Why.Contains('paused'))
-        Check 'having said once what it waited for' $true ($said.Count -eq 1 -and $said[0].StartsWith('waiting: the testbed is paused'))
-        Check 'and no longer listed as waiting' 0 @(Get-TestbedWaiting).Count
+        Assert-SelfTestEqual 'a wait that runs out says no, and why' $true ((-not $waited.Go) -and $waited.Why.Contains('paused'))
+        Assert-SelfTestEqual 'having said once what it waited for' $true ($said.Count -eq 1 -and $said[0].StartsWith('waiting: the testbed is paused'))
+        Assert-SelfTestEqual 'and no longer listed as waiting' 0 @(Get-TestbedWaiting).Count
         [void](Set-TestbedPauseOff)
         $waited = Wait-TestbedGate -Run 'r-wait' -What 'a self-test wait' -TimeoutMinutes 0 -Say { param($line) $said.Add($line) } -LimitPercent 101 -WindowSeconds 1 -PollSeconds 1
-        Check 'switch off: the wait ends at once' 'True|0' ("{0}|{1}" -f $waited.Go, [int]$waited.WaitedSeconds)
+        Assert-SelfTestEqual 'switch off: the wait ends at once' 'True|0' ("{0}|{1}" -f $waited.Go, [int]$waited.WaitedSeconds)
         $gateText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
         $waitAt = $gateText.IndexOf('function Wait-TestbedGate')
         $waitBody = ''
         if ($waitAt -ge 0) { $waitBody = $gateText.Substring($waitAt) }
-        Check 'between looks a waiting run sleeps on the testbed''s files, 30 s at most - never a poll of its own' $true ($waitBody.Contains('[void](Wait-TestbedChange -Seconds $PollSeconds)') -and $waitBody.Contains('[int] $PollSeconds = $TestbedWaitSeconds') -and -not $waitBody.Contains('Start-Sleep') -and $TestbedWaitSeconds -eq 30)
+        Assert-SelfTestEqual 'between looks a waiting run sleeps on the testbed''s files, 30 s at most - never a poll of its own' $true ($waitBody.Contains('[void](Wait-TestbedChange -Seconds $PollSeconds)') -and $waitBody.Contains('[int] $PollSeconds = $TestbedWaitSeconds') -and -not $waitBody.Contains('Start-Sleep') -and $TestbedWaitSeconds -eq 30)
 
         # The start, under the gate's claim: TestbedLeasePath.ps1's, in the machine's leases directory -
         # on the build VM, which every run restores.
         $quiet = [pscustomobject]@{ Go = $true; BusyPercent = 60.0; Seconds = 30.0; Note = '' }
         $first = Enter-TestbedStart -Look $quiet -Run 'r-first'
         try {
-            Check 'a quiet host: the run may start, and holds the claim' 'True|True' ("{0}|{1}" -f $first.Go, ($null -ne $first.Claim))
+            Assert-SelfTestEqual 'a quiet host: the run may start, and holds the claim' 'True|True' ("{0}|{1}" -f $first.Go, ($null -ne $first.Claim))
             Register-TestbedStart -Start $first -Run 'r-first' -VmName 'OutlookAI-Build2' -VmProcessors 4
         }
         finally { Exit-TestbedStart $first }
-        Check 'its start is written, at the VM''s share of this machine' ('OutlookAI-Build2|' + [Math]::Round((Get-VmSharePercent 4 ([Environment]::ProcessorCount)), 2)) "$(@(Read-TestbedStarts)[0].vm)|$(@(Read-TestbedStarts)[0].share)"
-        Check 'and the claim is let go' $true ($null -eq $first.Claim)
+        Assert-SelfTestEqual 'its start is written, at the VM''s share of this machine' ('OutlookAI-Build2|' + [Math]::Round((Get-VmSharePercent 4 ([Environment]::ProcessorCount)), 2)) "$(@(Read-TestbedStarts)[0].vm)|$(@(Read-TestbedStarts)[0].share)"
+        Assert-SelfTestEqual 'and the claim is let go' $true ($null -eq $first.Claim)
         $share = [Math]::Round((Get-VmSharePercent 4 ([Environment]::ProcessorCount)), 2)
         $busyLook = [pscustomobject]@{ Go = $true; BusyPercent = (70.5 - $share); Seconds = 30.0; Note = '' }
         $second = Enter-TestbedStart -Look $busyLook -Run 'r-second'
-        Check 'the next run counts it, and is told to wait - holding no claim' $true ((-not $second.Go) -and $null -eq $second.Claim -and $second.Why.Contains('1 VM(s) other runs took'))
+        Assert-SelfTestEqual 'the next run counts it, and is told to wait - holding no claim' $true ((-not $second.Go) -and $null -eq $second.Claim -and $second.Why.Contains('1 VM(s) other runs took'))
         $own = Enter-TestbedStart -Look $busyLook -Run 'r-first'
-        try { Check 'a run does not count its own start' 'True|0' ("{0}|{1}" -f $own.Go, $own.PendingCount) }
+        try { Assert-SelfTestEqual 'a run does not count its own start' 'True|0' ("{0}|{1}" -f $own.Go, $own.PendingCount) }
         finally { Exit-TestbedStart $own }
         [void](Set-TestbedPauseOn)
         $paused = Enter-TestbedStart -Look $quiet -Run 'r-third'
-        Check 'the switch turned on since the look still stops the start' $true ((-not $paused.Go) -and $paused.Why.Contains('paused'))
+        Assert-SelfTestEqual 'the switch turned on since the look still stops the start' $true ((-not $paused.Go) -and $paused.Why.Contains('paused'))
         [void](Set-TestbedPauseOff)
     }
     finally {
@@ -311,16 +301,14 @@ function Invoke-SelfTest {
     $sectionAt = $agents.IndexOf('## Test VMs stay saved unless in use')
     $section = ''
     if ($sectionAt -ge 0) { $section = $agents.Substring($sectionAt); $next = $section.IndexOf("`n## ", 5); if ($next -gt 0) { $section = $section.Substring(0, $next) } }
-    Check 'AGENTS.md''s "Test VMs stay saved unless in use" gives the switch, both ways' $true ($section.Contains("$Command -On") -and $section.Contains("$Command -Off"))
-    Check 'and the load limit' $true ($section.Contains('70 %'))
+    Assert-SelfTestEqual 'AGENTS.md''s "Test VMs stay saved unless in use" gives the switch, both ways' $true ($section.Contains("$Command -On") -and $section.Contains("$Command -Off"))
+    Assert-SelfTestEqual 'and the load limit' $true ($section.Contains('70 %'))
     $readme = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\README.md'))
-    Check 'Testbed/README.md gives it too' $true ($readme.Contains("$Command -On") -and $readme.Contains("$Command -Off"))
+    Assert-SelfTestEqual 'Testbed/README.md gives it too' $true ($readme.Contains("$Command -On") -and $readme.Contains("$Command -Off"))
 
     Write-Host ''
-    Write-Host "$($script:stChecks) check(s), $($script:stFailures.Count) failure(s)."
     Write-Host 'NOT COVERED HERE: the runners waiting at the gate, which needs Hyper-V - their own -SelfTest pins where they look, and a real run covers the rest.'
-    if ($script:stFailures.Count -gt 0) { return 1 }
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

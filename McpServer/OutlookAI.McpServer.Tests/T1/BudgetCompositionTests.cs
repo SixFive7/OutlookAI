@@ -544,7 +544,8 @@ public sealed class BudgetCompositionTests
         return (T)parameter.DefaultValue!;
     }
 
-    private static string ParameterDescription(string methodName, string parameterName)
+    /// <summary>One argument's [Description] on a tool method of <see cref="OutlookTools"/>; shared with the tests that pin what an argument says.</summary>
+    internal static string ParameterDescription(string methodName, string parameterName)
     {
         MethodInfo method = typeof(OutlookTools).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)
             ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} not found");

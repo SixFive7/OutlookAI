@@ -220,13 +220,17 @@ public static partial class OutlookTools
         [Description("Which part of the mail the query terms must match: subject_and_body (default), subject, or "
             + "body. Narrow it when a term is noisy in one of them.")]
         string? search_in = null,
-        [Description("exhaustive=true bypasses the index and scans folders through Outlook instead - requires "
+        [Description("exhaustive=true scans folders through Outlook instead of querying the index - requires "
             + "folder_id, or store_id plus after; it is far slower, and matches whole words in subject and body only "
-            + "(no attachment text). Default false: index + freshness sweep. It follows include_subfolders like "
+            + "(no attachment text). On a store with Instant Search (exhaustive.instantSearchEnabled) Outlook matches "
+            + "the query terms through that same Windows Search index, so mail it has not indexed yet - just arrived "
+            + "or filed, or in a store still being indexed - is NOT found; without Instant Search, or without terms, "
+            + "the scan reads the folders themselves. Default false: index + freshness sweep, which also covers recent "
+            + "mail the index has not taken yet. It follows include_subfolders like "
             + "the other modes, so a folder scope walks the subtree - which on a big subtree can hit the 600 s "
             + "budget; pass include_subfolders=false to scan just the named folder, and check "
-            + "foldersScanned/foldersSkipped plus advice for partial coverage. Use it when the index looks stale "
-            + "or wrong, or when completeness matters more than speed. A scan that stops early returns "
+            + "foldersScanned/foldersSkipped plus advice for partial coverage. Use it when completeness matters more "
+            + "than speed. A scan that stops early returns "
             + "exhaustive.nextToken; pass it back as resume_token to continue, and read exhaustive.stopReason for "
             + "why it stopped.")]
         bool exhaustive = false,
@@ -236,7 +240,10 @@ public static partial class OutlookTools
             + "a fresh install, indexing off or still building) still searches: the index tier is skipped, the "
             + "freshness sweep is the only tier, and the answer says so with index.storeNotIndexed=true, "
             + "sweep.storesWithoutIndex naming it, coverageGaps no_index_frontier and degraded=true - only the recent "
-            + "window is covered, so use exhaustive=true with folder_id and/or after to read that store in full.")]
+            + "window is covered, so use exhaustive=true with folder_id and/or after to read that store in full. That "
+            + "is in full only while Instant Search is off for it (exhaustive.instantSearchEnabled=false): a store "
+            + "whose index is still building can already have it on, and the scan then matches its terms through that "
+            + "unfinished index.")]
         string? store_id = null,
         [Description("The folder to search, by its folderId. " + FolderIdRule + " A folder ID names its store too, so "
             + "store_id is not needed with it. Includes its subfolders unless include_subfolders=false. A local mail "
@@ -551,7 +558,8 @@ public static partial class OutlookTools
         + "isDelegate, onlineOnly/locallySearchable (server-only stores like Online Archives are invisible to local search), "
         + "and inLocalIndex. Each store's storeId is what every store_id argument takes (search, thread, list_folders, "
         + "find_folder, goto_folder, show_search_results), and its rootFolderId is the parent_id for a top-level "
-        + "create_folder. Display names are for reading only: two stores may share one.")]
+        + "create_folder. Display names are for reading only: two stores may share one. A store Outlook cannot open is "
+        + "listed under a placeholder label with openFailure, what it answered, and no storeId.")]
     public static async Task<CallToolResult> ListAccounts(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ListAccounts());
@@ -565,7 +573,8 @@ public static partial class OutlookTools
         + "One call returns up to 1000 folders (virtually always the whole tree). truncated=true means this is NOT the "
         + "whole tree: continue with offset=nextOffset when that is present; when it is absent the folder WALK itself was "
         + "cut short (walkCapReached / depthLimitReached) and no offset can reach the rest - narrow with store_id. A store "
-        + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it.")]
+        + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it. "
+        + "A store Outlook cannot open is not walked: storesUnopened names it with what it answered.")]
     public static async Task<CallToolResult> ListFolders(
         [Description("storeId of the one store to list (from list_accounts). Omit for all stores. " + StoreIdRule)] string? store_id = null,
         [Description("Folders to skip in the stable traversal (default 0). Use the previous result's nextOffset to continue a truncated listing.")] int offset = 0,

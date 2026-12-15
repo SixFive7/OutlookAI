@@ -130,70 +130,166 @@ function Read-MinidumpHeader {
     }
 }
 
-function Invoke-SelfTest {
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    $script:stChecks = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        $script:stChecks++
-        if ([string]$Expected -cne [string]$Actual) { $script:stFailures.Add("$Name - expected '$Expected', got '$Actual'") }
+# The shared assertions (Q232 (1)): copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
+# check 4 holds identical, since this script travels to the guest alone (the travels-alone line below says
+# how). Change ScriptHelpers.ps1 first, then copy the change here.
+function ConvertTo-SelfTestText {
+    param($Value)
+
+    if ($null -eq $Value) { return '<null>' }
+    if ($Value -is [System.Array]) {
+        $parts = @()
+        foreach ($item in $Value) { $parts += (ConvertTo-SelfTestText $item) }
+        return '[' + ($parts -join ', ') + ']'
     }
+    return [string] $Value
+}
+
+function Get-SelfTestUnreadableType {
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [string]) { return $null }
+    if ($Value -is [System.Array]) {
+        foreach ($item in $Value) {
+            $type = Get-SelfTestUnreadableType $item
+            if ($null -ne $type) { return $type }
+        }
+        return $null
+    }
+    if ($Value -is [System.Collections.IEnumerable]) { return $Value.GetType().ToString() }
+    return $null
+}
+
+function Test-SelfTestSame {
+    param($Expected, $Actual)
+
+    if ($null -eq $Expected -or $null -eq $Actual) { return ($null -eq $Expected -and $null -eq $Actual) }
+    $expectedIsArray = $Expected -is [System.Array]
+    $actualIsArray = $Actual -is [System.Array]
+    if ($expectedIsArray -or $actualIsArray) {
+        if (-not ($expectedIsArray -and $actualIsArray) -or $Expected.Length -ne $Actual.Length) { return $false }
+        for ($i = 0; $i -lt $Expected.Length; $i++) {
+            if (-not (Test-SelfTestSame $Expected[$i] $Actual[$i])) { return $false }
+        }
+        return $true
+    }
+    return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
+}
+
+function Get-SelfTestMismatch {
+    param($Expected, $Actual)
+
+    $type = Get-SelfTestUnreadableType $Expected
+    if ($null -ne $type) { return "the expected value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    $type = Get-SelfTestUnreadableType $Actual
+    if ($null -ne $type) { return "the actual value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    if (Test-SelfTestSame $Expected $Actual) { return $null }
+
+    $expectedText = ConvertTo-SelfTestText $Expected
+    $actualText = ConvertTo-SelfTestText $Actual
+    if ($expectedText -eq '') { $expectedText = "''" }
+    if ($actualText -eq '') { $actualText = "''" }
+    $mismatch = "expected $expectedText, got $actualText"
+    if ([string]::Equals($expectedText, $actualText, [System.StringComparison]::Ordinal)) {
+        $mismatch += ' - written alike, but not the same value: $null, a string and an array never are, and an array is compared item by item'
+    }
+    return $mismatch
+}
+
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
+
+    $script:SelfTestChecks++
+    if ($null -eq $Mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
+}
+
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+    Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
+}
+
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
+function Invoke-SelfTest {
+    Start-SelfTest
     Write-Host "Set-OutlookCrashDumps.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no registry, no file."
 
     $plan = @(Get-DumpPlan 'C:\OutlookAI-Q5\crash-dumps')
-    Check 'the plan covers three programs' 3 $plan.Count
-    Check 'Outlook first' 'OUTLOOK.EXE' $plan[0].Program
-    Check 'Word' 'WINWORD.EXE' $plan[1].Program
-    Check 'the probe' 'OutlookAI.CrashDumpProbe.exe' $plan[2].Program
-    Check 'a FULL dump' 2 $plan[0].DumpType
-    Check 'ten kept' 10 $plan[0].DumpCount
-    Check 'the folder' 'C:\OutlookAI-Q5\crash-dumps' $plan[0].DumpFolder
+    Assert-SelfTestEqual 'the plan covers three programs' 3 $plan.Count
+    Assert-SelfTestEqual 'Outlook first' 'OUTLOOK.EXE' $plan[0].Program
+    Assert-SelfTestEqual 'Word' 'WINWORD.EXE' $plan[1].Program
+    Assert-SelfTestEqual 'the probe' 'OutlookAI.CrashDumpProbe.exe' $plan[2].Program
+    Assert-SelfTestEqual 'a FULL dump' 2 $plan[0].DumpType
+    Assert-SelfTestEqual 'ten kept' 10 $plan[0].DumpCount
+    Assert-SelfTestEqual 'the folder' 'C:\OutlookAI-Q5\crash-dumps' $plan[0].DumpFolder
 
     $good = @{}
     foreach ($p in $plan) { $good[$p.Program] = @{ DumpFolder = $p.DumpFolder; DumpType = 2; DumpCount = 10 } }
     $v = Get-ArmedVerdict $plan @{ Keys = $good; WerDisabled = @(); WerSvcStartType = 'Manual'; FolderExists = $true }
-    Check 'everything in place is ARMED' 'ARMED' $v.Verdict
-    Check '... with nothing missing' 0 @($v.Missing).Count
+    Assert-SelfTestEqual 'everything in place is ARMED' 'ARMED' $v.Verdict
+    Assert-SelfTestEqual '... with nothing missing' 0 @($v.Missing).Count
 
     $noWord = @{}
     foreach ($k in $good.Keys) { $noWord[$k] = $good[$k] }
     $noWord['WINWORD.EXE'] = $null
     $v = Get-ArmedVerdict $plan @{ Keys = $noWord; WerDisabled = @(); WerSvcStartType = 'Manual'; FolderExists = $true }
-    Check 'a missing key is NOT-ARMED' 'NOT-ARMED' $v.Verdict
-    Check '... and names the program' 'no LocalDumps key for WINWORD.EXE' (@($v.Missing)[0])
+    Assert-SelfTestEqual 'a missing key is NOT-ARMED' 'NOT-ARMED' $v.Verdict
+    Assert-SelfTestEqual '... and names the program' 'no LocalDumps key for WINWORD.EXE' (@($v.Missing)[0])
 
     $mini = @{}
     foreach ($k in $good.Keys) { $mini[$k] = $good[$k] }
     $mini['OUTLOOK.EXE'] = @{ DumpFolder = 'C:\OutlookAI-Q5\crash-dumps'; DumpType = 1; DumpCount = 10 }
     $v = Get-ArmedVerdict $plan @{ Keys = $mini; WerDisabled = @(); WerSvcStartType = 'Manual'; FolderExists = $true }
-    Check 'a MINI dump is NOT-ARMED' 'NOT-ARMED' $v.Verdict
-    Check '... and says full' "OUTLOOK.EXE: DumpType is '1', not 2 (full)" (@($v.Missing)[0])
+    Assert-SelfTestEqual 'a MINI dump is NOT-ARMED' 'NOT-ARMED' $v.Verdict
+    Assert-SelfTestEqual '... and says full' "OUTLOOK.EXE: DumpType is '1', not 2 (full)" (@($v.Missing)[0])
 
     $v = Get-ArmedVerdict $plan @{ Keys = $good; WerDisabled = @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting'); WerSvcStartType = 'Manual'; FolderExists = $true }
-    Check 'WER disabled by policy is NOT-ARMED' 'NOT-ARMED' $v.Verdict
+    Assert-SelfTestEqual 'WER disabled by policy is NOT-ARMED' 'NOT-ARMED' $v.Verdict
     $v = Get-ArmedVerdict $plan @{ Keys = $good; WerDisabled = @(); WerSvcStartType = 'Disabled'; FolderExists = $true }
-    Check 'WerSvc disabled is NOT-ARMED' 'the WerSvc service is disabled' (@($v.Missing)[0])
+    Assert-SelfTestEqual 'WerSvc disabled is NOT-ARMED' 'the WerSvc service is disabled' (@($v.Missing)[0])
     $v = Get-ArmedVerdict $plan @{ Keys = $good; WerDisabled = @(); WerSvcStartType = 'Manual'; FolderExists = $false }
-    Check 'no folder is NOT-ARMED' 'NOT-ARMED' $v.Verdict
+    Assert-SelfTestEqual 'no folder is NOT-ARMED' 'NOT-ARMED' $v.Verdict
 
     $header = New-Object byte[] 32
     [BitConverter]::GetBytes([uint32]0x504D444D).CopyTo($header, 0)
     [BitConverter]::GetBytes([uint64]0x1826).CopyTo($header, 24)
     $h = Read-MinidumpHeader $header
-    Check 'MDMP is a minidump' 'True' $h.IsMinidump
-    Check "WER's full-dump flags carry full memory" 'True' $h.FullMemory
+    Assert-SelfTestEqual 'MDMP is a minidump' 'True' $h.IsMinidump
+    Assert-SelfTestEqual "WER's full-dump flags carry full memory" 'True' $h.FullMemory
     [BitConverter]::GetBytes([uint64]0x1824).CopyTo($header, 24)
-    Check 'flags without 0x2 are not full' 'False' (Read-MinidumpHeader $header).FullMemory
+    Assert-SelfTestEqual 'flags without 0x2 are not full' 'False' (Read-MinidumpHeader $header).FullMemory
     [BitConverter]::GetBytes([uint32]0x5A4D).CopyTo($header, 0)
-    Check 'another file is not a minidump' 'False' (Read-MinidumpHeader $header).IsMinidump
-    Check 'a short file is not a minidump' 'False' (Read-MinidumpHeader (New-Object byte[] 8)).IsMinidump
+    Assert-SelfTestEqual 'another file is not a minidump' 'False' (Read-MinidumpHeader $header).IsMinidump
+    Assert-SelfTestEqual 'a short file is not a minidump' 'False' (Read-MinidumpHeader (New-Object byte[] 8)).IsMinidump
 
-    if ($script:stFailures.Count -gt 0) {
-        foreach ($f in $script:stFailures) { Write-Host "FAIL: $f" }
-        Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
-        return 1
-    }
-    Write-Host "SelfTest: $($script:stChecks) passed, 0 failed."
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

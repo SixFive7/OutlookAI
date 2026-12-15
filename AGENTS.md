@@ -485,14 +485,19 @@ all of them:
   no value in the result. The force-push needs the maintainer's explicit word (Q191).
 It does not generalise to "Python is fine", nor to other history tools.
 
-**A fourth exception, decided by the maintainer 2026-12-15 (Q246): RegisterAI, his own registrar.** In his
-words, *"do it the same as browserai"*: OutlookAI registers its mail server in Codex, the ChatGPT app's agent,
-the way BrowserAI does, through `RegisterAI.exe` - his own program, from his own repository, under his own
-RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries it. Conditions, all of them:
+**A fourth exception, decided by the maintainer 2026-12-15 (Q246, Q250, Q252): RegisterAI, his own registrar.** In
+his words, *"do it the same as browserai"*, and the same evening *"I want registration (if enabled in the browserai
+settings and by default it is) to make sure the registration is re-done if need be on every install, update and
+launch so that it follows the settings as set in browserai"*: OutlookAI keeps its mail server registered in Claude
+Code and in Codex, the ChatGPT app's agent, as OutlookAI Settings say, through `RegisterAI.exe` - his own program,
+from his own repository, under his own RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries
+it. Conditions, all of them:
 - **the one release `Testbed/MEDIA.md` names**, staged once under the gitignored `.work\media\` and held by
   `Testbed/host/Publish-AddInPayload.ps1` to the SHA-256 and length its release's own `SHA256SUMS` publishes;
   never downloaded by a build, and moved to a new version only by a deliberate edit of that pin;
-- **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar`);
+- **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar` and
+  `McpClientReconciler`, through `RegisterAiTool`, which starts no file but `RegisterAI.exe`) - by setup's helper,
+  by the add-in at every Outlook start and by OutlookAI Settings;
 - **it changes an app's configuration only through that app's own command line**.
 It does not generalise to his other programs, nor to "the maintainer's own is fine".
 

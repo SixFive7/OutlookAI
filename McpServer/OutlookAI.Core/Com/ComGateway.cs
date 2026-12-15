@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
@@ -427,7 +426,8 @@ namespace OutlookAI.Core.Com
         /// proxy. Includes the RCW-separated and disposed shapes those calls take after
         /// the SF-2 watcher released the refs mid-flight. Public because the server's tool
         /// layer tells a draft that failed this way that Outlook went away, in the draft
-        /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>).
+        /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>);
+        /// and <see cref="StoreWalker"/> passes over a store that will not open, but never over this.
         /// </summary>
         public static bool IsDisconnectException(Exception ex)
         {
@@ -472,16 +472,8 @@ namespace OutlookAI.Core.Com
                 return true;
             }
 
-            const string ComPrefix = "COMException 0x";
-            int at = failure.IndexOf(ComPrefix, StringComparison.Ordinal);
-            if (at < 0 || failure.Length < at + ComPrefix.Length + 8)
-            {
-                return false;
-            }
-
-            return int.TryParse(
-                    failure.Substring(at + ComPrefix.Length, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int hresult)
-                && IsDisconnectHResult(hresult);
+            int? hresult = AddIn.ComObjects.HResultOf(failure);
+            return hresult.HasValue && IsDisconnectHResult(hresult.Value);
         }
 
         internal static bool IsDisconnectHResult(int hresult)

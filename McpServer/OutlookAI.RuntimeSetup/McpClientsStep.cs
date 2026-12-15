@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using OutlookAI.Core.AddIn;
+
+namespace OutlookAI.RuntimeSetup
+{
+    /// <summary>
+    /// SETUP'S PASS FOR CLAUDE CODE AND THE CHATGPT APP (Q246, decided by the maintainer 2026-12-15: "do it
+    /// the same as browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if
+    /// enabled in the browserai settings and by default it is) to make sure the registration is re-done if
+    /// need be on every install, update and launch so that it follows the settings as set in browserai").
+    /// Setup runs this helper with <c>--reconcile-clients install</c> or <c>--reconcile-clients update</c>
+    /// after it has set up the server's runtime - every install and every silent update - and its
+    /// uninstaller runs it with <c>--unregister-clients</c> before it removes the files. The pass is
+    /// OutlookAI.Core's <see cref="McpClientReconciler"/>, the one the add-in runs at every Outlook start
+    /// and OutlookAI Settings when a setting changes; this reads the arguments, and turns what each app
+    /// came to into one exit code setup logs. The reconcile records each app's pass.
+    /// <para>
+    /// <b>An update is the same step.</b> The updater runs setup itself, silently, and nothing limits how
+    /// long setup waits for this helper - unlike the Velopack hook BrowserAI moved its update pass out of -
+    /// so install and update both reconcile here. The install folder is the one this helper sits in:
+    /// <c>{app}\RuntimeSetup\</c>.
+    /// </para>
+    /// </summary>
+    public static class McpClientsStep
+    {
+        public const string ReconcileVerb = "--reconcile-clients";
+        public const string UnregisterVerb = "--unregister-clients";
+
+        /// <summary>What setup reads from the exit code: the worst any app came to. The record says why.</summary>
+        public enum ExitCode
+        {
+            /// <summary>Every app is as the settings say, or is not installed for this user.</summary>
+            Done = 0,
+            BadArguments = 2,
+
+            /// <summary>An entry OutlookAI did not write, or a configuration that could not be read: nothing changed there.</summary>
+            Refused = 20,
+
+            /// <summary>RegisterAI or an app ran and the change was not made, or RegisterAI gave no answer.</summary>
+            Failed = 21,
+
+            /// <summary>Nothing was run for an app: RegisterAI, the server or its runtime is not installed.</summary>
+            NotAttempted = 22,
+        }
+
+        /// <summary>Whether the arguments ask for this step at all.</summary>
+        public static bool Wants(string[] args)
+        {
+            return args.Length > 0 && (args[0] == ReconcileVerb || args[0] == UnregisterVerb);
+        }
+
+        /// <summary>The product's run: this helper's install folder, the RegisterAI in it, this machine's runtime, the stored settings, records and reading.</summary>
+        public static int Run(string[] args)
+        {
+            string here = Path.GetDirectoryName(typeof(McpClientsStep).Assembly.Location) ?? "";
+            string installDir = Path.GetDirectoryName(here) ?? "";
+            return (int)Run(args, pass => McpClientReconciler.Run(pass, installDir, RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable,
+                pass == McpClientPass.Uninstall ? McpClientSettings.NoneWanted : McpClientSettingsStore.Read()), Console.Out);
+        }
+
+        /// <summary>The step itself, with the reconcile handed in, so T1 runs it against a fake RegisterAI.</summary>
+        public static ExitCode Run(string[] args, Func<McpClientPass, McpClientReconcileResult> reconcile, TextWriter output)
+        {
+            McpClientPass pass;
+            if (args.Length == 2 && args[0] == ReconcileVerb && args[1] == "install")
+                pass = McpClientPass.Install;
+            else if (args.Length == 2 && args[0] == ReconcileVerb && args[1] == "update")
+                pass = McpClientPass.Update;
+            else if (args.Length == 1 && args[0] == UnregisterVerb)
+                pass = McpClientPass.Uninstall;
+            else
+                return ExitCode.BadArguments;
+
+            McpClientReconcileResult result = reconcile(pass);
+            ExitCode worst = ExitCode.Done;
+            foreach (KeyValuePair<string, McpClientPassReport> pair in result.Reports)
+            {
+                try
+                {
+                    output.WriteLine(McpClients.DisplayName(pair.Key) + ": " + McpClientPassReport.Word(pair.Value.Outcome) + ": " + pair.Value.Detail);
+                }
+                catch (IOException)
+                {
+                    // Hidden, a console may have nowhere to write; the record holds the same.
+                }
+
+                worst = Worse(worst, ToExitCode(pair.Value.Outcome));
+            }
+
+            return worst;
+        }
+
+        /// <summary>The exit code for an outcome.</summary>
+        public static ExitCode ToExitCode(McpClientOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case McpClientOutcome.Refused: return ExitCode.Refused;
+                case McpClientOutcome.Failed: return ExitCode.Failed;
+                case McpClientOutcome.NotAttempted: return ExitCode.NotAttempted;
+                default: return ExitCode.Done;
+            }
+        }
+
+        /// <summary>The worse of two exit codes: failed, then refused, then not attempted, then done.</summary>
+        public static ExitCode Worse(ExitCode a, ExitCode b)
+        {
+            return Rank(a) >= Rank(b) ? a : b;
+        }
+
+        private static int Rank(ExitCode code)
+        {
+            switch (code)
+            {
+                case ExitCode.Failed: return 3;
+                case ExitCode.Refused: return 2;
+                case ExitCode.NotAttempted: return 1;
+                default: return 0;
+            }
+        }
+    }
+}

@@ -276,6 +276,37 @@ public sealed class ExhaustiveDaslFilterTests
             ExhaustiveDaslFilter.Build(new[] { "factuur" }, null, null, ExhaustiveEngine.Like, (SearchIn)99));
     }
 
+    // ---------------------------------------------------------------- F6: which filters Windows Search's index answers
+
+    [Theory]
+    [InlineData(new[] { "factuur" }, true)]
+    [InlineData(new[] { "fact*" }, false)]
+    [InlineData(new[] { "fact*", "huur*" }, false)]
+    [InlineData(new[] { "fact*", "huur" }, true)]
+    public void OnlyAWholeWordTerm_PutsACiPhrasematchClauseInTheFilter(string[] terms, bool throughIndex)
+    {
+        // The ci_phrasematch clauses are the only part of the restriction Outlook answers from the index
+        // (Docs/completeness-gaps.md F6); the helper the scan decides with agrees with the filter it builds.
+        Assert.Equal(throughIndex, ExhaustiveDaslFilter.MatchesThroughContentIndex(terms));
+        Assert.Equal(
+            throughIndex,
+            ExhaustiveDaslFilter.Build(terms, null, null, ExhaustiveEngine.CiPhraseMatch).Contains("ci_phrasematch", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NoTermsOrPrefixTermsAlone_BuildOneFilterUnderBothEngines()
+    {
+        // Why the scan runs and reports such a query as LIKE: with no ci_phrasematch clause the two filters are one.
+        DateTime since = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (string[]? terms in new[] { null, Array.Empty<string>(), new[] { "fact*" }, new[] { "fact*", "huur*" } })
+        {
+            Assert.False(ExhaustiveDaslFilter.MatchesThroughContentIndex(terms));
+            Assert.Equal(
+                ExhaustiveDaslFilter.Build(terms, since, null, ExhaustiveEngine.Like),
+                ExhaustiveDaslFilter.Build(terms, since, null, ExhaustiveEngine.CiPhraseMatch));
+        }
+    }
+
     private static int CountOccurrences(string haystack, string needle)
     {
         int count = 0;

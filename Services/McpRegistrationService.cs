@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -9,63 +8,31 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// Keeps Claude Code's MCP registration pointing at the OutlookAI mail server that is
-    /// actually installed (v3 plan D6 v2 / R11 / Phase 8).
+    /// OutlookAI's mail server in Claude Code and the ChatGPT app, from the add-in's side.
     ///
-    /// Two scopes, deliberately different in character:
+    ///  - EVERY APP, USER SCOPE: kept as OutlookAI Settings say, at every Outlook start - the
+    ///    maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want registration (if
+    ///    enabled in the browserai settings and by default it is) to make sure the registration is
+    ///    re-done if need be on every install, update and launch so that it follows the settings as set
+    ///    in browserai. Communicate to outlookai that I want it to function there the same way." The
+    ///    work is OutlookAI.Core's <see cref="McpClientReconciler"/>, the reconcile setup's helper runs
+    ///    at install and update: one RegisterAI read of both apps, then a write per app only where its
+    ///    entry differs. Until that day the add-in wrote Claude Code's <c>~/.claude.json</c> itself and
+    ///    asked the user first; both are gone, and RegisterAI runs each app's own command line instead.
+    ///    It touches no COM and no Outlook object model, so it runs on a worker thread.
     ///
-    ///  - USER scope (<c>~/.claude.json</c>, every project of this user) is OPT-IN. When it
-    ///    is on, this reconciles on every Outlook start — the same shape as
-    ///    <see cref="OutlookTuningService"/>, and for the same reason: it heals drift instead
-    ///    of relying on a one-shot install-time write. When it is off, an entry we (or an
-    ///    earlier version) put there is removed and then left alone; turning the toggle off
-    ///    IS the deregistration path.
+    ///  - PROJECT SCOPE (<c>&lt;project&gt;/.mcp.json</c>) is a one-shot, explicit action from the
+    ///    settings dialog. That file is normally committed to source control, and Claude Code asks the
+    ///    user to approve the server the first time it opens the project - that prompt is the user's,
+    ///    not ours to answer. The text surgery lives in <see cref="McpConfigEditor"/>, which is unit-tested
+    ///    (T1): a file that does not parse is never written, nor one that exists but reads back empty;
+    ///    only our entry is rendered, every other byte is spliced through, the result is re-parsed and
+    ///    cross-checked, and the replacement is atomic.
     ///
-    ///    Whether the opt-in is on is never GUESSED. Where the user's intent is not already
-    ///    known — a first run, or a world that has changed under a stored preference — this
-    ///    asks, in Outlook, and does nothing at all until it is answered. The rules are in
-    ///    <see cref="McpRegistrationDecision"/> (pure, T1-pinned); this file supplies the
-    ///    evidence, applies the verdict, and hands the question to
-    ///    <c>TaskPane.McpRegistrationPrompt</c>. Two consequences worth stating outright:
-    ///    an entry counts as ours ONLY when its command already resolves to the installed
-    ///    server, so a command the user chose is never adopted, overwritten or deleted; and
-    ///    while a question is outstanding nothing is written anywhere — including when the
-    ///    question cannot be asked because Outlook is running in the background with no
-    ///    window, which is the state agent sessions rely on.
-    ///
-    ///  - PROJECT scope (<c>&lt;project&gt;/.mcp.json</c>) is a one-shot, explicit action from
-    ///    the settings dialog. That file is normally committed to source control, and Claude
-    ///    Code asks the user to approve the server the first time it opens the project — that
-    ///    prompt is the user's, not ours to answer.
-    ///
-    /// The files edited belong to the Claude Code CLI, are rewritten by it, and in the
-    /// user-scope case are large, so the discipline is deliberately defensive:
-    ///  - a file that does not PARSE is never written to (a truncating rewrite would cost the
-    ///    user every project entry in it);
-    ///  - nor is one that EXISTS but reads back empty — that is a failed read, not an empty
-    ///    machine, and only a genuinely absent file may be created from scratch;
-    ///  - only our own value is re-rendered; every other byte of the file is spliced through
-    ///    unchanged, so unrelated settings cannot be reformatted or reordered;
-    ///  - the result is re-parsed and cross-checked before it replaces anything;
-    ///  - the replacement is atomic;
-    ///  - a correct entry is a no-op — nothing is written, and no backup is churned.
-    /// The text surgery itself lives in <see cref="McpConfigEditor"/>, which is unit-tested
-    /// (T1) because it is the part that can silently destroy a user's configuration.
-    ///
-    /// Everything is per-user (HKCU + the user profile); no elevation, no COM, no Outlook
-    /// object model — so this can run off the UI thread without touching the add-in's COM
-    /// ownership rules.
+    /// Everything is per-user (HKCU + the user profile); no elevation.
     /// </summary>
     internal static class McpRegistrationService
     {
-        /// <summary>
-        /// The key this service owns. Its path, and every value name written under it, live in
-        /// <see cref="AddInServerContract"/>: the MCP server's <c>outlook_health</c> reads this
-        /// key to report what the last reconcile did, and that key IS the contract between the
-        /// two components. One definition, OutlookAI.Core's, used by both, rather than a comment on
-        /// each side claiming to mirror the other.
-        /// </summary>
-        internal const string McpKeyPath = AddInServerContract.McpKeyPath;
         internal const string InstallDirValueName = AddInServerContract.InstallDirValueName;
         internal const string AppKeyPath = AddInServerContract.AppKeyPath;
 
@@ -74,244 +41,54 @@ namespace OutlookAI.Services
 
         internal const string RelativeServerPath = McpClientRegistrar.InstalledServerRelativePath;
 
-        /// <summary>
-        /// Tri-state opt-in for user-scope registration: 1 on, 0 off, ABSENT never decided.
-        /// The absent state is load-bearing — it is what makes the difference between "the
-        /// user does not want this" and "the user has not been asked yet", and only the first
-        /// of those may be acted on. See <see cref="McpRegistrationDecision.Decide"/>.
-        /// </summary>
-        internal const string GlobalRegistrationValueName = AddInServerContract.McpGlobalRegistrationValueName;
-
-        // Status codes. Also written to HKCU (AddInServerContract.McpStatusValueName) so the MCP
-        // server can report them in outlook_health without having to guess what the add-in did.
-        //
-        // Note what is and is not enforced. The server surfaces this string VERBATIM as
-        // registration.addInStatus and never compares it against anything, so NO COMPILATION can
-        // notice a rename - the add-in goes on writing, the server goes on reporting, and only
-        // the published meaning is wrong. The only other place these values appear is the list in
-        // McpServer/README.md, and since that is Markdown it cannot read a C# constant either -
-        // so check-pinned-constants.ps1 #7 compares the two as a SET, in both directions, exactly
-        // as #6 does for the server's own registration.status vocabulary. Adding or renaming a
-        // code here therefore fails the build until that list is updated to match. (Before #7
-        // existed, awaiting_choice had been added here and never published there.)
-        internal const string StatusOk = "ok";
-        internal const string StatusHealed = "healed";
-        internal const string StatusDisabled = "not_registered_by_choice";
-        internal const string StatusRemoved = "removed";
-        internal const string StatusNoClaude = "claude_code_not_installed";
-        internal const string StatusNoServer = "server_not_installed";
-        internal const string StatusNoRuntime = "dotnet_runtime_missing";
-        internal const string StatusParseFailed = "config_unreadable";
-        internal const string StatusAwaitingChoice = "awaiting_choice";
-        internal const string StatusError = "error";
-
         internal const string DotnetRuntimeDownloadUrl = "https://dotnet.microsoft.com/download/dotnet/11.0";
 
         /// <summary>
-        /// What a missing runtime means and what to do (Q172): setup downloads the server's own copy of
-        /// the .NET 11 runtime into the user's profile, so running it again is the first remedy, and a
-        /// machine-wide .NET 11 is the other place the server looks.
+        /// Brings every app to what OutlookAI Settings say (<see cref="McpClientReconciler"/>), and records
+        /// each app's pass. The install folder is the one setup recorded and nothing else: with nobody asked
+        /// first, a developer build must never register its own server. Never throws; null when the
+        /// reconcile could not run at all. Call it off the UI thread: it runs RegisterAI, up to about a
+        /// second when nothing needs writing.
         /// </summary>
-        internal const string RuntimeMissingDetail =
-            "The .NET 11 runtime the mail server needs is not installed, so registration was skipped. "
-            + "OutlookAI's installer downloads its own copy: run the installer again, or install the .NET 11 runtime from "
-            + DotnetRuntimeDownloadUrl + ", then restart Outlook.";
-
-        private static readonly object _gate = new object();
-
-        /// <summary>
-        /// Where a question goes when this decides one has to be asked. Installed by the
-        /// add-in at startup (<c>TaskPane.McpRegistrationPrompt</c>); null in any host without
-        /// a UI, which simply means the question is deferred to a later session.
-        ///
-        /// The handler is called on whatever thread the reconcile is running on — normally a
-        /// background one — and MUST return immediately: it marshals to Outlook's UI thread
-        /// and shows the dialog later, once startup has settled and only if a human can
-        /// actually see it. Nothing here waits for the answer; the answer comes back as a
-        /// separate <see cref="ApplyUserChoice"/> call.
-        /// </summary>
-        internal static Action<McpRegistrationDecision.PromptKind> PromptHost;
-
-        /// <summary>
-        /// Whether a question has already been handed to the host in this Outlook session.
-        /// Process lifetime IS the session, which is exactly the granularity wanted: asked
-        /// once, and if it went unanswered — dismissed, or never shown because nobody was
-        /// looking — not asked again until Outlook next starts.
-        /// </summary>
-        private static bool _promptHandedToHost;
-
-        internal sealed class RegistrationSnapshot
-        {
-            /// <summary>One of the Status* constants.</summary>
-            public string Status { get; internal set; }
-
-            /// <summary>Human-readable detail; never null.</summary>
-            public string Detail { get; internal set; }
-
-            /// <summary>Path this reconcile wants registered, or null when none was resolved.</summary>
-            public string ResolvedServerPath { get; internal set; }
-
-            /// <summary>Command currently registered in ~/.claude.json, or null.</summary>
-            public string RegisteredCommand { get; internal set; }
-
-            /// <summary>True when this run rewrote the registration (added, repaired or removed it).</summary>
-            public bool Healed { get; internal set; }
-
-            /// <summary>Whether user-scope ("all my projects") registration is opted in.</summary>
-            public bool GlobalRegistrationEnabled { get; internal set; }
-
-            public string LastReconcileUtc { get; internal set; }
-        }
-
-        // ===== Public surface =====
-
-        /// <summary>
-        /// Reconciles the user-scope registration. Never throws: every failure becomes a
-        /// status the settings dialog and outlook_health can show.
-        /// </summary>
-        internal static RegistrationSnapshot Reconcile()
-        {
-            return Reconcile(false);
-        }
-
-        /// <summary>
-        /// <paramref name="intentJustDeclared"/> is true only when the user has just said what
-        /// they want — ticked the box in the settings dialog, or answered one of our prompts.
-        /// It is what turns "the world disagrees with your stored preference, what now?" into
-        /// simply doing what was asked. See <see cref="McpRegistrationDecision.Decide"/>.
-        /// </summary>
-        private static RegistrationSnapshot Reconcile(bool intentJustDeclared)
-        {
-            lock (_gate)
-            {
-                RegistrationSnapshot snap;
-                try
-                {
-                    snap = ReconcileCore(intentJustDeclared);
-                }
-                catch (Exception ex)
-                {
-                    snap = new RegistrationSnapshot
-                    {
-                        Status = StatusError,
-                        Detail = ex.Message,
-                        Healed = false,
-                    };
-                }
-
-                snap.LastReconcileUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
-                try { Persist(snap); }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP registration persist: " + ex.Message); }
-                return snap;
-            }
-        }
-
-        /// <summary>Last recorded state, for the settings dialog. Never throws.</summary>
-        internal static RegistrationSnapshot GetSnapshot()
+        internal static McpClientReconcileResult ReconcileClients(McpClientPass pass)
         {
             try
             {
-                return new RegistrationSnapshot
-                {
-                    Status = ReadString(AddInServerContract.McpStatusValueName) ?? StatusError,
-                    Detail = ReadString(AddInServerContract.McpDetailValueName) ?? "",
-                    ResolvedServerPath = ReadString(AddInServerContract.McpResolvedServerPathValueName),
-                    RegisteredCommand = ReadString(AddInServerContract.McpCommandValueName),
-                    Healed = ReadDword(AddInServerContract.McpHealedValueName) == 1,
-                    GlobalRegistrationEnabled = ReadDword(GlobalRegistrationValueName) == 1,
-                    LastReconcileUtc = ReadString(AddInServerContract.McpLastReconcileUtcValueName),
-                };
+                return McpClientReconciler.Run(pass);
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("MCP registration snapshot: " + ex.Message);
-                return new RegistrationSnapshot { Status = StatusError, Detail = ex.Message };
+                System.Diagnostics.Debug.WriteLine("MCP client reconcile: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                if (pass == McpClientPass.Launch)
+                    WriteStartupMarker(DateTime.UtcNow);
             }
         }
 
         /// <summary>
-        /// Records the user's choice for user-scope registration. The following
-        /// <see cref="Reconcile()"/> acts on it — on for the usual write, off for the removal.
-        /// Never throws.
+        /// The add-in's second startup marker, <c>HKCU\Software\OutlookAI\Mcp\LastReconcileUtc</c>, written
+        /// at every Outlook start once the apps' reconcile is done, failed or not. Nothing in the product
+        /// reads it; the testbed's <c>Install-OutlookAIAddIn.ps1</c> tells by it that the add-in started,
+        /// beside the tuning reconcile's marker. The add-in's own registration reconcile wrote it, with its
+        /// status, until 2026-12-15.
         /// </summary>
-        internal static void SetGlobalRegistrationEnabled(bool enabled)
-        {
-            try { WriteDword(GlobalRegistrationValueName, enabled ? 1 : 0); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP toggle persist: " + ex.Message); }
-        }
-
-        /// <summary>
-        /// The user has just decided: remember it and act on it now, in one step. This is the
-        /// single way an answer enters the system — the settings dialog's tick box and every
-        /// button on the startup prompt all end up here — so the dialog and the prompt cannot
-        /// end up disagreeing about what was chosen or what is registered.
-        ///
-        /// The reconcile that follows treats the preference as freshly declared, so it acts
-        /// instead of asking again: on registers (taking the <c>outlookai</c> name over from
-        /// whatever held it), off removes an entry of OURS and leaves anything else alone.
-        /// Never throws.
-        /// </summary>
-        internal static RegistrationSnapshot ApplyUserChoice(bool enabled)
-        {
-            SetGlobalRegistrationEnabled(enabled);
-            return Reconcile(true);
-        }
-
-        /// <summary>
-        /// Whether a question is STILL worth asking, re-evaluated from the live configuration.
-        /// <see cref="McpRegistrationDecision.PromptKind.None"/> means drop it.
-        ///
-        /// The prompt is shown seconds after the reconcile that raised it, and the world can
-        /// move in between — the user may have ticked the box in the settings dialog, or the
-        /// CLI may have written the entry. Re-checking here is what stops a stale question
-        /// from being put to the user. Reads only; changes nothing. Never throws.
-        /// </summary>
-        internal static McpRegistrationDecision.PromptKind PendingPrompt()
+        private static void WriteStartupMarker(DateTime utc)
         {
             try
             {
-                lock (_gate)
+                using (var key = Registry.CurrentUser.CreateSubKey(AddInServerContract.McpKeyPath))
                 {
-                    string configPath = McpConfigEditor.UserConfigPath();
-                    bool configExists = File.Exists(configPath);
-                    string raw = configExists ? ReadSharedSettled(configPath) : "";
-
-                    bool parsed = McpConfigEditor.IsReadableConfig(configExists, raw);
-                    string serverPath = ResolveInstalledServerPath();
-
-                    var decision = McpRegistrationDecision.Decide(
-                        ReadDword(GlobalRegistrationValueName),
-                        ClassifyEntry(parsed, raw, serverPath),
-                        canAskUser: true,
-                        intentJustDeclared: false);
-
-                    string status, detail;
-                    if (decision.Prompt == McpRegistrationDecision.PromptKind.None
-                        || !CanAnswerPrompt(decision.Prompt, configExists, serverPath, out status, out detail))
-                    {
-                        return McpRegistrationDecision.PromptKind.None;
-                    }
-
-                    return decision.Prompt;
+                    if (key != null)
+                        key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("MCP pending prompt: " + ex.Message);
-                return McpRegistrationDecision.PromptKind.None;
+                System.Diagnostics.Debug.WriteLine("MCP startup marker: " + ex.Message);
             }
-        }
-
-        /// <summary>
-        /// Whether a question may be handed to the host at all: there has to BE a host, and
-        /// this session must not have asked already. Deliberately does not ask whether a
-        /// window is visible — at the moment the startup reconcile runs, a perfectly normal
-        /// interactive Outlook has not painted its window yet. That check belongs to the host,
-        /// which makes it when it is about to show the dialog rather than minutes earlier.
-        /// </summary>
-        private static bool CanAskUser()
-        {
-            return PromptHost != null && !_promptHandedToHost;
         }
 
         /// <summary>
@@ -414,387 +191,7 @@ namespace OutlookAI.Services
             }
         }
 
-        // ===== Reconcile =====
-
-        private static RegistrationSnapshot ReconcileCore(bool intentJustDeclared)
-        {
-            string configPath = McpConfigEditor.UserConfigPath();
-            string serverPath = ResolveInstalledServerPath();
-
-            var snap = new RegistrationSnapshot
-            {
-                ResolvedServerPath = serverPath,
-                Detail = "",
-                Healed = false,
-            };
-
-            // Read the config exactly once: everything below is a decision about this text.
-            bool configExists;
-            string raw;
-            try
-            {
-                configExists = File.Exists(configPath);
-                raw = configExists ? ReadSharedSettled(configPath) : "";
-            }
-            catch (Exception ex)
-            {
-                snap.Status = StatusError;
-                snap.Detail = "Could not read " + configPath + ": " + ex.Message;
-                snap.GlobalRegistrationEnabled = ReadDword(GlobalRegistrationValueName) == 1;
-                return snap;
-            }
-
-            bool parsed = McpConfigEditor.IsReadableConfig(configExists, raw);
-            snap.RegisteredCommand = ReadRegisteredCommand(parsed, raw);
-
-            // (0) The two facts every decision below is made from: what the user has already
-            // said (tri-state, and "nothing" is a state), and what is actually in the file.
-            var entry = ClassifyEntry(parsed, raw, serverPath);
-            int? stored = ReadDword(GlobalRegistrationValueName);
-
-            // Resolved before anything else can stand in the way, so the settings dialog
-            // always has a state to show. An entry that is ALREADY ours is the only thing
-            // that counts as having opted in without saying so.
-            snap.GlobalRegistrationEnabled = McpRegistrationDecision.ResolveOptIn(
-                stored, entry == McpRegistrationDecision.EntryState.Ours);
-
-            var decision = McpRegistrationDecision.Decide(stored, entry, CanAskUser(), intentJustDeclared);
-
-            // (1) A question is outstanding. NOTHING is written — not the config, not the
-            // opt-in — until it is answered, whether or not it can be put to anyone now.
-            if (decision.Prompt != McpRegistrationDecision.PromptKind.None)
-                return AskTheUser(snap, decision.Prompt, configExists, serverPath);
-
-            if (decision.Deferred)
-            {
-                snap.Status = StatusAwaitingChoice;
-                snap.Detail = "OutlookAI needs you to decide what happens to the mail server's entry in Claude Code, "
-                              + "and could not ask this time. Nothing was changed; it will ask again the next time "
-                              + "Outlook starts.";
-                return snap;
-            }
-
-            // (2) Nothing to do at all: the entry is off and absent, an entry that is not ours
-            // is none of our business, or the file could not be read.
-            if (decision.Action == McpRegistrationDecision.RegistrationAction.None)
-                return NothingToDo(snap, entry);
-
-            if (decision.Action == McpRegistrationDecision.RegistrationAction.Remove)
-                return ReconcileOptedOut(snap, configPath, raw, parsed);
-
-            // (3) No Claude Code on this machine: nothing to register into. Not an error —
-            // the add-in is perfectly usable on its own.
-            if (!IsClaudeCodeInstalled(configExists))
-            {
-                snap.Status = StatusNoClaude;
-                snap.Detail = "Claude Code was not found on this machine, so there is nothing to register with.";
-                return snap;
-            }
-
-            // (4) Adopting an entry that is already ours: record the opt-in BEFORE the
-            // environment gates below can return early. It is a fact about this machine —
-            // the entry is there and it names our server — and leaving it undecided merely
-            // because today's runtime is missing would have this ask a question tomorrow
-            // that has effectively already been answered.
-            if (decision.Action == McpRegistrationDecision.RegistrationAction.AdoptAndRegister)
-            {
-                try { WriteDword(GlobalRegistrationValueName, 1); }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP toggle adopt: " + ex.Message); }
-                snap.GlobalRegistrationEnabled = true;
-            }
-
-            // (5) Add-in installed without the mail server beside it (an older install layout,
-            // or a developer add-in build). Leave whatever is registered alone — in the
-            // developer case that entry is deliberately pointing at a build output.
-            if (serverPath == null)
-            {
-                snap.Status = StatusNoServer;
-                snap.Detail = "The OutlookAI mail server was not found next to the installed add-in, so the existing registration was left unchanged.";
-                return snap;
-            }
-
-            // (6) The server needs the .NET 11 runtime: the private copy setup downloads, or a
-            // machine-wide one (ServerDotnetRuntime). Registering a server that cannot start would
-            // surface as a failed MCP server in every Claude session, so report instead and heal
-            // on a later start once the runtime is there.
-            if (!ServerDotnetRuntime.IsAvailable())
-            {
-                snap.Status = StatusNoRuntime;
-                snap.Detail = RuntimeMissingDetail;
-                return snap;
-            }
-
-            if (!parsed)
-            {
-                // Unreachable — an unreadable file decides to do nothing above — but this is
-                // the guard that matters most, so it stays: never rewrite a file we could not
-                // understand, whatever route got here. That is how config gets lost.
-                snap.Status = StatusParseFailed;
-                snap.Detail = "Claude Code's configuration file could not be read as JSON, so it was left untouched.";
-                return snap;
-            }
-
-            // The portable ${LOCALAPPDATA} spelling wherever it resolves to this very file:
-            // it survives a roaming profile and a renamed user, which a resolved absolute
-            // path does not. A developer build, or an install outside the default directory,
-            // falls back to the resolved path so it is still registered truthfully.
-            string desiredCommand = McpConfigEditor.PreferredCommand(
-                serverPath, McpConfigEditor.ProcessEnvironmentLookup());
-
-            // (7) Already correct — do nothing at all. No write, no backup churn. The
-            // registered spelling has to be the one we would write; an equivalent absolute
-            // path also counts, but ONLY when the portable form is not what we would write,
-            // so an entry left by an earlier version is upgraded to the portable spelling
-            // exactly once instead of being accepted forever.
-            bool commandCorrect =
-                string.Equals(snap.RegisteredCommand, desiredCommand, StringComparison.OrdinalIgnoreCase)
-                || (!McpConfigEditor.ContainsEnvironmentReference(desiredCommand)
-                    && IsSamePath(snap.RegisteredCommand, desiredCommand));
-
-            bool entryIsOurs = entry == McpRegistrationDecision.EntryState.Ours;
-
-            if (entryIsOurs && commandCorrect && McpConfigEditor.IsStdioEntry(raw) && !McpConfigEditor.HasRemoteKeys(raw))
-            {
-                snap.Status = StatusOk;
-                snap.Detail = "Registered for all your projects, pointing at the installed mail server.";
-                return snap;
-            }
-
-            string updated;
-            string spliceError;
-            if (!TryBuildUpdatedConfig(raw, configExists, desiredCommand, serverPath, entryIsOurs, out updated, out spliceError))
-            {
-                snap.Status = StatusError;
-                snap.Detail = "Could not update the registration safely: " + spliceError + ". The file was left untouched.";
-                return snap;
-            }
-
-            string writeError;
-            if (!TryWriteAtomically(configPath, updated, true, out writeError))
-            {
-                snap.Status = StatusError;
-                snap.Detail = "Could not write the registration: " + writeError;
-                return snap;
-            }
-
-            snap.Status = StatusHealed;
-            snap.Healed = true;
-            snap.RegisteredCommand = desiredCommand;
-            snap.Detail = "Registration was missing or pointing elsewhere and has been repaired.";
-            return snap;
-        }
-
-        /// <summary>
-        /// A question has to be asked. Hands it to the host and reports that it is outstanding;
-        /// writes nothing whatsoever, here or on the way back.
-        ///
-        /// Some questions are not worth asking on this machine — offering to register when
-        /// Claude Code is not installed, or when there is no server to register — so those are
-        /// reported as the environment problem they are instead.
-        /// </summary>
-        private static RegistrationSnapshot AskTheUser(
-            RegistrationSnapshot snap,
-            McpRegistrationDecision.PromptKind prompt,
-            bool configExists,
-            string serverPath)
-        {
-            string status, detail;
-            if (!CanAnswerPrompt(prompt, configExists, serverPath, out status, out detail))
-            {
-                snap.Status = status;
-                snap.Detail = detail;
-                return snap;
-            }
-
-            // Marked BEFORE the hand-off, and never unmarked: one question per Outlook
-            // session, answered or not. A host that fails to show it costs this session its
-            // question, which is the right way round — silence beats nagging.
-            _promptHandedToHost = true;
-
-            var host = PromptHost;
-            try
-            {
-                // Returns immediately by contract (it posts to the UI thread); this call is
-                // made under the reconcile lock and must not wait for anything.
-                if (host != null)
-                    host(prompt);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP prompt hand-off: " + ex.Message);
-            }
-
-            snap.Status = StatusAwaitingChoice;
-            snap.Detail = DescribePendingChoice(prompt);
-            return snap;
-        }
-
-        /// <summary>Why the settings dialog is showing "waiting for you", in the user's terms.</summary>
-        private static string DescribePendingChoice(McpRegistrationDecision.PromptKind prompt)
-        {
-            switch (prompt)
-            {
-                case McpRegistrationDecision.PromptKind.ForeignEntry:
-                    return "Your Claude Code configuration has an \"outlookai\" entry pointing somewhere else. It "
-                           + "was left untouched; OutlookAI will ask what to do with it.";
-                case McpRegistrationDecision.PromptKind.EntryMissing:
-                    return "Registration is on, but the entry is no longer in Claude Code's configuration. Nothing "
-                           + "was changed; OutlookAI will ask whether to put it back.";
-                case McpRegistrationDecision.PromptKind.EntryUnexpected:
-                    return "Registration is off, yet an entry for OutlookAI's mail server is present. It was left "
-                           + "untouched; OutlookAI will ask what to do.";
-                default:
-                    return "OutlookAI will ask whether to register the mail server for all your Claude Code "
-                           + "projects. Nothing has been changed yet.";
-            }
-        }
-
-        /// <summary>
-        /// Whether a question is worth putting to the user on this machine, or whether the
-        /// environment answers it first. Three of the four offer to REGISTER something, so
-        /// they need a Claude Code, a server and a runtime to be answerable at all; the
-        /// fourth ("this entry of ours is still here — remove it?") needs none of that.
-        /// </summary>
-        private static bool CanAnswerPrompt(
-            McpRegistrationDecision.PromptKind prompt,
-            bool configExists,
-            string serverPath,
-            out string status,
-            out string detail)
-        {
-            status = "";
-            detail = "";
-
-            if (!IsClaudeCodeInstalled(configExists))
-            {
-                status = StatusNoClaude;
-                detail = "Claude Code was not found on this machine, so there is nothing to register with.";
-                return false;
-            }
-
-            if (prompt == McpRegistrationDecision.PromptKind.EntryUnexpected)
-                return true;
-
-            if (serverPath == null)
-            {
-                status = StatusNoServer;
-                detail = "The OutlookAI mail server was not found next to the installed add-in, so there is nothing to register.";
-                return false;
-            }
-
-            if (!ServerDotnetRuntime.IsAvailable())
-            {
-                status = StatusNoRuntime;
-                detail = RuntimeMissingDetail;
-                return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Everything is already as it should be, or is none of our business. No write, and
-        /// deliberately no removal: an <c>outlookai</c> entry that is not ours stays exactly
-        /// where the user put it.
-        /// </summary>
-        private static RegistrationSnapshot NothingToDo(
-            RegistrationSnapshot snap, McpRegistrationDecision.EntryState entry)
-        {
-            if (entry == McpRegistrationDecision.EntryState.Unreadable)
-            {
-                snap.Status = StatusParseFailed;
-                snap.Detail = "Claude Code's configuration file could not be read as JSON, so it was left untouched.";
-                return snap;
-            }
-
-            snap.Status = StatusDisabled;
-            snap.Detail = entry == McpRegistrationDecision.EntryState.Foreign
-                ? "Not registered for all your projects — that setting is off. The \"outlookai\" entry in your Claude "
-                  + "Code configuration points at something else and was left untouched."
-                : "Not registered for all your projects — that setting is off. Individual projects with a .mcp.json are unaffected.";
-
-            if (entry != McpRegistrationDecision.EntryState.Foreign)
-                snap.RegisteredCommand = null;
-
-            return snap;
-        }
-
-        /// <summary>
-        /// The toggle is off AND the entry is one of ours: remove it, then stop maintaining
-        /// one. This is the deregistration path — there is no separate uninstall hook, and
-        /// there deliberately is not one, because a user who turns this off expects the entry
-        /// gone now rather than at some future uninstall.
-        ///
-        /// Only ever reached for <see cref="McpRegistrationDecision.EntryState.Ours"/>. That
-        /// is the whole safety argument: an <c>outlookai</c> entry naming a command the user
-        /// chose is never deleted by us, so answering "leave it alone" to the prompt cannot be
-        /// undone by the very next Outlook start.
-        /// </summary>
-        private static RegistrationSnapshot ReconcileOptedOut(
-            RegistrationSnapshot snap, string configPath, string raw, bool parsed)
-        {
-            if (!parsed)
-            {
-                snap.Status = StatusParseFailed;
-                snap.Detail = "Claude Code's configuration file could not be read as JSON, so nothing was removed from it.";
-                return snap;
-            }
-
-            string updated, changedError;
-            bool changed;
-            if (!McpConfigEditor.TryBuildConfigWithoutServer(raw, out updated, out changed, out changedError))
-            {
-                snap.Status = StatusError;
-                snap.Detail = "Could not remove the registration safely: " + changedError + ". The file was left untouched.";
-                return snap;
-            }
-
-            if (!changed)
-            {
-                snap.Status = StatusDisabled;
-                snap.Detail = "Not registered for all your projects — that setting is off. Individual projects with a .mcp.json are unaffected.";
-                snap.RegisteredCommand = null;
-                return snap;
-            }
-
-            string writeError;
-            if (!TryWriteAtomically(configPath, updated, true, out writeError))
-            {
-                snap.Status = StatusError;
-                snap.Detail = "Could not remove the registration: " + writeError;
-                return snap;
-            }
-
-            snap.Status = StatusRemoved;
-            snap.Healed = true;
-            snap.RegisteredCommand = null;
-            snap.Detail = "Removed from Claude Code's personal configuration, because the \"all my projects\" setting is off.";
-            return snap;
-        }
-
-        // ===== Paths and probes =====
-
-        /// <summary>
-        /// Claude Code is present if it has written its config file, or if its CLI is where
-        /// the add-in already expects it (see <see cref="ClaudeService"/>).
-        /// </summary>
-        private static bool IsClaudeCodeInstalled(bool configExists)
-        {
-            try
-            {
-                if (configExists)
-                    return true;
-                // The one spelling of that path, shared with the code that actually RUNS the
-                // CLI. Two spellings meant a move would fix the executing path - which fails
-                // loudly on the next click - and leave this one quietly reporting the wrong
-                // status in the settings dialog forever.
-                return File.Exists(ClaudeService.ClaudePath);
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        // ===== The installed server =====
 
         /// <summary>
         /// How far up from this assembly to look for {app}\McpServer\. An installed add-in
@@ -839,69 +236,8 @@ namespace OutlookAI.Services
             return null;
         }
 
-        // ===== JSON: read, splice, verify =====
-        //
-        // Since the code-sharing refactor's stage S3 (Q154) this file reads and writes
-        // ~/.claude.json through OutlookAI.Core's McpConfigEditor, the scanner outlook_health reads
-        // it with, and the rules below are pinned by T1 there. Until then it parsed the file with
-        // JavaScriptSerializer and re-rendered the whole mcpServers section; now only our entry is
-        // written, and every other server keeps its bytes.
+        // ===== Files =====
 
-        /// <summary>What <c>mcpServers.outlookai</c> is: <see cref="McpConfigEditor.ClassifyServerEntry"/>.</summary>
-        internal static McpRegistrationDecision.EntryState ClassifyEntry(bool parsed, string raw, string installedServerPath)
-        {
-            return McpConfigEditor.ClassifyServerEntry(
-                parsed, raw, installedServerPath, Path.GetFileName(RelativeServerPath), McpConfigEditor.ProcessEnvironmentLookup());
-        }
-
-        /// <summary>The registered command, or null when there is none or the file was not readable.</summary>
-        private static string ReadRegisteredCommand(bool parsed, string raw)
-        {
-            string command;
-            return parsed && McpConfigEditor.TryReadServerCommand(raw, out command) ? command : null;
-        }
-
-        internal static bool IsSamePath(string a, string b)
-        {
-            return McpConfigEditor.SamePath(a, b);
-        }
-
-        /// <summary>
-        /// The new file content, from <see cref="McpConfigEditor.TryBuildUserConfig"/>: only our
-        /// entry is written, everything else is copied through byte for byte, and the result is
-        /// verified before it is returned. <paramref name="command"/> is what gets written (possibly
-        /// an environment-variable form); <paramref name="serverPath"/> is the real file it must
-        /// resolve to - the one check the shared splice cannot make, so it is made here, and an
-        /// entry that no longer names the installed server once expanded is never written.
-        /// </summary>
-        internal static bool TryBuildUpdatedConfig(
-            string raw,
-            bool configExists,
-            string command,
-            string serverPath,
-            bool keepExistingEntryKeys,
-            out string updated,
-            out string error)
-        {
-            if (!McpConfigEditor.TryBuildUserConfig(raw, configExists, command, keepExistingEntryKeys, out updated, out error))
-            {
-                updated = null;
-                return false;
-            }
-
-            if (!IsSamePath(McpConfigEditor.ExpandEnvironmentReferences(command, McpConfigEditor.ProcessEnvironmentLookup()), serverPath))
-            {
-                error = "the registered command does not resolve to the installed server";
-                updated = null;
-                return false;
-            }
-
-            return true;
-        }
-
-        // ===== File I/O =====
-
-        /// <summary>Attempts, and the pause between them, for <see cref="ReadSharedSettled"/>.</summary>
         private const int EmptyReadAttempts = 3;
         private const int EmptyReadPauseMs = 50;
 
@@ -960,8 +296,8 @@ namespace OutlookAI.Services
         /// which swaps the file in one operation and leaves the previous content as a backup.
         /// A half-written config is therefore not reachable even if the machine dies mid-write.
         ///
-        /// <paramref name="keepBackup"/> is true for <c>~/.claude.json</c>, where the backup is
-        /// the user's only way back. It is false for a project's <c>.mcp.json</c>: that file
+        /// <paramref name="keepBackup"/> keeps the previous content beside the file. A project's
+        /// <c>.mcp.json</c>, the one file written here since 2026-12-15, passes false: that file
         /// lives in source control, which is a better undo than a stray sibling file would be —
         /// so the backup is deleted once the swap has succeeded, having already done its job of
         /// covering the swap itself.
@@ -1001,36 +337,7 @@ namespace OutlookAI.Services
             }
         }
 
-        // ===== Registry bookkeeping =====
-
-        private static void Persist(RegistrationSnapshot snap)
-        {
-            using (var key = Registry.CurrentUser.CreateSubKey(McpKeyPath))
-            {
-                if (key == null)
-                    return;
-                // Value names from the shared contract: outlook_health reads these four by name
-                // (Status, ResolvedServerPath, Healed, LastReconcileUtc), and Detail/Command are
-                // part of the same documented key.
-                key.SetValue(AddInServerContract.McpStatusValueName, snap.Status ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpDetailValueName, snap.Detail ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpCommandValueName, snap.RegisteredCommand ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpResolvedServerPathValueName, snap.ResolvedServerPath ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpHealedValueName, snap.Healed ? 1 : 0, RegistryValueKind.DWord);
-                key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, snap.LastReconcileUtc ?? "", RegistryValueKind.String);
-            }
-        }
-
-        private static string ReadString(string valueName)
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(McpKeyPath))
-            {
-                if (key == null)
-                    return null;
-                var s = key.GetValue(valueName) as string;
-                return string.IsNullOrEmpty(s) ? null : s;
-            }
-        }
+        // ===== Registry =====
 
         private static string ReadAppString(string valueName)
         {
@@ -1042,25 +349,5 @@ namespace OutlookAI.Services
             }
         }
 
-        private static int? ReadDword(string valueName)
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(McpKeyPath))
-            {
-                if (key == null)
-                    return null;
-                var v = key.GetValue(valueName);
-                return v is int ? (int?)(int)v : null;
-            }
-        }
-
-        private static void WriteDword(string valueName, int value)
-        {
-            using (var key = Registry.CurrentUser.CreateSubKey(McpKeyPath))
-            {
-                if (key == null)
-                    return;
-                key.SetValue(valueName, value, RegistryValueKind.DWord);
-            }
-        }
     }
 }

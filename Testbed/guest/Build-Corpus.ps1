@@ -482,37 +482,18 @@ function New-HiveFact {
 }
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-
-        $script:SelfTestChecks++
-        $expectedText = "$Expected"
-        if ($null -eq $Expected) { $expectedText = '<null>' }
-        $actualText = "$Actual"
-        if ($null -eq $Actual) { $actualText = '<null>' }
-
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
+    Start-SelfTest
 
     Write-Host 'Build-Corpus preflight self-test. No registry, no processes, no tool, no Outlook.'
     Write-Host ''
     Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
 
-    Test-Case 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Test-Case 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
-    Test-Case 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Test-Case 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Test-Case 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Test-Case 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
+    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
+    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
+    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
+    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
 
     Write-Host ''
     Write-Host '== which hive gets read =='
@@ -523,159 +504,157 @@ function Invoke-SelfTest {
     $shell16 = New-HiveFact -Version '16.0' -SubKeyNames @('Resiliency')
     $shell17 = New-HiveFact -Version '17.0' -SubKeyNames @('Resiliency')
 
-    Test-Case '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
-    Test-Case '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
-    Test-Case '15.0 is read when it is the only real one' '15.0' (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen.Version
-    Test-Case 'all-footprint finds nothing' '<null>' (Select-OutlookHive -Candidates @($shell16, $shell17)).Chosen
-    Test-Case 'no candidates at all finds nothing' '<null>' (Select-OutlookHive -Candidates @()).Chosen
-    Test-Case 'a null candidate list finds nothing, and does not throw' '<null>' (Select-OutlookHive -Candidates $null).Chosen
-    Test-Case '-OfficeVersion overrides the probe order' '15.0' (Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0').Chosen.Version
-    Test-Case '-OfficeVersion does NOT override the shape rule' '<null>' (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0').Chosen
+    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
+    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
+    Assert-SelfTestEqual '15.0 is read when it is the only real one' '15.0' (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen.Version
+    Assert-SelfTestEqual 'all-footprint finds nothing' $null (Select-OutlookHive -Candidates @($shell16, $shell17)).Chosen
+    Assert-SelfTestEqual 'no candidates at all finds nothing' $null (Select-OutlookHive -Candidates @()).Chosen
+    Assert-SelfTestEqual 'a null candidate list finds nothing, and does not throw' $null (Select-OutlookHive -Candidates $null).Chosen
+    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' (Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0').Chosen.Version
+    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0').Chosen
 
     Write-Host ''
     Write-Host '== both preconditions met =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact)
-    Test-Case 'a good machine passes' $true $verdict.Ok
-    Test-Case 'with nothing to report' 0 $verdict.Problems.Count
-    Test-Case 'and nothing to note' 0 $verdict.Notes.Count
+    Assert-SelfTestEqual 'a good machine passes' $true $verdict.Ok
+    Assert-SelfTestEqual 'with nothing to report' 0 $verdict.Problems.Count
+    Assert-SelfTestEqual 'and nothing to note' 0 $verdict.Notes.Count
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookUptimeSeconds 180)
-    Test-Case 'uptime exactly at the bar is warm enough' $true $verdict.Ok
+    Assert-SelfTestEqual 'uptime exactly at the bar is warm enough' $true $verdict.Ok
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -DefaultProfile 'corpusprofile')
-    Test-Case 'a default differing only in case is not a refusal' $true $verdict.Ok
+    Assert-SelfTestEqual 'a default differing only in case is not a refusal' $true $verdict.Ok
 
     Write-Host ''
     Write-Host '== precondition 1: the default profile =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -HivePath '')
-    Test-Case 'no Outlook hive REFUSES' $false $verdict.Ok
-    Test-Case 'and names the probe order' $true ($verdict.Problems[0] -like '*16.0, 17.0, 15.0*')
+    Assert-SelfTestEqual 'no Outlook hive REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and names the probe order' $true ($verdict.Problems[0] -like '*16.0, 17.0, 15.0*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -DefaultProfile '')
-    Test-Case 'no DefaultProfile value REFUSES' $false $verdict.Ok
-    Test-Case 'and says the tool logs on with it' $true ($verdict.Problems[0] -like '*LOGS ON with the default profile*')
+    Assert-SelfTestEqual 'no DefaultProfile value REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says the tool logs on with it' $true ($verdict.Problems[0] -like '*LOGS ON with the default profile*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -DefaultProfile 'Vanished')
-    Test-Case 'a default naming no profile REFUSES' $false $verdict.Ok
-    Test-Case 'and lists the profiles that do exist' $true ($verdict.Problems[0] -like '*Outlook, CorpusProfile, TierProfile*')
+    Assert-SelfTestEqual 'a default naming no profile REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and lists the profiles that do exist' $true ($verdict.Problems[0] -like '*Outlook, CorpusProfile, TierProfile*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ProfileNames @())
-    Test-Case 'a machine with no profiles at all REFUSES' $false $verdict.Ok
-    Test-Case 'and says so rather than listing nothing' $true ($verdict.Problems[0] -like '*This machine has: <none>*')
+    Assert-SelfTestEqual 'a machine with no profiles at all REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says so rather than listing nothing' $true ($verdict.Problems[0] -like '*This machine has: <none>*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ProfileNames $null)
-    Test-Case 'an unreadable Profiles key is that same refusal, not a crash' $false $verdict.Ok
+    Assert-SelfTestEqual 'an unreadable Profiles key is that same refusal, not a crash' $false $verdict.Ok
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1)
-    Test-Case 'one account on the default profile REFUSES' $false $verdict.Ok
-    Test-Case 'and says "1 mail account", singular' $true ($verdict.Problems[0] -like '*1 mail account under*')
-    Test-Case 'and says why there is no override' $true ($verdict.Problems[0] -like '*5,532*')
+    Assert-SelfTestEqual 'one account on the default profile REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says "1 mail account", singular' $true ($verdict.Problems[0] -like '*1 mail account under*')
+    Assert-SelfTestEqual 'and says why there is no override' $true ($verdict.Problems[0] -like '*5,532*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1 -AccountEntryNames @('OutlookAI tier sink'))
-    Test-Case 'and names the account when it can' $true ($verdict.Problems[0].Contains("1 mail account ('OutlookAI tier sink') under"))
+    Assert-SelfTestEqual 'and names the account when it can' $true ($verdict.Problems[0].Contains("1 mail account ('OutlookAI tier sink') under"))
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 3)
-    Test-Case 'three accounts pluralise' $true ($verdict.Problems[0] -like '*3 mail accounts under*')
+    Assert-SelfTestEqual 'three accounts pluralise' $true ($verdict.Problems[0] -like '*3 mail accounts under*')
 
     Write-Host ''
     Write-Host '== which account-manager entries are MAIL accounts (measured shapes, 2026-09-24) =='
 
     $wrapper = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'
-    Test-Case "CorpusProfile's 'Outlook Data File' (MSUPST MS wrapper) is NOT an account" $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSUPST MS')
-    Test-Case "CorpusProfile's 'Outlook Address Book' (CONTAB wrapper) is NOT an account" $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'CONTAB')
-    Test-Case "the tier profile's POP3 account ({ED475411-...}) IS one" $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
-    Test-Case 'an ANSI PST wrapper is not one either' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSPST MS')
-    Test-Case 'an Exchange mailbox (a wrapper around MSEMS) IS one' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSEMS')
-    Test-Case 'a wrapper around a service nobody named IS one - fail closed' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'SOMETHINGNEW')
-    Test-Case 'an entry with no readable clsid IS one - fail closed' $true (Test-IsMailAccountEntry -Clsid '' -ServiceName 'MSUPST MS')
+    Assert-SelfTestEqual "CorpusProfile's 'Outlook Data File' (MSUPST MS wrapper) is NOT an account" $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSUPST MS')
+    Assert-SelfTestEqual "CorpusProfile's 'Outlook Address Book' (CONTAB wrapper) is NOT an account" $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'CONTAB')
+    Assert-SelfTestEqual "the tier profile's POP3 account ({ED475411-...}) IS one" $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
+    Assert-SelfTestEqual 'an ANSI PST wrapper is not one either' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSPST MS')
+    Assert-SelfTestEqual 'an Exchange mailbox (a wrapper around MSEMS) IS one' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSEMS')
+    Assert-SelfTestEqual 'a wrapper around a service nobody named IS one - fail closed' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'SOMETHINGNEW')
+    Assert-SelfTestEqual 'an entry with no readable clsid IS one - fail closed' $true (Test-IsMailAccountEntry -Clsid '' -ServiceName 'MSUPST MS')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount $null)
-    Test-Case 'an unreadable account count does NOT refuse' $true $verdict.Ok
-    Test-Case 'but it is noted' 1 $verdict.Notes.Count
-    Test-Case 'and points at the COM count instead' $true ($verdict.Notes[0] -like "*profile accounts: N*")
+    Assert-SelfTestEqual 'an unreadable account count does NOT refuse' $true $verdict.Ok
+    Assert-SelfTestEqual 'but it is noted' 1 $verdict.Notes.Count
+    Assert-SelfTestEqual 'and points at the COM count instead' $true ($verdict.Notes[0] -like "*profile accounts: N*")
 
     Write-Host ''
     Write-Host '== precondition 2: Outlook running and warm =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookProcessCount 0)
-    Test-Case 'Outlook not running REFUSES' $false $verdict.Ok
-    Test-Case 'and names the failure it prevents' $true ($verdict.Problems[0] -like '*Corpus STA operation timed out*')
-    Test-Case 'and nothing is said about warmth when it is not running' 0 $verdict.Notes.Count
+    Assert-SelfTestEqual 'Outlook not running REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and names the failure it prevents' $true ($verdict.Problems[0] -like '*Corpus STA operation timed out*')
+    Assert-SelfTestEqual 'and nothing is said about warmth when it is not running' 0 $verdict.Notes.Count
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookUptimeSeconds 40)
-    Test-Case 'a cold Outlook REFUSES' $false $verdict.Ok
-    Test-Case 'and says how much longer to wait' $true ($verdict.Problems[0] -like '*Wait about 140s more*')
+    Assert-SelfTestEqual 'a cold Outlook REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says how much longer to wait' $true ($verdict.Problems[0] -like '*Wait about 140s more*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookUptimeSeconds 40 -WarmupSeconds 30)
-    Test-Case '-WarmupSeconds lowers the bar' $true $verdict.Ok
+    Assert-SelfTestEqual '-WarmupSeconds lowers the bar' $true $verdict.Ok
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookUptimeSeconds $null)
-    Test-Case 'an unreadable uptime does NOT refuse' $true $verdict.Ok
-    Test-Case 'but it is noted' $true ($verdict.Notes[0] -like '*warmth is unproven*')
+    Assert-SelfTestEqual 'an unreadable uptime does NOT refuse' $true $verdict.Ok
+    Assert-SelfTestEqual 'but it is noted' $true ($verdict.Notes[0] -like '*warmth is unproven*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookProcessCount 2)
-    Test-Case 'two Outlooks do NOT refuse' $true $verdict.Ok
-    Test-Case 'but are noted' $true ($verdict.Notes[0] -like '*2 OUTLOOK.EXE processes*')
+    Assert-SelfTestEqual 'two Outlooks do NOT refuse' $true $verdict.Ok
+    Assert-SelfTestEqual 'but are noted' $true ($verdict.Notes[0] -like '*2 OUTLOOK.EXE processes*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookResponding $false)
-    Test-Case 'a non-responding Outlook does NOT refuse' $true $verdict.Ok
-    Test-Case 'but is noted as what a modal dialog looks like' $true ($verdict.Notes[0] -like '*modal dialog*')
+    Assert-SelfTestEqual 'a non-responding Outlook does NOT refuse' $true $verdict.Ok
+    Assert-SelfTestEqual 'but is noted as what a modal dialog looks like' $true ($verdict.Notes[0] -like '*modal dialog*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookCommandLine '"C:\OUTLOOK.EXE" /PIM CorpusProfile')
-    Test-Case 'the command line is reported' $true ($verdict.Notes[0] -like '*/PIM CorpusProfile*')
+    Assert-SelfTestEqual 'the command line is reported' $true ($verdict.Notes[0] -like '*/PIM CorpusProfile*')
 
     Write-Host ''
     Write-Host '== precondition 3: nothing is waiting to rebuild the profile (ImportPRF) =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ImportPrfValue '')
-    Test-Case 'ImportPRF absent passes' $true $verdict.Ok
+    Assert-SelfTestEqual 'ImportPRF absent passes' $true $verdict.Ok
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ImportPrfValue 'C:\OutlookAI-Profiles\CorpusProfile.prf' -FirstRunPresent $false)
-    Test-Case 'ImportPRF set REFUSES' $false $verdict.Ok
-    Test-Case 'as exactly one reason' 1 $verdict.Problems.Count
-    Test-Case 'and names the value it found' $true ($verdict.Problems[0].Contains("'C:\OutlookAI-Profiles\CorpusProfile.prf'"))
-    Test-Case 'and says the next start acts on it when First-Run is absent' $true ($verdict.Problems[0].Contains('the very next Outlook start acts on it'))
-    Test-Case 'and says what a re-import does to a store' $true ($verdict.Problems[0].Contains('REBUILDS the profile'))
-    Test-Case 'and gives the unconditional remedy' $true ($verdict.Problems[0].Contains('-ClearImportPrf -Execute'))
+    Assert-SelfTestEqual 'ImportPRF set REFUSES' $false $verdict.Ok
+    Assert-SelfTestEqual 'as exactly one reason' 1 $verdict.Problems.Count
+    Assert-SelfTestEqual 'and names the value it found' $true ($verdict.Problems[0].Contains("'C:\OutlookAI-Profiles\CorpusProfile.prf'"))
+    Assert-SelfTestEqual 'and says the next start acts on it when First-Run is absent' $true ($verdict.Problems[0].Contains('the very next Outlook start acts on it'))
+    Assert-SelfTestEqual 'and says what a re-import does to a store' $true ($verdict.Problems[0].Contains('REBUILDS the profile'))
+    Assert-SelfTestEqual 'and gives the unconditional remedy' $true ($verdict.Problems[0].Contains('-ClearImportPrf -Execute'))
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ImportPrfValue 'C:\OutlookAI-Profiles\CorpusProfile.prf' -FirstRunPresent $true)
-    Test-Case 'with First-Run present it STILL refuses - latent is not gone' $false $verdict.Ok
-    Test-Case 'and says it is latent' $true ($verdict.Problems[0].Contains('latent, not gone'))
+    Assert-SelfTestEqual 'with First-Run present it STILL refuses - latent is not gone' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says it is latent' $true ($verdict.Problems[0].Contains('latent, not gone'))
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -ImportPrfValue $null)
-    Test-Case 'an UNREADABLE ImportPRF refuses - fail-closed, unlike the other two' $false $verdict.Ok
-    Test-Case 'and says why this one is different' $true ($verdict.Problems[0].Contains('nothing downstream re-checks ImportPRF'))
+    Assert-SelfTestEqual 'an UNREADABLE ImportPRF refuses - fail-closed, unlike the other two' $false $verdict.Ok
+    Assert-SelfTestEqual 'and says why this one is different' $true ($verdict.Problems[0].Contains('nothing downstream re-checks ImportPRF'))
 
     $guard = Test-CorpusImportPrfGuard -Facts (New-PreflightFact -ImportPrfValue 'C:\x.prf' -OutlookProcessCount 0 -AccountEntryCount 5)
-    Test-Case 'the guard alone - the -SkipPreflight path - refuses on its own' $true ($null -ne $guard)
+    Assert-SelfTestEqual 'the guard alone - the -SkipPreflight path - refuses on its own' $true ($null -ne $guard)
     $guard = Test-CorpusImportPrfGuard -Facts (New-PreflightFact -ImportPrfValue '' -OutlookProcessCount 0 -AccountEntryCount 5)
-    Test-Case 'and does NOT judge preconditions 1 and 2, which -SkipPreflight skips' '<null>' $guard
+    Assert-SelfTestEqual 'and does NOT judge preconditions 1 and 2, which -SkipPreflight skips' $null $guard
 
     Write-Host ''
     Write-Host '== all failing at once, and the refusal text =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1 -OutlookProcessCount 0)
-    Test-Case 'both preconditions failing gives BOTH reasons' 2 $verdict.Problems.Count
+    Assert-SelfTestEqual 'both preconditions failing gives BOTH reasons' 2 $verdict.Problems.Count
 
     $verdict3 = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1 -OutlookProcessCount 0 -ImportPrfValue 'C:\x.prf')
-    Test-Case 'all three failing gives THREE reasons' 3 $verdict3.Problems.Count
+    Assert-SelfTestEqual 'all three failing gives THREE reasons' 3 $verdict3.Problems.Count
 
     $refusal = Format-CorpusPreflightRefusal -Problems $verdict.Problems
-    Test-Case 'the refusal opens by refusing' $true ($refusal -like 'REFUSING TO BUILD.*')
-    Test-Case 'it numbers the reasons' $true ($refusal -like '*  1. *' -and $refusal -like '*  2. *')
-    Test-Case 'it names the profile script' $true ($refusal -like '*Set-DefaultOutlookProfile.ps1 -Name*')
-    Test-Case 'it says restart the guest' $true ($refusal -like '*RESTART THE GUEST*')
-    Test-Case 'it forbids taskkill' $true ($refusal -like '*NEVER taskkill OUTLOOK.EXE*')
-    Test-Case 'it gives the settle time and the one that failed' $true ($refusal -like '*180 seconds was used successfully; 75 seconds was not always*')
-    Test-Case 'it says what was NOT written, and the one thing that was' $true ($refusal.Contains('Nothing in Outlook, the store, the manifest or the registry has been created, written or deleted') -and $refusal.Contains("only this run's own log"))
-    Test-Case 'it names the escape hatch' $true ($refusal -like '*-SkipPreflight*')
-    Test-Case 'and says the escape hatch does not skip the ImportPRF check' $true ($refusal.Contains('NOT the ImportPRF check'))
-    Test-Case 'it carries the ImportPRF step' $true ($refusal.Contains('-ClearImportPrf -Execute'))
+    Assert-SelfTestEqual 'the refusal opens by refusing' $true ($refusal -like 'REFUSING TO BUILD.*')
+    Assert-SelfTestEqual 'it numbers the reasons' $true ($refusal -like '*  1. *' -and $refusal -like '*  2. *')
+    Assert-SelfTestEqual 'it names the profile script' $true ($refusal -like '*Set-DefaultOutlookProfile.ps1 -Name*')
+    Assert-SelfTestEqual 'it says restart the guest' $true ($refusal -like '*RESTART THE GUEST*')
+    Assert-SelfTestEqual 'it forbids taskkill' $true ($refusal -like '*NEVER taskkill OUTLOOK.EXE*')
+    Assert-SelfTestEqual 'it gives the settle time and the one that failed' $true ($refusal -like '*180 seconds was used successfully; 75 seconds was not always*')
+    Assert-SelfTestEqual 'it says what was NOT written, and the one thing that was' $true ($refusal.Contains('Nothing in Outlook, the store, the manifest or the registry has been created, written or deleted') -and $refusal.Contains("only this run's own log"))
+    Assert-SelfTestEqual 'it names the escape hatch' $true ($refusal -like '*-SkipPreflight*')
+    Assert-SelfTestEqual 'and says the escape hatch does not skip the ImportPRF check' $true ($refusal.Contains('NOT the ImportPRF check'))
+    Assert-SelfTestEqual 'it carries the ImportPRF step' $true ($refusal.Contains('-ClearImportPrf -Execute'))
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest:'
     Write-Host '  * the guest guard (Assert-TestbedGuest), which runs only once this self-test has exited'
@@ -684,12 +663,7 @@ function Invoke-SelfTest {
     Write-Host '  * reading OUTLOOK.EXE out of the process list, with its start time and command line'
     Write-Host '  * every corpus verb - plan, probe, build, census - and the tool itself'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1

@@ -910,23 +910,7 @@ function Test-ProfileOutcome {
 # =============================================================================================
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-
-        $script:SelfTestChecks++
-        $expectedText = ConvertTo-SelfTestText $Expected
-        $actualText = ConvertTo-SelfTestText $Actual
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
+    Start-SelfTest
 
     function New-HiveCandidate {
         param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
@@ -961,11 +945,11 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
 
-    Test-Case 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Test-Case 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Test-Case 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Test-Case 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Test-Case 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
+    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
+    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
+    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
 
     Write-Host ''
     Write-Host '== which hive gets chosen =='
@@ -979,119 +963,119 @@ function Invoke-SelfTest {
     $shell17 = New-HiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
 
     $pick = Select-OutlookHive -Candidates @($shell15, $real16, $shell17)
-    Test-Case '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
-    Test-Case 'and only the real one is counted as real' 1 $pick.RealHives.Count
+    Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual 'and only the real one is counted as real' 1 $pick.RealHives.Count
 
     $pick = Select-OutlookHive -Candidates @($real16, $real17)
-    Test-Case '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell16, $real17)
-    Test-Case '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell16, $shell17, $real15)
-    Test-Case '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell15, $shell16, $shell17)
-    Test-Case 'all-footprint refuses' '<null>' $pick.Chosen
-    Test-Case 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
+    Assert-SelfTestEqual 'all-footprint refuses' $null $pick.Chosen
+    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
 
     $pick = Select-OutlookHive -Candidates $null
-    Test-Case 'a null candidate list refuses, and does not throw' '<null>' $pick.Chosen
+    Assert-SelfTestEqual 'a null candidate list refuses, and does not throw' $null $pick.Chosen
 
     $pick = Select-OutlookHive -Candidates @($shell16, $real14)
-    Test-Case 'an unsupported major is never chosen for you' '<null>' $pick.Chosen
-    Test-Case 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
+    Assert-SelfTestEqual 'an unsupported major is never chosen for you' $null $pick.Chosen
+    Assert-SelfTestEqual 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
 
     $pick = Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion naming an absent key refuses' '<null>' $pick.Chosen
-    Test-Case 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
+    Assert-SelfTestEqual '-OfficeVersion naming an absent key refuses' $null $pick.Chosen
+    Assert-SelfTestEqual 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
 
     $pick = Select-OutlookHive -Candidates @($real16, $shell15) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion does NOT override the shape rule' '<null>' $pick.Chosen
-    Test-Case 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
+    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null $pick.Chosen
+    Assert-SelfTestEqual 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
 
     Write-Host ''
     Write-Host '== the note under the chosen hive =='
 
     $stray8 = New-HiveCandidate -Version '8.0' -ValueNames @('First-Run')
     $pick = Select-OutlookHive -Candidates @($real16, $stray8)
-    Test-Case 'the measured 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual 'the measured 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
     $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives
-    Test-Case 'it is named as unsupported' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
-    Test-Case 'and -OfficeVersion is not offered for it' $false ($note[0].Contains('-OfficeVersion'))
+    Assert-SelfTestEqual 'it is named as unsupported' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
+    Assert-SelfTestEqual 'and -OfficeVersion is not offered for it' $false ($note[0].Contains('-OfficeVersion'))
     $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real15)
-    Test-Case 'a second supported hive keeps the -OfficeVersion hint' $true ($note[0].Contains('use -OfficeVersion'))
-    Test-Case 'nothing else, nothing printed' 0 (Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)).Count
+    Assert-SelfTestEqual 'a second supported hive keeps the -OfficeVersion hint' $true ($note[0].Contains('use -OfficeVersion'))
+    Assert-SelfTestEqual 'nothing else, nothing printed' 0 (Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)).Count
 
     Write-Host ''
     Write-Host '== what may be written into a .prf at all =='
 
-    Test-Case 'an ordinary value is fine' '<null>' (Test-PrfValueSafe -Value 'CorpusProfile' -What 'x')
-    Test-Case 'an @ is fine' '<null>' (Test-PrfValueSafe -Value 'test@vm.invalid' -What 'x')
-    Test-Case 'a path with a space is fine here - it is the PRF PATH that may not have one' '<null>' (Test-PrfValueSafe -Value 'C:\Some Folder\a.pst' -What 'x')
-    Test-Case 'a null is fine and does not throw' '<null>' (Test-PrfValueSafe -Value $null -What 'x')
-    Test-Case 'a non-ASCII character refuses' $true ((Test-PrfValueSafe -Value ([string]([char]0x00E9)) -What 'profile name') -like '*outside printable ASCII*')
-    Test-Case 'and names what it was checking' $true ((Test-PrfValueSafe -Value ([string]([char]0x00E9)) -What 'profile name') -like '*the profile name contains*')
-    Test-Case 'an embedded newline refuses - it would end the line' $true ((Test-PrfValueSafe -Value "a`nb" -What 'x') -like '*outside printable ASCII*')
-    Test-Case 'a tab refuses too' $true ((Test-PrfValueSafe -Value "a`tb" -What 'x') -like '*outside printable ASCII*')
+    Assert-SelfTestEqual 'an ordinary value is fine' $null (Test-PrfValueSafe -Value 'CorpusProfile' -What 'x')
+    Assert-SelfTestEqual 'an @ is fine' $null (Test-PrfValueSafe -Value 'test@vm.invalid' -What 'x')
+    Assert-SelfTestEqual 'a path with a space is fine here - it is the PRF PATH that may not have one' $null (Test-PrfValueSafe -Value 'C:\Some Folder\a.pst' -What 'x')
+    Assert-SelfTestEqual 'a null is fine and does not throw' $null (Test-PrfValueSafe -Value $null -What 'x')
+    Assert-SelfTestEqual 'a non-ASCII character refuses' $true ((Test-PrfValueSafe -Value ([string]([char]0x00E9)) -What 'profile name') -like '*outside printable ASCII*')
+    Assert-SelfTestEqual 'and names what it was checking' $true ((Test-PrfValueSafe -Value ([string]([char]0x00E9)) -What 'profile name') -like '*the profile name contains*')
+    Assert-SelfTestEqual 'an embedded newline refuses - it would end the line' $true ((Test-PrfValueSafe -Value "a`nb" -What 'x') -like '*outside printable ASCII*')
+    Assert-SelfTestEqual 'a tab refuses too' $true ((Test-PrfValueSafe -Value "a`tb" -What 'x') -like '*outside printable ASCII*')
 
     Write-Host ''
     Write-Host '== the -Store grammar, and every one of its refusals =='
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=C:\OutlookAI-Q5\pst\corpus-a.pst')
-    Test-Case 'a well-formed spec parses' '<null>' $parsed.Problem
-    Test-Case 'and keeps the display name exactly' 'Corpus A' $parsed.Stores[0].DisplayName
-    Test-Case 'and the full path' 'C:\OutlookAI-Q5\pst\corpus-a.pst' $parsed.Stores[0].Path
+    Assert-SelfTestEqual 'a well-formed spec parses' $null $parsed.Problem
+    Assert-SelfTestEqual 'and keeps the display name exactly' 'Corpus A' $parsed.Stores[0].DisplayName
+    Assert-SelfTestEqual 'and the full path' 'C:\OutlookAI-Q5\pst\corpus-a.pst' $parsed.Stores[0].Path
 
     $parsed = Resolve-StoreSpec -Spec @('  Corpus A  =  C:\p\a.pst  ')
-    Test-Case 'surrounding whitespace is trimmed off both halves' 'Corpus A' $parsed.Stores[0].DisplayName
-    Test-Case 'on the path too' 'C:\p\a.pst' $parsed.Stores[0].Path
+    Assert-SelfTestEqual 'surrounding whitespace is trimmed off both halves' 'Corpus A' $parsed.Stores[0].DisplayName
+    Assert-SelfTestEqual 'on the path too' 'C:\p\a.pst' $parsed.Stores[0].Path
 
     $parsed = Resolve-StoreSpec -Spec @('test@vm.invalid=C:\p\hub.pst')
-    Test-Case 'an @ in a display name is ACCEPTED - measured, twice' '<null>' $parsed.Problem
-    Test-Case 'and survives intact' 'test@vm.invalid' $parsed.Stores[0].DisplayName
+    Assert-SelfTestEqual 'an @ in a display name is ACCEPTED - measured, twice' $null $parsed.Problem
+    Assert-SelfTestEqual 'and survives intact' 'test@vm.invalid' $parsed.Stores[0].DisplayName
 
     $parsed = Resolve-StoreSpec -Spec @('C:\p\a.pst')
-    Test-Case 'a spec with no = refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
+    Assert-SelfTestEqual 'a spec with no = refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
 
     $parsed = Resolve-StoreSpec -Spec @('=C:\p\a.pst')
-    Test-Case 'an = in position 0 refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
+    Assert-SelfTestEqual 'an = in position 0 refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=')
-    Test-Case 'an empty path refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
+    Assert-SelfTestEqual 'an empty path refuses' $true ($parsed.Problem -like "*wants 'DisplayName=*")
 
     $parsed = Resolve-StoreSpec -Spec @('   =C:\p\a.pst')
-    Test-Case 'a whitespace-only display name refuses' $true ($parsed.Problem -like '*empty display name*')
+    Assert-SelfTestEqual 'a whitespace-only display name refuses' $true ($parsed.Problem -like '*empty display name*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus/A=C:\p\a.pst')
-    Test-Case 'a slash in the display name refuses' $true ($parsed.Problem -like '*contains a slash*')
+    Assert-SelfTestEqual 'a slash in the display name refuses' $true ($parsed.Problem -like '*contains a slash*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus\A=C:\p\a.pst')
-    Test-Case 'a backslash in the display name refuses too' $true ($parsed.Problem -like '*contains a slash*')
+    Assert-SelfTestEqual 'a backslash in the display name refuses too' $true ($parsed.Problem -like '*contains a slash*')
 
     $parsed = Resolve-StoreSpec -Spec @([string]([char]0x00E9) + "quipe=C:\p\a.pst")
-    Test-Case 'a non-ASCII display name refuses' $true ($parsed.Problem -like '*outside printable ASCII*')
+    Assert-SelfTestEqual 'a non-ASCII display name refuses' $true ($parsed.Problem -like '*outside printable ASCII*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=C:\p\corpus-a')
-    Test-Case 'a path that is not a .pst refuses' $true ($parsed.Problem -like '*does not end in .pst*')
+    Assert-SelfTestEqual 'a path that is not a .pst refuses' $true ($parsed.Problem -like '*does not end in .pst*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=pst\corpus-a.pst')
-    Test-Case 'a relative path refuses' $true ($parsed.Problem -like '*relative path*')
-    Test-Case 'and says whose working directory decides' $true ($parsed.Problem -like '*ITS working directory*')
+    Assert-SelfTestEqual 'a relative path refuses' $true ($parsed.Problem -like '*relative path*')
+    Assert-SelfTestEqual 'and says whose working directory decides' $true ($parsed.Problem -like '*ITS working directory*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=C:\p\a.pst', 'Corpus A=C:\p\b.pst')
-    Test-Case 'a repeated display name refuses' $true ($parsed.Problem -like '*asked for twice*')
+    Assert-SelfTestEqual 'a repeated display name refuses' $true ($parsed.Problem -like '*asked for twice*')
 
     $parsed = Resolve-StoreSpec -Spec @('Corpus A=C:\p\a.pst', 'Corpus B=C:\P\A.PST')
-    Test-Case 'the same file twice refuses, case-insensitively' $true ($parsed.Problem -like '*cannot be two stores*')
+    Assert-SelfTestEqual 'the same file twice refuses, case-insensitively' $true ($parsed.Problem -like '*cannot be two stores*')
 
     $parsed = Resolve-StoreSpec -Spec @()
-    Test-Case 'no -Store at all is legal and yields nothing' 0 $parsed.Stores.Count
+    Assert-SelfTestEqual 'no -Store at all is legal and yields nothing' 0 $parsed.Stores.Count
     $parsed = Resolve-StoreSpec -Spec $null
-    Test-Case 'a null -Store is the same, and does not throw' 0 $parsed.Stores.Count
+    Assert-SelfTestEqual 'a null -Store is the same, and does not throw' 0 $parsed.Stores.Count
 
     Write-Host ''
     Write-Host '== the .prf that gets written =='
@@ -1106,28 +1090,28 @@ function Invoke-SelfTest {
     $oneStore = @([pscustomobject]@{ DisplayName = 'Corpus A'; Path = 'C:\OutlookAI-Q5\pst\corpus-a.pst' })
     $prf = New-ProfilePrfText -ProfileName 'CorpusProfile' -Stores $oneStore -MakeDefault $true
 
-    Test-Case 'the profile name is written' $true ($prf.Contains("`r`nProfileName=CorpusProfile`r`n"))
-    Test-Case '-MakeDefault writes DefaultProfile=Yes' $true ($prf.Contains("`r`nDefaultProfile=Yes`r`n"))
-    Test-Case 'a repeat import overwrites rather than backing up' $true ($prf.Contains("`r`nOverwriteProfile=Yes`r`n"))
-    Test-Case 'and makes no Backup Of profile' $true ($prf.Contains("`r`nBackupProfile=No`r`n"))
-    Test-Case 'the one store becomes the profile default store' $true ($prf.Contains("`r`nDefaultStore=Service1`r`n"))
-    Test-Case 'Service1 is the Unicode PST service' $true ($prf.Contains("`r`nService1=Unicode Personal Folders`r`n"))
-    Test-Case 'the address book follows it' $true ($prf.Contains("`r`nService2=Outlook Address Book`r`n"))
-    Test-Case 'the display name lands on the service block' $true ($prf.Contains("`r`n[Service1]`r`nUniqueService=No`r`nName=Corpus A`r`n"))
-    Test-Case 'and so does the path' $true ($prf.Contains("`r`nPathToPersonalFolders=C:\OutlookAI-Q5\pst\corpus-a.pst`r`n"))
-    Test-Case 'the encryption value is the one from the measured file' $true ($prf.Contains('EncryptionType=0x80000000'))
-    Test-Case 'UniqueService=No is what lets the block repeat' $true ($prf.Contains('UniqueService=No'))
-    Test-Case 'the internet account list is present' $true ($prf.Contains("`r`n[Internet Account List]`r`n"))
-    Test-Case 'and holds no account' $false ($prf.Contains("`r`nAccount1="))
-    Test-Case 'so there is no [Account1] block either' $false ($prf.Contains('[Account1]'))
-    Test-Case 'section 6 maps Name to PR_DISPLAY_NAME_W' $true ($prf.Contains('Name=PT_UNICODE,0x3001'))
-    Test-Case 'section 6 names the Unicode PST provider' $true ($prf.Contains('ServiceName=MSUPST MS'))
-    Test-Case 'section 7 is shipped whole even though nothing uses it' $true ($prf.Contains('[IMAP_I_Mail]'))
-    Test-Case 'every line ends CRLF' $false ($prf -match "[^`r]`n")
-    Test-Case 'and there is no BOM or leading blank' ';' $prf.Substring(0, 1)
+    Assert-SelfTestEqual 'the profile name is written' $true ($prf.Contains("`r`nProfileName=CorpusProfile`r`n"))
+    Assert-SelfTestEqual '-MakeDefault writes DefaultProfile=Yes' $true ($prf.Contains("`r`nDefaultProfile=Yes`r`n"))
+    Assert-SelfTestEqual 'a repeat import overwrites rather than backing up' $true ($prf.Contains("`r`nOverwriteProfile=Yes`r`n"))
+    Assert-SelfTestEqual 'and makes no Backup Of profile' $true ($prf.Contains("`r`nBackupProfile=No`r`n"))
+    Assert-SelfTestEqual 'the one store becomes the profile default store' $true ($prf.Contains("`r`nDefaultStore=Service1`r`n"))
+    Assert-SelfTestEqual 'Service1 is the Unicode PST service' $true ($prf.Contains("`r`nService1=Unicode Personal Folders`r`n"))
+    Assert-SelfTestEqual 'the address book follows it' $true ($prf.Contains("`r`nService2=Outlook Address Book`r`n"))
+    Assert-SelfTestEqual 'the display name lands on the service block' $true ($prf.Contains("`r`n[Service1]`r`nUniqueService=No`r`nName=Corpus A`r`n"))
+    Assert-SelfTestEqual 'and so does the path' $true ($prf.Contains("`r`nPathToPersonalFolders=C:\OutlookAI-Q5\pst\corpus-a.pst`r`n"))
+    Assert-SelfTestEqual 'the encryption value is the one from the measured file' $true ($prf.Contains('EncryptionType=0x80000000'))
+    Assert-SelfTestEqual 'UniqueService=No is what lets the block repeat' $true ($prf.Contains('UniqueService=No'))
+    Assert-SelfTestEqual 'the internet account list is present' $true ($prf.Contains("`r`n[Internet Account List]`r`n"))
+    Assert-SelfTestEqual 'and holds no account' $false ($prf.Contains("`r`nAccount1="))
+    Assert-SelfTestEqual 'so there is no [Account1] block either' $false ($prf.Contains('[Account1]'))
+    Assert-SelfTestEqual 'section 6 maps Name to PR_DISPLAY_NAME_W' $true ($prf.Contains('Name=PT_UNICODE,0x3001'))
+    Assert-SelfTestEqual 'section 6 names the Unicode PST provider' $true ($prf.Contains('ServiceName=MSUPST MS'))
+    Assert-SelfTestEqual 'section 7 is shipped whole even though nothing uses it' $true ($prf.Contains('[IMAP_I_Mail]'))
+    Assert-SelfTestEqual 'every line ends CRLF' $false ($prf -match "[^`r]`n")
+    Assert-SelfTestEqual 'and there is no BOM or leading blank' ';' $prf.Substring(0, 1)
 
     $prf = New-ProfilePrfText -ProfileName 'CorpusProfile' -Stores $oneStore -MakeDefault $false
-    Test-Case 'without -MakeDefault it is DefaultProfile=No' $true ($prf.Contains("`r`nDefaultProfile=No`r`n"))
+    Assert-SelfTestEqual 'without -MakeDefault it is DefaultProfile=No' $true ($prf.Contains("`r`nDefaultProfile=No`r`n"))
 
     $threeStores = @(
         [pscustomobject]@{ DisplayName = 'Corpus A'; Path = 'C:\p\a.pst' },
@@ -1135,17 +1119,17 @@ function Invoke-SelfTest {
         [pscustomobject]@{ DisplayName = 'Bystander'; Path = 'C:\p\by.pst' })
     $prf = New-ProfilePrfText -ProfileName 'CorpusProfile' -Stores $threeStores
 
-    Test-Case 'three stores give three PST services' $true ($prf.Contains("`r`nService3=Unicode Personal Folders`r`n"))
-    Test-Case 'and the address book is numbered after them' $true ($prf.Contains("`r`nService4=Outlook Address Book`r`n"))
-    Test-Case 'there is no Service5' $false ($prf.Contains('Service5='))
-    Test-Case 'the second store keeps its @' $true ($prf.Contains("`r`nName=test@vm.invalid`r`n"))
-    Test-Case 'each store gets its own block' $true ($prf.Contains("`r`n[Service3]`r`nUniqueService=No`r`nName=Bystander`r`n"))
-    Test-Case 'the address book block is present and empty' $true ($prf.Contains("`r`n[Service4]`r`n`r`n"))
+    Assert-SelfTestEqual 'three stores give three PST services' $true ($prf.Contains("`r`nService3=Unicode Personal Folders`r`n"))
+    Assert-SelfTestEqual 'and the address book is numbered after them' $true ($prf.Contains("`r`nService4=Outlook Address Book`r`n"))
+    Assert-SelfTestEqual 'there is no Service5' $false ($prf.Contains('Service5='))
+    Assert-SelfTestEqual 'the second store keeps its @' $true ($prf.Contains("`r`nName=test@vm.invalid`r`n"))
+    Assert-SelfTestEqual 'each store gets its own block' $true ($prf.Contains("`r`n[Service3]`r`nUniqueService=No`r`nName=Bystander`r`n"))
+    Assert-SelfTestEqual 'the address book block is present and empty' $true ($prf.Contains("`r`n[Service4]`r`n`r`n"))
 
     $prf = New-ProfilePrfText -ProfileName 'BareProfile' -Stores @()
-    Test-Case 'no stores means no DefaultStore line' $false ($prf.Contains('DefaultStore='))
-    Test-Case 'and the address book is Service1' $true ($prf.Contains("`r`nService1=Outlook Address Book`r`n"))
-    Test-Case 'and no PST service at all' $false ($prf.Contains('=Unicode Personal Folders'))
+    Assert-SelfTestEqual 'no stores means no DefaultStore line' $false ($prf.Contains('DefaultStore='))
+    Assert-SelfTestEqual 'and the address book is Service1' $true ($prf.Contains("`r`nService1=Outlook Address Book`r`n"))
+    Assert-SelfTestEqual 'and no PST service at all' $false ($prf.Contains('=Unicode Personal Folders'))
 
     Write-Host ''
     Write-Host '== the verify verdict =='
@@ -1153,58 +1137,58 @@ function Invoke-SelfTest {
     $good = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('Outlook', 'CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null
-    Test-Case 'a clean import has no failures' 0 $good.FailureCount
-    Test-Case 'and no warnings either' 0 $good.WarningCount
-    Test-Case 'the profile check passes' 'pass' (Get-CheckLevel $good 'the profile exists')
-    Test-Case 'the account check passes' 'pass' (Get-CheckLevel $good 'the profile has no mail accounts')
-    Test-Case "the store's PST check passes" 'pass' (Get-CheckLevel $good "the PST for 'Corpus A' exists")
-    Test-Case 'no stray PST passes' 'pass' (Get-CheckLevel $good 'Outlook minted no PST of its own')
-    Test-Case 'and claims no directory it may not have judged (a /PIM profile: ForcePSTPath is not)' $false ((Get-CheckDetail $good 'Outlook minted no PST of its own') -like '*ForcePSTPath*')
+    Assert-SelfTestEqual 'a clean import has no failures' 0 $good.FailureCount
+    Assert-SelfTestEqual 'and no warnings either' 0 $good.WarningCount
+    Assert-SelfTestEqual 'the profile check passes' 'pass' (Get-CheckLevel $good 'the profile exists')
+    Assert-SelfTestEqual 'the account check passes' 'pass' (Get-CheckLevel $good 'the profile has no mail accounts')
+    Assert-SelfTestEqual "the store's PST check passes" 'pass' (Get-CheckLevel $good "the PST for 'Corpus A' exists")
+    Assert-SelfTestEqual 'no stray PST passes' 'pass' (Get-CheckLevel $good 'Outlook minted no PST of its own')
+    Assert-SelfTestEqual 'and claims no directory it may not have judged (a /PIM profile: ForcePSTPath is not)' $false ((Get-CheckDetail $good 'Outlook minted no PST of its own') -like '*ForcePSTPath*')
 
     $bad = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('Outlook') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null
-    Test-Case 'a missing profile FAILS' 'fail' (Get-CheckLevel $bad 'the profile exists')
-    Test-Case 'and names what is there instead' $true ((Get-CheckDetail $bad 'the profile exists') -like '*Profiles present: Outlook*')
+    Assert-SelfTestEqual 'a missing profile FAILS' 'fail' (Get-CheckLevel $bad 'the profile exists')
+    Assert-SelfTestEqual 'and names what is there instead' $true ((Get-CheckDetail $bad 'the profile exists') -like '*Profiles present: Outlook*')
 
     $bad = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile', 'Backup Of CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null
-    Test-Case 'a Backup Of profile FAILS' 'fail' (Get-CheckLevel $bad 'no backup profile was created')
-    Test-Case 'and names the other spelling to try' $true ((Get-CheckDetail $bad 'no backup profile was created') -like '*try the other spelling*')
+    Assert-SelfTestEqual 'a Backup Of profile FAILS' 'fail' (Get-CheckLevel $bad 'no backup profile was created')
+    Assert-SelfTestEqual 'and names the other spelling to try' $true ((Get-CheckDetail $bad 'no backup profile was created') -like '*try the other spelling*')
 
     $bad = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 1 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null
-    Test-Case 'an account on the corpus profile FAILS' 'fail' (Get-CheckLevel $bad 'the profile has no mail accounts')
-    Test-Case 'and names the measured fallback' $true ((Get-CheckDetail $bad 'the profile has no mail accounts') -like '*/PIM*')
+    Assert-SelfTestEqual 'an account on the corpus profile FAILS' 'fail' (Get-CheckLevel $bad 'the profile has no mail accounts')
+    Assert-SelfTestEqual 'and names the measured fallback' $true ((Get-CheckDetail $bad 'the profile has no mail accounts') -like '*/PIM*')
 
     $unknown = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount $null -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null
-    Test-Case 'an unreadable account count WARNS rather than failing' 'warn' (Get-CheckLevel $unknown 'the profile has no mail accounts')
-    Test-Case 'and no failure is recorded for it' 0 $unknown.FailureCount
+    Assert-SelfTestEqual 'an unreadable account count WARNS rather than failing' 'warn' (Get-CheckLevel $unknown 'the profile has no mail accounts')
+    Assert-SelfTestEqual 'and no failure is recorded for it' 0 $unknown.FailureCount
 
     $bad = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @() -StrayPstNames @() -ImportPrf $null
-    Test-Case 'a PST that was never created FAILS' 'fail' (Get-CheckLevel $bad "the PST for 'Corpus A' exists")
+    Assert-SelfTestEqual 'a PST that was never created FAILS' 'fail' (Get-CheckLevel $bad "the PST for 'Corpus A' exists")
 
     $bad = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @('corpus-a(1).pst') -ImportPrf $null
-    Test-Case 'a store Outlook minted itself FAILS' 'fail' (Get-CheckLevel $bad 'Outlook minted no PST of its own')
-    Test-Case 'and says what it costs' $true ((Get-CheckDetail $bad 'Outlook minted no PST of its own') -like '*expectedStoreDisplayNames*')
+    Assert-SelfTestEqual 'a store Outlook minted itself FAILS' 'fail' (Get-CheckLevel $bad 'Outlook minted no PST of its own')
+    Assert-SelfTestEqual 'and says what it costs' $true ((Get-CheckDetail $bad 'Outlook minted no PST of its own') -like '*expectedStoreDisplayNames*')
 
     Write-Host ''
     Write-Host '== which account-manager entries are MAIL accounts (measured shapes) =='
 
     $wrapper = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'
-    Test-Case 'a data-file wrapper (MSUPST MS) is not an account' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSUPST MS')
-    Test-Case 'an address-book wrapper (CONTAB) is not an account' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'CONTAB')
-    Test-Case 'a POP3 account ({ED475411-...}) is one' $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
-    Test-Case 'an Exchange wrapper (MSEMS) is one' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSEMS')
-    Test-Case 'an unknown wrapper is one - fail closed' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'NEWTHING')
+    Assert-SelfTestEqual 'a data-file wrapper (MSUPST MS) is not an account' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSUPST MS')
+    Assert-SelfTestEqual 'an address-book wrapper (CONTAB) is not an account' $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'CONTAB')
+    Assert-SelfTestEqual 'a POP3 account ({ED475411-...}) is one' $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
+    Assert-SelfTestEqual 'an Exchange wrapper (MSEMS) is one' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSEMS')
+    Assert-SelfTestEqual 'an unknown wrapper is one - fail closed' $true (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'NEWTHING')
 
     Write-Host ''
     Write-Host '== which .pst files count as minted, not asked for =='
@@ -1215,75 +1199,75 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'Outlook Data File - CorpusProfile.pst'; FullName = 'C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst'; CreationTime = [datetime]'2026-09-16 00:14:41' },
         [pscustomobject]@{ Name = 'Outlook Data File - ProbeProfile.pst'; FullName = 'C:\OutlookAI-Tier\Outlook Data File - ProbeProfile.pst'; CreationTime = [datetime]'2026-09-24 13:09:02' })
     $strays = Select-StrayPst -Files $files -ExpectedPaths @('C:\OutlookAI-Q5\pst\probe.pst') -Since $since
-    Test-Case "a store the .prf named is never a stray" $false ($strays -contains 'probe.pst')
-    Test-Case "another profile's older store in ForcePSTPath is not one" $false ($strays -contains 'Outlook Data File - CorpusProfile.pst')
-    Test-Case 'a store minted after the .prf IS one' $true ($strays -contains 'Outlook Data File - ProbeProfile.pst')
-    Test-Case 'and it is the only one' 1 $strays.Count
-    Test-Case 'the named-path match is case-insensitive' 0 (Select-StrayPst -Files @($files[0]) -ExpectedPaths @('C:\OUTLOOKAI-Q5\PST\PROBE.PST') -Since $null).Count
-    Test-Case 'with no date, every unnamed file counts (the old rule)' 2 (Select-StrayPst -Files $files -ExpectedPaths @('C:\OutlookAI-Q5\pst\probe.pst') -Since $null).Count
-    Test-Case 'nothing in, nothing out, no throw' 0 (Select-StrayPst -Files $null -ExpectedPaths $null -Since $null).Count
-    Test-Case 'the default .prf path is derived from the name, one way' 'C:\OutlookAI-Profiles\Probe-Profile.prf' (Get-DefaultPrfPath -ProfileName 'Probe Profile')
+    Assert-SelfTestEqual "a store the .prf named is never a stray" $false ($strays -contains 'probe.pst')
+    Assert-SelfTestEqual "another profile's older store in ForcePSTPath is not one" $false ($strays -contains 'Outlook Data File - CorpusProfile.pst')
+    Assert-SelfTestEqual 'a store minted after the .prf IS one' $true ($strays -contains 'Outlook Data File - ProbeProfile.pst')
+    Assert-SelfTestEqual 'and it is the only one' 1 $strays.Count
+    Assert-SelfTestEqual 'the named-path match is case-insensitive' 0 (Select-StrayPst -Files @($files[0]) -ExpectedPaths @('C:\OUTLOOKAI-Q5\PST\PROBE.PST') -Since $null).Count
+    Assert-SelfTestEqual 'with no date, every unnamed file counts (the old rule)' 2 (Select-StrayPst -Files $files -ExpectedPaths @('C:\OutlookAI-Q5\pst\probe.pst') -Since $null).Count
+    Assert-SelfTestEqual 'nothing in, nothing out, no throw' 0 (Select-StrayPst -Files $null -ExpectedPaths $null -Since $null).Count
+    Assert-SelfTestEqual 'the default .prf path is derived from the name, one way' 'C:\OutlookAI-Profiles\Probe-Profile.prf' (Get-DefaultPrfPath -ProfileName 'Probe Profile')
 
     Write-Host ''
     Write-Host '== which profile a .prf names =='
 
     $prfText = New-ProfilePrfText -ProfileName 'CorpusProfile' -Stores $oneStore -MakeDefault $true
-    Test-Case 'the name this script writes is read back' 'CorpusProfile' (Get-PrfProfileName -Text $prfText)
-    Test-Case 'an empty text names nothing' '<null>' (Get-PrfProfileName -Text '')
-    Test-Case 'a null text names nothing, and does not throw' '<null>' (Get-PrfProfileName -Text $null)
-    Test-Case 'a ProfileName outside [General] does not count' '<null>' (Get-PrfProfileName -Text "[Service1]`r`nProfileName=Elsewhere`r`n")
-    Test-Case 'a commented-out one does not count' 'Real' (Get-PrfProfileName -Text "[General]`r`n;ProfileName=Old`r`nProfileName=Real`r`n")
-    Test-Case 'an empty ProfileName= names nothing' '<null>' (Get-PrfProfileName -Text "[General]`r`nProfileName=`r`n")
-    Test-Case 'LF-only line endings are read too' 'LfProfile' (Get-PrfProfileName -Text "[General]`nCustom=1`nProfileName=LfProfile`n")
+    Assert-SelfTestEqual 'the name this script writes is read back' 'CorpusProfile' (Get-PrfProfileName -Text $prfText)
+    Assert-SelfTestEqual 'an empty text names nothing' $null (Get-PrfProfileName -Text '')
+    Assert-SelfTestEqual 'a null text names nothing, and does not throw' $null (Get-PrfProfileName -Text $null)
+    Assert-SelfTestEqual 'a ProfileName outside [General] does not count' $null (Get-PrfProfileName -Text "[Service1]`r`nProfileName=Elsewhere`r`n")
+    Assert-SelfTestEqual 'a commented-out one does not count' 'Real' (Get-PrfProfileName -Text "[General]`r`n;ProfileName=Old`r`nProfileName=Real`r`n")
+    Assert-SelfTestEqual 'an empty ProfileName= names nothing' $null (Get-PrfProfileName -Text "[General]`r`nProfileName=`r`n")
+    Assert-SelfTestEqual 'LF-only line endings are read too' 'LfProfile' (Get-PrfProfileName -Text "[General]`nCustom=1`nProfileName=LfProfile`n")
 
     Write-Host ''
     Write-Host '== what -Verify does about ImportPRF =='
 
     $prf = 'C:\OutlookAI-Profiles\CorpusProfile.prf'
     $clear = Resolve-ImportPrfClearance -ImportPrfValue '' -PrfProfileName $null -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true
-    Test-Case 'absent is NotSet' 'NotSet' $clear.Decision
+    Assert-SelfTestEqual 'absent is NotSet' 'NotSet' $clear.Decision
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $null -PrfProfileName $null -ProfileName 'CorpusProfile' -ProfileExists $false -FirstRunPresent $false
-    Test-Case 'null is NotSet too, whatever else is true' 'NotSet' $clear.Decision
+    Assert-SelfTestEqual 'null is NotSet too, whatever else is true' 'NotSet' $clear.Decision
 
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'CorpusProfile' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true
-    Test-Case 'ours, imported, Outlook has run since: CLEAR' 'Clear' $clear.Decision
+    Assert-SelfTestEqual 'ours, imported, Outlook has run since: CLEAR' 'Clear' $clear.Decision
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'corpusprofile' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true
-    Test-Case 'the name matches case-insensitively, as registry key names do' 'Clear' $clear.Decision
+    Assert-SelfTestEqual 'the name matches case-insensitively, as registry key names do' 'Clear' $clear.Decision
 
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'CorpusProfile' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $false
-    Test-Case 'Outlook has NOT started since -Execute: KEEP, even though the profile exists (a rebuild is pending)' 'KeepPending' $clear.Decision
-    Test-Case 'and says removing it would cancel the import' $true ($clear.Message -like '*would cancel it*')
+    Assert-SelfTestEqual 'Outlook has NOT started since -Execute: KEEP, even though the profile exists (a rebuild is pending)' 'KeepPending' $clear.Decision
+    Assert-SelfTestEqual 'and says removing it would cancel the import' $true ($clear.Message -like '*would cancel it*')
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'CorpusProfile' -ProfileName 'CorpusProfile' -ProfileExists $false -FirstRunPresent $false
-    Test-Case 'not started and no profile yet is the same KEEP' 'KeepPending' $clear.Decision
+    Assert-SelfTestEqual 'not started and no profile yet is the same KEEP' 'KeepPending' $clear.Decision
 
     $clear = Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'CorpusProfile' -ProfileName 'CorpusProfile' -ProfileExists $false -FirstRunPresent $true
-    Test-Case 'Outlook ran and made no profile: KEEP as evidence' 'KeepFailed' $clear.Decision
+    Assert-SelfTestEqual 'Outlook ran and made no profile: KEEP as evidence' 'KeepFailed' $clear.Decision
 
     $clear = Resolve-ImportPrfClearance -ImportPrfValue 'C:\OutlookAI-Tier\tier-profile.prf' -PrfProfileName 'OutlookAI-Tier' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true
-    Test-Case "another profile's pending import is never cancelled" 'KeepOther' $clear.Decision
-    Test-Case 'and it names whose it is' $true ($clear.Message -like "*the .prf for profile 'OutlookAI-Tier'*")
-    Test-Case 'and the manual command, for someone who means it' $true ($clear.Message -like '*-ClearImportPrf -Execute*')
+    Assert-SelfTestEqual "another profile's pending import is never cancelled" 'KeepOther' $clear.Decision
+    Assert-SelfTestEqual 'and it names whose it is' $true ($clear.Message -like "*the .prf for profile 'OutlookAI-Tier'*")
+    Assert-SelfTestEqual 'and the manual command, for someone who means it' $true ($clear.Message -like '*-ClearImportPrf -Execute*')
     $clear = Resolve-ImportPrfClearance -ImportPrfValue 'C:\gone.prf' -PrfProfileName $null -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true
-    Test-Case 'a file whose profile cannot be read is not assumed to be ours' 'KeepOther' $clear.Decision
+    Assert-SelfTestEqual 'a file whose profile cannot be read is not assumed to be ours' 'KeepOther' $clear.Decision
 
     Write-Host ''
     Write-Host '== has Outlook ever finished opening the profile (the account-manager key) =='
 
     $opened = Test-ProfileOutcome -ProfileName 'CorpusProfile' -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 `
         -Stores $oneStore -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null -ManagerEntryCount 2
-    Test-Case "two entries (CorpusProfile's measured shape: its data file and its address book) PASS" 'pass' (Get-CheckLevel $opened 'Outlook has opened this profile')
+    Assert-SelfTestEqual "two entries (CorpusProfile's measured shape: its data file and its address book) PASS" 'pass' (Get-CheckLevel $opened 'Outlook has opened this profile')
     $fresh = Test-ProfileOutcome -ProfileName 'CorpusProfile' -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 `
         -Stores $oneStore -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null -ManagerEntryCount 0
-    Test-Case "an EMPTY key (a fresh .prf import's measured shape) FAILS" 'fail' (Get-CheckLevel $fresh 'Outlook has opened this profile')
-    Test-Case 'and names the dialog it stops on' $true ((Get-CheckDetail $fresh 'Outlook has opened this profile').Contains('Email Account Setup'))
-    Test-Case 'and the unattended route' $true ((Get-CheckDetail $fresh 'Outlook has opened this profile').Contains('/PIM'))
+    Assert-SelfTestEqual "an EMPTY key (a fresh .prf import's measured shape) FAILS" 'fail' (Get-CheckLevel $fresh 'Outlook has opened this profile')
+    Assert-SelfTestEqual 'and names the dialog it stops on' $true ((Get-CheckDetail $fresh 'Outlook has opened this profile').Contains('Email Account Setup'))
+    Assert-SelfTestEqual 'and the unattended route' $true ((Get-CheckDetail $fresh 'Outlook has opened this profile').Contains('/PIM'))
     $unread = Test-ProfileOutcome -ProfileName 'CorpusProfile' -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 `
         -Stores $oneStore -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() -ImportPrf $null -ManagerEntryCount $null
-    Test-Case 'an unreadable key WARNS' 'warn' (Get-CheckLevel $unread 'Outlook has opened this profile')
+    Assert-SelfTestEqual 'an unreadable key WARNS' 'warn' (Get-CheckLevel $unread 'Outlook has opened this profile')
     $absent = Test-ProfileOutcome -ProfileName 'CorpusProfile' -ProfileNames @('Other') -AccountSubKeyCount $null `
         -Stores $oneStore -PstPathsPresent @() -StrayPstNames @() -ImportPrf $null -ManagerEntryCount 0
-    Test-Case 'no such profile: the check is not made at all (the profile check already fails)' '<no such check>' (Get-CheckLevel $absent 'Outlook has opened this profile')
-    Test-Case 'a caller that does not pass it gets no such check' '<no such check>' (Get-CheckLevel $good 'Outlook has opened this profile')
+    Assert-SelfTestEqual 'no such profile: the check is not made at all (the profile check already fails)' '<no such check>' (Get-CheckLevel $absent 'Outlook has opened this profile')
+    Assert-SelfTestEqual 'a caller that does not pass it gets no such check' '<no such check>' (Get-CheckLevel $good 'Outlook has opened this profile')
 
     Write-Host ''
     Write-Host '== ImportPRF in the verify verdict =='
@@ -1292,46 +1276,46 @@ function Invoke-SelfTest {
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() `
         -ImportPrf ([pscustomobject]@{ Decision = 'NotSet'; Message = 'x' })
-    Test-Case 'NotSet passes' 'pass' (Get-CheckLevel $good 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'NotSet passes' 'pass' (Get-CheckLevel $good 'ImportPRF is no longer set')
 
     $cleared = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() `
         -ImportPrf ([pscustomobject]@{ Decision = 'Clear'; Message = 'x'; Cleared = $true })
-    Test-Case 'a Clear that was carried out passes' 'pass' (Get-CheckLevel $cleared 'ImportPRF is no longer set')
-    Test-Case 'and says -Verify removed it' $true ((Get-CheckDetail $cleared 'ImportPRF is no longer set') -like '*-Verify removed it*')
-    Test-Case 'with no failures at all' 0 $cleared.FailureCount
+    Assert-SelfTestEqual 'a Clear that was carried out passes' 'pass' (Get-CheckLevel $cleared 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'and says -Verify removed it' $true ((Get-CheckDetail $cleared 'ImportPRF is no longer set') -like '*-Verify removed it*')
+    Assert-SelfTestEqual 'with no failures at all' 0 $cleared.FailureCount
 
     $notDone = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() `
         -ImportPrf ([pscustomobject]@{ Decision = 'Clear'; Message = 'x' })
-    Test-Case 'a Clear that was NOT carried out FAILS' 'fail' (Get-CheckLevel $notDone 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'a Clear that was NOT carried out FAILS' 'fail' (Get-CheckLevel $notDone 'ImportPRF is no longer set')
 
     $pending = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() `
         -ImportPrf (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'CorpusProfile' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $false)
-    Test-Case 'an import that has not happened yet FAILS the verify - it verified a profile Outlook has not rebuilt' 'fail' (Get-CheckLevel $pending 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'an import that has not happened yet FAILS the verify - it verified a profile Outlook has not rebuilt' 'fail' (Get-CheckLevel $pending 'ImportPRF is no longer set')
 
     $other = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames @('CorpusProfile') -AccountSubKeyCount 0 -Stores $oneStore `
         -PstPathsPresent @('C:\OutlookAI-Q5\pst\corpus-a.pst') -StrayPstNames @() `
         -ImportPrf (Resolve-ImportPrfClearance -ImportPrfValue 'C:\x.prf' -PrfProfileName 'Other' -ProfileName 'CorpusProfile' -ProfileExists $true -FirstRunPresent $true)
-    Test-Case "another profile's ImportPRF WARNS" 'warn' (Get-CheckLevel $other 'ImportPRF is no longer set')
-    Test-Case 'and is not this profile''s failure' 0 $other.FailureCount
+    Assert-SelfTestEqual "another profile's ImportPRF WARNS" 'warn' (Get-CheckLevel $other 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'and is not this profile''s failure' 0 $other.FailureCount
 
     $bare = Test-ProfileOutcome -ProfileName 'BareProfile' `
         -ProfileNames @('BareProfile') -AccountSubKeyCount 0 -Stores @() `
         -PstPathsPresent @() -StrayPstNames @() -ImportPrf $null
-    Test-Case 'a store-less profile WARNS about having nowhere to deliver' 'warn' (Get-CheckLevel $bare 'the profile has at least one store')
-    Test-Case 'and is not otherwise a failure' 0 $bare.FailureCount
+    Assert-SelfTestEqual 'a store-less profile WARNS about having nowhere to deliver' 'warn' (Get-CheckLevel $bare 'the profile has at least one store')
+    Assert-SelfTestEqual 'and is not otherwise a failure' 0 $bare.FailureCount
 
     $nulls = Test-ProfileOutcome -ProfileName 'CorpusProfile' `
         -ProfileNames $null -AccountSubKeyCount 0 -Stores $null `
         -PstPathsPresent $null -StrayPstNames $null -ImportPrf $null
-    Test-Case 'nulls throughout do not throw' 'fail' (Get-CheckLevel $nulls 'the profile exists')
-    Test-Case 'and a null ImportPRF answer reads as NotSet' 'pass' (Get-CheckLevel $nulls 'ImportPRF is no longer set')
+    Assert-SelfTestEqual 'nulls throughout do not throw' 'fail' (Get-CheckLevel $nulls 'the profile exists')
+    Assert-SelfTestEqual 'and a null ImportPRF answer reads as NotSet' 'pass' (Get-CheckLevel $nulls 'ImportPRF is no longer set')
 
     Write-Host ''
     Write-Host '== this file, read as source: no loop variable may reuse a parameter name =='
@@ -1356,11 +1340,9 @@ function Invoke-SelfTest {
             $shadowing += "line $($loop.Extent.StartLineNumber): `$$loopName"
         }
     }
-    Test-Case 'the parameters were found at all (so the next line proves something)' $true ($paramNames -contains 'store')
-    Test-Case 'no script-scope foreach assigns to a parameter' '' ($shadowing -join '; ')
+    Assert-SelfTestEqual 'the parameters were found at all (so the next line proves something)' $true ($paramNames -contains 'store')
+    Assert-SelfTestEqual 'no script-scope foreach assigns to a parameter' '' ($shadowing -join '; ')
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine can stand in for them:'
     Write-Host '  * reading the Office version keys and the shape of each Outlook subkey out of HKCU'
@@ -1375,12 +1357,7 @@ function Invoke-SelfTest {
     Write-Host '  * the two guards (Assert-TestbedGuest, Assert-OutlookNotRunning)'
     Write-Host '  * every COM read in -WithOutlook, and what Outlook actually shows'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1

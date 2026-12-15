@@ -298,105 +298,92 @@ function Test-CredentialHasTotp {
 # =============================================================================================
 # SELF-TEST
 # =============================================================================================
+# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
+# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+
 if ($SelfTest) {
     Write-Host "Get-ExchangeCredential.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Reads no credential."
-    $script:failures = 0
-    $script:passes = 0
-    function Check {
-        param([string] $Name, $Expected, $Actual)
-        if ("$Expected" -ceq "$Actual") { $script:passes++ ; Write-Host "  PASS  $Name" }
-        else { $script:failures++ ; Write-Host "  FAIL  $Name - expected '$Expected', got '$Actual'" }
-    }
-    function CheckThrows {
-        param([string] $Name, [scriptblock] $Block, [string] $Like)
-        try { & $Block | Out-Null; $script:failures++ ; Write-Host "  FAIL  $Name - did not refuse" }
-        catch {
-            if ($_.Exception.Message -like $Like) { $script:passes++ ; Write-Host "  PASS  $Name" }
-            else { $script:failures++ ; Write-Host "  FAIL  $Name - refused with '$($_.Exception.Message)'" }
-        }
-    }
+    Start-SelfTest
     $ascii = [Text.Encoding]::ASCII
 
     # RFC 4648 section 10.
     $base32Vectors = [ordered]@{ '' = ''; 'MY======' = 'f'; 'MZXQ====' = 'fo'; 'MZXW6===' = 'foo'; 'MZXW6YQ=' = 'foob'; 'MZXW6YTB' = 'fooba'; 'MZXW6YTBOI======' = 'foobar' }
     foreach ($k in $base32Vectors.Keys) {
-        Check "base32 '$k'" $base32Vectors[$k] ($ascii.GetString((ConvertFrom-Base32 -Text $k)))
+        Assert-SelfTestEqual "base32 '$k'" $base32Vectors[$k] ($ascii.GetString((ConvertFrom-Base32 -Text $k)))
     }
-    Check 'base32 lower case and spaces' 'foobar' ($ascii.GetString((ConvertFrom-Base32 -Text 'mzxw 6ytb oi')))
-    CheckThrows 'base32 refuses a character outside the alphabet' { ConvertFrom-Base32 -Text 'MZXW1' } '*Not a base32 character*'
+    Assert-SelfTestEqual 'base32 lower case and spaces' 'foobar' ($ascii.GetString((ConvertFrom-Base32 -Text 'mzxw 6ytb oi')))
+    Assert-SelfTestThrows 'base32 refuses a character outside the alphabet' { ConvertFrom-Base32 -Text 'MZXW1' } 'Not a base32 character'
 
     # RFC 4226 appendix D: the 20-byte ASCII key "12345678901234567890", counters 0 to 9.
     $rfcKey = $ascii.GetBytes('12345678901234567890')
     $hotp = @('755224', '287082', '359152', '969429', '338314', '254676', '287922', '162583', '399871', '520489')
-    for ($i = 0; $i -lt $hotp.Count; $i++) { Check "RFC 4226 HOTP counter $i" $hotp[$i] (Get-HotpValue -Key $rfcKey -Counter $i) }
+    for ($i = 0; $i -lt $hotp.Count; $i++) { Assert-SelfTestEqual "RFC 4226 HOTP counter $i" $hotp[$i] (Get-HotpValue -Key $rfcKey -Counter $i) }
 
     # RFC 6238 appendix B, the SHA1 rows: eight digits as published, and the six-digit code the
     # same truncation gives (the published value modulo 10^6).
     $totp = [ordered]@{ '59' = '94287082'; '1111111109' = '07081804'; '1111111111' = '14050471'; '1234567890' = '89005924'; '2000000000' = '69279037'; '20000000000' = '65353130' }
     foreach ($t in $totp.Keys) {
-        Check "RFC 6238 TOTP T=$t, 8 digits" $totp[$t] (Get-TotpValue -Key $rfcKey -UnixSeconds ([long]$t) -Digits 8)
-        Check "RFC 6238 TOTP T=$t, 6 digits" $totp[$t].Substring(2) (Get-TotpValue -Key $rfcKey -UnixSeconds ([long]$t))
+        Assert-SelfTestEqual "RFC 6238 TOTP T=$t, 8 digits" $totp[$t] (Get-TotpValue -Key $rfcKey -UnixSeconds ([long]$t) -Digits 8)
+        Assert-SelfTestEqual "RFC 6238 TOTP T=$t, 6 digits" $totp[$t].Substring(2) (Get-TotpValue -Key $rfcKey -UnixSeconds ([long]$t))
     }
-    Check 'step end at T=59' 60 (Get-TotpStepEnd -UnixSeconds 59)
-    Check 'step end at T=60' 90 (Get-TotpStepEnd -UnixSeconds 60)
+    Assert-SelfTestEqual 'step end at T=59' 60 (Get-TotpStepEnd -UnixSeconds 59)
+    Assert-SelfTestEqual 'step end at T=60' 90 (Get-TotpStepEnd -UnixSeconds 60)
 
     # The URI: built from parts, with the RFC key, never a real one.
     $rfcKeyBase32 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
-    Check 'the RFC key in base32 decodes to the RFC key' '12345678901234567890' ($ascii.GetString((ConvertFrom-Base32 -Text $rfcKeyBase32)))
+    Assert-SelfTestEqual 'the RFC key in base32 decodes to the RFC key' '12345678901234567890' ($ascii.GetString((ConvertFrom-Base32 -Text $rfcKeyBase32)))
     $keyParam = '{0}={1}' -f 'secret', $rfcKeyBase32
     $uri = 'otpauth://totp/Example:someone%40example.invalid?' + $keyParam + '&issuer=Example'
     $parsed = Read-OtpAuthUri -Uri $uri
-    Check 'URI: defaults are SHA1, 6 digits, 30 s' 'SHA1/6/30' ("$($parsed.Algorithm)/$($parsed.Digits)/$($parsed.Period)")
-    Check 'URI: the issuer is read' 'Example' $parsed.Issuer
-    Check 'URI: the code at T=59 is the RFC one' '287082' (Get-TotpValue -Key $parsed.Key -UnixSeconds 59)
-    Check 'URI: explicit SHA1/6/30 is accepted' 'SHA1' ((Read-OtpAuthUri -Uri ($uri + '&algorithm=sha1&digits=6&period=30')).Algorithm)
-    CheckThrows 'URI: SHA256 is refused' { Read-OtpAuthUri -Uri ($uri + '&algorithm=SHA256') } '*HMAC-SHA1 only*'
-    CheckThrows 'URI: 8 digits are refused' { Read-OtpAuthUri -Uri ($uri + '&digits=8') } '*6-digit codes only*'
-    CheckThrows 'URI: a 60 s period is refused' { Read-OtpAuthUri -Uri ($uri + '&period=60') } '*30 seconds only*'
-    CheckThrows 'URI: hotp is refused' { Read-OtpAuthUri -Uri ($uri -replace '^otpauth://totp/', 'otpauth://hotp/') } "*only 'totp'*"
-    CheckThrows 'URI: no key is refused' { Read-OtpAuthUri -Uri 'otpauth://totp/Example:x?issuer=Example' } '*carries no key*'
-    CheckThrows 'URI: a short key is refused' { Read-OtpAuthUri -Uri ('otpauth://totp/x?' + ('{0}={1}' -f 'secret', 'MZXW6YTB')) } '*at least 128 bits*'
-    CheckThrows 'URI: not a URI at all is refused, without quoting it' { Read-OtpAuthUri -Uri 'GEZDGNBVGY3TQOJQ' } '*not shown*'
+    Assert-SelfTestEqual 'URI: defaults are SHA1, 6 digits, 30 s' 'SHA1/6/30' ("$($parsed.Algorithm)/$($parsed.Digits)/$($parsed.Period)")
+    Assert-SelfTestEqual 'URI: the issuer is read' 'Example' $parsed.Issuer
+    Assert-SelfTestEqual 'URI: the code at T=59 is the RFC one' '287082' (Get-TotpValue -Key $parsed.Key -UnixSeconds 59)
+    Assert-SelfTestEqual 'URI: explicit SHA1/6/30 is accepted' 'SHA1' ((Read-OtpAuthUri -Uri ($uri + '&algorithm=sha1&digits=6&period=30')).Algorithm)
+    Assert-SelfTestThrows 'URI: SHA256 is refused' { Read-OtpAuthUri -Uri ($uri + '&algorithm=SHA256') } 'HMAC-SHA1 only'
+    Assert-SelfTestThrows 'URI: 8 digits are refused' { Read-OtpAuthUri -Uri ($uri + '&digits=8') } '6-digit codes only'
+    Assert-SelfTestThrows 'URI: a 60 s period is refused' { Read-OtpAuthUri -Uri ($uri + '&period=60') } '30 seconds only'
+    Assert-SelfTestThrows 'URI: hotp is refused' { Read-OtpAuthUri -Uri ($uri -replace '^otpauth://totp/', 'otpauth://hotp/') } 'only ''totp'''
+    Assert-SelfTestThrows 'URI: no key is refused' { Read-OtpAuthUri -Uri 'otpauth://totp/Example:x?issuer=Example' } 'carries no key'
+    Assert-SelfTestThrows 'URI: a short key is refused' { Read-OtpAuthUri -Uri ('otpauth://totp/x?' + ('{0}={1}' -f 'secret', 'MZXW6YTB')) } 'at least 128 bits'
+    Assert-SelfTestThrows 'URI: not a URI at all is refused, without quoting it' { Read-OtpAuthUri -Uri 'GEZDGNBVGY3TQOJQ' } 'not shown'
 
     # Which file, by account - names only, no file is read.
     $entries = @(
         [pscustomobject]@{ File = 'exchange-credentials.json'; Account = 'mailbox@example.invalid' },
         [pscustomobject]@{ File = 'exchange-credentials-test.json'; Account = 'Test-Box@example.invalid' }
     )
-    Check 'no -Account reads the original file' 'exchange-credentials.json' (Select-ExchangeCredentialFile -Entries $entries -Account '')
-    Check '-Account picks the file naming it' 'exchange-credentials-test.json' (Select-ExchangeCredentialFile -Entries $entries -Account 'test-box@example.invalid')
-    Check '-Account picks the original file by its account too' 'exchange-credentials.json' (Select-ExchangeCredentialFile -Entries $entries -Account 'MAILBOX@example.invalid')
-    CheckThrows '-Account naming no file is refused' { Select-ExchangeCredentialFile -Entries $entries -Account 'nobody@example.invalid' } '*names the account*'
-    CheckThrows 'two files naming one account are refused' { Select-ExchangeCredentialFile -Entries ($entries + [pscustomobject]@{ File = 'exchange-credentials-copy.json'; Account = 'mailbox@example.invalid' }) -Account 'mailbox@example.invalid' } '*refusing to choose*'
-    CheckThrows 'no original file and no -Account is refused' { Select-ExchangeCredentialFile -Entries @($entries[1]) -Account '' } '*without -Account*'
+    Assert-SelfTestEqual 'no -Account reads the original file' 'exchange-credentials.json' (Select-ExchangeCredentialFile -Entries $entries -Account '')
+    Assert-SelfTestEqual '-Account picks the file naming it' 'exchange-credentials-test.json' (Select-ExchangeCredentialFile -Entries $entries -Account 'test-box@example.invalid')
+    Assert-SelfTestEqual '-Account picks the original file by its account too' 'exchange-credentials.json' (Select-ExchangeCredentialFile -Entries $entries -Account 'MAILBOX@example.invalid')
+    Assert-SelfTestThrows '-Account naming no file is refused' { Select-ExchangeCredentialFile -Entries $entries -Account 'nobody@example.invalid' } 'names the account'
+    Assert-SelfTestThrows 'two files naming one account are refused' { Select-ExchangeCredentialFile -Entries ($entries + [pscustomobject]@{ File = 'exchange-credentials-copy.json'; Account = 'mailbox@example.invalid' }) -Account 'mailbox@example.invalid' } 'refusing to choose'
+    Assert-SelfTestThrows 'no original file and no -Account is refused' { Select-ExchangeCredentialFile -Entries @($entries[1]) -Account '' } 'without -Account'
 
     # -AddressOf (Q189 (b)): the account field of exactly the file named, and only a credential file's.
-    Check '-AddressOf gives the account the file names' 'Test-Box@example.invalid' (Select-AccountAddress -Entries $entries -File 'exchange-credentials-test.json')
-    Check '-AddressOf ignores the case of the file name' 'mailbox@example.invalid' (Select-AccountAddress -Entries $entries -File 'Exchange-Credentials.json')
-    CheckThrows '-AddressOf refuses a file that is not there' { Select-AccountAddress -Entries $entries -File 'exchange-credentials-other.json' } 'No exchange-credentials-other.json*'
-    CheckThrows '-AddressOf refuses any other file of live-fixtures' { Select-AccountAddress -Entries $entries -File 'live-test-settings.json' } '*is not an Exchange credential file*'
-    CheckThrows '-AddressOf refuses a path' { Select-AccountAddress -Entries $entries -File '..\exchange-credentials.json' } '*is not an Exchange credential file*'
-    CheckThrows '-AddressOf refuses a file without an account' { Select-AccountAddress -Entries @([pscustomobject]@{ File = 'exchange-credentials.json'; Account = '' }) -File 'exchange-credentials.json' } '*has no "account" field*'
+    Assert-SelfTestEqual '-AddressOf gives the account the file names' 'Test-Box@example.invalid' (Select-AccountAddress -Entries $entries -File 'exchange-credentials-test.json')
+    Assert-SelfTestEqual '-AddressOf ignores the case of the file name' 'mailbox@example.invalid' (Select-AccountAddress -Entries $entries -File 'Exchange-Credentials.json')
+    Assert-SelfTestThrows '-AddressOf refuses a file that is not there' { Select-AccountAddress -Entries $entries -File 'exchange-credentials-other.json' } 'No exchange-credentials-other.json'
+    Assert-SelfTestThrows '-AddressOf refuses any other file of live-fixtures' { Select-AccountAddress -Entries $entries -File 'live-test-settings.json' } 'is not an Exchange credential file'
+    Assert-SelfTestThrows '-AddressOf refuses a path' { Select-AccountAddress -Entries $entries -File '..\exchange-credentials.json' } 'is not an Exchange credential file'
+    Assert-SelfTestThrows '-AddressOf refuses a file without an account' { Select-AccountAddress -Entries @([pscustomobject]@{ File = 'exchange-credentials.json'; Account = '' }) -File 'exchange-credentials.json' } 'has no "account" field'
 
     # The shape: the TOTP URI is required only for a code.
     $noTotp = [pscustomobject]@{ account = 'a@example.invalid'; passwordDpapi = 'x'; totpUriDpapi = '' }
     $withTotp = [pscustomobject]@{ account = 'a@example.invalid'; passwordDpapi = 'x'; totpUriDpapi = 'y' }
-    Check 'a password-only file is complete for a sign-in' 0 (Get-CredentialShapeProblems -Json $noTotp -NeedTotp $false).Count
-    Check 'but not for a code' 'totpUriDpapi' ((Get-CredentialShapeProblems -Json $noTotp -NeedTotp $true) -join ',')
-    Check 'a file without a password is incomplete' 'passwordDpapi' ((Get-CredentialShapeProblems -Json ([pscustomobject]@{ account = 'a@example.invalid' }) -NeedTotp $false) -join ',')
-    Check 'an empty TOTP field is no TOTP' $false (Test-CredentialHasTotp -Json $noTotp)
-    Check 'an absent TOTP field is no TOTP' $false (Test-CredentialHasTotp -Json ([pscustomobject]@{ account = 'a@example.invalid'; passwordDpapi = 'x' }))
-    Check 'a filled TOTP field is a TOTP' $true (Test-CredentialHasTotp -Json $withTotp)
+    Assert-SelfTestEqual 'a password-only file is complete for a sign-in' 0 (Get-CredentialShapeProblems -Json $noTotp -NeedTotp $false).Count
+    Assert-SelfTestEqual 'but not for a code' 'totpUriDpapi' ((Get-CredentialShapeProblems -Json $noTotp -NeedTotp $true) -join ',')
+    Assert-SelfTestEqual 'a file without a password is incomplete' 'passwordDpapi' ((Get-CredentialShapeProblems -Json ([pscustomobject]@{ account = 'a@example.invalid' }) -NeedTotp $false) -join ',')
+    Assert-SelfTestEqual 'an empty TOTP field is no TOTP' $false (Test-CredentialHasTotp -Json $noTotp)
+    Assert-SelfTestEqual 'an absent TOTP field is no TOTP' $false (Test-CredentialHasTotp -Json ([pscustomobject]@{ account = 'a@example.invalid'; passwordDpapi = 'x' }))
+    Assert-SelfTestEqual 'a filled TOTP field is a TOTP' $true (Test-CredentialHasTotp -Json $withTotp)
 
     # SecureString round trip, in memory.
     $ss = New-Object System.Security.SecureString
     foreach ($ch in 'abc'.ToCharArray()) { $ss.AppendChar($ch) }
-    Check 'SecureString reads back in memory' 'abc' (ConvertFrom-SecureStringInMemory -Secure $ss)
+    Assert-SelfTestEqual 'SecureString reads back in memory' 'abc' (ConvertFrom-SecureStringInMemory -Secure $ss)
 
-    Write-Host ''
-    Write-Host "$script:passes passed, $script:failures failed."
-    if ($script:failures -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # =============================================================================================

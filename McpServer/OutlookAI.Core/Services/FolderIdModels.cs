@@ -27,6 +27,12 @@ namespace OutlookAI.Core.Services
         /// <summary>True when the walk refused folders deeper than its depth guard.</summary>
         public bool? DepthLimitReached { get; set; }
 
+        /// <summary>
+        /// The stores that would not open, each as its label and what it answered (question 243): not walked, so a
+        /// folder in one is neither found nor ruled out. Null when every store of the walk opened.
+        /// </summary>
+        public IReadOnlyList<string>? StoresUnopened { get; set; }
+
         /// <summary>What to do next, present only when something needs saying.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
