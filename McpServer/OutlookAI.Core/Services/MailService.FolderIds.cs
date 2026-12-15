@@ -296,6 +296,12 @@ namespace OutlookAI.Core.Services
                 return "Outlook did not answer when asked for its stores (" + ex.GetType().Name + ")";
             }
 
+            if (ex is OutlookUnavailableException)
+            {
+                return "Outlook is not answering - it is not running or could not be reached ("
+                    + (string.IsNullOrEmpty(ex.Message) ? ex.GetType().Name : ex.Message.TrimEnd('.')) + ")";
+            }
+
             return "Outlook's store list could not be read ("
                 + (ex is System.Runtime.InteropServices.COMException
                     ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))

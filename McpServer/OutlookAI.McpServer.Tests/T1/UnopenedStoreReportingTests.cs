@@ -175,7 +175,7 @@ public sealed class UnopenedStoreReportingTests
         Assert.Contains("MAPI_E_LOGON_FAILED", failed, StringComparison.Ordinal);
 
         string unavailable = MailService.DescribeStoreProbeFailure(new OutlookUnavailableException("not attached"), 5000);
-        Assert.Contains("OutlookUnavailableException (not attached)", unavailable, StringComparison.Ordinal);
+        Assert.StartsWith("Outlook is running but OutlookAI could not attach to it to read its store list (not attached)", unavailable, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -201,6 +201,9 @@ public sealed class UnopenedStoreReportingTests
         string failed = MailService.DescribeStoreListUnavailable(new COMException("x", unchecked((int)0x8004011D)));
         Assert.StartsWith("Outlook's store list could not be read (", failed, StringComparison.Ordinal);
         Assert.Contains("MAPI_E_FAILONEPROVIDER", failed, StringComparison.Ordinal);
+        Assert.Equal(
+            "Outlook is not answering - it is not running or could not be reached (not attached)",
+            MailService.DescribeStoreListUnavailable(new OutlookUnavailableException("not attached.")));
     }
 
     // ============================================================== a located hit (243 (c))
