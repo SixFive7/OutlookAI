@@ -54,8 +54,11 @@ namespace OutlookAI.TaskPane
         /// <summary>Whether the Codex line shows a problem, for its colour; kept so a theme switch keeps it.</summary>
         private bool _codexProblem;
 
-        /// <summary>The RegisterAI version of the last reading shown, which decides the approval note.</summary>
+        /// <summary>The RegisterAI version of the last reading shown, for the approval note.</summary>
         private string _registerAiVersion;
+
+        /// <summary>Whether the RegisterAI of the last reading shown sets Codex's approval line.</summary>
+        private bool _registerAiTakesCodexOptions;
 
         private void BuildChatGptControls()
         {
@@ -160,7 +163,7 @@ namespace OutlookAI.TaskPane
                 : chkCodexApprove.CheckState == CheckState.Checked
                     ? "Ticked: OutlookAI keeps default_tools_approval_mode = \"approve\" on its Codex entry, so no tool of OutlookAI's asks first."
                     : "Cleared: OutlookAI keeps the approval line off its Codex entry, so Codex asks as it is set to.";
-            string can = RegisterAiCodexOptions.IsSupportedBy(_registerAiVersion)
+            string can = _registerAiTakesCodexOptions
                 ? ""
                 : " The RegisterAI this OutlookAI carries" + (string.IsNullOrEmpty(_registerAiVersion) ? "" : " (" + _registerAiVersion + ")")
                   + " cannot set that line yet, so OutlookAI leaves it as it is for now and applies this choice once a RegisterAI that can is installed.";
@@ -329,6 +332,7 @@ namespace OutlookAI.TaskPane
                 }
 
                 _registerAiVersion = reading.Version;
+                _registerAiTakesCodexOptions = reading.TakesCodexOptions || RegisterAiCodexOptions.IsSupportedBy(reading.Version);
                 ShowApprovalNote();
 
                 bool wanted = chkCodexRegistered.Checked;

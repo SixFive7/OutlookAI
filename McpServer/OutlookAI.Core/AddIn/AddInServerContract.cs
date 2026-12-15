@@ -245,6 +245,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: the version that RegisterAI gave in its answer, or empty.</summary>
         public const string McpClientsStatusVersionValueName = "StatusVersion";
 
+        /// <summary>DWORD: 1 when that RegisterAI takes Codex's approval line and timeouts.</summary>
+        public const string McpClientsStatusTakesCodexOptionsValueName = "StatusTakesCodexOptions";
+
         // And on each client's subkey, what the reading found for that client:
 
         /// <summary>String: RegisterAI's state word for the client's entry.</summary>

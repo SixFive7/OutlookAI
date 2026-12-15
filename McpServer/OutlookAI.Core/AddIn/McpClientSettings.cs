@@ -187,17 +187,22 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// THE SEAM FOR REGISTERAI 0.4.0 (the coordinator, 2026-12-15): the options that set Codex's approval
     /// line and timeouts, in one place. RegisterAI 0.3.0, which this OutlookAI carries, has none of them,
-    /// and refuses a command line it does not know - so they are passed only to a RegisterAI whose answer
-    /// gives a version that has them, and only for a value that is set. Moving to the release that has
-    /// them is the pin in <c>Testbed/host/Publish-AddInPayload.ps1</c> and <c>Testbed/MEDIA.md</c>, and,
-    /// should its names differ from the plan, the names below.
+    /// and refuses a command line it does not know - so they are passed only to a RegisterAI that has them
+    /// (<see cref="TakenBy"/>), and only for a value that is set. Moving to the release that has them is the
+    /// pin in <c>Testbed/host/Publish-AddInPayload.ps1</c> and <c>Testbed/MEDIA.md</c>.
     /// <para>
-    /// As planned on 2026-12-15 (RegisterAI's working tree, not a release): <c>--codex-tool-approval</c>
-    /// takes <c>auto</c>, <c>prompt</c>, <c>writes</c>, <c>approve</c> or <c>unset</c>, case-sensitive;
-    /// the two timeouts take whole seconds from 1 to 86400 or <c>unset</c>; an option left out leaves its
-    /// key as it is, and a needed re-add keeps the old entry's values for keys the call does not name. They
-    /// are refused for Claude Code and on <c>status</c>, and <c>status</c> reports the three keys in a
-    /// <c>codex</c> object on each own entry. A write of them alone is the action <c>updated</c>.
+    /// The shape is RegisterAI's commit 4f9b5e7 of 2026-12-15, committed and not yet released, as the
+    /// coordinating chat relayed it: <c>register</c> takes <c>--codex-tool-approval</c> with <c>auto</c>,
+    /// <c>prompt</c>, <c>writes</c>, <c>approve</c> or <c>unset</c>, case-sensitive, and the two timeouts with
+    /// whole seconds from 1 to 86400 or <c>unset</c>; an option left out leaves its key alone. A wrong word, a
+    /// bad number, an option twice, or one on a run without Codex, at project scope, on <c>status</c> or on
+    /// <c>unregister</c> is a usage error, exit 2. Every result carries <c>codex</c>, null or the three keys
+    /// and an error; a write of the settings alone is the action <c>updated</c>, and a setting that did not
+    /// take is the advice <c>codex-settings-not-set</c> beside the entry's own action. It writes through
+    /// <c>codex app-server</c>, only when a value differs, reads each back with <c>codex mcp get</c>, keeps
+    /// the old values a rewrite of our entry does not name, and counts our entry spelled another way as
+    /// current. Measured there at codex 0.178: an add with three settings 1.18 s, the same again 0.22 s,
+    /// one setting changed 0.55 s.
     /// </para>
     /// </summary>
     public static class RegisterAiCodexOptions
@@ -246,9 +251,18 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether the RegisterAI that wrote <paramref name="document"/> takes the options: its results carry
+        /// the member <c>codex</c>, which 0.3.0 never writes, or its version is one that has them. Passing
+        /// them to a RegisterAI without them fails the whole command line, so anything else does not.
+        /// </summary>
+        public static bool TakenBy(RegisterAiDocument? document)
+        {
+            return document != null && (document.CarriesCodexSettings || IsSupportedBy(document.Version));
+        }
+
+        /// <summary>
         /// Whether a RegisterAI that gave <paramref name="version"/> in its answer takes the options. A
-        /// version that cannot be read does not: passing them to a RegisterAI without them fails the whole
-        /// command line.
+        /// version that cannot be read does not.
         /// </summary>
         public static bool IsSupportedBy(string? version)
         {

@@ -408,6 +408,18 @@ public sealed class McpClientReconcilerTests
     }
 
     [Fact]
+    public void ARegisterAiThatWritesTheCodexMemberIsGivenTheLine_WhateverItsReleaseIsNumbered()
+    {
+        using var install = new InstalledServer();
+        var tool = Tool(Docs.Status(Docs.Entry("ours", install.Server), Docs.Entry("absent"), version: "0.3.1", codexMembers: true),
+            (verb, client) => Docs.Change(verb, "added", Docs.Entry("absent"), Docs.Entry("ours", install.Server, Docs.CodexKeys("approve")), client: client, version: "0.3.1"));
+
+        Reconcile(McpClientPass.Launch, install.Dir, tool, ApproveCodex);
+
+        Assert.Equal(McpClientRegistrar.RegisterArguments(McpClients.Codex, install.Dir, new[] { RegisterAiCodexOptions.ToolApprovalOption, "approve" }), tool.Calls[1]);
+    }
+
+    [Fact]
     public void ALeftAloneLinePassesNoOption_SoAHandWrittenApproveStays()
     {
         using var install = new InstalledServer();

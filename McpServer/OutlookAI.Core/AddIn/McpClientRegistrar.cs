@@ -229,9 +229,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>One <c>status</c> run of RegisterAI: every app's reading, or why there is none.</summary>
     public sealed class McpClientStatusReading
     {
-        public McpClientStatusReading(string registerAi, bool answered, string? problem, IReadOnlyList<McpClientReading> readings, string? version = null)
+        public McpClientStatusReading(string registerAi, bool answered, string? problem, IReadOnlyList<McpClientReading> readings, string? version = null, bool takesCodexOptions = false)
         {
             Version = version;
+            TakesCodexOptions = takesCodexOptions;
             RegisterAi = registerAi;
             Answered = answered;
             Problem = problem;
@@ -243,6 +244,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The version it gave for itself, or null.</summary>
         public string? Version { get; }
+
+        /// <summary>Whether that RegisterAI takes Codex's approval line and timeouts (<see cref="RegisterAiCodexOptions.TakenBy"/>).</summary>
+        public bool TakesCodexOptions { get; }
 
         /// <summary>Whether it answered. When it did not, nothing is known about any app - which is not "nothing registered".</summary>
         public bool Answered { get; }
@@ -443,7 +447,7 @@ namespace OutlookAI.Core.AddIn
                     result.Before.Codex?.ToolApproval));
             }
 
-            return new McpClientStatusReading(executable, true, null, readings, document.Version);
+            return new McpClientStatusReading(executable, true, null, readings, document.Version, RegisterAiCodexOptions.TakenBy(document));
         }
 
         /// <summary>One sentence about one app's reading, for OutlookAI Settings.</summary>
