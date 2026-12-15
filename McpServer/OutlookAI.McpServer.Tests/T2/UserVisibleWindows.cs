@@ -17,7 +17,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the window's kind reduced to the test tag and a hash - never a subject - its process, its rectangle,
 /// whether DWM cloaks it or it is minimised, and when it was read. The windows come from
 /// <see cref="ComposeSurface.UserVisibleWindowHandles"/>, the count's own filter; each listing says when
-/// the count taken a moment before and the list disagree.
+/// the count taken a moment before and the list disagree, and names beside them Outlook's visible tooltips
+/// and their shadows, which the count skips (Q230 (a)), so that a run shows the skip at work.
 /// </summary>
 internal static class UserVisibleWindows
 {
@@ -49,6 +50,25 @@ internal static class UserVisibleWindows
     }
 
     /// <summary>
+    /// Outlook's visible windows the count skips by their class - a tooltip or its shadow
+    /// (<see cref="McpRegistrationDecision.IsTooltipOrItsShadow"/>) - each read at once, wherever it stands.
+    /// </summary>
+    internal static IReadOnlyList<Window> SkippedByClass()
+    {
+        DateTime at = DateTime.UtcNow;
+        List<Window> windows = new List<Window>();
+        foreach (ComposeSurface.WindowState w in ComposeSurface.SnapshotOutlookWindows())
+        {
+            if (w.Visible && McpRegistrationDecision.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
+            {
+                windows.Add(Read(w.Handle, at));
+            }
+        }
+
+        return windows;
+    }
+
+    /// <summary>
     /// The windows at one moment, one line each, with the count taken just before them: what a test found
     /// on screen as it started. Windows an earlier test left can already be showing then, and a test whose
     /// count goes from 3 to 3 passes without naming them. Starts with a line break, as
@@ -70,6 +90,7 @@ internal static class UserVisibleWindows
             text.Append(Format(w));
         }
 
+        AppendSkipped(text, SkippedByClass());
         return text.ToString();
     }
 
@@ -102,7 +123,20 @@ internal static class UserVisibleWindows
             text.Append(Format(w));
         }
 
+        AppendSkipped(text, SkippedByClass());
         return text.ToString();
+    }
+
+    /// <summary>The windows the count skipped as tooltips or their shadows, read as the listing was made.</summary>
+    private static void AppendSkipped(StringBuilder text, IReadOnlyList<Window> skipped)
+    {
+        text.Append(CultureInfo.InvariantCulture, $"{Environment.NewLine}  skipped as a tooltip or its shadow, not counted: {skipped.Count}");
+        foreach (Window w in skipped)
+        {
+            text.Append(Environment.NewLine);
+            text.Append("  skip ");
+            text.Append(Format(w));
+        }
     }
 
     /// <summary>
@@ -145,8 +179,7 @@ internal static class UserVisibleWindows
 
     private static Window Read(IntPtr handle, DateTime at)
     {
-        StringBuilder className = new StringBuilder(256);
-        _ = NativeWindows.GetClassNameW(handle, className, className.Capacity);
+        string className = NativeWindows.ClassNameOf(handle);
         int length = TestWin32.GetWindowTextLengthW(handle);
         StringBuilder title = new StringBuilder(Math.Max(length, 0) + 1);
         _ = TestWin32.GetWindowTextW(handle, title, title.Capacity);
@@ -154,6 +187,6 @@ internal static class UserVisibleWindows
         _ = NativeWindows.GetWindowRect(handle, out NativeWindows.RECT r);
         bool cloaked = TestWin32.DwmGetWindowAttribute(handle, TestWin32.DWMWA_CLOAKED, out int c, sizeof(int)) == 0 && c != 0;
         bool minimized = NativeWindows.IsIconic(handle);
-        return new Window(handle, className.ToString(), title.ToString(), (int)pid, r.Left, r.Top, r.Right, r.Bottom, cloaked, minimized, at);
+        return new Window(handle, className, title.ToString(), (int)pid, r.Left, r.Top, r.Right, r.Bottom, cloaked, minimized, at);
     }
 }
