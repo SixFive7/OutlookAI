@@ -652,7 +652,13 @@ namespace OutlookAI.Core.AddIn
 
         // ===== Readers =====
 
-        /// <summary><c>mcpServers.outlookai.command</c>, or false when there is no such string.</summary>
+        /// <summary>
+        /// <c>mcpServers.outlookai.command</c>, or false when there is no such string. Read by
+        /// <see cref="JsonTree"/>'s grammar, the one <see cref="TryValidateJsonObject"/> holds a file to, so a
+        /// text that is not JSON on the way to the command - a <c>\u</c> escape without four hexadecimal
+        /// digits, say - gives false too: every caller validates the text first. Until 2026-12-15 the
+        /// editor's own lenient reader read past such an escape.
+        /// </summary>
         public static bool TryReadServerCommand(string json, out string command)
         {
             command = "";
