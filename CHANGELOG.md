@@ -1361,6 +1361,31 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- ✅ **Fifteen scripts' self-tests assert through one strict shared set of helpers (Q232).**
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. About forty scripts test themselves with
+  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
+  `Test-Case` in 7 shapes and 29 of `Check` in 14 on 2026-12-15. They did not agree on what is equal.
+  Some took `$null` for an empty string, most took a one-item array for its item, and every one that
+  compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
+  for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
+  `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
+  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same
+  when both are `$null`, both are arrays whose items are the same one by one, or both are scalars
+  whose texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that
+  is no array or an XML node is not compared, since its text does not show what it holds. A condition
+  must be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s
+  self-test pins each of these rules. Fifteen scripts use the set, each converted in commits of its
+  own: the six in `Tools/` and the add-in installer, whose `Test-Case` had one shape, the seven
+  `Measure-*.ps1` with their `Check`, and the sixth guard, `check-wmi-queries.ps1`, which came with a
+  `Check` of its own; `Switch-AddInBuild.ps1`'s refusal checks went to `Assert-SelfTestThrows`.
+  Nineteen of their cases had passed only because the old helpers compared loosely, and now compare
+  with the value the code returns: fifteen arrays had been compared with their items joined into one
+  text, and four results that are nothing had been compared with an empty string. Two measurement
+  scripts and the WMI guard loaded the shared file after their self-test had run, and load it before
+  now. Every converted self-test counts as many assertions as before, but `Install-GitHooks.ps1`'s,
+  which counts its 27 pins too. The rest is the next batch: 11 copies of `Test-Case` and 21 of `Check`,
+  16 of them in `Testbed/host/`.
+
 - 📝 **The README and the runbook say what became of the October follow-up on folder names.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
   argument, and listed a store's name in a display path and an attachment's file name as not

@@ -149,23 +149,8 @@ function New-DefaultOutDir {
 # SELF-TEST
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
+    Start-SelfTest
 
-    # Compared with -ceq. Never -like: a bracket in a -like pattern is a character class.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
 
     Write-Host "Tools/Test-VulnerablePackages.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). No network, no dotnet."
     Write-Host ''
@@ -179,22 +164,22 @@ function Invoke-SelfTest {
   "transitivePackages":[{"id":"Example.Transitive","resolvedVersion":"1.0.0","vulnerabilities":[{"severity":"High","advisoryurl":"https://example.invalid/advisory-1"},{"severity":"Moderate","advisoryurl":"https://example.invalid/advisory-2"}]}]}]}]}
 '@
     $r = Read-VulnerabilityReport -Json $vulnerable -ExpectedSource $AdvisorySource
-    Test-Case 'a report with vulnerable packages is an answer' '' ([string]$r.Problem)
-    Test-Case 'every advisory of every package is a finding' 3 @($r.Findings).Count
-    Test-Case 'a direct package is named as such' 'Newtonsoft.Json 12.0.1 (direct, A net10.0) - High: https://github.com/advisories/GHSA-5crp-9r3c-p9vr' (Format-VulnerablePackage $r.Findings[0])
-    Test-Case 'a transitive one too' $true ($r.Findings[1].Transitive -and $r.Findings[1].Package -ceq 'Example.Transitive')
+    Assert-SelfTestEqual 'a report with vulnerable packages is an answer' '' ([string]$r.Problem)
+    Assert-SelfTestEqual 'every advisory of every package is a finding' 3 @($r.Findings).Count
+    Assert-SelfTestEqual 'a direct package is named as such' 'Newtonsoft.Json 12.0.1 (direct, A net10.0) - High: https://github.com/advisories/GHSA-5crp-9r3c-p9vr' (Format-VulnerablePackage $r.Findings[0])
+    Assert-SelfTestEqual 'a transitive one too' $true ($r.Findings[1].Transitive -and $r.Findings[1].Package -ceq 'Example.Transitive')
     $clean = '{"version":1,"parameters":"--vulnerable --include-transitive","sources":["https://api.nuget.org/v3/index.json"],"projects":[{"path":"C:/r/McpServer/A/A.csproj"}]}'
     $r = Read-VulnerabilityReport -Json $clean -ExpectedSource $AdvisorySource
-    Test-Case 'a project with no vulnerable package is clean' $true ($null -eq $r.Problem -and @($r.Findings).Count -eq 0 -and $r.Projects -eq 1)
-    Test-Case 'a source with a trailing slash still counts' $true ($null -eq (Read-VulnerabilityReport -Json ($clean.Replace('index.json"', 'index.json/"')) -ExpectedSource $AdvisorySource).Problem)
+    Assert-SelfTestEqual 'a project with no vulnerable package is clean' $true ($null -eq $r.Problem -and @($r.Findings).Count -eq 0 -and $r.Projects -eq 1)
+    Assert-SelfTestEqual 'a source with a trailing slash still counts' $true ($null -eq (Read-VulnerabilityReport -Json ($clean.Replace('index.json"', 'index.json/"')) -ExpectedSource $AdvisorySource).Problem)
 
     Write-Host ''
     Write-Host '== a run that could not ask is not a pass =='
-    Test-Case 'no output is not checked' 'no output at all' (Read-VulnerabilityReport -Json '' -ExpectedSource $AdvisorySource).Problem
-    Test-Case 'the error text an unreachable source prints is not checked' 'the output is not the JSON report' (Read-VulnerabilityReport -Json "error: Unable to load the service index for source https://nuget.invalid/v3/index.json." -ExpectedSource $AdvisorySource).Problem
-    Test-Case 'a report naming no project is not checked' 'the report names no project' (Read-VulnerabilityReport -Json '{"sources":["https://api.nuget.org/v3/index.json"],"projects":[]}' -ExpectedSource $AdvisorySource).Problem
+    Assert-SelfTestEqual 'no output is not checked' 'no output at all' (Read-VulnerabilityReport -Json '' -ExpectedSource $AdvisorySource).Problem
+    Assert-SelfTestEqual 'the error text an unreachable source prints is not checked' 'the output is not the JSON report' (Read-VulnerabilityReport -Json "error: Unable to load the service index for source https://nuget.invalid/v3/index.json." -ExpectedSource $AdvisorySource).Problem
+    Assert-SelfTestEqual 'a report naming no project is not checked' 'the report names no project' (Read-VulnerabilityReport -Json '{"sources":["https://api.nuget.org/v3/index.json"],"projects":[]}' -ExpectedSource $AdvisorySource).Problem
     $offline = '{"version":1,"sources":["C:/OutlookAI-Q5/nuget-offline"],"projects":[{"path":"C:/r/McpServer/A/A.csproj"}]}'
-    Test-Case 'silence from a feed that publishes no advisories is not checked' $true ([string](Read-VulnerabilityReport -Json $offline -ExpectedSource $AdvisorySource).Problem).Contains('proves nothing')
+    Assert-SelfTestEqual 'silence from a feed that publishes no advisories is not checked' $true ([string](Read-VulnerabilityReport -Json $offline -ExpectedSource $AdvisorySource).Problem).Contains('proves nothing')
 
     Write-Host ''
     Write-Host '== the run''s folder is claimed, never shared (New-RunDirectory, shared from ScriptHelpers.ps1) =='
@@ -204,32 +189,25 @@ function Invoke-SelfTest {
         $first = New-DefaultOutDir -Root $scratch -When $when
         $second = New-DefaultOutDir -Root $scratch -When $when
         $parent = Join-Path $scratch '.work\vulnerable-packages'
-        Test-Case 'a run that names no folder gets .work\vulnerable-packages\<time>' '20261120-101500' (Split-Path -Leaf $first)
-        Test-Case 'a second run started in the same second gets a folder of its own, <time>-2' '20261120-101500-2' (Split-Path -Leaf $second)
+        Assert-SelfTestEqual 'a run that names no folder gets .work\vulnerable-packages\<time>' '20261120-101500' (Split-Path -Leaf $first)
+        Assert-SelfTestEqual 'a second run started in the same second gets a folder of its own, <time>-2' '20261120-101500-2' (Split-Path -Leaf $second)
         $made = @(Get-ChildItem -LiteralPath $parent -Directory -Force | ForEach-Object { $_.Name } | Sort-Object)
-        Test-Case 'both are made, side by side, and no claim is left behind' '20261120-101500 | 20261120-101500-2' $made
+        Assert-SelfTestEqual 'both are made, side by side, and no claim is left behind' @('20261120-101500', '20261120-101500-2') $made
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
     # The run's code only: what follows the -SelfTest dispatch, below this function.
     $mainCode = [System.IO.File]::ReadAllText($PSCommandPath)
     $mainCode = $mainCode.Substring($mainCode.LastIndexOf('if ($SelfTest) { exit (Invoke-SelfTest) }'))
-    Test-Case 'the run claims its folder with New-DefaultOutDir when -OutDir names none, and never names one by the second itself' $true ($mainCode.Contains('if (-not $OutDir) { $OutDir = New-DefaultOutDir -Root $RepoRoot -When (Get-Date) }') -and -not $mainCode.Contains('yyyyMMdd-HHmmss'))
+    Assert-SelfTestEqual 'the run claims its folder with New-DefaultOutDir when -OutDir names none, and never names one by the second itself' $true ($mainCode.Contains('if (-not $OutDir) { $OutDir = New-DefaultOutDir -Root $RepoRoot -When (Get-Date) }') -and -not $mainCode.Contains('yyyyMMdd-HHmmss'))
 
     Write-Host ''
     Write-Host '== the repository =='
     $projects = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot $ProjectRoot) -Filter '*.csproj' -Recurse -Depth 1 -File)
-    Test-Case "there are projects under $ProjectRoot to check" $true ($projects.Count -gt 0)
+    Assert-SelfTestEqual "there are projects under $ProjectRoot to check" $true ($projects.Count -gt 0)
 
     Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
-    Write-Host ''
     Write-Host 'NOT COVERED HERE: that nuget.org answers and the projects restore - only a run on the workstation settles that.'
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ''
-        foreach ($f in $script:Failures) { Write-Host "  $f" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # =============================================================================================
