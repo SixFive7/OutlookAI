@@ -1315,7 +1315,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'refused with -Filter' $true ((Get-SignatureSettingsRefusal 'GroupPolicy' $false $true '' 'Category=Live') -like '*-Filter*')
     Assert-SelfTestEqual 'refused from a start that is not frozen' $true ((Get-SignatureSettingsRefusal 'GroupPolicy' $false $false '' '') -like '*not frozen*')
     $f = Get-LiveFilter $false '' '' $false 'GroupPolicy'
-    Assert-SelfTestEqual 'the run is narrowed to the test that measures what Outlook inserts' "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&Requires!=SearchIndex&FullyQualifiedName~$SignatureInsertsTest|True" @($f.Filter, $f.Narrowed)
+    Assert-SelfTestEqual 'the run is narrowed to the test that measures what Outlook inserts' @("Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&Requires!=SearchIndex&FullyQualifiedName~$SignatureInsertsTest", 'True') @($f.Filter, $f.Narrowed)
     Assert-SelfTestEqual 'and with -SignatureDialog to the dialog''s test' $true ((Get-LiveFilter $false '' '' $false 'GroupPolicy' $true).Filter.EndsWith("&FullyQualifiedName~$SignatureDialogTest"))
     Assert-SelfTestEqual 'and a suffix narrows it further' $true ((Get-LiveFilter $true '' '&Requires=Transport' $false 'Preference').Filter.EndsWith("&Requires=Transport&FullyQualifiedName~$SignatureInsertsTest"))
     Assert-SelfTestEqual '-SignatureDialog without -SignatureSettings is refused' $true ((Get-SignatureSettingsRefusal '' $false $true '' '' $true) -like '*-SignatureDialog without*')
@@ -1366,7 +1366,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'read and write again since decision 206 (a)' $false $FilterExchange.Contains('Writes=')
     Assert-SelfTestEqual 'and that run is not narrowed' $false $f.Narrowed
     $f = Get-LiveFilter $true '' '&Writes=Nothing' $true
-    Assert-SelfTestEqual 'past Office''s grace a suffix narrows it to LiveRunFilters.ExchangeTestAccountWritesNothing' ($FilterExchange + '&Writes=Nothing|True') @($f.Filter, $f.Narrowed)
+    Assert-SelfTestEqual 'past Office''s grace a suffix narrows it to LiveRunFilters.ExchangeTestAccountWritesNothing' @(($FilterExchange + '&Writes=Nothing'), 'True') @($f.Filter, $f.Narrowed)
     Assert-SelfTestEqual 'the Exchange VM carries its state forward by default' @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight') (Get-ExchangeStartPlan $false)
     Assert-SelfTestEqual 'and a named checkpoint is restored and its data files set aside' $true ((Get-ExchangeStartPlan $true) -contains 'set the .ost files aside')
     Assert-SelfTestEqual 'with the search index rebuilt after them, and its roots waited for after Outlook starts' 'set the .ost files aside|rebuild the search index|Outlook NOT elevated|wait for one index root per indexed store' ((@(Get-ExchangeStartPlan $true) | Select-Object -Skip 2 -First 4) -join '|')
@@ -1762,10 +1762,10 @@ STACK      the faulting thread
     $family = 'Office24ProPlus2024VL_KMS_Client_AE'
     $graceOut = "GUEST-CLOCK-BEFORE 2026-12-15T12:36:58.0000000Z UTC`r`nOFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=43200 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1`r`nGUEST-CLOCK-AFTER 2026-12-15T12:37:01.0000000Z UTC`r`n"
     $grace = Read-OfficeLicence $graceOut $readAt
-    Assert-SelfTestEqual 'a grace with minutes left is a grace, to the minute it ends, with the re-arms left' "grace|2|0x4004F00C|43200|2027-01-14T12:37:00.0000000Z|1|$family|" @($grace.State, $grace.Status, $grace.Reason, $grace.GraceMinutes, $grace.GraceEndsUtc.ToString('o'), $grace.ReArms, $grace.Family, $grace.Why)
+    Assert-SelfTestEqual 'a grace with minutes left is a grace, to the minute it ends, with the re-arms left' @('grace', '2', '0x4004F00C', '43200', '2027-01-14T12:37:00.0000000Z', '1', $family, '') @($grace.State, $grace.Status, $grace.Reason, $grace.GraceMinutes, $grace.GraceEndsUtc.ToString('o'), $grace.ReArms, $grace.Family, $grace.Why)
     Assert-SelfTestEqual 'its summary line gives the days left, the day it ends and the re-arms left' "licence    in Office's grace: 30.0 day(s) left, to about 2027-01-14 12:37 UTC; 1 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)" (Format-OfficeLicenceLine $grace $false)
     $kept = Get-OfficeLicenceFilter $FilterExchange $grace
-    Assert-SelfTestEqual 'and in the grace the filter stays as it is' "$FilterExchange|False" @($kept.Filter, $kept.Narrowed)
+    Assert-SelfTestEqual 'and in the grace the filter stays as it is' @($FilterExchange, 'False') @($kept.Filter, $kept.Narrowed)
     $graceJson = New-OfficeLicenceJson $grace $false
     Assert-SelfTestEqual 'summary.json records the state, the days, the end, the re-arms, and that it did not narrow the run' @('grace', '30', '2027-01-14T12:37:00.0000000Z', '1', 'False') @($graceJson['state'], $graceJson['graceDays'], $graceJson['graceEndsUtc'], $graceJson['reArmsLeft'], $graceJson['narrowedTheRun'])
     $low = Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=3680 appReArms=2 skuReArms=2 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
@@ -1774,14 +1774,14 @@ STACK      the faulting thread
     $expired = Read-OfficeLicence $expiredOut $readAt
     Assert-SelfTestEqual 'notifications are past the grace' @('expired', '5', '0xC004F056', '0', '3') @($expired.State, $expired.Status, $expired.Reason, $expired.GraceMinutes, $expired.ReArms)
     $past = Get-OfficeLicenceFilter $FilterExchange $expired
-    Assert-SelfTestEqual 'past it the Exchange VM''s filter keeps to the tests that write nothing' "$FilterExchange&Writes=Nothing|True" @($past.Filter, $past.Narrowed)
+    Assert-SelfTestEqual 'past it the Exchange VM''s filter keeps to the tests that write nothing' @("$FilterExchange&Writes=Nothing", 'True') @($past.Filter, $past.Narrowed)
     Assert-SelfTestEqual 'which is LiveRunFilters.ExchangeTestAccountWritesNothing, as LiveRunFilters.cs makes it' $true $filters.Contains('ExchangeTestAccountWritesNothing { get; } = ExchangeTestAccount + "&" + WritesTrait + "=" + WritesNothing')
     Assert-SelfTestEqual 'and the clause is the trait and value LiveRunFilters.cs names' $true ($filters.Contains('WritesTrait = "Writes"') -and $filters.Contains('WritesNothing = "Nothing"') -and $WritesNothingClause -ceq 'Writes=Nothing')
     $again = Get-OfficeLicenceFilter $past.Filter $expired
-    Assert-SelfTestEqual 'a filter that already keeps to them is left as it is, and the licence did not narrow it' "$FilterExchange&Writes=Nothing|False|True" @($again.Filter, $again.Narrowed, $again.Already)
+    Assert-SelfTestEqual 'a filter that already keeps to them is left as it is, and the licence did not narrow it' @("$FilterExchange&Writes=Nothing", 'False', 'True') @($again.Filter, $again.Narrowed, $again.Already)
     Assert-SelfTestEqual 'a named filter is kept to them too' 'Category=Live&Requires=ConfirmedLeftover&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&Requires=ConfirmedLeftover' $expired).Filter
     Assert-SelfTestEqual 'a filter with an OR goes in brackets first, as & binds before |' '(Category=Live&FullyQualifiedName~A|FullyQualifiedName~B)&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&FullyQualifiedName~A|FullyQualifiedName~B' $expired).Filter
-    Assert-SelfTestEqual 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' @('(Category=Live&(Writes=Nothing', 'FullyQualifiedName~A))&Writes=Nothing', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
+    Assert-SelfTestEqual 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' @('(Category=Live&(Writes=Nothing|FullyQualifiedName~A))&Writes=Nothing', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
     Assert-SelfTestEqual 'and one inside brackets with no OR counts as kept' @('False', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Narrowed, (Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Already)
     Assert-SelfTestEqual 'Writes!=Nothing is not the clause' $true (Get-OfficeLicenceFilter 'Category=Live&Writes!=Nothing' $expired).Narrowed
     Assert-SelfTestEqual 'the summary line says it is past the grace, that the run kept to them, and what is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; 3 re-arm(s) left - re-arm it (TODO.md)" (Format-OfficeLicenceLine $expired $true)
@@ -1792,12 +1792,12 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'a grace at no minutes is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
     Assert-SelfTestEqual 'unlicensed is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=0 reason=0xC004F014 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
     $activated = Read-OfficeLicence "OFFICE-LICENCE-ROW status=1 reason=0x00000000 graceMinutes=259200 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
-    Assert-SelfTestEqual 'activated is activated, whatever its renewal countdown says' @('licensed', '') @($activated.State, $activated.GraceEndsUtc)
+    Assert-SelfTestEqual 'activated is activated, whatever its renewal countdown says' @('licensed', $null) @($activated.State, $activated.GraceEndsUtc)
     Assert-SelfTestEqual 'and leaves the filter' $false (Get-OfficeLicenceFilter $FilterExchange $activated).Narrowed
     Assert-SelfTestEqual 'its summary line says so' 'licence    Office is activated (LicenseStatus 1, reason 0x00000000)' (Format-OfficeLicenceLine $activated $false)
     $noRow = Read-OfficeLicence "OFFICE-LICENCE-ROWS 0`r`n" $readAt
     Assert-SelfTestEqual 'no row is NOT READ - neither past the grace nor fine' @('unread', 'the guest''s query returned no licence row') @($noRow.State, $noRow.Why)
-    Assert-SelfTestEqual 'and leaves the filter as it is' "$FilterExchange|False" @((Get-OfficeLicenceFilter $FilterExchange $noRow).Filter, (Get-OfficeLicenceFilter $FilterExchange $noRow).Narrowed)
+    Assert-SelfTestEqual 'and leaves the filter as it is' @($FilterExchange, 'False') @((Get-OfficeLicenceFilter $FilterExchange $noRow).Filter, (Get-OfficeLicenceFilter $FilterExchange $noRow).Narrowed)
     Assert-SelfTestEqual 'the query''s error goes with it' @('unread', 'the guest''s query returned no licence row (Invalid class)') @((Read-OfficeLicence "OFFICE-LICENCE-ERROR Invalid class `r`nOFFICE-LICENCE-ROWS 0" $readAt).State, (Read-OfficeLicence "OFFICE-LICENCE-ERROR Invalid class `r`nOFFICE-LICENCE-ROWS 0" $readAt).Why)
     Assert-SelfTestEqual 'an output with no reading at all is NOT READ too' @('unread', 'the guest''s output holds no licence reading') @((Read-OfficeLicence 'GUEST-CALL-THREW: The pipe has been ended.' $readAt).State, (Read-OfficeLicence 'GUEST-CALL-THREW: The pipe has been ended.' $readAt).Why)
     Assert-SelfTestEqual 'a status this run does not know is NOT READ' @('unread', 'LicenseStatus 7 is none this run knows') @((Read-OfficeLicence "OFFICE-LICENCE-ROW status=7 reason=0x00000000 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "OFFICE-LICENCE-ROW status=7 reason=0x00000000 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).Why)
