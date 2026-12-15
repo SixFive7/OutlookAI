@@ -487,6 +487,151 @@ function ConvertTo-SelfTestText {
     return [string] $Value
 }
 
+# THE SHARED ASSERTIONS (Q232 (1), decided on the maintainer's behalf on 2026-11-30): one strict set, in
+# place of the Test-Case and Check helpers the self-tests each defined - 18 and 27 copies in 7 and 14 shapes
+# on 2026-12-15 - which did not agree on what is equal: some took $null for '', most a one-item array for its
+# item, and every one that compared text did it with -ceq. A self-test calls Start-SelfTest, then
+# Assert-SelfTestEqual and Assert-SelfTestTrue, and returns or exits with what Complete-SelfTest returns.
+# The tally is $script:SelfTestChecks and $script:SelfTestFailures, in the calling script's scope. What the
+# two assertions decide is Get-SelfTestMismatch and Get-SelfTestConditionMismatch, which say nothing and
+# count nothing, so a self-test can pin them; Tools/Install-GitHooks.ps1's does.
+
+# The type of the first value in $Value, or in an array's items, whose text would not show what it holds: a
+# dictionary, a list that is no array, an XML node - each reads as its type name or as its items run
+# together, so two different ones would read alike. $null when every value reads as what it is.
+function Get-SelfTestUnreadableType {
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [string]) { return $null }
+    if ($Value -is [System.Array]) {
+        foreach ($item in $Value) {
+            $type = Get-SelfTestUnreadableType $item
+            if ($null -ne $type) { return $type }
+        }
+        return $null
+    }
+    if ($Value -is [System.Collections.IEnumerable]) { return $Value.GetType().ToString() }
+    return $null
+}
+
+# Whether two values are the same, strictly: both $null; or both arrays of the same length whose items are
+# the same, one by one; or two scalars whose texts are the same character for character. So $null, '' and an
+# empty array are three different values, a one-item array is not its item, and the string '[a, b]' is not
+# the array a, b, though ConvertTo-SelfTestText writes them alike. Character for character, not -ceq: -ceq
+# compares as a language does, and took 'ab' with a soft hyphen in it for 'ab' under both shells, and with a
+# zero-width space in it under PowerShell 7 alone (measured 2026-12-15). A scalar is compared by its text, so
+# 3 and '3' are the same, and so are $true and 'True'.
+function Test-SelfTestSame {
+    param($Expected, $Actual)
+
+    if ($null -eq $Expected -or $null -eq $Actual) { return ($null -eq $Expected -and $null -eq $Actual) }
+    $expectedIsArray = $Expected -is [System.Array]
+    $actualIsArray = $Actual -is [System.Array]
+    if ($expectedIsArray -or $actualIsArray) {
+        if (-not ($expectedIsArray -and $actualIsArray) -or $Expected.Length -ne $Actual.Length) { return $false }
+        for ($i = 0; $i -lt $Expected.Length; $i++) {
+            if (-not (Test-SelfTestSame $Expected[$i] $Actual[$i])) { return $false }
+        }
+        return $true
+    }
+    return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
+}
+
+# Whether an expected and an actual value agree (Test-SelfTestSame): $null when they do, else how they differ,
+# each written as ConvertTo-SelfTestText writes it, an empty string as ''. A value whose text would not show
+# what it holds is not compared at all: the assertion has to name its items, or its count.
+function Get-SelfTestMismatch {
+    param($Expected, $Actual)
+
+    $type = Get-SelfTestUnreadableType $Expected
+    if ($null -ne $type) { return "the expected value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    $type = Get-SelfTestUnreadableType $Actual
+    if ($null -ne $type) { return "the actual value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    if (Test-SelfTestSame $Expected $Actual) { return $null }
+
+    $expectedText = ConvertTo-SelfTestText $Expected
+    $actualText = ConvertTo-SelfTestText $Actual
+    if ($expectedText -eq '') { $expectedText = "''" }
+    if ($actualText -eq '') { $actualText = "''" }
+    $mismatch = "expected $expectedText, got $actualText"
+    if ([string]::Equals($expectedText, $actualText, [System.StringComparison]::Ordinal)) {
+        $mismatch += ' - written alike, but not the same value: $null, a string and an array never are, and an array is compared item by item'
+    }
+    return $mismatch
+}
+
+# Whether a condition holds, strictly: $null for a [bool] $true, else why not. $false fails, and so does
+# anything that is not a [bool] - a string, a number, an array, $null - which a looser check took for true or
+# false by its own rules.
+function Get-SelfTestConditionMismatch {
+    param($Condition)
+
+    if ($Condition -is [bool]) {
+        if ($Condition) { return $null }
+        return 'expected True, got False'
+    }
+    $kind = 'nothing'
+    if ($null -ne $Condition) { $kind = 'a ' + $Condition.GetType().ToString() }
+    return "expected True, got $kind, which is no bool: a condition is a comparison or a test that gives one"
+}
+
+# Starts a self-test's tally.
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+# One assertion: $Actual is what $Expected says (Get-SelfTestMismatch). Prints OK or FAIL, and counts it.
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+
+    $script:SelfTestChecks++
+    $mismatch = Get-SelfTestMismatch $Expected $Actual
+    if ($null -eq $mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $mismatch)
+}
+
+# One assertion: $Condition is a [bool] and true (Get-SelfTestConditionMismatch). Prints OK or FAIL, and
+# counts it.
+function Assert-SelfTestTrue {
+    param([string] $What, $Condition)
+
+    $script:SelfTestChecks++
+    $mismatch = Get-SelfTestConditionMismatch $Condition
+    if ($null -eq $mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $mismatch)
+}
+
+# The end of a self-test: the tally on one line, -Note after it, every failure again, and the one value it
+# returns - 0 when every assertion held, 1 when one did not, or when none ran or the tally was never started,
+# since a self-test that asserted nothing has proved nothing.
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
 # ---- The Outlook profile scripts' helpers (Q154, S7c step 3, and S7a for the hive choice and the
 # ImportPRF clearance): New-OutlookProfile.ps1, Set-DefaultOutlookProfile.ps1, New-TierProfile.ps1 and
 # Build-Corpus.ps1 each held a copy. The constants they read are the calling script's own, as $script:

@@ -1246,6 +1246,20 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- ✅ **The scripts' self-tests have one strict shared set of assertions to move to (Q232).**
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. About forty scripts test themselves with
+  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
+  `Test-Case` in 7 shapes and 27 of `Check` in 14 on 2026-12-15. They did not agree on what is equal.
+  Some took `$null` for an empty string, most took a one-item array for its item, and every one that
+  compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
+  for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
+  `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
+  `Assert-SelfTestTrue` and `Complete-SelfTest`. Two values are the same when both are `$null`, both
+  are arrays whose items are the same one by one, or both are scalars whose texts match character for
+  character, so `3` and `'3'` still agree. A dictionary, a list that is no array or an XML node is not
+  compared, since its text does not show what it holds. A condition must be a `[bool]`, and a
+  self-test that ran no assertion fails.
+
 - 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
   On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in
   the testbed's project folder, and the host's default folders were pointed at a folder kept empty on
