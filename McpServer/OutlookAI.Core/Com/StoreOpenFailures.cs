@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.Core.Com
 {
     /// <summary>
@@ -29,32 +31,13 @@ namespace OutlookAI.Core.Com
         /// <summary>MAPI_E_NETWORK_ERROR: the store's server could not be reached.</summary>
         public const int MapiENetworkError = unchecked((int)0x80040115);
 
-        private const string ComExceptionPrefix = "COMException 0x";
-
-        /// <summary>
-        /// The HRESULT a failure token carries - <c>COMException 0x80040111</c> carries 0x80040111 - or null for a
-        /// token that names no HRESULT.
-        /// </summary>
-        public static int? HResultOf(string? failure)
-        {
-            if (failure == null || !failure.StartsWith(ComExceptionPrefix, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            string hex = failure.Substring(ComExceptionPrefix.Length);
-            return hex.Length == 8 && uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint value)
-                ? unchecked((int)value)
-                : null;
-        }
-
         /// <summary>
         /// What a store's open failure means: for the errors Outlook gives a store it cannot open, in words, with the
         /// MAPI name and the code; for anything else, the failure as it was recorded.
         /// </summary>
         public static string Describe(string? failure)
         {
-            int? hresult = HResultOf(failure);
+            int? hresult = ComObjects.HResultOf(failure);
             string code = hresult.HasValue
                 ? "0x" + unchecked((uint)hresult.Value).ToString("X8", CultureInfo.InvariantCulture)
                 : string.Empty;

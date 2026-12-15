@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
@@ -473,16 +472,8 @@ namespace OutlookAI.Core.Com
                 return true;
             }
 
-            const string ComPrefix = "COMException 0x";
-            int at = failure.IndexOf(ComPrefix, StringComparison.Ordinal);
-            if (at < 0 || failure.Length < at + ComPrefix.Length + 8)
-            {
-                return false;
-            }
-
-            return int.TryParse(
-                    failure.Substring(at + ComPrefix.Length, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int hresult)
-                && IsDisconnectHResult(hresult);
+            int? hresult = AddIn.ComObjects.HResultOf(failure);
+            return hresult.HasValue && IsDisconnectHResult(hresult.Value);
         }
 
         internal static bool IsDisconnectHResult(int hresult)

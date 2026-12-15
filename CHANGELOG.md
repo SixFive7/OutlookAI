@@ -2609,7 +2609,9 @@ its mailbox tests on, and change nothing you install.
   `StoreWalkerTests` walks a store list that throws 0x80040111 at one position, and its controls
   hold a disconnect leaving the walk; `UnopenedStoreReportingTests` holds each answer above through
   the stand-in session; `ComHostProtocolTests` carries every new field across the COM host's wire;
-  and `StoreWalkPinTests` holds that no C# walks the store list but the walker.
+  and `StoreWalkPinTests` holds that no C# walks the store list but the walker. The code that reads
+  the HRESULT out of a failed call's few words, which the draft tools' "Outlook went away" check
+  read too, is one function now, `ComObjects.HResultOf`, beside the one that writes them.
 
 - 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
   Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
