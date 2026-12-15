@@ -286,6 +286,29 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
+  Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe,
+  `Measure-FolderIdResolution.ps1`, can now start Outlook itself with no window, as the MCP server
+  does, and time each store's first top-folder read; and between two markers it hands the host, the
+  test machine's network adapter can be cut and connected again. On the Exchange test machine on
+  2026-12-15 the online entry's first read took 2.2 ms, and 2.4 ms with the adapter cut before
+  Outlook noticed; no read waited. Both were local, and that entry is the automapped twin of a
+  cached mailbox, so a shared mailbox with no cached twin is still to be measured. The shared attach
+  the test scripts use starts an Outlook only when a script asks for it with `-StartWithNoWindow`.
+
+- ✅ **Live runs on the Exchange test machine show Office's grace left, and past it run only read tests.**
+  Decided by the maintainer on 2026-12-15 (220 (a)). Office there is never activated, and past its
+  30-day grace Outlook creates no item through its object model, so on 2026-11-17 every write test
+  failed at its first item. The runner now reads Office's licence on that machine before the suite,
+  after the sign-in check, with the query `Testbed/MEDIA.md` records. The summary's `licence` line
+  and summary.json's `officeLicence` give the days left, the day the grace ends and the re-arms
+  left. Past the grace a run keeps to the tests that write nothing, its filter ending in
+  `&Writes=Nothing`, and its first line says NARROWED BY OFFICE'S LICENCE; the verdict then does not
+  ask for the artifact sweep a whole run must prove. The query returns no row for a while as
+  Windows' licensing service starts, so the machine asks again for a minute, and a licence still not
+  read leaves the filter as it is and says NOT READ. The runner's `-SelfTest` pins each state, the
+  narrowing and both summary lines.
+
 - ✅ **A live test pins that an attachment's file name reaches the index, and the agent, unencoded.**
   The index writes `%`, `/`, `\`, `*` and `?` in a folder's or a store's name as codes, but not in an
   attachment's file name: `OutlookAI 50% off.txt` and `OutlookAI %2A look-alike.txt` appear in an
@@ -543,20 +566,23 @@ its mailbox tests on, and change nothing you install.
   before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
   (`Docs/research/q149-draft-text`, stage 4).
 
-- ✅ **A tested one-off took the confirmed test leftover out of the bystander mailbox's Sent Items.**
-  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in that
-  mailbox's Sent Items in July, when they still ran on his own computer. It is the only write that
-  mailbox ever gets. A new live test, which no machine's filter selects and which runs only when named,
-  finds the item by its EntryID and its exact subject, both required, moves it to the mailbox's Deleted
-  Items, checks the copy the move hands back, deletes it there, and reads both folders again. The
-  EntryID is pinned by its SHA-256, so the repository holds no identifier of the real mailbox. The count
-  tripwire, which censuses that mailbox item by item around the run, accepts exactly that departure: a
-  tagged item, by EntryID, from a folder it identified item by item, once. Any other change there still
-  fails the run. Two runs on 2026-11-18 found two things. A folder table on a cached Exchange store
-  gives a short-term id, so the first run matched nothing and changed nothing; the item's own long-term
-  id is read now. The second run moved the item to Deleted Items, but the delete there did not purge it,
-  so the tripwire failed that run on the one departure, as it should. The item waits in the bystander's
-  Deleted Items, under a new EntryID, for the maintainer's decision.
+- ✅ **A tested one-off purged the confirmed test leftover from the bystander mailbox.**
+  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
+  that mailbox's Sent Items in July, when they still ran on his own computer. It is the only write
+  that mailbox ever gets. A live test, which no machine's filter selects and which runs only when
+  named, finds the item by its EntryID and its exact subject, both required. The EntryID is pinned
+  by its SHA-256, so the repository holds no identifier of the real mailbox, and the count tripwire
+  censuses that mailbox around the run, failing any other change. Two runs on 2026-11-18 found two
+  things. A folder table on a cached Exchange store gives a short-term id, so the first run matched
+  nothing and changed nothing; the item's own long-term id is read now. The second run moved the
+  item to Deleted Items, but the delete on the copy the move handed back did not purge it, so the
+  tripwire failed that run on the one departure, as it should. On 2026-12-15, as he answered Q219
+  (a), its new EntryID in Deleted Items was read and pinned, and the purge was rebuilt to open the
+  item afresh from that folder, prove it by id, subject and folder, delete it and read back one item
+  fewer and no row with its subject. A new live test tried it in the test account first: there the
+  old sequence left its item in Deleted Items under the same id, and the new purge took its own at
+  once. Then the one-off purged the leftover: gone, Deleted Items 7 to 6, no tagged item left in the
+  bystander, every other folder unchanged. The test account's trial stays in every write run.
 
 - ✅ **A live run records the guest's clock and time zone around every call it makes into the guest.**
   In two measurement runs on a frozen-clock test machine, the machine's clock jumped about two hours
@@ -3651,9 +3677,12 @@ its mailbox tests on, and change nothing you install.
   Office's activation wizard, and the runner gives the machine its whole read-and-write selection again.
   Its first whole run made every item it tried to: 95 of 106 tests passed, the sweeps left nothing
   tagged in the test account, the count tripwire found the bystander mailbox unchanged, and none of
-  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. The
-  grace runs out again on 2026-12-18; a run after that is narrowed to the tests that write nothing with
-  `-FilterSuffix '&Writes=Nothing'` until it is re-armed.
+  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. On
+  2026-12-15, 2.56 days before that grace ran out, it was re-armed a second time (220 (a)): 30 days
+  again, to about 2027-01-14, and one re-arm left, in a checkpoint of its own that the runner now rests
+  on, `CP-11-OFFICE-REARMED-2`; an older checkpoint brings back a grace that has run out. The last
+  re-arm is due about 2027-01-14, and once the grace it gives runs out, about 2027-02-13, only a volume
+  key the maintainer supplies keeps the machine making items (220 (c)).
 
 - ✅ **The index-refile measurement no longer fails when Outlook lists a moved folder late.**
   The live test that times how fast the index follows a folder rename and move reads the folder's

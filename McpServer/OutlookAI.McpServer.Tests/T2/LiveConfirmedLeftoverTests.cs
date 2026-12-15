@@ -5,15 +5,18 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, cached Exchange, ONE-OFF: removes the one tagged leftover the maintainer confirmed by its EntryID from the
-/// Exchange VM's bystander mailbox (Q138, confirmed 2026-11-18) - the only write that mailbox ever gets - and
-/// proves it went and nothing else did.
+/// T2, cached Exchange, ONE-OFF: purges the one tagged leftover the maintainer confirmed by its EntryID from the
+/// Exchange VM's bystander mailbox's Deleted Items (Q138, confirmed 2026-11-18 in Sent Items; Q219 (a), its new
+/// EntryID in Deleted Items, 2026-12-15) - the only write that mailbox ever gets - and proves it went and nothing
+/// else did.
 /// <para>
 /// <b>Why it is a test.</b> AGENTS.md, Mailbox Safety rules 1 and 8: an item is deleted only by the project's
 /// tested helper code, run through the suite, never by hand. So the removal is
 /// <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/>, whose decisions T1 pins
-/// (<c>T1/ConfirmedLeftoverTests</c>), and it runs inside a guarded collection: the count tripwire censuses the
-/// bystander item by item before and after it, and accepts this item's departure and no other.
+/// (<c>T1/ConfirmedLeftoverTests</c>) and whose purge <c>T2/LiveDeletedItemsPurgeTests</c> tries on the test
+/// account first, and it runs inside a guarded collection: the count tripwire censuses the bystander before and
+/// after it. Deleted Items is a folder the census counts and never fails a departure from, so the purge's own
+/// read-back is the proof there: no row left with the item's subject, and the folder one item lighter.
 /// </para>
 /// <para>
 /// <b>Never in a derived filter.</b> It declares <see cref="LiveRunFilters.ConfirmedLeftover"/>, which the
@@ -57,19 +60,19 @@ public sealed class LiveConfirmedLeftoverTests
         _output.WriteLine("bystander before: " + before.ToString(CultureInfo.InvariantCulture)
             + " tagged item(s) in the folders the sweep covers");
 
-        ConfirmedLeftoverRemoval removal = LiveOutlookTestMailer.RemoveConfirmedLeftover(settings, bystander, leftover);
+        DeletedItemsPurge removal = LiveOutlookTestMailer.RemoveConfirmedLeftover(settings, bystander, leftover);
         _output.WriteLine(removal.Describe(leftover));
 
         int after = LiveArtifactSweep.CountTagged(settings, bystander);
         _output.WriteLine("bystander after: " + after.ToString(CultureInfo.InvariantCulture)
             + " tagged item(s) in the folders the sweep covers");
 
-        Assert.True(removal.Gone, "the confirmed leftover still reads back in its folder or in Deleted Items: " + removal.Describe(leftover));
-        Assert.True(removal.OtherTaggedInFolder == 0, removal.OtherTaggedInFolder.ToString(CultureInfo.InvariantCulture)
-            + " other tagged item(s) are in the leftover's folder - none was confirmed, so none was touched; they are the maintainer's to decide.");
+        Assert.True(removal.Gone, "the confirmed leftover does not read back gone from Deleted Items: " + removal.Describe(leftover));
+        Assert.True(removal.OtherTagged == 0, removal.OtherTagged.ToString(CultureInfo.InvariantCulture)
+            + " other tagged item(s) are in the bystander's Deleted Items - none was confirmed, so none was touched; they are the maintainer's to decide.");
         Assert.True(after == 0, after.ToString(CultureInfo.InvariantCulture)
             + " tagged item(s) are still in the bystander after the removal - nothing but the confirmed one is ever removed there.");
-        if (removal.Removed)
+        if (removal.Purged)
         {
             Assert.True(before == after + 1, "the removal took " + (before - after).ToString(CultureInfo.InvariantCulture)
                 + " tagged item(s) out of the bystander's sweep folders, where it must take exactly one.");
