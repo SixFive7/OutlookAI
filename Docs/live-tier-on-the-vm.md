@@ -4274,6 +4274,13 @@ between the runs and handed to each:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 11 | `85825f7`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
 | 12 | `d26300a`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
+| 13 | `8cd34f5`, the write filter narrowed to `LiveExchangeHubArtifactTests`, which writes nothing (the closing run) | carried forward, after the Q216 measurement of section 4.9 | 1 | 1 | 0 | 13 s | started by the run; no activation wizard |
+
+Run 13 closed the session: both accounts SIGNED-IN at `ExchangeConnectionMode` 700, the test account with no
+tagged item and no test folder, and the bystander with no tagged item - the first run since 2026-10-03 to find it so. Each of
+the three runs was narrowed, so none of them swept by its marker and the ledger holds them as not clean; the
+next whole run sweeps them as earlier runs, and run 13's check found nothing of theirs to take. The VM was
+saved and the lease released at 15:14.
 
 **Q219 (a): the leftover out of the bystander's Deleted Items (2026-12-15).** The maintainer's answer to
 Q219, (a): an agent reads the message's new ID, tries the purge on a test item in the test account first,
@@ -5010,6 +5017,42 @@ store has the 28-character S ID; one mailbox in two entries is listed and resolv
 entry, and `outlook_health` calls the online one a second view (decision 207 (b)); a folder without a record
 key is no folder; and the locator matches an item without a `ReceivedTime` on its `CreationTime`, nearest
 first.
+
+**The cold read, and a read with the server cut (Q216 (5), 2026-12-15, stream E2).** Decided on the
+maintainer's behalf on 2026-11-30, (1) then (5): the exception for an Outlook that says it is offline or
+disconnected stays, and a cold read is measured at the next session that restarts Outlook anyway. The probe
+gained `-StartWithNoWindow` - with no Outlook running, it starts one through the class factory, as
+`OutlookAutomation.CreateApplication` does, logs on to the default profile as `OutlookComSession` does, waits
+for the store list to stand still, and times each store's first top-folder read - and `-HostCut <folder>`, a
+read with the server unreachable: between two markers in that folder, the host disconnects the VM's network
+adapter. After runs 11 and 12 of section 4.4a, under the same lease: a graceful restart
+(`host/Restart-Guest.ps1 -Execute`), 240 s of uptime, Defender brought up to date, then the probe in session 1
+at `-RunLevel Limited`, `-Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`, READ-ONLY. (A first
+attempt a minute earlier never started: the guest-side job that runs the probe's task met the guest's script
+policy. No Outlook was started and nothing cut or read, and the second attempt ran on the same restart.)
+
+1. **The start.** The class factory started Outlook with no window - no explorer - in 4.3 s. Both accounts
+   read `ExchangeConnectionMode` 400 at first and 700 once the store list had stood still: all three stores
+   from the first reading, 21 readings a second apart.
+2. **The cold read**, each store's first `GetRootFolder()` and `EntryID` in an Outlook that had opened no
+   folder: store 3, the online automapped entry, **2.2 ms**, and the reads `GetStoreDetails` always makes before
+   it 2.6 ms; store 2 3.0 ms; store 1 42.4 ms, the probe process's first call. Later passes 2.0-2.7 ms.
+3. **The cut.** The host disconnected the adapter and signalled the probe within a second. Outlook did not
+   notice in the two seconds the reads took: the namespace and both accounts still read 700, not offline.
+   Store 3's top folder read in **2.4 ms**, later passes 2.5-3.0 ms, every other store 2.1-3.8 ms. No read
+   waited.
+4. **The reconnect.** The adapter was connected again two seconds after the cut, and the guest reached the
+   server's port 443 a second later. By then Outlook had noticed: both accounts read 400, and the reads took
+   1.1-1.9 ms. The Outlook with no window ended once the probe released it; run 13 of section 4.4a started
+   Outlook again, and its sign-in preflight passed.
+
+**What it means.** On this VM the store list's read of an online entry's top folder costs what a cached
+store's does, cold and with the server cut, and never waits: the 26 s above belong to `GetFolderFromID` of an
+id no folder has. Both reads were local - with the wire cut, no round trip to the server answers in 2.4 ms -
+and this VM's one online entry is the automapped twin of the cached test mailbox, whose folder ids open in the
+cached entry (above). So what an online-only mailbox with no cached twin pays, such as a shared mailbox
+Outlook does not cache, is still not measured; the shared test mailbox of Q109 is where it can be (TODO.md).
+The exception stays as built.
 
 ### 4.10 Waiting runs that ask Hyper-V nothing - every testbed VM, 2026-11-18
 
