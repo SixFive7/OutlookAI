@@ -476,15 +476,16 @@ namespace OutlookAI.TaskPane
             BuildChatGptControls();
 
             // --- Claude Code tab: the mail server ---
-            chkGlobalMcp = NewCheck("chkGlobalMcp", "Make available in all my Claude Code projects");
+            chkGlobalMcp = NewCheck("chkGlobalMcp", "Keep OutlookAI registered in Claude Code");
             lblGlobalMcpHelp = NewLabel(
-                "Registers the mail server in your personal Claude Code configuration, so every "
-                + "project you open can use it. Turning this off removes that entry again.",
+                "Registers the mail server in Claude Code for your Windows user, through Claude Code's own "
+                + "command line, so every project you open can use it. While this is on, OutlookAI checks the "
+                + "entry at every install, update and Outlook start and puts it back if need be; turned off, "
+                + "OutlookAI removes its own entry and keeps it out. It never changes an entry it did not write.",
                 LabelRole.Secondary, wrap: true);
             lblGlobalMcpHelp.Name = "lblGlobalMcpHelp";
-            // Always visible: "connected and pointing at the right place" is worth stating,
-            // not just its absence. Dynamic, because its colour says whether it is a problem
-            // and RefreshMcpLine owns that.
+            // Always visible: what the last check found is worth stating, not just a problem.
+            // Dynamic, because its colour says whether it is a problem and RefreshMcpLine owns that.
             lblMcp = NewLabel("", LabelRole.Dynamic, wrap: true);
             lblMcp.Name = "lblMcp";
             btnAddProject = NewButton("Add to a specific project…", "btnAddProject");
@@ -1142,10 +1143,11 @@ namespace OutlookAI.TaskPane
 
             // Same button, same promise as before: re-check the Outlook tuning AND the
             // mail-server registration, so a drift the user just fixed (installing the runtime,
-            // say) is picked up without restarting Outlook. Neither throws out of its public
-            // surface.
+            // say) is picked up without restarting Outlook. The registration runs RegisterAI, so it
+            // goes to the thread pool and repaints its lines when it is back. Neither throws out of
+            // its public surface.
             OutlookTuningService.ReconcileFromUi();
-            McpRegistrationService.Reconcile();
+            ReconcileClientsNow();
             RefreshFromState();
 
             if (HasChanges())
@@ -1350,28 +1352,21 @@ namespace OutlookAI.TaskPane
             ClaudeService.SetAutoChooseSignature(chkAutoSignature.Checked);
         }
 
-        // The "all my projects" toggle. Ticking or unticking it IS the user declaring their
-        // intent, so it applies immediately rather than waiting for Apply now - a user who
-        // unticks it expects the entry gone now - and it never re-opens the question the startup
-        // prompt asks: they just answered it.
+        // Claude Code's switch. Ticking or unticking it applies at once rather than waiting for
+        // Apply now - a user who unticks it expects the entry gone now - through the same reconcile
+        // setup and every Outlook start run (Q250, Q252), on the thread pool.
         private void OnGlobalMcpChanged(object sender, EventArgs e)
         {
             if (_updating)
                 return;
             try
             {
-                Cursor = Cursors.WaitCursor;
-                McpRegistrationService.ApplyUserChoice(chkGlobalMcp.Checked);
+                ChangeClientSetting(McpClients.ClaudeCode, chkGlobalMcp.Checked);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("MCP toggle: " + ex.Message);
             }
-            finally
-            {
-                Cursor = Cursors.Default;
-            }
-            RefreshFromState();
         }
 
         // ===== Model =====
@@ -1722,81 +1717,31 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        // Reads only what the last reconcile recorded, so opening the window never touches
-        // Claude Code's config file. "Apply now" is what re-runs the reconcile.
+        // Reads only what the last reconcile recorded, so opening the window runs nothing. Apply now,
+        // Check again on the ChatGPT tab and the switch above are what run the reconcile.
         private void RefreshMcpLine()
         {
             try
             {
-                var reg = McpRegistrationService.GetSnapshot();
-                string text;
-                switch (reg.Status)
-                {
-                    case McpRegistrationService.StatusOk:
-                        text = "Registered for all your projects.";
-                        break;
-                    case McpRegistrationService.StatusHealed:
-                        text = "Registration was missing or pointing elsewhere and has been repaired.";
-                        break;
-                    case McpRegistrationService.StatusDisabled:
-                        text = "Not registered for all your projects. Individual projects with a .mcp.json are unaffected.";
-                        break;
-                    case McpRegistrationService.StatusRemoved:
-                        text = "Removed from your personal Claude Code configuration. Individual projects with a .mcp.json are unaffected.";
-                        break;
-                    case McpRegistrationService.StatusNoClaude:
-                        text = "Claude Code was not found on this machine, so there is nothing to register with.";
-                        break;
-                    case McpRegistrationService.StatusNoServer:
-                        text = "The mail server is not installed alongside the add-in; any existing registration was left unchanged.";
-                        break;
-                    case McpRegistrationService.StatusNoRuntime:
-                        text = "The mail server needs the .NET 11 runtime, which is not installed. OutlookAI's installer "
-                               + "downloads its own copy: run the installer again, or get the runtime from "
-                               + McpRegistrationService.DotnetRuntimeDownloadUrl + ", then restart Outlook.";
-                        break;
-                    case McpRegistrationService.StatusParseFailed:
-                        text = "Claude Code's configuration could not be read, so it was left untouched.";
-                        break;
-                    case McpRegistrationService.StatusAwaitingChoice:
-                        // The detail carries what was actually found, and there is no useful
-                        // shorter way to say it: nothing has been changed, and why.
-                        text = string.IsNullOrEmpty(reg.Detail)
-                            ? "Waiting for you to choose whether to register the mail server. Nothing has been changed."
-                            : reg.Detail;
-                        break;
-                    default:
-                        text = "Registration state unknown"
-                               + (string.IsNullOrEmpty(reg.Detail) ? "." : (" - " + reg.Detail));
-                        break;
-                }
+                McpClientPassReport last = McpClientRecord.Read(McpClients.ClaudeCode);
+                string text = last == null
+                    ? "OutlookAI has not checked its entry in Claude Code yet; it does at the next Outlook start, or now with Apply now."
+                    : "Last check (" + PassTime(last) + PassWords(last.Pass) + "): " + last.Detail;
 
-                if (!string.IsNullOrEmpty(reg.RegisteredCommand) &&
-                    (reg.Status == McpRegistrationService.StatusOk || reg.Status == McpRegistrationService.StatusHealed))
-                {
-                    text += Environment.NewLine + reg.RegisteredCommand;
-                }
-                else if (!string.IsNullOrEmpty(_preferredCommand))
+                if (!string.IsNullOrEmpty(_preferredCommand) && (last == null || last.Outcome != McpClientOutcome.AlreadyRegistered))
                 {
                     // Labelled: an unadorned path under "not registered" reads like a claim
                     // that it IS registered.
-                    text += Environment.NewLine + "Server: " + _preferredCommand;
+                    text += Environment.NewLine + "Server: " + _resolvedServerPath;
                 }
 
                 lblMcp.Text = text;
-                lblMcp.ForeColor = IsMcpProblem(reg.Status) ? ThemeService.StatusError : ThemeService.SecondaryText;
+                lblMcp.ForeColor = last != null && !last.IsWhatWasAskedFor ? ThemeService.StatusError : ThemeService.SecondaryText;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("MCP line refresh: " + ex.Message);
             }
-        }
-
-        private static bool IsMcpProblem(string status)
-        {
-            return status == McpRegistrationService.StatusNoRuntime
-                || status == McpRegistrationService.StatusParseFailed
-                || status == McpRegistrationService.StatusError;
         }
 
         // ===== Version and updates =====
@@ -1955,7 +1900,7 @@ namespace OutlookAI.TaskPane
             {
                 _preferredCommand = McpRegistrationService.ResolvePreferredCommand();
                 _resolvedServerPath = McpRegistrationService.ResolveInstalledServerPath() ?? "";
-                chkGlobalMcp.Checked = McpRegistrationService.GetSnapshot().GlobalRegistrationEnabled;
+                LoadClientSettings();
                 chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
                 bool haveServer = !string.IsNullOrEmpty(_preferredCommand);
                 btnAddProject.Enabled = haveServer;

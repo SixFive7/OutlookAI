@@ -1,29 +1,25 @@
 using System.Collections;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
 
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 233 (c), decided 2026-11-30: the two draft results share the fields they both declare through one base,
-/// and the JSON an agent reads keeps today's field order - every field carries its position. This holds the order: each
-/// result is filled in completely and serialized with the options the tool layer uses (web defaults, nulls left out),
-/// and its keys must come out exactly as they did before the base existed, read off master's two classes on
-/// 2026-11-30. Written before the refactor, so the refactor is held to it.
+/// Question 233 (c), decided 2026-11-30, and for the four signature fields on 2026-12-15: the two draft results declare
+/// every field they share once, in one base, and the JSON an agent reads keeps today's key order for each - set by the
+/// tool layer's JSON settings (DraftResultKeyOrder), since the two orders differ. This holds the order: each result is
+/// filled in completely and written with the tool layer's own settings (OutlookTools.Json), and its keys must come out
+/// exactly as they did before the base existed, read off master's two classes on 2026-11-30.
 /// </summary>
 public sealed class DraftOutcomeOrderTests
 {
-    /// <summary>The tool layer's options (OutlookTools.Json): web defaults, nulls omitted, compact.</summary>
-    private static readonly JsonSerializerOptions ToolJson = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = false,
-    };
+    /// <summary>The tool layer's own settings, the ones every tool's answer is written with.</summary>
+    private static JsonSerializerOptions ToolJson => OutlookTools.Json;
 
     private static readonly string[] DraftOrder =
     {
@@ -53,6 +49,31 @@ public sealed class DraftOutcomeOrderTests
         // The control: a field left null is omitted from the JSON, and an omitted field's position is not checked.
         Assert.Equal(typeof(DraftOutcome).GetProperties().Length, KeysOf(Filled<DraftOutcome>()).Count);
         Assert.Equal(typeof(UpdateDraftOutcome).GetProperties().Length, KeysOf(Filled<UpdateDraftOutcome>()).Count);
+    }
+
+    [Fact]
+    public void EveryFieldTheTwoShare_IsDeclaredOnce_InTheBase()
+    {
+        // The 154 rule: no field of the base is declared again in either result.
+        string[] shared = typeof(DraftOutcomeBase).GetProperties().Select(p => p.Name).ToArray();
+        Assert.Equal(27, shared.Length);
+        foreach (Type result in new[] { typeof(DraftOutcome), typeof(UpdateDraftOutcome) })
+        {
+            string[] own = result.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Select(p => p.Name)
+                .ToArray();
+            Assert.Empty(own.Intersect(shared));
+        }
+    }
+
+    [Fact]
+    public void AnyOtherResult_KeepsTheOrderItsFieldsAreDeclaredIn()
+    {
+        // The settings' key order touches the two draft results alone.
+        IReadOnlyList<string> declared = typeof(FindFolderOutcome).GetProperties()
+            .Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name))
+            .ToList();
+        Assert.Equal(declared, KeysOf(Filled<FindFolderOutcome>()));
     }
 
     private static IReadOnlyList<string> KeysOf(object outcome)

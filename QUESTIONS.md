@@ -369,6 +369,37 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-15 - the maintainer's answer to Q250 and Q252: registration follows OutlookAI Settings
+
+**What this is.** The evening after his answer to Q246, below, the maintainer said in BrowserAI's chat
+how registration is to work there, and that OutlookAI is to work the same way. His words reached this
+record as the coordinating chat relayed them, and are quoted word for word.
+
+- **Q250 - whether Claude Code moves to RegisterAI as well, or keeps the add-in's own registration,
+  which asked the user first; and Q252 - whether an update may register again an entry the user
+  removed.** **His answer, in his words: *"I want registration (if enabled in the browserai settings
+  and by default it is) to make sure the registration is re-done if need be on every install, update
+  and launch so that it follows the settings as set in browserai. Communicate to outlookai that I want
+  it to function there the same way."*** So OutlookAI Settings has one switch per app, Claude Code and
+  the ChatGPT app, on by default; setup's helper at every install and update, the add-in at every
+  Outlook start and Settings when a switch changes run one reconcile, which reads both apps with
+  RegisterAI and writes only where an entry differs from the settings; Claude Code is registered
+  through RegisterAI too, and the add-in's own writing of `~/.claude.json` and its ask-first question
+  are gone (`CHANGELOG.md`; `McpServer/README.md`, "Registration follows OutlookAI Settings"). A
+  switch turned off removes OutlookAI's entry and keeps it out at every update and start, which is
+  Q252's answer.
+- **What his words left open, chosen by the stream that built it, for the coordinating chat to
+  confirm**: a "no" given to the old Claude Code question carries over, so that switch starts off for
+  that user - every 0 a released version stored came from a person's answer or click; an `outlookai` entry OutlookAI did not write stays untouched whatever the settings say,
+  RegisterAI's rule, where the old tick box took the name over; the button that adds the server to
+  one project's `.mcp.json` stays the add-in's own, since it was never part of `~/.claude.json`; the
+  add-in's own status fields leave `outlook_health`, whose `registration.registerAi` block now carries
+  each app's setting and last check; the install folder is setup's alone, so a developer build
+  registers nothing.
+- **Still open**: what Codex's approval switch starts at follows his answer to BrowserAI's question
+  231, and until that answer and the RegisterAI release that can set the line, OutlookAI leaves the
+  line as it is; Codex's timeouts are Q251; whether `send` keeps a prompt of its own is Q247.
+
 ### 2026-12-15 - the maintainer's answer to Q246: register in the ChatGPT app the way BrowserAI does
 
 **What this is.** The same day he answered the questions of the entry below, the maintainer answered
@@ -395,7 +426,7 @@ and is quoted word for word.
   entry again, and the entry on his PC is spelled as setup spells it. Whether `send` keeps a prompt
   of its own once every other tool runs without asking is Q247, his since the same day; whether
   RegisterAI gains an option for Codex's tool approval mode is a question about RegisterAI, put to
-  him through BrowserAI's chat.
+  him through BrowserAI's chat. Q250 and Q252 he answered the same evening: the entry above.
 
 ### 2026-12-15 - the maintainer's answers to Q217 to Q220, Q225, Q226, Q231, Q234, Q241 and Q245; Q246 open
 

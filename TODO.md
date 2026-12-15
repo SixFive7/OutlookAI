@@ -1,5 +1,22 @@
 # TODO
 
+- [ ] **Move to the RegisterAI release that sets Codex's approval line and timeouts (planned as 0.4.0),
+  once it is out.** OutlookAI registers itself in Claude Code and the ChatGPT app as OutlookAI Settings
+  say (Q246, Q250, Q252), and RegisterAI 0.3.0, which it carries, cannot set Codex's
+  `default_tools_approval_mode` or its timeouts. The seam is `RegisterAiCodexOptions` in
+  `McpServer/OutlookAI.Core/AddIn/McpClientSettings.cs`: the options go only to a RegisterAI whose
+  version has them, and only for a value that is set. When the coordinating chat names the release:
+  1. Stage it and move the pin in `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md` to
+     its version, length and the SHA-256 its own `SHA256SUMS` lists.
+  2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
+     `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
+     `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
+  3. Set `McpClientDefaults.CodexToolApproval` from the maintainer's answer to BrowserAI's question
+     231 (off by default with an entry already saying approve turning the box on, or on for
+     everyone), and the two timeouts from his answer to Q251.
+  4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
+     a guest probe of setup's passes.
+
 - [ ] **Take the personal data out of the public history (Q183 to Q196): rewrite the history at a
   quiet point and force-push.**
   The audit of 2026-11-17 and the maintainer's answers are in QUESTIONS.md's decision log; the
@@ -104,9 +121,9 @@
   which collects problems and which `check-measurement-privacy.ps1` calls - and four guards keep
   identical copies of a `Pass`, and three of a `Fail`, for their own verdicts.
   S6 folded the server's own repetition, the survey's S01 to S14, but for four shapes it left. The
-  two draft results' shared fields (S04, S11) are declared once since question 233 (c), in
-  `DraftOutcomeBase`, each with its JSON position so both answers keep their order; the four
-  signature fields stay in each result, which place them differently. The parameter lists the
+  two draft results' shared fields (S04, S11) are declared once since question 233 (c), all 27 in
+  `DraftOutcomeBase`, and the tool layer's JSON settings keep each answer's key order
+  (`DraftResultKeyOrder`). The parameter lists the
   four draft tools each declare (S12) stay as they are, as the survey's target says: the MCP SDK
   reads each tool's parameters from its own method, so they cannot be one list, and every
   description two of them share is already a constant - twelve, `ToHint` and `CcHint` among them;

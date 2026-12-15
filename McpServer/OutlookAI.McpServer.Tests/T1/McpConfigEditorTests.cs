@@ -5,9 +5,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The add-in's MCP configuration surgery (Core's <c>AddIn/McpConfigEditor.cs</c>, the copy the
-/// add-in loads). It edits two files the add-in does not own:
-/// Claude Code's <c>~/.claude.json</c> and a project's <c>.mcp.json</c>. A bad splice there
-/// silently destroys settings the user cannot get back, so every branch that decides to
+/// add-in loads). It writes a project's <c>.mcp.json</c>, a file the add-in does not own, and reads
+/// Claude Code's user configuration for <c>outlook_health</c>; until 2026-12-15 it wrote that one too.
+/// A bad splice silently destroys settings the user cannot get back, so every branch that decides to
 /// write — and every branch that decides to refuse — is pinned here.
 ///
 /// Line endings are normalized on both sides of every comparison: the source file's own
@@ -166,8 +166,8 @@ public sealed class McpConfigEditorTests
         Assert.Equal("", McpConfigEditor.PreferredCommand("", Env()));
     }
 
-    // The opt-in toggle, the migration rule and every "may Outlook change this by itself?"
-    // question moved to McpRegistrationDecision — see McpRegistrationDecisionTests.
+    // Whether OutlookAI registers itself in Claude Code at all is no longer this file's: since
+    // 2026-12-15 RegisterAI writes that entry as OutlookAI Settings say - see McpClientReconcilerTests.
 
     // ===== Project scope: creating .mcp.json =====
 
@@ -510,153 +510,52 @@ public sealed class McpConfigEditorTests
         Assert.Equal(Command, command);
     }
 
-    // ===== Turning the toggle off: removal =====
-
-    [Fact]
-    public void RemovesOurEntryAndLeavesTheOthersAlone()
-    {
-        const string raw = """
-        {
-          "numStartups": 42,
-          "projects": {
-            "C:\\some\\project": { "mcpServers": { "outlookai": { "command": "NESTED.exe" } } }
-          },
-          "mcpServers": {
-            "outlookai": { "type": "stdio", "command": "TOP.exe", "args": [], "env": {} },
-            "other": { "command": "other.exe" }
-          }
-        }
-        """;
-
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(raw, out string updated, out bool changed, out string error));
-        Assert.True(changed);
-        Assert.Equal("", error);
-        AssertJson(
-            """
-            {
-              "numStartups": 42,
-              "projects": {
-                "C:\\some\\project": { "mcpServers": { "outlookai": { "command": "NESTED.exe" } } }
-              },
-              "mcpServers": {
-                "other": { "command": "other.exe" }
-              }
-            }
-            """,
-            updated);
-    }
-
-    [Fact]
-    public void RemovesTheLastEntryTogetherWithThePrecedingComma()
-    {
-        const string raw = """
-        {
-          "mcpServers": {
-            "other": { "command": "other.exe" },
-            "outlookai": { "type": "stdio", "command": "TOP.exe", "args": [], "env": {} }
-          }
-        }
-        """;
-
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(raw, out string updated, out bool changed, out _));
-        Assert.True(changed);
-        AssertJson(
-            """
-            {
-              "mcpServers": {
-                "other": { "command": "other.exe" }
-              }
-            }
-            """,
-            updated);
-    }
-
-    [Fact]
-    public void RemovingTheOnlyEntryLeavesTheBlockEmptyNotBroken()
-    {
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(
-            """{"numStartups":1,"mcpServers":{"outlookai":{"command":"x.exe"}}}""",
-            out string updated, out bool changed, out _));
-
-        Assert.True(changed);
-        Assert.Equal("""{"numStartups":1,"mcpServers":{}}""", updated);
-        Assert.Empty(McpConfigEditor.ListServerNames(updated));
-        Assert.Equal(new[] { "numStartups", "mcpServers" }, McpConfigEditor.ListTopLevelKeys(updated));
-    }
+    // ===== Which files may be read at all =====
 
     [Theory]
-    // Nothing of ours to remove: success, no change, and therefore no write at all.
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("{}")]
-    [InlineData("""{"mcpServers":{}}""")]
-    [InlineData("""{"mcpServers":{"other":{"command":"other.exe"}}}""")]
-    [InlineData("""{"numStartups":1}""")]
-    [InlineData("""{"mcpServers":"not-an-object"}""")]
-    public void RemovingWhatIsNotThereChangesNothing(string raw)
+    [InlineData(false, "", true)]          // absent: readable, holds nothing
+    [InlineData(true, "", false)]          // there, but read back empty: a failed read
+    [InlineData(true, "  \n", false)]
+    [InlineData(true, "{\"a\":1", false)]  // cut off mid-write
+    [InlineData(true, "[1]", false)]       // not an object
+    [InlineData(true, "{}", true)]
+    public void OnlyAnAbsentFileOrOneWellFormedObjectIsReadable(bool exists, string raw, bool expected)
     {
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(raw, out string updated, out bool changed, out string error));
-
-        Assert.False(changed);
-        Assert.Equal(raw, updated);
-        Assert.Equal("", error);
+        Assert.Equal(expected, McpConfigEditor.IsReadableConfig(exists, raw));
     }
+
+    // ===== Which file is Claude Code's user configuration (RegisterAI's rule) =====
 
     [Theory]
-    // A member named outlookai whose value is not an OBJECT is not something we could have
-    // written, and the presence detector does not count it either - so on a fresh install
-    // (opted out by default, which is precisely when this removal path runs) it must survive
-    // untouched. Matching by name alone here would silently delete a user's hand-written
-    // entry the moment Outlook started.
-    [InlineData("""{"mcpServers":{"outlookai":"x"}}""")]
-    [InlineData("""{"mcpServers":{"outlookai":42}}""")]
-    [InlineData("""{"mcpServers":{"outlookai":null}}""")]
-    [InlineData("""{"mcpServers":{"outlookai":true}}""")]
-    [InlineData("""{"mcpServers":{"outlookai":["x"]}}""")]
-    [InlineData("""{"mcpServers":{"outlookai":"x","other":{"command":"o.exe"}}}""")]
-    public void RemovalLeavesAnEntryThePresenceDetectorDoesNotClaim(string raw)
+    // No CLAUDE_CONFIG_DIR, no .config.json: .claude.json beside the profile.
+    [InlineData("", false, @"C:\Users\<user>\.claude.json")]
+    // No CLAUDE_CONFIG_DIR, with ~/.claude/.config.json: that file, which Claude Code then keeps its entries in.
+    [InlineData("", true, @"C:\Users\<user>\.claude\.config.json")]
+    // CLAUDE_CONFIG_DIR set: both files are looked for inside it.
+    [InlineData(@"D:\scratch\claude", false, @"D:\scratch\claude\.claude.json")]
+    [InlineData(@"D:\scratch\claude", true, @"D:\scratch\claude\.config.json")]
+    // A CLAUDE_CONFIG_DIR of blanks is not set.
+    [InlineData("   ", false, @"C:\Users\<user>\.claude.json")]
+    public void TheUserConfigurationIsTheFileRegisterAiReads(string configDir, bool dotConfigThere, string expected)
     {
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(raw, out string updated, out bool changed, out string error));
+        const string profile = @"C:\Users\<user>";
+        var looked = new List<string>();
+        string path = McpConfigEditor.UserConfigPath(
+            name => name == "CLAUDE_CONFIG_DIR" ? configDir : "",
+            profile,
+            candidate => { looked.Add(candidate); return dotConfigThere && candidate.EndsWith(McpConfigEditor.ClaudeDotConfigFileName, StringComparison.Ordinal); });
 
-        Assert.False(changed);
-        Assert.Equal(raw, updated);
-        Assert.Equal("", error);
+        Assert.Equal(expected, path);
+        Assert.Single(looked);
+        Assert.EndsWith(@"\.config.json", looked[0], StringComparison.Ordinal);
     }
 
     [Fact]
-    public void RemovalStillTakesARealEntryBesideAMalformedNeighbour()
+    public void AFileCheckThatThrowsReadsAsNoDotConfigFile()
     {
-        // The refusal above is about the value's SHAPE, not about giving up on the file:
-        // a proper object entry is still removed however odd its neighbours are.
-        Assert.True(McpConfigEditor.TryBuildConfigWithoutServer(
-            """{"mcpServers":{"other":"not-an-object","outlookai":{"command":"x.exe"}}}""",
-            out string updated, out bool changed, out _));
+        string path = McpConfigEditor.UserConfigPath(_ => "", @"C:\Users\<user>", _ => throw new UnauthorizedAccessException("denied"));
 
-        Assert.True(changed);
-        Assert.Equal("""{"mcpServers":{"other":"not-an-object"}}""", updated);
-    }
-
-    [Fact]
-    public void RemovalRefusesAFileItCannotRead()
-    {
-        const string raw = "{ \"mcpServers\": { \"outlookai\": { \"command\": \"x.exe\" } }, }";
-
-        Assert.False(McpConfigEditor.TryBuildConfigWithoutServer(raw, out string updated, out bool changed, out string error));
-        Assert.False(changed);
-        Assert.Equal(raw, updated);
-        Assert.NotEqual("", error);
-    }
-
-    [Fact]
-    public void RemovalIsIdempotent()
-    {
-        McpConfigEditor.TryBuildConfigWithoutServer(
-            """{"mcpServers":{"outlookai":{"command":"x.exe"},"other":{"command":"o.exe"}}}""",
-            out string once, out _, out _);
-        McpConfigEditor.TryBuildConfigWithoutServer(once, out string twice, out bool changedAgain, out _);
-
-        Assert.False(changedAgain);
-        Assert.Equal(once, twice);
+        Assert.Equal(@"C:\Users\<user>\.claude.json", path);
     }
 
     // ===== The comparison the verification gates lean on =====

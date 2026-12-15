@@ -467,6 +467,7 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.True(healed.Outlook.Running);
         Assert.True(healed.Outlook.ComConnected);
         Assert.True(healed.Outlook.Headless == true, "D17 re-autostart must come up headless (D33)");
+        AssertBothBlocksNameThisProcessAsTheStarter(healed, "the reattach");
         _output.WriteLine($"gateway reattached: Outlook re-autostarted headless ({clock.Spent})");
     }
 
@@ -491,6 +492,27 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.True(
             trace!.AgeAtSettleMilliseconds >= OutlookStartPolicy.MinimumAgeMilliseconds,
             which + ": the settle wait ended before Outlook was " + OutlookStartPolicy.MinimumAgeMilliseconds + " ms old");
+    }
+
+    /// <summary>
+    /// 227 (c): after a cold start by this process, health's start block and its sessions block both name OutlookAI
+    /// as the starter - one answer, from the note the starting connection's guard wrote - and the session list's row
+    /// of this process says it started Outlook. Here the server and the process that connects are one process, so a
+    /// row matched by the server's id instead of its own would pass as well; T1 holds that apart with two.
+    /// </summary>
+    private void AssertBothBlocksNameThisProcessAsTheStarter(HealthOutcome health, string which)
+    {
+        OutlookStartHealthView? start = health.Outlook.Start;
+        OutlookSessionsHealthView? sessions = health.Outlook.Sessions;
+        int self = Environment.ProcessId;
+        string rows = sessions == null
+            ? "none"
+            : string.Join(", ", sessions.Attached.Select(r => r.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + (r.StartedOutlook ? " (started it)" : string.Empty)));
+        _output.WriteLine($"who started Outlook ({which}): start.startedBy={start?.StartedBy ?? "none"}, "
+            + $"sessions.startedByOutlookAI={sessions?.StartedByOutlookAI?.ToString() ?? "null"}, sessions attached: {rows}; this process {self}");
+        Assert.Equal("outlookai", start?.StartedBy);
+        Assert.True(sessions?.StartedByOutlookAI == true, which + ": the sessions block does not name OutlookAI as the starter");
+        Assert.Contains(sessions!.Attached, r => r.Pid == self && r.StartedOutlook);
     }
 
     /// <summary>One health reading, short enough to sit inside a failure message.</summary>

@@ -7,11 +7,12 @@ namespace OutlookAI.Core.AddIn
     /// <summary>One entry as RegisterAI reports it.</summary>
     public sealed class RegisterAiEntry
     {
-        public RegisterAiEntry(string state, string? command, string? resolvesTo)
+        public RegisterAiEntry(string state, string? command, string? resolvesTo, RegisterAiCodexSettings? codex = null)
         {
             State = state;
             Command = command;
             ResolvesTo = resolvesTo;
+            Codex = codex;
         }
 
         /// <summary><c>absent</c>, <c>ours</c>, <c>ours-stale</c>, <c>foreign</c>, <c>unreadable</c> or <c>unknown</c>.</summary>
@@ -22,6 +23,39 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The file that command resolves to, or null.</summary>
         public string? ResolvesTo { get; }
+
+        /// <summary>
+        /// Codex's settings on the entry, from a RegisterAI that reads them (planned for 0.4.0, on an own
+        /// Codex entry); null from one that does not, and for every other entry.
+        /// </summary>
+        public RegisterAiCodexSettings? Codex { get; }
+    }
+
+    /// <summary>
+    /// The keys of a Codex entry beside its command, as RegisterAI's planned <c>codex</c> object gives them
+    /// (<see cref="RegisterAiCodexOptions"/>). A key that is absent from the entry is null here.
+    /// </summary>
+    public sealed class RegisterAiCodexSettings
+    {
+        public RegisterAiCodexSettings(string? toolApproval, int? startupTimeoutSeconds, int? toolTimeoutSeconds, string? error)
+        {
+            ToolApproval = toolApproval;
+            StartupTimeoutSeconds = startupTimeoutSeconds;
+            ToolTimeoutSeconds = toolTimeoutSeconds;
+            Error = error;
+        }
+
+        /// <summary><c>default_tools_approval_mode</c>, or null when the entry has none.</summary>
+        public string? ToolApproval { get; }
+
+        /// <summary><c>startup_timeout_sec</c>, or null.</summary>
+        public int? StartupTimeoutSeconds { get; }
+
+        /// <summary><c>tool_timeout_sec</c>, or null.</summary>
+        public int? ToolTimeoutSeconds { get; }
+
+        /// <summary>Why the settings could not be read, or null.</summary>
+        public string? Error { get; }
     }
 
     /// <summary>A condition RegisterAI tells its caller about, by its published code.</summary>
@@ -118,13 +152,25 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The tool's name every document carries.</summary>
         public const string ToolName = "registerai";
 
-        public RegisterAiDocument(string? verb, int exitCode, string? error, IReadOnlyList<RegisterAiResult> results)
+        public RegisterAiDocument(string? verb, int exitCode, string? error, IReadOnlyList<RegisterAiResult> results, string? version = null, bool carriesCodexSettings = false)
         {
             Verb = verb;
             ExitCode = exitCode;
             Error = error;
             Results = results;
+            Version = version;
+            CarriesCodexSettings = carriesCodexSettings;
         }
+
+        /// <summary>
+        /// Whether its results carry the member <c>codex</c> - null or an object - which a RegisterAI that sets
+        /// Codex's approval line and timeouts writes on every result (RegisterAI's 4f9b5e7, 2026-12-15) and
+        /// 0.3.0 never does. It tells such a RegisterAI by what it writes, whatever its release is numbered.
+        /// </summary>
+        public bool CarriesCodexSettings { get; }
+
+        /// <summary>The version RegisterAI gives for itself, or null. It decides which options it is passed (<see cref="RegisterAiCodexOptions.IsSupportedBy"/>).</summary>
+        public string? Version { get; }
 
         /// <summary>The verb it answers: <c>status</c>, <c>register</c> or <c>unregister</c>.</summary>
         public string? Verb { get; }
@@ -214,13 +260,17 @@ namespace OutlookAI.Core.AddIn
             }
 
             var results = new List<RegisterAiResult>();
+            bool codexMember = false;
             foreach (object? item in JsonTree.Items(root, "results"))
             {
-                if (item is Dictionary<string, object?>)
+                if (item is Dictionary<string, object?> result)
+                {
                     results.Add(ReadResult(item));
+                    codexMember = codexMember || HasCodexMember(result) || HasCodexMember(JsonTree.Member(result, "before")) || HasCodexMember(JsonTree.Member(result, "after"));
+                }
             }
 
-            document = new RegisterAiDocument(JsonTree.Text(root, "verb"), exitCode.Value, JsonTree.Text(root, "error"), results);
+            document = new RegisterAiDocument(JsonTree.Text(root, "verb"), exitCode.Value, JsonTree.Text(root, "error"), results, JsonTree.Text(root, "version"), codexMember);
             problem = "";
             return true;
         }
@@ -254,9 +304,18 @@ namespace OutlookAI.Core.AddIn
                 JsonTree.Text(result, "error"));
         }
 
+        private static bool HasCodexMember(object? value)
+        {
+            return value is Dictionary<string, object?> members && members.ContainsKey("codex");
+        }
+
         private static RegisterAiEntry ReadEntry(object? entry)
         {
-            return new RegisterAiEntry(JsonTree.Text(entry, "state") ?? "unknown", JsonTree.Text(entry, "command"), JsonTree.Text(entry, "resolvesTo"));
+            object? codex = JsonTree.Member(entry, "codex");
+            RegisterAiCodexSettings? settings = codex is Dictionary<string, object?>
+                ? new RegisterAiCodexSettings(JsonTree.Text(codex, "toolApproval"), JsonTree.Integer(codex, "startupTimeout"), JsonTree.Integer(codex, "toolTimeout"), JsonTree.Text(codex, "error"))
+                : null;
+            return new RegisterAiEntry(JsonTree.Text(entry, "state") ?? "unknown", JsonTree.Text(entry, "command"), JsonTree.Text(entry, "resolvesTo"), settings);
         }
 
         private static string Describe(int? exitCode)

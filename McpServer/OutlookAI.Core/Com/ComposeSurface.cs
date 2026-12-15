@@ -94,13 +94,14 @@ namespace OutlookAI.Core.Com
         private static readonly object PinLock = new object();
 
         /// <summary>
-        /// Where a parked window is moved, far outside any real virtual screen: the corner the
-        /// add-in's <see cref="McpRegistrationDecision"/> recognises as nobody's, defined there once.
+        /// Where a parked window is moved, far outside any real virtual screen. Until 2026-12-15 the add-in's
+        /// question about registering in Claude Code recognised this corner as nobody's too, and the constant
+        /// was defined beside that question; the question is gone (Q250, Q252).
         /// </summary>
-        public const int ParkX = McpRegistrationDecision.ParkX;
+        public const int ParkX = -32000;
 
         /// <summary>Where a parked window is moved; see <see cref="ParkX"/>.</summary>
-        public const int ParkY = McpRegistrationDecision.ParkY;
+        public const int ParkY = -32000;
 
         /// <summary>
         /// One top-level window, reduced to what the selection rules need. A record so the
@@ -816,7 +817,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Count of windows a HUMAN can currently see: visible, not minimized, on screen, and neither a tooltip nor its
-        /// shadow (<see cref="McpRegistrationDecision.IsTooltipOrItsShadow"/>, Q230 (a)).
+        /// shadow (<see cref="NativeWindows.IsTooltipOrItsShadow"/>, Q230 (a)).
         /// </summary>
         public static int CountUserVisibleWindows() => UserVisibleWindowHandles().Count;
 
@@ -851,7 +852,7 @@ namespace OutlookAI.Core.Com
                     continue; // parked
                 }
 
-                if (McpRegistrationDecision.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
+                if (NativeWindows.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
                 {
                     continue;
                 }
