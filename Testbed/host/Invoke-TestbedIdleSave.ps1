@@ -90,7 +90,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 if (-not $PSBoundParameters.ContainsKey('VMName')) {
-    $VMName = @(Get-TestbedPoolMembers) + @('OutlookAI-Exchange')
+    $VMName = @(Get-TestbedVmNames)
 }
 
 $logDir = Join-Path $env:SystemDrive 'OutlookAI-Testbed'
