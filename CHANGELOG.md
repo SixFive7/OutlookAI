@@ -50,22 +50,27 @@ its mailbox tests on, and change nothing you install.
 
 ### Added
 
-- ✨ **The add-in's AI chooses a mail's signature by itself, by the language of the mail it answers.**
-  Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)): OutlookAI Settings has one tick box on
-  its Claude Code tab, "Allow the AI to automatically choose the correct signature", on unless you
-  untick it, and no signature editor, list or menu, since Outlook has its own. With it on, the AI
-  picks the signature when it writes or rewrites the body in the task pane and when you start a reply
-  or a forward, from the signatures the sending account can use - by the language of the mail being
-  answered, so that a Dutch mail gets the Dutch signature, for one. A draft opened again, yours or
-  one an agent wrote, keeps its signature until the AI rewrites its body. It changes a signature
-  Outlook or the AI put in; it adds none to a mail that has none, chooses none while a policy or a
-  deployed setting names a default, and never replaces one a person chose or changed, which it
-  checks again after the AI answered. Nothing happens as a mail is sent, and nothing in a compose
-  window nobody sees, such as one an agent's draft is written in. The choice uses the rule the MCP
-  server's drafts use for the account's signatures (`SignatureSelector.Candidates`) and the prompt
-  of "Select the best signature"; when it
-  asks the AI at all is `SignatureAutoChoice`, in OutlookAI.Core, which T1 `SignatureAutoChoiceTests`
-  pins. A reply or forward costs one more request to Claude Code as it opens.
+- ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
+  Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
+  and Q231: OutlookAI Settings has one tick box on its Claude Code tab, "Allow the AI to
+  automatically choose the correct signature", on unless you untick it, and no signature editor,
+  list or menu, since Outlook has its own. With it on, the AI picks the signature after it wrote or
+  rewrote the body in the task pane, and only then, from the signatures the sending account can use:
+  by the language of the mail being answered, so that a Dutch mail gets the Dutch signature, for
+  one. It replaces the mail's signature, or adds one where the mail has none, and chooses for that
+  one mail also while a policy or a deployed setting names a default, as Outlook lets a person do;
+  it changes no stored signature or default. It leaves a signature a person changed after the pane
+  put one in, or while the AI was writing, which it checks again after the AI answered, and with one
+  signature to add it asks the AI nothing. Nothing happens to a signature as a person opens, starts
+  or edits a mail in Outlook, as a mail is sent, or in a compose window nobody sees, such as one an
+  agent's draft is written in. Until his answer the AI also chose a new reply's or forward's
+  signature as it opened, at the cost of one more request to Claude Code, and added none to a mail
+  without one or while such a setting named a default. The choice uses the rule the MCP server's
+  drafts use for the account's signatures (`SignatureSelector.Candidates`) and the prompt of "Select
+  the best signature"; when it asks the AI at all is `SignatureAutoChoice`, in OutlookAI.Core, which
+  T1 `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
+  only after it wrote, and the live pane test drives both a replaced and an added signature on the
+  test machines.
 
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
   When Outlook stops responding, or has been starting for two minutes without finishing, every mail
@@ -149,12 +154,13 @@ its mailbox tests on, and change nothing you install.
 
 - ✨ **A draft can go without a signature, and every draft says which signature it got and why.**
   The draft tools take signature "none" for no signature, and update_draft takes it to remove the
-  draft's signature. Left out, a draft gets the sending account's default; a named signature must be
-  one the sending account can use. The answer names the signature, where it came from (asked for, the
-  account's default, or none), the reason in one sentence and the profile, and suggests the
-  account's own default when the draft got something else. A reply from a shared or
-  delegate mailbox gets no default, as before, and now says so. The tool descriptions and the
-  server's instructions spell all of this out.
+  draft's signature. Given a name, update_draft puts that signature in place of the draft's, or adds
+  it where the draft has none (Q226), which a live test checks. Left out, a draft gets the sending
+  account's default; a named signature must be one the sending account can use. The answer names the
+  signature, where it came from (asked for, the account's default, or none), the reason in one
+  sentence and the profile, and suggests the account's own default when the draft got something
+  else. A reply from a shared or delegate mailbox gets no default, as before, and now says so. The
+  tool descriptions and the server's instructions spell all of this out.
 
 - ✨ **`audit_log` pages through any number of entries.**
   When more match than fit on one page, the answer carries nextToken, and passing it back as
@@ -388,32 +394,37 @@ its mailbox tests on, and change nothing you install.
 
 - ✅ **A live test drives the task pane on a test machine, with a stand-in for the Claude Code CLI.**
   Decided by the maintainer on 2026-11-18 (Q168 (b)): nothing tested the pane, so the code-sharing
-  refactor's stage S4 could not show that it still worked. T2 `LivePaneTests` has the MCP server open
-  a tagged draft with a test signature in a compose window, types an instruction into the pane and
-  clicks "Edit current draft" with the Win32 messages typing and clicking send, and reads the open
-  window back, read only. The pane's requests go to `ClaudeCliStandIn`, which the test compiles with
-  the .NET Framework's own C# compiler to where the add-in runs Claude Code, answers the body and a
-  signature name the test chose, and keeps every prompt for the test to read. It goes only onto a
-  test machine - the live opt-in and a profile that is not Production come first - never over a real
-  CLI, and is removed when the test ends, so the product needs no automation entry point. The test
-  checks that the pane still writes one paragraph a line, that its AI's signature choice (Q162 (b))
-  follows the body and replaces the agent's signature, that the chosen signature's picture is
-  embedded (D47), and that "Select the best signature" then puts in the signature the stand-in
-  names next. `LiveOutlookTestMailer` gained the read of an open draft and the close that
-  discards it, both refusing a draft without this run's tag. A test machine's checkpoint holds the
-  add-in of the day it was made, so `Testbed/host/Invoke-LiveTierOnGuest.ps1 -WithAddIn` builds the
-  tested commit's add-in with `Publish-AddInPayload.ps1`, installs it on the frozen guest before
-  Outlook starts - elevated, then one start NOT elevated to `ADDIN-READY` - and marks the run for the
-  test; a run without it gets a PROVED NOTHING line from the test, as a machine without a population
-  does. On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane wrote the
+  refactor's stage S4 could not show that it still worked. T2 `LivePaneTests` has the MCP server
+  open a tagged draft with a test signature in a compose window, types an instruction into the pane
+  and clicks "Edit current draft" with the Win32 messages typing and clicking send, and reads the
+  open window back, read only. The pane's requests go to `ClaudeCliStandIn`, which the test compiles
+  with the .NET Framework's own C# compiler to where the add-in runs Claude Code, answers the body
+  and a signature name the test chose, and keeps every prompt for the test to read. It goes only
+  onto a test machine - the live opt-in and a profile that is not Production come first - never over
+  a real CLI, and is removed when the test ends, so the product needs no automation entry point. The
+  test checks that the pane still writes one paragraph a line, that its AI's signature choice (Q162
+  (b)) follows the body and replaces the agent's signature, that the chosen signature's picture is
+  embedded (D47), and that "Select the best signature" then puts in the signature the stand-in names
+  next. Since Q226 it also has the pane rewrite a draft the agent made with signature "none" and
+  checks that the AI's choice is added, its picture embedded, and that nothing was asked of the
+  stand-in before either click. Both drafts are saved ones, which the opening choice that Q225
+  removed never touched, so that removal is held by T1 `TaskPaneSignatureChoiceTests`. Both drives
+  passed on `OutlookAI-Unindexed` and `OutlookAI-Indexed` on 2026-12-15, with the add-in of
+  `98c1d8a`. `LiveOutlookTestMailer` gained the read of an open draft and the close that discards
+  it, both refusing a draft without this run's tag. A test machine's checkpoint holds the add-in of
+  the day it was made, so `Testbed/host/Invoke-LiveTierOnGuest.ps1 -WithAddIn` builds the tested
+  commit's add-in with `Publish-AddInPayload.ps1`, installs it on the frozen guest before Outlook
+  starts - elevated, then one start NOT elevated to `ADDIN-READY` - and marks the run for the test;
+  a run without it gets a PROVED NOTHING line from the test, as a machine without a population does.
+  On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane wrote the
   stand-in's four lines as 4 paragraphs, its AI replaced the agent's signature with the one the
   stand-in named, and that signature's picture was embedded, 0 of 1 left a link (runbook section
   2.3). Beside it, the headless tests that count Outlook's windows found two more at their end than
   at their start in two of eleven runs, both on an indexed guest. Named, they were a tooltip and its
   shadow, there from the moment the pane test closed its compose window. A tooltip comes up at the
   pointer, which nobody moves on a test machine, so the pane test now moves the pointer to the
-  screen's bottom-left corner before its compose window comes up and after it closes, and lists
-  what it leaves on screen with the headless tests' own window listing.
+  screen's bottom-left corner before its compose window comes up and after it closes, and lists what
+  it leaves on screen with the headless tests' own window listing.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -614,7 +625,10 @@ its mailbox tests on, and change nothing you install.
   Outlook's own list of signatures showed what was in it. What Outlook makes of a default deployed
   for every account could not be read that way, written while Outlook ran: its signature settings
   reported no default with it or without it. The live runner's -SignatureSettings step measured it
-  on 2026-11-18, with the setting made before Outlook starts.
+  on 2026-11-18, with the setting made before Outlook starts. Since Q228 (b) the deployed-default
+  test also checks that, with the value written, manage_signature refuses to create, change or
+  delete a signature and to set a default for the scope the value leaves alone; it did on both test
+  machines on 2026-12-15.
 
 - ✅ **The Exchange test machine checks folders by ID without writing: 66-character IDs and find_folder.**
   Folders and stores addressed by ID (Q131-Q136) reached a real Exchange mailbox through T1 and one
@@ -1234,19 +1248,23 @@ its mailbox tests on, and change nothing you install.
   running Outlook which profile it has open, and still never starts Outlook.
 
 - 🔧 **OutlookAI follows the administrator's signature settings the way Outlook itself does.**
-  When Group Policy or Cloud Policy forbids signatures, a draft gets none and manage_signature changes
-  nothing. A default that a policy, or Outlook's own settings (Common\MailSettings), names for new
-  mail or for replies and forwards no longer decides which signature a draft gets: the account's own
-  default does. Outlook did that on the test machines on 2026-11-18 (Q200 (a), Q201), with the
-  settings made before it started, as plain and as expandable strings: it put the account's own
-  default in a new mail, a reply and a forward, put nothing in a reply or a forward of an account
-  with no reply default of its own, and kept its Signature button open under a policy, so one message
-  may have another signature or none there too. manage_signature changes no account's default, and
-  deletes no signature, that a policy or a deployed default names (Q156): Outlook's own Signatures
-  dialog shuts its default choice, its signature list and its New button under either, and rewrites
-  every account's own defaults to the setting's as it opens, so after that the setting's signature
-  goes in. With no setting the dialog leaves all of it open and changes nothing. OutlookAI never
-  writes a policy.
+  When Group Policy or Cloud Policy forbids signatures, a draft gets none and manage_signature
+  changes nothing. A default that a policy, or Outlook's own settings (Common\MailSettings), names
+  for new mail or for replies and forwards no longer decides which signature a draft gets: the
+  account's own default does. Outlook did that on the test machines on 2026-11-18 (Q200 (a), Q201),
+  with the settings made before it started, as plain and as expandable strings: it put the account's
+  own default in a new mail, a reply and a forward, put nothing in a reply or a forward of an
+  account with no reply default of its own, and kept its Signature button open under a policy, so
+  one message may have another signature or none there too. While a policy or a deployed default
+  names a default signature, for new mail, for replies or for both, manage_signature writes nothing:
+  it creates, changes and deletes no signature and sets or clears no default (Q156, Q228 (b)).
+  Outlook's own Signatures dialog shuts its default choice, its signature list and its New, Delete,
+  Save and Rename buttons under either, and rewrites every account's own defaults to the setting's
+  as it opens, so after that the setting's signature goes in. With no setting the dialog leaves all
+  of it open and changes nothing. Every setting measured named both scopes, so one that names a
+  single scope is treated the same way, and an empty value names nothing. T1 `SignatureManagerTests`
+  holds every action to that rule, and the live tests hold it to the dialog and to a deployed
+  default written while Outlook runs. OutlookAI never writes a policy.
 
 - 🔧 **Signatures kept in an Exchange mailbox are left to Outlook.**
   Microsoft 365 Apps from Version 2303 can keep an Exchange Online account's signatures in its

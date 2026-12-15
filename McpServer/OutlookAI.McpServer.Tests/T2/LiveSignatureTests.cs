@@ -181,6 +181,23 @@ public sealed class LiveSignatureTests
             Assert.Contains(agentText, after.Body, StringComparison.Ordinal);
             Assert.Contains(quoteToken, after.Body, StringComparison.Ordinal);
             _output.WriteLine("none: signature region removed, agent text and quote intact");
+
+            // ADD branch (Q226): a draft with no signature gets one through update_draft, between the agent's text
+            // and the quote, as the draft tools place it.
+            UpdateDraftOutcome added = Service.UpdateDraft(removed.EntryId, signature: second.Name, display: false);
+            draftId = added.EntryId;
+            Assert.Equal(second.Name, added.Signature);
+            Assert.True(added.SignatureApplied == true, $"the signature must be added to a draft that has none ({added.SignatureReason ?? "-"})");
+            Assert.Contains("signature", added.Changed!);
+            ReadOutcome readded = Service.Read(added.EntryId);
+            int addedAt = readded.Body.IndexOf(second.BodyMarker, StringComparison.Ordinal);
+            int agentAt3 = readded.Body.IndexOf(agentText, StringComparison.Ordinal);
+            int quoteAt3 = readded.Body.IndexOf(quoteToken, StringComparison.Ordinal);
+            Assert.True(addedAt >= 0, "the added signature must be in the draft");
+            Assert.Equal(addedAt, readded.Body.LastIndexOf(second.BodyMarker, StringComparison.Ordinal));
+            Assert.True(agentAt3 >= 0 && agentAt3 < addedAt, $"agent text must stay above the added signature (agent@{agentAt3} sig@{addedAt})");
+            Assert.True(quoteAt3 > addedAt, $"the quote must stay below the added signature (sig@{addedAt} quote@{quoteAt3})");
+            _output.WriteLine($"add branch: the signature added to a draft with none (sig@{addedAt}), agent+quote intact");
         }
         finally
         {

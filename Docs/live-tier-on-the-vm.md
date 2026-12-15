@@ -5538,10 +5538,39 @@ signature folder's hashes and every profile's per-account defaults before and af
 
 **What OutlookAI does since the follow-up:** `manage_signature` refuses a change of an account's default, and
 deleting the signature the setting names, under a policy and under a deployed setting alike
-(`SignaturePolicy.TakesDefault` and `LocksSignature`), where until then a deployed setting left both open. A
+(`SignaturePolicy.TakesDefault` and `LocksSignature` then), where until then a deployed setting left both open. A
 draft's default stays the account's own, read each time - after the dialog's rewrite that is the setting's, as in
-Outlook. Not followed, and open: the dialog also shuts creating, editing, renaming and deleting every other
-signature under a setting, which `manage_signature` still does.
+Outlook. The dialog also shuts creating, editing, renaming and deleting every other signature under a setting,
+which `manage_signature` still allowed until Q228 (b), below.
+
+**What OutlookAI does since Q228 (b):** while a policy or a deployed setting names a default signature,
+`manage_signature` refuses every write - `create`, `update`, `delete`, `set_default` and `clear_default`, for the
+setting's signature or any other and for either scope - with the reason `default_set_by_policy`, before anything is
+written (`signature_forced_by_policy` is gone). One rule decides it, `SignaturePolicy.LocksSignatures`, and the
+refusal, `list_signatures`' `defaultsLocked` and the dialog test ask it; the dialog test's contract is now that the
+dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut exactly when
+OutlookAI refuses every write. Every setting measured here named both scopes, so a setting that names one scope
+alone was not measured, and is treated as shutting the dialog the same way. A value that is empty, blank or not a
+string names nothing (T1 pins it), so it locks nothing. One message's signature stays free under a setting, as
+Outlook's Signature button left it (finding 3, Q231): the draft tools, and the add-in's own choice after its task
+pane wrote the body, may put another signature in, or none.
+
+**The runs of 2026-12-15**, at `98c1d8ac` of the worktree `stream-l-signature-choice`, one at a time. The
+change also took the add-in's own choice off the opening of a compose window (Q225, Q226, Q231), so the two
+runs with the add-in drove the pane. Each guest rested on its frozen checkpoint, saved, its lease released;
+crash dumps were armed in every run and Outlook crashed in none; every count-tripwire census found 0
+failures. The runner's artifact sweep was in none of these selections, so their summaries say NOT PROVEN for
+artifacts. Nothing here opened an unsaved reply or forward on screen, the one case the removed opening choice
+acted on: that removal rests on T1 `TaskPaneSignatureChoiceTests`, which reads the pane's source, and on the
+add-in built from it.
+
+| Run (`.work\build-vm-runs\`, `.work\guest-live-runs\`) | Machine | What ran | What came back |
+| --- | --- | --- | --- |
+| `20261215-141747-98c1d8aceda0` | `OutlookAI-Build2` | the non-live suite, the zone pass and every self-test | PASS: 5003 of 5003, 391 of 391, 47 of 47 |
+| `20261215-142919-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | `-WithAddIn`, the 22 live tests whose names hold `LivePaneTests` or `Signature` | PASS, 22 of 22 (21 in T2 and the T3 manage_signature cycle over stdio). G2 had create, update, delete and the other scope's default refused with the deployed default written, both test signatures unchanged. The pane asked nothing before its button was clicked, then replaced the agent's signature with its AI's choice and added its choice to a draft made with `"none"`, the picture embedded each time (0 of 1 linked); both drafts were saved ones, which the opening choice of before left alone too. `update_draft` added a signature to a reply that had none, between the text and the quote |
+| `20261215-144232-indexed-98c1d8aceda0` | `OutlookAI-Indexed` | the same | PASS, 22 of 22, the same lines |
+| `20261215-145525-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed3` | Group Policy, `-SignatureDialog` | PASS: the account, New messages and Replies/forwards boxes, the signature list, New and Delete disabled, the boxes empty, and OutlookAI refuses every write; opening the dialog rewrote both accounts' own defaults to the policy's, as finding 7 says |
+| `20261215-150611-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | NoSetting, `-SignatureDialog` | PASS: settled after 2.2 s, the three boxes, the list and New enabled, the boxes showing '(none)', and OutlookAI refuses no write for a setting; no default changed |
 
 ### 4.15 The Outlook crashes that left no dump - `OutlookAI-Indexed`, `OutlookAI-Unindexed` and `OutlookAI-Indexed2`, 2026-11-18 (stream K2)
 
