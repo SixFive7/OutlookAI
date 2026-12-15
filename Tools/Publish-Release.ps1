@@ -116,7 +116,8 @@
       * uploading the installer as a workflow artifact. The release asset is the installer.
       * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
       * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
-        and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length.
+        and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
+        registrar setup runs for the ChatGPT app (Q246), which no workflow ever carried.
 
     WHAT THIS DOES THAT THE WORKFLOW DID NOT: the four guards, D7 (c), the security step and the
     build VM's suite gate the release (CodeQL and the dependency review ran on GitHub, but beside a
@@ -140,6 +141,10 @@
 .PARAMETER VstoRuntimePath
     The staged VSTO runtime redistributable. Default: .work\media\vstor_redist.exe, then
     Redist\vstor_redist.exe - the two places Testbed/MEDIA.md names.
+
+.PARAMETER RegisterAiPath
+    The staged RegisterAI.exe (Q246). Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md
+    names. Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
 
 .PARAMETER WorkRoot
     Where releases are built: <WorkRoot>\v<version>. Default .work\release (gitignored).
@@ -174,6 +179,7 @@ param(
     [string] $VersionBump,
     [switch] $Execute,
     [string] $VstoRuntimePath,
+    [string] $RegisterAiPath,
     [string] $WorkRoot,
     [string] $RepoRoot,
     [int]    $TestTimeoutMinutes = 200,
@@ -1448,9 +1454,14 @@ if (-not $vsto) {
 if (-not $vsto -or -not (Test-Path -LiteralPath $vsto)) {
     throw 'REFUSING: the VSTO runtime redistributable is not staged - not at .work\media\vstor_redist.exe, not at Redist\vstor_redist.exe. Testbed/MEDIA.md says where it comes from; pass -VstoRuntimePath if it is elsewhere.'
 }
+$registerAi = $RegisterAiPath
+if (-not $registerAi) { $registerAi = Join-Path $RepoRoot '.work\media\RegisterAI.exe' }
+if (-not (Test-Path -LiteralPath $registerAi)) {
+    throw "REFUSING: RegisterAI is not staged at $registerAi. Testbed/MEDIA.md says where it comes from; pass -RegisterAiPath if it is elsewhere."
+}
 $buildDir = Join-Path $outDir 'build'
 $buildArgs = @('-RepoRoot', (Format-Argument $RepoRoot), '-Ref', $head, '-Version', $version, '-OutDir', (Format-Argument $buildDir),
-    '-ReleaseSigningThumbprint', $thumb, '-VstoRuntimePath', (Format-Argument $vsto))
+    '-ReleaseSigningThumbprint', $thumb, '-VstoRuntimePath', (Format-Argument $vsto), '-RegisterAiPath', (Format-Argument $registerAi))
 Say "  $($BuildScript.Replace('\', '/')) $($buildArgs -join ' ')"
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $BuildScript) -ScriptArguments $buildArgs -LogStem (Join-Path $logDir 'build') -TimeoutMinutes 60
 if ($r.TimedOut -or $r.ExitCode -ne 0) {

@@ -170,7 +170,7 @@ public sealed class FolderIdToolTests
             ("Work", "Archive/Projects old"),
             ("Home", "projects"));
 
-        FindFolderOutcome found = MailService.MatchFolders(tree, " Projects ", null);
+        FindFolderOutcome found = MailService.MatchFolders(tree, "Projects", null);
 
         Assert.Equal("Projects", found.Name);
         Assert.Equal(new[] { "exact", "exact", "partial" }, found.Candidates.Select(c => c.Match).ToArray());
@@ -187,6 +187,50 @@ public sealed class FolderIdToolTests
         Assert.Equal("path", pathMatch.Match);
         Assert.Equal(TestFolders.FolderId("Work", "Projects/2026"), pathMatch.FolderId);
         Assert.Null(byPath.Advice);
+    }
+
+    [Fact]
+    public void FindFolder_MatchesTheNameAsGiven_ASpaceAtEitherEndIncluded()
+    {
+        // Outlook keeps a folder name that begins or ends with a space (runbook section 8 item 30). find_folder
+        // trimmed the name it was given, so such a folder was only ever a partial match of its own name -
+        // measured on both kinds of test machine on 2026-12-15. The name is matched as given now.
+        ComFolderTree tree = new ComFolderTree(
+            new[]
+            {
+                Folder("Work", new[] { "Edge" }),
+                Folder("Work", new[] { "Edge", "Fun " }),
+                Folder("Work", new[] { "Edge", "Fun" }),
+                Folder("Work", new[] { "Edge", " lead" }),
+                Folder("Work", new[] { "Edge", "trail/" }),
+            },
+            stores: new[] { new ComStoreRoot("Work", "store-Work", TestFolders.RootEntryId("Work")) });
+
+        FindFolderOutcome trailing = MailService.MatchFolders(tree, "Fun ", null);
+        FolderCandidateView fun = Assert.Single(trailing.Candidates);
+        Assert.Equal("exact", fun.Match);
+        Assert.Equal("Edge/Fun ", fun.Folder);
+        Assert.Equal("Fun ", trailing.Name);
+
+        FindFolderOutcome leading = MailService.MatchFolders(tree, " lead", null);
+        Assert.Equal("exact", Assert.Single(leading.Candidates).Match);
+
+        // The name without its space is the other folder's, and still finds the spaced one as a partial match.
+        FindFolderOutcome plain = MailService.MatchFolders(tree, "Fun", null);
+        Assert.Equal(new[] { "exact", "partial" }, plain.Candidates.Select(c => c.Match).ToArray());
+        Assert.Equal(new[] { "Edge/Fun", "Edge/Fun " }, plain.Candidates.Select(c => c.Folder).ToArray());
+
+        Assert.Equal("exact", Assert.Single(MailService.MatchFolders(tree, "trail/", null).Candidates).Match);
+
+        // A space the folder's name does not have is not dropped either: no folder is named " Edge".
+        Assert.Empty(MailService.MatchFolders(tree, " Edge", null).Candidates);
+        Assert.Throws<ArgumentException>(() => MailService.MatchFolders(tree, " ", null));
+    }
+
+    private static ComFolderInfo Folder(string store, IReadOnlyList<string> names)
+    {
+        string entryId = TestFolders.FolderEntryIdOfNames(store, names);
+        return new ComFolderInfo(store, string.Join("/", names), names[^1], 1, 0, 0, entryId);
     }
 
     [Fact]
@@ -307,6 +351,8 @@ public sealed class FolderIdToolTests
     [InlineData("TargetNotAMailFolder", "unchanged", "not a mail folder")]
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
+    [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
+    [InlineData("CreateUnconfirmed:COMException 0x80004005", "unknown", "WHETHER A FOLDER NAMED 'New' WAS CREATED IS UNKNOWN")]
     [InlineData("COMException 0x80004005", "unknown", "find_folder")]
     public void EveryCreateFolderFailure_StatesItsOutcome(string error, string outcome, string fragment)
     {
@@ -328,6 +374,147 @@ public sealed class FolderIdToolTests
             "CreatedUnreadable:" + existing, TestFolders.FolderId("Work", "Inbox"), "Projects");
         Assert.Equal(MutationOutcome.Applied, made.Outcome);
         Assert.Contains("Do not create it again", made.Message, StringComparison.Ordinal);
+
+        OperationOutcomeException existsWithoutId = MailService.DescribeCreateFolderFailure(
+            "FolderExists:", TestFolders.FolderId("Work", "Inbox"), "Projects");
+        Assert.Equal(MutationOutcome.Unchanged, existsWithoutId.Outcome);
+        Assert.Contains("would not read - find_folder shows it", existsWithoutId.Message, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------ create_folder's look at the parent's folders
+
+    [Fact]
+    public void AParentWhoseFoldersCouldNotBeRead_GetsNoFolder_SoAFolderAlreadyThereIsNeverReportedAsMade()
+    {
+        // The bug (found by stream 245, 2026-12-15): an unreadable list read as "no folder of this name", and when
+        // Folders.Add then failed - as it does for a name the parent has - the folder found afterwards was reported
+        // as made by this call, though it had been there all along. Now such a list refuses before anything is made.
+        FakeFolderList countFails = new FakeFolderList(new FakeChildFolder("Projects", "AA01")) { CountFails = true, AddFails = true };
+        (object? made, string? madeAnyway, string? error) = OutlookComSession.AddChildFolder(countFails, "Projects");
+        Assert.Null(made);
+        Assert.Null(madeAnyway);
+        Assert.StartsWith("SiblingsUnreadable:the number of its folders: COMException", error, StringComparison.Ordinal);
+        Assert.Equal(0, countFails.AddCalls);
+
+        // One folder whose name will not read is the same: it could be the one of that name.
+        FakeFolderList childFails = new FakeFolderList(new FakeChildFolder("Inbox", "AA02"), new FakeChildFolder(null, "AA03"));
+        Assert.StartsWith("SiblingsUnreadable:the name of its folder 2 of 2", OutlookComSession.AddChildFolder(childFails, "Projects").Error, StringComparison.Ordinal);
+        FakeFolderList itemFails = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { FailingIndex = 1 };
+        Assert.StartsWith("SiblingsUnreadable:its folder 1 of 1: COMException", OutlookComSession.AddChildFolder(itemFails, "Projects").Error, StringComparison.Ordinal);
+        Assert.Equal(0, childFails.AddCalls + itemFails.AddCalls);
+    }
+
+    [Fact]
+    public void AFolderOfThatName_IsFound_InAnyCase_EvenBesideOneThatWillNotRead_AndNothingIsMade()
+    {
+        FakeFolderList list = new FakeFolderList(new FakeChildFolder(null, "AA03"), new FakeChildFolder("projects", "AA04"));
+        Assert.Equal((null, null, "FolderExists:AA04"), OutlookComSession.AddChildFolder(list, "Projects"));
+        Assert.Equal(0, list.AddCalls);
+
+        // Its entry id would not read: still there, and said so, never "no folder of this name".
+        FakeFolderList noId = new FakeFolderList(new FakeChildFolder("Projects", null));
+        Assert.Equal("FolderExists:", OutlookComSession.AddChildFolder(noId, "Projects").Error);
+
+        // Whole names: a space at an end is part of the name.
+        Assert.Equal(
+            OutlookComSession.ChildFolderLookupKind.Absent,
+            OutlookComSession.FindChildFolder(new FakeFolderList(new FakeChildFolder("Projects ", "AA05")), "Projects").Kind);
+    }
+
+    [Fact]
+    public void AFailedAdd_IsMadeOnlyWhenTheFolderIsThereWhereNoneWas_AndUnknownWhenTheParentWillNotRead()
+    {
+        // The list read in full had no such folder, Add made it all the same and then failed: this call's.
+        FakeFolderList madeAnyway = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true, AddCreatesAnyway = "AA06" };
+        Assert.Equal((null, "AA06", null), OutlookComSession.AddChildFolder(madeAnyway, "Projects"));
+
+        // Nothing there afterwards: nothing was made.
+        FakeFolderList notMade = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true };
+        Assert.StartsWith("CreateFailed:COMException", OutlookComSession.AddChildFolder(notMade, "Projects").Error, StringComparison.Ordinal);
+
+        // The parent will not read afterwards: unknown, never "made" and never "not made".
+        FakeFolderList unknown = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true, CountFailsAfterAdd = true };
+        (object? made, string? madeId, string? error) = OutlookComSession.AddChildFolder(unknown, "Projects");
+        Assert.Null(made);
+        Assert.Null(madeId);
+        Assert.StartsWith("CreateUnconfirmed:COMException", error, StringComparison.Ordinal);
+
+        // And the ordinary case: Add hands back the folder it made.
+        FakeFolderList ordinary = new FakeFolderList(new FakeChildFolder("Inbox", "AA02"));
+        (object? created, _, string? none) = OutlookComSession.AddChildFolder(ordinary, "Projects");
+        Assert.Null(none);
+        Assert.Equal("Projects", Assert.IsType<FakeChildFolder>(created).Name);
+        Assert.Equal(1, ordinary.AddCalls);
+    }
+
+    /// <summary>
+    /// A folder's <c>Folders</c> as <see cref="OutlookComSession.AddChildFolder"/> reads it, failing where it is told
+    /// to with the COMException Outlook raises. Public: the product binds it dynamically.
+    /// </summary>
+    public sealed class FakeFolderList
+    {
+        private readonly List<FakeChildFolder> _children;
+
+        public FakeFolderList(params FakeChildFolder[] children)
+        {
+            _children = children.ToList();
+        }
+
+        public bool CountFails { get; set; }
+
+        public bool CountFailsAfterAdd { get; set; }
+
+        public int? FailingIndex { get; set; }
+
+        public bool AddFails { get; set; }
+
+        /// <summary>When set, a failing Add leaves a folder of the asked name with this entry id behind.</summary>
+        public string? AddCreatesAnyway { get; set; }
+
+        public int AddCalls { get; private set; }
+
+        public int Count => CountFails || (CountFailsAfterAdd && AddCalls > 0)
+            ? throw new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80040115))
+            : _children.Count;
+
+        public object this[int index] => index == FailingIndex
+            ? throw new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80004005))
+            : _children[index - 1];
+
+        public object Add(string name, int type)
+        {
+            AddCalls++;
+            if (AddFails)
+            {
+                if (AddCreatesAnyway != null)
+                {
+                    _children.Add(new FakeChildFolder(name, AddCreatesAnyway));
+                }
+
+                throw new System.Runtime.InteropServices.COMException("Cannot create the folder.", unchecked((int)0x80004005));
+            }
+
+            FakeChildFolder made = new FakeChildFolder(name, "AA" + (_children.Count + 10).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _children.Add(made);
+            return made;
+        }
+    }
+
+    /// <summary>One child folder: a name that is null when it will not read, and an entry id that may not read either.</summary>
+    public sealed class FakeChildFolder
+    {
+        private readonly string? _entryId;
+
+        public FakeChildFolder(string? name, string? entryId)
+        {
+            Name = name;
+            _entryId = entryId;
+        }
+
+        public string? Name { get; }
+
+        public string EntryID => _entryId
+            ?? throw new System.Runtime.InteropServices.COMException("The property is not available.", unchecked((int)0x8004010F));
     }
 
     // ------------------------------------------------------------------ the retired arguments (Q135 (i))

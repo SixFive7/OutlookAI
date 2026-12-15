@@ -194,6 +194,19 @@ internal static class ReadOnlyProductApi
             "drops the previous start log when the current one is full; OutlookAI's own diagnostics file",
         ["OutlookAI.Core.Com.OutlookStartLog.RotateIfFull|File.Move"] =
             "moves a full start log aside; OutlookAI's own diagnostics file",
+
+        // The RegisterAI status reading (Q246, 2026-12-15): OutlookAI's own record, under
+        // HKCU\Software\OutlookAI\Mcp\Clients, of what RegisterAI's status verb last said about each app. An
+        // outlook_health call that finds the reading older than ten minutes starts a refresh on the thread
+        // pool and answers at once from what is recorded; the refresh runs RegisterAI's status verb, which
+        // only reads each app's entry, and then writes this record. No mail, no Outlook setting, no app's
+        // configuration.
+        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.CreateSubKey"] =
+            "creates OutlookAI's own key for the RegisterAI status reading, in a refresh a stale outlook_health call "
+            + "starts on the thread pool; no mail and no Outlook setting",
+        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.SetValue"] =
+            "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
+            + "starts on the thread pool; no mail and no Outlook setting",
     };
 
     /// <summary>

@@ -57,8 +57,9 @@ namespace OutlookAI.Core.Com
         /// Creates one mail folder named <paramref name="name"/> - verbatim, a <c>/</c> included - directly
         /// under the folder <paramref name="parentFolderEntryId"/> (create_folder, Q134 (i)). Refused,
         /// with nothing created, when the parent cannot be opened, is not a mail folder, is Deleted
-        /// Items or under it, or is the Outbox, and when the parent already has a folder of that name
-        /// (<c>FolderExists</c>, the existing folder's entry id after the colon).
+        /// Items or under it, or is the Outbox, when the parent already has a folder of that name
+        /// (<c>FolderExists</c>, the existing folder's entry id after the colon), and when the parent's
+        /// folders could not all be read (<c>SiblingsUnreadable</c>, what would not after the colon).
         /// </summary>
         ComFolderDetail? TryCreateFolder(string parentFolderEntryId, string name, out string? error);
 
