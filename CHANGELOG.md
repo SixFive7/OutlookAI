@@ -2412,6 +2412,16 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 🐛 **A draft tool tells the agent plainly when Outlook crashed while it was making the draft.**
+  Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
+  draft tools said only that the draft could not be created, or that its creation did not complete,
+  with an error code an agent cannot read. When the call failed because Outlook's process went away
+  under it - one of the disconnect errors, or the detached reference left when Outlook's objects are
+  let go of after it ends - the message now opens with "Outlook crashed while the draft was being
+  made", keeps the error code, still says whether a draft may have been saved and where, and sends
+  the agent to outlook_health first. A failure of an Outlook that is still running keeps its old
+  wording. Decided by the maintainer on 2026-11-30 (Q234 (b)).
+
 - 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
   Each page handed the next one the received time of the last mail it returned, and the next page
   restricted to mail received at or before it. That restriction's date holds whole seconds while
