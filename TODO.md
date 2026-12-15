@@ -309,17 +309,22 @@
   the same (`QUESTIONS.md` decision log, 2026-11-18). The item above holds the default signature's
   half (Q160).
 
-- [ ] **Re-arm Office on the Exchange VM again before its grace runs out on 2026-12-18 - two re-arms
-  left (decision 206 (a), 2026-11-18).** Its Office LTSC 2024 volume edition is never activated, and past
-  the 30-day grace Outlook there creates no item through its object model, so every write test fails at
-  its first draft (runbook §4.4a). On 2026-11-18 one re-arm with `OSPPREARM.EXE` gave it 30 days, to about
-  02:56 on 2026-12-18, and took the count from three to two; checkpoint `CP-09-OFFICE-REARMED` holds
-  that state, and a restore of an older checkpoint brings the expired grace back. Before then: lease the VM, run
-  `OSPPREARM.EXE` over PowerShell Direct, restart Outlook with
-  `host/Restart-Guest.ps1 -Execute` (Testbed/README.md §4e), record the new count, and take a checkpoint.
-  What follows the last re-arm is still the maintainer's to decide: 206 (b), Microsoft 365 Apps activated
-  by the test account's own licence, was decided as the fallback for a re-arm that did not work, and he
-  has offered a volume key if neither did.
+- [ ] **Re-arm Office on the Exchange VM for the last time before its grace runs out about
+  2027-01-14, and ask the maintainer for a volume key before about 2027-02-13 (decision 220,
+  2026-12-15).** Its Office LTSC 2024 volume edition is never activated, and past the 30-day grace
+  Outlook there creates no item through its object model, so every write test fails at its first item
+  (runbook §4.4a). On 2026-12-15 the second re-arm gave it 30 days, to about 13:37 on 2027-01-14, and
+  left one; checkpoint `CP-11-OFFICE-REARMED-2` holds that state, and a restore of an older checkpoint
+  brings an expired grace back. The last re-arm, a few days before 2027-01-14: take a lease on
+  `OutlookAI-Exchange` (`host/Set-TestbedLease.ps1`); over PowerShell Direct, elevated, run
+  `& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'`, reading the licence query of
+  `Testbed/MEDIA.md` before and after (`RemainingAppReArmCount` 1 -> 0); if the grace had already run
+  out, restart Outlook with `host/Restart-Guest.ps1 -Execute`; take checkpoint `CP-12-OFFICE-REARMED-3`,
+  append it to `exchangeVm.checkpoints` in `Testbed/testbed.json` and make it the Exchange VM's resting
+  checkpoint in `host/Invoke-LiveTierOnGuest.ps1`, whose self-test holds the two equal; then save the
+  VM and release the lease. The grace that re-arm gives runs out about 2027-02-13, and after it nothing
+  free is left: decision 220 (c) is a volume key (SPLA MAK) that the maintainer supplies - ask him for
+  it in time, and never obtain one any other way (AGENTS.md, Q206).
 
 - [ ] **Decide how the Q138 leftover leaves the Exchange VM bystander's Deleted Items (2026-11-18).** The
   tested one-off moved the confirmed item out of the bystander's Sent Items on 2026-11-18, but the delete

@@ -351,7 +351,7 @@ $Guests = [ordered]@{
     'OutlookAI-Unindexed' = [ordered]@{ ComputerName = 'OAI-UNINDEXED'; Indexed = $false; Checkpoint = 'CP-18B-FROZEN-CLOCK'; Exchange = $false }
     # The Exchange VM (2026-10-08): never frozen, never cloned; its resting checkpoint is the newest
     # testbed.json's exchangeVm.checkpoints records, and -SelfTest holds the two equal.
-    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-10-SDK11'; Exchange = $true }
+    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-11-OFFICE-REARMED-2'; Exchange = $true }
 }
 # AND THEIR CLONES (2026-11-17): TestbedPool.ps1's indexed and unindexed pools. A clone is its
 # source copied at the source's frozen checkpoint - New-TestbedClone.ps1 - and rests on a checkpoint
@@ -417,9 +417,9 @@ $SignatureDialogReading = 'signature-dialog.json'
 # Install-DotnetSdk.ps1 -Execute and -Verify, the commit's own copy, told all three below, so that
 # copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
 # 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
-# CP-10-SDK11 beside 10.0.404 - so a run installs nothing. A branch still on .NET 10 keeps the
-# runner that names 10.0.401 and the frozen checkpoints before these (Testbed/MEDIA.md). Hashed on
-# the host before every run.
+# CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
+# A branch still on .NET 10 keeps the runner that names 10.0.401 and the frozen checkpoints before
+# these (Testbed/MEDIA.md). Hashed on the host before every run.
 $SdkInstallerName = 'dotnet-sdk-11.0.100-win-x64.exe'
 $SdkSha512 = '9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff'
 $SdkVersionPrefix = '11.'
@@ -1190,7 +1190,7 @@ function Invoke-SelfTest {
     Check 'the crash search takes the guest''s clock read before the suite' $true $own.Contains("`$since = Get-CrashEventsSince -GuestRunStartUtc `$guestRunStartUtc")
     Check 'the frozen branch calls the guard with -Verify' $true $own.Contains("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify")
     $x = Get-GuestFacts 'OutlookAI-Exchange'
-    Check 'the Exchange VM is one, never frozen, resting on its newest checkpoint' 'OAI-EXCHANGE|True|True|CP-10-SDK11' @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
+    Check 'the Exchange VM is one, never frozen, resting on its newest checkpoint' 'OAI-EXCHANGE|True|True|CP-11-OFFICE-REARMED-2' @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
     Check 'the PST guests are not' 'False|False' @((Get-GuestFacts 'OutlookAI-Indexed').Exchange, (Get-GuestFacts 'OutlookAI-Unindexed').Exchange)
     Check 'the build VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-Build'))
     Check 'the retired test VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-TestVM'))

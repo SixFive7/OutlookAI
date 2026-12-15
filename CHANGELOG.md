@@ -3481,9 +3481,12 @@ its mailbox tests on, and change nothing you install.
   Office's activation wizard, and the runner gives the machine its whole read-and-write selection again.
   Its first whole run made every item it tried to: 95 of 106 tests passed, the sweeps left nothing
   tagged in the test account, the count tripwire found the bystander mailbox unchanged, and none of
-  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. The
-  grace runs out again on 2026-12-18; a run after that is narrowed to the tests that write nothing with
-  `-FilterSuffix '&Writes=Nothing'` until it is re-armed.
+  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. On
+  2026-12-15, 2.56 days before that grace ran out, it was re-armed a second time (220 (a)): 30 days
+  again, to about 2027-01-14, and one re-arm left, in a checkpoint of its own that the runner now rests
+  on, `CP-11-OFFICE-REARMED-2`; an older checkpoint brings back a grace that has run out. The last
+  re-arm is due about 2027-01-14, and once the grace it gives runs out, about 2027-02-13, only a volume
+  key the maintainer supplies keeps the machine making items (220 (c)).
 
 - ✅ **The index-refile measurement no longer fails when Outlook lists a moved folder late.**
   The live test that times how fast the index follows a folder rename and move reads the folder's
