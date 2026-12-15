@@ -424,38 +424,37 @@ function Get-Rule7Refusal {
 }
 
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $name, [bool] $ok) { if ($ok) { $script:p++; Write-Host "  PASS  $name" } else { $script:f++; Write-Host "  FAIL  $name" } }
+    Start-SelfTest
 
     $compiled = $true
     try { Add-ProbeTypes } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
-    Check 'the helper types compile under this PowerShell' $compiled
+    Assert-SelfTestTrue 'the helper types compile under this PowerShell' $compiled
 
     if ($compiled) {
         $w = [OaiPinNative]::Snapshot([int[]]@())
-        Check 'a window snapshot of no process is empty' ($w.Count -eq 0)
+        Assert-SelfTestTrue 'a window snapshot of no process is empty' ($w.Count -eq 0)
     }
 
-    Check 'rule 7 allows a clean state' ($null -eq (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0))
-    Check 'rule 7 refuses an open Inspector' ($null -ne (Get-Rule7Refusal -InspectorCount 1 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0))
-    Check 'rule 7 refuses a non-empty default Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 1 -OutboxTotal 1 -VisibleDialogs 0))
-    Check 'rule 7 refuses an unreadable default Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox -1 -OutboxTotal 0 -VisibleDialogs 0))
-    Check 'rule 7 refuses an item in another store''s Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 2 -VisibleDialogs 0))
-    Check 'rule 7 refuses Outboxes it never counted' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal -1 -VisibleDialogs 0))
-    Check 'rule 7 refuses a visible dialog' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 1))
-    Check 'rule 7 refuses an Outlook it could not attach to' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0 -Attached $false))
+    Assert-SelfTestTrue 'rule 7 allows a clean state' ($null -eq (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses an open Inspector' ($null -ne (Get-Rule7Refusal -InspectorCount 1 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses a non-empty default Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 1 -OutboxTotal 1 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses an unreadable default Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox -1 -OutboxTotal 0 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses an item in another store''s Outbox' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 2 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses Outboxes it never counted' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal -1 -VisibleDialogs 0))
+    Assert-SelfTestTrue 'rule 7 refuses a visible dialog' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 1))
+    Assert-SelfTestTrue 'rule 7 refuses an Outlook it could not attach to' ($null -ne (Get-Rule7Refusal -InspectorCount 0 -DefaultOutbox 0 -OutboxTotal 0 -VisibleDialogs 0 -Attached $false))
 
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $defined = @{}
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true }
     $declared = @((Get-Command -Name $PSCommandPath).Parameters['Scenario'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] } | ForEach-Object { $_.ValidValues } | Where-Object { $_ })
     $missing = @($declared | Where-Object { -not $defined.ContainsKey("Invoke-Scenario$_") })
-    Check 'every -Scenario value has its Invoke-Scenario function' ($declared.Count -eq 11 -and $missing.Count -eq 0)
+    Assert-SelfTestTrue 'every -Scenario value has its Invoke-Scenario function' ($declared.Count -eq 11 -and $missing.Count -eq 0)
     # The condition's extent is the expression inside the parentheses; trimmed either way.
     $dispatch = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.SwitchStatementAst] -and $n.Condition.Extent.Text.Trim('(', ')', ' ') -eq '$Scenario' }, $true))
     $clauses = @()
     if ($dispatch.Count -eq 1) { $clauses = @($dispatch[0].Clauses | ForEach-Object { $_.Item1.Value }) }
-    Check 'the dispatcher has one clause per scenario' (($dispatch.Count -eq 1) -and (@($declared | Where-Object { $clauses -notcontains $_ }).Count -eq 0))
+    Assert-SelfTestTrue 'the dispatcher has one clause per scenario' (($dispatch.Count -eq 1) -and (@($declared | Where-Object { $clauses -notcontains $_ }).Count -eq 0))
 
     # Stop-Process appears only inside the two functions allowed to stop a process, and each of them
     # checks the process name first. Nothing in this file names taskkill.
@@ -465,16 +464,13 @@ function Invoke-SelfTest {
             while ($q -and -not ($q -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $q = $q.Parent }
             if ($q) { $q.Name } else { '<script>' }
         } | Sort-Object -Unique)
-    Check 'Stop-Process is called only by Stop-ComHost and Invoke-ChildProbe' (($owners -join ',') -eq 'Invoke-ChildProbe,Stop-ComHost')
+    Assert-SelfTestTrue 'Stop-Process is called only by Stop-ComHost and Invoke-ChildProbe' (($owners -join ',') -eq 'Invoke-ChildProbe,Stop-ComHost')
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
-    Check 'its MCP sessions are the shared stdio client''s, started by Start-Session and ended by Close-McpStdioInput, with no session class of its own' ($own.Contains(". (Join-Path `$PSScriptRoot 'McpStdioClient.ps1')") -and $own.Contains('$s = Start-McpStdioServer -ServerExe $ServerExe -NoInitialize') -and $own.Contains('Close-McpStdioInput -Session $s') -and -not $script:ProbeSource.Contains('class OaiMcp'))
+    Assert-SelfTestTrue 'its MCP sessions are the shared stdio client''s, started by Start-Session and ended by Close-McpStdioInput, with no session class of its own' ($own.Contains(". (Join-Path `$PSScriptRoot 'McpStdioClient.ps1')") -and $own.Contains('$s = Start-McpStdioServer -ServerExe $ServerExe -NoInitialize') -and $own.Contains('Close-McpStdioInput -Session $s') -and -not $script:ProbeSource.Contains('class OaiMcp'))
     $text = Get-Content -LiteralPath $PSCommandPath -Raw
-    Check 'nothing here calls taskkill' (-not ($text -match ('task' + 'kill\.exe|task' + 'kill /')))
+    Assert-SelfTestTrue 'nothing here calls taskkill' (-not ($text -match ('task' + 'kill\.exe|task' + 'kill /')))
 
-    Write-Host ''
-    Write-Host "SelfTest: $script:p passed, $script:f failed"
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # Get-NativeWindowsSource is among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which travels
