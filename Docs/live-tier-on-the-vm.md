@@ -797,7 +797,10 @@ Outlook's main window on screen, and both headless tests counted 1 before and af
 and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
 of 51 each). The guard `48c7d6e` and
 `2973eb7` added stays - the pane leaves the Word editor of a compose window nobody sees alone - but it was not
-what the failing count was about.
+what the failing count was about. Since Q230 (a), decided by the maintainer 2026-11-30, the count leaves out a
+tooltip and its shadow by their class - `tooltips_class32`, WinForms' copy of it and `SysShadow` - as the add-in's
+check before its registration question does, and the tests' window listing names what it left out. The pane test
+still moves the pointer, for a tooltip of a class the count does not know.
 
 **Checkpoint `CP-03-OUTLOOKAI-INSTALLED` once `-Phase FirstRun` prints `ADDIN-READY`.** `CP-05-ADDIN-TRUSTED`
 is no longer a separate manual step - the trust entry is part of the scripted install - and the name
