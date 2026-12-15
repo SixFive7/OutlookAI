@@ -1644,16 +1644,15 @@ its mailbox tests on, and change nothing you install.
   file with the suite's itself and reports a drift. The trust entries' reader takes its registry
   key, where the installer's copy read the script's own.
 
-- 📝 **If Office's own grace reset fails, the Exchange test machine may get Microsoft 365 Apps (Q206).**
-  The maintainer's decision Q206, 2026-11-18, now in AGENTS.md beside the machine's internet
-  exception. Its Office LTSC 2024 was never activated, and since the grace ran out in late October
-  Outlook there creates no item through its object model, so the machine runs only the tests that
-  write nothing. In his words: *"a with fallback to b with fallback to reporting to me for spla mak
-  keys"*. First Office's own grace-period reset, `ospprearm.exe`; if that does not bring item
-  creation back, Microsoft 365 Apps, activated by the test account's own licence, a licensed
-  component allowed on that machine alone; and failing that, a volume key (SPLA MAK) that the
-  maintainer supplies. Every other condition of the exception stands. `QUESTIONS.md` records the
-  decision with his other answers of that day, to Q138, Q163 to Q182 and Q194 to Q215.
+- 📝 **The Exchange test machine resets Office's grace, then needs a volume key (Q206, Q220).**
+  The maintainer's decisions Q206 (2026-11-18) and Q220 (2026-12-15), in AGENTS.md beside the
+  machine's internet exception. Its Office LTSC 2024 was never activated, and past its grace Outlook
+  there creates no item through its object model. Q206 set the order in his words: *"a with fallback
+  to b with fallback to reporting to me for spla mak keys"*; his Q220 answer goes from the resets
+  straight to the key, so Microsoft 365 Apps is no longer part of it. Office's own grace-period
+  reset, `ospprearm.exe`, has three uses: on 2026-11-18, on 2026-12-15 and, the last, about
+  2027-01-14; after that comes a volume key (SPLA MAK) that the maintainer supplies. Every other
+  condition of the exception stands. `QUESTIONS.md` records both decisions with his other answers.
 
 - ♻️ **The test suite keeps one copy of each stand-in, helper and Win32 call its files share (Q154).**
   Nineteen test files each declared a stand-in for Outlook's connection that runs an operation
