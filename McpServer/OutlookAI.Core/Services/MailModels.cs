@@ -3048,7 +3048,11 @@ namespace OutlookAI.Core.Services
         /// <summary>The live OutlookAI sessions attached to the running Outlook, oldest first.</summary>
         public IReadOnlyList<OutlookSessionHealthRow> Attached { get; set; } = Array.Empty<OutlookSessionHealthRow>();
 
-        /// <summary>True when an OutlookAI session started the running Outlook, false when something else did; null when unknown.</summary>
+        /// <summary>
+        /// True when the start record names the OutlookAI connection that started the running Outlook; null when it
+        /// names none. The same answer as the start block's <c>startedBy</c> ("outlookai" or "unknown"), from the same
+        /// note (227 (c)): the session list keeps no answer of its own.
+        /// </summary>
         public bool? StartedByOutlookAI { get; set; }
 
         /// <summary>The hidden lifetime pin's window handle (hex), or null when Outlook has none.</summary>
@@ -3085,7 +3089,7 @@ namespace OutlookAI.Core.Services
         /// <summary>When it attached, UTC.</summary>
         public DateTime SinceUtc { get; set; }
 
-        /// <summary>True when this session's connect started Outlook.</summary>
+        /// <summary>True when this session's process is the one whose connection started Outlook, as the start record names it.</summary>
         public bool StartedOutlook { get; set; }
 
         /// <summary>True when it is this server's own COM host.</summary>

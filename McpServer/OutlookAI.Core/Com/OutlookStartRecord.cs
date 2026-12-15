@@ -122,12 +122,13 @@ namespace OutlookAI.Core.Com
     public sealed class OutlookProcessNote
     {
         /// <summary>Creates the note.</summary>
-        public OutlookProcessNote(int processId, DateTime? processStartUtc, DateTime atUtc, int? serverProcessId)
+        public OutlookProcessNote(int processId, DateTime? processStartUtc, DateTime atUtc, int? serverProcessId, int? hostProcessId = null)
         {
             ProcessId = processId;
             ProcessStartUtc = processStartUtc;
             AtUtc = atUtc;
             ServerProcessId = serverProcessId;
+            HostProcessId = hostProcessId;
         }
 
         /// <summary>The OUTLOOK.EXE the note is about.</summary>
@@ -141,6 +142,13 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The OutlookAI server that saw it, when that matters (who started Outlook).</summary>
         public int? ServerProcessId { get; }
+
+        /// <summary>
+        /// The process whose connection saw it - the server's COM host, or the server itself when it attaches in
+        /// its own process - when that matters: on the note of who started Outlook, the session list's rows,
+        /// which are those processes, are matched by it (227 (c)).
+        /// </summary>
+        public int? HostProcessId { get; }
 
         /// <summary>
         /// Whether the note is about the Outlook with <paramref name="processId"/> that started at
@@ -171,6 +179,7 @@ namespace OutlookAI.Core.Com
                 new KeyValuePair<string, string?>("outlookStartUtc", OutlookStartRecordFields.FormatTime(ProcessStartUtc)),
                 new KeyValuePair<string, string?>("atUtc", OutlookStartRecordFields.FormatTime(AtUtc)),
                 new KeyValuePair<string, string?>("server", ServerProcessId?.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string?>("host", HostProcessId?.ToString(CultureInfo.InvariantCulture)),
             });
         }
 
@@ -189,7 +198,8 @@ namespace OutlookAI.Core.Com
                 pid.Value,
                 OutlookStartRecordFields.ReadTime(fields, "outlookStartUtc"),
                 at.Value,
-                OutlookStartRecordFields.ReadInt(fields, "server"));
+                OutlookStartRecordFields.ReadInt(fields, "server"),
+                OutlookStartRecordFields.ReadInt(fields, "host"));
         }
     }
 
@@ -290,6 +300,19 @@ namespace OutlookAI.Core.Com
         public static OutlookProcessNote? ReadNote(string valueName)
         {
             return OutlookProcessNote.Parse(ReadValue(valueName));
+        }
+
+        /// <summary>
+        /// Who started the Outlook <paramref name="processId"/> that started at <paramref name="processStartUtc"/>,
+        /// as the start record says: <paramref name="startedNote"/> - the <see cref="StartedValueName"/> note - when
+        /// it is about that Outlook, else null. The connection that started Outlook writes that note under the start
+        /// lock, as soon as it sees the new OUTLOOK.EXE and before its settle wait, so it stands for a start that
+        /// hung after that. outlook_health's start block and its sessions block both answer from it, and from
+        /// nothing else (227 (c), decided 2026-11-30): until then the session list kept an answer of its own.
+        /// </summary>
+        public static OutlookProcessNote? StarterOf(OutlookProcessNote? startedNote, int? processId, DateTime? processStartUtc)
+        {
+            return startedNote != null && startedNote.IsAbout(processId, processStartUtc) ? startedNote : null;
         }
 
         /// <summary>Writes a note. Never throws.</summary>

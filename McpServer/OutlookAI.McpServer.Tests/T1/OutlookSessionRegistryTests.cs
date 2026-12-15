@@ -20,15 +20,22 @@ public sealed class OutlookSessionRegistryTests
     private static readonly ProcessStamp HostB = new(5200, 638_000_000_200_000_000);
     private static readonly ProcessStamp ThisTestProcess = new(5300, 638_000_000_300_000_000);
 
-    private static RegisteredSession Session(ProcessStamp host, int sequence, ProcessStamp outlook, bool startedOutlook = false)
+    private static RegisteredSession Session(ProcessStamp host, int sequence, ProcessStamp outlook)
     {
         return new RegisteredSession(
             host.Pid.ToString(CultureInfo.InvariantCulture) + "." + host.StartedUtcTicks.ToString(CultureInfo.InvariantCulture) + "." + sequence.ToString(CultureInfo.InvariantCulture),
             host,
             outlook,
-            sinceUtcTicks: 638_000_000_400_000_000 + (host.Pid * 1000L) + sequence,
-            startedOutlook);
+            sinceUtcTicks: 638_000_000_400_000_000 + (host.Pid * 1000L) + sequence);
     }
+
+    /// <summary>
+    /// The start record's note that the OutlookAI connection in <paramref name="host"/>, working for a server with
+    /// another process id, started <paramref name="outlook"/>: the server's id and the host's differ, as they do in
+    /// the shipped two-process server, so a match by the wrong one shows.
+    /// </summary>
+    private static OutlookProcessNote StartedNote(ProcessStamp outlook, ProcessStamp host) =>
+        new(outlook.Pid, new DateTime(outlook.StartedUtcTicks, DateTimeKind.Utc), new DateTime(2026, 11, 18, 9, 0, 0, DateTimeKind.Utc), 6100, host.Pid);
 
     // ------------------------------------------------------------------ the file's text
 
@@ -36,7 +43,7 @@ public sealed class OutlookSessionRegistryTests
     public void FormatAndParse_RoundTripEveryField()
     {
         SessionRegistryState state = new();
-        RegisteredSession a = Session(HostA, 1, Outlook, startedOutlook: true);
+        RegisteredSession a = Session(HostA, 1, Outlook);
         SessionRegistryRules.Join(state, a);
         SessionRegistryRules.Join(state, Session(HostB, 2, Outlook));
         SessionRegistryRules.PinMade(state, Outlook, 0x000A_0B2C, a.Key, 638_000_000_500_000_000);
@@ -46,7 +53,6 @@ public sealed class OutlookSessionRegistryTests
         SessionRegistryState back = SessionRegistryRules.Parse(SessionRegistryRules.Format(state));
 
         RegisteredOutlook o = Assert.IsType<RegisteredOutlook>(back.Find(Outlook));
-        Assert.Equal(a.Key, o.StartedBy);
         Assert.Equal(0x000A_0B2C, o.PinWindow);
         Assert.Equal(a.Key, o.PinMadeBy);
         Assert.Equal(638_000_000_500_000_000, o.PinSinceUtcTicks);
@@ -57,8 +63,6 @@ public sealed class OutlookSessionRegistryTests
         RegisteredSession readA = back.Sessions[0];
         Assert.Equal(HostA, readA.Process);
         Assert.Equal(Outlook, readA.Outlook);
-        Assert.True(readA.StartedOutlook);
-        Assert.False(back.Sessions[1].StartedOutlook);
         Assert.Equal(a.SinceUtcTicks, readA.SinceUtcTicks);
     }
 
@@ -151,22 +155,33 @@ public sealed class OutlookSessionRegistryTests
     }
 
     [Fact]
-    public void Join_RecordsWhoStartedOutlook_Once()
+    public void Join_RecordsTheSession_AndNotWhoStartedOutlook()
     {
         SessionRegistryState state = new();
-        RegisteredSession starter = Session(HostA, 1, Outlook, startedOutlook: true);
+        RegisteredSession first = Session(HostA, 1, Outlook);
+        SessionRegistryRules.Join(state, first);
         SessionRegistryRules.Join(state, Session(HostB, 1, Outlook));
-        Assert.Null(state.Find(Outlook)!.StartedBy);
-
-        SessionRegistryRules.Join(state, starter);
-        SessionRegistryRules.Join(state, Session(HostB, 2, Outlook, startedOutlook: true));
-
-        Assert.Equal(starter.Key, state.Find(Outlook)!.StartedBy);
+        SessionRegistryRules.Join(state, Session(HostB, 2, Outlook));
         Assert.Equal(3, state.Sessions.Count);
+        Assert.NotNull(state.Find(Outlook));
 
         // The same key again replaces, never duplicates.
-        SessionRegistryRules.Join(state, starter);
+        SessionRegistryRules.Join(state, first);
         Assert.Equal(3, state.Sessions.Count);
+
+        // 227 (c): who started an Outlook is the start record's to say, so the file says nothing of it - and a file
+        // written before, which did, still reads.
+        string text = SessionRegistryRules.Format(state);
+        Assert.DoesNotContain("startedBy", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("startedOutlook", text, StringComparison.Ordinal);
+        SessionRegistryState earlier = SessionRegistryRules.Parse(string.Join("\n", new[]
+        {
+            SessionRegistryRules.Header,
+            "outlook stamp=4100@638000000000000000 startedBy=5100.638000000100000000.1",
+            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=5 startedOutlook=1",
+        }));
+        Assert.Single(earlier.Sessions);
+        Assert.NotNull(earlier.Find(Outlook));
     }
 
     // ------------------------------------------------------------------ leave: who closes the pin
@@ -175,7 +190,7 @@ public sealed class OutlookSessionRegistryTests
     public void Leave_TheLastSessionOut_ClosesThePin_WhoeverMadeIt_AndWhoeverStartedOutlook()
     {
         SessionRegistryState state = new();
-        RegisteredSession starter = Session(HostA, 1, Outlook, startedOutlook: true);
+        RegisteredSession starter = Session(HostA, 1, Outlook);
         RegisteredSession drafter = Session(HostB, 1, Outlook);
         SessionRegistryRules.Join(state, starter);
         SessionRegistryRules.Join(state, drafter);
@@ -238,7 +253,7 @@ public sealed class OutlookSessionRegistryTests
     public void ADeadSessionsPin_IsAdoptedWhileAnotherLives_AndClosedByTheLastOneOut()
     {
         SessionRegistryState state = new();
-        RegisteredSession killed = Session(HostA, 1, Outlook, startedOutlook: true);
+        RegisteredSession killed = Session(HostA, 1, Outlook);
         RegisteredSession survivor = Session(HostB, 1, Outlook);
         SessionRegistryRules.Join(state, killed);
         SessionRegistryRules.Join(state, survivor);
@@ -349,7 +364,7 @@ public sealed class OutlookSessionRegistryTests
     public void TheHealthView_ListsTheLiveSessionsOfThisOutlook_AndNamesALeftPin()
     {
         SessionRegistryState state = new();
-        RegisteredSession maker = Session(HostA, 1, Outlook, startedOutlook: true);
+        RegisteredSession maker = Session(HostA, 1, Outlook);
         RegisteredSession reader = Session(HostB, 1, Outlook);
         SessionRegistryRules.Join(state, maker);
         SessionRegistryRules.Join(state, reader);
@@ -357,7 +372,7 @@ public sealed class OutlookSessionRegistryTests
         SessionRegistryRules.PinMade(state, Outlook, 0x1F00, maker.Key, new DateTime(2026, 11, 18, 9, 0, 0, DateTimeKind.Utc).Ticks);
         SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, true, new DateTime(2026, 11, 18, 9, 1, 0, DateTimeKind.Utc).Ticks);
 
-        OutlookSessionsHealthView? view = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => true, HostB.Pid, out string? problem);
+        OutlookSessionsHealthView? view = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => true, HostB.Pid, StartedNote(Outlook, HostA), out string? problem);
 
         Assert.Null(problem);
         Assert.NotNull(view);
@@ -372,20 +387,67 @@ public sealed class OutlookSessionRegistryTests
         Assert.False(view.NextDraftPromotes);
 
         // Every session gone, the pin still there: a problem, with what ends it.
-        OutlookSessionsHealthView? orphan = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => s != HostA && s != HostB, null, out string? orphanProblem);
+        OutlookSessionsHealthView? orphan = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => s != HostA && s != HostB, null, null, out string? orphanProblem);
         Assert.Empty(orphan!.Attached);
         Assert.False(orphan.PinMakerAttached);
         Assert.NotNull(orphanProblem);
         Assert.Contains("File > Exit", orphanProblem!, StringComparison.Ordinal);
 
         // A window the user has open is no problem, pin or not; and no Outlook, no block.
-        Assert.NotNull(HealthReporting.DescribeOutlookSessions(state, Outlook, true, s => false, null, out string? windowed));
+        Assert.NotNull(HealthReporting.DescribeOutlookSessions(state, Outlook, true, s => false, null, null, out string? windowed));
         Assert.Null(windowed);
-        Assert.Null(HealthReporting.DescribeOutlookSessions(state, null, false, s => true, null, out _));
-        OutlookSessionsHealthView? unknown = HealthReporting.DescribeOutlookSessions(null, Outlook, false, s => true, null, out _);
+        Assert.Null(HealthReporting.DescribeOutlookSessions(state, null, false, s => true, null, null, out _));
+        OutlookSessionsHealthView? unknown = HealthReporting.DescribeOutlookSessions(null, Outlook, false, s => true, null, null, out _);
         Assert.Empty(unknown!.Attached);
         Assert.Null(unknown.StartedByOutlookAI);
         Assert.Null(unknown.PinWindow);
+    }
+
+    // ------------------------------------------------------------------ who started Outlook: the start record's one answer
+
+    [Fact]
+    public void WhoStartedOutlook_IsTheStartRecordsAnswer_EvenWithNoSessionRecorded()
+    {
+        // 227 (c): a connection that started Outlook and hung before it joined the registry - or a registry that could
+        // not be written - left the session list with nothing, and the sessions block said "unknown" while the start
+        // block named OutlookAI. Both read the start record's note now.
+        OutlookSessionsHealthView? empty = HealthReporting.DescribeOutlookSessions(
+            new SessionRegistryState(), Outlook, false, s => true, null, StartedNote(Outlook, HostA), out _);
+        Assert.True(empty!.StartedByOutlookAI);
+
+        OutlookSessionsHealthView? none = HealthReporting.DescribeOutlookSessions(null, Outlook, false, s => true, null, StartedNote(Outlook, HostA), out _);
+        Assert.True(none!.StartedByOutlookAI);
+    }
+
+    [Fact]
+    public void TheSessionThatStartedOutlook_IsMatchedByItsOwnProcess_NotByItsServers()
+    {
+        SessionRegistryState state = new();
+        SessionRegistryRules.Join(state, Session(HostA, 1, Outlook));
+        SessionRegistryRules.Join(state, Session(HostB, 1, Outlook));
+        OutlookProcessNote note = StartedNote(Outlook, HostB);
+        Assert.NotEqual(note.ServerProcessId, note.HostProcessId);
+
+        OutlookSessionsHealthView view = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => true, null, note, out _)!;
+
+        Assert.Equal(new[] { false, true }, view.Attached.Select(r => r.StartedOutlook).ToArray());
+        Assert.True(view.StartedByOutlookAI);
+    }
+
+    [Fact]
+    public void ANoteAboutAnotherOutlook_OrNone_NamesNoStarter()
+    {
+        SessionRegistryState state = new();
+        SessionRegistryRules.Join(state, Session(HostA, 1, Outlook));
+
+        // A note about the Outlook before, under the same process id but another start: not this one.
+        OutlookProcessNote earlier = new(Outlook.Pid, new DateTime(Outlook.StartedUtcTicks, DateTimeKind.Utc).AddMinutes(-5), DateTime.UtcNow, 6100, HostA.Pid);
+        foreach (OutlookProcessNote? note in new[] { earlier, StartedNote(OtherOutlook, HostA), null })
+        {
+            OutlookSessionsHealthView view = HealthReporting.DescribeOutlookSessions(state, Outlook, false, s => true, null, note, out _)!;
+            Assert.Null(view.StartedByOutlookAI);
+            Assert.False(view.Attached[0].StartedOutlook);
+        }
     }
 
     // ------------------------------------------------------------------ the store: a file under a named mutex

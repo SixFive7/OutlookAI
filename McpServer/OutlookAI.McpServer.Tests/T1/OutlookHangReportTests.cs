@@ -227,7 +227,7 @@ public sealed class OutlookHangReportTests
         OutlookStartObservation look = Look(OutlookLivenessState.Hung, hasWindow: false);
         OutlookStartVerdict verdict = OutlookStartPolicy.Decide(look.ToFacts());
 
-        OutlookStartHealthView view = MailService.DescribeStart(look, verdict);
+        OutlookStartHealthView view = MailService.DescribeStart(look, verdict, OutlookStartRecord.ReadNote(OutlookStartRecord.StartedValueName));
 
         Assert.Equal("not-responding", view.State);
         Assert.Equal(76888, view.ProcessId);
@@ -236,6 +236,34 @@ public sealed class OutlookHangReportTests
         Assert.True(view.AddInStarted);
         Assert.EndsWith(OutlookStartLog.FileName, view.LogPath, StringComparison.Ordinal);
         Assert.Contains(view.StartedBy, new[] { "outlookai", "unknown" });
+    }
+
+    [Fact]
+    public void HealthsTwoBlocks_GiveOneAnswer_ToWhoStartedOutlook()
+    {
+        // 227 (c), decided 2026-11-30: the start block and the sessions block read the same note of the start record,
+        // through one rule, so they cannot disagree. Until then the sessions block kept an answer of its own.
+        OutlookStartObservation look = Look(OutlookLivenessState.Responsive, hasWindow: false);
+        OutlookStartVerdict verdict = OutlookStartPolicy.Decide(look.ToFacts());
+        ProcessStamp running = new(76888, Started.Ticks);
+        OutlookProcessNote?[] notes =
+        {
+            new OutlookProcessNote(76888, Started, Started.AddSeconds(2), 68964, 70112),
+            new OutlookProcessNote(76888, Started.AddHours(-2), Started, 68964, 70112),
+            new OutlookProcessNote(60368, Started, Started, 68964, 70112),
+            null,
+        };
+        foreach (OutlookProcessNote? note in notes)
+        {
+            OutlookStartHealthView start = MailService.DescribeStart(look, verdict, note);
+            OutlookSessionsHealthView sessions = HealthReporting.DescribeOutlookSessions(null, running, false, s => true, null, note, out _)!;
+
+            Assert.Equal(start.StartedBy == "outlookai", sessions.StartedByOutlookAI == true);
+            Assert.Equal(start.StartedBy == "unknown", sessions.StartedByOutlookAI == null);
+        }
+
+        Assert.Equal("outlookai", MailService.DescribeStart(look, verdict, notes[0]).StartedBy);
+        Assert.Equal(68964, MailService.DescribeStart(look, verdict, notes[0]).StartedByServerProcessId);
     }
 
     // ------------------------------------------------------------------ what reaches the agent

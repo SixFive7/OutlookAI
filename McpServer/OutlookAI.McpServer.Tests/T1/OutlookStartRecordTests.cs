@@ -92,7 +92,7 @@ public sealed class OutlookStartRecordTests
     [Fact]
     public void ANote_ReadsBackAsWritten()
     {
-        OutlookProcessNote written = new(76888, Started, Started.AddSeconds(5), 68964);
+        OutlookProcessNote written = new(76888, Started, Started.AddSeconds(5), 68964, 70112);
         OutlookProcessNote? read = OutlookProcessNote.Parse(written.Format());
 
         Assert.NotNull(read);
@@ -100,6 +100,21 @@ public sealed class OutlookStartRecordTests
         Assert.Equal(Started, read.ProcessStartUtc);
         Assert.Equal(Started.AddSeconds(5), read.AtUtc);
         Assert.Equal(68964, read.ServerProcessId);
+        Assert.Equal(70112, read.HostProcessId);
+
+        // A note written before the host was noted reads back without one (227 (c)).
+        Assert.Null(OutlookProcessNote.Parse(new OutlookProcessNote(76888, Started, Started, 68964).Format())!.HostProcessId);
+    }
+
+    [Fact]
+    public void TheStarter_IsTheStartedNote_WhenItIsAboutThatOutlook()
+    {
+        OutlookProcessNote note = new(76888, Started, Started.AddSeconds(2), 68964, 70112);
+
+        Assert.Same(note, OutlookStartRecord.StarterOf(note, 76888, Started));
+        Assert.Null(OutlookStartRecord.StarterOf(note, 76888, Started.AddMinutes(-3)));
+        Assert.Null(OutlookStartRecord.StarterOf(note, 60368, Started));
+        Assert.Null(OutlookStartRecord.StarterOf(null, 76888, Started));
     }
 
     [Fact]
