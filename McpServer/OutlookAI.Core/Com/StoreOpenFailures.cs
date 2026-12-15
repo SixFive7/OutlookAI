@@ -138,7 +138,8 @@ namespace OutlookAI.Core.Com
             {
                 lines.Add("Store " + PositionText(store, total) + " of the profile would not open: " + Describe(store.OpenFailure)
                     + (account != null ? ". It is the mailbox of the account '" + account + "'" : string.Empty)
-                    + ". Mail only that store holds is left out of every answer until Outlook can open it again.");
+                    + ". Until Outlook can open it again, mail only that store holds cannot be opened, and none of it newer "
+                    + "than the search index is found.");
             }
 
             IReadOnlyList<string> candidates = AccountsWithUnopenedMailbox(accounts);
