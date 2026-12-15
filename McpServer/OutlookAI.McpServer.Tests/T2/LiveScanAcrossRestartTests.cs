@@ -27,7 +27,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the mailbox has. The scan is scoped to the hub's store and to that word, so it reads nothing but those mails and
 /// their Sent Items copies, and the tested sweep deletes every copy before the test ends, in the folders the Exchange
 /// VM's sweep covers. The bystander mailbox is never scanned and never written: the mail goes to the hub's own address
-/// only (<c>LiveRecipientGuard</c>), and the scan's store is the hub's.
+/// only (<c>LiveRecipientGuard</c>), and the scan's store is the hub's. The test then ends with the suite's own sweep
+/// (<see cref="LiveArtifactSweep.ProveNoTaggedArtifactRemains"/>), the last proof of the run: in the bystander mailbox
+/// that sweep only counts tagged items, as the start of every run on the Exchange VM does, and deletes nothing.
 /// </para>
 /// <para>
 /// <b>Outlook is restarted the shared way</b> (<see cref="LiveOutlookRestart"/>, AGENTS.md mailbox-safety rule 7):
@@ -152,6 +154,11 @@ public sealed class LiveScanAcrossRestartTests
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(hub, _fixture.RunMarker, LiveArtifactSweep.FoldersFor(_fixture.Settings)));
+
+        // S3, the run's proof: this test writes in the Lifecycle collection, which runs after the sweeps of
+        // LiveDraftTests and LiveSendTests, so it ends with the same sweep. Every store at zero tagged items, after this
+        // test's writes - which is what closes the Exchange VM's run ledger clean when this test runs alone.
+        LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);
     }
 
     /// <summary>What one paged pass found: the mail it saw, the repeats, its pages and its restarts.</summary>

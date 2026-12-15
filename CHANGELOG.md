@@ -290,7 +290,9 @@ its mailbox tests on, and change nothing you install.
   paging faults fixed under Fixed (Q229). It needs a cached Exchange mailbox, so it runs on the
   Exchange test machine alone, in its write selection. It writes in the test account only, and the
   tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
-  bystander mailbox.
+  bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
+  sweep, so a run of it alone proves every store free of tagged items; in the bystander mailbox that
+  sweep only counts.
 
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
