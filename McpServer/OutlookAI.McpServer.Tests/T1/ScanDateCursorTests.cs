@@ -1,5 +1,4 @@
 using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -34,10 +33,8 @@ public sealed class ScanDateCursorTests
         Assert.True(Minute.AddMilliseconds(35_400) < bound);
         Assert.False(Minute.AddSeconds(36) < bound);
 
-        string filter = ExhaustiveDaslFilter.Build(
-            new[] { "test" }, null, null, ExhaustiveEngine.Like, SearchIn.SubjectAndBody, Minute.AddMilliseconds(35_865));
-        Assert.Contains("\"urn:schemas:httpmail:datereceived\" < '2026-11-18 10:59:36'", filter, StringComparison.Ordinal);
-        Assert.DoesNotContain("<= '", filter, StringComparison.Ordinal);
+        // The restriction ExhaustiveDaslFilter writes from it is pinned in ResumableScanTests, which reads the machine's
+        // zone through the literal's formatter; nothing here does.
     }
 
     [Fact]
