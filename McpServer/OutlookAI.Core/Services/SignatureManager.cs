@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Services
 {
@@ -40,13 +41,22 @@ namespace OutlookAI.Core.Services
         /// <summary>Signature name (file base name, what Outlook's pickers show). For clear_default: the default being cleared.</summary>
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>Plain-text rendition. Create: written (derived from another when omitted). Update: replaces the .txt only.</summary>
+        /// <summary>
+        /// Plain-text rendition. Create: written (derived from another when omitted). Update: the new .txt, sent
+        /// with every other rendition the signature has (Q205 (d)).
+        /// </summary>
         public string? BodyText { get; set; }
 
-        /// <summary>HTML rendition, fragment or full document. Create: written. Update: replaces the .htm only.</summary>
+        /// <summary>
+        /// HTML rendition, fragment or full document. Create: written. Update: the new .htm, sent with every other
+        /// rendition the signature has (Q205 (d)).
+        /// </summary>
         public string? BodyHtml { get; set; }
 
-        /// <summary>RTF rendition, with <c>[[picture:N]]</c> / <c>[[picture-file:...]]</c> tokens for pictures. Update: replaces the .rtf only.</summary>
+        /// <summary>
+        /// RTF rendition, with <c>[[picture:N]]</c> / <c>[[picture-file:...]]</c> tokens for pictures. Update: the new
+        /// .rtf, sent with every other rendition the signature has (Q205 (d)).
+        /// </summary>
         public string? BodyRtf { get; set; }
 
         /// <summary>In-place text edits applied to every rendition (update only).</summary>
@@ -63,24 +73,6 @@ namespace OutlookAI.Core.Services
 
         /// <summary>"new" | "reply" | "both" - which default(s).</summary>
         public string? DefaultForScope { get; set; }
-    }
-
-    /// <summary>A manage_signature refusal made for a reason outside the request's own shape: policy, roaming.</summary>
-    public sealed class SignatureRefusedException : ArgumentException
-    {
-        /// <summary>Creates the refusal.</summary>
-        public SignatureRefusedException(string reason, string message)
-            : base(message)
-        {
-            Reason = reason;
-        }
-
-        /// <summary>
-        /// Machine-readable reason: <c>signatures_disabled_by_policy</c>, <c>default_set_by_policy</c>,
-        /// <c>managed_in_mailbox</c>, <c>account_may_roam</c>, <c>signature_forced_by_policy</c>,
-        /// <c>signature_of_another_account</c>.
-        /// </summary>
-        public string Reason { get; }
     }
 
     /// <summary>One MAIL ACCOUNT's default-signature registry state in one profile (read/write handle).</summary>
@@ -349,8 +341,6 @@ namespace OutlookAI.Core.Services
         /// <summary>Timestamp format of backup directory names (UTC, filesystem-safe).</summary>
         public const string BackupTimestampFormat = "yyyyMMdd'T'HHmmssfff'Z'";
 
-        /// <summary>The reserved word the draft tools read as "no signature"; never a signature name.</summary>
-        public const string NoSignatureKeyword = "none";
 
         /// <summary>Advice returned whenever registry defaults were written or cleared.</summary>
         public const string DefaultsRestartAdvice =
@@ -360,10 +350,7 @@ namespace OutlookAI.Core.Services
         private static readonly string[] Actions = { "create", "update", "delete", "set_default", "clear_default" };
 
         /// <summary>Default backup root: %LOCALAPPDATA%\OutlookAI\signature-backups.</summary>
-        public static string DefaultBackupRoot =>
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OutlookAI", "signature-backups");
+        public static string DefaultBackupRoot => Path.Combine(SharedState.Root, "signature-backups");
 
         /// <summary>
         /// Executes one manage_signature operation. <paramref name="directory"/>,
@@ -564,7 +551,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("name '" + trimmed + "' is a reserved Windows device name (CON, NUL, COM1 and the like, alone or before a dot).");
             }
 
-            if (string.Equals(trimmed, NoSignatureKeyword, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(trimmed, SignatureRequest.NoSignatureKeyword, StringComparison.OrdinalIgnoreCase))
             {
                 throw new ArgumentException(
                     "name '" + trimmed + "' is reserved: the draft tools read signature=\"none\" as \"no signature\", so a signature "
@@ -715,12 +702,13 @@ namespace OutlookAI.Core.Services
         {
             foreach (bool reply in new[] { false, true })
             {
-                if (policy.ForcedFor(reply) && string.Equals(policy.DefaultFor(reply), name, StringComparison.OrdinalIgnoreCase))
+                if (policy.LocksSignatureFor(reply, name))
                 {
                     throw new SignatureRefusedException("signature_forced_by_policy",
-                        "'" + name + "' is the signature " + SignaturePolicy.Describe(policy.SourceFor(reply)) + " sets for every "
-                        + (reply ? "reply and forward" : "new message") + "; deleting it would leave Outlook's forced default naming "
-                        + "nothing. Nothing was written. Ask your administrator to change the policy first.");
+                        "'" + name + "' is the signature " + SignaturePolicy.Describe(policy.SourceFor(reply)) + " names for "
+                        + (reply ? "replies and forwards" : "new messages") + "; deleting it would leave the setting naming a signature "
+                        + "that is not there, and Outlook's own Signatures dialog lets no signature be deleted under it. Nothing was "
+                        + "written. Ask your administrator to change the setting first.");
                 }
             }
         }
@@ -768,17 +756,13 @@ namespace OutlookAI.Core.Services
 
             foreach (bool reply in ScopesOf(scope!))
             {
-                string? fixedName = policy.DefaultFor(reply);
-                if (fixedName != null)
+                if (policy.TakesDefault(reply))
                 {
-                    bool forced = policy.ForcedFor(reply);
                     throw new SignatureRefusedException("default_set_by_policy",
-                        "The default for " + (reply ? "replies and forwards" : "new messages") + " is set for every account by "
-                        + SignaturePolicy.Describe(policy.SourceFor(reply)) + ": '" + fixedName + "'. "
-                        + (forced
-                            ? "It is a policy, so it cannot be changed here or in Outlook."
-                            : "While it is set Outlook does not use a per-account default, so one written here would do nothing.")
-                        + " Nothing was written.");
+                        SignaturePolicy.Describe(policy.SourceFor(reply)) + " names the default signature for "
+                        + (reply ? "replies and forwards" : "new messages") + ", '" + policy.DefaultFor(reply) + "', and OutlookAI does "
+                        + "not change an account's default while such a setting names one: Outlook's own Signatures dialog does not let "
+                        + "a user change it either (Q156). Nothing was written.");
                 }
             }
 
@@ -1179,7 +1163,7 @@ namespace OutlookAI.Core.Services
         private static void PlanCreate(
             string root, string name, ManageSignatureRequest request, ContentPlan plan, Func<string, byte[]?> pictureBytes, HashSet<string> picturesAfter)
         {
-            string? html = string.IsNullOrWhiteSpace(request.BodyHtml) ? null : EnsureHtmlDocument(request.BodyHtml!);
+            string? html = string.IsNullOrWhiteSpace(request.BodyHtml) ? null : SignatureText.EnsureHtmlDocument(request.BodyHtml!);
             string? rtf = string.IsNullOrWhiteSpace(request.BodyRtf) ? null : SignatureRtf.Expand(request.BodyRtf!, string.Empty, pictureBytes);
             string? text = string.IsNullOrWhiteSpace(request.BodyText) ? null : request.BodyText;
             if (rtf != null)
@@ -1194,7 +1178,7 @@ namespace OutlookAI.Core.Services
 
             if (text == null)
             {
-                text = html != null ? Text.HtmlToText.Convert(html) : SignatureRtf.ToPlainText(rtf!);
+                text = html != null ? AddIn.HtmlToText.Convert(html) : SignatureRtf.ToPlainText(rtf!);
                 plan.FormatsDerived.Add(SignatureFormats.Text);
             }
 
@@ -1226,6 +1210,8 @@ namespace OutlookAI.Core.Services
             string? rtfBefore = File.Exists(rtfPath) ? SignatureText.ReadRtf(rtfPath).Text : null;
             DecodedSignatureText? textBefore = File.Exists(txtPath) ? SignatureText.ReadText(txtPath) : null;
 
+            RequireEveryRendition(name, request, htmlBefore != null, rtfBefore != null, textBefore != null);
+
             string? html = htmlBefore?.Text;
             string? rtf = rtfBefore;
             string? text = textBefore?.Text;
@@ -1235,7 +1221,7 @@ namespace OutlookAI.Core.Services
 
             if (!string.IsNullOrWhiteSpace(request.BodyHtml))
             {
-                html = EnsureHtmlDocument(request.BodyHtml!);
+                html = SignatureText.EnsureHtmlDocument(request.BodyHtml!);
                 htmlChanged = true;
             }
 
@@ -1355,39 +1341,6 @@ namespace OutlookAI.Core.Services
                 plan.FormatsWritten.Add(SignatureFormats.Text);
             }
 
-            // A rendition sent whole is not copied into the others (nothing is rebuilt from another, Q159), so
-            // the renditions can now say different things - and each mail format inserts only its own.
-            if (!string.IsNullOrWhiteSpace(request.BodyHtml) || !string.IsNullOrWhiteSpace(request.BodyRtf)
-                || !string.IsNullOrWhiteSpace(request.BodyText))
-            {
-                List<string> unchanged = new List<string>();
-                if (!htmlChanged && htmlBefore != null)
-                {
-                    unchanged.Add(SignatureFormats.Html);
-                }
-
-                if (!rtfChanged && rtfBefore != null)
-                {
-                    unchanged.Add(SignatureFormats.Rtf);
-                }
-
-                if (!textChanged && textBefore != null)
-                {
-                    unchanged.Add(SignatureFormats.Text);
-                }
-
-                if (unchanged.Count > 0)
-                {
-                    bool several = unchanged.Count > 1;
-                    plan.Warnings.Add(
-                        "Only the " + string.Join(" and ", plan.FormatsWritten) + (plan.FormatsWritten.Count > 1 ? " renditions" : " rendition")
-                        + " changed: the " + string.Join(" and ", unchanged) + (several ? " renditions still read" : " rendition still reads")
-                        + " as before, and Outlook inserts each rendition in mail of its own format. To change "
-                        + (several ? "them" : "it") + " too, send " + string.Join(" or ", unchanged.Select(f => "body_" + f))
-                        + " edited, or change text in every rendition at once with replace.");
-                }
-            }
-
             if ((plan.PicturesReplaced.Count > 0 || plan.PicturesToRemove.Count > 0) && !rtfChanged && rtfBefore != null
                 && SignatureRtf.FindPictures(rtfBefore).Count > 0)
             {
@@ -1396,6 +1349,79 @@ namespace OutlookAI.Core.Services
                     + "too, read the signature with list_signatures(name) and send body_rtf with [[picture-file:<file>]] where the "
                     + "old [[picture:N]] stood (or without it, to remove it).");
             }
+        }
+
+        /// <summary>
+        /// Q205 (d): an update that sends a rendition whole sends every rendition the signature has. Nothing
+        /// is converted from one format to another (Q159), and each mail format inserts only its own, so a
+        /// rendition left out would go on saying what the signature said before. Refused, with the missing
+        /// ones named, before anything is written. An update that only replaces text or changes pictures
+        /// sends no rendition and is not affected.
+        /// </summary>
+        private static void RequireEveryRendition(string name, ManageSignatureRequest request, bool hasHtml, bool hasRtf, bool hasText)
+        {
+            List<string> sent = new List<string>();
+            if (!string.IsNullOrWhiteSpace(request.BodyHtml))
+            {
+                sent.Add(SignatureFormats.Html);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.BodyRtf))
+            {
+                sent.Add(SignatureFormats.Rtf);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.BodyText))
+            {
+                sent.Add(SignatureFormats.Text);
+            }
+
+            if (sent.Count == 0)
+            {
+                return;
+            }
+
+            List<string> has = new List<string>();
+            if (hasHtml)
+            {
+                has.Add(SignatureFormats.Html);
+            }
+
+            if (hasRtf)
+            {
+                has.Add(SignatureFormats.Rtf);
+            }
+
+            if (hasText)
+            {
+                has.Add(SignatureFormats.Text);
+            }
+
+            List<string> missing = has.Where(f => !sent.Contains(f)).ToList();
+            if (missing.Count == 0)
+            {
+                return;
+            }
+
+            throw new ArgumentException(
+                "update: '" + name + "' has " + DescribeRenditions(has) + ", and this update sends only "
+                + string.Join(" and ", sent.Select(f => "body_" + f)) + ". An update that sends a rendition whole must send every "
+                + "rendition the signature has: nothing is converted from one format to another, and each mail format inserts only "
+                + "its own, so a rendition left out would go on saying what it said before. Missing: "
+                + string.Join(" and ", missing.Select(f => "body_" + f)) + ". Read the current ones with list_signatures(name) and "
+                + "send all of them, edited - or change text in every rendition at once with replace. Nothing was written.");
+        }
+
+        /// <summary>"an HTML, an RTF and a plain-text rendition" - the renditions a signature has, in words.</summary>
+        private static string DescribeRenditions(IReadOnlyList<string> formats)
+        {
+            List<string> words = formats
+                .Select(f => f == SignatureFormats.Html ? "an HTML" : f == SignatureFormats.Rtf ? "an RTF" : "a plain-text")
+                .ToList();
+            string joined = words.Count <= 2
+                ? string.Join(" and ", words)
+                : string.Join(", ", words.Take(words.Count - 1)) + " and " + words[words.Count - 1];
+            return joined + " rendition";
         }
 
         private static void RequireRtfDocument(string rtf)
@@ -1704,22 +1730,6 @@ namespace OutlookAI.Core.Services
         }
 
         // ------------------------------------------------------------------ derivations (create only)
-
-        /// <summary>
-        /// Wraps an HTML fragment into a minimal document with a utf-8 charset meta;
-        /// a full document (contains &lt;html&gt;) is written as-is.
-        /// </summary>
-        public static string EnsureHtmlDocument(string html)
-        {
-            if (html.IndexOf("<html", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return html;
-            }
-
-            return "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>\r\n"
-                + html
-                + "\r\n</body></html>";
-        }
 
         /// <summary>Derives the HTML rendition from plain text (one &lt;p&gt; per line, escaped).</summary>
         public static string BuildHtmlFromText(string text)

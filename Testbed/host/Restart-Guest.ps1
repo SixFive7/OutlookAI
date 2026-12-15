@@ -211,8 +211,9 @@ $script:QuitCodes = @{
     16 = 'REFUSED-DIALOG-OPEN'
 }
 
-# Say is one of the helpers the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154,
-# Q166 (b), decision 215 (a)), which says why. It appends to $LogPath when there is one.
+# Say and Get-VmHeartbeatStatus are among the helpers the scripts share, dot-sourced from
+# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why. Say appends to
+# $LogPath when there is one.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # `query session` output -> the console row, or $null. Pure, so -SelfTest can pin it.
@@ -269,6 +270,59 @@ function Get-RefreezeTarget {
     return $GuestBeforeUtc + ($HostNowUtc - $HostBeforeUtc)
 }
 
+# The quit script's dialog walk, compiled on the guest after Core's window calls (NativeWindows.cs, Q171 (c)): both
+# reach the guest as one value, $DialogsSource, ahead of the quit script (Get-QuitScriptPreamble). The self-test
+# compiles them here. Outlook's elevation the quit script reads with the scripts' shared Get-ProcessElevation
+# (ScriptHelpers.ps1, Q154's P10), which the preamble defines on the guest from its text.
+$script:DialogsCSharp = @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
+public static class OaiRestartDialogs {
+    // EnumWindows, GetWindowThreadProcessId, GetClassNameW and IsWindowVisible are Core's (NativeWindows.cs,
+    // compiled after this source - Q171 (c)).
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, NativeWindows.EnumWindowsProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    // Visible dialogs of the process - classic ones (#32770) and Office's own NetUI dialogs (NUIDialog) -
+    // as their titles. The NetUI kind since 2026-10-08: Outlook's start-up "Check out our new look" theme
+    // dialog on the Exchange VM is one, it was missed, and Quit() parked behind it for half an hour. With
+    // cancelLogon, presses Cancel on each "Internet Email - " logon prompt and reports it as "CANCELLED: <title>".
+    public static List<string> Dialogs(uint pid, bool cancelLogon) {
+        List<string> found = new List<string>();
+        NativeWindows.EnumWindows(delegate (IntPtr h, IntPtr l) {
+            uint p; NativeWindows.GetWindowThreadProcessId(h, out p);
+            if (p != pid || !NativeWindows.IsWindowVisible(h)) return true;
+            StringBuilder c = new StringBuilder(256); NativeWindows.GetClassNameW(h, c, 256);
+            if (c.ToString() != "#32770" && c.ToString() != "NUIDialog") return true;
+            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
+            string title = t.ToString();
+            if (cancelLogon && title.StartsWith("Internet Email - ")) {
+                IntPtr cancel = IntPtr.Zero;
+                EnumChildWindows(h, delegate (IntPtr ch, IntPtr l2) {
+                    StringBuilder cc = new StringBuilder(64); NativeWindows.GetClassNameW(ch, cc, 64);
+                    StringBuilder ct = new StringBuilder(64); GetWindowText(ch, ct, 64);
+                    if (cc.ToString() == "Button" && ct.ToString().Replace("&", "") == "Cancel") { cancel = ch; return false; }
+                    return true;
+                }, IntPtr.Zero);
+                if (cancel != IntPtr.Zero) { SendMessage(cancel, 0x00F5, IntPtr.Zero, IntPtr.Zero); found.Add("CANCELLED: " + title); return true; }
+            }
+            found.Add(title);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+
+# What the quit script's text is sent after: $CancelLogonPrompt; $DialogsSource as base64, so no character of the
+# C# is read by the guest's PowerShell as anything but text; and Get-ProcessElevation, defined from the shared
+# function's own text, as Read-GuestState hands that text to the guest.
+function Get-QuitScriptPreamble([bool] $CancelLogon) {
+    $dialogs = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($script:DialogsCSharp + "`n" + (Get-NativeWindowsSource)))
+    return ('$CancelLogonPrompt = $' + $CancelLogon.ToString().ToLowerInvariant() + "`n" +
+        "`$DialogsSource = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$dialogs'))`n" +
+        "function Get-ProcessElevation {" + ${function:Get-ProcessElevation}.ToString() + "}`n")
+}
+
 # ---------------------------------------------------------------------------------------------
 # The session-1 quit script. Sent as text, written into a job directory in the guest, run by a
 # one-shot interactive scheduled task. Windows PowerShell 5.1. Exit codes: $script:QuitCodes.
@@ -287,55 +341,7 @@ if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { Ou
 # of the tier profile raises at a start while it has no stored password (runbook 2.7: the sink is
 # there, but Outlook asks before it connects, until New-TierProfile.ps1 -StoreSinkPassword has run).
 # Cancelling it sends nothing and stores nothing. Security prompts are never answered from here.
-if (-not ('OaiRestartDialogs' -as [type])) {
-    Add-Type -TypeDefinition @"
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class OaiRestartDialogs {
-    public delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool i, int p);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr t, int c, out int i, int l, out int r);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-    // 1 elevated, 0 not, -1 unreadable (TokenElevation = 20).
-    public static int Elevation(int pid) { IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return -1; try { IntPtr t; if (!OpenProcessToken(p, 8, out t)) return -1; try { int e, r; if (!GetTokenInformation(t, 20, out e, 4, out r)) return -1; return e != 0 ? 1 : 0; } finally { CloseHandle(t); } } finally { CloseHandle(p); } }
-    // Visible dialogs of the process - classic ones (#32770) and Office's own NetUI dialogs (NUIDialog) -
-    // as their titles. The NetUI kind since 2026-10-08: Outlook's start-up "Check out our new look" theme
-    // dialog on the Exchange VM is one, it was missed, and Quit() parked behind it for half an hour. With
-    // cancelLogon, presses Cancel on each "Internet Email - " logon prompt and reports it as "CANCELLED: <title>".
-    public static List<string> Dialogs(uint pid, bool cancelLogon) {
-        List<string> found = new List<string>();
-        EnumWindows(delegate (IntPtr h, IntPtr l) {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p != pid || !IsWindowVisible(h)) return true;
-            StringBuilder c = new StringBuilder(256); GetClassName(h, c, 256);
-            if (c.ToString() != "#32770" && c.ToString() != "NUIDialog") return true;
-            StringBuilder t = new StringBuilder(512); GetWindowText(h, t, 512);
-            string title = t.ToString();
-            if (cancelLogon && title.StartsWith("Internet Email - ")) {
-                IntPtr cancel = IntPtr.Zero;
-                EnumChildWindows(h, delegate (IntPtr ch, IntPtr l2) {
-                    StringBuilder cc = new StringBuilder(64); GetClassName(ch, cc, 64);
-                    StringBuilder ct = new StringBuilder(64); GetWindowText(ch, ct, 64);
-                    if (cc.ToString() == "Button" && ct.ToString().Replace("&", "") == "Cancel") { cancel = ch; return false; }
-                    return true;
-                }, IntPtr.Zero);
-                if (cancel != IntPtr.Zero) { SendMessage(cancel, 0x00F5, IntPtr.Zero, IntPtr.Zero); found.Add("CANCELLED: " + title); return true; }
-            }
-            found.Add(title);
-            return true;
-        }, IntPtr.Zero);
-        return found;
-    }
-}
-"@
-}
+if (-not ('OaiRestartDialogs' -as [type])) { Add-Type -TypeDefinition $DialogsSource }
 $outlookPid = [uint32](@(Get-Process -Name OUTLOOK)[0].Id)
 # One logon prompt per POP3 account, and Outlook raises the next only once the previous one is
 # answered - measured 2026-09-24: cancelling 'Internet Email - tier' was followed within three
@@ -391,7 +397,7 @@ if ($null -eq $app) {
     # instance's class object - it would launch a second OUTLOOK.EXE at this task's level.
     $mine = 0
     if ((New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $mine = 1 }
-    $theirs = [OaiRestartDialogs]::Elevation([int]$outlookPid)
+    $theirs = Get-ProcessElevation -ProcessId ([int]$outlookPid)
     if ($theirs -ne $mine) { Out-Line "Outlook's elevation reads $theirs and this task's is $mine - the class object would START a second Outlook here, so no fallback"; exit 10 }
     if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { Out-Line 'OUTLOOK.EXE is not running - nothing to quit'; exit 15 }
     try { $app = [Activator]::CreateInstance([Type]::GetTypeFromProgID('Outlook.Application', $true)) }
@@ -541,6 +547,15 @@ function Invoke-SelfTest {
     Check 'run level: elevated Outlook -> Highest only' ((Get-QuitRunLevels -Elevation 1) -join ',') 'Highest'
     Check 'run level: non-elevated Outlook -> Limited only' ((Get-QuitRunLevels -Elevation 0) -join ',') 'Limited'
     Check 'run level: unknown elevation -> Highest then Limited' ((Get-QuitRunLevels -Elevation -1) -join ',') 'Highest,Limited'
+    # The guest state read hands the guest the shared token read as text (Q154, P10): no class of its own.
+    $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
+    $stateFn = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-GuestState' }, $true))
+    $stateText = ''
+    if ($stateFn.Count -eq 1) { $stateText = $stateFn[0].Extent.Text }
+    Check 'the guest state read compiles no token reader of its own' ($stateFn.Count -eq 1 -and -not $stateText.Contains('Add-Type')) $true
+    Check 'and hands the guest the shared Get-ProcessElevation as text' ($stateText.Contains('${function:Get-ProcessElevation}.ToString()')) $true
+    # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
+    Check 'which, run from that text, reads this process as 0 or 1' (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID)) $true
 
     Check 'quit code 0 means Quit() was called' (Get-QuitMeaning 0) 'QUIT-CALLED'
     Check 'quit code 11 is a refusal for an open Inspector' (Get-QuitMeaning 11) 'REFUSED-INSPECTOR-OPEN'
@@ -558,6 +573,19 @@ function Invoke-SelfTest {
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($script:QuitScript, [ref] $null, [ref] $errors)
     Check 'the quit script parses' (@($errors).Count) 0
+    $preamble = Get-QuitScriptPreamble $true
+    [void][System.Management.Automation.Language.Parser]::ParseInput($preamble + $script:QuitScript, [ref] $null, [ref] $errors)
+    Check 'and so does what is sent: the preamble, then the quit script' (@($errors).Count) 0
+    Check 'the dialog walk reads no token of its own' ($script:DialogsCSharp.Contains('OpenProcessToken') -or $script:QuitScript.Contains('[OaiRestartDialogs]::Elevation')) $false
+    Check 'the preamble defines the shared Get-ProcessElevation from its own text' ($preamble.Contains('function Get-ProcessElevation {' + ${function:Get-ProcessElevation}.ToString() + '}')) $true
+    # ps51-native-stderr-ok: a script block made from the preamble's text, not a program
+    $preambleElevation = & { . ([scriptblock]::Create($preamble)); Get-ProcessElevation -ProcessId $PID }
+    Check 'which, defined from the preamble, reads this process as 0 or 1' (@(0, 1) -contains $preambleElevation) $true
+    Check 'the quit script reads Outlook''s elevation with it' ($script:QuitScript.Contains('$theirs = Get-ProcessElevation -ProcessId ([int]$outlookPid)')) $true
+    Check 'the preamble sets the logon switch and the dialog walk' ($preamble.StartsWith('$CancelLogonPrompt = $true') -and $preamble.Contains('$DialogsSource = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(')) $true
+    $compiled = $true
+    try { if (-not ('OaiRestartDialogs' -as [type])) { Add-Type -TypeDefinition ($script:DialogsCSharp + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
+    Check 'the dialog walk compiles with Core''s window calls in this shell' ($compiled -and [bool]('OaiRestartDialogs' -as [type])) $true
     Check 'the quit script attaches with GetActiveObject' ($script:QuitScript -match 'GetActiveObject\(''Outlook\.Application''\)') $true
     $rotAt = $script:QuitScript.IndexOf("GetActiveObject('Outlook.Application')")
     $classAt = $script:QuitScript.IndexOf('[Activator]::CreateInstance(')
@@ -620,50 +648,21 @@ $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoo
 $expectedUser = $cred.UserName
 if ($expectedUser -match '\\') { $expectedUser = $expectedUser.Split('\')[-1] }
 
-function Get-Heartbeat {
-    $hb = Get-VMIntegrationService -VMName $VMName -Name 'Heartbeat' -ErrorAction SilentlyContinue
-    if (-not $hb) { return 'absent' }
-    return [string]$hb.PrimaryStatusDescription
-}
-
 function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
     Invoke-Command -VMName $VMName -Credential $cred -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
 }
 
 function Read-GuestState {
     Invoke-InGuest -Block {
-        param($clientNames)
+        param($clientNames, $elevationText)
         $os = Get-CimInstance Win32_OperatingSystem
         $outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
         $elevation = -2
         if ($outlook.Count -gt 0) {
-            if (-not ('OaiRestartTokenProbe' -as [type])) {
-                Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class OaiRestartTokenProbe {
-    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    // 1 elevated, 0 not elevated, -1 could not be read. TokenElevation = 20.
-    public static int Elevation(int pid) {
-        IntPtr process = OpenProcess(0x1000, false, pid);
-        if (process == IntPtr.Zero) return -1;
-        try {
-            IntPtr token;
-            if (!OpenProcessToken(process, 0x0008, out token)) return -1;
-            try {
-                int elevated; int returned;
-                if (!GetTokenInformation(token, 20, out elevated, 4, out returned)) return -1;
-                return elevated != 0 ? 1 : 0;
-            } finally { CloseHandle(token); }
-        } finally { CloseHandle(process); }
-    }
-}
-'@
-            }
-            $elevation = [OaiRestartTokenProbe]::Elevation($outlook[0].Id)
+            # Get-ProcessElevation, the token read the scripts share from ScriptHelpers.ps1 (Q154, P10): this
+            # block runs on the guest, which does not have this script's functions, so it is handed the text.
+            # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
+            $elevation = & ([scriptblock]::Create($elevationText)) -ProcessId $outlook[0].Id
         }
         $clients = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName } | ForEach-Object { "$($_.ProcessName)($($_.Id))" })
         [pscustomobject]@{
@@ -675,7 +674,7 @@ public static class OaiRestartTokenProbe {
             # ps51-native-stderr-ok: runs inside an Invoke-Command block on the guest, where the host's 'Stop' does not apply - the remote session's default is 'Continue' - and 2>&1 folds stderr into the output
             Sessions       = ((query session 2>&1) -join "`n")
         }
-    } -ArgumentList @(, $script:ComClientProcessNames)
+    } -ArgumentList @($script:ComClientProcessNames, ${function:Get-ProcessElevation}.ToString())
 }
 
 # Runs the quit script as a one-shot scheduled task in the interactive session at the given run
@@ -720,7 +719,7 @@ finally { "`$code" | Out-File -FilePath '$exitFile' -Encoding utf8 }
         if ($code -ne -1) { try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { } }
         else { $text += "`n(no exit.txt after $timeoutSeconds s; task '$taskName' left to its own time limit)" }
         [pscustomobject]@{ Code = $code; Output = $text; JobDir = $jobDir }
-    } -ArgumentList @(('$CancelLogonPrompt = $' + ([bool]$CancelLogonPrompt).ToString().ToLowerInvariant() + "`n" + $script:QuitScript), $RunLevel, 300)
+    } -ArgumentList @(((Get-QuitScriptPreamble ([bool]$CancelLogonPrompt)) + $script:QuitScript), $RunLevel, 300)
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -732,7 +731,7 @@ Say "== Restart-Guest: $VMName ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' }
 $vm = Get-VM -Name $VMName -ErrorAction SilentlyContinue
 if (-not $vm) { Say "REFUSING: no VM named '$VMName' on this host."; exit 2 }
 if ($vm.State -ne 'Running') { Say "REFUSING: '$VMName' is $($vm.State), not Running. Start or resume it first."; exit 2 }
-$hb = Get-Heartbeat
+$hb = Get-VmHeartbeatStatus $VMName
 if ($hb -ne 'OK') { Say "REFUSING: the heartbeat reads '$hb', not OK - the guest is not in a state to be restarted cleanly."; exit 2 }
 
 # A frozen guest (time sync off, Q130 (a)) is not restarted unless told to carry its time across.
@@ -882,7 +881,7 @@ $dropped = $false
 $seenRestart = $false
 $lastBootCheck = Get-Date
 while (((Get-Date) - $tr) -lt $limit) {
-    $hb = Get-Heartbeat
+    $hb = Get-VmHeartbeatStatus $VMName
     if ($hb -ne 'OK') { $dropped = $true; break }
     if (((Get-Date) - $lastBootCheck).TotalSeconds -ge 10) {
         $lastBootCheck = Get-Date
@@ -901,7 +900,7 @@ else { Say "  heartbeat never left OK in $RestartTimeoutMinutes min - checking t
 $tb = Get-Date
 $back = $false
 while (((Get-Date) - $tb) -lt $limit) {
-    if ((Get-Heartbeat) -eq 'OK') { $back = $true; break }
+    if ((Get-VmHeartbeatStatus $VMName) -eq 'OK') { $back = $true; break }
     Start-Sleep -Seconds 3
 }
 if (-not $back) { Say "STOPPING: the heartbeat did not return to OK within $RestartTimeoutMinutes min."; exit 5 }

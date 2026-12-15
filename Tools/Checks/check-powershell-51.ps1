@@ -71,12 +71,16 @@
        same file always did.
 
     4. A SHARED HELPER RESTATED. The helpers the scripts share have one copy, in
-       Testbed/guest/ScriptHelpers.ps1, and a script that uses one dot-sources that file. A script
+       Testbed/guest/ScriptHelpers.ps1 - and the host's VM pool and lease helpers in
+       Testbed/host/TestbedPool.ps1 and TestbedLeasePath.ps1, and the add-in build's guards in
+       Testbed/host/AddInBuild.ps1, which only host and Tools/ scripts dot-source -
+       and a script that uses one dot-sources that file. A script
        that must reach a machine on its own - on the answer volume, or copied to a VM as a single
        file - keeps its own copy, says so on a line of its own,
            # travels-alone: <how it reaches the machine>
        and its copy must be the shared text exactly. Any other copy fails, and so does a copy in a
-       script that dot-sources the shared file as well. Copies not folded yet are listed below,
+       script that dot-sources the shared file as well - a copy defined inside one of the script's
+       functions, as a self-test's helpers are, as much as one at its top. Copies not folded yet are listed below,
        each with the step that folds it; they are reported, and an entry for a script that no
        longer restates anything fails, so the list only shrinks.
 
@@ -366,15 +370,13 @@ function Get-PreferenceAssignments($ast) {
 }
 
 # The shared helper files (check 4, Q166 (b), decision 215 (a)): the one copy of each function in them.
-$script:SharedHelperFiles = @('Testbed/guest/ScriptHelpers.ps1')
+# ScriptHelpers.ps1 travels with the guest scripts; the pool and lease files are the host scripts' own,
+# and the add-in build's guards the two scripts' that may build the add-in (Q81 rule 2; Q154, P07).
+$script:SharedHelperFiles = @('Testbed/guest/ScriptHelpers.ps1', 'Testbed/host/TestbedPool.ps1', 'Testbed/host/TestbedLeasePath.ps1', 'Testbed/host/AddInBuild.ps1')
 
 # Copies not folded yet, each with what folds it. Reported, and only ever shortened: an entry for a
 # script that no longer restates a shared function fails.
 $script:RestatedUntilFolded = [ordered]@{
-    'Testbed/host/Invoke-LiveTierOnGuest.ps1'   = 'a runner, folded with the runner helpers (S7d) and proven by a live run'
-    'Testbed/host/Invoke-TrustRemovalProbe.ps1' = 'a runner, folded with the runner helpers (S7d) and proven by a real run'
-    'Testbed/guest/Build-Corpus.ps1'            = 'a guest script, folded with the guest helpers (S7c) and proven by its -Verify under a lease'
-    'Testbed/guest/Reset-HubPopulation.ps1'     = 'a guest script, folded with the guest helpers (S7c) and proven by its -Verify under a lease'
 }
 
 # The line a script that reaches a machine on its own carries, with how.
@@ -666,7 +668,8 @@ foreach ($relative in $scriptFacts.Keys) {
     $travelsAlone = @($facts.Lines | Where-Object { $_ -match $script:TravelsAloneMarker }).Count -gt 0
     $pending = $script:RestatedUntilFolded.Contains($relative.Replace('\', '/'))
     $restates = 0
-    foreach ($f in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+    # Nested definitions count: a self-test's helpers are functions inside its Invoke-SelfTest (S7a).
+    foreach ($f in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $key = $f.Name.ToLowerInvariant()
         if (-not $sharedDefinitions.ContainsKey($key)) { continue }
         $restates++
@@ -701,7 +704,7 @@ foreach ($relative in $scriptFacts.Keys) {
 $script:Checks++
 if ($restateProblems.Count -gt 0) {
     Fail 'no shared helper restated outside a script that travels alone' (($restateProblems -join "`n    ") +
-        "`n    The helpers the scripts share have one copy (Q154, Q166 (b)): Testbed/guest/ScriptHelpers.ps1, dot-sourced.")
+        "`n    The helpers the scripts share have one copy (Q154, Q166 (b)): Testbed/guest/ScriptHelpers.ps1, and the host's Testbed/host/TestbedPool.ps1, TestbedLeasePath.ps1 and AddInBuild.ps1, dot-sourced.")
 }
 else {
     $pendingText = ''

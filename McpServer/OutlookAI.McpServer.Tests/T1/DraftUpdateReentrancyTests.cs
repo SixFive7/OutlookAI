@@ -2,6 +2,7 @@ using System.Reflection;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.AddIn;
 
 using Xunit;
 
@@ -263,6 +264,22 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     public void AnyChangedArgument_IsANewRequestRatherThanARepeat(string body)
     {
         Assert.NotEqual(KeyFor("hello"), KeyFor(body));
+    }
+
+    [Fact]
+    public void TheKey_IsLowercaseHex_PinnedForOneRequest()
+    {
+        // Pinned to a value computed outside OutlookAI, not to the product's own code, so that folding its hex
+        // writers together (the code-sharing refactor, Q154) cannot change its case unseen: the SHA-256, in
+        // lowercase hex, of the canonical text KeyFor builds for this request - "entry=00000000AABBCCDD\n",
+        // "bodyKind=none\n", "body=0\n", "subject=1|Plan\n", "to=1|1\n", "to=a@example.com\n", "cc=0\n",
+        // "bcc=0\n", "importance=0\n", "readReceipt=0\n", "signature=0\n", "signaturePath=0\n",
+        // "signatureNone=0\n", "attach=1|0\n", "remove=1|0\n", "display=1\n".
+        Assert.Equal(
+            "697f75c2bc35753fcbc93ac8dfdd8118997d6451b135de9a225dc9caab389777",
+            DraftUpdateIntents.KeyFor(
+                "00000000AABBCCDD", null, "Plan", new[] { "a@example.com" }, null, null, null, null, null,
+                Array.Empty<string>(), Array.Empty<string>(), true));
     }
 
     [Fact]
@@ -572,7 +589,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
 
         internal RecordingSession()
         {
-            AsSession = Proxy.Create(this);
+            AsSession = ForwardingSession.Create(Handle, defaultsForTheRest: true);
         }
 
         internal IOutlookSession AsSession { get; }
@@ -659,49 +676,6 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                 {
                     args[i] = reason;
                 }
-            }
-        }
-
-        internal class Proxy : DispatchProxy
-        {
-            private RecordingSession _owner = null!;
-
-            internal static IOutlookSession Create(RecordingSession owner)
-            {
-                object proxy = Create<IOutlookSession, Proxy>()
-                    ?? throw new InvalidOperationException("DispatchProxy.Create returned null.");
-                ((Proxy)proxy)._owner = owner;
-                return (IOutlookSession)proxy;
-            }
-
-            /// <inheritdoc />
-            protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-            {
-                ArgumentNullException.ThrowIfNull(targetMethod);
-
-                object? handled = _owner.Handle(targetMethod, args);
-
-                // Every unassigned out slot is filled: an unassigned one is unboxed on the way
-                // back and would fail the call for a reason unrelated to what is under test.
-                ParameterInfo[] parameters = targetMethod.GetParameters();
-                for (int i = 0; args != null && i < parameters.Length && i < args.Length; i++)
-                {
-                    if (parameters[i].IsOut && args[i] == null)
-                    {
-                        Type slot = parameters[i].ParameterType.GetElementType()!;
-                        args[i] = slot.IsValueType ? Activator.CreateInstance(slot) : null;
-                    }
-                }
-
-                if (handled != null)
-                {
-                    return handled;
-                }
-
-                Type returnType = targetMethod.ReturnType;
-                return returnType != typeof(void) && returnType.IsValueType
-                    ? Activator.CreateInstance(returnType)
-                    : null;
             }
         }
     }

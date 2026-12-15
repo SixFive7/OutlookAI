@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -621,6 +622,8 @@ public sealed class LiveQ149WindowlessComposeTests
                             inspector = item.GetInspector;
                             if (d == 1)
                             {
+                                // PROMOTED ON PURPOSE: W6 and W7 measure the promotion itself, the product's one per process
+                                // in an Outlook with no window (Q208 B).
                                 document = ComposeSurface.PromoteForWordEditor((object)inspector, out string? error, out bool windowless);
                                 attempt.Set("promotionError", error).Set("windowlessAtPromotion", windowless);
                             }
@@ -1102,7 +1105,7 @@ public sealed class LiveQ149WindowlessComposeTests
         // The program a person types in, standing in: brought to the foreground before the draft, checked after it. In P4
         // and P5 the person types in it from just before the draft until the draft returns.
         bool holderHadForeground = _holder != null && _holder.TakeForeground();
-        double idleSecondsBefore = LiveDisconnectRecoveryTests.WindowProbe.UserIdleSeconds();
+        double idleSecondsBefore = WindowProbe.UserIdleSeconds();
         if (_typing && _holder != null)
         {
             _holder.StartTyping(TypingIntervalMs);
@@ -1407,11 +1410,11 @@ public sealed class LiveQ149WindowlessComposeTests
             }
         }
 
-        IntPtr foreground = Q149Native.GetForegroundWindow();
-        _ = Q149Native.ShowWindow(hwnd, Q149Native.SwShowNoActivate);
+        IntPtr foreground = TestWin32.GetForegroundWindow();
+        _ = NativeWindows.ShowWindow(hwnd, Q149Native.SwShowNoActivate);
         PumpedStaRunner.PumpedWait(60);
-        _ = Q149Native.ShowWindow(hwnd, Q149Native.SwHide);
-        attempt.Set("foregroundChangedByShow", Q149Native.GetForegroundWindow() != foreground);
+        _ = NativeWindows.ShowWindow(hwnd, NativeWindows.SW_HIDE);
+        attempt.Set("foregroundChangedByShow", TestWin32.GetForegroundWindow() != foreground);
     }
 
     /// <summary>A6b: an Explorer on the hub's Drafts - never the pin's folder, which would hand back the pin - displayed, parked, closed.</summary>

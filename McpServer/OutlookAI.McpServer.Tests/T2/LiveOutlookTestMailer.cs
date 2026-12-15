@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
@@ -178,29 +179,7 @@ public static class LiveOutlookTestMailer
             {
                 session = app.Session;
                 accounts = session.Accounts;
-                object? sendingAccount = null;
-                int count = accounts.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    dynamic account = accounts[i];
-                    string? accountSmtp = null;
-                    try
-                    {
-                        accountSmtp = (string?)account.SmtpAddress;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
-                    if (string.Equals(accountSmtp, smtpAddress, StringComparison.OrdinalIgnoreCase))
-                    {
-                        sendingAccount = account;
-                        break;
-                    }
-
-                    Release(account);
-                }
-
+                object? sendingAccount = FindAccountBySmtp(accounts, smtpAddress);
                 if (sendingAccount == null)
                 {
                     throw new InvalidOperationException(
@@ -3009,31 +2988,8 @@ public static class LiveOutlookTestMailer
         }
     }
 
-    private static dynamic? FindStore(dynamic stores, string storeDisplayName)
-    {
-        int storeCount = stores.Count;
-        for (int i = 1; i <= storeCount; i++)
-        {
-            dynamic candidate = stores[i];
-            string? name = null;
-            try
-            {
-                name = (string?)candidate.DisplayName;
-            }
-            catch (COMException)
-            {
-            }
-
-            if (string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
-            {
-                return candidate;
-            }
-
-            Release(candidate);
-        }
-
-        return null;
-    }
+    private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
+        OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
     /// One default folder's share of a tagged-artifact purge. The folder is looked up WITHOUT
@@ -3365,7 +3321,7 @@ public static class LiveOutlookTestMailer
             return null;
         }
 
-        return window.GetWindow(out IntPtr hwnd) == 0 && hwnd != IntPtr.Zero ? PinNativeMethods.IsWindowVisible(hwnd) : null;
+        return window.GetWindow(out IntPtr hwnd) == 0 && hwnd != IntPtr.Zero ? NativeWindows.IsWindowVisible(hwnd) : null;
     }
 
     /// <summary>The OLE window interface every Outlook Explorer implements; the one way from it to its HWND.</summary>
@@ -3381,20 +3337,37 @@ public static class LiveOutlookTestMailer
         int ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool fEnterMode);
     }
 
-    private static class PinNativeMethods
+    /// <summary>
+    /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, or null. Every other account
+    /// the walk touched is released; the one returned is the caller's to release.
+    /// </summary>
+    private static object? FindAccountBySmtp(dynamic accounts, string smtpAddress)
     {
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool IsWindowVisible(IntPtr hWnd);
+        int count = accounts.Count;
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic account = accounts[i];
+            string? accountSmtp = null;
+            try
+            {
+                accountSmtp = (string?)account.SmtpAddress;
+            }
+            catch (COMException)
+            {
+            }
+
+            if (string.Equals(accountSmtp, smtpAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                return account;
+            }
+
+            Release(account);
+        }
+
+        return null;
     }
 
-    private static dynamic CreateOutlookApplication()
-    {
-        Type progIdType = Type.GetTypeFromProgID("Outlook.Application")
-            ?? throw new InvalidOperationException("Outlook.Application ProgID is not registered.");
-        return Activator.CreateInstance(progIdType)
-            ?? throw new InvalidOperationException("Failed to create Outlook.Application.");
-    }
+    private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
     /// Asks Outlook to flush the Outbox and fetch waiting mail, and swallows every refusal.
@@ -3469,9 +3442,6 @@ public static class LiveOutlookTestMailer
             dynamic? item = null;
             object? inspector = null;
             object? document = null;
-            dynamic? word = null;
-            dynamic? signature = null;
-            dynamic? entries = null;
             try
             {
                 ns = app.GetNamespace("MAPI");
@@ -3487,6 +3457,11 @@ public static class LiveOutlookTestMailer
                         "Refusing to open the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
+                // PROMOTED ON PURPOSE, kept so on 2026-11-20 when the layout readers stopped promoting (runbook 4.15): this
+                // reads what Outlook's own signature engine reports in a compose window, and it was measured through a
+                // promoted one (G1-G3); a never-activated inspector was not measured to report the same. Promoting a draft
+                // is the step the mso40uiwin32client.dll crash needs, so the promotions are the ones T1
+                // DraftReadPromotionTests lists.
                 inspector = item.GetInspector;
                 document = ComposeSurface.PromoteForWordEditor(inspector!, out string? promoteError);
                 if (document == null)
@@ -3494,28 +3469,7 @@ public static class LiveOutlookTestMailer
                     return new OutlookSignatureEngineView(null, null, Array.Empty<string>(), "no editor: " + (promoteError ?? "unknown"));
                 }
 
-                word = ((dynamic)document).Application;
-                signature = word.EmailOptions.EmailSignature;
-                string? newMessage = TryRead(() => (string?)signature.NewMessageSignature);
-                string? reply = TryRead(() => (string?)signature.ReplyMessageSignature);
-                List<string> names = new();
-                entries = signature.EmailSignatureEntries;
-                int count = (int)entries.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    dynamic? entry = null;
-                    try
-                    {
-                        entry = entries.Item(i);
-                        names.Add((string)entry.Name);
-                    }
-                    finally
-                    {
-                        Release(entry);
-                    }
-                }
-
-                return new OutlookSignatureEngineView(newMessage, reply, names, null);
+                return ReadSignatureEngineOf(document);
             }
             catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
             {
@@ -3523,9 +3477,6 @@ public static class LiveOutlookTestMailer
             }
             finally
             {
-                Release(entries);
-                Release(signature);
-                Release(word);
                 if (inspector != null)
                 {
                     try
@@ -3546,6 +3497,253 @@ public static class LiveOutlookTestMailer
                 Release(app);
             }
         });
+    }
+
+    /// <summary>
+    /// Word's <c>EmailOptions.EmailSignature</c> as an open compose document reports it: the new-message and
+    /// reply/forward signatures and every signature it lists. Never throws: a failure is in the view's Error.
+    /// </summary>
+    private static OutlookSignatureEngineView ReadSignatureEngineOf(object document)
+    {
+        dynamic? word = null;
+        dynamic? signature = null;
+        dynamic? entries = null;
+        try
+        {
+            word = ((dynamic)document).Application;
+            signature = word.EmailOptions.EmailSignature;
+            string? newMessage = TryRead(() => (string?)signature.NewMessageSignature);
+            string? reply = TryRead(() => (string?)signature.ReplyMessageSignature);
+            List<string> names = new();
+            entries = signature.EmailSignatureEntries;
+            int count = (int)entries.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic? entry = null;
+                try
+                {
+                    entry = entries.Item(i);
+                    names.Add((string)entry.Name);
+                }
+                finally
+                {
+                    Release(entry);
+                }
+            }
+
+            return new OutlookSignatureEngineView(newMessage, reply, names, null);
+        }
+        catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
+        {
+            return new OutlookSignatureEngineView(null, null, Array.Empty<string>(), ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            Release(entries);
+            Release(signature);
+            Release(word);
+        }
+    }
+
+    /// <summary>
+    /// The compose ribbon's Signature button: where a person picks another signature, or the Signatures dialog, for
+    /// the one message open (Office's control id, as Outlook's mail compose ribbon carries it).
+    /// </summary>
+    public const string SignatureMenuControl = "SignatureInsertMenu";
+
+    /// <summary>
+    /// How often the editor of a compose window is asked for, a second apart, before the reading gives up. The first
+    /// compose window of an Outlook session answered NoWordEditor (0x80004005) while Word was still loading, on the
+    /// first -SignatureSettings run (2026-11-18), where the second and third, moments later, answered at once.
+    /// </summary>
+    internal const int EditorAttempts = 10;
+
+    /// <summary>
+    /// What Outlook ITSELF puts in a new mail, a reply or a forward (Q200 (a), Q201): the compose item made the way
+    /// Outlook's own New Email, Reply and Forward make one - an item added to the store's Drafts with the account
+    /// <paramref name="accountSmtpAddress"/> sending, or <c>Reply()</c> / <c>Forward()</c> on a mail of this run - and an
+    /// inspector opened ON THAT OBJECT, which is where Outlook inserts the default signature its settings name. Read
+    /// from it: the <c>_MailAutoSig</c> region Outlook filled and the document's text, for the caller to tell which
+    /// signature went in; whether the compose ribbon's Signature button (<see cref="SignatureMenuControl"/>) is
+    /// enabled and visible; the account the item sends from; and Word's <c>EmailSignature</c> view.
+    /// <para>
+    /// NOTHING IS SAVED: the subject carries the test tag and this run's marker (S3), the item is never saved, and its
+    /// inspector is closed DISCARDING. But an inspector opened on a creator's object, and closed, is the shape that
+    /// crashed Outlook about once in forty on 2026-10-04 (<c>OLMAPI32.DLL+0x2E411</c>, runbook 4.6) - why the product
+    /// never opens one, and why the live runner arms full crash dumps on every run. A failure comes back in
+    /// <see cref="OutlookOwnSignatureReading.Error"/>, never thrown: it is a measurement. A refused source mail throws.
+    /// </para>
+    /// </summary>
+    public static OutlookOwnSignatureReading ReadOutlookOwnSignature(
+        string storeDisplayName, string accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker)
+    {
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+        }
+
+        if (kind != OutlookComposeKind.New && string.IsNullOrWhiteSpace(sourceEntryIdHex))
+        {
+            throw new ArgumentException("A reply or a forward needs the mail of this run it answers.", nameof(sourceEntryIdHex));
+        }
+
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? drafts = null;
+            dynamic? items = null;
+            dynamic? accounts = null;
+            object? account = null;
+            dynamic? source = null;
+            dynamic? item = null;
+            dynamic? sendUsing = null;
+            object? inspector = null;
+            object? document = null;
+            object? bookmarks = null;
+            object? region = null;
+            object? regionRange = null;
+            object? content = null;
+            object? commandBars = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the signature reading.");
+                string storeId = (string)store.StoreID;
+                if (kind == OutlookComposeKind.New)
+                {
+                    accounts = ns.Accounts;
+                    account = FindAccountBySmtp(accounts, accountSmtpAddress)
+                        ?? throw new InvalidOperationException("The account of the signature reading is not in the profile.");
+                    drafts = store.GetDefaultFolder(16); // olFolderDrafts
+                    items = drafts.Items;
+                    item = items.Add(0); // olMailItem
+                    OutlookComSession.SetSendUsingAccount((object)item, account);
+                    item.Subject = TaggedSubject(uniqueMarker, "outlook-own-new");
+                }
+                else
+                {
+                    source = ns.GetItemFromID(sourceEntryIdHex, storeId);
+                    string? sourceSubject = (string?)source.Subject;
+                    if (!CarriesSubjectTag(sourceSubject)
+                        || !sourceSubject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException(
+                            "Refusing to answer the mail: its subject does not carry both the test tag and this run's marker (S3).");
+                    }
+
+                    item = kind == OutlookComposeKind.Reply ? source.Reply() : source.Forward();
+                }
+
+                string? sendingAccount = null;
+                try
+                {
+                    sendUsing = item.SendUsingAccount;
+                    sendingAccount = sendUsing != null ? (string?)sendUsing.SmtpAddress : null;
+                }
+                catch (COMException)
+                {
+                }
+
+                // HERE Outlook inserts the default signature its settings name: in the inspector of the object a
+                // creator returned, and only there (runbook 4.6, item 6).
+                // PROMOTED ON PURPOSE, kept so on 2026-11-20 when the layout readers stopped promoting (runbook 4.15):
+                // what this measures is what Outlook's own signature engine puts into that compose window, and it was
+                // measured with the window promoted; a never-activated inspector was not measured to show the same. T1
+                // DraftReadPromotionTests lists the promotions that stay.
+                inspector = item.GetInspector;
+                string? promoteError = null;
+                int editorAttempts = 0;
+                while (document == null && editorAttempts < EditorAttempts)
+                {
+                    if (editorAttempts > 0)
+                    {
+                        PumpedStaRunner.PumpedWait(1000);
+                    }
+
+                    editorAttempts++;
+                    document = ComposeSurface.PromoteForWordEditor(inspector!, out promoteError);
+                }
+
+                if (document == null)
+                {
+                    return OutlookOwnSignatureReading.Failed(
+                        kind, sendingAccount, "no editor after " + editorAttempts + " attempt(s): " + (promoteError ?? "unknown"));
+                }
+
+                bookmarks = ((dynamic)document).Bookmarks;
+                ((dynamic)bookmarks!).ShowHidden = true; // _MailAutoSig is a HIDDEN bookmark
+                bool regionFound = (bool)((dynamic)bookmarks).Exists("_MailAutoSig");
+                string? regionText = null;
+                if (regionFound)
+                {
+                    region = ((dynamic)bookmarks).Item("_MailAutoSig");
+                    regionRange = ((dynamic)region!).Range;
+                    regionText = (string?)((dynamic)regionRange!).Text;
+                }
+
+                content = ((dynamic)document).Content;
+                string? documentText = (string?)((dynamic)content!).Text;
+                commandBars = ((dynamic)inspector!).CommandBars;
+                (bool? enabled, string? enabledError) = TryMso(() => (bool)((dynamic)commandBars!).GetEnabledMso(SignatureMenuControl));
+                (bool? visible, string? visibleError) = TryMso(() => (bool)((dynamic)commandBars!).GetVisibleMso(SignatureMenuControl));
+                return new OutlookOwnSignatureReading(
+                    kind, sendingAccount, regionFound, regionText, documentText, enabled, visible, enabledError ?? visibleError,
+                    ReadSignatureEngineOf(document), null, editorAttempts);
+            }
+            catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
+            {
+                return OutlookOwnSignatureReading.Failed(kind, null, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                Release(commandBars);
+                Release(content);
+                Release(regionRange);
+                Release(region);
+                Release(bookmarks);
+                if (inspector != null)
+                {
+                    try
+                    {
+                        ((dynamic)inspector).Close(1); // olDiscard: nothing is saved
+                    }
+                    catch (COMException)
+                    {
+                    }
+                }
+
+                Release(document);
+                Release(inspector);
+                Release(sendUsing);
+                Release(item);
+                Release(source);
+                Release(items);
+                Release(drafts);
+                Release(account);
+                Release(accounts);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    private static (bool? Value, string? Error) TryMso(Func<bool> read)
+    {
+        try
+        {
+            return (read(), null);
+        }
+        catch (Exception ex) when (ex is COMException or RuntimeBinderException or ArgumentException or InvalidCastException)
+        {
+            return (null, SignatureMenuControl + ": " + ex.GetType().Name + ": " + ex.Message);
+        }
     }
 
     /// <summary>
@@ -3577,7 +3775,7 @@ public static class LiveOutlookTestMailer
                     ?? throw new InvalidOperationException("Store not found for the form read.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
-                if (subject == null || !subject.Contains(SubjectTag, StringComparison.Ordinal)
+                if (!CarriesSubjectTag(subject)
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
@@ -3603,12 +3801,50 @@ public static class LiveOutlookTestMailer
     /// above the quoted header block (<see cref="QuotedDraftLayout"/>).
     /// <para>
     /// READ-ONLY, the way <see cref="ReadSignatureEngine"/> is: the draft must carry the test tag and this run's
-    /// marker (S3), it is opened by EntryID - an inspector on a re-opened item - its editor had through the product's
-    /// promotion (off-screen in a windowed Outlook, B0: 40 of 40), and its inspector closed DISCARDING, so nothing is
-    /// saved. Throws when the editor cannot be had: a layout check that read nothing must not pass.
+    /// marker (S3), it is opened by EntryID - an inspector on a re-opened item - its editor READ DIRECTLY, the inspector
+    /// never activated, as the product's direct route reads one in a windowed Outlook, and its inspector closed
+    /// DISCARDING, so nothing is saved. Throws when the editor cannot be had - an Outlook with no window refuses it: a
+    /// layout check that read nothing must not pass.
+    /// </para>
+    /// <para>
+    /// Not promoted since 2026-11-20 (the coordinator's direction, runbook 4.15): re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs, and
+    /// this reader did it between the product's replies and forwards. <see cref="ReadDraftLookPromoted"/> keeps the
+    /// promoted read for the one test of it. T1 <c>DraftReadPromotionTests</c> holds this reader to the direct read.
     /// </para>
     /// </summary>
     public static IReadOnlyList<WordParagraphLook> ReadDraftLook(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
+        {
+            Q149EditorRead read = Q149Editor.ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, Q149Editor.DirectReadIntervalMs);
+            return read.Document
+                ?? throw new InvalidOperationException("The draft's Word editor could not be had, read directly with its inspector never activated: " + Q149Editor.DescribeRead(read));
+        });
+    }
+
+    /// <summary>
+    /// <see cref="ReadDraftLook"/> with the editor had through the product's promotion,
+    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - parked off screen, activated, hidden
+    /// (B0: 40 of 40 in a windowed Outlook).
+    /// <para>
+    /// PROMOTED ON PURPOSE, for <c>LiveDraftTests</c>' one test of the promoted read: the product promotes the first
+    /// draft of every Outlook that has no window, and this keeps that route exercised where the readers no longer take
+    /// it. re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs (runbook 4.15), so a derived draft made after it in the same Outlook may meet
+    /// that crash.
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<WordParagraphLook> ReadDraftLookPromoted(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
+            ComposeSurface.PromoteForWordEditor(inspector, out string? promoteError)
+                ?? throw new InvalidOperationException("The draft's Word editor could not be had through the promotion: " + (promoteError ?? "unknown")));
+    }
+
+    /// <summary>
+    /// The two readers' one body: the S3 refusal, the item re-opened by EntryID, its inspector, the editor
+    /// <paramref name="editor"/> has from it, the layout, and the inspector closed discarding.
+    /// </summary>
+    private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -3632,7 +3868,7 @@ public static class LiveOutlookTestMailer
                     ?? throw new InvalidOperationException("Store not found for the layout read.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
-                if (subject == null || !subject.Contains(SubjectTag, StringComparison.Ordinal)
+                if (!CarriesSubjectTag(subject)
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
@@ -3640,8 +3876,7 @@ public static class LiveOutlookTestMailer
                 }
 
                 inspector = item.GetInspector;
-                document = ComposeSurface.PromoteForWordEditor(inspector!, out string? promoteError)
-                    ?? throw new InvalidOperationException("The draft's Word editor could not be had: " + (promoteError ?? "unknown"));
+                document = editor(inspector!);
                 return Q149Editor.ReadLook(document);
             }
             finally
@@ -3666,6 +3901,210 @@ public static class LiveOutlookTestMailer
                 Release(app);
             }
         });
+    }
+
+    /// <summary>
+    /// What a tagged draft's OPEN compose window holds now (Q168 (b), the task pane tests): the window's
+    /// handle, the draft and signature regions as <see cref="ComposeDocument"/> reads them - the code the
+    /// add-in and the server share - the paragraphs of the draft region, and the pictures in the signature
+    /// region and how many of them are still links to a file (D47). Null when no open window shows it.
+    /// Read only: nothing is saved, closed or changed.
+    /// </summary>
+    public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        RequireStrongMarker(uniqueMarker);
+        return RunSta<OpenDraftReading?>(() => WithOpenDraft(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            IntPtr window = IntPtr.Zero;
+            if (inspector is NativeWindows.IOleWindow ole && ole.GetWindow(out IntPtr handle) == 0)
+            {
+                window = handle;
+            }
+
+            int draftEnd = ComposeDocument.FindDraftEnd(document);
+            int paragraphs = 0;
+            object? range = null;
+            object? paragraphList = null;
+            try
+            {
+                range = ((dynamic)document).Range(0, draftEnd);
+                paragraphList = ((dynamic)range!).Paragraphs;
+                paragraphs = (int)((dynamic)paragraphList!).Count;
+            }
+            finally
+            {
+                Release(paragraphList);
+                Release(range);
+            }
+
+            (int pictures, int linked) = CountSignaturePictures(document);
+            return new OpenDraftReading(
+                window,
+                ComposeDocument.ReadDraftText(document),
+                ComposeDocument.ReadSignatureText(document),
+                paragraphs,
+                pictures,
+                linked);
+        }));
+    }
+
+    /// <summary>
+    /// Closes a tagged draft's open compose window WITHOUT saving (olDiscard): what is stored stays as it
+    /// was saved, and the window's unsaved changes go. False when no open window shows the draft.
+    /// </summary>
+    public static bool CloseOpenDraftDiscarding(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        RequireStrongMarker(uniqueMarker);
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            ((dynamic)inspector).Close(1); // olDiscard
+            return true;
+        }) ?? false);
+    }
+
+    private static void RequireStrongMarker(string uniqueMarker)
+    {
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on the open compose window that shows the draft with entry id
+    /// <paramref name="entryIdHex"/> in <paramref name="storeDisplayName"/>, after checking the draft's subject
+    /// carries both the test tag and this run's marker (S3); default when no open window shows it.
+    /// </summary>
+    private static T? WithOpenDraft<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object, T> work)
+    {
+        dynamic app = CreateOutlookApplication();
+        dynamic? ns = null;
+        dynamic? stores = null;
+        dynamic? store = null;
+        object? inspectors = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            stores = ns.Stores;
+            store = FindStore(stores, storeDisplayName)
+                ?? throw new InvalidOperationException("Store not found for the open draft.");
+            string storeId = (string)store.StoreID;
+            inspectors = app.Inspectors;
+            int count = (int)((dynamic)inspectors!).Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object? inspector = null;
+                object? item = null;
+                object? parent = null;
+                object? itemStore = null;
+                object? document = null;
+                try
+                {
+                    inspector = ((dynamic)inspectors!)[i];
+                    item = ((dynamic)inspector!).CurrentItem;
+                    string? id = TryRead(() => (string?)((dynamic)item!).EntryID);
+                    if (!string.Equals(id, entryIdHex, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    parent = ((dynamic)item!).Parent;
+                    itemStore = ((dynamic)parent!).Store;
+                    if (!string.Equals((string)((dynamic)itemStore!).StoreID, storeId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string? subject = (string?)((dynamic)item!).Subject;
+                    if (!CarriesSubjectTag(subject)
+                        || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException(
+                            "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker (S3).");
+                    }
+
+                    document = ((dynamic)inspector!).WordEditor;
+                    return work(inspector!, document!);
+                }
+                finally
+                {
+                    Release(document);
+                    Release(itemStore);
+                    Release(parent);
+                    Release(item);
+                    Release(inspector);
+                }
+            }
+
+            return default;
+        }
+        finally
+        {
+            Release(inspectors);
+            Release(store);
+            Release(stores);
+            Release(ns);
+            Release(app);
+        }
+    }
+
+    private static (int Pictures, int Linked) CountSignaturePictures(object document)
+    {
+        object? bookmarks = null;
+        object? bookmark = null;
+        object? range = null;
+        object? shapes = null;
+        try
+        {
+            bookmarks = ((dynamic)document).Bookmarks;
+            ((dynamic)bookmarks!).ShowHidden = true;
+            if (!(bool)((dynamic)bookmarks!).Exists(ComposeDocument.SignatureBookmark))
+            {
+                return (0, 0);
+            }
+
+            bookmark = ((dynamic)bookmarks!).Item(ComposeDocument.SignatureBookmark);
+            range = ((dynamic)bookmark!).Range;
+            shapes = ((dynamic)range!).InlineShapes;
+            int count = (int)((dynamic)shapes!).Count;
+            int linked = 0;
+            for (int i = 1; i <= count; i++)
+            {
+                object? shape = null;
+                object? link = null;
+                try
+                {
+                    shape = ((dynamic)shapes!)[i];
+                    try
+                    {
+                        link = ((dynamic)shape!).LinkFormat;
+                    }
+                    catch (Exception ex) when (ex is COMException or RuntimeBinderException)
+                    {
+                        link = null;
+                    }
+
+                    if (link != null)
+                    {
+                        linked++;
+                    }
+                }
+                finally
+                {
+                    Release(link);
+                    Release(shape);
+                }
+            }
+
+            return (count, linked);
+        }
+        finally
+        {
+            Release(shapes);
+            Release(range);
+            Release(bookmark);
+            Release(bookmarks);
+        }
     }
 
     private static string? TryRead(Func<string?> read)
@@ -3718,13 +4157,7 @@ public static class LiveOutlookTestMailer
         return result;
     }
 
-    private static void Release(object? comObject)
-    {
-        if (comObject != null && Marshal.IsComObject(comObject))
-        {
-            Marshal.ReleaseComObject(comObject);
-        }
-    }
+    private static void Release(object? comObject) => ComObjects.Release(comObject);
 }
 
 /// <summary>What Outlook's own signature engine reported (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>
@@ -3733,6 +4166,46 @@ public sealed record OutlookSignatureEngineView(
     string? ReplyMessageSignature,
     IReadOnlyList<string> Entries,
     string? Error);
+
+/// <summary>Which compose window <see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/> opens.</summary>
+public enum OutlookComposeKind
+{
+    /// <summary>A new mail: an item added to the store's Drafts.</summary>
+    New,
+
+    /// <summary>A reply: <c>Reply()</c> on a mail of this run.</summary>
+    Reply,
+
+    /// <summary>A forward: <c>Forward()</c> on a mail of this run.</summary>
+    Forward,
+}
+
+/// <summary>
+/// What Outlook itself put in a compose window it was given to fill (<see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/>):
+/// its signature region and text, the account the item sends from, the Signature button's state - null where it could
+/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine.
+/// </summary>
+public sealed record OutlookOwnSignatureReading(
+    OutlookComposeKind Kind,
+    string? SendingAccount,
+    bool SignatureRegionFound,
+    string? SignatureRegionText,
+    string? DocumentText,
+    bool? SignatureMenuEnabled,
+    bool? SignatureMenuVisible,
+    string? SignatureMenuError,
+    OutlookSignatureEngineView Engine,
+    string? Error,
+    int EditorAttempts = 0)
+{
+    /// <summary>A reading that could not be taken, and why.</summary>
+    public static OutlookOwnSignatureReading Failed(OutlookComposeKind kind, string? sendingAccount, string error)
+    {
+        return new OutlookOwnSignatureReading(
+            kind, sendingAccount, false, null, null, null, null, null,
+            new OutlookSignatureEngineView(null, null, Array.Empty<string>(), "not read"), error);
+    }
+}
 
 /// <summary>
 /// What <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/> did: whether Outlook made
@@ -3784,3 +4257,7 @@ public sealed record FolderListing(
 /// </summary>
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
+
+/// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
+public sealed record OpenDraftReading(
+    IntPtr Window, string DraftText, string SignatureText, int DraftParagraphs, int SignaturePictures, int SignaturePicturesLinked);

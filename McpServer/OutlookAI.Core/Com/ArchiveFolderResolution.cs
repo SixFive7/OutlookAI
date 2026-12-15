@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -137,7 +138,7 @@ namespace OutlookAI.Core.Com
                     return ToHexOrNull(bytes);
                 case string text:
                     string trimmed = text.Trim();
-                    return trimmed.Length >= 8 && trimmed.Length % 2 == 0 && IsHex(trimmed)
+                    return trimmed.Length >= 8 && trimmed.Length % 2 == 0 && Hex.IsAllDigits(trimmed)
                         ? trimmed.ToUpperInvariant()
                         : null;
                 case IEnumerable values:
@@ -364,32 +365,7 @@ namespace OutlookAI.Core.Com
             // A real folder EntryID is dozens of bytes; anything shorter than 4 is a
             // marker/filler (live-probed: the Inbox slot list ends with a 4-byte
             // non-EntryID trailer), not an id.
-            if (bytes.Length < 4)
-            {
-                return null;
-            }
-
-            StringBuilder sb = new StringBuilder(bytes.Length * 2);
-            foreach (byte b in bytes)
-            {
-                sb.Append(b.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
-            }
-
-            return sb.ToString();
-        }
-
-        private static bool IsHex(string value)
-        {
-            foreach (char c in value)
-            {
-                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-                if (!ok)
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return bytes.Length < 4 ? null : Hex.Upper(bytes);
         }
     }
 

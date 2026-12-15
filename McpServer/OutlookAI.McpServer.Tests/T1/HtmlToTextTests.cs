@@ -1,4 +1,5 @@
 using OutlookAI.Core.Text;
+using OutlookAI.Core.AddIn;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -56,6 +57,34 @@ public sealed class HtmlToTextTests
         string text = HtmlToText.Convert("AT&T &unknownentity; &#xZZ; end");
         Assert.Contains("AT&T", text, StringComparison.Ordinal);
         Assert.Contains("&unknownentity;", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("&#65;", "A")]
+    [InlineData("&#0065;", "A")]
+    [InlineData("&#x41;", "A")]
+    [InlineData("&#X41;", "A")]
+    [InlineData("&#x1F600;", "\U0001F600")]
+    public void ANumericEntity_OfDigitsAlone_IsDecoded(string entity, string decoded)
+    {
+        Assert.Equal("x" + decoded + "y", HtmlToText.Convert("x" + entity + "y"));
+    }
+
+    [Theory]
+    [InlineData("&# 65;")]
+    [InlineData("&#65 ;")]
+    [InlineData("&#+65;")]
+    [InlineData("&#-65;")]
+    [InlineData("&#x 41;")]
+    [InlineData("&#x41 ;")]
+    [InlineData("&#x+41;")]
+    [InlineData("&#x-41;")]
+    public void ANumericEntity_WithASpaceOrASign_StaysText(string entity)
+    {
+        // Digits and nothing else: decimal after &#, hexadecimal after &#x. .NET's number parsing, which read
+        // them until the code-sharing refactor's S5a, let a space through either side of the digits and a sign
+        // before decimal ones, so "&# 65;", "&#65 ;", "&#+65;", "&#x 41;" and "&#x41 ;" each read as "A".
+        Assert.Contains(entity, HtmlToText.Convert("x" + entity + "y"), StringComparison.Ordinal);
     }
 
     [Fact]

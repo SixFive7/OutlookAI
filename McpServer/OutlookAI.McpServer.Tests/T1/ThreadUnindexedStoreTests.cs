@@ -41,11 +41,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ThreadUnindexedStoreTests
 {
-    private const string Sid = "{S-1-5-21-1111111111-2222222222-3333333333-1001}";
+    private const string Sid = AliceMailbox.Sid;
 
-    private const string IndexedStore = "alice@example.com";
+    private const string IndexedStore = AliceMailbox.Store;
 
-    private const string IndexedPrefix = "mapi16://" + Sid + "/" + IndexedStore + "($deadbeef)";
+    private const string IndexedPrefix = AliceMailbox.StorePrefix;
 
     private const string PstStore = "Archive Old.pst";
 
@@ -54,7 +54,7 @@ public sealed class ThreadUnindexedStoreTests
     /// <summary>A raw EntryID hex: long enough to be accepted without any hit cache or COM locate.</summary>
     private const string AnchorId = "00000000AABBCCDDEEFF00112233445566778899AABBCCDD";
 
-    private static readonly DateTime Frontier = new(2026, 8, 18, 9, 30, 0, DateTimeKind.Utc);
+    private static readonly DateTime Frontier = AliceMailbox.Frontier;
 
     // ======================================================= the pure rule (the exclusion)
 
@@ -127,12 +127,7 @@ public sealed class ThreadUnindexedStoreTests
         ThreadLiveInfo live = Walked(IndexedStore);
         live.StoresWithoutIndex = new[] { PstStore };
 
-        Assert.Contains(
-            FreshMerge.ThreadGapUnindexedStore,
-            FreshMerge.DescribeThreadCoverageGaps(live, new[] { IndexedStore })!);
-        Assert.Equal(
-            FreshMerge.FreshnessPartial,
-            FreshMerge.ClassifyThreadFreshness(live, new[] { IndexedStore }));
+        ThreadWalks.AssertNamedStoresRaiseTheCode("the stores without an index", live, FreshMerge.ThreadGapUnindexedStore, IndexedStore);
     }
 
     [Fact]
@@ -145,13 +140,7 @@ public sealed class ThreadUnindexedStoreTests
         string line = Assert.Single(MailService.DescribeThreadCoverage(
             live, FreshMerge.FreshnessPartial, store: null, scopeWidened: false, top: 50)!);
 
-        Assert.Contains(PstStore, line, StringComparison.Ordinal);
-        Assert.Contains(IndexedStore, line, StringComparison.Ordinal);
-        Assert.Contains("TELL THE USER", line, StringComparison.Ordinal);
-
-        // The weaker claim is the honest one: this is "we could not ask", not "we asked and
-        // there was nothing there". An agent that reports the second has invented a fact.
-        Assert.Contains("cannot be established", line, StringComparison.Ordinal);
+        ThreadWalks.AssertSentenceNamesTheStoresAndWithdrawsTheStrongerClaim("the stores without an index", line, IndexedStore, PstStore);
     }
 
     [Fact]
@@ -166,11 +155,7 @@ public sealed class ThreadUnindexedStoreTests
         live.StoresWithoutIndexTotal = 30;
         live.CoverageGaps = new[] { FreshMerge.ThreadGapUnindexedStore };
 
-        string line = Assert.Single(MailService.DescribeThreadCoverage(
-            live, FreshMerge.FreshnessPartial, store: null, scopeWidened: false, top: 50)!);
-
-        Assert.Contains("and 18 more", line, StringComparison.Ordinal);
-        Assert.Contains("live.storesWithoutIndexTotal", line, StringComparison.Ordinal);
+        ThreadWalks.AssertCappedListSaysHowManyMore("the stores without an index", live, null, "live.storesWithoutIndexTotal");
     }
 
     // ============================================================ through the whole tool
@@ -182,7 +167,7 @@ public sealed class ThreadUnindexedStoreTests
         // The shipped defect, end to end: one indexed mailbox, one data file the index has
         // never opened, a conversation walked in the mailbox. The answer used to be
         // freshness "live" with degraded absent and no field naming the data file.
-        using MailService service = Service(OnlyAliceIndexed());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         ThreadOutcome outcome = service.Thread(conversationId: null, id: AnchorId, storeId: null);
 
@@ -219,7 +204,7 @@ public sealed class ThreadUnindexedStoreTests
         // An all-PST profile of ONE store: the index holds nothing for it, and the walk
         // covered it completely. Reporting it would degrade every thread on such a machine.
         using MailService service = Service(
-            NothingIndexed(), new[] { new ComStoreDetail(PstStore, "store-pst", 3, null) }, walkedStore: PstStore);
+            AliceMailbox.NothingIndexed(), new[] { new ComStoreDetail(PstStore, "store-pst", 3, null) }, walkedStore: PstStore);
 
         ThreadOutcome outcome = service.Thread(conversationId: null, id: AnchorId, storeId: null);
 
@@ -235,7 +220,7 @@ public sealed class ThreadUnindexedStoreTests
         // naming pass follows. The store list is the only evidence, and an empty one is no
         // evidence; a null one (Outlook unreachable) takes the same branch of
         // StoresMissingFromIndex, which is why one fixture covers both.
-        using MailService service = Service(OnlyAliceIndexed(), profileStores: Array.Empty<ComStoreDetail>());
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed(), profileStores: Array.Empty<ComStoreDetail>());
 
         ThreadOutcome outcome = service.Thread(conversationId: null, id: AnchorId, storeId: null);
 
@@ -253,7 +238,7 @@ public sealed class ThreadUnindexedStoreTests
             stores.Add(new ComStoreDetail("Archive " + i + ".pst", "store-" + i, 3, null));
         }
 
-        using MailService service = Service(OnlyAliceIndexed(), stores);
+        using MailService service = Service(AliceMailbox.OnlyAliceIndexed(), stores);
 
         ThreadOutcome outcome = service.Thread(conversationId: null, id: AnchorId, storeId: null);
 
@@ -279,61 +264,25 @@ public sealed class ThreadUnindexedStoreTests
             new DirectGateway(WalkSession.Create(profileStores ?? MixedProfile, walkedStore)), null, index);
     }
 
-    private static StubIndexClient OnlyAliceIndexed() => new(new[] { IndexedPrefix }, Frontier);
-
     private static StubIndexClient EverythingIndexed() => new(new[] { IndexedPrefix, PstPrefix }, Frontier);
-
-    private static StubIndexClient NothingIndexed() => new(Array.Empty<string>(), Frontier);
 
     /// <summary>
     /// A session that answers the profile's store list and one conversation walk, and refuses
-    /// everything else. A <see cref="DispatchProxy"/> so a member added to the contract needs
-    /// no change here. Not sealed: DispatchProxy derives from its TProxy at runtime.
+    /// everything else, scripted on the shared <see cref="StandInSession"/>.
     /// </summary>
-    private class WalkSession : DispatchProxy
+    private static class WalkSession
     {
-        private IReadOnlyList<ComStoreDetail> _stores = Array.Empty<ComStoreDetail>();
-        private string _walkedStore = IndexedStore;
+        internal static IOutlookSession Create(IReadOnlyList<ComStoreDetail> stores, string walkedStore) =>
+            StandInSession.Create(
+                stores,
+                script: standIn => standIn.Answering(nameof(IOutlookSession.TryGetConversationItems), _ => Members(walkedStore)));
 
-        internal static IOutlookSession Create(IReadOnlyList<ComStoreDetail> stores, string walkedStore)
-        {
-            object proxy = Create<IOutlookSession, WalkSession>()
-                ?? throw new InvalidOperationException("DispatchProxy.Create returned null.");
-            ((WalkSession)proxy)._stores = stores;
-            ((WalkSession)proxy)._walkedStore = walkedStore;
-            return (IOutlookSession)proxy;
-        }
-
-        /// <inheritdoc />
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            switch (targetMethod?.Name)
-            {
-                case nameof(IOutlookSession.GetProfileName):
-                    return "T1 stand-in profile";
-
-                case nameof(IOutlookSession.GetStoreDetails):
-                    return TestFolders.WithRoots(_stores);
-
-                case nameof(IOutlookSession.TryDescribeFolder):
-                    return TestFolders.Describe(args);
-
-                case nameof(IOutlookSession.TryGetConversationItems):
-                    return Members();
-
-                default:
-                    throw new NotSupportedException(
-                        "The stand-in session was asked for " + (targetMethod?.Name ?? "an unnamed member")
-                        + ", which this test does not model.");
-            }
-        }
-
-        private IReadOnlyList<ComMailBrief> Members()
+        private static IReadOnlyList<ComMailBrief> Members(string walkedStore)
         {
             return Enumerable.Range(1, 3)
                 .Select(i => new ComMailBrief(
                     entryId: "MEMBER" + i,
-                    storeDisplayName: _walkedStore,
+                    storeDisplayName: walkedStore,
                     storeId: "store-walked",
                     folderName: "Inbox",
                     folderKind: "inbox",

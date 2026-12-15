@@ -126,46 +126,6 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// Invokes a contract operation on the child, bounded by its deadline.
-        /// </summary>
-        /// <exception cref="ComHostTimeoutException">The deadline expired; the child was killed.</exception>
-        /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
-        internal async Task<ComHostInvocationResult> InvokeAsync(
-            string operation,
-            object? arguments,
-            ComHostOperationClass operationClass,
-            long? deadlineOverrideMilliseconds,
-            bool allowConnectFloor,
-            CancellationToken cancellationToken)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            GateOutlookLiveness();
-
-            BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
-                Volatile.Read(ref _consecutiveTimeouts),
-                MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp))));
-
-            if (verdict == BreakerVerdict.Open)
-            {
-                // Fail in microseconds rather than spending another full budget to
-                // rediscover what the last two requests established.
-                throw new ComHostUnresponsiveException(
-                    Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
-            }
-
-            if (verdict == BreakerVerdict.HalfOpen && !await ProbeAliveAsync(cancellationToken).ConfigureAwait(false))
-            {
-                throw new ComHostUnresponsiveException(
-                    Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
-            }
-
-            return await InvokeCoreAsync(
-                    operation, arguments, operationClass, deadlineOverrideMilliseconds, allowConnectFloor, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        /// <summary>
         /// Consults Windows about Outlook before spending anything on COM.
         /// <para>
         /// Three things fall out of one free check. A hung Outlook is refused instantly
@@ -320,13 +280,14 @@ namespace OutlookAI.ComHost.Supervision
             {
                 try
                 {
-                    _ = await InvokeCoreAsync(
+                    _ = await InvokeAsync(
                             nameof(OutlookAI.Core.Com.IOutlookSession.GetProfileName),
                             null,
                             ComHostOperationClass.Connect,
                             null,
                             allowConnectFloor: false,
-                            CancellationToken.None)
+                            CancellationToken.None,
+                            throughGates: false)
                         .ConfigureAwait(false);
                 }
                 catch (Exception)
@@ -352,13 +313,14 @@ namespace OutlookAI.ComHost.Supervision
         {
             try
             {
-                _ = await InvokeCoreAsync(
+                _ = await InvokeAsync(
                         nameof(OutlookAI.Core.Com.IOutlookSession.GetProfileName),
                         null,
                         ComHostOperationClass.HealthProbe,
                         ComHostPolicy.HealthProbeDeadlineMilliseconds,
                         allowConnectFloor: false,
-                        cancellationToken)
+                        cancellationToken,
+                        throughGates: false)
                     .ConfigureAwait(false);
                 return true;
             }
@@ -372,14 +334,48 @@ namespace OutlookAI.ComHost.Supervision
             }
         }
 
-        private async Task<ComHostInvocationResult> InvokeCoreAsync(
+        /// <summary>
+        /// Invokes a contract operation on the child, bounded by its deadline - after the gates: the liveness
+        /// check, the breaker, and the half-open probe. The supervisor's own warm-up and that probe pass
+        /// <paramref name="throughGates"/> false: the gates call the probe, and the warm-up starts the child they
+        /// would only refuse to wait for. One parameter list for all three (the code-sharing refactor's S13, Q154):
+        /// the gated call and the call past the gates used to be two methods declaring the same six parameters.
+        /// </summary>
+        /// <exception cref="ComHostTimeoutException">The deadline expired; the child was killed.</exception>
+        /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
+        internal async Task<ComHostInvocationResult> InvokeAsync(
             string operation,
             object? arguments,
             ComHostOperationClass operationClass,
             long? deadlineOverrideMilliseconds,
             bool allowConnectFloor,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool throughGates = true)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            if (throughGates)
+            {
+                GateOutlookLiveness();
+
+                BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
+                    Volatile.Read(ref _consecutiveTimeouts),
+                    MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp))));
+
+                if (verdict == BreakerVerdict.Open)
+                {
+                    // Fail in microseconds rather than spending another full budget to
+                    // rediscover what the last two requests established.
+                    throw new ComHostUnresponsiveException(
+                        Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+                }
+
+                if (verdict == BreakerVerdict.HalfOpen && !await ProbeAliveAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    throw new ComHostUnresponsiveException(
+                        Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+                }
+            }
 
             long deadline = ComHostPolicy.DeadlineFor(operationClass, deadlineOverrideMilliseconds);
 
@@ -660,6 +656,10 @@ namespace OutlookAI.ComHost.Supervision
             startInfo.Environment[ComHostProtocol.PipeNameVariable] = pipeName;
             startInfo.Environment[ComHostProtocol.ParentPidVariable] =
                 Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (KeyValuePair<string, string> variable in OwnRuntimeVariables())
+            {
+                startInfo.Environment[variable.Key] = variable.Value;
+            }
             if (!_allowStartingOutlook)
             {
                 startInfo.ArgumentList.Add("--no-autostart");
@@ -1175,6 +1175,32 @@ namespace OutlookAI.ComHost.Supervision
                     // The child exited; nothing further to drain.
                 }
             });
+        }
+
+        /// <summary>
+        /// DOTNET_ROOT_X64 and DOTNET_ROOT naming the .NET this process runs on, so that the child's
+        /// apphost starts on the same one (Q172): the installed server may run on the private runtime
+        /// setup puts in %LOCALAPPDATA%\OutlookAI\dotnet, which the child's default search would not
+        /// find - it reads these two before it looks at the machine-wide .NET. The runtime's root is
+        /// three folders above System.Private.CoreLib's (shared\Microsoft.NETCore.App\&lt;version&gt;);
+        /// none is named when that folder has no host resolver, which leaves the child on the default.
+        /// </summary>
+        /// <param name="coreLibDirectory">The folder of System.Private.CoreLib; this process's own when null.</param>
+        internal static IReadOnlyList<KeyValuePair<string, string>> OwnRuntimeVariables(string? coreLibDirectory = null)
+        {
+            string? directory = coreLibDirectory ?? Path.GetDirectoryName(typeof(object).Assembly.Location);
+            if (string.IsNullOrEmpty(directory))
+            {
+                return [];
+            }
+
+            string root = Path.GetFullPath(Path.Combine(directory, "..", "..", ".."));
+            if (!Directory.Exists(Path.Combine(root, "host", "fxr")))
+            {
+                return [];
+            }
+
+            return [new KeyValuePair<string, string>("DOTNET_ROOT_X64", root), new KeyValuePair<string, string>("DOTNET_ROOT", root)];
         }
 
         /// <summary>

@@ -17,7 +17,9 @@
     for a build rule: the guard in OutlookAI.csproj that keeps a command-line build from
     registering the add-in, which no compilation can see and whose deletion breaks nothing. #15 is
     a boundary of the same kind: the one part of OutlookAI.Core the add-in may use, and what that
-    part may not do inside Outlook's process (Q164).
+    part may not do inside Outlook's process (Q164). #16 is #12's shape for the testbed's window
+    calls: the scripts that look at windows compile Core's NativeWindows.cs instead of declaring
+    EnumWindows themselves, and every route that takes them to a guest takes that file too (Q171).
 
     It is deliberately text-based. It cannot compile the add-in (net48/VSTO) and it cannot run
     Inno Setup, so it reads the sources and compares what it finds. Every check therefore also
@@ -185,17 +187,18 @@ if ($supportedRaw -and $issVersions) {
 
 # ---------------------------------------------------------------------------------------------
 # 5. .NET runtime download page.
-#    McpRegistrationService.DotnetRuntimeDownloadUrl == Installer.iss NetRuntime10ManualUrl.
-#    Both send a user with no runtime to the same page, one from setup and one from Settings.
+#    McpRegistrationService.DotnetRuntimeDownloadUrl == Installer.iss ServerRuntimeManualUrl.
+#    Both send a user whose server has no runtime to the same page, one from setup and one from
+#    Settings, when setup could not put the private copy in place (Q172).
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $csUrl = Get-Pinned 'Services/McpRegistrationService.cs' `
     'DotnetRuntimeDownloadUrl\s*=\s*"([^"]+)"' 'runtime download URL (McpRegistrationService.cs)'
 $issUrl = Get-Pinned 'Installer.iss' `
-    '(?m)^\s*#define\s+NetRuntime10ManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
+    '(?m)^\s*#define\s+ServerRuntimeManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
 if ($csUrl -and $issUrl) {
     if ($csUrl -cne $issUrl) {
-        Fail "runtime download URL" "McpRegistrationService.DotnetRuntimeDownloadUrl is '$csUrl' but Installer.iss NetRuntime10ManualUrl is '$issUrl'. One of the two places that tell a user where to get the runtime is now pointing somewhere else."
+        Fail "runtime download URL" "McpRegistrationService.DotnetRuntimeDownloadUrl is '$csUrl' but Installer.iss ServerRuntimeManualUrl is '$issUrl'. One of the two places that tell a user where to get the runtime is now pointing somewhere else."
     } else {
         Pass "runtime download URL" $csUrl
     }
@@ -273,40 +276,111 @@ if ($addInStatuses -and $addInDocList) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 8. The .NET 10 runtime probe.
-#    McpRegistrationService.IsDotnetRuntime10Installed's version prefix ==
-#    Installer.iss IsNetRuntime10Installed's. Both walk the shared-framework directory and
-#    accept a Microsoft.NETCore.App folder whose name starts with the same three characters;
-#    the server's roll-forward is Minor, so EXACTLY 10.x is the answer both must give - a
-#    ">= 10" reading would report a satisfied prerequisite on a machine where the server
-#    cannot start.
-#
-#    They are a knowing mirror in two languages, and Pascal cannot read a C# constant, so this
-#    is the only thing that can relate them. The failure is quiet in both directions: setup
-#    skipping a runtime install the machine needed, or Settings reporting a missing runtime
-#    that is right there - each one a status message rather than a crash, which is exactly why
-#    a drifted pair could sit unnoticed.
-#
-#    The Pascal side is checked twice, because it spells the prefix as a LENGTH plus a literal
-#    and the two can disagree with each other: Copy(name, 1, 3) = '10.' is only meaningful
-#    while the length matches the literal it is compared against. Copy(name, 1, 2) = '10.' can
-#    never be true, and Copy(name, 1, 4) = '10.' is false for every 10.x folder there is - both
-#    of which would silently turn the installer's probe into "no runtime, ever".
+# 8. The mail server's private .NET runtime (Q172, decided by the maintainer 2026-11-18).
+#    Four files name the same runtime, and no compiler sees more than one of them:
+#      * OutlookAI.Core.AddIn's ServerDotnetRuntime.Version - the version setup's helper installs, and
+#        the one the add-in looks for - must have the major of the target framework of both
+#        shipped executables, OutlookAI.McpServer and OutlookAI.ComHost: their runtimeconfig asks
+#        for that major and no other, so a private copy of another major is one they never use;
+#      * McpServer/Directory.Build.props' AppHostRelativeDotNet must be ..\..\ and
+#        ServerDotnetRuntime.FolderName - the folder setup fills, seen from {app}\McpServer - and
+#        AppHostDotNetSearch must look there first;
+#      * Installer.iss's [UninstallDelete] must delete that folder, in {localappdata}\OutlookAI;
+#      * and the manual download page both #5's copies name must be that major's.
+#    And that search is the INSTALLED server's alone (2026-11-20). The group that sets it must also say
+#    '$(SelfContained)' != 'true', so that a self-contained publish - the test guests' copy, from
+#    Testbed/host/Publish-GuestPayload.ps1, whose runtime sits beside it - keeps the default search:
+#    under the props' one its apphost took the machine-wide .NET, which cannot run it, and from 19d9993
+#    on no guest script could start the server. And no script may set AppHostDotNetSearch or
+#    AppHostRelativeDotNet with -p: on a command line: a global property reaches the COM host's project
+#    too, and the server's publish then leaves OutlookAI.ComHost.exe out (measured 2026-11-20).
+#    Each mismatch is silent where it happens: a server that falls back to a machine-wide runtime,
+#    or to none, a runtime the uninstaller leaves behind, a page for the wrong .NET.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$csRuntimePrefix = Get-Pinned 'Services/McpRegistrationService.cs' `
-    'name\.StartsWith\("([^"]+)",\s*StringComparison\.Ordinal\)' '.NET runtime version prefix (McpRegistrationService.cs)'
-$issRuntimePrefix = Get-Pinned 'Installer.iss' `
-    "Copy\(FindRec\.Name,\s*1,\s*\d+\)\s*=\s*'([^']*)'" '.NET runtime version prefix (Installer.iss)'
-$issRuntimePrefixLength = Get-Pinned 'Installer.iss' `
-    "Copy\(FindRec\.Name,\s*1,\s*(\d+)\)\s*=\s*'[^']*'" '.NET runtime prefix length (Installer.iss)'
-if ($csRuntimePrefix -and $issRuntimePrefix -and $issRuntimePrefixLength) {
-    if ($csRuntimePrefix -cne $issRuntimePrefix) {
-        Fail ".NET runtime version prefix" "McpRegistrationService accepts a shared-framework folder starting '$csRuntimePrefix' but Installer.iss accepts one starting '$issRuntimePrefix'. Setup and the add-in would disagree about whether the runtime the mail server needs is installed - one of them silently, because both report the answer rather than failing on it."
-    } elseif ([int]$issRuntimePrefixLength -ne $issRuntimePrefix.Length) {
-        Fail ".NET runtime version prefix" "Installer.iss compares Copy(FindRec.Name, 1, $issRuntimePrefixLength) against '$issRuntimePrefix', which is $($issRuntimePrefix.Length) characters. Those cannot both be right: the comparison is either always false or matching a prefix nobody intended, so setup would decide the runtime is missing on every machine."
+$runtimeVersion = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs' `
+    'public const string Version = "([^"]+)";' 'private runtime version (ServerDotnetRuntime.cs)'
+$runtimeFolder = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs' `
+    'public const string FolderName = "([^"]+)";' 'private runtime folder (ServerDotnetRuntime.cs)'
+$serverTfm = Get-Pinned 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj' `
+    '<TargetFramework>net(\d+)\.0-windows</TargetFramework>' 'target framework (OutlookAI.McpServer.csproj)'
+$comHostTfm = Get-Pinned 'McpServer/OutlookAI.ComHost/OutlookAI.ComHost.csproj' `
+    '<TargetFramework>net(\d+)\.0-windows</TargetFramework>' 'target framework (OutlookAI.ComHost.csproj)'
+$relativeDotnet = Get-Pinned 'McpServer/Directory.Build.props' `
+    '<AppHostRelativeDotNet>([^<]+)</AppHostRelativeDotNet>' 'apphost runtime folder (McpServer/Directory.Build.props)'
+$dotnetSearch = Get-Pinned 'McpServer/Directory.Build.props' `
+    '<AppHostDotNetSearch>([^<]+)</AppHostDotNetSearch>' 'apphost runtime search (McpServer/Directory.Build.props)'
+$uninstallText = Read-Source 'Installer.iss'
+if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $relativeDotnet -and $dotnetSearch -and $null -ne $uninstallText -and $csUrl -and $issUrl) {
+    $major = $runtimeVersion.Split('.')[0]
+    $problems = @()
+    if ($serverTfm -ne $major -or $comHostTfm -ne $major) {
+        $problems += "ServerDotnetRuntime.Version is $runtimeVersion, but OutlookAI.McpServer targets net$serverTfm.0 and OutlookAI.ComHost net$comHostTfm.0: their runtimeconfig asks for their own major, and a private runtime of another is one they never start on."
+    }
+    if ($relativeDotnet -cne ('..\..\' + $runtimeFolder)) {
+        $problems += "AppHostRelativeDotNet is '$relativeDotnet', not '..\..\$runtimeFolder': from {app}\McpServer the apphost would look somewhere setup never puts the runtime."
+    }
+    if (-not ($dotnetSearch -split ';')[0].Trim().Equals('AppRelative', [System.StringComparison]::Ordinal)) {
+        $problems += "AppHostDotNetSearch is '$dotnetSearch': the apphost must look in the private runtime folder first, or a machine-wide .NET shadows the copy setup installed."
+    }
+    $uninstallLine = '(?m)^Type:\s*filesandordirs;\s*Name:\s*"\{localappdata\}\\OutlookAI\\' + [regex]::Escape($runtimeFolder) + '"\s*$'
+    if ($uninstallText -notmatch '(?m)^\[UninstallDelete\]' -or $uninstallText -notmatch $uninstallLine) {
+        $problems += "Installer.iss's [UninstallDelete] does not delete {localappdata}\OutlookAI\${runtimeFolder}: an uninstall would leave the private runtime behind."
+    }
+    $page = 'https://dotnet.microsoft.com/download/dotnet/' + $major + '.0'
+    if ($csUrl -cne $page) {
+        $problems += "the manual download page is '$csUrl', not '$page', the page of .NET $major."
+    }
+    # The one group that sets the search: the server's, and never a self-contained publish's.
+    $propsText = Read-Source 'McpServer/Directory.Build.props'
+    $searchGroups = @()
+    if ($null -ne $propsText) {
+        try {
+            $propsXml = New-Object System.Xml.XmlDocument
+            $propsXml.LoadXml($propsText)
+            $searchGroups = @($propsXml.SelectNodes('/Project/PropertyGroup[AppHostDotNetSearch or AppHostRelativeDotNet]'))
+        } catch {
+            $problems += "McpServer/Directory.Build.props does not read as XML ($($_.Exception.Message)), so the condition on the apphost search cannot be checked."
+        }
+    }
+    $searchCondition = '^\s*''\$\(MSBuildProjectName\)''\s*==\s*''OutlookAI\.McpServer''\s+and\s+''\$\(SelfContained\)''\s*!=\s*''true''\s*$'
+    if ($searchGroups.Count -ne 1) {
+        $problems += "McpServer/Directory.Build.props sets the apphost search in $($searchGroups.Count) property groups: one must, the server's, holding both AppHostDotNetSearch and AppHostRelativeDotNet."
     } else {
-        Pass ".NET runtime version prefix" "$csRuntimePrefix (Copy length $issRuntimePrefixLength)"
+        $searchGroup = $searchGroups[0]
+        if ($null -eq $searchGroup.SelectSingleNode('AppHostDotNetSearch') -or $null -eq $searchGroup.SelectSingleNode('AppHostRelativeDotNet')) {
+            $problems += 'McpServer/Directory.Build.props sets AppHostDotNetSearch and AppHostRelativeDotNet in different groups: one condition must cover both.'
+        }
+        $searchGroupCondition = $searchGroup.GetAttribute('Condition')
+        if ($searchGroupCondition -notmatch $searchCondition) {
+            $problems += 'the group that sets the apphost search has Condition="' + $searchGroupCondition + '", not "''$(MSBuildProjectName)'' == ''OutlookAI.McpServer'' and ''$(SelfContained)'' != ''true''": a self-contained publish - the guests'' copy, from Testbed/host/Publish-GuestPayload.ps1 - would take the machine-wide .NET, which cannot run it.'
+        }
+    }
+    # And no script sets either property on a command line, where it would reach the COM host's project.
+    # Every .ps1 but those under dot-directories (a git worktree under .claude, .work) and build output.
+    $scriptRoots = @(Get-ChildItem -LiteralPath $RepoRoot -Directory | Where-Object { $_.Name -notlike '.*' -and $_.Name -ne 'bin' -and $_.Name -ne 'obj' })
+    $scriptFiles = @(Get-ChildItem -LiteralPath $RepoRoot -Filter '*.ps1' -File) + @($scriptRoots | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue })
+    $scriptsRead = 0
+    foreach ($scriptFile in $scriptFiles) {
+        $relativeScript = $scriptFile.FullName.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        if (@($relativeScript -split '/' | Where-Object { $_ -like '.*' -or $_ -eq 'bin' -or $_ -eq 'obj' }).Count -gt 0) { continue }
+        $scriptsRead++
+        $lineNumber = 0
+        foreach ($line in [System.IO.File]::ReadAllLines($scriptFile.FullName)) {
+            $lineNumber++
+            if ($line -match '^\s*#') { continue }
+            if ($line -match '(^|[\s''"(,])[-/]{1,2}p(roperty)?:\s*AppHost(DotNetSearch|RelativeDotNet)\b') {
+                $problems += "${relativeScript}:$lineNumber sets the apphost search on a command line: a global property reaches the COM host's project too, and the server's publish then leaves OutlookAI.ComHost.exe out. A self-contained publish needs none, since the props skip their search for it."
+            }
+        }
+    }
+    if ($scriptsRead -eq 0) {
+        $problems += "no .ps1 found under $RepoRoot to read for an apphost search set on a command line: that half of the check proves nothing."
+    }
+    if ($problems.Count -gt 0) {
+        Fail "private .NET runtime" ($problems -join ' ')
+    } else {
+        Pass "private .NET runtime" "$runtimeVersion in {localappdata}\OutlookAI\$runtimeFolder, net$major.0, $dotnetSearch for the installed server alone, not a self-contained publish; none of $scriptsRead scripts sets it on a command line"
     }
 }
 
@@ -825,6 +899,124 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
         Pass $q164 "the add-in's $($addinFiles.Count) files name no part of Core, and $facadeDirRel/ holds no file yet"
     } else {
         Pass $q164 "the add-in's $($addinFiles.Count) files name Core only as $facadeNamespace; its $($facadeFiles.Count) file(s) name no other part of Core ($($siblings -join ', ')) and call nothing that attaches to Outlook, starts a COM thread or opens the index"
+    }
+}
+
+# ---------------------------------------------------------------------------------------------
+# 16. The scripts that look at windows compile Core's window calls, and every route to a guest
+#     carries them (Q171 (c), the survey's P10).
+#     McpServer/OutlookAI.Core/AddIn/NativeWindows.cs declares EnumWindows, GetWindowThreadProcessId,
+#     IsWindowVisible, GetClassNameW and the rest once; a script compiles it after its own C# in one
+#     Add-Type, reading it with ScriptHelpers.ps1's Get-NativeWindowsSource - beside the script on a
+#     guest, where Core keeps it in a checkout. So:
+#       (a) NativeWindows.cs has no using directive outside its namespace, which would have to come
+#           first in a script's one compilation, and no $ or backtick, which a script that sends it
+#           as text would have to escape;
+#       (b) no script under Testbed/ declares EnumWindows itself in its C#;
+#       (c) every route that stages the guest scripts stages NativeWindows.cs with them: the live
+#           runner, the trust-removal probe's runner, and Testbed/README.md step 4a by hand; and a
+#           guest script that compiles it and travels alone says on its travels-alone line that
+#           NativeWindows.cs is staged beside it.
+# ---------------------------------------------------------------------------------------------
+$script:Checks++
+$q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it (Q171 (c))'
+$p10Problems = @()
+$nativeWindowsRel = 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
+$nativeWindowsText = Read-Source $nativeWindowsRel
+if ($null -eq $nativeWindowsText) {
+    $p10Problems += "$nativeWindowsRel is missing - the scripts that look at windows compile it."
+}
+else {
+    $nativeCode = Get-CSharpCode $nativeWindowsText
+    $firstNamespace = $nativeCode.IndexOf('namespace ')
+    if ($firstNamespace -lt 0 -or [regex]::IsMatch($nativeCode.Substring(0, $firstNamespace), '(?m)^\s*using\s')) {
+        $p10Problems += "(a) $nativeWindowsRel has a using directive outside its namespace: in a script's one compilation after the script's own source, it would not be first."
+    }
+    if ($nativeWindowsText.IndexOf('$') -ge 0 -or $nativeWindowsText.IndexOf('`') -ge 0) {
+        $p10Problems += "(a) $nativeWindowsRel holds a `$ or a backtick, which a script that sends it as text would have to escape."
+    }
+}
+$compilers = @()
+foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'Testbed') -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue)) {
+    $rel = $file.FullName.Substring((Resolve-Path -LiteralPath $RepoRoot).ProviderPath.TrimEnd('\', '/').Length + 1).Replace('\', '/')
+    $text = [System.IO.File]::ReadAllText($file.FullName)
+    if ([regex]::IsMatch($text, 'extern\s+bool\s+EnumWindows\s*\(')) {
+        $p10Problems += "(b) $rel declares EnumWindows in its own C#: compile Core's NativeWindows.cs after it instead (Get-NativeWindowsSource)."
+    }
+    if ($rel -ne 'Testbed/guest/ScriptHelpers.ps1' -and [regex]::IsMatch($text, '\(Get-NativeWindowsSource\)')) {
+        $compilers += $rel
+        $travelsAlone = [regex]::Match($text, '(?m)^\s*#\s*travels-alone:.*$')
+        if ($rel.StartsWith('Testbed/guest/') -and $travelsAlone.Success -and $travelsAlone.Value.IndexOf('NativeWindows.cs') -lt 0) {
+            $p10Problems += "(c) $rel compiles NativeWindows.cs and travels alone, but its travels-alone line does not say NativeWindows.cs is staged beside it."
+        }
+    }
+}
+$routes = [ordered]@{
+    'Testbed/host/Invoke-LiveTierOnGuest.ps1'   = "'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'"
+    'Testbed/host/Invoke-TrustRemovalProbe.ps1' = "'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'"
+    'Testbed/README.md'                         = '`McpServer/OutlookAI.Core/AddIn/NativeWindows.cs`'
+}
+foreach ($route in $routes.Keys) {
+    $text = Read-Source $route
+    if ($null -eq $text) { $p10Problems += "(c) $route is missing - it is one of the routes that stage the guest scripts."; continue }
+    if ($text.IndexOf($routes[$route]) -lt 0) {
+        $p10Problems += "(c) $route stages the guest scripts without NativeWindows.cs ($($routes[$route])), which the scripts that look at windows compile beside themselves."
+    }
+}
+if ($compilers.Count -lt 5) {
+    $p10Problems += "only $($compilers.Count) script(s) compile NativeWindows.cs ($($compilers -join ', ')), where five did on 2026-11-20 - the scan changed shape, or a script went back to declaring its own window calls."
+}
+if ($p10Problems.Count -gt 0) {
+    Fail $q171p10 "$($p10Problems -join ' | ')"
+} else {
+    Pass $q171p10 "$($compilers.Count) scripts compile it ($($compilers -join ', ')); no script declares EnumWindows itself; $($routes.Count) staging routes carry it"
+}
+
+# ---------------------------------------------------------------------------------------------
+# 17. The developer version is one value wherever it is written (the code-sharing survey's X04).
+#     Every build that is not a release carries 99.99.99.0: the add-in through
+#     Properties/AssemblyInfo.cs, the mail server and its tools through McpServer/Directory.Build.props.
+#     Tools/Switch-AddInBuild.ps1 stamps it into a dev build's manifests; Testbed/host/Publish-AddInPayload.ps1
+#     builds at it by default and refuses it for a release, whose version is its own. And the add-in's
+#     updater reads a major of 99 as a developer build, which it never updates
+#     (UpdateService.RunCheckAsync). Six places in C#, MSBuild and PowerShell, which no compiler reads
+#     together: were the add-in's to move alone, a developer build would update itself to the latest
+#     release in the Outlook that runs it, and the payload builder would no longer refuse a release
+#     built at the developer version.
+# ---------------------------------------------------------------------------------------------
+$script:Checks++
+$devVersionWhat = 'the developer version is one value wherever it is written (the survey''s X04)'
+$devVersionSites = [ordered]@{
+    'Properties/AssemblyInfo.cs AssemblyVersion'                = @('Properties/AssemblyInfo.cs', '\[assembly:\s*AssemblyVersion\("([^"]+)"\)\]')
+    'Properties/AssemblyInfo.cs AssemblyFileVersion'            = @('Properties/AssemblyInfo.cs', '\[assembly:\s*AssemblyFileVersion\("([^"]+)"\)\]')
+    'McpServer/Directory.Build.props Version'                   = @('McpServer/Directory.Build.props', '<Version>([^<]+)</Version>')
+    'Tools/Switch-AddInBuild.ps1 $DevVersion'                   = @('Tools/Switch-AddInBuild.ps1', '(?m)^\$DevVersion\s*=\s*''([^'']+)''')
+    'Testbed/host/Publish-AddInPayload.ps1 $DeveloperVersion'   = @('Testbed/host/Publish-AddInPayload.ps1', '(?m)^\$DeveloperVersion\s*=\s*''([^'']+)''')
+    'Testbed/host/Publish-AddInPayload.ps1 -Version''s default' = @('Testbed/host/Publish-AddInPayload.ps1', '\[string\]\s*\$Version\s*=\s*''([^'']+)''')
+}
+$devVersions = [ordered]@{}
+foreach ($site in $devVersionSites.Keys) {
+    $found = Get-Pinned $devVersionSites[$site][0] $devVersionSites[$site][1] "developer version ($site)"
+    if ($found) { $devVersions[$site] = $found }
+}
+$updaterMajor = Get-Pinned 'Services/UpdateService.cs' 'GetName\(\)\.Version\.Major\s*==\s*(\d+)' 'developer version (UpdateService.cs, the updater''s test for a developer build)'
+if ($devVersions.Count -eq $devVersionSites.Count -and $updaterMajor) {
+    $distinct = @($devVersions.Values | Sort-Object -Unique)
+    $shape = [regex]::Match([string]$distinct[0], '^(\d+)\.\d+\.\d+\.\d+$')
+    $devProblems = @()
+    if ($distinct.Count -ne 1) {
+        $devProblems += "the six places hold $($distinct.Count) values: " + (@($devVersions.Keys | ForEach-Object { "$_ = $($devVersions[$_])" }) -join '; ')
+    }
+    elseif (-not $shape.Success) {
+        $devProblems += "'$($distinct[0])' is not a four-part version, which every one of the six places needs"
+    }
+    elseif ([int]$shape.Groups[1].Value -ne [int]$updaterMajor) {
+        $devProblems += "the developer version is $($distinct[0]), but the add-in's updater takes a major of $updaterMajor for a developer build (Services/UpdateService.cs), so it would update a developer build to the latest release"
+    }
+    if ($devProblems.Count -gt 0) {
+        Fail $devVersionWhat "$($devProblems -join ' | '). Change the developer version in all six places and the updater's major with them."
+    } else {
+        Pass $devVersionWhat "$($distinct[0]) in all $($devVersions.Count) places, and the updater's developer major $updaterMajor"
     }
 }
 

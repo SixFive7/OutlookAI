@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.AddIn;
 
 using Xunit;
 using Xunit.Sdk;
@@ -1254,13 +1255,7 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.Equal(0, CountOccurrences(body, "capturedError = DescribeComFailure(ex);"));
     }
 
-    /// <summary>A member's lines with the whole-line comments taken out, so a sentence about a call is not read as the call.</summary>
-    private static string CodeOnly(string body)
-    {
-        return string.Join(
-            "\n",
-            body.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-    }
+    private static string CodeOnly(string body) => SourceText.CodeOnly(body);
 
     private static int CountOccurrences(string text, string needle)
     {
@@ -1979,7 +1974,7 @@ public sealed class ReadOnlyFolderLookupTests
     {
         internal ArchiveSession()
         {
-            AsSession = Proxy.Create(this);
+            AsSession = ForwardingSession.Create(Handle);
         }
 
         internal IOutlookSession AsSession { get; }
@@ -2024,23 +2019,6 @@ public sealed class ReadOnlyFolderLookupTests
 
                 default:
                     return null;
-            }
-        }
-
-        internal class Proxy : DispatchProxy
-        {
-            private ArchiveSession _owner = null!;
-
-            internal static IOutlookSession Create(ArchiveSession owner)
-            {
-                object proxy = Create<IOutlookSession, Proxy>()!;
-                ((Proxy)proxy)._owner = owner;
-                return (IOutlookSession)proxy;
-            }
-
-            protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-            {
-                return _owner.Handle(targetMethod!, args);
             }
         }
     }

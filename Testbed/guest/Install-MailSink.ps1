@@ -780,21 +780,26 @@ function Open-Log {
     Write-SinkLog (Format-Invariant 'Install-MailSink.ps1 - {0:yyyy-MM-dd HH:mm:ss} - {1} on {2} as {3}' @((Get-Date), ($given -join ' '), $env:COMPUTERNAME, $env:USERNAME))
 }
 
-function Assert-TestbedGuestLocal {
-    $who = $env:USERNAME
+# travels-alone: Testbed/host/Get-MailSinkMedia.ps1 has this one script copied to the guest on its own.
+# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
+# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+function Test-GuestIdentity {
+    param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
-    foreach ($candidate in $ExpectedUser) { if ($who -eq $candidate) { $userOk = $true } }
-    $machine = $env:COMPUTERNAME
-    $machineOk = [bool] ($ExpectedComputerNamePrefix -and $machine -and
-        $machine.StartsWith($ExpectedComputerNamePrefix, [System.StringComparison]::OrdinalIgnoreCase))
-    if ($userOk -and $machineOk) { return }
+    foreach ($u in $Users) { if ($UserName -eq $u) { $userOk = $true } }
+    $machineOk = [bool]($Prefix -and $ComputerName -and $ComputerName.StartsWith($Prefix, [System.StringComparison]::OrdinalIgnoreCase))
+    return ($userOk -and $machineOk)
+}
 
-    throw @"
-REFUSING TO RUN.
+function Assert-TestbedGuestIdentity {
+    param([string] $Why)
+    $users = @($script:ExpectedUser)
+    $prefix = [string]$script:ExpectedComputerNamePrefix
+    if (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $users -Prefix $prefix) { return }
+    throw ("REFUSING TO RUN.`n`n  logged on as : '{0}'          (allowed: {1})`n  computer name: '{2}'      (must start with: '{3}')`n`n{4}" -f $env:USERNAME, ($users -join ', '), $env:COMPUTERNAME, $prefix, $Why)
+}
 
-  logged on as : '$who'          (allowed: $($ExpectedUser -join ', '))
-  computer name: '$machine'      (must start with: '$ExpectedComputerNamePrefix')
-
+$GuestGuardWhy = @"
 This script registers a SYSTEM task that listens on the SMTP and POP3 ports and submits mail to
 it. On the maintainer's workstation that would put an unauthenticated listener on port $SmtpPort
 of a machine holding real mail. The testbed guests autologon as 'vmadmin' and are named 'OAI-*'
@@ -804,31 +809,37 @@ by Testbed/host/New-AnswerFile.ps1. If you built a guest differently, say so:
 
 Do not 'fix' this by widening either default. The defaults are the guard.
 "@
+
+# The elevation and Outlook guards: Test-IsElevated, Assert-Elevated and Assert-OutlookNotRunning,
+# copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then
+# what this script would have done.
+function Test-IsElevated {
+    $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    $p = New-Object System.Security.Principal.WindowsPrincipal($id)
+    return $p.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Assert-Elevated {
-    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
-    if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'REFUSING TO RUN: this session is not elevated. A SYSTEM task can only be registered, started and stopped by an administrator; asserted here rather than failing halfway with an access-denied that reads like a packaging fault.'
-    }
+function Assert-Elevated([string] $Why) {
+    if (Test-IsElevated) { return }
+    throw "REFUSING TO RUN: this session is not elevated.`n`n$Why"
 }
+
+function Assert-OutlookNotRunning([string] $Why) {
+    $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
+    if ($running.Count -eq 0) { return }
+    throw ("REFUSING TO RUN: OUTLOOK.EXE is running (pid {0}).`n`n{1}`n`nQuit Outlook gracefully and run this again. DO NOT taskkill it: mailbox-safety rule 7 forbids that outright." -f (($running | ForEach-Object { $_.Id }) -join ', '), $Why)
+}
+
+$ElevatedWhy = 'A SYSTEM task can only be registered, started and stopped by an administrator; asserted here rather than failing halfway with an access-denied that reads like a packaging fault.'
+
+$OutlookRunningWhy = @"
+Installing or removing the sink stops and starts its listeners, and a polling Outlook that finds
+them gone turns a quiet send/receive into an error. (-Verify alone may run while Outlook is open:
+it only uses mailboxes no account reads, and it skips its restart step.)
+"@
 
 function Test-OutlookRunning {
     return (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue).Count -gt 0)
-}
-
-function Assert-OutlookNotRunning {
-    $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
-    if ($running.Count -eq 0) { return }
-    throw @"
-REFUSING: OUTLOOK.EXE is running (pid $(($running | ForEach-Object { $_.Id }) -join ', ')).
-
-Installing or removing the sink stops and starts its listeners, and a polling Outlook that finds
-them gone turns a quiet send/receive into an error. Close Outlook properly and run this again.
-DO NOT taskkill it - mailbox-safety rule 7 forbids that outright. (-Verify alone may run while
-Outlook is open: it only uses mailboxes no account reads, and it skips its restart step.)
-"@
 }
 
 # =============================================================================================
@@ -1557,9 +1568,9 @@ function Show-Plan {
 }
 
 function Invoke-Execute {
-    Assert-TestbedGuestLocal
-    Assert-Elevated
-    Assert-OutlookNotRunning
+    Assert-TestbedGuestIdentity -Why $GuestGuardWhy
+    Assert-Elevated $ElevatedWhy
+    Assert-OutlookNotRunning $OutlookRunningWhy
     Open-Log
     Write-SinkLog '== Execute =='
 
@@ -1668,8 +1679,8 @@ function Invoke-Execute {
 function Invoke-Verify {
     param([switch] $SkipGuards)
     if (-not $SkipGuards) {
-        Assert-TestbedGuestLocal
-        Assert-Elevated
+        Assert-TestbedGuestIdentity -Why $GuestGuardWhy
+        Assert-Elevated $ElevatedWhy
         Open-Log
     }
     Write-SinkLog ''
@@ -1781,9 +1792,9 @@ function Invoke-Verify {
 }
 
 function Invoke-Uninstall {
-    Assert-TestbedGuestLocal
-    Assert-Elevated
-    Assert-OutlookNotRunning
+    Assert-TestbedGuestIdentity -Why $GuestGuardWhy
+    Assert-Elevated $ElevatedWhy
+    Assert-OutlookNotRunning $OutlookRunningWhy
     Open-Log
     Write-SinkLog '== Uninstall =='
 

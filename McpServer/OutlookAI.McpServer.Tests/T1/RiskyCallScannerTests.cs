@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using OutlookAI.Build;
 using Xunit;
 
@@ -38,6 +39,8 @@ public sealed class RiskyCallScannerTests
         { nameof(RiskyCallControls.WritesThroughAStreamWriterOnAPath), "file" },
         { nameof(RiskyCallControls.SavesAnAttachmentLateBound), "file" },
         { nameof(RiskyCallControls.DeletesThroughAPInvoke), "file" },
+        { nameof(RiskyCallControls.OpensToWriteThroughAPInvoke), "file" },
+        { nameof(RiskyCallControls.OpensAFolderOnlyToAskThroughAPInvoke), null },
         { nameof(RiskyCallControls.SetsCommandText), "search" },
         { nameof(RiskyCallControls.BuildsACommandFromText), "search" },
         { nameof(RiskyCallControls.AsksForAdodb), "search" },
@@ -268,12 +271,22 @@ internal static class RiskyCallControls
 
     internal static uint AsksWindowsForItsProcessId() => GetCurrentProcessId();
 
+    internal static SafeFileHandle OpensToWriteThroughAPInvoke(string path) =>
+        CreateFileW(path, 0x40000000, 0, IntPtr.Zero, 1, 0x80, IntPtr.Zero);
+
+    internal static SafeFileHandle OpensAFolderOnlyToAskThroughAPInvoke(string path) =>
+        CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteFileW(string path);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentProcessId();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
 }
 
 /// <summary>A class a test vets, with its risky call in a nested type. Never called.</summary>

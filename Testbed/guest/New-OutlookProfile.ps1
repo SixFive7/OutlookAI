@@ -343,143 +343,6 @@ $script:AddressBookBlockName = 'Outlook Address Book'
 # =============================================================================================
 
 <#
-    Whether an ...\Office\<major>\Outlook key with these values and subkeys is a REAL Outlook
-    hive, or just the shell this product's installer leaves behind. Mirrors
-    OfficeVersions.IsOutlookHive exactly, case-insensitive footprint comparison included.
-#>
-function Test-IsOutlookHive {
-    param([string[]] $ValueNames, [string[]] $SubKeyNames)
-
-    if ($null -ne $ValueNames -and $ValueNames.Count -gt 0) { return $true }
-    if ($null -eq $SubKeyNames) { return $false }
-
-    foreach ($subKey in $SubKeyNames) {
-        if ($subKey -ne $script:InstallerFootprintSubKeyName) { return $true }
-    }
-    return $false
-}
-
-<#
-    Picks the hive to work in, from candidates shaped
-    @{ Version = '16.0'; Path = '...'; ValueNames = @(); SubKeyNames = @() }.
-
-    Returns Chosen (a candidate, or $null), RealHives (every candidate passing the shape rule) and
-    Problem (the refusal text, when Chosen is $null).
-
-    -RequestedVersion overrides the probe order and the supported list both, and does NOT override
-    the shape rule: writing ImportPRF into a key Outlook never reads is a silent no-op, and a
-    silent no-op here means an operator starts Outlook, sees no new profile, and has nothing at
-    all to read to find out why.
-#>
-function Select-OutlookHive {
-    param([object[]] $Candidates, [string] $RequestedVersion)
-
-    $real = @()
-    $present = @()
-    if ($null -ne $Candidates) {
-        foreach ($candidate in $Candidates) {
-            $present += $candidate.Version
-            if (Test-IsOutlookHive -ValueNames $candidate.ValueNames -SubKeyNames $candidate.SubKeyNames) {
-                $real += $candidate
-            }
-        }
-    }
-
-    if (-not [string]::IsNullOrWhiteSpace($RequestedVersion)) {
-        $named = $null
-        if ($null -ne $Candidates) {
-            foreach ($candidate in $Candidates) {
-                if ($candidate.Version -eq $RequestedVersion) { $named = $candidate }
-            }
-        }
-
-        if ($null -eq $named) {
-            $presentText = '<none>'
-            if ($present.Count -gt 0) { $presentText = ($present -join ', ') }
-            return [pscustomobject]@{
-                Chosen    = $null
-                RealHives = $real
-                Problem   = "REFUSING: -OfficeVersion $RequestedVersion was asked for, and $script:OfficeRootKeyPath\$RequestedVersion\Outlook does not exist. Version keys present: $presentText. Drop -OfficeVersion and let the detection choose."
-            }
-        }
-
-        if (-not (Test-IsOutlookHive -ValueNames $named.ValueNames -SubKeyNames $named.SubKeyNames)) {
-            return [pscustomobject]@{
-                Chosen    = $null
-                RealHives = $real
-                Problem   = "REFUSING: -OfficeVersion $RequestedVersion was asked for, and $($named.Path) holds nothing but a '$script:InstallerFootprintSubKeyName' subkey - which this product's own installer writes under every supported major, on every install. Outlook does not read that key, so an ImportPRF written into it would be a silent no-op. Name the major Outlook really uses, or drop -OfficeVersion."
-            }
-        }
-
-        return [pscustomobject]@{ Chosen = $named; RealHives = $real; Problem = $null }
-    }
-
-    foreach ($version in $script:SupportedOfficeVersions) {
-        foreach ($candidate in $real) {
-            if ($candidate.Version -eq $version) {
-                return [pscustomobject]@{ Chosen = $candidate; RealHives = $real; Problem = $null }
-            }
-        }
-    }
-
-    $unsupported = @()
-    foreach ($candidate in $real) { $unsupported += $candidate.Version }
-
-    $problem = @"
-REFUSING: found no supported Outlook hive with any content under $script:OfficeRootKeyPath.
-
-Probed in this order: $($script:SupportedOfficeVersions -join ', ') - the order the shipped product
-probes in (OfficeVersions.Supported).
-
-Every one of them was either absent or held nothing but a '$script:InstallerFootprintSubKeyName'
-subkey, which this product writes under 15.0, 16.0 and 17.0 alike on every install - so a
-present-but-empty key proves nothing. Either classic Outlook is not installed, or it has never
-been started.
-"@
-
-    if ($unsupported.Count -gt 0) {
-        $problem += @"
-
-
-There IS a real Outlook hive at: $($unsupported -join ', '). That major is not one this product
-supports, so nothing here will choose it for you. If it is the one Outlook really uses, say so:
-    -OfficeVersion $($unsupported[0])
-"@
-    }
-
-    return [pscustomobject]@{ Chosen = $null; RealHives = $real; Problem = $problem }
-}
-
-<#
-    The line(s) printed under the chosen hive when other Outlook-shaped keys exist. Pure; the same
-    function as Set-DefaultOutlookProfile.ps1's, for the same measured reason: on OAI-UNINDEXED,
-    HKCU\Software\Microsoft\Office\8.0\Outlook holds one value (First-Run) and nothing else, and the
-    old note offered "-OfficeVersion 8.0" as the fix. An unsupported major is named, never offered.
-#>
-function Format-OtherHiveNote {
-    param([string] $ChosenVersion, [object[]] $RealHives)
-
-    $supported = @()
-    $unsupported = @()
-    if ($null -ne $RealHives) {
-        foreach ($hive in $RealHives) {
-            if ($null -eq $hive -or $hive.Version -eq $ChosenVersion) { continue }
-            if ($script:SupportedOfficeVersions -contains $hive.Version) { $supported += $hive.Version }
-            else { $unsupported += $hive.Version }
-        }
-    }
-
-    $lines = @()
-    if ($supported.Count -gt 0) {
-        $lines += "other supported Outlook hive(s) here: $($supported -join ', ') - use -OfficeVersion if this one is wrong"
-    }
-    if ($unsupported.Count -gt 0) {
-        $lines += "also an Outlook-shaped key under unsupported major(s) $($unsupported -join ', ') - never chosen, and not a fix for anything"
-    }
-    return , $lines
-}
-
-<#
     Whether a string can survive being written into the .prf. Returns the refusal text, or $null.
 
     THE .prf IS WRITTEN AS ASCII, and that is not an arbitrary choice: every published sample is
@@ -840,22 +703,6 @@ function New-ProfilePrfText {
 }
 
 <#
-    Whether one entry of a profile's account-manager key is a MAIL account. Pure; the same rule as
-    Build-Corpus.ps1's, from the same measurement (OAI-UNINDEXED, 2026-09-24): Outlook lists every
-    MAPI service there, wrapping data files and address books under one CLSID - the account-less
-    CorpusProfile holds {ED475414-...} 'Outlook Data File' (MSUPST MS) and {ED475414-...} 'Outlook
-    Address Book' (CONTAB) with COM Accounts.Count 0, and the tier profile's POP3 account is
-    {ED475411-...}. Only a wrapper around a data file or an address book is excluded; anything
-    else - an Exchange wrapper (MSEMS), a service nobody named, an unreadable clsid - counts.
-#>
-function Test-IsMailAccountEntry {
-    param([string] $Clsid, [string] $ServiceName)
-
-    if ($Clsid -eq '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -and @('MSUPST MS', 'MSPST MS', 'CONTAB', 'EMABLT', 'MSPST AB') -contains $ServiceName) { return $false }
-    return $true
-}
-
-<#
     Where -Execute writes the .prf when -PrfPath is not given. One function, because -Verify has to
     find the same file again - it dates the import by it - and two spellings of one rule drift.
 #>
@@ -888,114 +735,6 @@ function Select-StrayPst {
         $strays += $file.Name
     }
     return , $strays
-}
-
-<#
-    The ProfileName= a .prf carries, read from its text. Pure, so -SelfTest walks it.
-
-    Only the [General] section counts - it is where Outlook reads the name - and the first
-    ProfileName= there wins. $null when there is none: a file that names no profile is not one
-    this script wrote, and nothing is decided on its behalf.
-#>
-function Get-PrfProfileName {
-    param([string] $Text)
-
-    if ([string]::IsNullOrEmpty($Text)) { return $null }
-    $section = ''
-    foreach ($raw in ($Text -split "`r?`n")) {
-        $line = $raw.Trim()
-        if ($line.StartsWith(';')) { continue }
-        if ($line.StartsWith('[') -and $line.EndsWith(']')) {
-            $section = $line.Substring(1, $line.Length - 2).Trim()
-            continue
-        }
-        if ($section -eq 'General' -and $line.StartsWith('ProfileName=', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $value = $line.Substring('ProfileName='.Length).Trim()
-            if ($value.Length -gt 0) { return $value }
-            return $null
-        }
-    }
-    return $null
-}
-
-<#
-    What -Verify does about ImportPRF. Pure: the machine half gathers five facts and acts on the
-    answer, so every branch is walked by -SelfTest.
-
-    WHY -VERIFY CLEARS IT, AND WHY IT CANNOT CLEAR IT ANY EARLIER. Outlook reads ImportPRF at
-    startup and this script's .prf carries OverwriteProfile=Yes, so an ImportPRF left behind is a
-    rebuild waiting for a start - and a rebuild is what would detach a corpus store filled since.
-    Removing it closes that. But removing it BEFORE Outlook has read it cancels the import itself,
-    silently: the profile is never built.
-
-    WHAT TELLS THE TWO APART, and it is two measured facts, not one. (1) Outlook REMOVES ImportPRF
-    itself within 5 s of the start that imports it (OAI-UNINDEXED, 2026-09-24, sampled every 5 s) -
-    so a value still set means no start has acted on it. (2) Outlook ignores ImportPRF while
-    First-Run or FirstRun exists (documented), -Execute deletes both, and Outlook writes First-Run
-    back only once a start has COMPLETED its first run: during the tier profile's first session,
-    yes; during a start that stopped on the account wizard, not in 300 s and not at shutdown. So
-    "still set, First-Run absent" is an import still to come - leave it - and "still set, First-Run
-    present" is a value Outlook will not act on until something removes First-Run again - a latent
-    rebuild, and the only state this ever removes.
-
-    Decision is one of:
-      NotSet       ImportPRF is absent. Nothing can re-import.
-      Clear        it names THIS profile's .prf, the profile exists, and First-Run is back: the
-                   import has had its start, and all that is left is a re-import. REMOVE IT.
-      KeepPending  it names this profile's .prf and neither First-Run nor FirstRun is there:
-                   Outlook has not started since -Execute, so the import has not happened and
-                   removing the value would cancel it. -Verify ran too early.
-      KeepFailed   it names this profile's .prf, Outlook HAS started since (First-Run is back),
-                   and the profile is not there: the import did not take. Left as evidence -
-                   Outlook ignores it while First-Run exists.
-      KeepOther    it names another profile's .prf, or a file whose profile name cannot be read:
-                   ANOTHER import may be pending, and removing the value would cancel that one.
-                   Left alone. Build-Corpus.ps1 refuses while ImportPRF is set, so a corpus is not
-                   built underneath it either way.
-#>
-function Resolve-ImportPrfClearance {
-    param(
-        [string] $ImportPrfValue,
-        [string] $PrfProfileName,
-        [Parameter(Mandatory = $true)] [string] $ProfileName,
-        [bool] $ProfileExists,
-        [bool] $FirstRunPresent
-    )
-
-    if ([string]::IsNullOrEmpty($ImportPrfValue)) {
-        return [pscustomobject]@{
-            Decision = 'NotSet'
-            Message  = 'ImportPRF is not set, so no Outlook start can re-import. (Outlook removes it itself once it has imported the file - measured on this build; see the banner.)'
-        }
-    }
-
-    if ([string]::IsNullOrEmpty($PrfProfileName) -or $PrfProfileName -ne $ProfileName) {
-        $whose = "a file whose profile name could not be read"
-        if (-not [string]::IsNullOrEmpty($PrfProfileName)) { $whose = "the .prf for profile '$PrfProfileName'" }
-        return [pscustomobject]@{
-            Decision = 'KeepOther'
-            Message  = "ImportPRF is set to '$ImportPrfValue' - $whose, not '$ProfileName'. Left alone: another import may still be pending, and removing the value would cancel it without a word. Build-Corpus.ps1 refuses to build while ImportPRF is set. To remove it anyway: .\New-OutlookProfile.ps1 -ClearImportPrf -Execute"
-        }
-    }
-
-    if (-not $FirstRunPresent) {
-        return [pscustomobject]@{
-            Decision = 'KeepPending'
-            Message  = "ImportPRF still names this profile's .prf and neither First-Run nor FirstRun is back, so Outlook has NOT started since -Execute - the import has not happened yet. Removing the value now would cancel it, so it is left in place. Start Outlook once, let it settle, and run -Verify again."
-        }
-    }
-
-    if (-not $ProfileExists) {
-        return [pscustomobject]@{
-            Decision = 'KeepFailed'
-            Message  = "ImportPRF still names this profile's .prf, Outlook HAS started since -Execute (First-Run is back), and there is no profile named '$ProfileName': the import did not take. Left in place as evidence; while First-Run exists Outlook does not act on it."
-        }
-    }
-
-    return [pscustomobject]@{
-        Decision = 'Clear'
-        Message  = "ImportPRF still names this profile's .prf after the import has run. Removing it: left in place, it is a rebuild waiting for the next start that finds First-Run gone - and a rebuild detaches whatever was attached or filled since."
-    }
 }
 
 <#
@@ -1169,18 +908,6 @@ function Test-ProfileOutcome {
 # =============================================================================================
 # SELF-TEST. Pure: reads no registry, writes no file, starts no process, needs no guest.
 # =============================================================================================
-
-function ConvertTo-SelfTestText {
-    param($Value)
-
-    if ($null -eq $Value) { return '<null>' }
-    if ($Value -is [System.Array]) {
-        $parts = @()
-        foreach ($item in $Value) { $parts += (ConvertTo-SelfTestText $item) }
-        return '[' + ($parts -join ', ') + ']'
-    }
-    return [string] $Value
-}
 
 function Invoke-SelfTest {
     $script:SelfTestChecks = 0
@@ -1656,57 +1383,25 @@ function Invoke-SelfTest {
     return 0
 }
 
+# The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1
+# beside this script (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds them too.
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
 # EVERYTHING BELOW TOUCHES THE MACHINE. Guest only.
 # =============================================================================================
 
-# Dot-sourced for Assert-TestbedGuest, Assert-OutlookNotRunning, Resolve-PstPath and
-# Invoke-WithOutlookSession. There is no MAPI left in that file to call - see its banner.
+# Dot-sourced for Assert-TestbedGuest, Resolve-PstPath, Invoke-WithOutlookSession and the reason this
+# script gives the shared Assert-OutlookNotRunning, $OutlookRewritesProfileWhy. There is no MAPI left in
+# that file to call - see its banner.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 # Asserted before ANYTHING, including the read-only paths: these scripts create and reconfigure
 # Outlook profiles, and on the maintainer's workstation that is a real profile with real delegate
 # mailboxes. Refusing early costs nothing and is the whole point of the guard.
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
-
-<#
-    Every ...\Office\<major>\Outlook key on this machine, as Select-OutlookHive's candidates.
-    Reads only: no value is written and no key is created.
-#>
-function Get-OutlookHiveCandidate {
-    if (-not (Test-Path -LiteralPath $script:OfficeRootKeyPath)) { return , @() }
-
-    $candidates = @()
-    foreach ($version in (Get-ChildItem -LiteralPath $script:OfficeRootKeyPath -ErrorAction SilentlyContinue)) {
-        if ($version.PSChildName -notmatch '^\d+\.\d+$') { continue }
-
-        $outlookPath = "$script:OfficeRootKeyPath\$($version.PSChildName)\Outlook"
-        if (-not (Test-Path -LiteralPath $outlookPath)) { continue }
-
-        $key = Get-Item -LiteralPath $outlookPath
-        $candidates += [pscustomobject]@{
-            Version     = $version.PSChildName
-            Path        = $outlookPath
-            ValueNames  = @($key.GetValueNames())
-            SubKeyNames = @($key.GetSubKeyNames())
-        }
-    }
-    return , $candidates
-}
-
-<#
-    The profile names: the subkey names under <hive>\Profiles. A subkey IS a profile.
-#>
-function Get-OutlookProfileName {
-    param([string] $ProfilesKeyPath)
-
-    if (-not (Test-Path -LiteralPath $ProfilesKeyPath)) { return , @() }
-    $names = @(Get-ChildItem -LiteralPath $ProfilesKeyPath -ErrorAction SilentlyContinue |
-            ForEach-Object { $_.PSChildName })
-    return , $names
-}
 
 <#
     How many MAIL accounts a profile's account-manager key holds. $null when the key or the profile
@@ -2124,7 +1819,7 @@ Nothing has been written. Two ways on:
 "@
 }
 
-Assert-OutlookNotRunning
+Assert-OutlookNotRunning $OutlookRewritesProfileWhy
 
 if (-not (Test-Path -LiteralPath $setupKeyPath)) {
     throw "Not found: $setupKeyPath. ImportPRF lives under it, and Outlook $($root.Version) does not look installed for this user despite the hive above passing the shape rule. Do not continue without understanding why."
