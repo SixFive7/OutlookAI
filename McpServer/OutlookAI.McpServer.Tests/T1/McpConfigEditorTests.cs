@@ -201,17 +201,28 @@ public sealed class McpConfigEditorTests
     [Theory]
     [InlineData(@"x\u0041y", "xAy")]
     [InlineData(@"x\u00e9y", "x\u00e9y")]
-    [InlineData(@"x\u 41 y", "xu 41 y")]
-    [InlineData(@"x\u004Gy", "xu004Gy")]
-    [InlineData(@"x\u00", "xu00")]
-    public void AUnicodeEscape_ReadsOnlyAsFourHexDigits(string escaped, string read)
+    [InlineData(@"x\u 41 y", null)]
+    [InlineData(@"x\u004Gy", null)]
+    [InlineData(@"x\u00", null)]
+    public void AUnicodeEscape_ReadsOnlyAsFourHexDigits(string escaped, string? read)
     {
         // A JSON \u escape is four hex digits and nothing else - what TryValidateJsonObject holds a file to.
         // The reader used .NET's hex number parsing until the code-sharing refactor's S5a, which let a space
-        // through, so "\u 41 " read as "A". Anything else keeps the reader's old fallback: the u, then the
-        // rest as it stands.
+        // through, so "\u 41 " read as "A". Since 2026-12-15 the reader is JsonTree's grammar, the
+        // validator's own, so a text with any other \u is not JSON: the validator refuses it and the reader
+        // finds no command in it. The editor's lenient reader before it kept the u and the rest as they
+        // stood; no product path reads such a text, because every caller validates first.
         string json = "{\"mcpServers\": {\"outlookai\": {\"command\": \"" + escaped + "\"}}}";
 
+        if (read == null)
+        {
+            Assert.False(McpConfigEditor.TryValidateJsonObject(json, out _));
+            Assert.False(McpConfigEditor.TryReadServerCommand(json, out string none));
+            Assert.Equal("", none);
+            return;
+        }
+
+        Assert.True(McpConfigEditor.TryValidateJsonObject(json, out _));
         Assert.True(McpConfigEditor.TryReadServerCommand(json, out string command));
         Assert.Equal(read, command);
     }
