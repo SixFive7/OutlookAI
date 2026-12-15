@@ -374,9 +374,8 @@ public sealed class McpRegistrationDecisionTests
     [InlineData("TOOLTIPS_CLASS32")]
     [InlineData("sysshadow")]
     // A WinForms tooltip - the add-in's pane and settings use them - as read from a System.Windows.Forms.ToolTip
-    // under .NET Framework 4.8; the part after "tooltips_class32." differs per process.
+    // under .NET Framework 4.8 on 2026-12-15; the part after "tooltips_class32." differs per process.
     [InlineData("WindowsForms10.tooltips_class32.app.0.1055771_r10_ad1")]
-    [InlineData("WindowsForms10.tooltips_class32.app.0.3bd37e4_r10_ad1")]
     public void TooltipsAndTheirShadowsAreKnownByTheirClass(string className)
     {
         Assert.True(McpRegistrationDecision.IsTooltipOrItsShadow(className));
