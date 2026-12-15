@@ -142,7 +142,11 @@ function Invoke-SelfTest {
     $script:stChecks = 0
     function Check([string] $Name, $Expected, $Actual) {
         $script:stChecks++
-        if ([string]$Expected -cne [string]$Actual) { $script:stFailures.Add("$Name - expected '$Expected', got '$Actual'") }
+        $e = [string]$Expected
+        $a = [string]$Actual
+        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
+        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
+        if ($e -cne $a) { $script:stFailures.Add("$Name - expected '$e', got '$a'") }
     }
     Write-Host "check-wmi-queries.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The rules on sample lines; no repository scan."
 
