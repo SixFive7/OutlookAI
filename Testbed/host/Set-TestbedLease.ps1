@@ -264,7 +264,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a holder who gave no reason is called that' $true ($v.Text.Contains('by a holder who gave no reason'))
     $asked = $null
     [void](Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease 'build-vm run A' $false) -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive { param($r) $script:asked = $r; $true })
-    Assert-SelfTestEqual 'a holder''s process is asked about as a queue ticket''s: its id and the second it started' "4242|$($now - 900)" @($script:asked.pid, $script:asked.processStartUnix)
+    Assert-SelfTestEqual 'a holder''s process is asked about as a queue ticket''s: its id and the second it started' @('4242', "$($now - 900)") @($script:asked.pid, $script:asked.processStartUnix)
     Assert-SelfTestEqual 'the judgment is the runners'' own: a lease whose process has ended is gone to them too' @('gone', 'theirs', 'theirs') @((Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -IsAlive $ended -ComputerName $me), (Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -IsAlive $alive -ComputerName $me), (Get-LeaseDecision -Lease (New-Lease 'maintenance' $true -Script '') -Reason 'r' -NowUnix $now -IsAlive $ended -ComputerName $me))
     Assert-SelfTestEqual 'and a caller that gives no -IsAlive reads every holder as alive, as before 2026-11-20' 'theirs' (Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -ComputerName $me)
 
@@ -319,7 +319,7 @@ function Invoke-SelfTest {
         $out = Set-Lease -VMName $vm -Minutes 30 -Reason 'build-vm run S' -CallerScript 'Invoke-TestsOnBuildVm.ps1'
         $l = Read-LeaseFile
         Assert-SelfTestEqual 'a script takes a free lease' $true ([string]$out).StartsWith("Leased $vm until ")
-        Assert-SelfTestEqual 'and it names the script, its process and the second it started, not by hand' "Invoke-TestsOnBuildVm.ps1|$PID|$ownStart|False|build-vm run S" @([string]$l.holderScript, [string]$l.holderPid, [string]$l.holderStartUnix, [string]$l.byHand, [string]$l.reason)
+        Assert-SelfTestEqual 'and it names the script, its process and the second it started, not by hand' @('Invoke-TestsOnBuildVm.ps1', "$PID", "$ownStart", 'False', 'build-vm run S') @([string]$l.holderScript, [string]$l.holderPid, [string]$l.holderStartUnix, [string]$l.byHand, [string]$l.reason)
         Assert-SelfTestEqual 'when it was taken and when it expires, as numbers' 1800 ([long]$l.expiresUnix - [long]$l.takenUnix)
         $before = [long]$l.expiresUnix
         Write-LeaseFile ([pscustomobject]@{ vmName = $vm; takenUnix = [long]$l.takenUnix; expiresUnix = $before - 600; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; holderScript = 'Invoke-TestsOnBuildVm.ps1'; byHand = $false; reason = 'build-vm run S' })
@@ -373,14 +373,14 @@ function Invoke-SelfTest {
         Write-Host ''
         Write-Host '== a release, on the scratch directory =='
         $out = Remove-Lease -VMName $vm -Reason 'maintenance' -CallerScript 'New-TestbedClone.ps1'
-        Assert-SelfTestEqual 'the holder releases its lease with the -Reason it took it with' "Released the lease on $vm.|False" @([string]$out, (Test-Path -LiteralPath $path))
+        Assert-SelfTestEqual 'the holder releases its lease with the -Reason it took it with' @("Released the lease on $vm.", 'False') @([string]$out, (Test-Path -LiteralPath $path))
         Assert-SelfTestEqual 'a release of no lease says so' "No lease on $vm to release." (Remove-Lease -VMName $vm -Reason '' -CallerScript '')
         Write-LeaseFile ([pscustomobject]@{ vmName = $vm; takenUnix = $now; expiresUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1200; holderPid = $gone.Id; holderStartUnix = $goneStart; holderHost = $env:COMPUTERNAME; holderScript = 'Invoke-LiveTierOnGuest.ps1'; byHand = $false; reason = 'live-tier run G' })
         $out = Remove-Lease -VMName $vm -Reason '' -CallerScript ''
-        Assert-SelfTestEqual 'a lease whose process has ended is released by a person who gives no -Reason' "Released the lease on $vm. It released the lease of 'live-tier run G', whose process $($gone.Id) has ended.|False" @([string]$out, (Test-Path -LiteralPath $path))
+        Assert-SelfTestEqual 'a lease whose process has ended is released by a person who gives no -Reason' @("Released the lease on $vm. It released the lease of 'live-tier run G', whose process $($gone.Id) has ended.", 'False') @([string]$out, (Test-Path -LiteralPath $path))
         Write-LeaseFile ([pscustomobject]@{ vmName = $vm; takenUnix = $now; expiresUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 5; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; holderScript = ''; byHand = $true; reason = 'maintenance' })
         $out = Remove-Lease -VMName $vm -Reason 'build-vm run S' -CallerScript 'Invoke-TestsOnBuildVm.ps1'
-        Assert-SelfTestEqual 'and an expired one by anyone' "Released the lease on $vm.|False" @([string]$out, (Test-Path -LiteralPath $path))
+        Assert-SelfTestEqual 'and an expired one by anyone' @("Released the lease on $vm.", 'False') @([string]$out, (Test-Path -LiteralPath $path))
 
         Write-Host ''
         Write-Host '== the command and its callers =='
