@@ -536,136 +536,116 @@ function Select-SinkAccounts {
 }
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:SelfTestChecks++
-        $e = "$Expected"; if ($null -eq $Expected) { $e = '<null>' }
-        $a = "$Actual"; if ($null -eq $Actual) { $a = '<null>' }
-        if ($e -ceq $a) { Write-Host ("  OK   {0}" -f $What) }
-        else {
-            $script:SelfTestFailures += "$What : expected $e, got $a"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $e, $a)
-        }
-    }
+    Start-SelfTest
 
     Write-Host 'New-TierProfile self-test. Nothing is written and nothing is started; the only thing read is the two committed templates beside this script.'
     Write-Host ''
     Write-Host '== which profile a .prf names =='
-    Test-Case 'the [General] ProfileName is read' 'OutlookAI-Tier' (Get-PrfProfileName -Text "; c`r`n[General]`r`nCustom=1`r`nProfileName=OutlookAI-Tier`r`nDefaultProfile=Yes`r`n")
-    Test-Case 'a template token is returned as written, never guessed at' '{{PROFILE_NAME}}' (Get-PrfProfileName -Text "[General]`r`nProfileName={{PROFILE_NAME}}`r`n")
-    Test-Case 'outside [General] it does not count' '<null>' (Get-PrfProfileName -Text "[Account1]`r`nProfileName=x`r`n")
-    Test-Case 'nothing in, nothing out, no throw' '<null>' (Get-PrfProfileName -Text $null)
+    Assert-SelfTestEqual 'the [General] ProfileName is read' 'OutlookAI-Tier' (Get-PrfProfileName -Text "; c`r`n[General]`r`nCustom=1`r`nProfileName=OutlookAI-Tier`r`nDefaultProfile=Yes`r`n")
+    Assert-SelfTestEqual 'a template token is returned as written, never guessed at' '{{PROFILE_NAME}}' (Get-PrfProfileName -Text "[General]`r`nProfileName={{PROFILE_NAME}}`r`n")
+    Assert-SelfTestEqual 'outside [General] it does not count' $null (Get-PrfProfileName -Text "[Account1]`r`nProfileName=x`r`n")
+    Assert-SelfTestEqual 'nothing in, nothing out, no throw' $null (Get-PrfProfileName -Text $null)
 
     Write-Host ''
     Write-Host '== what -Verify does about ImportPRF =='
     $prf = 'C:\OutlookAI-Tier\tier-profile.prf'
-    Test-Case 'absent: NotSet' 'NotSet' (Resolve-ImportPrfClearance -ImportPrfValue '' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
-    Test-Case 'ours, imported, Outlook ran since: Clear' 'Clear' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
-    Test-Case 'ours, Outlook NOT started since -Execute: KeepPending, even with the profile there (-Force rebuild)' 'KeepPending' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $false).Decision
-    Test-Case 'ours, Outlook ran, no profile: KeepFailed' 'KeepFailed' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $false -FirstRunPresent $true).Decision
-    Test-Case "the corpus profile's .prf is never the tier script's to cancel" 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\OutlookAI-Profiles\CorpusProfile.prf' -PrfProfileName 'CorpusProfile' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
-    Test-Case 'nor is a file whose profile cannot be read' 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\gone.prf' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'absent: NotSet' 'NotSet' (Resolve-ImportPrfClearance -ImportPrfValue '' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'ours, imported, Outlook ran since: Clear' 'Clear' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'ours, Outlook NOT started since -Execute: KeepPending, even with the profile there (-Force rebuild)' 'KeepPending' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $false).Decision
+    Assert-SelfTestEqual 'ours, Outlook ran, no profile: KeepFailed' 'KeepFailed' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $false -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual "the corpus profile's .prf is never the tier script's to cancel" 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\OutlookAI-Profiles\CorpusProfile.prf' -PrfProfileName 'CorpusProfile' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'nor is a file whose profile cannot be read' 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\gone.prf' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
 
     Write-Host ''
     Write-Host '== which account-manager entries are MAIL accounts (the tier profile, as measured) =='
-    Test-Case "its POP3 account 'OutlookAI tier sink' ({ED475411-...}) is one" $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
-    Test-Case "its 'Outlook Address Book' wrapper (CONTAB) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'CONTAB')
-    Test-Case "its 'Outlook Data File' wrapper (MSUPST MS) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'MSUPST MS')
+    Assert-SelfTestEqual "its POP3 account 'OutlookAI tier sink' ({ED475411-...}) is one" $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
+    Assert-SelfTestEqual "its 'Outlook Address Book' wrapper (CONTAB) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'CONTAB')
+    Assert-SelfTestEqual "its 'Outlook Data File' wrapper (MSUPST MS) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'MSUPST MS')
 
     Write-Host ''
     Write-Host '== which templates the build accepts (the measured route: no PST service, no DefaultStore) =='
     $good = "[General]`r`nProfileName=x`r`n[Service List]`r`nService1=Outlook Address Book`r`n[Internet Account List]`r`nAccount1=I_Mail`r`n"
-    Test-Case 'the forcepst shape is accepted' 0 (Test-TierTemplateShape -Text $good).Count
+    Assert-SelfTestEqual 'the forcepst shape is accepted' 0 (Test-TierTemplateShape -Text $good).Count
     $withDefaultStore = $good.Replace("ProfileName=x`r`n", "ProfileName=x`r`nDefaultStore=Service1`r`n")
-    Test-Case 'DefaultStore is refused (measured: DeliveryStore NULL)' 1 (Test-TierTemplateShape -Text $withDefaultStore).Count
+    Assert-SelfTestEqual 'DefaultStore is refused (measured: DeliveryStore NULL)' 1 (Test-TierTemplateShape -Text $withDefaultStore).Count
     $withPst = $good.Replace('Service1=Outlook Address Book', "Service1=Unicode Personal Folders`r`nService2=Outlook Address Book")
-    Test-Case 'a named PST service is refused' 1 (Test-TierTemplateShape -Text $withPst).Count
-    Test-Case 'the ANSI PST service is refused too' 1 (Test-TierTemplateShape -Text ($good.Replace('Service1=Outlook Address Book', 'Service1=Personal Folders'))).Count
-    Test-Case 'a commented-out DefaultStore does not count' 0 (Test-TierTemplateShape -Text ($good.Replace("ProfileName=x`r`n", "ProfileName=x`r`n;DefaultStore=Service1`r`n"))).Count
-    Test-Case 'no internet account is not a tier template' 1 (Test-TierTemplateShape -Text ($good.Replace('Account1=I_Mail', ''))).Count
-    Test-Case 'an empty template is refused, and does not throw' 1 (Test-TierTemplateShape -Text '').Count
+    Assert-SelfTestEqual 'a named PST service is refused' 1 (Test-TierTemplateShape -Text $withPst).Count
+    Assert-SelfTestEqual 'the ANSI PST service is refused too' 1 (Test-TierTemplateShape -Text ($good.Replace('Service1=Outlook Address Book', 'Service1=Personal Folders'))).Count
+    Assert-SelfTestEqual 'a commented-out DefaultStore does not count' 0 (Test-TierTemplateShape -Text ($good.Replace("ProfileName=x`r`n", "ProfileName=x`r`n;DefaultStore=Service1`r`n"))).Count
+    Assert-SelfTestEqual 'no internet account is not a tier template' 1 (Test-TierTemplateShape -Text ($good.Replace('Account1=I_Mail', ''))).Count
+    Assert-SelfTestEqual 'an empty template is refused, and does not throw' 1 (Test-TierTemplateShape -Text '').Count
     # The two COMMITTED templates, read from beside this script - the only files -SelfTest opens,
     # and only to read. This is what pins the default to the working route.
     foreach ($pair in @(@('tier-profile-forcepst.prf', 0), @('tier-profile.prf', 2))) {
         $path = Join-Path $PSScriptRoot $pair[0]
         if (Test-Path -LiteralPath $path) {
-            Test-Case ("committed {0}: {1} problem(s)" -f $pair[0], $pair[1]) $pair[1] (Test-TierTemplateShape -Text ([System.IO.File]::ReadAllText($path))).Count
+            Assert-SelfTestEqual ("committed {0}: {1} problem(s)" -f $pair[0], $pair[1]) $pair[1] (Test-TierTemplateShape -Text ([System.IO.File]::ReadAllText($path))).Count
         }
         else { Write-Host ("  --   committed {0} is not beside this script; not checked" -f $pair[0]) }
     }
 
     Write-Host ''
     Write-Host '== what -Execute does about ForcePSTPath =='
-    Test-Case 'absent: Set' 'Set' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'already the expandable string: AlreadySet' 'AlreadySet' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'a trailing backslash is the same directory' 'AlreadySet' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier\' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'right directory, plain REG_SZ: Replace (the kind is part of the value)' 'Replace' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier' -CurrentKind 'String' -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'another directory: Replace' 'Replace' (Resolve-ForcePstPathPlan -Current 'D:\Elsewhere' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'a DWORD there: RefuseKind' 'RefuseKind' (Resolve-ForcePstPathPlan -Current '1' -CurrentKind 'DWord' -Wanted 'C:\OutlookAI-Tier').Decision
-    Test-Case 'a policy naming another directory: RefusePolicy' 'RefusePolicy' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @('D:\Policy')).Decision
-    Test-Case 'a policy naming the same directory is no obstacle' 'Set' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @('C:\OutlookAI-Tier\')).Decision
-    Test-Case 'empty policy slots are ignored' 'Set' (Resolve-ForcePstPathPlan -Current '' -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @($null, '')).Decision
+    Assert-SelfTestEqual 'absent: Set' 'Set' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'already the expandable string: AlreadySet' 'AlreadySet' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'a trailing backslash is the same directory' 'AlreadySet' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier\' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'right directory, plain REG_SZ: Replace (the kind is part of the value)' 'Replace' (Resolve-ForcePstPathPlan -Current 'C:\OutlookAI-Tier' -CurrentKind 'String' -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'another directory: Replace' 'Replace' (Resolve-ForcePstPathPlan -Current 'D:\Elsewhere' -CurrentKind 'ExpandString' -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'a DWORD there: RefuseKind' 'RefuseKind' (Resolve-ForcePstPathPlan -Current '1' -CurrentKind 'DWord' -Wanted 'C:\OutlookAI-Tier').Decision
+    Assert-SelfTestEqual 'a policy naming another directory: RefusePolicy' 'RefusePolicy' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @('D:\Policy')).Decision
+    Assert-SelfTestEqual 'a policy naming the same directory is no obstacle' 'Set' (Resolve-ForcePstPathPlan -Current $null -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @('C:\OutlookAI-Tier\')).Decision
+    Assert-SelfTestEqual 'empty policy slots are ignored' 'Set' (Resolve-ForcePstPathPlan -Current '' -CurrentKind $null -Wanted 'C:\OutlookAI-Tier' -PolicyValues @($null, '')).Decision
 
     Write-Host ''
     Write-Host '== the delivery store path, out of its EntryID bytes =='
     $prefix = [byte[]](0, 0, 0, 0, 0x38, 0xA1, 0xBB, 0x10, 5, 0xE5, 0x10, 0x1A, 0xA1, 0xBB, 8, 0, 0x2B, 0x2A, 0x56, 0xC2, 0, 0, 0x6D, 0x73, 0x70, 0x73, 0x74, 0x2E, 0x64, 0x6C, 0x6C, 0)
     $unicodeId = $prefix + [System.Text.Encoding]::Unicode.GetBytes('C:\OutlookAI-Tier\Outlook.pst') + [byte[]](0, 0)
-    Test-Case 'a UTF-16 path is found' 'C:\OutlookAI-Tier\Outlook.pst' (Get-PstPathFromEntryId -Bytes $unicodeId)
+    Assert-SelfTestEqual 'a UTF-16 path is found' 'C:\OutlookAI-Tier\Outlook.pst' (Get-PstPathFromEntryId -Bytes $unicodeId)
     $ansiId = $prefix + [System.Text.Encoding]::ASCII.GetBytes('C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst') + [byte[]](0)
-    Test-Case 'an ANSI path with spaces is found' 'C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst' (Get-PstPathFromEntryId -Bytes $ansiId)
-    Test-Case 'no path, no answer' '<null>' (Get-PstPathFromEntryId -Bytes $prefix)
-    Test-Case 'nothing in, nothing out, no throw' '<null>' (Get-PstPathFromEntryId -Bytes $null)
+    Assert-SelfTestEqual 'an ANSI path with spaces is found' 'C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst' (Get-PstPathFromEntryId -Bytes $ansiId)
+    Assert-SelfTestEqual 'no path, no answer' $null (Get-PstPathFromEntryId -Bytes $prefix)
+    Assert-SelfTestEqual 'nothing in, nothing out, no throw' $null (Get-PstPathFromEntryId -Bytes $null)
 
     Write-Host ''
     Write-Host "== the tier profile's PST layout: one PST, the delivery store, under ForcePSTPath =="
     $wd = 'C:\OutlookAI-Tier'
     $minted = 'C:\OutlookAI-Tier\Outlook.pst'
-    Test-Case 'one PST, and it is the delivery store: Pass' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @($minted) -DeliveryStorePath $minted -WorkDir $wd).Decision
-    Test-Case 'the comparison is case-insensitive' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @('c:\outlookai-tier\OUTLOOK.PST') -DeliveryStorePath $minted -WorkDir 'C:\OutlookAI-Tier\').Decision
-    Test-Case 'one PST named in two profile sections is still one PST' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @($minted, $minted) -DeliveryStorePath $minted -WorkDir $wd).Decision
-    Test-Case 'a second PST in the TIER profile: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @($minted, 'C:\OutlookAI-Tier\tier.pst') -DeliveryStorePath $minted -WorkDir $wd).Decision
-    Test-Case 'a delivery store outside ForcePSTPath: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @('C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst') -DeliveryStorePath 'C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst' -WorkDir $wd).Decision
-    Test-Case 'a delivery store the profile does not reference: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @('C:\OutlookAI-Tier\x.pst') -DeliveryStorePath $minted -WorkDir $wd).Decision
-    Test-Case 'no readable delivery path: Unknown, never Pass' 'Unknown' (Resolve-TierPstLayout -ProfilePstPaths @($minted) -DeliveryStorePath $null -WorkDir $wd).Decision
-    Test-Case 'no PST path read out of the profile: Unknown, never Pass' 'Unknown' (Resolve-TierPstLayout -ProfilePstPaths @() -DeliveryStorePath $minted -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'one PST, and it is the delivery store: Pass' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @($minted) -DeliveryStorePath $minted -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'the comparison is case-insensitive' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @('c:\outlookai-tier\OUTLOOK.PST') -DeliveryStorePath $minted -WorkDir 'C:\OutlookAI-Tier\').Decision
+    Assert-SelfTestEqual 'one PST named in two profile sections is still one PST' 'Pass' (Resolve-TierPstLayout -ProfilePstPaths @($minted, $minted) -DeliveryStorePath $minted -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'a second PST in the TIER profile: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @($minted, 'C:\OutlookAI-Tier\tier.pst') -DeliveryStorePath $minted -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'a delivery store outside ForcePSTPath: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @('C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst') -DeliveryStorePath 'C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst' -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'a delivery store the profile does not reference: Fail' 'Fail' (Resolve-TierPstLayout -ProfilePstPaths @('C:\OutlookAI-Tier\x.pst') -DeliveryStorePath $minted -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'no readable delivery path: Unknown, never Pass' 'Unknown' (Resolve-TierPstLayout -ProfilePstPaths @($minted) -DeliveryStorePath $null -WorkDir $wd).Decision
+    Assert-SelfTestEqual 'no PST path read out of the profile: Unknown, never Pass' 'Unknown' (Resolve-TierPstLayout -ProfilePstPaths @() -DeliveryStorePath $minted -WorkDir $wd).Decision
 
     Write-Host ''
     Write-Host '== the stored POP3 password: its bytes, and which accounts get one =='
-    Test-Case 'NUL-terminated plaintext is UTF-16LE plus two zero bytes' '97 0 110 0 121 0 0 0' ((Get-SinkPasswordPlainBytes -Password 'any' -Terminated $true) -join ' ')
-    Test-Case 'bare plaintext has no terminator' '97 0 110 0 121 0' ((Get-SinkPasswordPlainBytes -Password 'any' -Terminated $false) -join ' ')
+    Assert-SelfTestEqual 'NUL-terminated plaintext is UTF-16LE plus two zero bytes' '97 0 110 0 121 0 0 0' ((Get-SinkPasswordPlainBytes -Password 'any' -Terminated $true) -join ' ')
+    Assert-SelfTestEqual 'bare plaintext has no terminator' '97 0 110 0 121 0' ((Get-SinkPasswordPlainBytes -Password 'any' -Terminated $false) -join ' ')
     $wrapped = ConvertTo-Pop3PasswordValue -ProtectedBlob ([byte[]](1, 2, 3))
-    Test-Case 'the registry value is the 0x02 marker and then the blob' '2 1 2 3' ($wrapped -join ' ')
-    Test-Case 'and the blob comes back out of it' '1 2 3' ((ConvertFrom-Pop3PasswordValue -Value $wrapped) -join ' ')
-    Test-Case 'a value without the marker is not a password blob' '<null>' (ConvertFrom-Pop3PasswordValue -Value ([byte[]](1, 1, 2, 3)))
-    Test-Case 'nothing in, nothing out, no throw' '<null>' (ConvertFrom-Pop3PasswordValue -Value $null)
-    Test-Case "tier@vm.invalid reads mailbox 'tier'" 'tier' (Get-SinkMailboxName -Address 'tier@vm.invalid')
-    Test-Case 'a +tag is cut and case is folded' 'identity' (Get-SinkMailboxName -Address 'Identity+x@vm.invalid')
+    Assert-SelfTestEqual 'the registry value is the 0x02 marker and then the blob' '2 1 2 3' ($wrapped -join ' ')
+    Assert-SelfTestEqual 'and the blob comes back out of it' '1 2 3' ((ConvertFrom-Pop3PasswordValue -Value $wrapped) -join ' ')
+    Assert-SelfTestEqual 'a value without the marker is not a password blob' $null (ConvertFrom-Pop3PasswordValue -Value ([byte[]](1, 1, 2, 3)))
+    Assert-SelfTestEqual 'nothing in, nothing out, no throw' $null (ConvertFrom-Pop3PasswordValue -Value $null)
+    Assert-SelfTestEqual "tier@vm.invalid reads mailbox 'tier'" 'tier' (Get-SinkMailboxName -Address 'tier@vm.invalid')
+    Assert-SelfTestEqual 'a +tag is cut and case is folded' 'identity' (Get-SinkMailboxName -Address 'Identity+x@vm.invalid')
     $tierEntry = @{ Key = 'k1'; Clsid = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'; ServiceName = ''; Pop3Server = '127.0.0.1'; Pop3User = 'tier'; Email = 'tier@vm.invalid' }
     $abEntry = @{ Key = 'k2'; Clsid = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'; ServiceName = 'CONTAB'; Pop3Server = ''; Pop3User = ''; Email = '' }
     $identityEntry = @{ Key = 'k3'; Clsid = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'; ServiceName = ''; Pop3Server = '127.0.0.1'; Pop3User = 'identity'; Email = 'identity@vm.invalid' }
     $elsewhere = @{ Key = 'k4'; Clsid = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'; ServiceName = ''; Pop3Server = 'mail.example.invalid'; Pop3User = 'x'; Email = 'x@example.invalid' }
     $picked = Select-SinkAccounts -Entries @($tierEntry, $abEntry, $identityEntry, $elsewhere) -SinkHost '127.0.0.1'
-    Test-Case 'the tier and identity accounts poll the sink; the address book and a foreign server do not' 'k1,k3' ((@($picked) | ForEach-Object { $_.Key }) -join ',')
-    Test-Case 'both are in order' '' ((@($picked) | Where-Object { $_.Problem } | ForEach-Object { $_.Key }) -join ',')
+    Assert-SelfTestEqual 'the tier and identity accounts poll the sink; the address book and a foreign server do not' 'k1,k3' ((@($picked) | ForEach-Object { $_.Key }) -join ',')
+    Assert-SelfTestEqual 'both are in order' '' ((@($picked) | Where-Object { $_.Problem } | ForEach-Object { $_.Key }) -join ',')
     $wrongUser = @{ Key = 'k5'; Clsid = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'; ServiceName = ''; Pop3Server = '127.0.0.1'; Pop3User = 'tier@vm.invalid'; Email = 'tier@vm.invalid' }
-    Test-Case 'a POP3 user that is the whole address is named as a problem' $true ([bool](Select-SinkAccounts -Entries @($wrongUser) -SinkHost '127.0.0.1')[0].Problem)
-    Test-Case 'no entries, no accounts, no throw' 0 (Select-SinkAccounts -Entries @() -SinkHost '127.0.0.1').Count
+    Assert-SelfTestEqual 'a POP3 user that is the whole address is named as a problem' $true ([bool](Select-SinkAccounts -Entries @($wrongUser) -SinkHost '127.0.0.1')[0].Problem)
+    Assert-SelfTestEqual 'no entries, no accounts, no throw' 0 (Select-SinkAccounts -Entries @() -SinkHost '127.0.0.1').Count
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Guest-only: the guard, every registry read and write (ImportPRF, First-Run,'
     Write-Host 'ForcePSTPath and its read-back), the .prf render and read-back, whether Outlook honours the file'
     Write-Host 'and mints the store under ForcePSTPath, and the ImportPRF removal -Verify makes.'
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1

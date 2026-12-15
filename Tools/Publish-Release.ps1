@@ -116,7 +116,8 @@
       * uploading the installer as a workflow artifact. The release asset is the installer.
       * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
       * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
-        and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length.
+        and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
+        registrar setup runs for the ChatGPT app (Q246), which no workflow ever carried.
 
     WHAT THIS DOES THAT THE WORKFLOW DID NOT: the four guards, D7 (c), the security step and the
     build VM's suite gate the release (CodeQL and the dependency review ran on GitHub, but beside a
@@ -140,6 +141,10 @@
 .PARAMETER VstoRuntimePath
     The staged VSTO runtime redistributable. Default: .work\media\vstor_redist.exe, then
     Redist\vstor_redist.exe - the two places Testbed/MEDIA.md names.
+
+.PARAMETER RegisterAiPath
+    The staged RegisterAI.exe (Q246). Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md
+    names. Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
 
 .PARAMETER WorkRoot
     Where releases are built: <WorkRoot>\v<version>. Default .work\release (gitignored).
@@ -174,6 +179,7 @@ param(
     [string] $VersionBump,
     [switch] $Execute,
     [string] $VstoRuntimePath,
+    [string] $RegisterAiPath,
     [string] $WorkRoot,
     [string] $RepoRoot,
     [int]    $TestTimeoutMinutes = 200,
@@ -870,79 +876,64 @@ function Get-TestRunDirectory {
 # SELF-TEST
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
+    Start-SelfTest
 
-    # Compared with -ceq. Never -like: a bracket in a -like pattern is a character class
     # (Testbed/README.md section 4b; AGENTS.md mailbox rule 2).
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
 
     Write-Host "Tools/Publish-Release.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
     Write-Host ''
     Write-Host '== the version bump (release.yml''s "Validate version bump input") =='
-    Test-Case 'a patch bump is accepted' $true ($null -eq (Test-VersionBumpText '0.0.1'))
-    Test-Case 'a major bump is accepted' $true ($null -eq (Test-VersionBumpText '1.0.0'))
-    Test-Case 'no bump is refused' $true ([string](Test-VersionBumpText '')).Contains('required')
-    Test-Case '0.0.0 is refused' $true ([string](Test-VersionBumpText '0.0.0')).Contains('at least the patch')
-    Test-Case 'two parts are refused' $true ([string](Test-VersionBumpText '0.1')).Contains('major.minor.patch')
-    Test-Case 'four parts are refused' $true ([string](Test-VersionBumpText '0.0.1.0')).Contains('major.minor.patch')
-    Test-Case 'a v prefix is refused' $true ([string](Test-VersionBumpText 'v0.0.1')).Contains('major.minor.patch')
+    Assert-SelfTestEqual 'a patch bump is accepted' $true ($null -eq (Test-VersionBumpText '0.0.1'))
+    Assert-SelfTestEqual 'a major bump is accepted' $true ($null -eq (Test-VersionBumpText '1.0.0'))
+    Assert-SelfTestEqual 'no bump is refused' $true ([string](Test-VersionBumpText '')).Contains('required')
+    Assert-SelfTestEqual '0.0.0 is refused' $true ([string](Test-VersionBumpText '0.0.0')).Contains('at least the patch')
+    Assert-SelfTestEqual 'two parts are refused' $true ([string](Test-VersionBumpText '0.1')).Contains('major.minor.patch')
+    Assert-SelfTestEqual 'four parts are refused' $true ([string](Test-VersionBumpText '0.0.1.0')).Contains('major.minor.patch')
+    Assert-SelfTestEqual 'a v prefix is refused' $true ([string](Test-VersionBumpText 'v0.0.1')).Contains('major.minor.patch')
 
     Write-Host ''
     Write-Host '== the version (release.yml''s "Apply version bump") =='
-    Test-Case 'the base of the latest tag' '3.1.0' (Get-BaseVersionFromTag 'v3.1.0.325')
-    Test-Case 'a tag without the v' '2.3.4' (Get-BaseVersionFromTag '2.3.4.145')
-    Test-Case 'no release at all is 0.0.0' '0.0.0' (Get-BaseVersionFromTag '')
-    Test-Case 'a tag that is not a version is 0.0.0' '0.0.0' (Get-BaseVersionFromTag 'nightly')
-    Test-Case 'a patch adds to the patch' '3.1.1' (Get-NextBaseVersion '3.1.0' '0.0.1')
-    Test-Case 'two patches add two' '3.1.7' (Get-NextBaseVersion '3.1.5' '0.0.2')
-    Test-Case 'a minor resets the patch' '3.2.0' (Get-NextBaseVersion '3.1.5' '0.1.0')
-    Test-Case 'a minor bump keeps its own patch' '3.2.1' (Get-NextBaseVersion '3.1.5' '0.1.1')
-    Test-Case 'a major resets minor and patch' '4.0.0' (Get-NextBaseVersion '3.1.5' '1.0.0')
-    Test-Case 'a major bump keeps its own minor and patch' '4.2.3' (Get-NextBaseVersion '3.1.5' '1.2.3')
-    Test-Case 'the fourth part is the commit count plus the stamp commit' '3.1.1.325' (Get-FullVersion '3.1.1' 324)
+    Assert-SelfTestEqual 'the base of the latest tag' '3.1.0' (Get-BaseVersionFromTag 'v3.1.0.325')
+    Assert-SelfTestEqual 'a tag without the v' '2.3.4' (Get-BaseVersionFromTag '2.3.4.145')
+    Assert-SelfTestEqual 'no release at all is 0.0.0' '0.0.0' (Get-BaseVersionFromTag '')
+    Assert-SelfTestEqual 'a tag that is not a version is 0.0.0' '0.0.0' (Get-BaseVersionFromTag 'nightly')
+    Assert-SelfTestEqual 'a patch adds to the patch' '3.1.1' (Get-NextBaseVersion '3.1.0' '0.0.1')
+    Assert-SelfTestEqual 'two patches add two' '3.1.7' (Get-NextBaseVersion '3.1.5' '0.0.2')
+    Assert-SelfTestEqual 'a minor resets the patch' '3.2.0' (Get-NextBaseVersion '3.1.5' '0.1.0')
+    Assert-SelfTestEqual 'a minor bump keeps its own patch' '3.2.1' (Get-NextBaseVersion '3.1.5' '0.1.1')
+    Assert-SelfTestEqual 'a major resets minor and patch' '4.0.0' (Get-NextBaseVersion '3.1.5' '1.0.0')
+    Assert-SelfTestEqual 'a major bump keeps its own minor and patch' '4.2.3' (Get-NextBaseVersion '3.1.5' '1.2.3')
+    Assert-SelfTestEqual 'the fourth part is the commit count plus the stamp commit' '3.1.1.325' (Get-FullVersion '3.1.1' 324)
     $threw = $false
     try { $null = Get-FullVersion '3.1.1' 65535 } catch { $threw = $true }
-    Test-Case 'a fourth part over 65535 is refused' $true $threw
+    Assert-SelfTestEqual 'a fourth part over 65535 is refused' $true $threw
 
     Write-Host ''
     Write-Host '== the changelog (release.yml''s "Extract changelog" and "Stamp changelog") =='
     $log = "# Changelog`n`n## Unreleased`n`n- Fix one thing`n- Add another`n`n### Notes`n`ndetail`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n"
-    Test-Case 'the notes are the Unreleased section, sub-headings included' "- Fix one thing`n- Add another`n`n### Notes`n`ndetail" (Get-UnreleasedNotes $log)
-    Test-Case 'an empty Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## Unreleased`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n")
-    Test-Case 'no Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## v1 - x`n")
-    Test-Case 'a last section runs to the end of the file' '- Only' (Get-UnreleasedNotes "## Unreleased`n- Only`n")
-    Test-Case 'GitHub''s release body limit' 125000 $ReleaseBodyLimit
+    Assert-SelfTestEqual 'the notes are the Unreleased section, sub-headings included' "- Fix one thing`n- Add another`n`n### Notes`n`ndetail" (Get-UnreleasedNotes $log)
+    Assert-SelfTestEqual 'an empty Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## Unreleased`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n")
+    Assert-SelfTestEqual 'no Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## v1 - x`n")
+    Assert-SelfTestEqual 'a last section runs to the end of the file' '- Only' (Get-UnreleasedNotes "## Unreleased`n- Only`n")
+    Assert-SelfTestEqual 'GitHub''s release body limit' 125000 $ReleaseBodyLimit
     $v = Get-NotesLengthVerdict -Notes ('x' * 125000) -Limit 125000 -Publishing $true
-    Test-Case 'notes at the limit may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
+    Assert-SelfTestEqual 'notes at the limit may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
     $v = Get-NotesLengthVerdict -Notes ('x' * 125001) -Limit 125000 -Publishing $true
-    Test-Case 'one character over refuses to publish' $true ([string]$v.Problem).Contains('125001 characters')
+    Assert-SelfTestEqual 'one character over refuses to publish' $true ([string]$v.Problem).Contains('125001 characters')
     $v = Get-NotesLengthVerdict -Notes ('x' * 125001) -Limit 125000 -Publishing $false
-    Test-Case 'and a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
+    Assert-SelfTestEqual 'and a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
     $stamped = Set-ChangelogStamp $log '3.1.1.325' '2026-10-03'
-    Test-Case 'the stamp leaves Unreleased empty and heads the entries with the version' $true ($stamped.StartsWith("# Changelog`n`n## Unreleased`n`n## v3.1.1.325 - 2026-10-03`n`n- Fix one thing`n"))
-    Test-Case 'and changes nothing else' $log ($stamped.Replace("`n`n## v3.1.1.325 - 2026-10-03", ''))
-    Test-Case 'after it, the Unreleased section is empty' '' (Get-UnreleasedNotes $stamped)
+    Assert-SelfTestEqual 'the stamp leaves Unreleased empty and heads the entries with the version' $true ($stamped.StartsWith("# Changelog`n`n## Unreleased`n`n## v3.1.1.325 - 2026-10-03`n`n- Fix one thing`n"))
+    Assert-SelfTestEqual 'and changes nothing else' $log ($stamped.Replace("`n`n## v3.1.1.325 - 2026-10-03", ''))
+    Assert-SelfTestEqual 'after it, the Unreleased section is empty' '' (Get-UnreleasedNotes $stamped)
     $crlf = $log.Replace("`n", "`r`n")
-    Test-Case 'a CRLF file is stamped in CRLF' $true ((Set-ChangelogStamp $crlf '1.2.3.4' '2026-10-03').Contains("## Unreleased`r`n`r`n## v1.2.3.4 - 2026-10-03`r`n"))
-    Test-Case 'only the first Unreleased heading is stamped' 1 ([regex]::Matches((Set-ChangelogStamp ($log + "## Unreleased`n") '1.2.3.4' 'd'), '## v1\.2\.3\.4').Count)
-    Test-Case 'a heading that merely contains it is not it' $true ($null -eq (Set-ChangelogStamp "### Unreleased`n- x`n" '1.2.3.4' 'd'))
-    Test-Case 'the stamp diff that is right' $true ($null -eq (Test-StampDiff @("2`t0`tCHANGELOG.md")))
-    Test-Case 'a stamp that touches another file is refused' $true ([string](Test-StampDiff @("2`t0`tCHANGELOG.md", "1`t1`tProperties/AssemblyInfo.cs"))).Contains('2 file(s)')
-    Test-Case 'a stamp that removes a line is refused' $true ([string](Test-StampDiff @("2`t1`tCHANGELOG.md"))).Contains('none removed')
-    Test-Case 'no change at all is refused' $true ([string](Test-StampDiff @())).Contains('0 file(s)')
+    Assert-SelfTestEqual 'a CRLF file is stamped in CRLF' $true ((Set-ChangelogStamp $crlf '1.2.3.4' '2026-10-03').Contains("## Unreleased`r`n`r`n## v1.2.3.4 - 2026-10-03`r`n"))
+    Assert-SelfTestEqual 'only the first Unreleased heading is stamped' 1 ([regex]::Matches((Set-ChangelogStamp ($log + "## Unreleased`n") '1.2.3.4' 'd'), '## v1\.2\.3\.4').Count)
+    Assert-SelfTestEqual 'a heading that merely contains it is not it' $true ($null -eq (Set-ChangelogStamp "### Unreleased`n- x`n" '1.2.3.4' 'd'))
+    Assert-SelfTestEqual 'the stamp diff that is right' $true ($null -eq (Test-StampDiff @("2`t0`tCHANGELOG.md")))
+    Assert-SelfTestEqual 'a stamp that touches another file is refused' $true ([string](Test-StampDiff @("2`t0`tCHANGELOG.md", "1`t1`tProperties/AssemblyInfo.cs"))).Contains('2 file(s)')
+    Assert-SelfTestEqual 'a stamp that removes a line is refused' $true ([string](Test-StampDiff @("2`t1`tCHANGELOG.md"))).Contains('none removed')
+    Assert-SelfTestEqual 'no change at all is refused' $true ([string](Test-StampDiff @())).Contains('0 file(s)')
 
     Write-Host ''
     Write-Host '== the changelog''s rules and the release body (Q123, BrowserAI''s system) =='
@@ -957,9 +948,9 @@ function Invoke-SelfTest {
         return ($points -join ' ')
     }
     $palette = @($ChangelogPalette)
-    Test-Case 'the palette is twelve icons' 12 $palette.Count
-    Test-Case 'exactly these code points, in the approved order' '2728|1F41B|1F527|1F512|1F5D1 FE0F|1F4A5|1F4DD|2705|1F4E6|26A1|267B FE0F|2B06 FE0F' (@($palette | ForEach-Object { Get-CodePointText $_.Icon }) -join '|')
-    Test-Case 'each with its meaning, the first and the last' 'new capability|dependency move' ($palette[0].Means + '|' + $palette[11].Means)
+    Assert-SelfTestEqual 'the palette is twelve icons' 12 $palette.Count
+    Assert-SelfTestEqual 'exactly these code points, in the approved order' '2728|1F41B|1F527|1F512|1F5D1 FE0F|1F4A5|1F4DD|2705|1F4E6|26A1|267B FE0F|2B06 FE0F' (@($palette | ForEach-Object { Get-CodePointText $_.Icon }) -join '|')
+    Assert-SelfTestEqual 'each with its meaning, the first and the last' 'new capability|dependency move' ($palette[0].Means + '|' + $palette[11].Means)
     $icon = @{}
     foreach ($p in $palette) { $icon[$p.Means] = $p.Icon }
     $newIcon = $icon['new capability']
@@ -975,9 +966,9 @@ function Invoke-SelfTest {
         '### Fixed', '', "- $fixIcon **A fixed thing.**", '',
         '## v1.0.0.1 - 2026-01-01', '', '- Older, in the old shape.', '') -join "`n"
     $clean = Test-UnreleasedSection $fixture
-    Test-Case 'a changelog in the shape breaks no rule' '' (@($clean.Problems) -join ' | ')
-    Test-Case 'its entries are counted' 3 $clean.Entries
-    Test-Case 'and its preamble is the prose above the first group' "This release does two things.`nIt wraps.`n`nA second paragraph." $clean.Preamble
+    Assert-SelfTestEqual 'a changelog in the shape breaks no rule' '' (@($clean.Problems) -join ' | ')
+    Assert-SelfTestEqual 'its entries are counted' 3 $clean.Entries
+    Assert-SelfTestEqual 'and its preamble is the prose above the first group' "This release does two things.`nIt wraps.`n`nA second paragraph." $clean.Preamble
     $broken = @(
         @('an entry with no icon', "- $fixIcon **A fixed thing.**", '- **A fixed thing.**', 'not in the shape'),
         @('an icon the palette does not have', "- $fixIcon **A fixed thing.**", '- 🎉 **A fixed thing.**', 'twelve icons'),
@@ -998,20 +989,20 @@ function Invoke-SelfTest {
     )
     foreach ($b in $broken) {
         $found = @((Test-UnreleasedSection ($fixture.Replace($b[1], $b[2]))).Problems) -join ' | '
-        Test-Case "refused: $($b[0])" $true ($found.Contains($b[3]))
+        Assert-SelfTestEqual "refused: $($b[0])" $true ($found.Contains($b[3]))
     }
-    Test-Case 'a headline of exactly 100 characters is allowed' '' (@((Test-UnreleasedSection ($fixture.Replace('**A fixed thing.**', ('**' + ('x' * ($HeadlineBudget - 1)) + '.**')))).Problems) -join ' | ')
-    Test-Case 'a short subject shared with the headline is ordinary English' 3 (Get-SharedOpeningWords 'The upload set is data.' ' The upload set was a judgement until today.')
-    Test-Case 'a dash in a detail is not refused: no detail reaches the release page' '' (@((Test-UnreleasedSection ($fixture.Replace('  over two lines.', ('  over two lines ' + [char]0x2014 + ' and on.')))).Problems) -join ' | ')
-    Test-Case 'nor one inside a code span in a headline' '' (@((Test-UnreleasedSection ($fixture.Replace('**A fixed thing.**', ('**A fixed `a' + [char]0x2014 + 'b` thing.**')))).Problems) -join ' | ')
+    Assert-SelfTestEqual 'a headline of exactly 100 characters is allowed' '' (@((Test-UnreleasedSection ($fixture.Replace('**A fixed thing.**', ('**' + ('x' * ($HeadlineBudget - 1)) + '.**')))).Problems) -join ' | ')
+    Assert-SelfTestEqual 'a short subject shared with the headline is ordinary English' 3 (Get-SharedOpeningWords 'The upload set is data.' ' The upload set was a judgement until today.')
+    Assert-SelfTestEqual 'a dash in a detail is not refused: no detail reaches the release page' '' (@((Test-UnreleasedSection ($fixture.Replace('  over two lines.', ('  over two lines ' + [char]0x2014 + ' and on.')))).Problems) -join ' | ')
+    Assert-SelfTestEqual 'nor one inside a code span in a headline' '' (@((Test-UnreleasedSection ($fixture.Replace('**A fixed thing.**', ('**A fixed `a' + [char]0x2014 + 'b` thing.**')))).Problems) -join ' | ')
     $emptied = "# Changelog`n`n$legendText`n`n## Unreleased`n`nA preamble alone.`n`n### Added`n`n## v1.0.0.1 - 2026-01-01`n`n- Older.`n"
-    Test-Case 'a preamble and a group heading with no entry under it is no entries' 0 (Test-UnreleasedSection $emptied).Entries
+    Assert-SelfTestEqual 'a preamble and a group heading with no entry under it is no entries' 0 (Test-UnreleasedSection $emptied).Entries
     $v = Get-PreambleVerdict -Preamble '' -Publishing $true
-    Test-Case 'no preamble refuses to publish' $true ([string]$v.Problem).Contains('no preamble')
+    Assert-SelfTestEqual 'no preamble refuses to publish' $true ([string]$v.Problem).Contains('no preamble')
     $v = Get-PreambleVerdict -Preamble '' -Publishing $false
-    Test-Case 'and a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
+    Assert-SelfTestEqual 'and a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
     $v = Get-PreambleVerdict -Preamble 'What this release is.' -Publishing $true
-    Test-Case 'a preamble may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
+    Assert-SelfTestEqual 'a preamble may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
     $stampedFixture = Set-ChangelogStamp $fixture '1.2.3.4' '2026-10-03'
     $made = New-ReleaseBody -StampedText $stampedFixture -Version '1.2.3.4' -RepositoryUrl 'https://github.com/o/r' -Limit 125000
     $file = 'https://github.com/o/r/blob/v1.2.3.4/CHANGELOG.md'
@@ -1022,103 +1013,101 @@ function Invoke-SelfTest {
             ('- ' + $fixIcon + ' **A fixed thing.** [read more](' + $file + '?plain=1#L33-L33)'),
             '', '---', '', $legendText, '',
             ('The full changelog for this release: [CHANGELOG.md](' + $file + '#v1234---2026-10-03)')) -join "`n") + "`n"
-    Test-Case 'the body: preamble unwrapped, each headline with its own lines, the legend, the section' $expectedBody $made.Body
-    Test-Case 'the same, compared ordinally' $true ([string]::Equals($expectedBody, $made.Body, [StringComparison]::Ordinal))
-    Test-Case 'linked, three entries, two groups' 'linked 3 2' "$($made.Shape) $($made.Entries) $($made.Groups)"
+    Assert-SelfTestEqual 'the body: preamble unwrapped, each headline with its own lines, the legend, the section' $expectedBody $made.Body
+    Assert-SelfTestEqual 'the same, compared ordinally' $true ([string]::Equals($expectedBody, $made.Body, [StringComparison]::Ordinal))
+    Assert-SelfTestEqual 'linked, three entries, two groups' 'linked 3 2' "$($made.Shape) $($made.Entries) $($made.Groups)"
     $stampedLines = (ConvertTo-LfText $stampedFixture) -split "`n"
-    Test-Case 'a range starts on its entry''s first line' ('- ' + $newIcon + ' **A new thing.**') $stampedLines[24]
-    Test-Case 'and ends on its last line with text, not the blank after it' '  over two lines.' $stampedLines[26]
+    Assert-SelfTestEqual 'a range starts on its entry''s first line' ('- ' + $newIcon + ' **A new thing.**') $stampedLines[24]
+    Assert-SelfTestEqual 'and ends on its last line with text, not the blank after it' '  over two lines.' $stampedLines[26]
     $tight = New-ReleaseBody -StampedText $stampedFixture -Version '1.2.3.4' -RepositoryUrl 'https://github.com/o/r' -Limit ($made.Body.Length - 1)
-    Test-Case 'a body over the limit drops every link and keeps the headlines' 'headlines False 3' "$($tight.Shape) $($tight.Body.Contains('[read more]')) $($tight.Entries)"
-    Test-Case 'and says how long the linked one would have been' $made.Body.Length $tight.LinkedLength
+    Assert-SelfTestEqual 'a body over the limit drops every link and keeps the headlines' 'headlines False 3' "$($tight.Shape) $($tight.Body.Contains('[read more]')) $($tight.Entries)"
+    Assert-SelfTestEqual 'and says how long the linked one would have been' $made.Body.Length $tight.LinkedLength
     $none = New-ReleaseBody -StampedText $fixture -Version '9.9.9.9' -RepositoryUrl 'https://github.com/o/r' -Limit 125000
-    Test-Case 'a version with no section is refused, not given an empty body' $true ((@($none.Problems) -join ' ').Contains("no '## v9.9.9.9 - ' section") -and $none.Body -eq '')
-    Test-Case 'the anchor GitHub gives a release heading' 'v310325---2026-08-15' (Get-GitHubAnchor 'v3.1.0.325 - 2026-08-15')
-    Test-Case 'and one with a code span, a link and emphasis' 'a-x-link-b' (Get-GitHubAnchor 'A `<x>` [link](u) *b*')
-    Test-Case 'released sections as the tag has them pass' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText $fixture -TaggedText $fixture -Tag 'v1.0.0.1'))
-    Test-Case 'a new entry under Unreleased is no released section' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace('### Fixed', "### Fixed`n`n- $fixIcon **Another.**")) -TaggedText $fixture -Tag 'v1.0.0.1'))
+    Assert-SelfTestEqual 'a version with no section is refused, not given an empty body' $true ((@($none.Problems) -join ' ').Contains("no '## v9.9.9.9 - ' section") -and $none.Body -eq '')
+    Assert-SelfTestEqual 'the anchor GitHub gives a release heading' 'v310325---2026-08-15' (Get-GitHubAnchor 'v3.1.0.325 - 2026-08-15')
+    Assert-SelfTestEqual 'and one with a code span, a link and emphasis' 'a-x-link-b' (Get-GitHubAnchor 'A `<x>` [link](u) *b*')
+    Assert-SelfTestEqual 'released sections as the tag has them pass' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText $fixture -TaggedText $fixture -Tag 'v1.0.0.1'))
+    Assert-SelfTestEqual 'a new entry under Unreleased is no released section' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace('### Fixed', "### Fixed`n`n- $fixIcon **Another.**")) -TaggedText $fixture -Tag 'v1.0.0.1'))
     $rewritten = Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace('- Older, in the old shape.', '- Older, quietly reworded.')) -TaggedText $fixture -Tag 'v1.0.0.1'
-    Test-Case 'a released section rewritten is refused, by its heading' $true ([string]$rewritten).Contains("from '## v1.0.0.1 - 2026-01-01' on")
-    Test-Case 'and CRLF against LF is no rewrite' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace("`n", "`r`n")) -TaggedText $fixture -Tag 'v1.0.0.1'))
+    Assert-SelfTestEqual 'a released section rewritten is refused, by its heading' $true ([string]$rewritten).Contains("from '## v1.0.0.1 - 2026-01-01' on")
+    Assert-SelfTestEqual 'and CRLF against LF is no rewrite' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace("`n", "`r`n")) -TaggedText $fixture -Tag 'v1.0.0.1'))
 
     Write-Host ''
     Write-Host '== publishing =='
-    Test-Case 'the repository from an https remote' 'SixFive7/OutlookAI' (Get-GitHubRepository 'https://github.com/SixFive7/OutlookAI.git')
-    Test-Case 'from an ssh remote' 'SixFive7/OutlookAI' (Get-GitHubRepository 'git@github.com:SixFive7/OutlookAI.git')
-    Test-Case 'without .git' 'SixFive7/OutlookAI' (Get-GitHubRepository 'https://github.com/SixFive7/OutlookAI')
-    Test-Case 'not GitHub is nothing' $true ($null -eq (Get-GitHubRepository 'https://example.com/a/b.git'))
+    Assert-SelfTestEqual 'the repository from an https remote' 'SixFive7/OutlookAI' (Get-GitHubRepository 'https://github.com/SixFive7/OutlookAI.git')
+    Assert-SelfTestEqual 'from an ssh remote' 'SixFive7/OutlookAI' (Get-GitHubRepository 'git@github.com:SixFive7/OutlookAI.git')
+    Assert-SelfTestEqual 'without .git' 'SixFive7/OutlookAI' (Get-GitHubRepository 'https://github.com/SixFive7/OutlookAI')
+    Assert-SelfTestEqual 'not GitHub is nothing' $true ($null -eq (Get-GitHubRepository 'https://example.com/a/b.git'))
     $v = Get-HeadVerdict -Head 'aaa' -RemoteTip 'aaa' -Publishing $true
-    Test-Case 'HEAD on origin/master may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
+    Assert-SelfTestEqual 'HEAD on origin/master may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
     $v = Get-HeadVerdict -Head 'aaa' -RemoteTip 'bbb' -Publishing $true
-    Test-Case 'HEAD off origin/master may not publish' $true ([string]$v.Problem).Contains('fast-forward')
+    Assert-SelfTestEqual 'HEAD off origin/master may not publish' $true ([string]$v.Problem).Contains('fast-forward')
     $v = Get-HeadVerdict -Head 'aaa' -RemoteTip 'bbb' -Publishing $false
-    Test-Case 'but a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
+    Assert-SelfTestEqual 'but a dry run of it goes on, noted' $true ($null -eq $v.Problem -and ([string]$v.Note).Contains('dry run goes on'))
     $now = [datetime]'2026-10-03'
-    Test-Case 'a certificate valid for years passes quietly' $true ($null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Problem -and $null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Warning)
-    Test-Case 'one expiring within 30 days warns' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-20') $now).Warning).Contains('expires in 17 day')
-    Test-Case 'an expired one refuses' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-01') $now).Problem).Contains('EXPIRED')
-    Test-Case 'an installer at the cap passes' $true ($null -eq (Test-InstallerSize (50MB) 50))
-    Test-Case 'one byte over it refuses' $true ([string](Test-InstallerSize (50MB + 1) 50)).Contains('over the auto-updater')
+    Assert-SelfTestEqual 'a certificate valid for years passes quietly' $true ($null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Problem -and $null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Warning)
+    Assert-SelfTestEqual 'one expiring within 30 days warns' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-20') $now).Warning).Contains('expires in 17 day')
+    Assert-SelfTestEqual 'an expired one refuses' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-01') $now).Problem).Contains('EXPIRED')
+    Assert-SelfTestEqual 'an installer at the cap passes' $true ($null -eq (Test-InstallerSize (50MB) 50))
+    Assert-SelfTestEqual 'one byte over it refuses' $true ([string](Test-InstallerSize (50MB + 1) 50)).Contains('over the auto-updater')
     $signature = Get-InstallerSignatureType $RepoRoot
-    Test-Case 'the updater''s check compiles here, from its own source' $InstallerSignatureType ([string]$signature)
+    Assert-SelfTestEqual 'the updater''s check compiles here, from its own source' $InstallerSignatureType ([string]$signature)
     $pin = '2578F7B869383572E751DD6B61B5374C55C6E995'
-    Test-Case 'it refuses this unsigned script, and so does the release' $true ([string](Get-SignatureVerdict ($signature::Refusal($PSCommandPath, $pin)) $true)).StartsWith('every installed copy would refuse this installer: Installer signature is invalid or missing (0x')
-    Test-Case 'it accepts WinVerifyTrust 0 and the self-signed key''s untrusted root, 0x800B0109' '|' (($signature::TrustRefusal(0)) + '|' + ($signature::TrustRefusal([int]-2146762487)))
-    Test-Case 'and refuses a bad digest, 0x80096010, in the words the update line shows' 'Installer signature is invalid or missing (0x80096010).' ($signature::TrustRefusal([int]-2146869232))
-    Test-Case 'it takes the pinned signer in either case, and refuses another' '|Installer was not signed by the expected OutlookAI certificate.' (($signature::SignerRefusal($pin.ToLowerInvariant(), $pin)) + '|' + ($signature::SignerRefusal(('A' * 40), $pin)))
-    Test-Case 'an installer every installed copy accepts, timestamped, passes' $true ($null -eq (Get-SignatureVerdict '' $true))
-    Test-Case 'no timestamp is refused' $true ([string](Get-SignatureVerdict '' $false)).Contains('no timestamp')
+    Assert-SelfTestEqual 'it refuses this unsigned script, and so does the release' $true ([string](Get-SignatureVerdict ($signature::Refusal($PSCommandPath, $pin)) $true)).StartsWith('every installed copy would refuse this installer: Installer signature is invalid or missing (0x')
+    Assert-SelfTestEqual 'it accepts WinVerifyTrust 0 and the self-signed key''s untrusted root, 0x800B0109' '|' (($signature::TrustRefusal(0)) + '|' + ($signature::TrustRefusal([int]-2146762487)))
+    Assert-SelfTestEqual 'and refuses a bad digest, 0x80096010, in the words the update line shows' 'Installer signature is invalid or missing (0x80096010).' ($signature::TrustRefusal([int]-2146869232))
+    Assert-SelfTestEqual 'it takes the pinned signer in either case, and refuses another' '|Installer was not signed by the expected OutlookAI certificate.' (($signature::SignerRefusal($pin.ToLowerInvariant(), $pin)) + '|' + ($signature::SignerRefusal(('A' * 40), $pin)))
+    Assert-SelfTestEqual 'an installer every installed copy accepts, timestamped, passes' $true ($null -eq (Get-SignatureVerdict '' $true))
+    Assert-SelfTestEqual 'no timestamp is refused' $true ([string](Get-SignatureVerdict '' $false)).Contains('no timestamp')
     $sign = Get-SignToolArgumentList -Thumbprint 'ABCDEF' -TimestampUrl 'http://ts' -File 'C:\r\.work\release\v1\OutlookAI-v1.exe'
-    Test-Case 'signtool signs by thumbprint, SHA-256, RFC 3161' 'sign /sha1 ABCDEF /fd SHA256 /tr http://ts /td SHA256 C:\r\.work\release\v1\OutlookAI-v1.exe' ($sign -join ' ')
-    Test-Case 'and never with /a' $false ($sign -contains '/a')
-    Test-Case 'a file with a space is quoted' '"C:\a b\x.exe"' (Get-SignToolArgumentList 'A' 'http://ts' 'C:\a b\x.exe')[-1]
+    Assert-SelfTestEqual 'signtool signs by thumbprint, SHA-256, RFC 3161' 'sign /sha1 ABCDEF /fd SHA256 /tr http://ts /td SHA256 C:\r\.work\release\v1\OutlookAI-v1.exe' ($sign -join ' ')
+    Assert-SelfTestEqual 'and never with /a' $false ($sign -contains '/a')
+    Assert-SelfTestEqual 'a file with a space is quoted' '"C:\a b\x.exe"' (Get-SignToolArgumentList 'A' 'http://ts' 'C:\a b\x.exe')[-1]
     $gh = Get-GhReleaseArgumentList -Repository 'SixFive7/OutlookAI' -Tag 'v3.1.1.325' -Asset 'C:\r\OutlookAI-v3.1.1.325.exe' -Target ('a' * 40) -NotesFile 'C:\r\notes.md'
-    Test-Case 'gh release create, the tag, the asset' 'release create v3.1.1.325 C:\r\OutlookAI-v3.1.1.325.exe' (($gh[0..3]) -join ' ')
-    Test-Case 'targeting the stamp commit, in this repository' $true ((($gh -join ' ').Contains("--repo SixFive7/OutlookAI --target $('a' * 40)")))
-    Test-Case 'titled as every release has been' 'OutlookAI v3.1.1.325' $gh[([array]::IndexOf($gh, '--title') + 1)]
-    Test-Case 'the pinned thumbprint is read from the project' '2578F7B869383572E751DD6B61B5374C55C6E995' (Get-PinnedThumbprint '<PropertyGroup><ManifestCertificateThumbprint>2578f7b869383572e751dd6b61b5374c55c6e995</ManifestCertificateThumbprint></PropertyGroup>')
-    Test-Case 'a project without one gives nothing' $true ($null -eq (Get-PinnedThumbprint '<Project />'))
-    Test-Case 'the build VM run directory is read from its log' 'C:\r\.work\build-vm-runs\20261003-1' (Get-TestRunDirectory @('[12:00:00] == Invoke-TestsOnBuildVm: run x ==', '[12:00:01]   results   C:\r\.work\build-vm-runs\20261003-1'))
-    Test-Case 'a log without one gives nothing' $true ($null -eq (Get-TestRunDirectory @('nothing')))
+    Assert-SelfTestEqual 'gh release create, the tag, the asset' 'release create v3.1.1.325 C:\r\OutlookAI-v3.1.1.325.exe' (($gh[0..3]) -join ' ')
+    Assert-SelfTestEqual 'targeting the stamp commit, in this repository' $true ((($gh -join ' ').Contains("--repo SixFive7/OutlookAI --target $('a' * 40)")))
+    Assert-SelfTestEqual 'titled as every release has been' 'OutlookAI v3.1.1.325' $gh[([array]::IndexOf($gh, '--title') + 1)]
+    Assert-SelfTestEqual 'the pinned thumbprint is read from the project' '2578F7B869383572E751DD6B61B5374C55C6E995' (Get-PinnedThumbprint '<PropertyGroup><ManifestCertificateThumbprint>2578f7b869383572e751dd6b61b5374c55c6e995</ManifestCertificateThumbprint></PropertyGroup>')
+    Assert-SelfTestEqual 'a project without one gives nothing' $true ($null -eq (Get-PinnedThumbprint '<Project />'))
+    Assert-SelfTestEqual 'the build VM run directory is read from its log' 'C:\r\.work\build-vm-runs\20261003-1' (Get-TestRunDirectory @('[12:00:00] == Invoke-TestsOnBuildVm: run x ==', '[12:00:01]   results   C:\r\.work\build-vm-runs\20261003-1'))
+    Assert-SelfTestEqual 'a log without one gives nothing' $true ($null -eq (Get-TestRunDirectory @('nothing')))
 
     Write-Host ''
     Write-Host '== the wiring: what the release runs exists, read and never run =='
     $projectPath = Join-Path $RepoRoot 'OutlookAI.csproj'
-    Test-Case 'OutlookAI.csproj pins a thumbprint this script can read' $true ($null -ne (Get-PinnedThumbprint ([System.IO.File]::ReadAllText($projectPath))))
+    Assert-SelfTestEqual 'OutlookAI.csproj pins a thumbprint this script can read' $true ($null -ne (Get-PinnedThumbprint ([System.IO.File]::ReadAllText($projectPath))))
     $guards = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot $GuardDirectory) -Filter $GuardPattern -File)
-    Test-Case "the guards: $ExpectedGuardCount under $GuardDirectory" $ExpectedGuardCount $guards.Count
-    Test-Case 'check-pinned-constants.ps1 is one of them' $true (@($guards | Where-Object { $_.Name -eq $PinnedConstantsGuard }).Count -eq 1)
-    Test-Case 'and it takes the certificate the release signs with' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot "$GuardDirectory\$PinnedConstantsGuard") -Name 'ExpectedSigningThumbprint')
+    Assert-SelfTestEqual "the guards: $ExpectedGuardCount under $GuardDirectory" $ExpectedGuardCount $guards.Count
+    Assert-SelfTestEqual 'check-pinned-constants.ps1 is one of them' $true (@($guards | Where-Object { $_.Name -eq $PinnedConstantsGuard }).Count -eq 1)
+    Assert-SelfTestEqual 'and it takes the certificate the release signs with' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot "$GuardDirectory\$PinnedConstantsGuard") -Name 'ExpectedSigningThumbprint')
     foreach ($rel in $D7Comparisons) {
-        Test-Case "D7 (c): $($rel.Replace('\', '/')) declares the switch -$D7Switch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $D7Switch)
+        Assert-SelfTestEqual "D7 (c): $($rel.Replace('\', '/')) declares the switch -$D7Switch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $D7Switch)
     }
-    Test-Case 'the build script takes the release certificate' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'ReleaseSigningThumbprint')
-    Test-Case 'the build VM runner takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $TestRunner) -Name 'Ref')
-    Test-Case 'step 7: the vulnerable-package check takes an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $VulnerablePackagesScript) -Name 'OutDir')
-    Test-Case 'step 7: the CodeQL run takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'Ref')
-    Test-Case 'step 7: and an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'OutDir')
-    Test-Case 'a parameter nobody declares is nothing' $true ($null -eq (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'NoSuchParameter'))
+    Assert-SelfTestEqual 'the build script takes the release certificate' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'ReleaseSigningThumbprint')
+    Assert-SelfTestEqual 'the build VM runner takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $TestRunner) -Name 'Ref')
+    Assert-SelfTestEqual 'step 7: the vulnerable-package check takes an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $VulnerablePackagesScript) -Name 'OutDir')
+    Assert-SelfTestEqual 'step 7: the CodeQL run takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'Ref')
+    Assert-SelfTestEqual 'step 7: and an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'OutDir')
+    Assert-SelfTestEqual 'a parameter nobody declares is nothing' $true ($null -eq (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'NoSuchParameter'))
     Write-Host '  SKIP D7 (c) itself: it needs Visual Studio, so it runs in a release, on the workstation (AGENTS.md).'
 
     Write-Host ''
     Write-Host '== the wiring: this repository''s own CHANGELOG.md, held to the same rules =='
     $realText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'CHANGELOG.md'))
-    Test-Case 'its legend is the approved palette, as a table' '' (@(Get-LegendProblems $realText) -join ' | ')
+    Assert-SelfTestEqual 'its legend is the approved palette, as a table' '' (@(Get-LegendProblems $realText) -join ' | ')
     $real = Test-UnreleasedSection $realText
-    Test-Case 'every Unreleased entry keeps the rules (-CheckChangelog lists any that do not)' '' (@($real.Problems) -join ' | ')
+    Assert-SelfTestEqual 'every Unreleased entry keeps the rules (-CheckChangelog lists any that do not)' '' (@($real.Problems) -join ' | ')
     if ($real.Entries -gt 0) {
         $realStamped = Set-ChangelogStamp $realText '0.0.0.0' '2000-01-01'
         $realBody = New-ReleaseBody -StampedText $realStamped -Version '0.0.0.0' -RepositoryUrl 'https://github.com/SixFive7/OutlookAI' -Limit $ReleaseBodyLimit
-        Test-Case "a body made from its $($real.Entries) entries is linked, within GitHub's limit" 'linked' $realBody.Shape
+        Assert-SelfTestEqual "a body made from its $($real.Entries) entries is linked, within GitHub's limit" 'linked' $realBody.Shape
         $realLines = (ConvertTo-LfText $realStamped) -split "`n"
         $ranges = @([regex]::Matches($realBody.Body, '\?plain=1#L(\d+)-L(\d+)\)'))
         $astray = @($ranges | Where-Object { -not $realLines[[int]$_.Groups[1].Value - 1].StartsWith('- ') -or $realLines[[int]$_.Groups[2].Value - 1].Trim().Length -eq 0 })
-        Test-Case 'one range per entry, each from its entry''s first line to its last with text' "$($real.Entries) 0" "$($ranges.Count) $($astray.Count)"
+        Assert-SelfTestEqual 'one range per entry, each from its entry''s first line to its last with text' "$($real.Entries) 0" "$($ranges.Count) $($astray.Count)"
     }
     else { Write-Host '  SKIP no entries under ## Unreleased, as right after a release - a release refuses that itself' }
 
-    Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a run on the workstation can settle these - its dry run does, all but the last:'
     Write-Host '  * that gh, git, signtool, the certificate and the build VM answer as assumed'
@@ -1126,12 +1115,7 @@ function Invoke-SelfTest {
     Write-Host '  * that D7 (c) passes against the Visual Studio installed there'
     Write-Host '  * that GitHub renders release-notes.md as written, and highlights each read-more range on github.com'
     Write-Host '  * that the push and gh release create succeed - which only -Execute does'
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ''
-        foreach ($f in $script:Failures) { Write-Host "  $f" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # =============================================================================================
@@ -1470,9 +1454,14 @@ if (-not $vsto) {
 if (-not $vsto -or -not (Test-Path -LiteralPath $vsto)) {
     throw 'REFUSING: the VSTO runtime redistributable is not staged - not at .work\media\vstor_redist.exe, not at Redist\vstor_redist.exe. Testbed/MEDIA.md says where it comes from; pass -VstoRuntimePath if it is elsewhere.'
 }
+$registerAi = $RegisterAiPath
+if (-not $registerAi) { $registerAi = Join-Path $RepoRoot '.work\media\RegisterAI.exe' }
+if (-not (Test-Path -LiteralPath $registerAi)) {
+    throw "REFUSING: RegisterAI is not staged at $registerAi. Testbed/MEDIA.md says where it comes from; pass -RegisterAiPath if it is elsewhere."
+}
 $buildDir = Join-Path $outDir 'build'
 $buildArgs = @('-RepoRoot', (Format-Argument $RepoRoot), '-Ref', $head, '-Version', $version, '-OutDir', (Format-Argument $buildDir),
-    '-ReleaseSigningThumbprint', $thumb, '-VstoRuntimePath', (Format-Argument $vsto))
+    '-ReleaseSigningThumbprint', $thumb, '-VstoRuntimePath', (Format-Argument $vsto), '-RegisterAiPath', (Format-Argument $registerAi))
 Say "  $($BuildScript.Replace('\', '/')) $($buildArgs -join ' ')"
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $BuildScript) -ScriptArguments $buildArgs -LogStem (Join-Path $logDir 'build') -TimeoutMinutes 60
 if ($r.TimedOut -or $r.ExitCode -ne 0) {

@@ -343,50 +343,148 @@ function Get-RunVerdict {
     return 'PASS'
 }
 
-function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = @()
-    function Check([string] $What, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join ' | ' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join ' | ' }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else { $script:stFailures += "$What : expected [$e], got [$a]"; Write-Host "  FAIL $What - expected [$e], got [$a]" }
+# travels-alone: Testbed/host/Invoke-TestsOnBuildVm.ps1 copies this one script into the build VM, beside the run's request.
+# The shared assertions (Q232 (1)) below are copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
+# check 4 holds identical, so that the self-test reads nothing but this file. Change ScriptHelpers.ps1 first, then
+# copy the change here.
+function ConvertTo-SelfTestText {
+    param($Value)
+
+    if ($null -eq $Value) { return '<null>' }
+    if ($Value -is [System.Array]) {
+        $parts = @()
+        foreach ($item in $Value) { $parts += (ConvertTo-SelfTestText $item) }
+        return '[' + ($parts -join ', ') + ']'
     }
+    return [string] $Value
+}
+
+function Get-SelfTestUnreadableType {
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [string]) { return $null }
+    if ($Value -is [System.Array]) {
+        foreach ($item in $Value) {
+            $type = Get-SelfTestUnreadableType $item
+            if ($null -ne $type) { return $type }
+        }
+        return $null
+    }
+    if ($Value -is [System.Collections.IEnumerable]) { return $Value.GetType().ToString() }
+    return $null
+}
+
+function Test-SelfTestSame {
+    param($Expected, $Actual)
+
+    if ($null -eq $Expected -or $null -eq $Actual) { return ($null -eq $Expected -and $null -eq $Actual) }
+    $expectedIsArray = $Expected -is [System.Array]
+    $actualIsArray = $Actual -is [System.Array]
+    if ($expectedIsArray -or $actualIsArray) {
+        if (-not ($expectedIsArray -and $actualIsArray) -or $Expected.Length -ne $Actual.Length) { return $false }
+        for ($i = 0; $i -lt $Expected.Length; $i++) {
+            if (-not (Test-SelfTestSame $Expected[$i] $Actual[$i])) { return $false }
+        }
+        return $true
+    }
+    return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
+}
+
+function Get-SelfTestMismatch {
+    param($Expected, $Actual)
+
+    $type = Get-SelfTestUnreadableType $Expected
+    if ($null -ne $type) { return "the expected value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    $type = Get-SelfTestUnreadableType $Actual
+    if ($null -ne $type) { return "the actual value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    if (Test-SelfTestSame $Expected $Actual) { return $null }
+
+    $expectedText = ConvertTo-SelfTestText $Expected
+    $actualText = ConvertTo-SelfTestText $Actual
+    if ($expectedText -eq '') { $expectedText = "''" }
+    if ($actualText -eq '') { $actualText = "''" }
+    $mismatch = "expected $expectedText, got $actualText"
+    if ([string]::Equals($expectedText, $actualText, [System.StringComparison]::Ordinal)) {
+        $mismatch += ' - written alike, but not the same value: $null, a string and an array never are, and an array is compared item by item'
+    }
+    return $mismatch
+}
+
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
+
+    $script:SelfTestChecks++
+    if ($null -eq $Mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
+}
+
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+    Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
+}
+
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
+function Invoke-SelfTest {
+    Start-SelfTest
 
     Write-Host "Invoke-BuildVmRun.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no file, no process, no machine state."
     Write-Host ''
     Write-Host '== the filter =='
-    Check 'no request filter is the whole non-live suite' 'Category!=Live' (Get-SuiteFilter '')
-    Check 'whitespace is no filter' 'Category!=Live' (Get-SuiteFilter '   ')
-    Check 'a request filter is ANDed in parentheses' 'Category!=Live&(FullyQualifiedName~T1.Foo)' (Get-SuiteFilter 'FullyQualifiedName~T1.Foo')
-    Check 'an OR in the request stays inside the parentheses' 'Category!=Live&(FullyQualifiedName~A|FullyQualifiedName~B)' (Get-SuiteFilter 'FullyQualifiedName~A|FullyQualifiedName~B')
-    Check 'asking for the live tier still carries the exclusion, so it selects nothing' 'Category!=Live&(Category=Live)' (Get-SuiteFilter 'Category=Live')
-    Check 'a balanced filter is accepted' '' ([string](Get-FilterRefusal '(A|B)&C'))
-    Check 'a stray closing parenthesis is refused - it would let the rest escape the AND' $true ([bool](Get-FilterRefusal 'A)|(Category=Live'))
-    Check 'an unclosed parenthesis is refused' $true ([bool](Get-FilterRefusal '(A|B'))
-    Check 'a double quote is refused' $true ([bool](Get-FilterRefusal 'Name="x"'))
-    Check 'no filter is not refused' '' ([string](Get-FilterRefusal ''))
+    Assert-SelfTestEqual 'no request filter is the whole non-live suite' 'Category!=Live' (Get-SuiteFilter '')
+    Assert-SelfTestEqual 'whitespace is no filter' 'Category!=Live' (Get-SuiteFilter '   ')
+    Assert-SelfTestEqual 'a request filter is ANDed in parentheses' 'Category!=Live&(FullyQualifiedName~T1.Foo)' (Get-SuiteFilter 'FullyQualifiedName~T1.Foo')
+    Assert-SelfTestEqual 'an OR in the request stays inside the parentheses' 'Category!=Live&(FullyQualifiedName~A|FullyQualifiedName~B)' (Get-SuiteFilter 'FullyQualifiedName~A|FullyQualifiedName~B')
+    Assert-SelfTestEqual 'asking for the live tier still carries the exclusion, so it selects nothing' 'Category!=Live&(Category=Live)' (Get-SuiteFilter 'Category=Live')
+    Assert-SelfTestEqual 'a balanced filter is accepted' '' ([string](Get-FilterRefusal '(A|B)&C'))
+    Assert-SelfTestEqual 'a stray closing parenthesis is refused - it would let the rest escape the AND' $true ([bool](Get-FilterRefusal 'A)|(Category=Live'))
+    Assert-SelfTestEqual 'an unclosed parenthesis is refused' $true ([bool](Get-FilterRefusal '(A|B'))
+    Assert-SelfTestEqual 'a double quote is refused' $true ([bool](Get-FilterRefusal 'Name="x"'))
+    Assert-SelfTestEqual 'no filter is not refused' '' ([string](Get-FilterRefusal ''))
 
     Write-Host ''
     Write-Host '== the request =='
     $r = Read-RunRequest ''
-    Check 'an empty request gets every default: Release' 'Release' $r.Request['configuration']
-    Check 'and the 40-minute suite limit' 40 $r.Request['testTimeoutMinutes']
-    Check 'and no unknown key' 0 @($r.Unknown).Count
+    Assert-SelfTestEqual 'an empty request gets every default: Release' 'Release' $r.Request['configuration']
+    Assert-SelfTestEqual 'and the 40-minute suite limit' 40 $r.Request['testTimeoutMinutes']
+    Assert-SelfTestEqual 'and no unknown key' 0 @($r.Unknown).Count
     $r = Read-RunRequest '{"filter":"FullyQualifiedName~X","skipSelfTests":true,"selfTestInclude":["Testbed\\host\\*"],"revision":{"sha":"abc"},"filtr":"oops"}'
-    Check 'the filter is read' 'FullyQualifiedName~X' $r.Request['filter']
-    Check 'a boolean is read' $true $r.Request['skipSelfTests']
-    Check 'an include pattern is turned to forward slashes' 'Testbed/host/*' (@($r.Request['selfTestInclude'])[0])
-    Check 'a misspelt key is reported, not ignored' 'filtr' (@($r.Unknown) -join ',')
+    Assert-SelfTestEqual 'the filter is read' 'FullyQualifiedName~X' $r.Request['filter']
+    Assert-SelfTestEqual 'a boolean is read' $true $r.Request['skipSelfTests']
+    Assert-SelfTestEqual 'an include pattern is turned to forward slashes' 'Testbed/host/*' (@($r.Request['selfTestInclude'])[0])
+    Assert-SelfTestEqual 'a misspelt key is reported, not ignored' 'filtr' (@($r.Unknown) -join ',')
     $threw = $false
     try { [void](Read-RunRequest '{"configuration":"Retail"}') } catch { $threw = $true }
-    Check 'an unknown configuration is refused' $true $threw
+    Assert-SelfTestEqual 'an unknown configuration is refused' $true $threw
     $threw = $false
     try { [void](Read-RunRequest '{"testTimeoutMinutes":0}') } catch { $threw = $true }
-    Check 'a zero time limit is refused' $true $threw
+    Assert-SelfTestEqual 'a zero time limit is refused' $true $threw
 
     Write-Host ''
     Write-Host '== missing packages =='
@@ -397,97 +495,97 @@ function Invoke-SelfTest {
         'C:\OutlookAI-Q5\run\src\McpServer\Y\Y.csproj : error NU1101: Unable to find package Contoso.Widgets. No packages exist with this id in source(s): testbed-offline'
         'C:\OutlookAI-Q5\run\src\McpServer\Y\Y.csproj : error NU1103: Unable to find package Some.Pre with version (>= 1.0.0)'
     ) -join "`r`n"
-    Check 'NU1101, NU1102 and NU1103 each name their package, once' 'Contoso.Widgets | Some.Pre | xunit' (Get-MissingPackages $log)
-    Check 'a restore that failed for another reason names none' 0 @(Get-MissingPackages 'error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.').Count
-    Check 'a clean restore names none' 0 @(Get-MissingPackages '  Restored C:\x\x.csproj (in 1,2 sec).').Count
+    Assert-SelfTestEqual 'NU1101, NU1102 and NU1103 each name their package, once' @('Contoso.Widgets', 'Some.Pre', 'xunit') (Get-MissingPackages $log)
+    Assert-SelfTestEqual 'a restore that failed for another reason names none' 0 @(Get-MissingPackages 'error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.').Count
+    Assert-SelfTestEqual 'a clean restore names none' 0 @(Get-MissingPackages '  Restored C:\x\x.csproj (in 1,2 sec).').Count
 
     Write-Host ''
     Write-Host '== which scripts have a self-test =='
-    Check 'a [switch] $SelfTest parameter is found' 'yes' (Test-DeclaresSelfTest "[CmdletBinding()]`nparam([string] `$VMName, [switch] `$SelfTest)`n'body'")
-    Check 'one in a parameter set is found' 'yes' (Test-DeclaresSelfTest "param([Parameter(Mandatory = `$true, ParameterSetName = 'SelfTest')] [switch] `$SelfTest)")
-    Check 'a mention in a comment is not' 'no' (Test-DeclaresSelfTest "# run me with -SelfTest`nparam([string] `$Name)")
-    Check 'a [string] $SelfTest is not a switch' 'no' (Test-DeclaresSelfTest 'param([string] $SelfTest)')
-    Check 'a script with no param() block has none' 'no' (Test-DeclaresSelfTest "'just a body'")
-    Check 'a script that does not parse is reported as such' 'unparseable' (Test-DeclaresSelfTest 'param([switch] $SelfTest')
-    Check 'no include list selects every script' $true (Test-SelfTestSelected 'Testbed/host/Restart-Guest.ps1' @())
-    Check 'an include list selects its matches' $true (Test-SelfTestSelected 'Testbed/host/Restart-Guest.ps1' @('Testbed/host/*'))
-    Check 'and only them' $false (Test-SelfTestSelected 'Tools/Switch-AddInBuild.ps1' @('Testbed/host/*'))
+    Assert-SelfTestEqual 'a [switch] $SelfTest parameter is found' 'yes' (Test-DeclaresSelfTest "[CmdletBinding()]`nparam([string] `$VMName, [switch] `$SelfTest)`n'body'")
+    Assert-SelfTestEqual 'one in a parameter set is found' 'yes' (Test-DeclaresSelfTest "param([Parameter(Mandatory = `$true, ParameterSetName = 'SelfTest')] [switch] `$SelfTest)")
+    Assert-SelfTestEqual 'a mention in a comment is not' 'no' (Test-DeclaresSelfTest "# run me with -SelfTest`nparam([string] `$Name)")
+    Assert-SelfTestEqual 'a [string] $SelfTest is not a switch' 'no' (Test-DeclaresSelfTest 'param([string] $SelfTest)')
+    Assert-SelfTestEqual 'a script with no param() block has none' 'no' (Test-DeclaresSelfTest "'just a body'")
+    Assert-SelfTestEqual 'a script that does not parse is reported as such' 'unparseable' (Test-DeclaresSelfTest 'param([switch] $SelfTest')
+    Assert-SelfTestEqual 'no include list selects every script' $true (Test-SelfTestSelected 'Testbed/host/Restart-Guest.ps1' @())
+    Assert-SelfTestEqual 'an include list selects its matches' $true (Test-SelfTestSelected 'Testbed/host/Restart-Guest.ps1' @('Testbed/host/*'))
+    Assert-SelfTestEqual 'and only them' $false (Test-SelfTestSelected 'Tools/Switch-AddInBuild.ps1' @('Testbed/host/*'))
     $thisText = [System.IO.File]::ReadAllText($PSCommandPath)
-    Check 'this script declares its own -SelfTest, so a run tests this file too' 'yes' (Test-DeclaresSelfTest $thisText)
+    Assert-SelfTestEqual 'this script declares its own -SelfTest, so a run tests this file too' 'yes' (Test-DeclaresSelfTest $thisText)
 
     Write-Host ''
     Write-Host '== the verdict =='
-    Check 'everything ok is PASS' 'PASS' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0)
-    Check 'a skipped suite with passing self-tests is PASS' 'PASS' (Get-RunVerdict -Restore skipped -Build skipped -Suite skipped -SelfTestsFailed 0)
-    Check 'a failing test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite failed -SelfTestsFailed 0)
-    Check 'a failing self-test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 1)
-    Check 'a missing package outranks everything after it' 'PACKAGES-MISSING' (Get-RunVerdict -Restore missing -Build skipped -Suite skipped -SelfTestsFailed 3)
-    Check 'a build failure outranks a failing self-test' 'BUILD-FAILED' (Get-RunVerdict -Restore ok -Build failed -Suite skipped -SelfTestsFailed 1)
-    Check 'a broken suite is SUITE-BROKEN, not FAIL' 'SUITE-BROKEN' (Get-RunVerdict -Restore ok -Build ok -Suite broken -SelfTestsFailed 0)
-    Check 'a green suite whose zone pass failed a test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass failed)
-    Check 'a broken zone pass is SUITE-BROKEN, as a broken suite is' 'SUITE-BROKEN' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass broken)
-    Check 'a zone pass that selected no test is no failure' 'PASS' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass none-selected)
-    Check 'every verdict has an exit code, and PASS alone has 0' 'PASS' (@($Verdicts.Keys | Where-Object { $Verdicts[$_] -eq 0 }) -join ',')
+    Assert-SelfTestEqual 'everything ok is PASS' 'PASS' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0)
+    Assert-SelfTestEqual 'a skipped suite with passing self-tests is PASS' 'PASS' (Get-RunVerdict -Restore skipped -Build skipped -Suite skipped -SelfTestsFailed 0)
+    Assert-SelfTestEqual 'a failing test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite failed -SelfTestsFailed 0)
+    Assert-SelfTestEqual 'a failing self-test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 1)
+    Assert-SelfTestEqual 'a missing package outranks everything after it' 'PACKAGES-MISSING' (Get-RunVerdict -Restore missing -Build skipped -Suite skipped -SelfTestsFailed 3)
+    Assert-SelfTestEqual 'a build failure outranks a failing self-test' 'BUILD-FAILED' (Get-RunVerdict -Restore ok -Build failed -Suite skipped -SelfTestsFailed 1)
+    Assert-SelfTestEqual 'a broken suite is SUITE-BROKEN, not FAIL' 'SUITE-BROKEN' (Get-RunVerdict -Restore ok -Build ok -Suite broken -SelfTestsFailed 0)
+    Assert-SelfTestEqual 'a green suite whose zone pass failed a test is FAIL' 'FAIL' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass failed)
+    Assert-SelfTestEqual 'a broken zone pass is SUITE-BROKEN, as a broken suite is' 'SUITE-BROKEN' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass broken)
+    Assert-SelfTestEqual 'a zone pass that selected no test is no failure' 'PASS' (Get-RunVerdict -Restore ok -Build ok -Suite passed -SelfTestsFailed 0 -ZonePass none-selected)
+    Assert-SelfTestEqual 'every verdict has an exit code, and PASS alone has 0' 'PASS' (@($Verdicts.Keys | Where-Object { $Verdicts[$_] -eq 0 }) -join ',')
 
     Write-Host ''
     Write-Host '== the zone pass (Q144) =='
-    Check 'with no request filter it is the suite, narrowed to the marked tests' 'Category!=Live&TimeZone=Machine' (Get-ZonePassFilter '')
-    Check 'a request filter narrows it as it narrows the suite' 'Category!=Live&(FullyQualifiedName~T1.Foo)&TimeZone=Machine' (Get-ZonePassFilter 'FullyQualifiedName~T1.Foo')
-    Check 'a test run is no-build, no-restore, into a named TRX file, with a hang timeout' 'test | p.csproj | -c | Release | --no-build | --no-restore | --filter | F | --logger | trx;LogFileName=zone.trx | --results-directory | d | --blame-hang-timeout | 15m | --blame-hang-dump-type | none' (Get-TestArguments -Project 'p.csproj' -Configuration 'Release' -Filter 'F' -TrxName 'zone.trx' -TrxDir 'd' -HangTimeoutMinutes 15)
-    Check 'the line dotnet test ends with is found' 'Passed!  - Failed:     0, Passed:   383, Skipped:     0, Total:   383' (Get-TestSummaryLine "Starting test execution`r`n  Passed!  - Failed:     0, Passed:   383, Skipped:     0, Total:   383`r`n")
-    Check 'a request that names no zone asks for no zone pass' '' ((Read-RunRequest '').Request['zonePassTimeZone'])
-    Check 'a zone the request names is read' 'W. Europe Standard Time' ((Read-RunRequest '{"zonePassTimeZone":"W. Europe Standard Time"}').Request['zonePassTimeZone'])
+    Assert-SelfTestEqual 'with no request filter it is the suite, narrowed to the marked tests' 'Category!=Live&TimeZone=Machine' (Get-ZonePassFilter '')
+    Assert-SelfTestEqual 'a request filter narrows it as it narrows the suite' 'Category!=Live&(FullyQualifiedName~T1.Foo)&TimeZone=Machine' (Get-ZonePassFilter 'FullyQualifiedName~T1.Foo')
+    Assert-SelfTestEqual 'a test run is no-build, no-restore, into a named TRX file, with a hang timeout' @('test', 'p.csproj', '-c', 'Release', '--no-build', '--no-restore', '--filter', 'F', '--logger', 'trx;LogFileName=zone.trx', '--results-directory', 'd', '--blame-hang-timeout', '15m', '--blame-hang-dump-type', 'none') (Get-TestArguments -Project 'p.csproj' -Configuration 'Release' -Filter 'F' -TrxName 'zone.trx' -TrxDir 'd' -HangTimeoutMinutes 15)
+    Assert-SelfTestEqual 'the line dotnet test ends with is found' 'Passed!  - Failed:     0, Passed:   383, Skipped:     0, Total:   383' (Get-TestSummaryLine "Starting test execution`r`n  Passed!  - Failed:     0, Passed:   383, Skipped:     0, Total:   383`r`n")
+    Assert-SelfTestEqual 'a request that names no zone asks for no zone pass' '' ((Read-RunRequest '').Request['zonePassTimeZone'])
+    Assert-SelfTestEqual 'a zone the request names is read' 'W. Europe Standard Time' ((Read-RunRequest '{"zonePassTimeZone":"W. Europe Standard Time"}').Request['zonePassTimeZone'])
     $threw = $false
     try { [void](Read-RunRequest '{"zonePassTimeZone":"UTC; Remove-Item C:\\x"}') } catch { $threw = $true }
-    Check 'a zone that is no time-zone id is refused, not handed to Set-TimeZone' $true $threw
+    Assert-SelfTestEqual 'a zone that is no time-zone id is refused, not handed to Set-TimeZone' $true $threw
     function ZoneState([string] $SwitchError = '', [string] $RestoreError = '', $ExitCode = 0, [bool] $TimedOut = $false, [bool] $TrxPresent = $true, [bool] $NoTestMatched = $false) {
         return (Get-ZonePassState -SwitchError $SwitchError -RestoreError $RestoreError -ExitCode $ExitCode -TimedOut $TimedOut -TrxPresent $TrxPresent -NoTestMatched $NoTestMatched)
     }
-    Check 'reached the zone, ran green, came back: passed' 'passed' (ZoneState).State
-    Check 'a marked test that fails there: failed' 'failed' (ZoneState -ExitCode 1).State
-    Check 'the VM did not reach the zone: broken, saying so' 'broken|True' ('{0}|{1}' -f (ZoneState -SwitchError 'Access is denied').State, (ZoneState -SwitchError 'Access is denied').Why.Contains('did not reach the zone'))
-    Check 'the VM could not be put back: broken, even with every test green' 'broken' (ZoneState -RestoreError 'Access is denied').State
-    Check 'a run that timed out: broken' 'broken' (ZoneState -ExitCode $null -TimedOut $true -TrxPresent $false).State
-    Check 'no TRX file after a clean exit that matched no test: none-selected - a revision before Q144 marks none' 'none-selected' (ZoneState -TrxPresent $false -NoTestMatched $true).State
-    Check 'no TRX file after a clean exit for another reason: broken' 'broken' (ZoneState -TrxPresent $false).State
-    Check 'no TRX file after a crash: broken, whatever the log says' 'broken' (ZoneState -ExitCode 1 -TrxPresent $false -NoTestMatched $true).State
+    Assert-SelfTestEqual 'reached the zone, ran green, came back: passed' 'passed' (ZoneState).State
+    Assert-SelfTestEqual 'a marked test that fails there: failed' 'failed' (ZoneState -ExitCode 1).State
+    Assert-SelfTestEqual 'the VM did not reach the zone: broken, saying so' 'broken|True' ('{0}|{1}' -f (ZoneState -SwitchError 'Access is denied').State, (ZoneState -SwitchError 'Access is denied').Why.Contains('did not reach the zone'))
+    Assert-SelfTestEqual 'the VM could not be put back: broken, even with every test green' 'broken' (ZoneState -RestoreError 'Access is denied').State
+    Assert-SelfTestEqual 'a run that timed out: broken' 'broken' (ZoneState -ExitCode $null -TimedOut $true -TrxPresent $false).State
+    Assert-SelfTestEqual 'no TRX file after a clean exit that matched no test: none-selected - a revision before Q144 marks none' 'none-selected' (ZoneState -TrxPresent $false -NoTestMatched $true).State
+    Assert-SelfTestEqual 'no TRX file after a clean exit for another reason: broken' 'broken' (ZoneState -TrxPresent $false).State
+    Assert-SelfTestEqual 'no TRX file after a crash: broken, whatever the log says' 'broken' (ZoneState -ExitCode 1 -TrxPresent $false -NoTestMatched $true).State
 
     Write-Host ''
     Write-Host '== the guard is a real one =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $guard = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-TestbedGuestLocal' }, $true))
-    Check 'Assert-TestbedGuestLocal is defined once' 1 $guard.Count
+    Assert-SelfTestEqual 'Assert-TestbedGuestLocal is defined once' 1 $guard.Count
     $guardText = ''
     if ($guard.Count -eq 1) { $guardText = $guard[0].Body.Extent.Text }
-    Check 'it reads the account' $true $guardText.Contains('$env:USERNAME')
-    Check 'it reads the computer name' $true $guardText.Contains('$env:COMPUTERNAME')
-    Check 'it throws' $true ($guardText -match '\bthrow\b')
-    Check 'it compares the whole computer name, not a prefix' $true ($guardText.Contains('[string]::Equals(') -and -not $guardText.Contains('StartsWith('))
+    Assert-SelfTestEqual 'it reads the account' $true $guardText.Contains('$env:USERNAME')
+    Assert-SelfTestEqual 'it reads the computer name' $true $guardText.Contains('$env:COMPUTERNAME')
+    Assert-SelfTestEqual 'it throws' $true ($guardText -match '\bthrow\b')
+    Assert-SelfTestEqual 'it compares the whole computer name, not a prefix' $true ($guardText.Contains('[string]::Equals(') -and -not $guardText.Contains('StartsWith('))
 
     Write-Host ''
     Write-Host '== the run log is appended with sharing, so the host can read it while it grows =='
     $say = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-RunLog' }, $true))
-    Check 'Write-RunLog is defined once' 1 $say.Count
+    Assert-SelfTestEqual 'Write-RunLog is defined once' 1 $say.Count
     $sayText = ''
     $sayAddContent = 0
     if ($say.Count -eq 1) {
         $sayText = $say[0].Body.Extent.Text
         $sayAddContent = @($say[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Content' }, $true)).Count
     }
-    Check 'it appends through a stream opened with FileShare.ReadWrite' $true $sayText.Contains('[System.IO.FileShare]::ReadWrite')
-    Check 'and never through Add-Content, whose handle shuts every reader out (2026-10-03)' 0 $sayAddContent
+    Assert-SelfTestEqual 'it appends through a stream opened with FileShare.ReadWrite' $true $sayText.Contains('[System.IO.FileShare]::ReadWrite')
+    Assert-SelfTestEqual 'and never through Add-Content, whose handle shuts every reader out (2026-10-03)' 0 $sayAddContent
 
     Write-Host ''
     Write-Host '== a zip that fails part-way is not left for the host to take for the whole result =='
     $complete = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Complete-Run' }, $true))
-    Check 'Complete-Run is defined once' 1 $complete.Count
+    Assert-SelfTestEqual 'Complete-Run is defined once' 1 $complete.Count
     $zipCatch = ''
     if ($complete.Count -eq 1) {
         foreach ($t in @($complete[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] }, $true))) {
             if ($t.Body.Extent.Text.Contains('CreateFromDirectory') -and $t.CatchClauses.Count -gt 0) { $zipCatch = $t.CatchClauses[0].Body.Extent.Text }
         }
     }
-    Check 'the zip''s catch removes the zip it may have left' $true ($zipCatch.Contains('Remove-Item -LiteralPath $ResultsZip'))
+    Assert-SelfTestEqual 'the zip''s catch removes the zip it may have left' $true ($zipCatch.Contains('Remove-Item -LiteralPath $ResultsZip'))
     $doneAt = -1
     $zipAt = -1
     if ($complete.Count -eq 1) {
@@ -495,23 +593,20 @@ function Invoke-SelfTest {
         $doneAt = $body.IndexOf('$DoneFile')
         $zipAt = $body.IndexOf('CreateFromDirectory')
     }
-    Check 'and done.txt is still written after it, last' $true ($zipAt -ge 0 -and $doneAt -gt $zipAt)
+    Assert-SelfTestEqual 'and done.txt is still written after it, last' $true ($zipAt -ge 0 -and $doneAt -gt $zipAt)
 
     Write-Host ''
     Write-Host '== the zone pass puts the VM back in its own zone, whatever happens in it =='
     $zoneSetters = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Set-TimeZone' }, $true))
-    Check 'the zone is set in two places: into the zone pass, and back' 2 $zoneSetters.Count
+    Assert-SelfTestEqual 'the zone is set in two places: into the zone pass, and back' 2 $zoneSetters.Count
     $restoring = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $null -ne $n.Finally }, $true) |
         Where-Object { @($_.Finally.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Set-TimeZone' }, $true)).Count -eq 1 })
-    Check 'the one that sets it back is in a finally' 1 $restoring.Count
+    Assert-SelfTestEqual 'the one that sets it back is in a finally' 1 $restoring.Count
     $restoreBody = ''
     if ($restoring.Count -eq 1) { $restoreBody = $restoring[0].Finally.Extent.Text }
-    Check 'and sets back the zone the run found, not a name of its own' $true ($restoreBody.Contains('Set-TimeZone -Id $homeZone'))
+    Assert-SelfTestEqual 'and sets back the zone the run found, not a name of its own' $true ($restoreBody.Contains('Set-TimeZone -Id $homeZone'))
 
-    Write-Host ''
-    Write-Host "$($script:stChecks) check(s), $($script:stFailures.Count) failure(s)."
-    if ($script:stFailures.Count -gt 0) { return 1 }
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

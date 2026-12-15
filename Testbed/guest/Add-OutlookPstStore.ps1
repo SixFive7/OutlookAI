@@ -384,23 +384,7 @@ function Format-StoreListing {
 # =============================================================================================
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-
-        $script:SelfTestChecks++
-        $expectedText = ConvertTo-SelfTestText $Expected
-        $actualText = ConvertTo-SelfTestText $Actual
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
+    Start-SelfTest
 
     function New-StoreRow {
         param([string] $DisplayName, $FilePath)
@@ -411,17 +395,17 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== what may be a store display name =='
 
-    Test-Case 'an ordinary name is fine' '<null>' (Test-StoreDisplayName -DisplayName 'Corpus A')
-    Test-Case 'an @ is fine - measured twice on this build' '<null>' (Test-StoreDisplayName -DisplayName 'test@vm.invalid')
-    Test-Case 'a dotted address is fine' '<null>' (Test-StoreDisplayName -DisplayName 'identity@vm.invalid')
-    Test-Case 'an empty name refuses' $true ((Test-StoreDisplayName -DisplayName '') -like '*is empty*')
-    Test-Case 'a whitespace-only name refuses' $true ((Test-StoreDisplayName -DisplayName '   ') -like '*is empty*')
-    Test-Case 'a null name refuses rather than throwing' $true ((Test-StoreDisplayName -DisplayName $null) -like '*is empty*')
-    Test-Case 'a trailing space refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus A ') -like '*trailing whitespace*')
-    Test-Case 'and says what it would have become' $true ((Test-StoreDisplayName -DisplayName 'Corpus A ') -like "*named 'Corpus A'*")
-    Test-Case 'a leading space refuses too' $true ((Test-StoreDisplayName -DisplayName ' Corpus A') -like '*trailing whitespace*')
-    Test-Case 'a forward slash refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus/A') -like '*contains a slash*')
-    Test-Case 'a backslash refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus\A') -like '*contains a slash*')
+    Assert-SelfTestEqual 'an ordinary name is fine' $null (Test-StoreDisplayName -DisplayName 'Corpus A')
+    Assert-SelfTestEqual 'an @ is fine - measured twice on this build' $null (Test-StoreDisplayName -DisplayName 'test@vm.invalid')
+    Assert-SelfTestEqual 'a dotted address is fine' $null (Test-StoreDisplayName -DisplayName 'identity@vm.invalid')
+    Assert-SelfTestEqual 'an empty name refuses' $true ((Test-StoreDisplayName -DisplayName '') -like '*is empty*')
+    Assert-SelfTestEqual 'a whitespace-only name refuses' $true ((Test-StoreDisplayName -DisplayName '   ') -like '*is empty*')
+    Assert-SelfTestEqual 'a null name refuses rather than throwing' $true ((Test-StoreDisplayName -DisplayName $null) -like '*is empty*')
+    Assert-SelfTestEqual 'a trailing space refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus A ') -like '*trailing whitespace*')
+    Assert-SelfTestEqual 'and says what it would have become' $true ((Test-StoreDisplayName -DisplayName 'Corpus A ') -like "*named 'Corpus A'*")
+    Assert-SelfTestEqual 'a leading space refuses too' $true ((Test-StoreDisplayName -DisplayName ' Corpus A') -like '*trailing whitespace*')
+    Assert-SelfTestEqual 'a forward slash refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus/A') -like '*contains a slash*')
+    Assert-SelfTestEqual 'a backslash refuses' $true ((Test-StoreDisplayName -DisplayName 'Corpus\A') -like '*contains a slash*')
 
     Write-Host ''
     Write-Host '== the add-or-rename decision =='
@@ -432,76 +416,74 @@ function Invoke-SelfTest {
         (New-StoreRow 'Public Folders' $null))
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName 'Bystander' -ExistingStores $profileStores
-    Test-Case 'a new file is attached and then renamed' 'AddThenRename' $decision.Decision
-    Test-Case 'and the message says both halves happen' $true ($decision.Message -like '*AddStoreEx attaches it*')
+    Assert-SelfTestEqual 'a new file is attached and then renamed' 'AddThenRename' $decision.Decision
+    Assert-SelfTestEqual 'and the message says both halves happen' $true ($decision.Message -like '*AddStoreEx attaches it*')
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\corpus-a.pst' -RequestedDisplayName 'Corpus A' -ExistingStores $profileStores
-    Test-Case 'the same file under the same name is a no-op' 'AlreadyCorrect' $decision.Decision
+    Assert-SelfTestEqual 'the same file under the same name is a no-op' 'AlreadyCorrect' $decision.Decision
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\PST\CORPUS-A.PST' -RequestedDisplayName 'Corpus A' -ExistingStores $profileStores
-    Test-Case 'the path match is case-insensitive, as Outlook normalises it' 'AlreadyCorrect' $decision.Decision
+    Assert-SelfTestEqual 'the path match is case-insensitive, as Outlook normalises it' 'AlreadyCorrect' $decision.Decision
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\hub.pst' -RequestedDisplayName 'test@vm.invalid' -ExistingStores $profileStores
-    Test-Case 'an attached store under the wrong name is renamed only' 'RenameOnly' $decision.Decision
-    Test-Case 'and it says it is not attached twice' $true ($decision.Message -like '*NOT attached a second time*')
-    Test-Case 'and names what it is called now' $true ($decision.Message -like "*as 'Outlook Data File'*")
+    Assert-SelfTestEqual 'an attached store under the wrong name is renamed only' 'RenameOnly' $decision.Decision
+    Assert-SelfTestEqual 'and it says it is not attached twice' $true ($decision.Message -like '*NOT attached a second time*')
+    Assert-SelfTestEqual 'and names what it is called now' $true ($decision.Message -like "*as 'Outlook Data File'*")
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\corpus-a.pst' -RequestedDisplayName 'corpus a' -ExistingStores $profileStores
-    Test-Case 'a name differing only in case is a rename, not a match' 'RenameOnly' $decision.Decision
+    Assert-SelfTestEqual 'a name differing only in case is a rename, not a match' 'RenameOnly' $decision.Decision
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName 'Corpus A' -ExistingStores $profileStores
-    Test-Case 'a name another store already has REFUSES' 'NameTaken' $decision.Decision
-    Test-Case 'and says which store holds it' $true ($decision.Message -like '*C:\pst\corpus-a.pst*')
-    Test-Case 'and why a duplicate is not merely untidy' $true ($decision.Message -like '*invisible to every lookup*')
+    Assert-SelfTestEqual 'a name another store already has REFUSES' 'NameTaken' $decision.Decision
+    Assert-SelfTestEqual 'and says which store holds it' $true ($decision.Message -like '*C:\pst\corpus-a.pst*')
+    Assert-SelfTestEqual 'and why a duplicate is not merely untidy' $true ($decision.Message -like '*invisible to every lookup*')
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\hub.pst' -RequestedDisplayName 'Corpus A' -ExistingStores $profileStores
-    Test-Case 'renaming ONTO another store''s name also refuses' 'NameTaken' $decision.Decision
+    Assert-SelfTestEqual 'renaming ONTO another store''s name also refuses' 'NameTaken' $decision.Decision
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName 'Public Folders' -ExistingStores $profileStores
-    Test-Case 'a name held by a store with no file path still refuses' 'NameTaken' $decision.Decision
-    Test-Case 'and says it could not name the file' $true ($decision.Message -like '*<no file path>*')
+    Assert-SelfTestEqual 'a name held by a store with no file path still refuses' 'NameTaken' $decision.Decision
+    Assert-SelfTestEqual 'and says it could not name the file' $true ($decision.Message -like '*<no file path>*')
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName ' ' -ExistingStores $profileStores
-    Test-Case 'a bad name refuses before anything else is considered' 'InvalidName' $decision.Decision
+    Assert-SelfTestEqual 'a bad name refuses before anything else is considered' 'InvalidName' $decision.Decision
 
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName 'Bystander' -ExistingStores @()
-    Test-Case 'an empty profile just attaches' 'AddThenRename' $decision.Decision
+    Assert-SelfTestEqual 'an empty profile just attaches' 'AddThenRename' $decision.Decision
     $decision = Resolve-StoreAddition -RequestedPath 'C:\pst\new.pst' -RequestedDisplayName 'Bystander' -ExistingStores $null
-    Test-Case 'a null store table is the same, and does not throw' 'AddThenRename' $decision.Decision
+    Assert-SelfTestEqual 'a null store table is the same, and does not throw' 'AddThenRename' $decision.Decision
 
     Write-Host ''
     Write-Host '== the listing, as printed =='
 
     $listing = Format-StoreListing -Stores $profileStores -ProfileName 'CorpusProfile' -AccountCount 0
-    Test-Case 'the header counts them and names the profile' "profile 'CorpusProfile' holds 3 store(s):" $listing[0]
-    Test-Case 'a store is printed with its file' "  'Corpus A'  <-  C:\pst\corpus-a.pst" $listing[1]
-    Test-Case 'a store with no file says so rather than printing blank' "  'Public Folders'  <-  <no file path - not a PST>" $listing[3]
-    Test-Case 'zero accounts is reported' $true (($listing -join "`n") -like '*Accounts.Count : 0*')
-    Test-Case 'and raises no corpus warning' $false (($listing -join "`n") -like '*corpus-build refuses*')
+    Assert-SelfTestEqual 'the header counts them and names the profile' "profile 'CorpusProfile' holds 3 store(s):" $listing[0]
+    Assert-SelfTestEqual 'a store is printed with its file' "  'Corpus A'  <-  C:\pst\corpus-a.pst" $listing[1]
+    Assert-SelfTestEqual 'a store with no file says so rather than printing blank' "  'Public Folders'  <-  <no file path - not a PST>" $listing[3]
+    Assert-SelfTestEqual 'zero accounts is reported' $true (($listing -join "`n") -like '*Accounts.Count : 0*')
+    Assert-SelfTestEqual 'and raises no corpus warning' $false (($listing -join "`n") -like '*corpus-build refuses*')
 
     $listing = Format-StoreListing -Stores $profileStores -ProfileName 'TierProfile' -AccountCount 1
-    Test-Case 'an account on the profile is called out' $true (($listing -join "`n") -like '*corpus-build refuses*')
+    Assert-SelfTestEqual 'an account on the profile is called out' $true (($listing -join "`n") -like '*corpus-build refuses*')
 
     $listing = Format-StoreListing -Stores $profileStores -ProfileName 'CorpusProfile' -AccountCount $null
-    Test-Case 'an unread account count prints nothing about accounts' $false (($listing -join "`n") -like '*Accounts.Count*')
+    Assert-SelfTestEqual 'an unread account count prints nothing about accounts' $false (($listing -join "`n") -like '*Accounts.Count*')
 
     $duplicated = @((New-StoreRow 'Corpus A' 'C:\pst\a.pst'), (New-StoreRow 'Corpus A' 'C:\pst\b.pst'))
     $listing = Format-StoreListing -Stores $duplicated -ProfileName 'CorpusProfile' -AccountCount 0
-    Test-Case 'two stores with one name WARNS' $true (($listing -join "`n") -like '*appear more than once: Corpus A*')
-    Test-Case 'and says what it costs' $true (($listing -join "`n") -like '*invisible to it*')
+    Assert-SelfTestEqual 'two stores with one name WARNS' $true (($listing -join "`n") -like '*appear more than once: Corpus A*')
+    Assert-SelfTestEqual 'and says what it costs' $true (($listing -join "`n") -like '*invisible to it*')
 
     $listing = Format-StoreListing -Stores @() -ProfileName 'Empty' -AccountCount 0
-    Test-Case 'no stores prints <none>' '  <none>' $listing[1]
+    Assert-SelfTestEqual 'no stores prints <none>' '  <none>' $listing[1]
     $listing = Format-StoreListing -Stores $null -ProfileName 'Empty' -AccountCount $null
-    Test-Case 'a null store list does not throw' '  <none>' $listing[1]
+    Assert-SelfTestEqual 'a null store list does not throw' '  <none>' $listing[1]
 
-    Test-Case '-Format Unicode is AddStoreEx type 2 (olStoreUnicode)' 2 (Get-AddStoreExType -Format 'Unicode')
-    Test-Case '-Format Ansi is AddStoreEx type 3 (olStoreANSI)' 3 (Get-AddStoreExType -Format 'Ansi')
-    Test-Case 'no -Format is Unicode' 2 (Get-AddStoreExType -Format '')
-    Test-Case 'only the exact word Ansi asks for ANSI' 2 (Get-AddStoreExType -Format 'ansi ')
+    Assert-SelfTestEqual '-Format Unicode is AddStoreEx type 2 (olStoreUnicode)' 2 (Get-AddStoreExType -Format 'Unicode')
+    Assert-SelfTestEqual '-Format Ansi is AddStoreEx type 3 (olStoreANSI)' 3 (Get-AddStoreExType -Format 'Ansi')
+    Assert-SelfTestEqual 'no -Format is Unicode' 2 (Get-AddStoreExType -Format '')
+    Assert-SelfTestEqual 'only the exact word Ansi asks for ANSI' 2 (Get-AddStoreExType -Format 'ansi ')
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest with Outlook, and nothing here can stand in for them:'
     Write-Host '  * binding Outlook at all, and which profile GetDefaultFolder lands on'
@@ -511,12 +493,7 @@ function Invoke-SelfTest {
     Write-Host '  * the FilePath Outlook reports back, and how it normalises the one it was given'
     Write-Host '  * the guard (Assert-TestbedGuest) and the PST directory check (Resolve-PstPath)'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # ConvertTo-SelfTestText, by which the self-test compares, is one of the helpers the scripts share,

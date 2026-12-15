@@ -224,85 +224,81 @@ function Get-HostCutFile([string] $Folder, [string] $Name) {
 }
 
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $Name, [bool] $Ok) { if ($Ok) { $script:p++; Write-Host "  PASS  $Name" } else { $script:f++; Write-Host "  FAIL  $Name" } }
+    Start-SelfTest
 
     $exchange = '00000000' + ('A1' * 16) + '0100' + ('22' * 16) + '000000001234' + '0000'
-    Check 'the provider UID is bytes 4..19' ((Get-ProviderUidHex $exchange) -eq ('A1' * 16))
-    Check 'lower-case hex gives the same UID' ((Get-ProviderUidHex $exchange.ToLowerInvariant()) -eq ('A1' * 16))
-    Check 'an id shorter than 20 bytes has none' ($null -eq (Get-ProviderUidHex ('00' * 19)))
-    Check 'an all-zero UID is none' ($null -eq (Get-ProviderUidHex ('00' * 24)))
-    Check 'a value that is not hex has none' ($null -eq (Get-ProviderUidHex ('ZZ' * 24)))
-    Check 'a short hash is 12 hex digits (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-ShortHash 'abc' -IgnoreCase) -match '^[0-9a-f]{12}$')
-    Check 'the hash ignores case' ((Get-ShortHash 'abc' -IgnoreCase) -eq (Get-ShortHash 'ABC' -IgnoreCase))
-    Check 'different values hash apart' ((Get-ShortHash 'abc' -IgnoreCase) -ne (Get-ShortHash 'abd' -IgnoreCase))
-    Check 'it is the first 12 hex digits of the SHA-256 of the upper-case spelling, as this script''s own copy made it' ((Get-ShortHash 'abc' -IgnoreCase) -eq 'b5d4045c3f46')
+    Assert-SelfTestTrue 'the provider UID is bytes 4..19' ((Get-ProviderUidHex $exchange) -eq ('A1' * 16))
+    Assert-SelfTestTrue 'lower-case hex gives the same UID' ((Get-ProviderUidHex $exchange.ToLowerInvariant()) -eq ('A1' * 16))
+    Assert-SelfTestTrue 'an id shorter than 20 bytes has none' ($null -eq (Get-ProviderUidHex ('00' * 19)))
+    Assert-SelfTestTrue 'an all-zero UID is none' ($null -eq (Get-ProviderUidHex ('00' * 24)))
+    Assert-SelfTestTrue 'a value that is not hex has none' ($null -eq (Get-ProviderUidHex ('ZZ' * 24)))
+    Assert-SelfTestTrue 'a short hash is 12 hex digits (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-ShortHash 'abc' -IgnoreCase) -match '^[0-9a-f]{12}$')
+    Assert-SelfTestTrue 'the hash ignores case' ((Get-ShortHash 'abc' -IgnoreCase) -eq (Get-ShortHash 'ABC' -IgnoreCase))
+    Assert-SelfTestTrue 'different values hash apart' ((Get-ShortHash 'abc' -IgnoreCase) -ne (Get-ShortHash 'abd' -IgnoreCase))
+    Assert-SelfTestTrue 'it is the first 12 hex digits of the SHA-256 of the upper-case spelling, as this script''s own copy made it' ((Get-ShortHash 'abc' -IgnoreCase) -eq 'b5d4045c3f46')
     # The attach the scripts share (Connect-RunningOutlook, ScriptHelpers.ps1). Its refusal is taken only where no
     # Outlook runs in this session, as on the build VM: anywhere else it would attach.
     if (-not (Test-OutlookInThisSession)) {
         $attach = Connect-RunningOutlook
-        Check 'with no OUTLOOK.EXE in this session the attach refuses, attaches nothing and says why' ($null -eq $attach.App -and -not $attach.Running -and $null -eq $attach.Via -and ([string]$attach.Why).StartsWith('no OUTLOOK.EXE runs in this session'))
-        Check 'and starts no Outlook' (-not (Test-OutlookInThisSession))
+        Assert-SelfTestTrue 'with no OUTLOOK.EXE in this session the attach refuses, attaches nothing and says why' ($null -eq $attach.App -and -not $attach.Running -and $null -eq $attach.Via -and ([string]$attach.Why).StartsWith('no OUTLOOK.EXE runs in this session'))
+        Assert-SelfTestTrue 'and starts no Outlook' (-not (Test-OutlookInThisSession))
     }
     else {
         Write-Host '  NOTE  an OUTLOOK.EXE runs in this session, so the no-Outlook refusal is not taken here'
     }
     $attachText = [string]${function:Connect-RunningOutlook}
     $factoryAt = $attachText.IndexOf('New-Object -ComObject Outlook.Application')
-    Check 'it asks this session''s processes, then the Running Object Table, before the class factory' ($factoryAt -gt 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -ge 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -lt $factoryAt -and $attachText.IndexOf('GetActiveObject') -lt $factoryAt)
+    Assert-SelfTestTrue 'it asks this session''s processes, then the Running Object Table, before the class factory' ($factoryAt -gt 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -ge 0 -and $attachText.IndexOf('Test-OutlookInThisSession') -lt $factoryAt -and $attachText.IndexOf('GetActiveObject') -lt $factoryAt)
     $startAt = $attachText.IndexOf("Via = 'StartedWithNoWindow'")
-    Check 'the attach starts an Outlook only with -StartWithNoWindow, and only when none runs in this session' ($attachText.Contains('if (-not $running -and -not $StartWithNoWindow) {') -and $startAt -gt $attachText.IndexOf('if ($running) {') -and $startAt -gt $attachText.LastIndexOf("Via = 'ClassFactory'"))
-    Check 'a count the same over its last readings has settled' ((Get-SettleState @(2, 3, 3, 3) 2 180) -eq 'settled')
-    Check 'one still moving is waiting' ((Get-SettleState @(2, 2, 2, 3) 2 180) -eq 'waiting')
-    Check 'too few readings are waiting' ((Get-SettleState @(3, 3) 2 180) -eq 'waiting')
-    Check 'out of readings is a timeout, unless the last ones settled' (((Get-SettleState @(1, 2, 3) 2 3) -eq 'timeout') -and ((Get-SettleState @(3, 3, 3) 2 3) -eq 'settled'))
-    Check 'the marker files are the four named, in the folder given' (((Get-HostCutFile 'C:\x' 'server-cut') -eq 'C:\x\server-cut.txt') -and $(try { [void](Get-HostCutFile 'C:\x' 'other'); $false } catch { $true }))
-    Check 'no value has no hash' ($null -eq (Get-ShortHash '' -IgnoreCase))
+    Assert-SelfTestTrue 'the attach starts an Outlook only with -StartWithNoWindow, and only when none runs in this session' ($attachText.Contains('if (-not $running -and -not $StartWithNoWindow) {') -and $startAt -gt $attachText.IndexOf('if ($running) {') -and $startAt -gt $attachText.LastIndexOf("Via = 'ClassFactory'"))
+    Assert-SelfTestTrue 'a count the same over its last readings has settled' ((Get-SettleState @(2, 3, 3, 3) 2 180) -eq 'settled')
+    Assert-SelfTestTrue 'one still moving is waiting' ((Get-SettleState @(2, 2, 2, 3) 2 180) -eq 'waiting')
+    Assert-SelfTestTrue 'too few readings are waiting' ((Get-SettleState @(3, 3) 2 180) -eq 'waiting')
+    Assert-SelfTestTrue 'out of readings is a timeout, unless the last ones settled' (((Get-SettleState @(1, 2, 3) 2 3) -eq 'timeout') -and ((Get-SettleState @(3, 3, 3) 2 3) -eq 'settled'))
+    Assert-SelfTestTrue 'the marker files are the four named, in the folder given' (((Get-HostCutFile 'C:\x' 'server-cut') -eq 'C:\x\server-cut.txt') -and $(try { [void](Get-HostCutFile 'C:\x' 'other'); $false } catch { $true }))
+    Assert-SelfTestTrue 'no value has no hash' ($null -eq (Get-ShortHash '' -IgnoreCase))
     $shared = Get-SharedWith @('X', 'y', 'x', $null, 'Z')
-    Check 'equal values name each other' (($shared[0] -eq '3') -and ($shared[2] -eq '1'))
-    Check 'a value of its own shares with none' (($shared[1] -eq '-') -and ($shared[4] -eq '-'))
-    Check 'no value shares with none' ($shared[3] -eq '-')
-    Check 'three equal values name both others' ((Get-SharedWith @('a', 'a', 'a'))[1] -eq '1,3')
-    Check 'the spread is min/median/max' ((Format-Spread @(5, 1, 3)) -eq '1.0/3.0/5.0')
-    Check 'an empty spread says so' ((Format-Spread @()) -eq 'n/a')
-    Check 'a pass that was never timed is left out, not counted as 0' ((Format-Spread @($null, 4, 2)) -eq '2.0/2.0/4.0')
-    Check 'no shared UID is said so' ((Get-IdentityVerdict @('-', '-') @('-', '-')) -eq 'NO-SHARED-UID')
-    Check 'a shared UID with one StoreID is named once' ((Get-IdentityVerdict @('2', '1') @('2', '1')) -eq 'SHARED-UID 1~2(same StoreID)')
-    Check 'a shared UID with two StoreIDs says they differ' ((Get-IdentityVerdict @('-', '3', '2') @('-', '-', '-')) -eq 'SHARED-UID 2~3(StoreIDs differ)')
+    Assert-SelfTestTrue 'equal values name each other' (($shared[0] -eq '3') -and ($shared[2] -eq '1'))
+    Assert-SelfTestTrue 'a value of its own shares with none' (($shared[1] -eq '-') -and ($shared[4] -eq '-'))
+    Assert-SelfTestTrue 'no value shares with none' ($shared[3] -eq '-')
+    Assert-SelfTestTrue 'three equal values name both others' ((Get-SharedWith @('a', 'a', 'a'))[1] -eq '1,3')
+    Assert-SelfTestTrue 'the spread is min/median/max' ((Format-Spread @(5, 1, 3)) -eq '1.0/3.0/5.0')
+    Assert-SelfTestTrue 'an empty spread says so' ((Format-Spread @()) -eq 'n/a')
+    Assert-SelfTestTrue 'a pass that was never timed is left out, not counted as 0' ((Format-Spread @($null, 4, 2)) -eq '2.0/2.0/4.0')
+    Assert-SelfTestTrue 'no shared UID is said so' ((Get-IdentityVerdict @('-', '-') @('-', '-')) -eq 'NO-SHARED-UID')
+    Assert-SelfTestTrue 'a shared UID with one StoreID is named once' ((Get-IdentityVerdict @('2', '1') @('2', '1')) -eq 'SHARED-UID 1~2(same StoreID)')
+    Assert-SelfTestTrue 'a shared UID with two StoreIDs says they differ' ((Get-IdentityVerdict @('-', '3', '2') @('-', '-', '-')) -eq 'SHARED-UID 2~3(StoreIDs differ)')
     $unknown = Get-UnknownExchangeFolderId $exchange
-    Check 'the unknown ID keeps the flags, UID, type and database GUID' ($unknown.Substring(0, 76) -eq $exchange.Substring(0, 76).ToUpperInvariant())
-    Check 'and sets the six counter bytes to FF' ($unknown.Substring(76, 12) -eq 'FFFFFFFFFFFF')
-    Check 'and keeps the pad' ($unknown.Substring(88) -eq '0000')
-    Check 'a PST-sized id has no unknown twin here' ($null -eq (Get-UnknownExchangeFolderId ('00' * 24)))
+    Assert-SelfTestTrue 'the unknown ID keeps the flags, UID, type and database GUID' ($unknown.Substring(0, 76) -eq $exchange.Substring(0, 76).ToUpperInvariant())
+    Assert-SelfTestTrue 'and sets the six counter bytes to FF' ($unknown.Substring(76, 12) -eq 'FFFFFFFFFFFF')
+    Assert-SelfTestTrue 'and keeps the pad' ($unknown.Substring(88) -eq '0000')
+    Assert-SelfTestTrue 'a PST-sized id has no unknown twin here' ($null -eq (Get-UnknownExchangeFolderId ('00' * 24)))
     $root = 'mapi16://{S-1-5-21-1}/someone($abc)'
     $segs = Get-UrlFolderSegments ($root + '/0/Inbox/Sub%2Fname/at=x') $root
-    Check 'a URL gives its folder names, the item segment left out' (($segs.Count -eq 2) -and ($segs[0] -eq 'Inbox') -and ($segs[1] -eq 'Sub/name'))
-    Check 'a URL of another root gives none' ((Get-UrlFolderSegments ('mapi16://{S-1-5-21-1}/other($1)/0/Inbox/x') $root).Count -eq 0)
-    Check 'an encoded percent is decoded last, once' ((Get-UrlFolderSegments ($root + '/0/50%252A off/x') $root)[0] -eq '50%2A off')
-    Check 'a missing time is n/a' ((Format-SecondsFrom $null (Get-Date)) -eq 'n/a')
-    Check 'Outlook''s no-date (4501) is none' ((Format-SecondsFrom ([DateTime]::UtcNow) ([DateTime]'4501-01-01')) -eq 'none')
+    Assert-SelfTestTrue 'a URL gives its folder names, the item segment left out' (($segs.Count -eq 2) -and ($segs[0] -eq 'Inbox') -and ($segs[1] -eq 'Sub/name'))
+    Assert-SelfTestTrue 'a URL of another root gives none' ((Get-UrlFolderSegments ('mapi16://{S-1-5-21-1}/other($1)/0/Inbox/x') $root).Count -eq 0)
+    Assert-SelfTestTrue 'an encoded percent is decoded last, once' ((Get-UrlFolderSegments ($root + '/0/50%252A off/x') $root)[0] -eq '50%2A off')
+    Assert-SelfTestTrue 'a missing time is n/a' ((Format-SecondsFrom $null (Get-Date)) -eq 'n/a')
+    Assert-SelfTestTrue 'Outlook''s no-date (4501) is none' ((Format-SecondsFrom ([DateTime]::UtcNow) ([DateTime]'4501-01-01')) -eq 'none')
 
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     # The index's ADODB recordset and connection are closed, and nothing else is: $rs and $conn are the only Close targets allowed.
     $members = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | Where-Object { -not ($_.Member.Extent.Text -eq 'Close' -and @('$rs', '$conn') -contains $_.Expression.Extent.Text) } | ForEach-Object { $_.Member.Extent.Text.Trim("'", '"') })
     $bad = @($members | Where-Object { $_ -match '^(Delete|Save|Move|Send|SetProperty|SetProperties|DeleteProperties|Remove|Copy|Close|Quit|Display|SaveAs|ExecuteMso|MoveTo|CopyTo)$' })
-    Check ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
-    Check 'it attaches only through the shared Connect-RunningOutlook: no GetActiveObject and no Outlook.Application of its own' (@($members | Where-Object { $_ -eq 'GetActiveObject' }).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Object' -and $n.Extent.Text.Contains('Outlook.Application') }, $true)).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true)).Count -ge 1)
+    Assert-SelfTestTrue ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
+    Assert-SelfTestTrue 'it attaches only through the shared Connect-RunningOutlook: no GetActiveObject and no Outlook.Application of its own' (@($members | Where-Object { $_ -eq 'GetActiveObject' }).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Object' -and $n.Extent.Text.Contains('Outlook.Application') }, $true)).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true)).Count -ge 1)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^(Set-(?!Content$)|New-Item|Remove-|Rename-|Move-|Add-Content|Out-File)' })
     # Its own result file is the one thing written: Set-Content once, and New-Item for its directory.
     $writers = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -in @('Set-Content', 'New-Item') })
-    Check ('no cmdlet that writes, but the result file: ' + ($commands -join ', ')) ($commands.Count -eq 0 -or (@($commands | Where-Object { $_ -ne 'New-Item' }).Count -eq 0))
-    Check 'the result file is written in one place' ($writers.Count -eq 2)
+    Assert-SelfTestTrue ('no cmdlet that writes, but the result file: ' + ($commands -join ', ')) ($commands.Count -eq 0 -or (@($commands | Where-Object { $_ -ne 'New-Item' }).Count -eq 0))
+    Assert-SelfTestTrue 'the result file is written in one place' ($writers.Count -eq 2)
     $fileWrites = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -eq 'WriteAllText' }, $true))
     $signal = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Send-HostSignal' }, $true))
-    Check 'and the marker files in one place: Send-HostSignal, into the -HostCut folder, by name' ($fileWrites.Count -eq 1 -and $signal.Count -eq 1 -and $signal[0].Extent.Text.Contains('[System.IO.File]::WriteAllText((Get-HostCutFile $HostCut $Name)'))
+    Assert-SelfTestTrue 'and the marker files in one place: Send-HostSignal, into the -HostCut folder, by name' ($fileWrites.Count -eq 1 -and $signal.Count -eq 1 -and $signal[0].Extent.Text.Contains('[System.IO.File]::WriteAllText((Get-HostCutFile $HostCut $Name)'))
     $connects = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-RunningOutlook' }, $true) | ForEach-Object { $_.Extent.Text })
-    Check 'it asks the attach for a start only through its own -StartWithNoWindow' (@($connects | Where-Object { $_ -match 'StartWithNoWindow' }).Count -eq 1 -and @($connects | Where-Object { $_ -eq 'Connect-RunningOutlook -StartWithNoWindow:$StartWithNoWindow' }).Count -eq 1)
+    Assert-SelfTestTrue 'it asks the attach for a start only through its own -StartWithNoWindow' (@($connects | Where-Object { $_ -match 'StartWithNoWindow' }).Count -eq 1 -and @($connects | Where-Object { $_ -eq 'Connect-RunningOutlook -StartWithNoWindow:$StartWithNoWindow' }).Count -eq 1)
 
-    Write-Host ''
-    Write-Host ("Measure-FolderIdResolution.ps1 -SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # Get-ShortHash, by which it compares and prints ids and names, is one of the helpers the scripts share,
