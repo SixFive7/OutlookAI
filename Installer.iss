@@ -695,8 +695,11 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    UnregisterFromCodex;
     RemoveCompromisedTrustEntries;
     RemoveCompromisedCertificate;
   end;
+
+  // Still at usUninstall, so before the uninstaller removes the helper and RegisterAI (Q246).
+  if CurUninstallStep = usUninstall then
+    UnregisterFromCodex;
 end;
