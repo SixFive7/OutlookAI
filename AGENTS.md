@@ -128,7 +128,7 @@ in LICENSE and as the author and committer of his commits (Q186 (a)).
 pipeline. I want only the build and test suite to run on my pc. No CI pipelines on github."*
 Nothing runs on GitHub: no build on a pull request, no CodeQL scan, no dependency review, no
 Dependabot version updates, no release workflow. Tests and self-tests run on the build VM (the
-section after next); builds and the five guards run on this workstation; and a release is
+section after next); builds and the six guards run on this workstation; and a release is
 `Tools/Publish-Release.ps1`, run here.
 
 **Security scanning replaced CodeQL's and the dependency review's, here (Q125, decided by the
@@ -165,7 +165,7 @@ everything except publishing; `-Execute` publishes. In order, it:
    refuses with `-Execute` (a dry run only notes that);
 4. checks that the certificate `OutlookAI.csproj` pins is in `Cert:\CurrentUser\My` with its private
    key and not expired;
-5. runs the five guards under `pwsh` and `powershell.exe`, then `check-pinned-constants.ps1` against
+5. runs the six guards under `pwsh` and `powershell.exe`, then `check-pinned-constants.ps1` against
    that certificate;
 6. runs **D7 (c)** (below), and refuses to release if either comparison fails;
 7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1`, then `Tools/Invoke-CodeQL.ps1`
@@ -310,8 +310,11 @@ the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
 
 **What stays on this workstation - this, and nothing else:**
 
-- the five static guards, `Tools/Checks/check-*.ps1`, which only read files - run them under
-  both `powershell.exe` and `pwsh`;
+- the six static guards, `Tools/Checks/check-*.ps1`, which only read files - run them under
+  both `powershell.exe` and `pwsh`. The sixth, `check-wmi-queries.ps1` (238 (a), 2026-11-30), refuses a
+  `Win32_Process` query, and `Win32_OperatingSystem` read with every property, in code and scripts -
+  each costs the WMI service 0.6 to 0.8 s of processor - beyond the few `Tools/Checks/wmi-queries.json`
+  lets stand, each with why: ask for what is needed instead, `Get-Process` or `-Property`;
 - builds - `dotnet build` by csproj path, and the add-in build, which needs Visual Studio,
   through the two scripts "The add-in on the maintainer's workstation (Q81)" below names;
 - releases - `Tools/Publish-Release.ps1` (Build and Release, above), which builds here and tests on
