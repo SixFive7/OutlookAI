@@ -1418,13 +1418,3 @@
   receives changes.
   **One thing to settle first.** Every release published so far went out under MIT. Decide whether
   the change applies from the next release or from a stated date, and say so in the release notes.
-
-- [ ] **Remove the agent worktrees that Claude Code left behind.** On 2026-11-25, 46 worktrees stood
-  under `.claude/worktrees/` (`git worktree list`), each on a branch `worktree-agent-<id>`, about
-  37 GB together. 44 of them were merged and clean at midday that day; two were not. Claude Code
-  keeps a worktree whose agent committed or added a file, and nothing sweeps it afterwards. Count
-  again before removing, and check that no running chat works in one: `git worktree remove` takes
-  the files git ignores in that folder along (build output, a work folder) and asks nothing. Remove
-  each merged, clean worktree and its branch; leave the others for the maintainer to decide. Added
-  from the HarnessAI session on his instruction of that day, to be handled by a chat that works in
-  this repository.
