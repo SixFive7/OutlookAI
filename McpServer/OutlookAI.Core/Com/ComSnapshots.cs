@@ -326,15 +326,28 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates a folder-path walk snapshot.</summary>
         public ComFolderPathList(
-            IReadOnlyList<string> paths, bool walkCapReached = false, bool depthLimitReached = false)
+            IReadOnlyList<string> paths,
+            bool walkCapReached = false,
+            bool depthLimitReached = false,
+            IReadOnlyList<IReadOnlyList<string>>? segments = null)
         {
             Paths = paths;
             WalkCapReached = walkCapReached;
             DepthLimitReached = depthLimitReached;
+            Segments = segments;
         }
 
         /// <summary>Store-relative folder paths, '/'-joined, depth-first.</summary>
         public IReadOnlyList<string> Paths { get; }
+
+        /// <summary>
+        /// The same folders, in the same order, as their NAMES from the store's top down - or null from
+        /// a producer that only had the joined paths. A folder's name may itself hold <c>/</c>, so a
+        /// joined path cannot always be split back into its folders, and this can: the delegate folder
+        /// scope reads its subtree and leaf names from here when it is present
+        /// (<see cref="OutlookAI.Core.Services.FolderScopeResolver.ForDelegateStoreSegments"/>).
+        /// </summary>
+        public IReadOnlyList<IReadOnlyList<string>>? Segments { get; }
 
         /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
         public bool WalkCapReached { get; }
@@ -533,10 +546,12 @@ namespace OutlookAI.Core.Com
             string? body,
             string? messageClass = null,
             bool? bodyTruncated = null,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            string? folderPath = null)
         {
             BodyTruncated = bodyTruncated;
             FolderEntryId = folderEntryId;
+            FolderPath = folderPath;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             StoreId = storeId;
@@ -567,6 +582,16 @@ namespace OutlookAI.Core.Com
 
         /// <summary><c>Folder.EntryID</c> of the containing folder - what a hit's folderId is built from; null where the producer did not read it.</summary>
         public string? FolderEntryId { get; }
+
+        /// <summary>
+        /// The containing folder as every tool prints a folder: store-relative, its names from the
+        /// store's top down joined by <c>/</c> - the path an index hit, <c>list_folders</c> and
+        /// <c>read</c> show for it. Null from a producer that did not know it, and for a mail item in
+        /// the store's own top folder; a hit then shows <see cref="FolderName"/>, the folder's own name.
+        /// Kept beside <see cref="FolderName"/>, never instead of it: the sweep's merge with the index
+        /// tier compares folders by their own names (<c>FreshMerge.IsDuplicate</c>).
+        /// </summary>
+        public string? FolderPath { get; }
 
         /// <summary>"inbox" or "sent" for sweep results; null elsewhere.</summary>
         public string? FolderKind { get; }
