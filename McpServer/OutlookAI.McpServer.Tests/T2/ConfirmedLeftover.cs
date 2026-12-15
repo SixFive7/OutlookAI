@@ -47,7 +47,8 @@ public sealed class ConfirmedLeftover
     /// Q138's leftover, sent 2026-07-26 by a live run on the maintainer's workstation, found in the bystander's Sent
     /// Items by the Exchange VM's read-only count on 2026-10-03, and confirmed there by the maintainer on 2026-11-18
     /// by its 70-byte EntryID (SHA-256 e9c3c7c43ba9...). Run 10 moved it to Deleted Items that day, where it answers
-    /// with another 70-byte EntryID, read on 2026-12-15 and confirmed by his go of that day (Q219 (a)): this is that
+    /// with another 70-byte EntryID, read on 2026-12-15 under his answer to Q219 of that day, (a): an agent reads the
+    /// message's new ID, tries the purge on a test item in the test account first, then purges this one. This is that
     /// id's SHA-256.
     /// </summary>
     public static ConfirmedLeftover Q138 { get; } = Create(
