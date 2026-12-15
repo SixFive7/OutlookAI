@@ -3252,7 +3252,12 @@ namespace OutlookAI.Core.Services
                     ResumeFolder = scan.Position.ResumeFolderPath,
                     ResumeFolderId = OutlookIds.FolderIdFromEntryId(scan.Position.ResumeFolderEntryId),
                     ResumeWithinFolder = scan.Position.ResumeWithinFolder,
-                    ResumeCursorUtc = scan.Position.ResumeCursorUtc,
+                    // The bound a hand resume passes as 'before', which is exclusive: the second AFTER the scan's
+                    // cursor, so the cursor's own second - which may still hold mail no page returned - is read
+                    // again (Q229 (a)). The token's refusal sentences name the same value.
+                    ResumeCursorUtc = scan.Position.ResumeCursorUtc.HasValue
+                        ? Com.ScanDateCursor.BoundBefore(scan.Position.ResumeCursorUtc.Value)
+                        : (DateTime?)null,
                     ResumeTier = scan.Position.ResumeTier,
                     Page = session?.PagesServed ?? 1,
                 };

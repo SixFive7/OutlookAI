@@ -134,6 +134,59 @@ public sealed class ScanDateCursorTests
         Assert.Null(ScanDateCursor.Resume(null, new[] { "A" }, cap: 5).SecondUtc);
     }
 
+    [Fact]
+    public void TheScanState_HandsOverTheWholeSecond_AndTakesItsMailUpOnTheNextPage()
+    {
+        // The scan's own state, as its row loop drives it. Page 1 of a folder: two mails of 10:59:35 fill the page.
+        OutlookComSession.ExhaustiveScanState first = new(maxItems: 2, TimeSpan.FromMinutes(5), resumeFrom: null);
+        OutlookComSession.FolderResumePlan fresh = first.PlanFor(isCursorFolder: false);
+        first.BeginFolder("FOLDER-1", "Inbox", OutlookComSession.ScanResumeTiers.Date, fresh, ordinalPositionHeld: false);
+        first.Admit(AliceMailbox.Mail("INBOX4"), "INBOX4", Minute.AddMilliseconds(35_887));
+        first.Admit(AliceMailbox.Mail("INBOX5"), "INBOX5", Minute.AddMilliseconds(35_865));
+        ComScanPosition one = first.BuildPosition(foldersTotal: 1)!;
+
+        Assert.Equal(Minute.AddSeconds(35), one.Cursor.DateCursorUtc);
+        Assert.Equal(new[] { "INBOX4", "INBOX5" }, one.Cursor.TieEntryIds);
+
+        // Page 2 resumes in that folder: its plan bounds the folder at the cursor's second, the two are suppressed, the
+        // third mail of the same second - the one the old bound skipped - is admitted with the next, and the cursor
+        // moves to the next mail's second with that mail alone.
+        OutlookComSession.ExhaustiveScanState second = new(maxItems: 2, TimeSpan.FromMinutes(5), one.Cursor);
+        OutlookComSession.FolderResumePlan resumed = second.PlanFor(isCursorFolder: true);
+        Assert.Equal(Minute.AddSeconds(35), resumed.DateBoundUtc);
+        second.BeginFolder("FOLDER-1", "Inbox", OutlookComSession.ScanResumeTiers.Date, resumed, ordinalPositionHeld: false);
+        Assert.True(second.AlreadyEmitted("INBOX4"));
+        Assert.True(second.AlreadyEmitted("INBOX5"));
+        second.Admit(AliceMailbox.Mail("INBOX3"), "INBOX3", Minute.AddMilliseconds(35_400));
+        second.Admit(AliceMailbox.Mail("INBOX2"), "INBOX2", Minute.AddMilliseconds(34_916));
+        ComScanPosition two = second.BuildPosition(foldersTotal: 1)!;
+
+        Assert.Equal(Minute.AddSeconds(34), two.Cursor.DateCursorUtc);
+        Assert.Equal(new[] { "INBOX2" }, two.Cursor.TieEntryIds);
+    }
+
+    [Fact]
+    public void TheScanState_CarriesTheEarlierPagesShareOfASecond_SoABulkFiledSecondEnds()
+    {
+        // The loop: a page resumed at 10:59:00 with SENT1 and SENT2 carried admits SENT3 and SENT4 in the same second,
+        // and its position carries all four - where it carried its own two, and the next page returned SENT1 again.
+        ComScanCursor carried = new(
+            folderEntryId: "FOLDER-2",
+            tier: OutlookComSession.ScanResumeTiers.Date,
+            dateCursorUtc: Minute,
+            tieEntryIds: new[] { "SENT1", "SENT2" });
+        OutlookComSession.ExhaustiveScanState page = new(maxItems: 2, TimeSpan.FromMinutes(5), carried);
+        OutlookComSession.FolderResumePlan plan = page.PlanFor(isCursorFolder: true);
+        page.BeginFolder("FOLDER-2", "Sent Items", OutlookComSession.ScanResumeTiers.Date, plan, ordinalPositionHeld: false);
+        page.Admit(AliceMailbox.Mail("SENT3"), "SENT3", Minute);
+        page.Admit(AliceMailbox.Mail("SENT4"), "SENT4", Minute);
+        ComScanPosition next = page.BuildPosition(foldersTotal: 1)!;
+
+        Assert.Equal(Minute, next.Cursor.DateCursorUtc);
+        Assert.Equal(new[] { "SENT1", "SENT2", "SENT3", "SENT4" }, next.Cursor.TieEntryIds);
+        Assert.False(next.Cursor.DedupCapacityReached);
+    }
+
     /// <summary>
     /// Pages through one folder sorted newest first, <paramref name="top"/> a page, as the scan's row loop does on the
     /// date rung: a resumed page restricts to mail received before <see cref="ScanDateCursor.BoundBefore"/>, skips what

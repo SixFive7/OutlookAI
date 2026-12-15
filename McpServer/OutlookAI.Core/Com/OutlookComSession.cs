@@ -9749,8 +9749,8 @@ namespace OutlookAI.Core.Com
                 : ComDateValue.FromTableValue(values[dateIndex], dateProperty);
         }
 
-        /// <summary>What a folder's resume state says to do when its turn comes.</summary>
-        private sealed class FolderResumePlan
+        /// <summary>What a folder's resume state says to do when its turn comes. Internal so T1 can drive the scan state.</summary>
+        internal sealed class FolderResumePlan
         {
             internal FolderResumePlan(
                 string tier,
@@ -9795,7 +9795,11 @@ namespace OutlookAI.Core.Com
             internal bool MaySort { get; }
         }
 
-        private sealed class ExhaustiveScanState
+        /// <summary>
+        /// One exhaustive scan's walk state: the folders it finished, the folder it is in and that folder's resume
+        /// position. Internal so T1 can page it the way the row loop does (Q229 (a): <c>ScanDateCursorTests</c>).
+        /// </summary>
+        internal sealed class ExhaustiveScanState
         {
             private readonly HashSet<string> _completedFolders =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -524,7 +524,8 @@ public sealed class ResumableScanTests
         Assert.Equal(32, position.FoldersTotal);
         Assert.Equal("Archive", position.ResumeFolder);
         Assert.True(position.ResumeWithinFolder);
-        Assert.Equal(new DateTime(2026, 6, 11, 8, 14, 22, DateTimeKind.Utc), position.ResumeCursorUtc);
+        // The second after the scan's cursor of 08:14:22: what a hand resume passes as its exclusive 'before' (Q229 (a)).
+        Assert.Equal(new DateTime(2026, 6, 11, 8, 14, 23, DateTimeKind.Utc), position.ResumeCursorUtc);
         Assert.Equal(ScanResumeTierNames.Date, position.ResumeTier);
         Assert.Equal(1, position.Page);
     }

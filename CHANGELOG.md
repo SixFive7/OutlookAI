@@ -2445,9 +2445,10 @@ its mailbox tests on, and change nothing you install.
   and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
   the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
   every mail already returned within that second is carried from page to page, so none comes twice
-  and none is skipped (Q229 (a), decided by the maintainer on 2026-11-30). The way to carry on
-  without a token names the second after the cursor's as its `before`, for the same reason. Found by
-  the live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
+  and none is skipped (Q229 (a), decided by the maintainer on 2026-11-30). For the same reason the
+  way to carry on without a token now gives the second after the cursor's as the `before` to pass:
+  `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the live test of a
+  paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
 
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
