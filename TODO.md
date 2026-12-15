@@ -1381,7 +1381,7 @@
   Remaining differences: https://github.com/anthropics/claude-code/tree/main/mods/agents-md#where-it-still-differs-from-claudemd
 
 - [ ] **Give every source file the two-line SPDX header, once the parallel streams have landed (Q173 (b)).**
-  OutlookAI is under `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr` since the licence change of 2026-11-18,
+  OutlookAI is under `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr` since the licence change (Q173 (b)),
   and BrowserAI, whose licence it took, carries a header on every source file: an
   `SPDX-FileCopyrightText` line and an `SPDX-License-Identifier` line, the identifier always in its
   `LicenseRef-` form, because the licence's own text forbids the bare `FSL-1.1-MIT`. The licence does

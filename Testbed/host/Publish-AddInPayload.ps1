@@ -414,18 +414,33 @@ function Get-ServerPublishArgumentList {
 # Every program file the installer carries that this repository does not build has its licence notice
 # in THIRD-PARTY-NOTICES.txt, which names each one by its place in OutlookAI's folder, on a line of its
 # own (Q218 (a), decided by the maintainer 2026-12-15). A package that enters the payload with no notice
-# stops the build here, not at a reader who finds its licence missing. OutlookAI's own files,
-# OutlookAI*.dll and OutlookAI*.exe, are under LICENSE, and a file that is no program needs no entry.
+# stops the build here, not at a reader who finds its licence missing. A program file is a .dll or an
+# .exe, or the add-in's deployment copy of one, which has .deploy added to its name and sits in a folder
+# named after the version; the list calls that folder Application Files\OutlookAI_<version>\. OutlookAI's
+# own files, OutlookAI*, are under LICENSE, and a file that is no program needs no entry.
+function Test-ForeignProgramFile {
+    param([string] $RelativePath)
+    $leaf = Split-Path -Leaf $RelativePath
+    return (($leaf -match '\.(dll|exe)(\.deploy)?$') -and ($leaf -notlike 'OutlookAI*'))
+}
+
+# The files the list does not name, each in the form the list would give it.
 function Get-UnnoticedPayloadFiles {
     param([string[]] $RelativePaths, [string] $NoticesText)
     $missing = @()
     foreach ($relative in $RelativePaths) {
-        $leaf = Split-Path -Leaf $relative
-        if ($leaf -notmatch '\.(dll|exe)$') { continue }
-        if ($leaf -like 'OutlookAI*') { continue }
-        if (-not [regex]::IsMatch($NoticesText, '(?mi)^  ' + [regex]::Escape($relative) + '\s')) { $missing += $relative }
+        if (-not (Test-ForeignProgramFile -RelativePath $relative)) { continue }
+        $listed = $relative -replace '^Application Files\\OutlookAI_[^\\]+\\', 'Application Files\OutlookAI_<version>\'
+        if (-not [regex]::IsMatch($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '\s')) { $missing += $listed }
     }
     return $missing
+}
+
+# Whether a tree's Installer.iss puts THIRD-PARTY-NOTICES.txt in OutlookAI's folder, as every commit
+# since Q218 (a) does. -Ref can name an older commit, whose installer carries no notices to hold to.
+function Test-InstallerCarriesNotices {
+    param([string] $InstallerText)
+    return [regex]::IsMatch($InstallerText, '(?mi)^[ \t]*Source:[ \t]*"THIRD-PARTY-NOTICES\.txt"')
 }
 
 # The runtime helper: .NET Framework 4.8, for which -r and --self-contained mean nothing - it runs on
@@ -703,8 +718,17 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Test-Case 'a name in passing, not on a line of its own, is not enough' 'Mentioned.dll' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Mentioned.dll') -NoticesText 'as Mentioned.dll says') -join ',')
     Test-Case 'OutlookAI''s own files need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('OutlookAI.dll', 'McpServer\OutlookAI.Core.dll', 'RuntimeSetup\OutlookAI.RuntimeSetup.exe') -NoticesText '').Count
     Test-Case 'nor does a file that is no program' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\appsettings.json', 'OutlookAI.vsto', 'OutlookAI.dll.manifest') -NoticesText '').Count
+    $deployNotices = "notices`n  Application Files\OutlookAI_<version>\Lib.dll.deploy     Lib 1.0     MIT`n"
+    Test-Case 'a deployment copy is named in the folder the list calls OutlookAI_<version>' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy') -NoticesText $deployNotices).Count
+    Test-Case 'one the list does not name is reported in the form the list would give it' 'Application Files\OutlookAI_<version>\Other.dll.deploy' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Other.dll.deploy') -NoticesText $deployNotices) -join ',')
+    Test-Case 'the file itself does not cover its deployment copy' 'Application Files\OutlookAI_<version>\Lib.dll.deploy' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy') -NoticesText "notices`n  Lib.dll     Lib 1.0     MIT`n") -join ',')
+    Test-Case 'OutlookAI''s own deployment copies need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\OutlookAI.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\OutlookAI.Core.dll.deploy') -NoticesText '').Count
     $realNotices = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'THIRD-PARTY-NOTICES.txt'))
-    Test-Case 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll') -NoticesText $realNotices).Count
+    Test-Case 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\System.Reflection.DispatchProxy.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
+    Test-Case 'an installer that puts the notices in OutlookAI''s folder is held to them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
+    Test-Case 'one from before Q218 (a), which does not, is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
+    Test-Case 'nor is one whose line for them is commented out' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`n; Source: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"`n")
+    Test-Case 'the repository''s Installer.iss puts them there' $true (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'))))
 
     Write-Host ''
     Write-Host '== the output directory =='
@@ -1152,15 +1176,22 @@ if ($Release -or $WithServer) {
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== Licence notices: every program file of another maker is named in THIRD-PARTY-NOTICES.txt (Q218 (a)) =='
-$publishRoot = Join-Path $sourceDir 'publish'
-$payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
-$noticesText = [System.IO.File]::ReadAllText((Join-Path $sourceDir 'THIRD-PARTY-NOTICES.txt'))
-$unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText $noticesText)
-if ($unnoticed.Count -gt 0) {
-    throw ("REFUSING TO BUILD: the installer would carry {0} program file(s) that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder, with its package's licence reproduced in full (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+$noticesPath = Join-Path $sourceDir 'THIRD-PARTY-NOTICES.txt'
+$carriesNotices = (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path $sourceDir 'Installer.iss')))) -and (Test-Path -LiteralPath $noticesPath)
+if (-not $carriesNotices) {
+    if ($Release) { throw "REFUSING TO BUILD: the installer of $commit does not put THIRD-PARTY-NOTICES.txt in OutlookAI's folder, and a release carries it (Q218 (a))." }
+    Say "  SKIPPED: the installer of $commit does not carry THIRD-PARTY-NOTICES.txt - a commit from before Q218 (a)"
 }
-$foreign = @($payloadFiles | Where-Object { ((Split-Path -Leaf $_) -match '\.(dll|exe)$') -and ((Split-Path -Leaf $_) -notlike 'OutlookAI*') })
-Say "  OK  $($foreign.Count) program file(s) of other makers, every one named there with its licence"
+else {
+    $publishRoot = Join-Path $sourceDir 'publish'
+    $payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
+    $unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
+    if ($unnoticed.Count -gt 0) {
+        throw ("REFUSING TO BUILD: the installer would carry {0} program file(s) that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder, with its package's licence reproduced in full (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+    }
+    $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
+    Say "  OK  $($foreign.Count) program file(s) of other makers, every one named there with its licence"
+}
 
 # ---------------------------------------------------------------------------------------------
 Say ''
