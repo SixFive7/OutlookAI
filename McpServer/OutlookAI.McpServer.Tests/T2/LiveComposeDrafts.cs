@@ -734,6 +734,39 @@ internal static class Q149Editor
     }
 
     /// <summary>
+    /// The document's own Normal style - Word's built-in style (<see cref="OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal"/>),
+    /// whatever its name in the user's language - as text typed into the compose window gets it: Q222 (a)'s yardstick.
+    /// </summary>
+    internal static WordStyleFacts ReadNormalStyle(object document)
+    {
+        dynamic doc = document;
+        dynamic? styles = null;
+        dynamic? style = null;
+        dynamic? font = null;
+        dynamic? format = null;
+        try
+        {
+            styles = doc.Styles;
+            style = styles.Item(OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal);
+            font = style.Font;
+            format = style.ParagraphFormat;
+            return new WordStyleFacts(
+                (string?)style.NameLocal ?? string.Empty,
+                (string?)font.Name ?? string.Empty,
+                Convert.ToDouble(font.Size, CultureInfo.InvariantCulture),
+                Convert.ToDouble(format.SpaceBefore, CultureInfo.InvariantCulture),
+                Convert.ToDouble(format.SpaceAfter, CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            Q149Com.Release(format);
+            Q149Com.Release(font);
+            Q149Com.Release(style);
+            Q149Com.Release(styles);
+        }
+    }
+
+    /// <summary>
     /// How often a direct read of the editor is tried within <see cref="ComposeSurface.DirectReadBudgetMilliseconds"/>,
     /// as the product's own direct read tries it (<c>ComposeSurface.ReadEditorDirectly</c>).
     /// </summary>

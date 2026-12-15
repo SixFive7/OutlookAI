@@ -43,6 +43,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The hidden bookmark over the quoted original of a reply or forward.</summary>
         public const string OriginalBookmark = "_MailOriginal";
 
+        /// <summary>Word's built-in Normal style (<c>WdBuiltinStyle.wdStyleNormal</c>), whatever its name in the user's language.</summary>
+        internal const int WdStyleNormal = -1;
+
         // ------------------------------------------------------------------ reading the regions
 
         /// <summary>
@@ -539,6 +542,13 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
+                if (html == null && boundary == SignatureBookmark)
+                {
+                    // Q222 (a): text written above a signature took the signature's first paragraph's format. Only once
+                    // the marker is back over the signature, and never failing the write it follows.
+                    GiveTheWrittenTextTheNormalStyle(document, writtenEnd);
+                }
+
                 return (true, null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -551,6 +561,69 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(bookmarks);
+            }
+        }
+
+        /// <summary>
+        /// Q222 (a), decided on the maintainer's behalf on 2026-11-30: text written above a signature takes the document's
+        /// Normal style, as text a person types into Outlook's compose window does - Word's Normal, no space before or after
+        /// (Q211 (b), measured 2026-11-18: 6 of 6 typed trials). Written into the region before the signature, the new
+        /// paragraphs took the format of the signature's first paragraph, "Normal (Web)" with 5 pt before and after, and
+        /// so did the blank line under them (6 of 6 of the product's drafts with a signature).
+        /// <para>
+        /// Every paragraph that ends at or before <paramref name="writtenEnd"/> - the text and the blank line, never the
+        /// signature, which starts there - gets the Normal style and loses the direct paragraph formatting it took along;
+        /// its characters keep theirs. A failure leaves the text as written, in the spacing it had: the write itself has
+        /// already succeeded, and a draft must not drop to the HTML fallback over its spacing.
+        /// </para>
+        /// </summary>
+        private static void GiveTheWrittenTextTheNormalStyle(object document, int writtenEnd)
+        {
+            if (writtenEnd <= 0)
+            {
+                return;
+            }
+
+            dynamic doc = document;
+            object? written = null;
+            object? paragraphs = null;
+            try
+            {
+                written = doc.Range(0, writtenEnd);
+                paragraphs = ((dynamic)written!).Paragraphs;
+                int count = (int)((dynamic)paragraphs!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? paragraph = null;
+                    object? range = null;
+                    try
+                    {
+                        paragraph = ((dynamic)paragraphs).Item(i);
+                        range = ((dynamic)paragraph!).Range;
+                        if ((int)((dynamic)range!).End > writtenEnd)
+                        {
+                            // The signature's first paragraph, which a range ending where it starts still reaches.
+                            continue;
+                        }
+
+                        ((dynamic)paragraph).Style = WdStyleNormal;
+                        ((dynamic)paragraph).Reset();
+                    }
+                    finally
+                    {
+                        ComObjects.Release(range);
+                        ComObjects.Release(paragraph);
+                    }
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // Best effort, as the summary says: the text is in the draft.
+            }
+            finally
+            {
+                ComObjects.Release(paragraphs);
+                ComObjects.Release(written);
             }
         }
 

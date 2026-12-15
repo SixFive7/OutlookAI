@@ -1128,6 +1128,19 @@ public sealed record WordParagraphLook(
     }
 }
 
+/// <summary>
+/// A document's own style as Word defines it - its name in the user's language, font, size and spacing: the yardstick
+/// Q222 (a)'s check holds the agent's text to (the draft's Normal style).
+/// </summary>
+public sealed record WordStyleFacts(string Name, string Font, double Size, double SpaceBefore, double SpaceAfter)
+{
+    /// <summary>One line describing the style.</summary>
+    public string Describe()
+    {
+        return string.Format(CultureInfo.InvariantCulture, "'{0}' {1} {2} pt, {3}/{4} pt", Name, Font, Size, SpaceBefore, SpaceAfter);
+    }
+}
+
 /// <summary>Compares two items as Word lays them out - the "how it looks when opened in Outlook" comparison.</summary>
 public static class Q149WordLook
 {

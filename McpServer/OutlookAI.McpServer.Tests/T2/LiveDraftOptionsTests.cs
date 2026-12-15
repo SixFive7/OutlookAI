@@ -98,6 +98,10 @@ public sealed class LiveDraftOptionsTests
             // Word's spell/grammar spans split the signature's sentence in the saved
             // HTML, so the needle is a contiguous fragment of it, not the whole marker.
             AssertBodyAboveIntactSignature(html, bodyMarker, "testhandtekening", "hub/override");
+
+            // Q222 (a): the text above the signature in the draft's own Normal style, as typed text is.
+            (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature", _output.WriteLine);
         }
         finally
         {

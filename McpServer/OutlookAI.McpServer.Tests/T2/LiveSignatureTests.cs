@@ -139,16 +139,19 @@ public sealed class LiveSignatureTests
             // Q209 (a): the text and the signature in the paragraphs above the quoted header block - before the fix
             // all 12 measured replies and forwards had them under the block's separator line, the first paragraph
             // with its top border. Read off Word's layout of the stored draft.
-            QuotedDraftLayout.AssertTextAboveTheHeaderBlock(
-                LiveOutlookTestMailer.ReadDraftLook(Hub, reply.EntryId, Marker), agentText, sig.BodyMarker, "reply with a signature", _output.WriteLine);
+            // Q222 (a): and the text in the draft's own Normal style, as typed text is - not the signature's "Normal (Web)".
+            (IReadOnlyList<WordParagraphLook> replyLook, WordStyleFacts replyNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, reply.EntryId, Marker);
+            QuotedDraftLayout.AssertTextAboveTheHeaderBlock(replyLook, agentText, sig.BodyMarker, "reply with a signature", _output.WriteLine);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(replyLook, replyNormal, agentText, sig.BodyMarker, "reply with a signature", _output.WriteLine);
 
             // ... and a forward, which Forward() lays out the same way.
             string forwardText = "Signature-steered forward " + Marker;
             DraftOutcome forward = Service.ForwardDraft(seed.EntryId, forwardText, to: Hub, display: false, signature: sig.Name);
             forwardId = forward.EntryId;
             Assert.True(forward.SignatureApplied, $"the forward's signature must apply (error: {forward.SignatureError ?? "-"})");
-            QuotedDraftLayout.AssertTextAboveTheHeaderBlock(
-                LiveOutlookTestMailer.ReadDraftLook(Hub, forward.EntryId, Marker), forwardText, sig.BodyMarker, "forward with a signature", _output.WriteLine);
+            (IReadOnlyList<WordParagraphLook> forwardLook, WordStyleFacts forwardNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, forward.EntryId, Marker);
+            QuotedDraftLayout.AssertTextAboveTheHeaderBlock(forwardLook, forwardText, sig.BodyMarker, "forward with a signature", _output.WriteLine);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(forwardLook, forwardNormal, forwardText, sig.BodyMarker, "forward with a signature", _output.WriteLine);
 
             // REPLACE branch, through the product's own path: the draft carries a _MailAutoSig
             // region from the first signature, and update_draft swaps a DIFFERENT one in. Applying the
@@ -170,6 +173,10 @@ public sealed class LiveSignatureTests
             Assert.True(agentAt2 >= 0 && agentAt2 < newSig, "agent text must stay above the signature");
             Assert.True(quoteAt2 > newSig, "quote must stay below the signature");
             _output.WriteLine($"replace branch: the first signature gone, the second once (sig@{newSig}), agent+quote intact");
+
+            // The swap writes no text, so nothing restyles it: the text must stay as Q222 (a) left it.
+            (IReadOnlyList<WordParagraphLook> swappedLook, WordStyleFacts swappedNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, swapped.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(swappedLook, swappedNormal, agentText, second.BodyMarker, "reply after its signature was swapped", _output.WriteLine);
 
             // "none" (Q157 (a)): the signature region goes; the text and the quote stay.
             UpdateDraftOutcome removed = Service.UpdateDraft(swapped.EntryId, signature: "none", display: false);
@@ -198,6 +205,10 @@ public sealed class LiveSignatureTests
             Assert.True(agentAt3 >= 0 && agentAt3 < addedAt, $"agent text must stay above the added signature (agent@{agentAt3} sig@{addedAt})");
             Assert.True(quoteAt3 > addedAt, $"the quote must stay below the added signature (sig@{addedAt} quote@{quoteAt3})");
             _output.WriteLine($"add branch: the signature added to a draft with none (sig@{addedAt}), agent+quote intact");
+
+            // Nor does the add: the text must still be in the Normal style, the added signature in its own.
+            (IReadOnlyList<WordParagraphLook> addedLook, WordStyleFacts addedNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, added.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(addedLook, addedNormal, agentText, second.BodyMarker, "reply after a signature was added", _output.WriteLine);
         }
         finally
         {

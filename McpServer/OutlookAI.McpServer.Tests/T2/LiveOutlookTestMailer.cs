@@ -4156,12 +4156,31 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static IReadOnlyList<WordParagraphLook> ReadDraftLook(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
-        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
-        {
-            Q149EditorRead read = Q149Editor.ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, Q149Editor.DirectReadIntervalMs);
-            return read.Document
-                ?? throw new InvalidOperationException("The draft's Word editor could not be had, read directly with its inspector never activated: " + Q149Editor.DescribeRead(read));
-        });
+        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, DraftEditorReadDirectly);
+    }
+
+    /// <summary>
+    /// <see cref="ReadDraftLook"/>, and the draft's own Normal style beside it (<see cref="Q149Editor.ReadNormalStyle"/>):
+    /// what Q222 (a)'s check holds the agent's text to (<see cref="QuotedDraftLayout.AssertTextInTheNormalStyle"/>).
+    /// READ-ONLY and read directly, as <see cref="ReadDraftLook"/> is; T1 <c>DraftReadPromotionTests</c> holds it to that.
+    /// </summary>
+    public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        WordStyleFacts? normal = null;
+        IReadOnlyList<WordParagraphLook> look = ReadDraftLookThrough(
+            storeDisplayName, entryIdHex, uniqueMarker, DraftEditorReadDirectly, document => normal = Q149Editor.ReadNormalStyle(document));
+        return (look, normal ?? throw new InvalidOperationException("The draft's Normal style was not read."));
+    }
+
+    /// <summary>
+    /// The layout readers' editor: read DIRECTLY, the inspector never activated, as the product's direct route reads one
+    /// in a windowed Outlook. Throws when it cannot be had - a layout check that read nothing must not pass.
+    /// </summary>
+    private static object DraftEditorReadDirectly(object inspector)
+    {
+        Q149EditorRead read = Q149Editor.ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, Q149Editor.DirectReadIntervalMs);
+        return read.Document
+            ?? throw new InvalidOperationException("The draft's Word editor could not be had, read directly with its inspector never activated: " + Q149Editor.DescribeRead(read));
     }
 
     /// <summary>
@@ -4186,7 +4205,8 @@ public static class LiveOutlookTestMailer
     /// The two readers' one body: the S3 refusal, the item re-opened by EntryID, its inspector, the editor
     /// <paramref name="editor"/> has from it, the layout, and the inspector closed discarding.
     /// </summary>
-    private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor)
+    private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(
+        string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor, Action<object>? alsoRead = null)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4219,7 +4239,9 @@ public static class LiveOutlookTestMailer
 
                 inspector = item.GetInspector;
                 document = editor(inspector!);
-                return Q149Editor.ReadLook(document);
+                List<WordParagraphLook> look = Q149Editor.ReadLook(document);
+                alsoRead?.Invoke(document);
+                return look;
             }
             finally
             {
