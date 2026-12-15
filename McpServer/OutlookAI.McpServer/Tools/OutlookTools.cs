@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OutlookAI.ComHost.Client;
@@ -157,10 +158,16 @@ internal static class ServerRuntime
 [McpServerToolType]
 public static partial class OutlookTools
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    /// <summary>
+    /// How every tool's answer is written: web defaults (camelCase), nulls left out, compact - and the two draft results
+    /// each in its own key order (<see cref="DraftResultKeyOrder"/>, question 233 (c)). Internal so T1 writes a result
+    /// with exactly these settings.
+    /// </summary>
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = false,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { DraftResultKeyOrder.Apply } },
     };
 
     // The tool description is capped by the CLIENT, not by the protocol: Claude Code cuts
