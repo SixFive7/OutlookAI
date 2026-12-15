@@ -766,6 +766,69 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void AStoreThatWouldNotOpen_CrossesTheWireWithWhatItAnswered_AndItsPosition()
+    {
+        // Question 243. Every snapshot here is get-only and rebuilt through its constructor on the parent's side, so a
+        // field the child writes and no constructor parameter takes is dropped without a word - and no T1 stand-in
+        // crosses the pipe, nor does any test machine have a store that will not open.
+        ComStoreDetail original = OutlookComSession.UnopenedStoreDetail(3, "COMException 0x80040111");
+
+        ComStoreDetail read = RoundTrip(original);
+
+        Assert.Equal("(store 3, would not open)", read.DisplayName);
+        Assert.True(read.NameUnreadable);
+        Assert.Equal("COMException 0x80040111", read.OpenFailure);
+        Assert.Equal(3, read.ProfilePosition);
+        Assert.Equal(7, RoundTrip(new ComStoreDetail("a", "b", 0, true, profilePosition: 7)).ProfilePosition);
+    }
+
+    [Fact]
+    public void AnAccountWhoseMailboxWouldNotOpen_CrossesTheWire()
+    {
+        ComAccountInfo read = RoundTrip(new ComAccountInfo("a@example.com", "A", null, null, deliveryStoreOpenFailure: "COMException 0x80040111"));
+
+        Assert.Equal("COMException 0x80040111", read.DeliveryStoreOpenFailure);
+        Assert.Equal("a@example.com", read.SmtpAddress);
+    }
+
+    [Fact]
+    public void ALocatedHitsStore_CrossesTheWire()
+    {
+        // Question 243 (c): the StoreID of the folder a hit was found in is what the hit is re-opened with.
+        ComOpenResult read = RoundTrip(new ComOpenResult("ENTRY", "subject", null, 43, storeId: "STOREID"));
+
+        Assert.Equal("STOREID", read.StoreId);
+        Assert.Equal("ENTRY", read.EntryId);
+    }
+
+    [Fact]
+    public void TheStoresAWalkCouldNotEnter_CrossTheWire_InTheTreeAndInTheSweep()
+    {
+        ComFolderTree tree = RoundTrip(new ComFolderTree(
+            Array.Empty<ComFolderInfo>(),
+            storesUnopened: new[] { new ComStoreRoot("(store 2, would not open)", null, null, nameUnreadable: true, openFailure: "COMException 0x8004011D") }));
+        ComStoreRoot unopened = Assert.Single(tree.StoresUnopened);
+        Assert.Equal("(store 2, would not open)", unopened.DisplayName);
+        Assert.Equal("COMException 0x8004011D", unopened.OpenFailure);
+
+        ComSweepResult sweep = RoundTrip(new ComSweepResult(
+            Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 4, storesUnopened: new[] { "(store 2, would not open): it answered X" }));
+        Assert.Equal("(store 2, would not open): it answered X", Assert.Single(sweep.StoresUnopened));
+
+        // And absent, an empty list - every reader reads it without a null check.
+        Assert.Empty(RoundTrip(new ComFolderTree(Array.Empty<ComFolderInfo>())).StoresUnopened);
+        Assert.Empty(RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0)).StoresUnopened);
+    }
+
+    private static T RoundTrip<T>(T original)
+    {
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        T? read = JsonSerializer.Deserialize<T>(json, ComHostProtocol.Json);
+        Assert.NotNull(read);
+        return read!;
+    }
+
+    [Fact]
     public void ComSweepResult_WithNoPerStoreCounters_RoundTripsAsEmptyNotNull()
     {
         // Every consumer reads PerStore without a null check, and "the sweep reached no

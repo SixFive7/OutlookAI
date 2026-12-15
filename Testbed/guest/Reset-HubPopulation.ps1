@@ -701,31 +701,17 @@ function Format-RestartAdvice {
 # =============================================================================================
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
+    Start-SelfTest
 
     # Compared as text with -ceq, searched with String.Contains - never -like, whose brackets are
     # wildcards (Testbed/README.md section 4b).
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:SelfTestChecks++
-        $expectedText = '<null>'
-        if ($null -ne $Expected) { $expectedText = (@($Expected) | ForEach-Object { "$_" }) -join '|' }
-        $actualText = '<null>'
-        if ($null -ne $Actual) { $actualText = (@($Actual) | ForEach-Object { "$_" }) -join '|' }
-        if ($expectedText -ceq $actualText) { Write-Host ("  OK   {0}" -f $What) }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
 
     function Test-Says {
         param([string] $What, [string[]] $Lines, [string] $Needle)
         $hit = $false
         foreach ($line in @($Lines)) { if ($null -ne $line -and $line.Contains($Needle)) { $hit = $true } }
         if (-not $hit) { Write-Host ("       (lines were: {0})" -f (@($Lines) -join ' | ')) }
-        Test-Case $What $true $hit
+        Assert-SelfTestEqual $What $true $hit
     }
 
     function New-Settings {
@@ -745,29 +731,29 @@ function Invoke-SelfTest {
     Write-Host 'Reset-HubPopulation self-test. No file, no registry, no process list, no tool, no Outlook.'
     Write-Host ''
     Write-Host '== anchors =='
-    Test-Case 'a manifest anchor reads back as itself' '2026-09-24T08:00:00Z' (ConvertTo-UtcText '2026-09-24T08:00:00Z')
-    Test-Case 'a date-only anchor is midnight UTC' '2026-08-19T00:00:00Z' (ConvertTo-UtcText '2026-08-19')
-    Test-Case 'a UTC DateTime - PowerShell 7''s reading of the same text - comes back exactly' '2026-09-24T08:00:00Z' (ConvertTo-UtcText ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc)))
-    Test-Case 'a local DateTime is converted, not reinterpreted' ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc).ToLocalTime().ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")) (ConvertTo-UtcText ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc).ToLocalTime()))
-    Test-Case 'an offset is not a UTC instant' '<null>' (ConvertTo-UtcText '2026-09-24T08:00:00+02:00')
-    Test-Case 'nor is a number' '<null>' (ConvertTo-UtcText 42)
+    Assert-SelfTestEqual 'a manifest anchor reads back as itself' '2026-09-24T08:00:00Z' (ConvertTo-UtcText '2026-09-24T08:00:00Z')
+    Assert-SelfTestEqual 'a date-only anchor is midnight UTC' '2026-08-19T00:00:00Z' (ConvertTo-UtcText '2026-08-19')
+    Assert-SelfTestEqual 'a UTC DateTime - PowerShell 7''s reading of the same text - comes back exactly' '2026-09-24T08:00:00Z' (ConvertTo-UtcText ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc)))
+    Assert-SelfTestEqual 'a local DateTime is converted, not reinterpreted' ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc).ToLocalTime().ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")) (ConvertTo-UtcText ([datetime]::SpecifyKind([datetime]'2026-09-24T08:00:00', [System.DateTimeKind]::Utc).ToLocalTime()))
+    Assert-SelfTestEqual 'an offset is not a UTC instant' $null (ConvertTo-UtcText '2026-09-24T08:00:00+02:00')
+    Assert-SelfTestEqual 'nor is a number' $null (ConvertTo-UtcText 42)
 
     Write-Host ''
     Write-Host '== the population id, off the manifest''s name =='
-    Test-Case 'corpus-<id>.jsonl names the id' 'hub-indexed' (Get-HubPopulationId 'C:\OutlookAI-Q5\corpus-hub-indexed.jsonl')
-    Test-Case 'in any case' 'hub-indexed' (Get-HubPopulationId 'C:\OutlookAI-Q5\CORPUS-hub-indexed.JSONL')
-    Test-Case 'a relative path names nothing' '<null>' (Get-HubPopulationId 'corpus-hub-indexed.jsonl')
-    Test-Case 'nor another file name' '<null>' (Get-HubPopulationId 'C:\OutlookAI-Q5\hub-indexed.jsonl')
-    Test-Case 'nor an id with a space' '<null>' (Get-HubPopulationId 'C:\OutlookAI-Q5\corpus-hub indexed.jsonl')
+    Assert-SelfTestEqual 'corpus-<id>.jsonl names the id' 'hub-indexed' (Get-HubPopulationId 'C:\OutlookAI-Q5\corpus-hub-indexed.jsonl')
+    Assert-SelfTestEqual 'in any case' 'hub-indexed' (Get-HubPopulationId 'C:\OutlookAI-Q5\CORPUS-hub-indexed.JSONL')
+    Assert-SelfTestEqual 'a relative path names nothing' $null (Get-HubPopulationId 'corpus-hub-indexed.jsonl')
+    Assert-SelfTestEqual 'nor another file name' $null (Get-HubPopulationId 'C:\OutlookAI-Q5\hub-indexed.jsonl')
+    Assert-SelfTestEqual 'nor an id with a space' $null (Get-HubPopulationId 'C:\OutlookAI-Q5\corpus-hub indexed.jsonl')
 
     Write-Host ''
     Write-Host '== the settings =='
     $fact = Read-HubSettingsFact (New-Settings)
-    Test-Case 'a test guest''s settings read cleanly' 0 $fact.Problems.Count
-    Test-Case 'the hub, the manifest and the id' 'tier@vm.invalid|C:\OutlookAI-Q5\corpus-hub-indexed.jsonl|hub-indexed' @($fact.Hub, $fact.ManifestPath, $fact.PopulationId)
-    Test-Case 'the hub in the indexed list means: wait for the index' $true $fact.Indexed
-    Test-Case 'an empty indexed list - the unindexed guest - means: do not' $false (Read-HubSettingsFact (New-Settings -Indexed @())).Indexed
-    Test-Case 'and so does an indexed list without the hub' $false (Read-HubSettingsFact (New-Settings -Indexed @('Corpus A'))).Indexed
+    Assert-SelfTestEqual 'a test guest''s settings read cleanly' 0 $fact.Problems.Count
+    Assert-SelfTestEqual 'the hub, the manifest and the id' @('tier@vm.invalid', 'C:\OutlookAI-Q5\corpus-hub-indexed.jsonl', 'hub-indexed') @($fact.Hub, $fact.ManifestPath, $fact.PopulationId)
+    Assert-SelfTestEqual 'the hub in the indexed list means: wait for the index' $true $fact.Indexed
+    Assert-SelfTestEqual 'an empty indexed list - the unindexed guest - means: do not' $false (Read-HubSettingsFact (New-Settings -Indexed @())).Indexed
+    Assert-SelfTestEqual 'and so does an indexed list without the hub' $false (Read-HubSettingsFact (New-Settings -Indexed @('Corpus A'))).Indexed
     Test-Says 'a Production profile is refused' (Read-HubSettingsFact (New-Settings -MachineProfile 'Production')).Problems 'whose hub is real mail'
     Test-Says 'settings without the manifest are refused, naming the renderer' (Read-HubSettingsFact (New-Settings -Manifest $null)).Problems 'New-LiveTestSettings.ps1'
     Test-Says 'a manifest path naming no population is refused' (Read-HubSettingsFact (New-Settings -Manifest 'C:\OutlookAI-Q5\hub.jsonl')).Problems 'names no population'
@@ -777,8 +763,8 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the manifest header =='
     $header = Read-HubManifestHeader (New-HeaderLine)
-    Test-Case 'a hub population''s header reads cleanly' 0 $header.Problems.Count
-    Test-Case 'id, seed, anchor and store' 'hub-indexed|8181|2026-09-24T08:00:00Z|tier@vm.invalid' @($header.CorpusId, $header.Seed, $header.AnchorUtc, $header.Store)
+    Assert-SelfTestEqual 'a hub population''s header reads cleanly' 0 $header.Problems.Count
+    Assert-SelfTestEqual 'id, seed, anchor and store' @('hub-indexed', '8181', '2026-09-24T08:00:00Z', 'tier@vm.invalid') @($header.CorpusId, $header.Seed, $header.AnchorUtc, $header.Store)
     Test-Says 'the bystander''s manifest is not a hub''s' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|b|1|x|p:bystander:v2|o:B <b@vm.invalid>')).Problems 'not a HUB population'
     Test-Says 'nor is the measurement corpus''s' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|vm2|7777|2026-08-19T00:00:00Z|s:short:45:200:1200')).Problems 'not a HUB population'
     Test-Says 'another format version is refused' (Read-HubManifestHeader (New-HeaderLine -Version 2)).Problems 'format version'
@@ -790,57 +776,57 @@ function Invoke-SelfTest {
     $contactsHeader = Read-HubManifestHeader (New-HeaderLine -ShapeKey $contactsKey)
     $allKindsKey = 'v1|hub-indexed|8181|2026-09-24T08:00:00Z|s:x|p:hub:v2|o:Tier <tier@vm.invalid>|u:all-kinds'
     $allKindsHeader = Read-HubManifestHeader (New-HeaderLine -ShapeKey $allKindsKey)
-    Test-Case 'a hub without a kinds marker carries no non-mail item' '' $header.UndatedKinds
-    Test-Case 'the contacts marker at the end of the key: the contacts-only hub (Q98 (f))' 'contacts|0' @($contactsHeader.UndatedKinds, $contactsHeader.Problems.Count)
-    Test-Case 'the all-kinds marker at the end of the key: the indexed guest''s hub since D62 (b)' 'all-kinds|0' @($allKindsHeader.UndatedKinds, $allKindsHeader.Problems.Count)
-    Test-Case 'a marker anywhere else is not it' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:contacts|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
-    Test-Case 'nor is the all-kinds one' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:all-kinds|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
+    Assert-SelfTestEqual 'a hub without a kinds marker carries no non-mail item' '' $header.UndatedKinds
+    Assert-SelfTestEqual 'the contacts marker at the end of the key: the contacts-only hub (Q98 (f))' @('contacts', '0') @($contactsHeader.UndatedKinds, $contactsHeader.Problems.Count)
+    Assert-SelfTestEqual 'the all-kinds marker at the end of the key: the indexed guest''s hub since D62 (b)' @('all-kinds', '0') @($allKindsHeader.UndatedKinds, $allKindsHeader.Problems.Count)
+    Assert-SelfTestEqual 'a marker anywhere else is not it' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:contacts|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
+    Assert-SelfTestEqual 'nor is the all-kinds one' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:all-kinds|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
 
     Write-Host ''
     Write-Host '== the plan =='
     $plan = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'a manifest in place: proceed' $true $plan.Proceed
-    Test-Case 'tear down by the anchor the manifest records' '2026-09-24T08:00:00Z' $plan.TeardownAnchor
-    Test-Case 'with the manifest''s own seed' 8181 $plan.Seed
-    Test-Case 'and build against now, to the second' '2026-09-24T09:15:42Z' $plan.NewAnchor
-    Test-Case 'into the settings'' hub' 'tier@vm.invalid|hub-indexed' @($plan.Store, $plan.CorpusId)
-    Test-Case '-Seed agreeing with the manifest is accepted' $true (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now).Proceed
+    Assert-SelfTestEqual 'a manifest in place: proceed' $true $plan.Proceed
+    Assert-SelfTestEqual 'tear down by the anchor the manifest records' '2026-09-24T08:00:00Z' $plan.TeardownAnchor
+    Assert-SelfTestEqual 'with the manifest''s own seed' 8181 $plan.Seed
+    Assert-SelfTestEqual 'and build against now, to the second' '2026-09-24T09:15:42Z' $plan.NewAnchor
+    Assert-SelfTestEqual 'into the settings'' hub' @('tier@vm.invalid', 'hub-indexed') @($plan.Store, $plan.CorpusId)
+    Assert-SelfTestEqual '-Seed agreeing with the manifest is accepted' $true (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now).Proceed
     Test-Says '-Seed disagreeing with it is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '7' -SkipRebuild $false -NowUtc $now).Problems 'disagrees with the manifest'
     Test-Says '-Seed that is not a number is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText 'x1' -SkipRebuild $false -NowUtc $now).Problems 'is not an integer'
     Test-Says 'a manifest of another population is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header (Read-HubManifestHeader (New-HeaderLine -CorpusId 'hub-unindexed')) -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems "records population 'hub-unindexed'"
     Test-Says 'a manifest of another store is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header (Read-HubManifestHeader (New-HeaderLine -Store 'other@vm.invalid')) -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems "records store 'other@vm.invalid'"
-    Test-Case 'the store is matched ignoring case, as the tool matches it' $true (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header (Read-HubManifestHeader (New-HeaderLine -Store 'TIER@vm.invalid')) -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Proceed
+    Assert-SelfTestEqual 'the store is matched ignoring case, as the tool matches it' $true (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header (Read-HubManifestHeader (New-HeaderLine -Store 'TIER@vm.invalid')) -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Proceed
     Test-Says 'a broken manifest is refused with its reason' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header (Read-HubManifestHeader '{ torn') -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems 'not JSON'
     $first = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now
-    Test-Case 'no manifest and -Seed: a first build' 'True|8181|<null>' @($first.Proceed, $first.Seed, $(if ($null -eq $first.TeardownAnchor) { '<null>' } else { $first.TeardownAnchor }))
+    Assert-SelfTestEqual 'no manifest and -Seed: a first build' @('True', '8181', '<null>') @($first.Proceed, $first.Seed, $(if ($null -eq $first.TeardownAnchor) { '<null>' } else { $first.TeardownAnchor }))
     Test-Says 'and it says the first-build steps come first' $first.Notes 'section 3b'
     $resume = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed ([pscustomobject]@{ Name = 'hub-indexed.20260923T070000Z.jsonl'; Seed = [long]8181; AnchorUtc = '2026-09-23T07:00:00Z' }) -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'no manifest, a torn-down one in history: rebuild with its seed' 'True|8181' @($resume.Proceed, $resume.Seed)
+    Assert-SelfTestEqual 'no manifest, a torn-down one in history: rebuild with its seed' @('True', '8181') @($resume.Proceed, $resume.Seed)
     Test-Says 'and say where the seed came from' $resume.Notes 'hub-indexed.20260923T070000Z.jsonl'
     Test-Says 'no manifest, no history, no -Seed: refused as a first build' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems 'FIRST build'
     $finish = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $true -NowUtc $now
-    Test-Case '-SkipRebuild with a manifest: finish, rebuild nothing' 'True|False' @($finish.Proceed, $finish.Rebuild)
+    Assert-SelfTestEqual '-SkipRebuild with a manifest: finish, rebuild nothing' @('True', 'False') @($finish.Proceed, $finish.Rebuild)
     Test-Says '-SkipRebuild with no manifest is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $true -NowUtc $now).Problems '-SkipRebuild finishes'
     Test-Says 'settings problems stop the plan, labelled' (Resolve-HubResetPlan -SettingsFact (Read-HubSettingsFact (New-Settings -MachineProfile 'Production')) -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems 'settings: machineProfile'
     # The non-mail kinds (D62 (b), D129): the teardown takes the manifest's own; the build follows the
     # decision for a hub that is indexed here or not, and a change between the two is said.
     $withAllKinds = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $allKindsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'an indexed hub built with all three kinds is torn down and rebuilt with them, and nothing is noted' 'True|all-kinds|all-kinds|0' @($withAllKinds.Proceed, $withAllKinds.TeardownKinds, $withAllKinds.BuildKinds, @($withAllKinds.Notes).Count)
+    Assert-SelfTestEqual 'an indexed hub built with all three kinds is torn down and rebuilt with them, and nothing is noted' @('True', 'all-kinds', 'all-kinds', '0') @($withAllKinds.Proceed, $withAllKinds.TeardownKinds, $withAllKinds.BuildKinds, @($withAllKinds.Notes).Count)
     $withContacts = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $contactsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'an indexed hub still carrying the contacts-only population: torn down as it is, rebuilt with all three kinds' 'True|contacts|all-kinds' @($withContacts.Proceed, $withContacts.TeardownKinds, $withContacts.BuildKinds)
+    Assert-SelfTestEqual 'an indexed hub still carrying the contacts-only population: torn down as it is, rebuilt with all three kinds' @('True', 'contacts', 'all-kinds') @($withContacts.Proceed, $withContacts.TeardownKinds, $withContacts.BuildKinds)
     Test-Says 'and the run says it moved' $withContacts.Notes 'carried undated contacts only (--undated-contacts); it is rebuilt with appointments, contacts and tasks'
-    Test-Case 'an indexed hub built with NONE is rebuilt with all three kinds too' 'True||all-kinds' @($plan.Proceed, $plan.TeardownKinds, $plan.BuildKinds)
+    Assert-SelfTestEqual 'an indexed hub built with NONE is rebuilt with all three kinds too' @('True', '', 'all-kinds') @($plan.Proceed, $plan.TeardownKinds, $plan.BuildKinds)
     Test-Says 'and says so' $plan.Notes 'carried no non-mail item'
     $unindexedFact = Read-HubSettingsFact (New-Settings -Indexed @())
     $strayContacts = Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $true -Header $contactsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'a hub with contacts where nothing is indexed: torn down as it is, rebuilt with none' 'True|contacts|' @($strayContacts.Proceed, $strayContacts.TeardownKinds, $strayContacts.BuildKinds)
+    Assert-SelfTestEqual 'a hub with contacts where nothing is indexed: torn down as it is, rebuilt with none' @('True', 'contacts', '') @($strayContacts.Proceed, $strayContacts.TeardownKinds, $strayContacts.BuildKinds)
     Test-Says 'and says nothing reads them there' $strayContacts.Notes 'NOT indexed here'
     $plainUnindexed = Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'an unindexed hub without them: nothing noted' '||0' @($plainUnindexed.TeardownKinds, $plainUnindexed.BuildKinds, @($plainUnindexed.Notes).Count)
-    Test-Case 'a FIRST build follows the decision: all three kinds where the hub is indexed, and no teardown kinds' 'all-kinds|' @($first.BuildKinds, $first.TeardownKinds)
-    Test-Case 'and none where it is not' '' (Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now).BuildKinds
+    Assert-SelfTestEqual 'an unindexed hub without them: nothing noted' @('', '', '0') @($plainUnindexed.TeardownKinds, $plainUnindexed.BuildKinds, @($plainUnindexed.Notes).Count)
+    Assert-SelfTestEqual 'a FIRST build follows the decision: all three kinds where the hub is indexed, and no teardown kinds' @('all-kinds', '') @($first.BuildKinds, $first.TeardownKinds)
+    Assert-SelfTestEqual 'and none where it is not' '' (Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now).BuildKinds
     $fromContactsHistory = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed ([pscustomobject]@{ Name = 'hub-indexed.x.jsonl'; Seed = [long]8181; AnchorUtc = '2026-09-23T07:00:00Z'; UndatedKinds = 'contacts' }) -SeedText '' -SkipRebuild $false -NowUtc $now
-    Test-Case 'a rebuild from history tears nothing down and builds the decided kinds' '|all-kinds' @($fromContactsHistory.TeardownKinds, $fromContactsHistory.BuildKinds)
+    Assert-SelfTestEqual 'a rebuild from history tears nothing down and builds the decided kinds' @('', 'all-kinds') @($fromContactsHistory.TeardownKinds, $fromContactsHistory.BuildKinds)
     Test-Says 'and says what the torn-down population carried' $fromContactsHistory.Notes 'carried undated contacts only'
 
     Write-Host ''
@@ -851,41 +837,41 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'hub-unindexed.20260924T070000Z.jsonl'; HeaderLine = (New-HeaderLine -CorpusId 'hub-unindexed' -Anchor '2026-09-24T07:00:00Z' -SeedJson '9') }
         [pscustomobject]@{ Name = 'hub-indexed.20260924T070000Z.jsonl'; HeaderLine = '{ torn' }
     )
-    Test-Case 'the newest readable one of THIS population is chosen' 'hub-indexed.20260923T070000Z.jsonl|8181' @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Name, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Seed)
-    Test-Case 'none of it: nothing' '<null>' (Select-NewestHistorySeed -CorpusId 'hub-other' -Entries $entries)
+    Assert-SelfTestEqual 'the newest readable one of THIS population is chosen' @('hub-indexed.20260923T070000Z.jsonl', '8181') @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Name, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Seed)
+    Assert-SelfTestEqual 'none of it: nothing' $null (Select-NewestHistorySeed -CorpusId 'hub-other' -Entries $entries)
     $contactsEntries = @([pscustomobject]@{ Name = 'hub-indexed.20260925T070000Z.jsonl'; HeaderLine = (New-HeaderLine -Anchor '2026-09-25T07:00:00Z' -ShapeKey $contactsKey) })
-    Test-Case 'a torn-down manifest says which non-mail kinds its hub carried' '|contacts' @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).UndatedKinds, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $contactsEntries).UndatedKinds)
+    Assert-SelfTestEqual 'a torn-down manifest says which non-mail kinds its hub carried' @('', 'contacts') @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).UndatedKinds, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $contactsEntries).UndatedKinds)
     $historyName = Format-HubHistoryName -CorpusId 'hub-indexed' -AnchorText '2026-09-24T08:00:00Z'
-    Test-Case 'a torn-down manifest is kept as <id>.<anchor>.jsonl' 'hub-indexed.20260924T080000Z.jsonl' $historyName
-    Test-Case 'which Copy-FromGuest.ps1 never takes for a live manifest' $false ($historyName.StartsWith('corpus-', [System.StringComparison]::OrdinalIgnoreCase))
+    Assert-SelfTestEqual 'a torn-down manifest is kept as <id>.<anchor>.jsonl' 'hub-indexed.20260924T080000Z.jsonl' $historyName
+    Assert-SelfTestEqual 'which Copy-FromGuest.ps1 never takes for a live manifest' $false ($historyName.StartsWith('corpus-', [System.StringComparison]::OrdinalIgnoreCase))
 
     Write-Host ''
     Write-Host '== moving the torn-down manifest - held for a moment is retried, nothing else =='
     $soon = $now.AddSeconds(60)
     $held = [System.IO.IOException]::new('The process cannot access the file because it is being used by another process.', $script:SharingViolationHResult)
-    Test-Case 'a sharing violation before the deadline is tried again' $true (Test-ManifestMoveRetryable -Exception $held -NowUtc $now -DeadlineUtc $soon)
-    Test-Case 'and so is a lock violation' $true (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('locked', $script:LockViolationHResult)) -NowUtc $now -DeadlineUtc $soon)
-    Test-Case 'as PowerShell hands it over - wrapped in a MethodInvocationException' $true (Test-ManifestMoveRetryable -Exception ([System.Management.Automation.MethodInvocationException]::new('Exception calling "Move" with "2" argument(s)', $held)) -NowUtc $now -DeadlineUtc $soon)
-    Test-Case 'not once the deadline has passed' $false (Test-ManifestMoveRetryable -Exception $held -NowUtc $soon -DeadlineUtc $soon)
-    Test-Case 'a target that already exists is not retried' $false (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('exists', -2147024713)) -NowUtc $now -DeadlineUtc $soon)
-    Test-Case 'nor a missing manifest' $false (Test-ManifestMoveRetryable -Exception ([System.IO.FileNotFoundException]::new('gone')) -NowUtc $now -DeadlineUtc $soon)
-    Test-Case 'nor anything that is not an I/O failure' $false (Test-ManifestMoveRetryable -Exception ([System.UnauthorizedAccessException]::new('denied')) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'a sharing violation before the deadline is tried again' $true (Test-ManifestMoveRetryable -Exception $held -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'and so is a lock violation' $true (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('locked', $script:LockViolationHResult)) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'as PowerShell hands it over - wrapped in a MethodInvocationException' $true (Test-ManifestMoveRetryable -Exception ([System.Management.Automation.MethodInvocationException]::new('Exception calling "Move" with "2" argument(s)', $held)) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'not once the deadline has passed' $false (Test-ManifestMoveRetryable -Exception $held -NowUtc $soon -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'a target that already exists is not retried' $false (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('exists', -2147024713)) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'nor a missing manifest' $false (Test-ManifestMoveRetryable -Exception ([System.IO.FileNotFoundException]::new('gone')) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'nor anything that is not an I/O failure' $false (Test-ManifestMoveRetryable -Exception ([System.UnauthorizedAccessException]::new('denied')) -NowUtc $now -DeadlineUtc $soon)
 
     Write-Host ''
     Write-Host '== the corpus tool''s arguments =='
-    Test-Case 'teardown' 'corpus-teardown|--population|hub|--store|tier@vm.invalid|--allow-store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T08:00:00Z|--manifest|C:\m\corpus-hub-indexed.jsonl' (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
-    Test-Case 'build' 'corpus-build|--population|hub|--store|tier@vm.invalid|--allow-store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z|--manifest|C:\m\corpus-hub-indexed.jsonl' (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
-    Test-Case 'the plan sheet - pure, so no allowlist and no manifest' 'corpus-plan|--population|hub|--store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z' (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
-    Test-Case 'the index wait - read-only, so no allowlist' 'corpus-indexed|--population|hub|--store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z|--manifest|C:\m\corpus-hub-indexed.jsonl|--wait-seconds|900' (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900)
+    Assert-SelfTestEqual 'teardown' @('corpus-teardown', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T08:00:00Z', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
+    Assert-SelfTestEqual 'build' @('corpus-build', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
+    Assert-SelfTestEqual 'the plan sheet - pure, so no allowlist and no manifest' @('corpus-plan', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z') (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
+    Assert-SelfTestEqual 'the index wait - read-only, so no allowlist' @('corpus-indexed', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--manifest', 'C:\m\corpus-hub-indexed.jsonl', '--wait-seconds', '900') (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900)
     # Assigned first: the function returns its list as ONE object, and piping a variable is what
     # enumerates it.
     $spaced = Get-HubToolArgument -Verb 'corpus-plan' -Store 'Tier Hub' -CorpusId 'h' -SeedValue 1 -Anchor 'a' -ManifestPath 'm'
-    Test-Case 'a store name with a space is one argument' 3 @($spaced | Where-Object { $_ -ceq 'Tier Hub' -or $_ -ceq '--store' -or $_ -ceq 'h' }).Count
-    Test-Case 'and the list is exactly as long as its parts' 11 @($spaced).Count
-    Test-Case 'a contacts-only hub: its teardown says so - it is part of the shape' 'corpus-teardown|--population|hub|--store|tier@vm.invalid|--allow-store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T08:00:00Z|--undated-contacts|--manifest|C:\m\corpus-hub-indexed.jsonl' (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'contacts')
-    Test-Case 'an all-kinds hub: every verb says so' 'corpus-build|--population|hub|--store|tier@vm.invalid|--allow-store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z|--all-kinds|--manifest|C:\m\corpus-hub-indexed.jsonl' (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
-    Test-Case 'the plan sheet as well' 'corpus-plan|--population|hub|--store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z|--all-kinds' (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
-    Test-Case 'and the index wait' 'corpus-indexed|--population|hub|--store|tier@vm.invalid|--corpus-id|hub-indexed|--seed|8181|--anchor|2026-09-24T09:15:42Z|--all-kinds|--manifest|C:\m\corpus-hub-indexed.jsonl|--wait-seconds|900' (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900 -UndatedKinds 'all-kinds')
+    Assert-SelfTestEqual 'a store name with a space is one argument' 3 @($spaced | Where-Object { $_ -ceq 'Tier Hub' -or $_ -ceq '--store' -or $_ -ceq 'h' }).Count
+    Assert-SelfTestEqual 'and the list is exactly as long as its parts' 11 @($spaced).Count
+    Assert-SelfTestEqual 'a contacts-only hub: its teardown says so - it is part of the shape' @('corpus-teardown', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T08:00:00Z', '--undated-contacts', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'contacts')
+    Assert-SelfTestEqual 'an all-kinds hub: every verb says so' @('corpus-build', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
+    Assert-SelfTestEqual 'the plan sheet as well' @('corpus-plan', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds') (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
+    Assert-SelfTestEqual 'and the index wait' @('corpus-indexed', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl', '--wait-seconds', '900') (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900 -UndatedKinds 'all-kinds')
     $unknownKinds = $null
     try { [void](Get-HubToolArgument -Verb 'corpus-plan' -Store 's' -CorpusId 'h' -SeedValue 1 -Anchor 'a' -ManifestPath 'm' -UndatedKinds 'everything') } catch { $unknownKinds = $_.Exception.Message }
     Test-Says 'an unknown kinds value is refused, not dropped' @($unknownKinds) 'Unknown undated kinds'
@@ -893,14 +879,14 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the run level - every Outlook start NOT elevated where the hub is indexed =='
     Test-Says 'an indexed hub refuses to -Execute elevated, and says how to run it' (Test-HubRunLevel -Indexed $true -Elevated $true -Execute $true) '-RunLevel Limited'
-    Test-Case 'NOT elevated it proceeds' 0 (Test-HubRunLevel -Indexed $true -Elevated $false -Execute $true).Count
-    Test-Case 'a dry run starts no Outlook and is never refused for it' 0 (Test-HubRunLevel -Indexed $true -Elevated $true -Execute $false).Count
-    Test-Case 'an unindexed hub may run elevated, as it did on 2026-10-03' 0 (Test-HubRunLevel -Indexed $false -Elevated $true -Execute $true).Count
+    Assert-SelfTestEqual 'NOT elevated it proceeds' 0 (Test-HubRunLevel -Indexed $true -Elevated $false -Execute $true).Count
+    Assert-SelfTestEqual 'a dry run starts no Outlook and is never refused for it' 0 (Test-HubRunLevel -Indexed $true -Elevated $true -Execute $false).Count
+    Assert-SelfTestEqual 'an unindexed hub may run elevated, as it did on 2026-10-03' 0 (Test-HubRunLevel -Indexed $false -Elevated $true -Execute $true).Count
 
     Write-Host ''
     Write-Host '== the one Quit - mailbox-safety rule 7 =='
     $clean = @([pscustomobject]@{ Store = 'tier@vm.invalid'; Count = 0 }, [pscustomobject]@{ Store = 'bystander@vm.invalid'; Count = -1 })
-    Test-Case 'our own account-less Outlook, nothing open, Outboxes empty or absent: quit' 0 (Test-QuitPrecondition -ProfileName 'CorpusProfile' -ExpectedProfile 'CorpusProfile' -RunningPids @(4242) -StartedPid 4242 -InspectorCount 0 -Outboxes $clean).Count
+    Assert-SelfTestEqual 'our own account-less Outlook, nothing open, Outboxes empty or absent: quit' 0 (Test-QuitPrecondition -ProfileName 'CorpusProfile' -ExpectedProfile 'CorpusProfile' -RunningPids @(4242) -StartedPid 4242 -InspectorCount 0 -Outboxes $clean).Count
     Test-Says 'the tier profile''s Outlook is never quit' (Test-QuitPrecondition -ProfileName 'OutlookAI-Tier' -ExpectedProfile 'CorpusProfile' -RunningPids @(4242) -StartedPid 4242 -InspectorCount 0 -Outboxes $clean) 'quits no other'
     Test-Says 'nor an Outlook that is not the process it started' (Test-QuitPrecondition -ProfileName 'CorpusProfile' -ExpectedProfile 'CorpusProfile' -RunningPids @(4242, 5151) -StartedPid 4242 -InspectorCount 0 -Outboxes $clean) 'pid(s) 4242, 5151'
     Test-Says 'an open item window refuses' (Test-QuitPrecondition -ProfileName 'CorpusProfile' -ExpectedProfile 'CorpusProfile' -RunningPids @(4242) -StartedPid 4242 -InspectorCount 1 -Outboxes $clean) 'item window(s) are open'
@@ -910,7 +896,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== ImportPRF =='
-    Test-Case 'absent everywhere: fine' 0 (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = '' })).Count
+    Assert-SelfTestEqual 'absent everywhere: fine' 0 (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = '' })).Count
     Test-Says 'set anywhere: refused, with the remedy' (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = '' }, [pscustomobject]@{ Path = 'HKCU:\x\17.0\Outlook\Setup'; Value = 'C:\p.prf' })) '-ClearImportPrf -Execute'
     Test-Says 'unreadable: refused - fail-closed' (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = $null })) 'could not be read'
 
@@ -918,28 +904,26 @@ function Invoke-SelfTest {
     Write-Host '== the frontier margin =='
     $newest = [datetime]::SpecifyKind([datetime]'2026-09-24T09:14:42', [System.DateTimeKind]::Utc)
     $winter = Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::FromHours(1)) -NowUtc ([datetime]::SpecifyKind([datetime]'2026-09-24T09:35:00', [System.DateTimeKind]::Utc))
-    Test-Case 'W. Europe in winter: 55 minutes from the newest item, 34 of them left' 'True|55|2026-09-24T10:09:42Z|34' @($winter.Discriminates, $winter.MarginMinutes, $winter.DeadlineUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), $winter.MinutesLeft)
-    Test-Case 'in summer: 115' 115 (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::FromHours(2)) -NowUtc $newest).MarginMinutes
-    Test-Case 'west of UTC the size of the offset counts, not its sign' 295 (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::FromHours(-5)) -NowUtc $newest).MarginMinutes
-    Test-Case 'on UTC it cannot tell at all' $false (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::Zero) -NowUtc $newest).Discriminates
-    Test-Case 'the newest item comes off the plan sheet' '2026-09-24T09:14:42Z' (Get-NewestFromPlanText "  items                 : 56`r`n  received range        : 2024-10-02T11:00:00Z .. 2026-09-24T09:14:42Z`r`n")
-    Test-Case 'and a sheet without one gives nothing' '<null>' (Get-NewestFromPlanText 'items : 56')
+    Assert-SelfTestEqual 'W. Europe in winter: 55 minutes from the newest item, 34 of them left' @('True', '55', '2026-09-24T10:09:42Z', '34') @($winter.Discriminates, $winter.MarginMinutes, $winter.DeadlineUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), $winter.MinutesLeft)
+    Assert-SelfTestEqual 'in summer: 115' 115 (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::FromHours(2)) -NowUtc $newest).MarginMinutes
+    Assert-SelfTestEqual 'west of UTC the size of the offset counts, not its sign' 295 (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::FromHours(-5)) -NowUtc $newest).MarginMinutes
+    Assert-SelfTestEqual 'on UTC it cannot tell at all' $false (Get-FrontierWindow -NewestUtc $newest -UtcOffset ([timespan]::Zero) -NowUtc $newest).Discriminates
+    Assert-SelfTestEqual 'the newest item comes off the plan sheet' '2026-09-24T09:14:42Z' (Get-NewestFromPlanText "  items                 : 56`r`n  received range        : 2024-10-02T11:00:00Z .. 2026-09-24T09:14:42Z`r`n")
+    Assert-SelfTestEqual 'and a sheet without one gives nothing' $null (Get-NewestFromPlanText 'items : 56')
 
     Write-Host ''
     Write-Host '== what it says when Outlook is in the way =='
     $advice = Format-RestartAdvice -Then 'run this again.'
     Test-Says 'restart the guest through Restart-Guest.ps1, from the host' @($advice) 'Testbed/host/Restart-Guest.ps1 -VMName <this guest> -Execute'
-    Test-Case 'and never through a raw shutdown command' $false ($advice.Contains('shutdown /r') -or $advice.Contains('Invoke-Command'))
+    Assert-SelfTestEqual 'and never through a raw shutdown command' $false ($advice.Contains('shutdown /r') -or $advice.Contains('Invoke-Command'))
     Test-Says 'and never kill Outlook' @($advice) 'NEVER taskkill OUTLOOK.EXE'
 
     Write-Host ''
     Write-Host '== how it attaches to the Outlook it quits =='
     $quitBody = @([System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Close-HubOutlook' }, $true))[0].Body.Extent.Text
-    Test-Case 'through the attach the scripts share, Connect-RunningOutlook, and no attach of its own' 'True|False|False' ('{0}|{1}|{2}' -f $quitBody.Contains('$attach = Connect-RunningOutlook'), $quitBody.Contains('GetActiveObject('), $quitBody.Contains('New-Object -ComObject'))
-    Test-Case 'and it says which way it attached' 'True|True' ('{0}|{1}' -f $quitBody.Contains("Write-LogLine '  attached through the Running Object Table'"), $quitBody.Contains("Write-LogLine '  not in the Running Object Table - attached through the class factory'"))
+    Assert-SelfTestEqual 'through the attach the scripts share, Connect-RunningOutlook, and no attach of its own' 'True|False|False' ('{0}|{1}|{2}' -f $quitBody.Contains('$attach = Connect-RunningOutlook'), $quitBody.Contains('GetActiveObject('), $quitBody.Contains('New-Object -ComObject'))
+    Assert-SelfTestEqual 'and it says which way it attached' 'True|True' ('{0}|{1}' -f $quitBody.Contains("Write-LogLine '  attached through the Running Object Table'"), $quitBody.Contains("Write-LogLine '  not in the Running Object Table - attached through the class factory'"))
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine stands in for them:'
     Write-Host '  * the guest guard (Assert-TestbedGuest), which runs only once this self-test has exited'
@@ -948,13 +932,15 @@ function Invoke-SelfTest {
     Write-Host '  * the one graceful Quit - never yet run by any script here - and OUTLOOK.EXE leaving after it'
     Write-Host '  * corpus-teardown, corpus-build and corpus-indexed against a real hub, and the index taking it in'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
+
+# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
+# the script on a program's first stderr line (Q78), and the self-test asserts through the shared
+# assertions (Q232 (1)). Both are helpers the scripts share, dot-sourced from ScriptHelpers.ps1 beside
+# this script (Q154, Q166 (b), decision 215 (a)), which says why; Testbed/README.md step 4a stages the
+# two together. It defines functions and does nothing else, so it may come before the guard.
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
@@ -966,12 +952,6 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # For vmadmin on a guest it returns without a word.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
-
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1 beside this script (Q154, Q166 (b), decision 215 (a)), which
-# says why; Testbed/README.md step 4a stages the two together.
-. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 <# Runs one corpus verb, logs and echoes everything it says, and returns its exit code and text. #>
 function Invoke-HubTool {

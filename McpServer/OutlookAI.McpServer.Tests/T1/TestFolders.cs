@@ -80,9 +80,12 @@ internal static class TestFolders
     /// </summary>
     internal static ComStoreDetail WithRoot(ComStoreDetail d)
     {
+        // A store that would not open (question 243) has no root to read: it keeps none, and keeps what it answered.
         return new ComStoreDetail(
             d.DisplayName, d.StoreId, d.ExchangeStoreType, d.IsCachedExchange, d.NameUnreadable, d.FilePath,
-            d.MappingSignatureHex, d.ExchangeProfileSectionHex, d.OwnName, d.RootFolderEntryId ?? RootEntryId(d.DisplayName));
+            d.MappingSignatureHex, d.ExchangeProfileSectionHex, d.OwnName,
+            d.OpenFailure != null ? null : d.RootFolderEntryId ?? RootEntryId(d.DisplayName),
+            d.OpenFailure, d.ProfilePosition);
     }
 
     /// <summary>Every detail given its root folder entry id.</summary>

@@ -15,6 +15,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Keeps <paramref name="reading"/>, taken at <paramref name="readUtc"/>, in place of the last one.</summary>
         void Write(McpClientStatusReading reading, DateTime readUtc);
+
+        /// <summary>Forgets the reading, after a write that may have changed what an app holds.</summary>
+        void Forget();
     }
 
     /// <summary>
@@ -42,6 +45,8 @@ namespace OutlookAI.Core.AddIn
                     bool answered = key.GetValue(AddInServerContract.McpClientsStatusAnsweredValueName) is int a && a != 0;
                     string? problem = Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
                     string registerAi = key.GetValue(AddInServerContract.McpClientsStatusRegisterAiValueName) as string ?? "";
+                    string? version = Blank(key.GetValue(AddInServerContract.McpClientsStatusVersionValueName) as string);
+                    bool takes = key.GetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName) is int o && o != 0;
                     var readings = new List<McpClientReading>();
                     foreach (string client in McpClients.All)
                     {
@@ -57,11 +62,12 @@ namespace OutlookAI.Core.AddIn
                                 Blank(c?.GetValue(AddInServerContract.McpClientStatusClientPathValueName) as string),
                                 null,
                                 Blank(c?.GetValue(AddInServerContract.McpClientStatusErrorValueName) as string),
-                                advice.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)));
+                                advice.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries),
+                                Blank(c?.GetValue(AddInServerContract.McpClientStatusToolApprovalValueName) as string)));
                         }
                     }
 
-                    reading = new McpClientStatusReading(registerAi, answered, problem, readings);
+                    reading = new McpClientStatusReading(registerAi, answered, problem, readings, version, takes);
                     return true;
                 }
             }
@@ -95,12 +101,15 @@ namespace OutlookAI.Core.AddIn
                             c.SetValue(AddInServerContract.McpClientStatusClientPathValueName, r?.ClientPath ?? "", RegistryValueKind.String);
                             c.SetValue(AddInServerContract.McpClientStatusErrorValueName, r?.Error ?? "", RegistryValueKind.String);
                             c.SetValue(AddInServerContract.McpClientStatusAdviceValueName, r == null ? "" : string.Join(";", r.AdviceCodes), RegistryValueKind.String);
+                            c.SetValue(AddInServerContract.McpClientStatusToolApprovalValueName, r?.CodexToolApproval ?? "", RegistryValueKind.String);
                         }
                     }
 
                     key.SetValue(AddInServerContract.McpClientsStatusAnsweredValueName, reading.Answered ? 1 : 0, RegistryValueKind.DWord);
                     key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusRegisterAiValueName, reading.RegisterAi ?? "", RegistryValueKind.String);
+                    key.SetValue(AddInServerContract.McpClientsStatusVersionValueName, reading.Version ?? "", RegistryValueKind.String);
+                    key.SetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName, reading.TakesCodexOptions ? 1 : 0, RegistryValueKind.DWord);
                     // Last, so a reader that comes between the writes finds the older time, not a mix.
                     key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,
                         DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
@@ -110,6 +119,12 @@ namespace OutlookAI.Core.AddIn
             {
                 System.Diagnostics.Debug.WriteLine("MCP client status write: " + ex.Message);
             }
+        }
+
+        /// <inheritdoc/>
+        public void Forget()
+        {
+            Invalidate();
         }
 
         /// <summary>

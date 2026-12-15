@@ -525,126 +525,122 @@ function Resolve-IdentityPstPath {
 }
 
 function Invoke-SelfTest {
-    $script:pass = 0; $script:fail = 0
-    function Check([string] $what, [bool] $ok) {
-        if ($ok) { $script:pass++; Write-Host "  PASS  $what" } else { $script:fail++; Write-Host "  FAIL  $what" }
-    }
+    Start-SelfTest
     $tokens = @{ '{{PROFILE_NAME}}' = 'OutlookAI-Tier'; '{{ACCOUNT_NAME}}' = 'OutlookAI identity sink'; '{{POP3_HOST}}' = '127.0.0.1'; '{{SMTP_HOST}}' = '127.0.0.1'
                  '{{POP3_USER}}' = 'identity'; '{{EMAIL_ADDRESS}}' = 'identity@vm.invalid'; '{{DISPLAY_NAME}}' = 'OutlookAI Identity'; '{{POP3_PORT}}' = '110'; '{{SMTP_PORT}}' = '25' }
     $template = [IO.File]::ReadAllText($TemplatePath)
     $prf = Get-RenderedIdentityPrf -TemplateText $template -Tokens $tokens
     # String.Contains, never -like: every .prf header is [bracketed], and -like reads brackets as
     # a character class - Testbed/README.md section 4b says why that once passed for the wrong reason.
-    Check 'rendered .prf appends to the tier profile' ($prf.Contains("ProfileName=OutlookAI-Tier`r`n") -and $prf.Contains("OverwriteProfile=Append`r`n"))
-    Check 'rendered .prf names no DefaultStore' (-not $prf.Contains('DefaultStore='))
-    Check 'rendered .prf lists no service (no PST, no second address book)' ([regex]::Matches($prf, '(?m)^Service\d+=').Count -eq 0)
-    Check 'rendered .prf carries exactly one internet account, POP3' ($prf.Contains("Account1=I_Mail`r`n") -and -not $prf.Contains('Account2='))
-    Check 'rendered .prf carries the identity address and is not the default account' ($prf.Contains("EmailAddress=identity@vm.invalid`r`n") -and $prf.Contains("DefaultAccount=FALSE`r`n"))
-    Check 'rendered .prf is CRLF throughout' (-not ($prf -replace "`r`n", '').Contains("`n"))
+    Assert-SelfTestTrue 'rendered .prf appends to the tier profile' ($prf.Contains("ProfileName=OutlookAI-Tier`r`n") -and $prf.Contains("OverwriteProfile=Append`r`n"))
+    Assert-SelfTestTrue 'rendered .prf names no DefaultStore' (-not $prf.Contains('DefaultStore='))
+    Assert-SelfTestTrue 'rendered .prf lists no service (no PST, no second address book)' ([regex]::Matches($prf, '(?m)^Service\d+=').Count -eq 0)
+    Assert-SelfTestTrue 'rendered .prf carries exactly one internet account, POP3' ($prf.Contains("Account1=I_Mail`r`n") -and -not $prf.Contains('Account2='))
+    Assert-SelfTestTrue 'rendered .prf carries the identity address and is not the default account' ($prf.Contains("EmailAddress=identity@vm.invalid`r`n") -and $prf.Contains("DefaultAccount=FALSE`r`n"))
+    Assert-SelfTestTrue 'rendered .prf is CRLF throughout' (-not ($prf -replace "`r`n", '').Contains("`n"))
     $threw = $false; try { $null = Get-RenderedIdentityPrf -TemplateText 'X={{MISSING_TOKEN}}' -Tokens @{} } catch { $threw = $true }
-    Check 'an unsubstituted token refuses' $threw
+    Assert-SelfTestTrue 'an unsubstituted token refuses' $threw
 
     $hex = '0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E00000000'
     $pathBytes = [Text.Encoding]::Unicode.GetBytes('C:\OutlookAI-Tier\identity.pst')
     $eid = [byte[]]((ConvertFrom-HexString $hex) + $pathBytes + [byte[]](0, 0))
-    Check 'hex round-trips' ((ConvertTo-HexString (ConvertFrom-HexString 'A0ff01')) -eq 'A0FF01')
+    Assert-SelfTestTrue 'hex round-trips' ((ConvertTo-HexString (ConvertFrom-HexString 'A0ff01')) -eq 'A0FF01')
     $threw = $false; try { $null = ConvertFrom-HexString 'ABC' } catch { $threw = $true }
-    Check 'odd-length hex refuses' $threw
-    Check 'a PST EntryID naming the path is accepted' (Test-StoreEntryIdNamesPath -EntryId $eid -Path 'c:\outlookai-tier\IDENTITY.pst')
-    Check 'a PST EntryID naming another path is refused' (-not (Test-StoreEntryIdNamesPath -EntryId $eid -Path 'C:\OutlookAI-Tier\Outlook.pst'))
+    Assert-SelfTestTrue 'odd-length hex refuses' $threw
+    Assert-SelfTestTrue 'a PST EntryID naming the path is accepted' (Test-StoreEntryIdNamesPath -EntryId $eid -Path 'c:\outlookai-tier\IDENTITY.pst')
+    Assert-SelfTestTrue 'a PST EntryID naming another path is refused' (-not (Test-StoreEntryIdNamesPath -EntryId $eid -Path 'C:\OutlookAI-Tier\Outlook.pst'))
 
     $rows = @([pscustomobject]@{ KeyName = '00000001'; Clsid = $Pop3Clsid; Email = 'tier@vm.invalid' },
               [pscustomobject]@{ KeyName = '00000002'; Clsid = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'; Email = $null },
               [pscustomobject]@{ KeyName = '00000004'; Clsid = $Pop3Clsid; Email = 'identity@vm.invalid' })
-    Check 'the one POP3 account with the address is selected' ((Select-IdentityAccountRow -Rows $rows -Email 'identity@vm.invalid').Row.KeyName -eq '00000004')
-    Check 'no such account refuses' ($null -ne (Select-IdentityAccountRow -Rows $rows -Email 'nobody@vm.invalid').Refusal)
-    Check 'the match is case-sensitive, as the tests compare it' ($null -ne (Select-IdentityAccountRow -Rows $rows -Email 'IDENTITY@vm.invalid').Refusal)
+    Assert-SelfTestTrue 'the one POP3 account with the address is selected' ((Select-IdentityAccountRow -Rows $rows -Email 'identity@vm.invalid').Row.KeyName -eq '00000004')
+    Assert-SelfTestTrue 'no such account refuses' ($null -ne (Select-IdentityAccountRow -Rows $rows -Email 'nobody@vm.invalid').Refusal)
+    Assert-SelfTestTrue 'the match is case-sensitive, as the tests compare it' ($null -ne (Select-IdentityAccountRow -Rows $rows -Email 'IDENTITY@vm.invalid').Refusal)
     $dupes = @($rows) + @([pscustomobject]@{ KeyName = '00000006'; Clsid = $Pop3Clsid; Email = 'identity@vm.invalid' })
-    Check 'two accounts with the address refuse' ($null -ne (Select-IdentityAccountRow -Rows $dupes -Email 'identity@vm.invalid').Refusal)
+    Assert-SelfTestTrue 'two accounts with the address refuse' ($null -ne (Select-IdentityAccountRow -Rows $dupes -Email 'identity@vm.invalid').Refusal)
     $notPop = @([pscustomobject]@{ KeyName = '00000004'; Clsid = '{ED475420-B0D6-11D2-8C3B-00104B2A6676}'; Email = 'identity@vm.invalid' })
-    Check 'a non-POP3 account with the address refuses' ($null -ne (Select-IdentityAccountRow -Rows $notPop -Email 'identity@vm.invalid').Refusal)
+    Assert-SelfTestTrue 'a non-POP3 account with the address refuses' ($null -ne (Select-IdentityAccountRow -Rows $notPop -Email 'identity@vm.invalid').Refusal)
 
     $tier = [pscustomobject]@{ Name = 'OutlookAI tier sink'; DeliveryPath = 'C:\OutlookAI-Tier\Outlook.pst'; DeliveryStoreId = 'AA'; DraftsOk = $true }
     $good = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\identity.pst'; DeliveryStoreId = 'BB'; DraftsOk = $true }
     $shared = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\Outlook.pst'; DeliveryStoreId = 'AA'; DraftsOk = $true }
     $null1 = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = $null; DeliveryStoreId = $null; DraftsOk = $false }
-    Check 'own store, distinct from the tier account''s: no problems' ((@(Get-IdentityVerdict -Accounts @($tier, $good) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -eq 0)
-    Check 'bound to the tier store (what the .prf alone produces): refused' ((@(Get-IdentityVerdict -Accounts @($tier, $shared) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
-    Check 'NULL delivery store: refused' ((@(Get-IdentityVerdict -Accounts @($tier, $null1) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
-    Check 'identity account missing: refused' ((@(Get-IdentityVerdict -Accounts @($tier) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
+    Assert-SelfTestTrue 'own store, distinct from the tier account''s: no problems' ((@(Get-IdentityVerdict -Accounts @($tier, $good) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -eq 0)
+    Assert-SelfTestTrue 'bound to the tier store (what the .prf alone produces): refused' ((@(Get-IdentityVerdict -Accounts @($tier, $shared) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
+    Assert-SelfTestTrue 'NULL delivery store: refused' ((@(Get-IdentityVerdict -Accounts @($tier, $null1) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
+    Assert-SelfTestTrue 'identity account missing: refused' ((@(Get-IdentityVerdict -Accounts @($tier) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
 
     # The delivery FOLDER (Docs/live-tier-on-the-vm.md section 4.1, step 6, defect 4). Both guests'
     # identity account was bound to the PST's non-IPM ROOT: an EntryID ending 22010000, node 0x122.
     $uid = '0000000038A1BB1005E5101AA1BB08002B2A56C2'
     $rootHex = $uid + '22010000'
-    Check 'a PST folder EntryID carries its node id in its last four bytes, little-endian' ((Get-PstFolderNid (ConvertFrom-HexString $rootHex)) -eq 0x122)
-    Check 'an EntryID of another shape has no PST node id' ($null -eq (Get-PstFolderNid (ConvertFrom-HexString ('00' * 46))))
+    Assert-SelfTestTrue 'a PST folder EntryID carries its node id in its last four bytes, little-endian' ((Get-PstFolderNid (ConvertFrom-HexString $rootHex)) -eq 0x122)
+    Assert-SelfTestTrue 'an EntryID of another shape has no PST node id' ($null -eq (Get-PstFolderNid (ConvertFrom-HexString ('00' * 46))))
     $why = Get-DeliveryFolderRefusal -EntryIdHex $rootHex -Name '' -Visible $false
-    Check 'the measured binding - the PST''s ROOT - is refused, by name' ($null -ne $why -and $why.Contains('non-IPM ROOT'))
-    Check 'even if it were named and reported visible' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $rootHex -Name 'Inbox' -Visible $true))
-    Check 'Top of Outlook data file is not an Inbox either' ((Get-DeliveryFolderRefusal -EntryIdHex ($uid + '22800000') -Name 'identity@vm.invalid' -Visible $true).Contains('IPM subtree root'))
-    Check 'nor the search root' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex ($uid + '42800000') -Name 'Search Root' -Visible $true))
-    Check 'no Inbox at all is refused, and says why' ((Get-DeliveryFolderRefusal -EntryIdHex '' -Name '' -Visible $false).Contains('FOLDER_IPM_INBOX_VALID'))
+    Assert-SelfTestTrue 'the measured binding - the PST''s ROOT - is refused, by name' ($null -ne $why -and $why.Contains('non-IPM ROOT'))
+    Assert-SelfTestTrue 'even if it were named and reported visible' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $rootHex -Name 'Inbox' -Visible $true))
+    Assert-SelfTestTrue 'Top of Outlook data file is not an Inbox either' ((Get-DeliveryFolderRefusal -EntryIdHex ($uid + '22800000') -Name 'identity@vm.invalid' -Visible $true).Contains('IPM subtree root'))
+    Assert-SelfTestTrue 'nor the search root' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex ($uid + '42800000') -Name 'Search Root' -Visible $true))
+    Assert-SelfTestTrue 'no Inbox at all is refused, and says why' ((Get-DeliveryFolderRefusal -EntryIdHex '' -Name '' -Visible $false).Contains('FOLDER_IPM_INBOX_VALID'))
     $inboxHex = $uid + 'A2800000'
-    Check 'a named, visible folder of its own is accepted' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $true))
-    Check 'a nameless one is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name ' ' -Visible $true))
-    Check 'an invisible one is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $false))
-    Check 'a visibility nobody established is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $null))
-    Check 'hex that is not hex is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex 'XYZ1' -Name 'Inbox' -Visible $true))
-    Check 'a folder whose parent chain reaches the root folder is visible' (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('ROOT') -RootEntryId 'root')
-    Check 'at any depth' (Test-FolderIsVisible -Name 'Projects' -AncestorEntryIds @('INBOX', 'ROOT') -RootEntryId 'ROOT')
-    Check 'a chain that ends before the root is not' (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('NONIPMROOT', $null) -RootEntryId 'ROOT'))
-    Check 'nor a nameless folder, nor one whose root would not read' ((-not (Test-FolderIsVisible -Name '' -AncestorEntryIds @('ROOT') -RootEntryId 'ROOT')) -and (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('ROOT') -RootEntryId '')))
-    Check 'a delivery-folder refusal fails the verdict' ((@(Get-IdentityVerdict -Accounts @($tier, $good) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst' -DeliveryFolderRefusal $why) -join ' ').Contains('delivery FOLDER'))
+    Assert-SelfTestTrue 'a named, visible folder of its own is accepted' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $true))
+    Assert-SelfTestTrue 'a nameless one is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name ' ' -Visible $true))
+    Assert-SelfTestTrue 'an invisible one is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $false))
+    Assert-SelfTestTrue 'a visibility nobody established is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $inboxHex -Name 'Inbox' -Visible $null))
+    Assert-SelfTestTrue 'hex that is not hex is refused' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex 'XYZ1' -Name 'Inbox' -Visible $true))
+    Assert-SelfTestTrue 'a folder whose parent chain reaches the root folder is visible' (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('ROOT') -RootEntryId 'root')
+    Assert-SelfTestTrue 'at any depth' (Test-FolderIsVisible -Name 'Projects' -AncestorEntryIds @('INBOX', 'ROOT') -RootEntryId 'ROOT')
+    Assert-SelfTestTrue 'a chain that ends before the root is not' (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('NONIPMROOT', $null) -RootEntryId 'ROOT'))
+    Assert-SelfTestTrue 'nor a nameless folder, nor one whose root would not read' ((-not (Test-FolderIsVisible -Name '' -AncestorEntryIds @('ROOT') -RootEntryId 'ROOT')) -and (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('ROOT') -RootEntryId '')))
+    Assert-SelfTestTrue 'a delivery-folder refusal fails the verdict' ((@(Get-IdentityVerdict -Accounts @($tier, $good) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst' -DeliveryFolderRefusal $why) -join ' ').Contains('delivery FOLDER'))
     $absentDrafts = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\identity.pst'; DeliveryStoreId = 'BB'; DraftsOk = $false; DraftsAbsent = $true }
-    Check 'Drafts not designated is not a failure - new_draft makes it' ((@(Get-IdentityVerdict -Accounts @($tier, $absentDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -eq 0)
+    Assert-SelfTestTrue 'Drafts not designated is not a failure - new_draft makes it' ((@(Get-IdentityVerdict -Accounts @($tier, $absentDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -eq 0)
     $brokenDrafts = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\identity.pst'; DeliveryStoreId = 'BB'; DraftsOk = $false; DraftsAbsent = $false }
-    Check 'a designated Drafts that will not open is' ((@(Get-IdentityVerdict -Accounts @($tier, $brokenDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
+    Assert-SelfTestTrue 'a designated Drafts that will not open is' ((@(Get-IdentityVerdict -Accounts @($tier, $brokenDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
 
     # The mint (Q87 (a)). Every input below is the MEASURED shape of 2026-09-27 on OAI-UNINDEXED, and
     # each refusal has its control beside it.
     $minted = 'C:\OutlookAI-Tier\Outlook Data File - IdentityMint.pst'
     $before = @('Outlook Data File - CorpusProfile.pst', 'Outlook.pst')
-    Check 'the mint preflight passes the measured guest: no import pending, a new profile name, ForcePSTPath there (the control)' ($null -eq (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true))
+    Assert-SelfTestTrue 'the mint preflight passes the measured guest: no import pending, a new profile name, ForcePSTPath there (the control)' ($null -eq (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true))
     $why = Get-MintPreflightRefusal -ImportPrf 'C:\OutlookAI-Tier\identity-account.prf' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true
-    Check 'a pending ImportPRF - CP-09-ADDIN-READY on both guests - refuses the mint, and says how to complete it' ($null -ne $why -and $why.Contains('ImportPRF') -and $why.Contains('-CancelLogonPrompt'))
-    Check 'a mint profile that already exists refuses (/PIM would open it, not mint)' ((Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $true -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true).Contains('already exists'))
-    Check 'no ForcePSTPath refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath '' -ForcePstPathExists $false))
-    Check 'a ForcePSTPath that is not there refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\Nowhere' -ForcePstPathExists $false))
+    Assert-SelfTestTrue 'a pending ImportPRF - CP-09-ADDIN-READY on both guests - refuses the mint, and says how to complete it' ($null -ne $why -and $why.Contains('ImportPRF') -and $why.Contains('-CancelLogonPrompt'))
+    Assert-SelfTestTrue 'a mint profile that already exists refuses (/PIM would open it, not mint)' ((Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $true -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true).Contains('already exists'))
+    Assert-SelfTestTrue 'no ForcePSTPath refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath '' -ForcePstPathExists $false))
+    Assert-SelfTestTrue 'a ForcePSTPath that is not there refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\Nowhere' -ForcePstPathExists $false))
 
     $one = @([pscustomobject]@{ FilePath = $minted; IsDefault = $true })
-    Check 'the measured minted store is found: the one default store, a new file in ForcePSTPath (the control)' ((Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Row.FilePath -eq $minted)
-    Check 'and ForcePSTPath compares without its case or a trailing backslash' ($null -eq (Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'c:\outlookai-tier\').Refusal)
+    Assert-SelfTestTrue 'the measured minted store is found: the one default store, a new file in ForcePSTPath (the control)' ((Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Row.FilePath -eq $minted)
+    Assert-SelfTestTrue 'and ForcePSTPath compares without its case or a trailing backslash' ($null -eq (Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'c:\outlookai-tier\').Refusal)
     $two = @($one) + @([pscustomobject]@{ FilePath = 'C:\OutlookAI-Tier\Outlook.pst'; IsDefault = $false })
-    Check 'a mint profile holding two stores refuses' ($null -ne (Select-MintedStore -Stores $two -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
-    Check 'a store that is not the default refuses' ($null -ne (Select-MintedStore -Stores @([pscustomobject]@{ FilePath = $minted; IsDefault = $false }) -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
-    Check 'a store outside ForcePSTPath refuses' ($null -ne (Select-MintedStore -Stores @([pscustomobject]@{ FilePath = 'C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst'; IsDefault = $true }) -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
+    Assert-SelfTestTrue 'a mint profile holding two stores refuses' ($null -ne (Select-MintedStore -Stores $two -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
+    Assert-SelfTestTrue 'a store that is not the default refuses' ($null -ne (Select-MintedStore -Stores @([pscustomobject]@{ FilePath = $minted; IsDefault = $false }) -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
+    Assert-SelfTestTrue 'a store outside ForcePSTPath refuses' ($null -ne (Select-MintedStore -Stores @([pscustomobject]@{ FilePath = 'C:\Users\vmadmin\Documents\Outlook Files\Outlook.pst'; IsDefault = $true }) -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
     $old = Select-MintedStore -Stores @([pscustomobject]@{ FilePath = 'C:\OutlookAI-Tier\OUTLOOK.PST'; IsDefault = $true }) -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier'
-    Check 'a file that was there before the start - the tier store, say - refuses, whatever its case' ($null -ne $old.Refusal -and $old.Refusal.Contains('before the /PIM start'))
-    Check 'no store at all refuses' ($null -ne (Select-MintedStore -Stores @() -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
+    Assert-SelfTestTrue 'a file that was there before the start - the tier store, say - refuses, whatever its case' ($null -ne $old.Refusal -and $old.Refusal.Contains('before the /PIM start'))
+    Assert-SelfTestTrue 'no store at all refuses' ($null -ne (Select-MintedStore -Stores @() -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
 
     $empty = @('Deleted Items', 'Inbox', 'Outbox', 'Sent Items', 'Calendar', 'Contacts', 'Journal', 'Notes', 'Tasks', 'Drafts', 'RSS Feeds') | ForEach-Object { [pscustomobject]@{ Path = $_; Items = 0 } }
-    Check 'the measured minted store - every folder empty - may be attached (the control)' ($null -eq (Get-MintItemsRefusal -Folders $empty -Truncated $false))
+    Assert-SelfTestTrue 'the measured minted store - every folder empty - may be attached (the control)' ($null -eq (Get-MintItemsRefusal -Folders $empty -Truncated $false))
     $withItem = @($empty) + @([pscustomobject]@{ Path = 'Inbox/Sub'; Items = 1 })
     $why = Get-MintItemsRefusal -Folders $withItem -Truncated $false
-    Check 'one item anywhere refuses, and names the folder' ($null -ne $why -and $why.Contains('Inbox/Sub=1'))
-    Check 'a count that would not read refuses' ($null -ne (Get-MintItemsRefusal -Folders (@($empty) + @([pscustomobject]@{ Path = 'Calendar'; Items = $null })) -Truncated $false))
-    Check 'a walk that stopped at its limit refuses' ($null -ne (Get-MintItemsRefusal -Folders $empty -Truncated $true))
-    Check 'no folder counted refuses' ($null -ne (Get-MintItemsRefusal -Folders @() -Truncated $false))
+    Assert-SelfTestTrue 'one item anywhere refuses, and names the folder' ($null -ne $why -and $why.Contains('Inbox/Sub=1'))
+    Assert-SelfTestTrue 'a count that would not read refuses' ($null -ne (Get-MintItemsRefusal -Folders (@($empty) + @([pscustomobject]@{ Path = 'Calendar'; Items = $null })) -Truncated $false))
+    Assert-SelfTestTrue 'a walk that stopped at its limit refuses' ($null -ne (Get-MintItemsRefusal -Folders $empty -Truncated $true))
+    Assert-SelfTestTrue 'no folder counted refuses' ($null -ne (Get-MintItemsRefusal -Folders @() -Truncated $false))
 
     $record = [pscustomobject]@{ MintProfile = 'IdentityMint'; MintedPath = $minted }
-    Check 'the identity store is the minted file the record names, when -PstPath is not given' ((Resolve-IdentityPstPath -BoundPath '' -MintRecord $record).Path -eq $minted)
-    Check '-PstPath wins over the record' ((Resolve-IdentityPstPath -BoundPath 'D:\x.pst' -MintRecord $record).Path -eq 'D:\x.pst')
-    Check 'a record from -Phase Mint alone - nothing minted yet - refuses' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord ([pscustomobject]@{ MintProfile = 'IdentityMint' })).Refusal)
-    Check 'no record and no -PstPath refuses - there is no default path any more' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord $null).Refusal)
+    Assert-SelfTestTrue 'the identity store is the minted file the record names, when -PstPath is not given' ((Resolve-IdentityPstPath -BoundPath '' -MintRecord $record).Path -eq $minted)
+    Assert-SelfTestTrue '-PstPath wins over the record' ((Resolve-IdentityPstPath -BoundPath 'D:\x.pst' -MintRecord $record).Path -eq 'D:\x.pst')
+    Assert-SelfTestTrue 'a record from -Phase Mint alone - nothing minted yet - refuses' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord ([pscustomobject]@{ MintProfile = 'IdentityMint' })).Refusal)
+    Assert-SelfTestTrue 'no record and no -PstPath refuses - there is no default path any more' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord $null).Refusal)
     # The MEASURED delivery folder of the minted store, read from the tier profile: its Inbox, PST node
     # id 0x8082 - accepted by the same rule that refuses the AddStoreEx store's root.
-    Check 'the minted store''s measured Inbox (node 0x8082) is a delivery folder nothing refuses' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex '0000000006BC1DA715E59C419E92901D3513E13682800000' -Name 'Inbox' -Visible $true))
+    Assert-SelfTestTrue 'the minted store''s measured Inbox (node 0x8082) is a delivery folder nothing refuses' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex '0000000006BC1DA715E59C419E92901D3513E13682800000' -Name 'Inbox' -Visible $true))
 
     Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed. The guest halves - the import, AddStoreEx, the COM reads and whether Outlook honours the bound values - are what -Phase proves, not this." -f $script:pass, $script:fail)
-    if ($script:fail -gt 0) { exit 1 }
-    exit 0
+    Write-Host 'The guest halves - the import, AddStoreEx, the COM reads and whether Outlook honours the bound values - are what -Phase proves, not this.'
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }

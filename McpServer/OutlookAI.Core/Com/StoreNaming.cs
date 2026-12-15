@@ -62,6 +62,29 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Opening text of the label of a store that would not open at all (question 243): <c>Stores.Item(i)</c>
+        /// itself failed, so there is no store object to read a name from. Public for the same reason as
+        /// <see cref="UnnamedStorePrefix"/>.
+        /// </summary>
+        public const string UnopenedStorePrefix = "(store ";
+
+        /// <summary>
+        /// The label for the store at 1-based <paramref name="profilePosition"/> in <c>Namespace.Stores</c> that would not
+        /// open - <c>(store 3, would not open)</c>. Like an unnamed store's label it names the store by its position, the
+        /// one thing about it that can still be told, and is not a name to scope by.
+        /// </summary>
+        public static string LabelForUnopenedStore(int profilePosition)
+        {
+            if (profilePosition < 1)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(profilePosition), "Store positions are 1-based, as Namespace.Stores is.");
+            }
+
+            return UnopenedStorePrefix + profilePosition.ToString(CultureInfo.InvariantCulture) + ", would not open)";
+        }
+
+        /// <summary>
         /// Whether <paramref name="storeName"/> is one of these labels rather than a real
         /// display name. Used to answer a caller that passed a label back as a scope, and to
         /// keep labels out of the "Known stores:" enumeration a refusal offers as remedies.

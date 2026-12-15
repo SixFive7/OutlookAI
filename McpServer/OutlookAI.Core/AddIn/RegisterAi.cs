@@ -58,7 +58,9 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// RegisterAI.exe, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as
     /// browserai"), which the installer puts in <c>{app}\RegisterAI\</c> - started directly, never
-    /// through a shell, with no window, stdin closed and both pipes read as UTF-8.
+    /// through a shell, with no window, stdin closed, both pipes read as UTF-8 and its own folder as the
+    /// working directory. Only a file named <c>RegisterAI.exe</c>, given by its full path, is ever started
+    /// (<see cref="MayStart"/>).
     /// <para>
     /// <b>IT IS NEVER ENDED HERE.</b> RegisterAI starts each client with <c>Process.Start</c>, and
     /// Windows holds a new process's first thread suspended until the call that creates it returns: a
@@ -112,7 +114,29 @@ namespace OutlookAI.Core.AddIn
         /// <inheritdoc/>
         public bool Exists
         {
-            get { return IsFullPath(Executable) && File.Exists(Executable); }
+            get { return MayStart(Executable) && File.Exists(Executable); }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="path"/> is one this class may start at all: a full path - never a bare
+        /// name looked for on PATH or in a working directory - whose file name is <see cref="FileName"/>.
+        /// The build vets this class as the one that starts RegisterAI, and only RegisterAI (the
+        /// coordinator's rule of 2026-12-15, after stream S listed it): any other program is refused, so the
+        /// tests run their stand-in under that name.
+        /// </summary>
+        public static bool MayStart(string path)
+        {
+            if (!IsFullPath(path))
+                return false;
+            try
+            {
+                return string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (ArgumentException)
+            {
+                // A path .NET Framework cannot take apart names no file this could start.
+                return false;
+            }
         }
 
         /// <summary>
@@ -135,6 +159,9 @@ namespace OutlookAI.Core.AddIn
         {
             if (arguments == null)
                 throw new ArgumentNullException(nameof(arguments));
+
+            if (IsFullPath(Executable) && !MayStart(Executable))
+                return new RegisterAiRun(null, "", "", false, "'" + Executable + "' was refused: OutlookAI starts RegisterAI.exe this way and no other program");
 
             if (!Exists)
                 return new RegisterAiRun(null, "", "", false, "'" + Executable + "' is not there");

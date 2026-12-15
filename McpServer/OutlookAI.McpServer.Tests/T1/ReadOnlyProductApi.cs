@@ -50,6 +50,14 @@ internal static class ReadOnlyProductApi
         // The shared COM plumbing the live helpers call since S5b (the survey's A05 and T14): starting or attaching to
         // Outlook counts as a read (S7/D17), and releasing a COM reference changes no data.
         ["OutlookAI.Core.Com.OutlookAutomation"] = "starts or attaches to Outlook and finds a store by its name; it changes no data",
+        // The one walk over Outlook's store list (question 243 (b), 2026-11-30), which the find-by-name above and the live
+        // mailer's identity reading walk with: it fetches each store, keeps what one that would not open answered, and
+        // releases what it fetched.
+        ["OutlookAI.Core.Com.StoreWalker"] = "walks Outlook's store list: fetches each store and releases it; it changes no data",
+        ["OutlookAI.Core.Com.StoreSlot"] = "one position of a store walk: the store, or what it answered when it would not open",
+        ["OutlookAI.Core.Com.IStoreList"] = "reads Outlook's store list: its count and the store at a position",
+        ["OutlookAI.Core.Com.ComStoreList"] = "reads Outlook's store list: its count and the store at a position",
+        ["OutlookAI.Core.Com.StoreOpenFailures"] = Data,
         ["OutlookAI.Core.AddIn.ComObjects"] = "releases a COM reference, compares two by identity and describes a failure; it changes no data",
         ["OutlookAI.Core.Com.ComSpecialFolderStore"] = "the resolver's view of one store: reads its type and its folder ids",
 

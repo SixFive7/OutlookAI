@@ -35,6 +35,11 @@ public sealed class McpClientStatusCacheTests
             ReadUtc = readUtc;
             Writes++;
         }
+
+        public void Forget()
+        {
+            Reading = null;
+        }
     }
 
     private sealed class Rig
@@ -196,5 +201,7 @@ public sealed class McpClientStatusCacheTests
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc) => throw new IOException("the key is locked");
 
         public void Write(McpClientStatusReading reading, DateTime readUtc) => throw new IOException("the key is locked");
+
+        public void Forget() => throw new IOException("the key is locked");
     }
 }
