@@ -265,10 +265,11 @@ namespace OutlookAI.Core.Services
         private static readonly TimeSpan StoreDetailsCacheTtl = TimeSpan.FromMinutes(5);
 
         /// <summary>
-        /// How long a store list in which a store would not open is reused (question 243): a store that would not open
-        /// was seen to open again after Outlook restarted, so health and the refusals ask again soon instead of telling
-        /// about a failure for five minutes after it is gone - and not on every call, because a store that will not
-        /// open can be slow to say so.
+        /// How long a store list in which a store would not open is reused (question 243): what made it fail can clear
+        /// while this server runs - a server comes back, a permission is given back - so health and the refusals ask
+        /// again after half a minute instead of telling about a failure for five minutes after it is gone; and not on
+        /// every call, because each re-read fetches every store again, that one included. A choice, not a measurement:
+        /// no test machine has a store that will not open.
         /// </summary>
         private static readonly TimeSpan StoreListingWithUnopenedCacheTtl = TimeSpan.FromSeconds(30);
 
@@ -8325,7 +8326,7 @@ namespace OutlookAI.Core.Services
         {
             return unopened == null || unopened.Count == 0
                 ? null
-                : unopened.Select(s => s.DisplayName + ": " + StoreOpenFailures.Describe(s.OpenFailure)).ToList();
+                : unopened.Select(s => StoreOpenFailures.Line(s.DisplayName, s.OpenFailure)).ToList();
         }
 
         /// <summary>
@@ -8533,31 +8534,20 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeStoreProbeFailure(Exception ex, int budgetMs)
         {
-            if (ex == null)
+            switch (SortStoreListFailure(ex, out string cause))
             {
-                throw new ArgumentNullException(nameof(ex));
+                case StoreListFailure.NoAnswer:
+                    return "Outlook is running but did not answer within "
+                        + (budgetMs / 1000).ToString(CultureInfo.InvariantCulture)
+                        + "s when asked for its stores (" + cause + "). It may be busy, showing a dialog, or not "
+                        + "responding; search still returns indexed results meanwhile.";
+                case StoreListFailure.NotAttached:
+                    return "Outlook is running but OutlookAI could not attach to it to read its store list (" + cause
+                        + "). Search still returns indexed results meanwhile.";
+                default:
+                    return "Outlook is running but OutlookAI could not read its store list: " + cause
+                        + ". Search still returns indexed results meanwhile.";
             }
-
-            if (ex is TimeoutException)
-            {
-                return "Outlook is running but did not answer within "
-                    + (budgetMs / 1000).ToString(CultureInfo.InvariantCulture)
-                    + "s when asked for its stores (" + ex.GetType().Name + "). It may be busy, showing a dialog, or not "
-                    + "responding; search still returns indexed results meanwhile.";
-            }
-
-            if (ex is OutlookUnavailableException)
-            {
-                return "Outlook is running but OutlookAI could not attach to it to read its store list ("
-                    + (string.IsNullOrEmpty(ex.Message) ? ex.GetType().Name : ex.Message.TrimEnd('.'))
-                    + "). Search still returns indexed results meanwhile.";
-            }
-
-            return "Outlook is running but OutlookAI could not read its store list: "
-                + (ex is System.Runtime.InteropServices.COMException
-                    ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
-                    : ex.GetType().Name + (string.IsNullOrEmpty(ex.Message) ? string.Empty : " (" + ex.Message + ")"))
-                + ". Search still returns indexed results meanwhile.";
         }
 
         /// <summary>The stores of <paramref name="listing"/> that would not open, for health's payload. Pure.</summary>

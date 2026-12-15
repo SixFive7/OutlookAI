@@ -38,7 +38,8 @@ public static partial class OutlookTools
         + "path (for reading) with its item counts - exact name matches first, then folders whose path ends with the "
         + "text (so 'Projects/2026' finds 2026 inside Projects), then names containing it. Names match "
         + "case-insensitively. When several folders match, pick by store and path; if that does not settle it, ASK "
-        + "THE USER - never guess between folders that share a name. No match means no such folder: list_folders "
+        + "THE USER - never guess between folders that share a name. No match means no such folder, unless "
+        + "storesUnopened names a store Outlook could not open, which was not looked in: list_folders "
         + "shows the whole tree, and create_folder makes a new one.\n\n"
         + "Needs Outlook (starts it headless if needed); walks the same tree list_folders does.")]
     public static async Task<CallToolResult> FindFolder(

@@ -13,9 +13,9 @@ namespace OutlookAI.Core.Com
     /// known of it is its position in the profile's store list and the error it answered with, and those are what
     /// name it. One more thing can be told without a registry read or a second MAPI session, which the decision
     /// ruled out: whose mailbox it is, when it is an account's own delivery store - but only when exactly one store
-    /// would not open and exactly one account's delivery store would not open either, because the object model
-    /// gives no link between an account and a store's position, and a guess between two would name the wrong
-    /// mailbox. Never measured against a real store that will not open: no test machine has one.
+    /// would not open and exactly one account's delivery store would not open either, with the same failure, because
+    /// the object model gives no link between an account and a store's position, and a guess between two would name
+    /// the wrong mailbox. Never measured against a real store that will not open: no test machine has one.
     /// </para>
     /// </summary>
     public static class StoreOpenFailures
@@ -74,6 +74,15 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each: the
+        /// search sweep's, list_folders' and find_folder's <c>storesUnopened</c>.
+        /// </summary>
+        public static string Line(string label, string? failure)
+        {
+            return label + ": " + Describe(failure);
+        }
+
         /// <summary>The stores of <paramref name="stores"/> that would not open, in profile order.</summary>
         public static IReadOnlyList<ComStoreDetail> Unopened(IReadOnlyList<ComStoreDetail>? stores)
         {
@@ -108,18 +117,22 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The account whose own mailbox the store that would not open is: only when exactly one store of
-        /// <paramref name="stores"/> would not open and exactly one account's delivery store would not open
-        /// either; null otherwise.
+        /// <paramref name="stores"/> would not open, exactly one account's delivery store would not open either, and
+        /// the two answered with the same failure; null otherwise. Two failures that differ are two different
+        /// stores' as likely as one's, so they name nobody.
         /// </summary>
         public static string? AccountOfUnopenedStore(IReadOnlyList<ComStoreDetail>? stores, IReadOnlyList<ComAccountInfo>? accounts)
         {
-            if (Unopened(stores).Count != 1)
+            IReadOnlyList<ComStoreDetail> unopened = Unopened(stores);
+            if (unopened.Count != 1 || accounts == null)
             {
                 return null;
             }
 
-            IReadOnlyList<string> candidates = AccountsWithUnopenedMailbox(accounts);
-            return candidates.Count == 1 ? candidates[0] : null;
+            List<ComAccountInfo> failed = accounts.Where(a => a.DeliveryStoreOpenFailure != null).ToList();
+            return failed.Count == 1 && string.Equals(failed[0].DeliveryStoreOpenFailure, unopened[0].OpenFailure, StringComparison.Ordinal)
+                ? AccountName(failed[0])
+                : null;
         }
 
         /// <summary>
@@ -142,14 +155,14 @@ namespace OutlookAI.Core.Com
             {
                 lines.Add("Store " + PositionText(store, total) + " of the profile would not open: " + Describe(store.OpenFailure)
                     + (account != null ? ". It is the mailbox of the account '" + account + "'" : string.Empty)
-                    + ". Its mail is left out of every answer until Outlook can open it again.");
+                    + ". Mail only that store holds is left out of every answer until Outlook can open it again.");
             }
 
             IReadOnlyList<string> candidates = AccountsWithUnopenedMailbox(accounts);
             if (account == null && candidates.Count > 0)
             {
                 lines.Add("The account(s) whose own mailbox would not open: " + string.Join(", ", candidates.Select(c => "'" + c + "'"))
-                    + ". Which of the stores above is whose cannot be told from Outlook's object model.");
+                    + ". Outlook's object model does not tell which store above, if any, is whose.");
             }
 
             return lines;

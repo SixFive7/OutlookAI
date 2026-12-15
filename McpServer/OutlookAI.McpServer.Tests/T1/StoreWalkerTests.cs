@@ -105,8 +105,8 @@ public sealed class StoreWalkerTests
     [Fact]
     public void TheWalkIsLazy_ACallerThatStopsEarly_FetchesNoStoreAfterIt()
     {
-        // Find-by-name, the folder-by-id walk and the sweep's deadline all stop early, and a store that will not
-        // open can be slow to say so: no store after the stop may be fetched.
+        // Find-by-name, the folder-by-id walk and the sweep's deadline all stop early: no store after the stop may
+        // be fetched, for each fetch is one more call into a store that may not open.
         FakeStores stores = new FakeStores(5);
 
         foreach (StoreSlot slot in StoreWalker.Walk(stores))
@@ -224,7 +224,39 @@ public sealed class StoreWalkerTests
         Assert.Equal(2, lines.Count);
         Assert.DoesNotContain("It is the mailbox", lines[0], StringComparison.Ordinal);
         Assert.Contains("'one@example.com', 'two@example.com'", lines[1], StringComparison.Ordinal);
-        Assert.Contains("cannot be told", lines[1], StringComparison.Ordinal);
+        Assert.Contains("does not tell which store above, if any, is whose", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OneStoreAndOneAccountsMailbox_ThatFailedDifferently_AreNotPaired()
+    {
+        // Store 3 answers MAPI_E_LOGON_FAILED; the one account whose mailbox would not open answered
+        // MAPI_E_NETWORK_ERROR. Two different failures are as likely two different stores' as one's.
+        IReadOnlyList<ComStoreDetail> stores = Listing(unopenedAt: 3);
+        IReadOnlyList<ComAccountInfo> accounts = new[]
+        {
+            Account("alice@example.com", opened: true),
+            new ComAccountInfo("shared@example.com", "Shared", null, null, deliveryStoreOpenFailure: "COMException 0x80040115"),
+        };
+
+        Assert.Null(StoreOpenFailures.AccountOfUnopenedStore(stores, accounts));
+        IReadOnlyList<string> lines = StoreOpenFailures.DescribeUnopened(stores, accounts);
+        Assert.Equal(2, lines.Count);
+        Assert.DoesNotContain("It is the mailbox", lines[0], StringComparison.Ordinal);
+        Assert.Contains("'shared@example.com'", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStoreThatWouldNotOpen_IsSaidToHideOnlyTheMailItAloneHolds()
+    {
+        // The store that would not open may be the second entry of a mailbox whose first opened - an Exchange
+        // mailbox's online entry beside its cached one - so what is lost is what only it holds, not "its mail".
+        string line = Assert.Single(StoreOpenFailures.DescribeUnopened(Listing(unopenedAt: 2), null));
+
+        Assert.EndsWith("Mail only that store holds is left out of every answer until Outlook can open it again.", line, StringComparison.Ordinal);
+        Assert.Equal(
+            "(store 2, would not open): " + StoreOpenFailures.Describe("COMException 0x80040111"),
+            StoreOpenFailures.Line("(store 2, would not open)", "COMException 0x80040111"));
     }
 
     [Fact]

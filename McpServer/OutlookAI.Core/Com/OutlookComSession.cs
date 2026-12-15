@@ -2111,8 +2111,8 @@ namespace OutlookAI.Core.Com
                 int unnamed = 0;
                 try
                 {
-                    // Every store fetched ONCE for the whole listing (question 243 (b)) - it was three times, and a
-                    // store that will not open can be slow to say so.
+                    // Every store fetched ONCE for the whole listing (question 243 (b)) - it was three times, each
+                    // one more call into a store that will not open.
                     using HeldStores held = HoldStoreEntries(stores);
 
                     // One mailbox in two store entries - its own cached store and the online entry
@@ -2129,12 +2129,18 @@ namespace OutlookAI.Core.Com
 
                         ComStoreDetail entry = held.Entries[k];
 
-                        // A store that will not open has no tree to walk and no ID to match a scope by: it is
-                        // reported beside the tree with what it answered (question 243), never dropped silently.
+                        // A store that will not open has no tree to walk and no ID to match a scope by: an unscoped
+                        // listing reports it beside the tree with what it answered (question 243), never dropped
+                        // silently. A scoped one is about the one store it names, which opened - store_id was
+                        // resolved against the stores that did - so another store's failure is not its to report.
                         if (entry.OpenFailure != null)
                         {
-                            unopenedStores.Add(new ComStoreRoot(
-                                entry.DisplayName, null, null, nameUnreadable: true, openFailure: entry.OpenFailure));
+                            if (storeEntryId == null)
+                            {
+                                unopenedStores.Add(new ComStoreRoot(
+                                    entry.DisplayName, null, null, nameUnreadable: true, openFailure: entry.OpenFailure));
+                            }
+
                             continue;
                         }
 
@@ -2842,7 +2848,7 @@ namespace OutlookAI.Core.Com
                                 unopened.Skipped = DefaultSweepFolders.Length;
                                 skipped += DefaultSweepFolders.Length;
                                 buckets.Add(unopened);
-                                storesUnopened.Add(entry.DisplayName + ": " + StoreOpenFailures.Describe(entry.OpenFailure));
+                                storesUnopened.Add(StoreOpenFailures.Line(entry.DisplayName, entry.OpenFailure));
                             }
 
                             continue;

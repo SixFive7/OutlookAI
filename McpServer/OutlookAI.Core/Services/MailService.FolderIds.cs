@@ -205,7 +205,7 @@ namespace OutlookAI.Core.Services
                 return string.Empty;
             }
 
-            return " " + UnopenedStoresSentence(unopened)
+            return " " + UnopenedStoresSentence(stores)
                 + " A store that will not open shows no ID, so the ID may be " + (unopened.Count == 1 ? "that store's" : "one of theirs") + ".";
         }
 
@@ -221,14 +221,17 @@ namespace OutlookAI.Core.Services
                 return string.Empty;
             }
 
-            return " " + UnopenedStoresSentence(unopened)
+            return " " + UnopenedStoresSentence(listing)
                 + " The " + what + " may be in " + (unopened.Count == 1 ? "it" : "one of them") + ", which nothing can look into until it opens.";
         }
 
-        /// <summary>"'(store 3, would not open)' would not open: ..." for each store given. Pure.</summary>
-        private static string UnopenedStoresSentence(IReadOnlyList<ComStoreDetail> unopened)
+        /// <summary>
+        /// Health's sentence for each store of <paramref name="listing"/> that would not open - "Store 3 (of 5) of the
+        /// profile would not open: ..." - without the accounts, which a refusal does not stop to ask for. Pure.
+        /// </summary>
+        private static string UnopenedStoresSentence(IReadOnlyList<ComStoreDetail>? listing)
         {
-            return string.Join(" ", unopened.Select(s => "'" + s.DisplayName + "' would not open: " + StoreOpenFailures.Describe(s.OpenFailure) + "."));
+            return string.Join(" ", StoreOpenFailures.DescribeUnopened(listing, accounts: null));
         }
 
         /// <summary>"The stores here are: 'A' (S...), 'B' (S...)." - capped, for a refusal.</summary>
@@ -280,11 +283,26 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>What stopped a read of Outlook's store list: health and a store_id refusal both sort it this one way.</summary>
+        internal enum StoreListFailure
+        {
+            /// <summary>The wait for Outlook's answer ran out (<see cref="TimeoutException"/>).</summary>
+            NoAnswer,
+
+            /// <summary>OutlookAI could not attach to Outlook (<see cref="OutlookUnavailableException"/>).</summary>
+            NotAttached,
+
+            /// <summary>Outlook answered, with an error.</summary>
+            Failed,
+        }
+
         /// <summary>
-        /// Why Outlook's store list could not be read, for a store_id refusal, in words: a wait given up on as one, a COM
-        /// failure decoded, anything else by its type. Pure and public so T1 pins the wording.
+        /// Sorts <paramref name="ex"/>, from a read of Outlook's store list, and gives its <paramref name="cause"/> in
+        /// words (question 243 (d)): the wait's exception type for <see cref="StoreListFailure.NoAnswer"/>, the reason
+        /// the attach gave for <see cref="StoreListFailure.NotAttached"/>, and for <see cref="StoreListFailure.Failed"/> a
+        /// COM failure decoded or anything else by its type and message. Pure.
         /// </summary>
-        public static string DescribeStoreListUnavailable(Exception ex)
+        internal static StoreListFailure SortStoreListFailure(Exception ex, out string cause)
         {
             if (ex == null)
             {
@@ -293,20 +311,38 @@ namespace OutlookAI.Core.Services
 
             if (ex is TimeoutException)
             {
-                return "Outlook did not answer when asked for its stores (" + ex.GetType().Name + ")";
+                cause = ex.GetType().Name;
+                return StoreListFailure.NoAnswer;
             }
 
+            string message = (ex.Message ?? string.Empty).TrimEnd('.');
             if (ex is OutlookUnavailableException)
             {
-                return "Outlook is not answering - it is not running or could not be reached ("
-                    + (string.IsNullOrEmpty(ex.Message) ? ex.GetType().Name : ex.Message.TrimEnd('.')) + ")";
+                cause = message.Length == 0 ? ex.GetType().Name : message;
+                return StoreListFailure.NotAttached;
             }
 
-            return "Outlook's store list could not be read ("
-                + (ex is System.Runtime.InteropServices.COMException
-                    ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
-                    : ex.GetType().Name)
-                + ")";
+            cause = ex is System.Runtime.InteropServices.COMException
+                ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
+                : ex.GetType().Name + (message.Length == 0 ? string.Empty : ": " + message);
+            return StoreListFailure.Failed;
+        }
+
+        /// <summary>
+        /// Why Outlook's store list could not be read, for a store_id refusal, in words, sorted as
+        /// <see cref="SortStoreListFailure"/> sorts it. Pure and public so T1 pins the wording.
+        /// </summary>
+        public static string DescribeStoreListUnavailable(Exception ex)
+        {
+            switch (SortStoreListFailure(ex, out string cause))
+            {
+                case StoreListFailure.NoAnswer:
+                    return "Outlook did not answer when asked for its stores (" + cause + ")";
+                case StoreListFailure.NotAttached:
+                    return "Outlook is not answering - it is not running or could not be reached (" + cause + ")";
+                default:
+                    return "Outlook's store list could not be read (" + cause + ")";
+            }
         }
 
         /// <summary>
@@ -1015,6 +1051,15 @@ namespace OutlookAI.Core.Services
                     + "), so a matching folder beyond it is not listed - narrow with store_id.");
             }
 
+            // Question 243: a store that would not open was not walked, so a folder in it is neither found nor ruled out.
+            IReadOnlyList<string>? unopened = UnopenedStoreLines(tree.StoresUnopened);
+            if (unopened != null)
+            {
+                advice.Add(unopened.Count.ToString(CultureInfo.InvariantCulture) + " store(s) would not open, so a folder in "
+                    + (unopened.Count == 1 ? "it" : "them") + " is not listed: " + string.Join("; ", unopened)
+                    + ". outlook_health names them; ask again once Outlook can open them.");
+            }
+
             return new FindFolderOutcome
             {
                 Name = wanted,
@@ -1023,6 +1068,7 @@ namespace OutlookAI.Core.Services
                 Truncated = matched.Count > candidates.Count,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
                 DepthLimitReached = tree.DepthLimitReached ? true : (bool?)null,
+                StoresUnopened = unopened,
                 Advice = advice.Count > 0 ? advice : null,
             };
         }
