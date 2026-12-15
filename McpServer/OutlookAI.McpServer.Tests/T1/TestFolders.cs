@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 internal static class TestFolders
 {
-    private static readonly ConcurrentDictionary<string, (string Store, string Path)> Known =
+    private static readonly ConcurrentDictionary<string, (string Store, string[] Names)> Known =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The 16-byte provider UID of a store name.</summary>
@@ -49,12 +49,30 @@ internal static class TestFolders
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("folder:" + store + "|" + path));
         uint nid = ((BitConverter.ToUInt32(hash, 0) & 0x00FFFFE0u) | 0x02u) | 0x00010000u;
         string entryId = EntryId(store, nid);
-        Known[entryId] = (store, path);
+        Known[entryId] = (store, path.Split('/'));
         return entryId;
     }
 
     /// <summary>A folder's ID as the tools show it.</summary>
     internal static string FolderId(string store, string path) => OutlookIds.FolderIdFromEntryId(FolderEntryId(store, path))!;
+
+    /// <summary>
+    /// A folder's entry id (hex) by its NAMES from the store's top down, for a folder a joined path
+    /// cannot say: a name that holds '/' (Outlook allows one - runbook section 8 item 26) or begins or
+    /// ends with a space. Its node id is drawn from the names, apart from every path-made one.
+    /// </summary>
+    internal static string FolderEntryIdOfNames(string store, IReadOnlyList<string> names)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("folder-names:" + store + "|" + string.Join("\u001F", names)));
+        uint nid = ((BitConverter.ToUInt32(hash, 0) & 0x00FFFFE0u) | 0x02u) | 0x00010000u;
+        string entryId = EntryId(store, nid);
+        Known[entryId] = (store, names.ToArray());
+        return entryId;
+    }
+
+    /// <summary>A folder's ID by its names, as the tools show it.</summary>
+    internal static string FolderIdOfNames(string store, params string[] names) =>
+        OutlookIds.FolderIdFromEntryId(FolderEntryIdOfNames(store, names))!;
 
     /// <summary>
     /// The detail, given the root folder entry id of its store - the one it was made with, when it was made
@@ -75,13 +93,13 @@ internal static class TestFolders
 
     /// <summary>
     /// A stand-in's answer to <c>TryDescribeFolder(folderEntryId, out error)</c> for a folder made by
-    /// <see cref="FolderEntryId"/>: its names split on '/', a mail folder nothing refuses. Sets the out
-    /// slot; <c>FolderNotFound</c> for an id it never made.
+    /// <see cref="FolderEntryId"/> (its names: the path split on '/') or <see cref="FolderEntryIdOfNames"/>,
+    /// a mail folder nothing refuses. Sets the out slot; <c>FolderNotFound</c> for an id it never made.
     /// </summary>
     internal static ComFolderDetail? Describe(object?[]? args, string? storeEntryId = null)
     {
         string entryId = (args?[0] as string) ?? string.Empty;
-        if (!Known.TryGetValue(entryId, out (string Store, string Path) folder))
+        if (!Known.TryGetValue(entryId, out (string Store, string[] Names) folder))
         {
             if (args != null && args.Length > 1)
             {
@@ -96,7 +114,7 @@ internal static class TestFolders
             args[1] = null;
         }
 
-        string[] segments = folder.Path.Split('/');
+        string[] segments = folder.Names;
         return new ComFolderDetail(
             entryId, segments[^1], segments, folder.Store, storeEntryId, RootEntryId(folder.Store),
             defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget: null);

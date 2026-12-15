@@ -286,6 +286,73 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
+  `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
+  store for a word only those mails carry, two at a time: once with no restart, as a control, and once
+  restarting Outlook after the first and the third page. Each page after a restart must carry on the
+  chain in the folder it stopped in, and each pass must hold what one unpaged scan holds, each mail
+  once. Only Outlook can show that the long-term ids the scan keys on survive a restart, which was
+  fixed on 2026-11-18, and the test's first run on the Exchange test machine is what found the two
+  paging faults fixed under Fixed (Q229). It needs a cached Exchange mailbox, so it runs on the
+  Exchange test machine alone, in its write selection. It writes in the test account only, and the
+  tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
+  bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
+  sweep, so a run of it alone proves that the run left no tagged item in any store; in the bystander
+  mailbox that sweep only counts.
+
+- ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
+  Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe,
+  `Measure-FolderIdResolution.ps1`, can now start Outlook itself with no window, as the MCP server
+  does, and time each store's first top-folder read; and between two markers it hands the host, the
+  test machine's network adapter can be cut and connected again. On the Exchange test machine on
+  2026-12-15 the online entry's first read took 2.2 ms, and 2.4 ms with the adapter cut before
+  Outlook noticed; no read waited. Both were local, and that entry is the automapped twin of a
+  cached mailbox, so a shared mailbox with no cached twin is still to be measured. The shared attach
+  the test scripts use starts an Outlook only when a script asks for it with `-StartWithNoWindow`.
+
+- ✅ **Live runs on the Exchange test machine show Office's grace left, and past it run only read tests.**
+  Decided by the maintainer on 2026-12-15 (220 (a)). Office there is never activated, and past its
+  30-day grace Outlook creates no item through its object model, so on 2026-11-17 every write test
+  failed at its first item. The runner now reads Office's licence on that machine before the suite,
+  after the sign-in check, with the query `Testbed/MEDIA.md` records. The summary's `licence` line
+  and summary.json's `officeLicence` give the days left, the day the grace ends and the re-arms
+  left. Past the grace a run keeps to the tests that write nothing, its filter ending in
+  `&Writes=Nothing`, and its first line says NARROWED BY OFFICE'S LICENCE; the verdict then does not
+  ask for the artifact sweep a whole run must prove. The query returns no row for a while as
+  Windows' licensing service starts, so the machine asks again for a minute, and a licence still not
+  read leaves the filter as it is and says NOT READ. The runner's `-SelfTest` pins each state, the
+  narrowing and both summary lines.
+
+- ✅ **A live test pins that an attachment's file name reaches the index, and the agent, unencoded.**
+  The index writes `%`, `/`, `\`, `*` and `?` in a folder's or a store's name as codes, but not in an
+  attachment's file name: `OutlookAI 50% off.txt` and `OutlookAI %2A look-alike.txt` appear in an
+  attachment row's address exactly as they are (measured on the indexed test machine in October,
+  runbook section 8 item 29), so OutlookAI decodes nothing there, and must not. The runbook cited
+  `T2/LiveAttachmentNameEncodingTests` for that pin while the test stayed on the unmerged October
+  follow-up (branch `q99-name-encoding-followup`); it is carried over onto today's tools. It attaches
+  files whose names hold `%`, a display name holding all five and an embedded item, waits for the
+  attachment rows, and follows each name the way an agent does: the hit's `attachmentFileName`,
+  `read`'s attachment list and `save_attachment` into the download folder. It also checks that
+  Outlook still strips `/ \ * ?` from an embedded item's file name. T1 `AttachmentNameEncodingTests`
+  pins the parser's half and the guard of its helper,
+  `LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments`. Its first run on master's code, on the
+  indexed test machine on 2026-12-15, passed in 34 s with the October spellings (runbook section 8
+  item 29).
+
+- ✅ **Live tests search and print folders with a `/` or a space at either end of their names, by ID.**
+  Outlook keeps a folder name that begins or ends with `/` or a space, or holds `//` (measured on the
+  indexed test machine in October, runbook section 8 item 30), and the index matches no scope that
+  ends with a space, so OutlookAI scopes such a folder by its separator, or by its parent. Two tests
+  in `T2/LiveFolderNameEncodingTests` make five such folders and a trailing-space folder inside a
+  trailing-space folder, the case whose test the October follow-up wrote and never ran. One searches
+  each folder by its ID through the index, with and without subfolders, and records which way the
+  search found the folder; the other needs no index and checks that list_folders, find_folder, read,
+  a full scan and a move and its undo all print the folder as its names joined by `/`, with its ID
+  beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
+  over onto folder IDs from branch `q99-name-encoding-followup`. Both passed on master's code on
+  2026-12-15, the index half on the indexed test machine and the other on both kinds; every folder
+  was found by its own index row, the nested one included (runbook section 8 item 30).
+
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
   service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
@@ -513,20 +580,23 @@ its mailbox tests on, and change nothing you install.
   before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
   (`Docs/research/q149-draft-text`, stage 4).
 
-- ✅ **A tested one-off took the confirmed test leftover out of the bystander mailbox's Sent Items.**
-  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in that
-  mailbox's Sent Items in July, when they still ran on his own computer. It is the only write that
-  mailbox ever gets. A new live test, which no machine's filter selects and which runs only when named,
-  finds the item by its EntryID and its exact subject, both required, moves it to the mailbox's Deleted
-  Items, checks the copy the move hands back, deletes it there, and reads both folders again. The
-  EntryID is pinned by its SHA-256, so the repository holds no identifier of the real mailbox. The count
-  tripwire, which censuses that mailbox item by item around the run, accepts exactly that departure: a
-  tagged item, by EntryID, from a folder it identified item by item, once. Any other change there still
-  fails the run. Two runs on 2026-11-18 found two things. A folder table on a cached Exchange store
-  gives a short-term id, so the first run matched nothing and changed nothing; the item's own long-term
-  id is read now. The second run moved the item to Deleted Items, but the delete there did not purge it,
-  so the tripwire failed that run on the one departure, as it should. The item waits in the bystander's
-  Deleted Items, under a new EntryID, for the maintainer's decision.
+- ✅ **A tested one-off purged the confirmed test leftover from the bystander mailbox.**
+  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
+  that mailbox's Sent Items in July, when they still ran on his own computer. It is the only write
+  that mailbox ever gets. A live test, which no machine's filter selects and which runs only when
+  named, finds the item by its EntryID and its exact subject, both required. The EntryID is pinned
+  by its SHA-256, so the repository holds no identifier of the real mailbox, and the count tripwire
+  censuses that mailbox around the run, failing any other change. Two runs on 2026-11-18 found two
+  things. A folder table on a cached Exchange store gives a short-term id, so the first run matched
+  nothing and changed nothing; the item's own long-term id is read now. The second run moved the
+  item to Deleted Items, but the delete on the copy the move handed back did not purge it, so the
+  tripwire failed that run on the one departure, as it should. On 2026-12-15, as he answered Q219
+  (a), its new EntryID in Deleted Items was read and pinned, and the purge was rebuilt to open the
+  item afresh from that folder, prove it by id, subject and folder, delete it and read back one item
+  fewer and no row with its subject. A new live test tried it in the test account first: there the
+  old sequence left its item in Deleted Items under the same id, and the new purge took its own at
+  once. Then the one-off purged the leftover: gone, Deleted Items 7 to 6, no tagged item left in the
+  bystander, every other folder unchanged. The test account's trial stays in every write run.
 
 - ✅ **A live run records the guest's clock and time zone around every call it makes into the guest.**
   In two measurement runs on a frozen-clock test machine, the machine's clock jumped about two hours
@@ -1097,6 +1167,19 @@ its mailbox tests on, and change nothing you install.
 
 ### Changed
 
+- 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
+  Hits found by the check of recent mail, by a full scan (`exhaustive`) and by a conversation walk
+  (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
+  and `read` show as `Inbox/Projects`. They show the folder's names from the top of the mail file
+  joined by `/` now. The scan and the check read the path from the folders they walk, once a folder
+  and never once a mail; the check of the default folders and the conversation walk read it from
+  Outlook's own folder path, as `read` does. A folder whose path could not be read is still shown by
+  its own name, and `folderId` beside it stays the folder's address. Carried over from the October
+  follow-up on folder names (branch `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and
+  `ComHostProtocolTests` pin it. On the unindexed test machine on 2026-12-15, the check of recent mail
+  and a full scan each gave six folders with a `/` or a space at the ends of their names by their
+  whole paths (runbook section 8 item 30).
+
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
   code the MCP server's drafts use (the code-sharing refactor's stage S4, Q154). The signature's
@@ -1277,6 +1360,39 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- 📝 **The README and the runbook say what became of the October follow-up on folder names.**
+  `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
+  argument, and listed a store's name in a display path and an attachment's file name as not
+  measured. Since Q131-Q136 every folder is named by its ID, and both were measured in October
+  (runbook section 8 items 27 and 29); the fact says so now, and names the delegate folder's name as
+  the one still unmeasured. Runbook items 29 and 30 record the runs, on master's code, of the
+  attachment test and of the edge-name cases carried over on 2026-12-15, and items 26, 28 and 30 say
+  where the October raw output went when its worktree was retired. The October entry on folder names
+  holding `%`, `*`, `?` or `\` said a folder holding `/` could be searched only through the folder
+  above it; it says now that such a folder is searched by its ID like any other.
+
+- 🔧 **A test machine starts only while the host's memory covers it, at its realistic size (236 (d)).**
+  Only a pool's second and third machines were checked, at their startup memory - 6 GB for a build
+  machine, 12 GB for an Outlook machine - against the memory free at that moment, plus 16 GB; the first
+  machines and the Exchange machine were never checked, and runs that looked at once all saw the same free
+  memory. Now `Testbed/host/TestbedLoad.ps1`'s start step decides it for every machine, under the gate's
+  claim: the host's available memory must cover the new machine's realistic size and what the machines in
+  use will still take as they grow to theirs, with 16 GB kept free. Realistic is what a machine holds once
+  a run has it going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about 6 GB of its
+  dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. What the machines hold now
+  comes from one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, which gives the
+  processor budget its sizes too; a run that waits asks nothing. The maintainer chose this budget
+  (236 (d)); how it counts - realistic sizes, one query a start, 16 GB free - was decided on his behalf by
+  the coordinating chat on 2026-12-15, as a technical detail he had delegated. The runners' own memory
+  check is gone; the pause switch's self-test pins the sizes and the decision, and the runners' theirs.
+
+- ⚡ **The testbed's check that a run's process still lives takes 0.4 ms instead of 21 ms (238 (b)).**
+  `Testbed/host/TestbedPool.ps1`'s `Test-TestbedTicketAlive`, which judges every queue ticket, waiting
+  record and lease holder, asked `Get-Process -Id`, which under Windows PowerShell 5.1 lists every process
+  first: 21 ms a call on the testbed host, with about 19,000 threads running. It now asks for the one
+  process by its id, 0.4 ms a call (0.1 ms under PowerShell 7), measured on 2026-12-15. Since the processor
+  budget the gate asks it for every live lease at every start; the build runner's self-test pins it.
 
 - 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
   A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
@@ -2495,6 +2611,49 @@ its mailbox tests on, and change nothing you install.
   the stand-in session; `ComHostProtocolTests` carries every new field across the COM host's wire;
   and `StoreWalkPinTests` holds that no C# walks the store list but the walker.
 
+- 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
+  Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
+  draft tools said only that the draft could not be created, or that its creation did not complete,
+  with an error code an agent cannot read. When the call failed because Outlook's process ended
+  under it - one of the disconnect errors, or the detached reference left when Outlook's objects are
+  let go of after it ends - the message now opens with "Outlook went away (it crashed or was closed)
+  while the draft was being made", keeps the error code, still says whether a draft may have been
+  saved and where, and sends the agent to outlook_health first. A draft whose session had already
+  been let go reached the agent as a bare `ComFailure` with the exception's name, and now opens with
+  the same sentence. A failure of an Outlook that is still running keeps its old wording. Telling the
+  agent was decided on the maintainer's behalf on 2026-11-30 (Q234 (b)). The wording is the chat's,
+  decided on 2026-12-15 under his rule: a failed call cannot tell a crash from a close, the sentence
+  is true of both, and the agent's next step is the same either way.
+
+- 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
+  Each page handed the next one the received time of the last mail it returned, and the next page
+  restricted to mail received at or before it. That restriction's date holds whole seconds while
+  Outlook compares a received time to the millisecond, so a cursor at 10:59:35.865 became a bound of
+  10:59:35.000, and mail received between the two that no page had returned was never returned. And
+  a page carried forward only the mail it had returned itself at that exact instant, so when more
+  mail shared one instant than a page holds, the next page returned the earlier pages' share again
+  and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
+  the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
+  every mail already returned within that second is carried from page to page, so none comes twice
+  and none is skipped (Q229 (a), decided on the maintainer's behalf on 2026-11-30). For the same
+  reason the way to carry on without a token now gives the second after the cursor's as the
+  `before` to pass: `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the
+  live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
+
+- 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
+  A delegate or shared mailbox's search index files every folder under its own name, without the
+  folders above it, so OutlookAI narrows a search of one of its folders by that name. It took the
+  name from the folder's path, after the path's last `/`, and trimmed spaces and `/` off the path's
+  ends: for a folder named `2024/25` it searched a folder named `25`, another folder or none, and a
+  name ending with a space lost the space. The folder ID gives the folder's names, and the walk of
+  the mailbox's folders now reads every folder's names beside its path, so the whole name is used,
+  and a folder whose path merely starts like another's is no longer taken for one of its
+  subfolders. Carried over from the October follow-up on folder names (branch
+  `q99-name-encoding-followup`). Not measured on Exchange, where such mailboxes live: it applies to
+  them what the indexed test machine measured for a mail file's folders, that the index keeps every
+  name whole (runbook section 8 items 26 and 30). T1 `FolderScopeResolverTests`,
+  `FolderWalkReportingTests` and `ComHostProtocolTests` pin it.
+
 - 🐛 **A tooltip or its shadow no longer counts as an Outlook window that somebody can see.**
   Q230 (a), decided on the maintainer's behalf on 2026-11-30. Two rules ask whether a person can see
   Outlook: the add-in's, before it puts its question about registering the mail server with Claude
@@ -2993,8 +3152,8 @@ its mailbox tests on, and change nothing you install.
   does, measured on a test machine for all five characters. Results from such folders now also show
   the folder's real name instead of the coded one, open directly, and are no longer listed twice
   when the index and OutlookAI's check of recent mail both find them. A folder whose name contains
-  `/` can still only be searched through the folder above it, because folder paths use `/` to
-  separate folders.
+  `/` is searched by its ID like any other, since tools name folders by ID (Q131-Q135), and a `/`
+  inside its name is coded on its own, so it is never read as two folders.
 
 - 🐛 **A discard that failed before the delete was attempted says the draft was NOT deleted.**
   That is a failure while Outlook was still reading the draft and its folder. It used to say that
@@ -3597,9 +3756,12 @@ its mailbox tests on, and change nothing you install.
   Office's activation wizard, and the runner gives the machine its whole read-and-write selection again.
   Its first whole run made every item it tried to: 95 of 106 tests passed, the sweeps left nothing
   tagged in the test account, the count tripwire found the bystander mailbox unchanged, and none of
-  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. The
-  grace runs out again on 2026-12-18; a run after that is narrowed to the tests that write nothing with
-  `-FilterSuffix '&Writes=Nothing'` until it is re-armed.
+  the 11 failures was Office's. The machine rests on a new checkpoint holding the re-armed grace. On
+  2026-12-15, 2.56 days before that grace ran out, it was re-armed a second time (220 (a)): 30 days
+  again, to about 2027-01-14, and one re-arm left, in a checkpoint of its own that the runner now rests
+  on, `CP-11-OFFICE-REARMED-2`; an older checkpoint brings back a grace that has run out. The last
+  re-arm is due about 2027-01-14, and once the grace it gives runs out, about 2027-02-13, only a volume
+  key the maintainer supplies keeps the machine making items (220 (c)).
 
 - ✅ **The index-refile measurement no longer fails when Outlook lists a moved folder late.**
   The live test that times how fast the index follows a folder rename and move reads the folder's
