@@ -333,6 +333,85 @@ public sealed class FolderScopeResolverTests
         Assert.Equal(new[] { "Conflicts" }, r.CollidingLeafNames!);
     }
 
+    // ------------------------------------------------------- a delegate folder given as its NAMES
+
+    [Fact]
+    public void DelegateStore_AFolderWhoseNameHoldsASlash_IsMatchedByItsWholeName_AndItsSubtreeByName()
+    {
+        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup). The folder
+        // Inbox > "a/b" and the folders Inbox > a > b print the same joined path, Inbox/a/b. The flat
+        // delegate namespace files the first under its own name, "a/b"; the leaf after the joined path's
+        // last '/' is "b" - the other folder's name. Since Q131-Q136 Outlook hands the folder over as its
+        // names, and the walk reads every folder's names beside its joined path.
+        IReadOnlyList<IReadOnlyList<string>> tree = new IReadOnlyList<string>[]
+        {
+            new[] { "Inbox" },
+            new[] { "Inbox", "a/b" },
+            new[] { "Inbox", "a/b", "deeper" },
+            new[] { "Inbox", "a" },
+            new[] { "Inbox", "a", "b" },
+        };
+
+        FolderScopeResolution own = FolderScopeResolver.ForDelegateStoreSegments(
+            DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: false, tree);
+        Assert.Equal(FolderScopeKind.DelegateFlat, own.Kind);
+        Assert.Equal(DelegatePrefix, own.Scope);
+        Assert.Equal(new[] { "/alice@example.com/Sam Delegate/a/b" }, own.FolderPaths!);
+        Assert.Equal("Inbox/a/b", own.RequestedFolder);
+        Assert.Null(own.CollidingLeafNames);
+
+        FolderScopeResolution deep = FolderScopeResolver.ForDelegateStoreSegments(
+            DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: true, tree);
+        Assert.Equal(
+            new[] { "/alice@example.com/Sam Delegate/a/b", "/alice@example.com/Sam Delegate/deeper" },
+            deep.FolderPaths!);
+
+        // The folder a, whose joined path is a string prefix of "Inbox/a/b": the '/'-named sibling and
+        // what lies under it are not below a, though the joined paths say they are.
+        FolderScopeResolution a = FolderScopeResolver.ForDelegateStoreSegments(
+            DelegatePrefix, new[] { "Inbox", "a" }, includeSubfolders: true, tree);
+        Assert.Equal(
+            new[] { "/alice@example.com/Sam Delegate/a", "/alice@example.com/Sam Delegate/b" },
+            a.FolderPaths!);
+    }
+
+    [Fact]
+    public void DelegateStore_ANameThatBeginsOrEndsWithASpaceOrASlash_IsKeptWhole_InTheFolderEquality()
+    {
+        // A joined path is trimmed of spaces and '/' at its ends, which took them off the folder's own
+        // name; Outlook keeps such names, and the index keeps them in a display path (measured for a
+        // primary store, runbook section 8 item 30).
+        IReadOnlyList<IReadOnlyList<string>> tree = new IReadOnlyList<string>[]
+        {
+            new[] { "Inbox" }, new[] { "Inbox", "Fun " }, new[] { "Inbox", "trail/" }, new[] { " lead" },
+        };
+
+        Assert.Equal(
+            new[] { "/alice@example.com/Sam Delegate/Fun " },
+            FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, new[] { "Inbox", "Fun " }, false, tree).FolderPaths!);
+        Assert.Equal(
+            new[] { "/alice@example.com/Sam Delegate/trail/" },
+            FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, new[] { "Inbox", "trail/" }, false, tree).FolderPaths!);
+        Assert.Equal(
+            new[] { "/alice@example.com/Sam Delegate/ lead" },
+            FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, new[] { " lead" }, true, tree).FolderPaths!);
+        Assert.Equal(" lead", FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, new[] { " lead" }, true, tree).RequestedFolder);
+    }
+
+    [Fact]
+    public void DelegateStore_ByNames_WithoutAFolderTree_StillWidensAndNarrowsAsBefore()
+    {
+        FolderScopeResolution widened = FolderScopeResolver.ForDelegateStoreSegments(
+            DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: true, comFolderSegments: null);
+        Assert.Equal(FolderScopeKind.DelegateWidened, widened.Kind);
+        Assert.True(widened.FolderTreeUnavailable);
+
+        FolderScopeResolution narrowed = FolderScopeResolver.ForDelegateStoreSegments(
+            DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: false, comFolderSegments: null);
+        Assert.Equal(new[] { "/alice@example.com/Sam Delegate/a/b" }, narrowed.FolderPaths!);
+        Assert.Equal(FolderScopeKind.WholeStore, FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, null, true, null).Kind);
+    }
+
     [Fact]
     public void UnresolvedFolderAdvice_NamesTheIndexsGap_NotAnEmptyFolder()
     {

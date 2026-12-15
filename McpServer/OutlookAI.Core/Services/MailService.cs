@@ -8368,7 +8368,10 @@ namespace OutlookAI.Core.Services
                 ReceivedUtc = ToUtc(item.ReceivedTime),
                 Store = item.StoreDisplayName,
                 StoreId = OutlookIds.StoreIdOfEntryId(item.FolderEntryId ?? item.EntryId),
-                Folder = item.FolderName,
+
+                // The whole store-relative path, as an index hit, list_folders and read show it; the
+                // folder's own name only from a producer that did not know the path.
+                Folder = item.FolderPath ?? item.FolderName,
                 FolderId = OutlookIds.FolderIdFromEntryId(item.FolderEntryId),
                 FolderKind = item.FolderKind,
                 Snippet = snippet,

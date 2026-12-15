@@ -412,6 +412,27 @@ public sealed class SweepBodyCapTests
         Assert.Equal(Store, read.Store);
     }
 
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void ALiveHitPrintsItsFolder_AsAnIndexHitDoes_TheWholePath_AndItsOwnNameOnlyWhenThePathIsUnknown()
+    {
+        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep, the
+        // exhaustive scan or the conversation walk printed only its folder's own name - "Projects" for mail an
+        // index hit shows as "Inbox/Projects". The producer hands up the path its walk knows (or read's
+        // reading of Outlook's FolderPath); a hit shows the folder's own name only when no path came with it.
+        ComMailBrief withPath = new ComMailBrief(
+            "AA1", Store, "store-alice", "a/b 50%", null, "a filed mail", "Bob", "bob@example.com", Frontier, true, false,
+            2048, "the needle", folderEntryId: null, folderPath: "Inbox/Projects/a/b 50%");
+        ComMailBrief withoutPath = Mail("AA2", body: "the needle");
+        using MailService service = Service(_ => SweepOf(withPath, withoutPath));
+
+        IReadOnlyList<HitSummary> hits = service.Search(Request("needle")).Hits;
+
+        Assert.Equal("Inbox/Projects/a/b 50%", Assert.Single(hits, h => h.Subject == "a filed mail").Folder);
+        Assert.Equal("Inbox", Assert.Single(hits, h => h.Subject == "a test mail").Folder);
+        Assert.All(hits, h => Assert.Equal("live", h.Source));
+    }
+
     [Theory]
     [InlineData("\\\\alice@example.com\\Inbox", "alice@example.com", "Inbox")]
     [InlineData("\\\\alice@example.com", "alice@example.com", "")]
