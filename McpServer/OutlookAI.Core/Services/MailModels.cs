@@ -163,8 +163,11 @@ namespace OutlookAI.Core.Services
         public bool ResumeWithinFolder { get; set; }
 
         /// <summary>
-        /// The inclusive received-date bound the next page restricts on, when the folder's
-        /// table sorted. Absent on the other two rungs, which have no date to resume from.
+        /// The received-date bound the next page restricts on, when the folder's table sorted:
+        /// mail received BEFORE it. It is the second after the scan's cursor, so that every mail
+        /// of the cursor's own second is read again - the next page by token tells the ones it
+        /// already returned apart by id (Q229 (a)) - and it is what a hand resume passes as
+        /// <c>before</c>. Absent on the other two rungs, which have no date to resume from.
         /// </summary>
         public DateTime? ResumeCursorUtc { get; set; }
 

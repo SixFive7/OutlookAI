@@ -3,6 +3,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
 using Xunit;
 
@@ -14,11 +15,15 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// COM object it had already separated are one event to <c>ComGateway</c>; the agent gets the same
 /// <c>ComFailure</c> error, advice and outcome for each, for a read and a write alike. Until then the two
 /// managed shapes reached the agent as "Cannot access a disposed object", with no advice and no outcome - the
-/// shape stream E2's Exchange run hit on 2026-11-18.
+/// shape stream E2's Exchange run hit on 2026-11-18. A draft that ends this way is told, in the draft tools' own
+/// sentence, that Outlook went away (Q234 (b)); every other call keeps the bare failure as its message.
 /// </summary>
 public sealed class LostSessionReportTests
 {
     private const int RpcDisconnected = unchecked((int)0x80010108);
+
+    /// <summary>The draft tools' opening for an Outlook that went away under the draft (Q234 (b), the chat's wording of 2026-12-15).</summary>
+    private const string OutlookWentAway = "Outlook went away (it crashed or was closed) while the draft was being made";
 
     public static TheoryData<string, string?> LostShapesAtEachKindOfCall()
     {
@@ -28,9 +33,60 @@ public sealed class LostSessionReportTests
             cases.Add(shape, null);
             cases.Add(shape, nameof(IOutlookSession.TryReadItem));
             cases.Add(shape, nameof(IOutlookSession.TrySendDraft));
+            cases.Add(shape, nameof(IOutlookSession.TryCreateNewDraft));
+            cases.Add(shape, nameof(IOutlookSession.TryCreateDerivedDraft));
         }
 
         return cases;
+    }
+
+    public static TheoryData<string, string, string> LostShapesWhileADraftIsMade()
+    {
+        TheoryData<string, string, string> cases = new();
+        foreach (string operation in new[] { nameof(IOutlookSession.TryCreateNewDraft), nameof(IOutlookSession.TryCreateDerivedDraft) })
+        {
+            cases.Add("disposed", operation, "ObjectDisposedException 0x80131622");
+            cases.Add("separated", operation, "InvalidComObjectException 0x80131527");
+            cases.Add("disconnected", operation, "COMException 0x80010108");
+        }
+
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(LostShapesWhileADraftIsMade))]
+    public async Task ADraftWhoseOutlookWentAway_IsToldSoInTheDraftToolsOwnSentence(string shape, string operation, string described)
+    {
+        // Q234 (b): a draft whose session the exit watcher had already let go fails here, before the draft tools' own
+        // wording can reach it, and is told the same sentence they give (the chat's wording of 2026-12-15).
+        JsonElement error = await ErrorOf(shape == "disconnected" ? new COMException("disconnected", RpcDisconnected) : Lost(shape), operation);
+
+        Assert.Equal(OutlookWentAway + " (" + described + ").", error.GetProperty("message").GetString());
+        Assert.Equal(MailService.DescribeOutlookWentAway(described), error.GetProperty("message").GetString());
+        Assert.Equal("ComFailure", error.GetProperty("type").GetString());
+        Assert.Equal(OutlookTools.ComFailureAdvice(operation), error.GetProperty("advice").GetString());
+        Assert.Equal(MutationOutcome.Unknown, OutcomeOf(error));
+    }
+
+    [Fact]
+    public async Task ADraftThatARunningOutlookRefused_KeepsItsBareFailure()
+    {
+        // E_FAIL comes from an Outlook that is still running: nothing went away, so nothing says it did.
+        JsonElement error = await ErrorOf(new COMException("refused", unchecked((int)0x80004005)), nameof(IOutlookSession.TryCreateNewDraft));
+
+        Assert.Equal("COMException 0x80004005", error.GetProperty("message").GetString());
+        Assert.Equal(MutationOutcome.Unknown, OutcomeOf(error));
+    }
+
+    [Fact]
+    public void OnlyTheTwoDraftMakingCalls_AreCountedAsMakingADraft()
+    {
+        Assert.True(ComSessionOperations.MakesADraft(nameof(IOutlookSession.TryCreateNewDraft)));
+        Assert.True(ComSessionOperations.MakesADraft(nameof(IOutlookSession.TryCreateDerivedDraft)));
+        Assert.False(ComSessionOperations.MakesADraft(nameof(IOutlookSession.TryUpdateDraft)));
+        Assert.False(ComSessionOperations.MakesADraft(nameof(IOutlookSession.TrySendDraft)));
+        Assert.False(ComSessionOperations.MakesADraft(nameof(IOutlookSession.TryReadItem)));
+        Assert.False(ComSessionOperations.MakesADraft(null));
     }
 
     [Theory]

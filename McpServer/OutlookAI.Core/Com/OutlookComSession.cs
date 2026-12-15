@@ -9772,8 +9772,8 @@ namespace OutlookAI.Core.Com
                 : ComDateValue.FromTableValue(values[dateIndex], dateProperty);
         }
 
-        /// <summary>What a folder's resume state says to do when its turn comes.</summary>
-        private sealed class FolderResumePlan
+        /// <summary>What a folder's resume state says to do when its turn comes. Internal so T1 can drive the scan state.</summary>
+        internal sealed class FolderResumePlan
         {
             internal FolderResumePlan(
                 string tier,
@@ -9781,7 +9781,8 @@ namespace OutlookAI.Core.Com
                 int rowOrdinal,
                 string? watermarkEntryId,
                 HashSet<string> suppress,
-                bool maySort)
+                bool maySort,
+                IReadOnlyList<string>? ties = null)
             {
                 Tier = tier;
                 DateBoundUtc = dateBoundUtc;
@@ -9789,7 +9790,15 @@ namespace OutlookAI.Core.Com
                 WatermarkEntryId = watermarkEntryId;
                 Suppress = suppress;
                 MaySort = maySort;
+                Ties = ties;
             }
+
+            /// <summary>
+            /// The mail the date cursor carries for its second (<see cref="ComScanCursor.TieEntryIds"/>), apart from
+            /// <see cref="Suppress"/>, which also holds the emitted list: a page resumed on the date rung takes these up
+            /// into its own cursor, so that the second's mail returned on every page is carried together (Q229 (a)).
+            /// </summary>
+            internal IReadOnlyList<string>? Ties { get; }
 
             internal string Tier { get; }
 
@@ -9809,7 +9818,11 @@ namespace OutlookAI.Core.Com
             internal bool MaySort { get; }
         }
 
-        private sealed class ExhaustiveScanState
+        /// <summary>
+        /// One exhaustive scan's walk state: the folders it finished, the folder it is in and that folder's resume
+        /// position. Internal so T1 can page it the way the row loop does (Q229 (a): <c>ScanDateCursorTests</c>).
+        /// </summary>
+        internal sealed class ExhaustiveScanState
         {
             private readonly HashSet<string> _completedFolders =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -9822,8 +9835,7 @@ namespace OutlookAI.Core.Com
             private string? _folderPath;
             private string _folderTier = ScanResumeTiers.Date;
             private DateTime? _folderDateBoundUtc;
-            private DateTime? _lastAdmittedUtc;
-            private List<string> _tieEntryIds = new List<string>();
+            private ScanDateCursor _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
             private bool _folderOpen;
 
             internal ExhaustiveScanState(int maxItems, TimeSpan budget, ComScanCursor? resumeFrom)
@@ -9960,8 +9972,8 @@ namespace OutlookAI.Core.Com
                 CursorFolderEntryId = null;
             }
 
-            /// <summary>The filter with a resumed scan's inclusive date bound folded in.</summary>
-            internal string BuildFilter(DateTime resumeAtOrBeforeUtc, bool useCi)
+            /// <summary>The filter with a resumed scan's date bound folded in: the cursor's whole second admitted.</summary>
+            internal string BuildFilter(DateTime resumeCursorUtc, bool useCi)
             {
                 return ExhaustiveDaslFilter.Build(
                     Terms,
@@ -9969,7 +9981,7 @@ namespace OutlookAI.Core.Com
                     BeforeUtc,
                     useCi ? ExhaustiveEngine.CiPhraseMatch : ExhaustiveEngine.Like,
                     SearchIn,
-                    resumeAtOrBeforeUtc);
+                    resumeCursorUtc);
             }
 
             /// <summary>What to do with the folder about to be opened.</summary>
@@ -9997,7 +10009,8 @@ namespace OutlookAI.Core.Com
                     _cursor.RowOrdinal,
                     _cursor.WatermarkEntryId,
                     suppress,
-                    maySort: tier == ScanResumeTiers.Date);
+                    maySort: tier == ScanResumeTiers.Date,
+                    ties: _cursor.TieEntryIds);
             }
 
             /// <summary>Starts recording a folder's own cursor state.</summary>
@@ -10012,8 +10025,16 @@ namespace OutlookAI.Core.Com
                 _suppress = plan.Suppress;
                 _emittedInFolder = new HashSet<string>(plan.Suppress, StringComparer.OrdinalIgnoreCase);
                 _emittedOrder = new List<string>(plan.Suppress);
-                _lastAdmittedUtc = null;
-                _tieEntryIds = new List<string>();
+
+                // Q229 (a): a folder resumed on the date rung, and still sorted, takes its cursor up where the last page
+                // left it - the second it stood in and every mail already returned within it - so that mail this page
+                // returns in the same second is carried together with the earlier pages' share. A page that carried only
+                // its own share admitted the earlier ones again, and a second shared by more mail than a page holds sent
+                // the chain round for good.
+                _dateCursor = tier == ScanResumeTiers.Date && plan.Tier == ScanResumeTiers.Date
+                    ? ScanDateCursor.Resume(plan.DateBoundUtc, plan.Ties, ScanCursorEmittedIdCap)
+                    : new ScanDateCursor(ScanCursorEmittedIdCap);
+
                 // The row count carries over ONLY where the ordinal skip was performed AND
                 // verified. A watermark that did not match means the table was rewound, so
                 // keeping the old count would record a position measured from somewhere the
@@ -10055,20 +10076,19 @@ namespace OutlookAI.Core.Com
 
                 if (receivedUtc.HasValue)
                 {
-                    if (!_lastAdmittedUtc.HasValue || receivedUtc.Value != _lastAdmittedUtc.Value)
+                    // Kept at whole seconds (Q229 (a)): see ScanDateCursor.
+                    _dateCursor.Admit(entryId, receivedUtc.Value);
+                    if (_dateCursor.CapReached)
                     {
-                        _lastAdmittedUtc = receivedUtc.Value;
-                        _tieEntryIds = new List<string>();
+                        DedupCapacityReached = true;
                     }
-
-                    _tieEntryIds.Add(entryId);
                 }
                 else
                 {
                     // An admitted item with no readable date cannot extend a date cursor, and
                     // pretending otherwise would move the bound past mail nobody returned. The
                     // folder falls back to the ordinal rung, which needs no date at all.
-                    _lastAdmittedUtc = null;
+                    _dateCursor.Clear();
                     _folderTier = _folderTier == ScanResumeTiers.Date ? ScanResumeTiers.Ordinal : _folderTier;
                 }
 
@@ -10096,8 +10116,7 @@ namespace OutlookAI.Core.Com
                 _folderPath = path;
                 _folderTier = ScanResumeTiers.Date;
                 _folderDateBoundUtc = null;
-                _lastAdmittedUtc = null;
-                _tieEntryIds = new List<string>();
+                _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
                 _emittedInFolder = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _emittedOrder = new List<string>();
                 RowsConsumedInFolder = 0;
@@ -10127,10 +10146,12 @@ namespace OutlookAI.Core.Com
                 string? watermark = null;
                 List<string>? emitted = null;
 
-                if (_folderOpen && tier == ScanResumeTiers.Date && _lastAdmittedUtc.HasValue)
+                if (_folderOpen && tier == ScanResumeTiers.Date && _dateCursor.SecondUtc.HasValue)
                 {
-                    dateCursor = _lastAdmittedUtc;
-                    ties = _tieEntryIds;
+                    // Q229 (a): the whole second of the last mail returned, and every mail returned within it on this
+                    // page or an earlier one.
+                    dateCursor = _dateCursor.SecondUtc;
+                    ties = new List<string>(_dateCursor.ReturnedInSecond);
                 }
                 else if (_folderOpen && tier == ScanResumeTiers.Ordinal)
                 {
@@ -10147,8 +10168,8 @@ namespace OutlookAI.Core.Com
                 }
                 else if (_folderOpen && tier == ScanResumeTiers.Date)
                 {
-                    // The folder sorted but admitted nothing this page, so no date cursor
-                    // exists yet. Its own date bound (if it had one) still holds.
+                    // The folder sorted but holds no date cursor: it admitted nothing with a
+                    // date this page and took none up. Its own date bound (if it had one) still holds.
                     tier = _folderDateBoundUtc.HasValue ? ScanResumeTiers.Restart : ScanResumeTiers.Date;
                 }
 

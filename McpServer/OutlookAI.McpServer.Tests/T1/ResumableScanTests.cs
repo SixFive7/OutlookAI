@@ -204,7 +204,9 @@ public sealed class ResumableScanTests
         // with its path beside it for reading.
         Assert.Contains("folder_id:'" + TestFolders.FolderId(Store, "Archive") + "'", message, StringComparison.Ordinal);
         Assert.Contains("(the folder 'Archive')", message, StringComparison.Ordinal);
-        Assert.Contains("before:'2026-06-11T08:14:22Z'", message, StringComparison.Ordinal);
+        // 'before' is exclusive: the cursor's own second, 08:14:22, still holds mail no page returned (Q229 (a)).
+        Assert.Contains("before:'2026-06-11T08:14:23Z'", message, StringComparison.Ordinal);
+        Assert.Contains("comes back once more", message, StringComparison.Ordinal);
         Assert.Contains("75 item(s)", message, StringComparison.Ordinal);
     }
 
@@ -522,7 +524,8 @@ public sealed class ResumableScanTests
         Assert.Equal(32, position.FoldersTotal);
         Assert.Equal("Archive", position.ResumeFolder);
         Assert.True(position.ResumeWithinFolder);
-        Assert.Equal(new DateTime(2026, 6, 11, 8, 14, 22, DateTimeKind.Utc), position.ResumeCursorUtc);
+        // The second after the scan's cursor of 08:14:22: what a hand resume passes as its exclusive 'before' (Q229 (a)).
+        Assert.Equal(new DateTime(2026, 6, 11, 8, 14, 23, DateTimeKind.Utc), position.ResumeCursorUtc);
         Assert.Equal(ScanResumeTierNames.Date, position.ResumeTier);
         Assert.Equal(1, position.Page);
     }
@@ -660,14 +663,15 @@ public sealed class ResumableScanTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void TheResumeDateBound_IsInclusive_AndDoesNotReplaceTheCallersOwnBeforeBound()
+    public void TheResumeDateBound_AdmitsTheCursorsWholeSecond_AndDoesNotReplaceTheCallersOwnBeforeBound()
     {
         // The caller's 'before' is exclusive and stays exactly as they wrote it; the resume
-        // cursor has to ADMIT its own instant, or items sharing it would be unreachable. The
-        // ones already returned at that instant are excluded by id afterwards, because a date
-        // alone cannot separate them.
+        // cursor has to ADMIT its whole second, or items received in it would be unreachable:
+        // the literal holds whole seconds, so "at or before the cursor" lost the rest of the
+        // cursor's second (Q229 (a)). The ones already returned within that second are
+        // excluded by id afterwards, because a date alone cannot separate them.
         DateTime before = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
-        DateTime cursor = new DateTime(2026, 6, 11, 8, 14, 22, DateTimeKind.Utc);
+        DateTime cursor = new DateTime(2026, 6, 11, 8, 14, 22, 865, DateTimeKind.Utc);
 
         string plain = ExhaustiveDaslFilter.Build(
             new[] { "test" }, null, before, ExhaustiveEngine.Like, SearchIn.SubjectAndBody);
@@ -679,7 +683,8 @@ public sealed class ResumableScanTests
 
         Assert.Contains("\"urn:schemas:httpmail:datereceived\" < '2026-08-01", resumed, StringComparison.Ordinal);
         Assert.Contains(
-            "\"urn:schemas:httpmail:datereceived\" <= '2026-06-11 08:14:22'", resumed, StringComparison.Ordinal);
+            "\"urn:schemas:httpmail:datereceived\" < '2026-06-11 08:14:23'", resumed, StringComparison.Ordinal);
+        Assert.DoesNotContain(" <= '", resumed, StringComparison.Ordinal);
     }
 
     // ===================================================================== fixtures

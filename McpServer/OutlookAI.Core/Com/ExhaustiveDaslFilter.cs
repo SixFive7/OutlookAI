@@ -98,13 +98,17 @@ namespace OutlookAI.Core.Com
         /// nothing to restrict on it emits <see cref="AdmitEveryClassClause"/>, which
         /// selects every item in the folder.
         /// </summary>
-        /// <param name="resumeAtOrBeforeUtc">
-        /// The date cursor a resumed scan continues from, as an INCLUSIVE upper bound. It is
-        /// separate from <paramref name="beforeUtc"/> and not a replacement for it: the
-        /// caller's own bound is exclusive and stays exactly as they wrote it, while this one
-        /// has to admit the cursor instant itself so that items sharing it are reachable at
-        /// all. Everything already returned AT that instant is excluded by EntryID afterwards
-        /// (the cursor's tie set), because a date alone cannot separate them.
+        /// <param name="resumeCursorUtc">
+        /// The date cursor a resumed scan continues from. It is separate from
+        /// <paramref name="beforeUtc"/> and not a replacement for it: the caller's own bound
+        /// stays exactly as they wrote it, while this one has to admit the cursor's WHOLE
+        /// SECOND, so that every item received in it is reachable at all - the restriction is
+        /// "received before the next second" (<see cref="ScanDateCursor.BoundBefore"/>; Q229
+        /// (a), 2026-11-30). The literal holds whole seconds and Outlook compares a received
+        /// time at its full precision, so the old "at or before the cursor" cut the cursor's
+        /// milliseconds off and lost the unreturned rest of its second. Everything already
+        /// returned within that second is excluded by key afterwards (the cursor's tie set),
+        /// because a date alone cannot separate them.
         /// <para>
         /// Folding resumption into the restriction rather than into a row position is the
         /// whole reason the date rung is the preferred one: the provider evaluates it as part
@@ -119,7 +123,7 @@ namespace OutlookAI.Core.Com
             DateTime? beforeUtc,
             ExhaustiveEngine engine,
             SearchIn searchIn = SearchInValues.Default,
-            DateTime? resumeAtOrBeforeUtc = null)
+            DateTime? resumeCursorUtc = null)
         {
             if (sinceUtc.HasValue && beforeUtc.HasValue && sinceUtc.Value >= beforeUtc.Value)
             {
@@ -138,9 +142,9 @@ namespace OutlookAI.Core.Com
                 clauses.Add(DateReceivedProp + " < '" + DaslDateLiteral.FormatUtc(beforeUtc.Value) + "'");
             }
 
-            if (resumeAtOrBeforeUtc.HasValue)
+            if (resumeCursorUtc.HasValue)
             {
-                clauses.Add(DateReceivedProp + " <= '" + DaslDateLiteral.FormatUtc(resumeAtOrBeforeUtc.Value) + "'");
+                clauses.Add(DateReceivedProp + " < '" + DaslDateLiteral.FormatUtc(ScanDateCursor.BoundBefore(resumeCursorUtc.Value)) + "'");
             }
 
             if (terms != null)
