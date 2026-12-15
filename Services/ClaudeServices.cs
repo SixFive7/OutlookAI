@@ -59,9 +59,6 @@ namespace OutlookAI.Services
         private const int MinRequestTimeoutSeconds = 10;
         private const int MaxRequestTimeoutSeconds = 3600;
 
-        /// <summary>How long to wait for a warm-up process to prove a prerequisite is missing by exiting.</summary>
-        private const int WarmUpProbeMs = 1500;
-
         /// <summary>How long <c>taskkill /T /F</c> gets before we fall back to Process.Kill.</summary>
         private const int TaskKillWaitMs = 5000;
 
@@ -162,12 +159,8 @@ namespace OutlookAI.Services
         /// <summary>
         /// Stores the chosen model, or clears it when <paramref name="model"/> is null or blank -
         /// absent means "Claude Code decides". Returns whether the choice landed; a value that
-        /// could not be a model id is refused rather than written.
-        ///
-        /// It also drops any pre-warmed process, and that is not optional: a warm process is
-        /// already running with the arguments it was given, so re-reading the registry alone
-        /// would leave the very next request answering on the model the user just changed away
-        /// from - the one failure this whole setting exists to let them fix.
+        /// could not be a model id is refused rather than written. The next request runs on it:
+        /// every request starts its own Claude Code process, with the arguments of that moment.
         /// </summary>
         internal static bool SetConfiguredModel(string model)
         {
@@ -200,9 +193,8 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// Rebuilds the argument string after the stored model changed, and - only when it really
-        /// did change - throws away the pre-warmed process and starts a fresh one. Also forgets
-        /// which model warning has already been shown: a different model is a different
-        /// situation, and the user is owed the warning again if the new choice also fails.
+        /// did change - forgets which model warning has already been shown: a different model is a
+        /// different situation, and the user is owed the warning again if the new choice also fails.
         /// </summary>
         private static void RefreshCliArgs()
         {
@@ -221,11 +213,6 @@ namespace OutlookAI.Services
                 _shownModelWarning = null;
                 _pendingModelNotice = null;
             }
-            lock (_warmLock)
-            {
-                KillWarmProcess();
-            }
-            WarmUp();
         }
 
         /// <summary>
@@ -399,10 +386,6 @@ namespace OutlookAI.Services
             return opening + ", so this reply may have come from a different one. It said: " + warning;
         }
 
-        private static readonly object _warmLock = new object();
-        private static Process _warmProcess;
-        private static StringBuilder _warmStdout;
-        private static StringBuilder _warmStderr;
         private static volatile string _lastPrerequisiteError;
 
         /// <summary>
@@ -411,8 +394,6 @@ namespace OutlookAI.Services
         /// <see cref="CurrentPrerequisiteError"/>.
         /// </summary>
         private static volatile bool _cliWasMissing;
-        private static int _warmingUp;            // single-flight guard for WarmUpCore (0/1)
-        private static volatile bool _shutdown;   // set at Shutdown; stops a late warm-up orphaning a process
 
         /// <summary>
         /// The error that stops a request before it starts, or null. A CLI that was missing and is
@@ -431,91 +412,6 @@ namespace OutlookAI.Services
             }
 
             return error;
-        }
-
-        /// <summary>
-        /// Pre-warms a Claude CLI process so it's ready when the user clicks an action.
-        /// Called at add-in startup and after each completed request.
-        /// </summary>
-        public static void WarmUp()
-        {
-            Task.Run(() =>
-            {
-                try
-                {
-                    WarmUpCore();
-                }
-                catch
-                {
-                    // Warm-up failure is not fatal; error will surface on first use
-                }
-            });
-        }
-
-        private static void WarmUpCore()
-        {
-            // Single-flight: only one warm-up runs at a time. Concurrent or redundant WarmUp()
-            // calls (e.g. several compose windows finishing at once) skip instead of killing and
-            // respawning each other's process.
-            if (Interlocked.CompareExchange(ref _warmingUp, 1, 0) != 0)
-                return;
-            try
-            {
-                lock (_warmLock)
-                {
-                    if (_shutdown) return;
-                    // A live pre-warmed process is already ready — nothing to do.
-                    if (_warmProcess != null && !_warmProcess.HasExited) return;
-                }
-
-                StringBuilder stdoutBuilder, stderrBuilder;
-                Process process;
-                try
-                {
-                    process = SpawnProcess(out stdoutBuilder, out stderrBuilder);
-                }
-                catch (Exception ex)
-                {
-                    // SpawnProcess sets _lastPrerequisiteError for Win32Exception (CLI not found)
-                    if (_lastPrerequisiteError == null)
-                        _lastPrerequisiteError = "Failed to start Claude Code: " + ex.Message;
-                    return;
-                }
-
-                // Probe for immediate exit (missing prerequisites) OUTSIDE the lock so the
-                // WarmUpProbeMs wait never blocks Shutdown() (UI thread) or ExecutePrompt().
-                if (process.WaitForExit(WarmUpProbeMs) && process.HasExited)
-                {
-                    process.WaitForExit(); // flush async output handlers
-                    var stderr = stderrBuilder.ToString();
-                    _lastPrerequisiteError = DiagnoseError(stderr, process.ExitCode);
-                    _cliWasMissing = false;
-                    process.Dispose();
-                    return;
-                }
-
-                // NOTE: a process waiting on stdin does NOT prove prerequisites are OK — the CLI
-                // validates auth only after reading the prompt. So we do not clear
-                // _lastPrerequisiteError here; it is cleared only after a genuinely successful run.
-                // Publish under the lock; discard if we've since shut down or another warm exists.
-                lock (_warmLock)
-                {
-                    if (_shutdown || (_warmProcess != null && !_warmProcess.HasExited))
-                    {
-                        KillProcessTree(process);
-                        process.Dispose();
-                        return;
-                    }
-                    KillWarmProcess(); // clear any dead leftover
-                    _warmProcess = process;
-                    _warmStdout = stdoutBuilder;
-                    _warmStderr = stderrBuilder;
-                }
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _warmingUp, 0);
-            }
         }
 
         /// <summary>
@@ -785,56 +681,24 @@ namespace OutlookAI.Services
 
         private static string ExecutePrompt(string userMessage)
         {
-            Process process = null;
-            StringBuilder stdoutBuilder = null;
-            StringBuilder stderrBuilder = null;
-
-            bool usedWarm = false;
-            lock (_warmLock)
-            {
-                if (_warmProcess != null && !_warmProcess.HasExited)
-                {
-                    process = _warmProcess;
-                    stdoutBuilder = _warmStdout;
-                    stderrBuilder = _warmStderr;
-                    _warmProcess = null;
-                    _warmStdout = null;
-                    _warmStderr = null;
-                    usedWarm = true;
-                }
-            }
-
-            if (process == null)
-            {
-                process = SpawnProcess(out stdoutBuilder, out stderrBuilder);
-            }
+            // Every request starts its own process (224 (a), decided 2026-11-30). One started ahead of
+            // time did not stay ready: given no prompt, Claude Code sent the bare "-" to the model a few
+            // seconds later and exited - a model request for nothing, after 221 of 227 requests measured.
+            StringBuilder stdoutBuilder;
+            StringBuilder stderrBuilder;
+            Process process = SpawnProcess(out stdoutBuilder, out stderrBuilder);
 
             try
             {
                 // Write the user message to stdin as UTF-8, then close to signal EOF.
-                // If a pre-warmed process died between the liveness check and now, discard it
-                // and spawn a fresh one so the user gets a result instead of a raw pipe error.
-                try
-                {
-                    using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
-                        writer.Write(userMessage);
-                }
-                catch (Exception) when (usedWarm)
-                {
-                    try { process.Dispose(); } catch { }
-                    process = SpawnProcess(out stdoutBuilder, out stderrBuilder);
-                    usedWarm = false;
-                    using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
-                        writer.Write(userMessage);
-                }
+                using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
+                    writer.Write(userMessage);
 
                 int timeoutSeconds = RequestTimeoutSeconds;
                 bool exited = process.WaitForExit(timeoutSeconds * 1000);
                 if (!exited)
                 {
                     KillProcessTree(process);
-                    // Pre-warm the next process for the next attempt
-                    WarmUp();
                     throw new Exception(
                         "Request timed out after " + DescribeRequestTimeout(timeoutSeconds) +
                         ". Please try again.");
@@ -849,8 +713,6 @@ namespace OutlookAI.Services
                     var error = DiagnoseError(stderr, process.ExitCode);
                     _lastPrerequisiteError = IsPrerequisiteError(stderr) ? error : null;
                     _cliWasMissing = false;
-                    // Pre-warm for next attempt
-                    WarmUp();
                     throw new Exception(error);
                 }
 
@@ -864,9 +726,6 @@ namespace OutlookAI.Services
                 // A successful run is positive proof prerequisites are OK; clear any stale gate.
                 _lastPrerequisiteError = null;
                 _cliWasMissing = false;
-
-                // Pre-warm the next process in the background
-                WarmUp();
 
                 return result;
             }
@@ -1023,18 +882,6 @@ namespace OutlookAI.Services
                 || lower.Contains("no such file");
         }
 
-        /// <summary>
-        /// Kills any pre-warmed process. Called at add-in shutdown.
-        /// </summary>
-        public static void Shutdown()
-        {
-            _shutdown = true;
-            lock (_warmLock)
-            {
-                KillWarmProcess();
-            }
-        }
-
         private static void KillProcessTree(Process proc)
         {
             try
@@ -1063,18 +910,6 @@ namespace OutlookAI.Services
                 }
             }
             catch { }
-        }
-
-        private static void KillWarmProcess()
-        {
-            if (_warmProcess != null)
-            {
-                KillProcessTree(_warmProcess);
-                _warmProcess.Dispose();
-                _warmProcess = null;
-                _warmStdout = null;
-                _warmStderr = null;
-            }
         }
 
         private static string Truncate(string text, int maxLength)

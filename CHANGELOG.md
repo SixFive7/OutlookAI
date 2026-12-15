@@ -2725,6 +2725,8 @@ its mailbox tests on, and change nothing you install.
 
 ### Removed
 
+- 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
+
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
   came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). What OutlookAI keeps
@@ -2735,9 +2737,13 @@ its mailbox tests on, and change nothing you install.
 - 🗑️ **The add-in no longer runs a Claude Code session every time Outlook starts (Q182).**
   Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
   server makes for an agent included, in system32 when Outlook was started over COM, and the process
-  did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later. The
-  first sidebar action after Outlook starts now starts its own process, and every action still
-  warms one up for the next. Decided by the maintainer on 2026-11-18 (Q182 (a)).
+  did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later.
+  Decided by the maintainer on 2026-11-18 (Q182 (a)). Every sidebar action also started one for the
+  next, after a success, a failure or a timeout, and so did a change of model in the settings. Those
+  did not stay warm either: of the add-in's 227 actions recorded on the maintainer's PC from March to
+  December 2026, 221 were followed by a warm-up that sent its bare "-" to the model 3.7 to 9.6 s
+  later, a model request for nothing, and 6 by another action within 3 s that could use it. Each
+  request now starts its own process, and the mechanism is gone. Decided on 2026-11-30 (224 (a)).
 
 - 🗑️ **`move_mail` no longer creates folders, and no tool takes a folder path or a store name (Q134, Q135).**
   `move_mail`'s `create_folder` and `store` arguments are gone: a folder is made with
@@ -3002,7 +3008,11 @@ its mailbox tests on, and change nothing you install.
   recorded window that is still hidden is ever closed. `outlook_health` lists the sessions attached
   to Outlook, whether OutlookAI started it, the hidden window and who made it, and what will end
   Outlook, and calls a window that no session holds any more a problem, with File > Exit as the way
-  out.
+  out. Whether OutlookAI started it is the start record's answer, the same note the start block
+  reads: the list keeps none of its own, so the two blocks cannot disagree, also when the starting
+  connection hung in its settle wait or its logon, before it joined the list. That note now names
+  the process whose connection started Outlook besides its server, which marks that session's row.
+  Decided on 2026-11-30 (227 (c)).
 
 - 🐛 **A reply's or forward's text and signature sit above the quoted message, not under its line.**
   `Reply()` and `Forward()` leave two empty paragraphs above the quoted message's header block for

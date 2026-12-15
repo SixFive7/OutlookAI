@@ -150,7 +150,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
     /// <summary>
     /// What the stand-in answers a signature request with from now on. It reads the answer as each request
-    /// comes, so a stand-in process the add-in already holds waiting on stdin answers it too.
+    /// comes, so a stand-in process that is already running answers it too.
     /// </summary>
     public void AnswerSignaturesWith(string signatureName) =>
         File.WriteAllText(Path.Combine(_directory, SignatureAnswerFileName), signatureName, new UTF8Encoding(false));
@@ -178,30 +178,31 @@ internal sealed class ClaudeCliStandIn : IDisposable
     }
 
     /// <summary>
-    /// Ends every stand-in process the add-in started - it keeps one waiting on stdin - and removes what
-    /// <see cref="Install"/> wrote, the folder too when it made it.
+    /// How many stand-in processes are running now - each a Claude Code process the add-in started. Each
+    /// ends once it has answered, so with no request in flight it is 0 (224 (a): until 2026-11-30 the add-in
+    /// started one more after every request, ahead of the next, and the stand-in, which waits on stdin for
+    /// good where Claude Code sends the bare prompt after a few seconds, kept it running).
+    /// </summary>
+    public int RunningCount()
+    {
+        int count = 0;
+        ForEachRunning(_ => count++);
+        return count;
+    }
+
+    /// <summary>
+    /// Ends every stand-in process still running and removes what <see cref="Install"/> wrote, the folder too
+    /// when it made it.
     /// </summary>
     public void Dispose()
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            foreach (Process process in Process.GetProcessesByName("claude"))
+            ForEachRunning(process =>
             {
-                using (process)
-                {
-                    try
-                    {
-                        if (string.Equals(process.MainModule?.FileName, CliPath, StringComparison.OrdinalIgnoreCase))
-                        {
-                            process.Kill();
-                            process.WaitForExit(5000);
-                        }
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-                    {
-                    }
-                }
-            }
+                process.Kill();
+                process.WaitForExit(5000);
+            });
 
             try
             {
@@ -264,6 +265,27 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
     /// <summary>Whether the stand-in is still where the add-in runs it.</summary>
     public static bool IsInPlace => File.Exists(CliPath);
+
+    /// <summary>Runs <paramref name="act"/> on each running process of the stand-in; one that is gone or unreadable is passed over.</summary>
+    private static void ForEachRunning(Action<Process> act)
+    {
+        foreach (Process process in Process.GetProcessesByName("claude"))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (string.Equals(process.MainModule?.FileName, CliPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        act(process);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                }
+            }
+        }
+    }
 
     private static void Compile(string sourcePath, string exePath)
     {
