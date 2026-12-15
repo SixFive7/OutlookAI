@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -2504,87 +2505,67 @@ namespace OutlookAI.Core.Services
         public bool Displayed { get; set; }
     }
 
-    /// <summary>Draft-tool outcome (v3.MD L4/D4): the draft is SAVED, never sent.</summary>
-    public sealed class DraftOutcome
+    /// <summary>
+    /// What every draft tool's result says about the draft - <see cref="DraftOutcome"/> for new_draft, reply_draft,
+    /// replyall_draft and forward_draft, <see cref="UpdateDraftOutcome"/> for update_draft - declared once (question 233
+    /// (c), decided 2026-11-30, under the 154 rule: no code duplicated). Each field carries its position in the JSON
+    /// (<see cref="JsonPropertyOrderAttribute"/>), and so does every field of the two results, so both keep the field
+    /// order they had when each declared these fields itself (T1 DraftOutcomeOrderTests). The signature fields stay in
+    /// each result: the two place them differently, and one position each could keep only one of the two orders.
+    /// </summary>
+    public abstract class DraftOutcomeBase
     {
-        /// <summary>"new", "reply", "replyall" or "forward".</summary>
-        public string Kind { get; set; } = "new";
-
-        /// <summary>The hit id the source mail was referenced by (derived drafts, when one was used).</summary>
+        /// <summary>
+        /// The hit id the request referred to, when one was used: the source mail's for a reply or forward, the draft's
+        /// own for an update.
+        /// </summary>
+        [JsonPropertyOrder(20)]
         public string? Id { get; set; }
 
-        /// <summary>EntryID of the source mail (derived drafts).</summary>
-        public string? SourceEntryId { get; set; }
-
         /// <summary>REAL EntryID of the saved draft (usable with read/open_in_outlook).</summary>
+        [JsonPropertyOrder(40)]
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>Store the draft was saved in.</summary>
+        /// <summary>Store holding the draft.</summary>
+        [JsonPropertyOrder(50)]
         public string? Store { get; set; }
 
         /// <summary>Drafts folder name (localized).</summary>
+        [JsonPropertyOrder(60)]
         public string? Folder { get; set; }
 
         /// <summary>SmtpAddress the draft will send as (SendUsingAccount).</summary>
+        [JsonPropertyOrder(70)]
         public string? Account { get; set; }
 
-        /// <summary>True when SendUsingAccount was pinned from a matched Account object.</summary>
-        public bool AccountResolved { get; set; }
-
-        /// <summary>Draft subject (RE:/FW: prefixes included for derived drafts).</summary>
+        /// <summary>
+        /// The draft's subject as saved (RE:/FW: prefixes included for derived drafts; after the update for an update).
+        /// </summary>
+        [JsonPropertyOrder(90)]
         public string? Subject { get; set; }
 
-        /// <summary>
-        /// True when a DEFAULT signature went into the body: the account's or the policy's, inserted by
-        /// OutlookAI (since the 2026-10-04 crash fix Outlook never gets the chance), or one Outlook added
-        /// itself. False for a signature the agent named - see <see cref="Signature"/>.
-        /// </summary>
-        public bool SignatureInjected { get; set; }
-
-        /// <summary>The signature that went in (absent = none) - see <see cref="SignatureSource"/> and <see cref="SignatureReason"/>.</summary>
-        public string? Signature { get; set; }
-
-        /// <summary>requested | accountDefault | none (policyDefault is gone since 2026-11-18: Outlook was measured not to use one).</summary>
-        public string? SignatureSource { get; set; }
-
-        /// <summary>Why that signature, or why none, in one sentence.</summary>
-        public string? SignatureReason { get; set; }
-
-        /// <summary>The Outlook profile whose defaults decided it.</summary>
-        public string? SignatureProfile { get; set; }
-
-        /// <summary>The sending account's own default, when the draft got something else - pass it to update_draft to switch.</summary>
-        public string? SignatureSuggestion { get; set; }
-
-        /// <summary>Why <see cref="SignatureSuggestion"/>.</summary>
-        public string? SignatureSuggestionReason { get; set; }
-
-        /// <summary>
-        /// Whether the chosen signature was inserted (absent when none was chosen). False means the draft
-        /// carries NO signature - the account default is not put in its place - and update_draft with the
-        /// same signature retries it.
-        /// </summary>
-        public bool? SignatureApplied { get; set; }
-
-        /// <summary>Content-free reason the chosen signature could not be inserted; the draft exists, without a signature.</summary>
-        public string? SignatureError { get; set; }
-
-        /// <summary>True when the draft was opened in an Outlook window for the user (D4 default).</summary>
+        /// <summary>True when the draft was (re)opened in an Outlook window for the user (D4 default).</summary>
+        [JsonPropertyOrder(200)]
         public bool Displayed { get; set; }
 
         /// <summary>
-        /// Conversation id (derived drafts thread with their source). With a subject override in a non-Exchange
-        /// store it is the id Outlook derives from the kept topic, not the source's (decision 2026-10-03).
+        /// Conversation id: a derived draft threads with its source, and a subject rewrite keeps it on Exchange (A3). With
+        /// a subject override in a non-Exchange store it is the id Outlook derives from the kept topic, not the source's
+        /// (measured on a renamed reply, decision 2026-10-03).
         /// </summary>
+        [JsonPropertyOrder(210)]
         public string? ConversationId { get; set; }
 
-        /// <summary>Recipients currently on the draft (capped - check RecipientsTruncated).</summary>
+        /// <summary>Recipients on the saved draft (capped - check RecipientsTruncated).</summary>
+        [JsonPropertyOrder(220)]
         public IReadOnlyList<RecipientView>? Recipients { get; set; }
 
         /// <summary>True when Recipients was capped at the payload limit (present only then).</summary>
+        [JsonPropertyOrder(230)]
         public bool? RecipientsTruncated { get; set; }
 
         /// <summary>Real recipient count before capping (present only when capped).</summary>
+        [JsonPropertyOrder(240)]
         public int? RecipientsTotal { get; set; }
 
         /// <summary>
@@ -2593,21 +2574,18 @@ namespace OutlookAI.Core.Services
         /// compose window - but they are never dropped silently (batch A, A2).
         /// <para>
         /// CAPPED at <see cref="MailService.UnresolvedRecipientsCap"/>. Check
-        /// <see cref="UnresolvedRecipientsTruncated"/> before reporting this list as the
-        /// complete set of failures.
+        /// <see cref="UnresolvedRecipientsTruncated"/> before reporting this list as complete.
         /// </para>
         /// </summary>
+        [JsonPropertyOrder(250)]
         public IReadOnlyList<string>? UnresolvedRecipients { get; set; }
 
         /// <summary>
         /// True when <see cref="UnresolvedRecipients"/> lists fewer addresses than failed to
-        /// resolve; null when it is complete. The has-more half of the cap, and the half that
-        /// was missing: the list was cut at
-        /// <see cref="MailService.UnresolvedRecipientsCap"/> with nothing saying so, on the
-        /// one surface where a short list is acted on rather than merely read - the remedy
-        /// for an unresolved address is to ask the user about it, so an address past the cap
-        /// was never mentioned to anybody.
+        /// resolve; null when it is complete - the has-more half of the cap at
+        /// <see cref="MailService.UnresolvedRecipientsCap"/>.
         /// </summary>
+        [JsonPropertyOrder(260)]
         public bool? UnresolvedRecipientsTruncated { get; set; }
 
         /// <summary>
@@ -2615,39 +2593,129 @@ namespace OutlookAI.Core.Services
         /// shows. Null otherwise - the list is then its own total, exactly as
         /// <see cref="RecipientsTotal"/> works for the resolved list.
         /// </summary>
+        [JsonPropertyOrder(270)]
         public int? UnresolvedRecipientsTotal { get; set; }
 
         /// <summary>
         /// What to do about a CUT unresolved list, present only with
         /// <see cref="UnresolvedRecipientsTruncated"/>
         /// (<see cref="MailService.DescribeUnresolvedRecipientCap"/>). Rendered from the same
-        /// two values as the fields above, so the sentence and the fields cannot disagree.
+        /// two values as the fields above, so the sentence and the fields cannot disagree - one cap,
+        /// one wording, whichever draft tool hit it.
         /// </summary>
+        [JsonPropertyOrder(280)]
         public string? UnresolvedRecipientsAdvice { get; set; }
 
         /// <summary>
-        /// Only present when a derived draft's subject was overridden: whether the
+        /// Only present when the subject of a derived draft was overridden or replaced: whether the
         /// original conversation topic could be carried over so the draft still groups
         /// with the source thread (batch A, A3).
         /// </summary>
+        [JsonPropertyOrder(290)]
         public bool? ConversationTopicPreserved { get; set; }
 
         /// <summary>Draft importance when it is not the default ("low" or "high").</summary>
+        [JsonPropertyOrder(300)]
         public string? Importance { get; set; }
 
-        /// <summary>Present (true) only when a read receipt was requested.</summary>
+        /// <summary>Present (true) only when a read receipt is requested.</summary>
+        [JsonPropertyOrder(310)]
         public bool? ReadReceiptRequested { get; set; }
 
-        /// <summary>Which body form was used: "text" (from body) or "html" (from body_html).</summary>
+        /// <summary>
+        /// Which body form was used: "text" (from body) or "html" (from body_html); for an update, present only when a
+        /// body was supplied.
+        /// </summary>
+        [JsonPropertyOrder(400)]
         public string? BodyFormat { get; set; }
 
         /// <summary>
         /// How the body reached the item: "wordEditor" (composed inside the held Inspector
         /// like Outlook's own compose window - the normal path) or "html" (the fallback
         /// wholesale HTMLBody assignment). On "html" the rendering is less faithful, so
-        /// check the draft with read include_html=true.
+        /// check the draft with read include_html=true. For an update, present only when a body was supplied.
         /// </summary>
+        [JsonPropertyOrder(410)]
         public string? BodyPlacement { get; set; }
+
+        /// <summary>
+        /// Only present when body_html was supplied AND normalization changed something:
+        /// exactly what was dropped, unwrapped, escaped or repaired, so the agent can see
+        /// how its markup was altered instead of guessing (batch B, B1).
+        /// </summary>
+        [JsonPropertyOrder(500)]
+        public IReadOnlyList<string>? HtmlAdjustments { get; set; }
+
+        /// <summary>
+        /// Files actually on the SAVED draft (name + size read back from Outlook, not
+        /// echoed from the request - D46/C3). Absent when the draft carries none.
+        /// </summary>
+        [JsonPropertyOrder(510)]
+        public IReadOnlyList<AttachmentView>? Attachments { get; set; }
+
+        /// <summary>Total size of the attachment set in bytes (present only with attachments).</summary>
+        [JsonPropertyOrder(520)]
+        public long? AttachmentsTotalBytes { get; set; }
+    }
+
+    /// <summary>Draft-tool outcome (v3.MD L4/D4): the draft is SAVED, never sent.</summary>
+    public sealed class DraftOutcome : DraftOutcomeBase
+    {
+        /// <summary>"new", "reply", "replyall" or "forward".</summary>
+        [JsonPropertyOrder(10)]
+        public string Kind { get; set; } = "new";
+
+        /// <summary>EntryID of the source mail (derived drafts).</summary>
+        [JsonPropertyOrder(30)]
+        public string? SourceEntryId { get; set; }
+
+        /// <summary>True when SendUsingAccount was pinned from a matched Account object.</summary>
+        [JsonPropertyOrder(80)]
+        public bool AccountResolved { get; set; }
+
+        /// <summary>
+        /// True when a DEFAULT signature went into the body: the account's or the policy's, inserted by
+        /// OutlookAI (since the 2026-10-04 crash fix Outlook never gets the chance), or one Outlook added
+        /// itself. False for a signature the agent named - see <see cref="Signature"/>.
+        /// </summary>
+        [JsonPropertyOrder(100)]
+        public bool SignatureInjected { get; set; }
+
+        /// <summary>The signature that went in (absent = none) - see <see cref="SignatureSource"/> and <see cref="SignatureReason"/>.</summary>
+        [JsonPropertyOrder(110)]
+        public string? Signature { get; set; }
+
+        /// <summary>requested | accountDefault | none (policyDefault is gone since 2026-11-18: Outlook was measured not to use one).</summary>
+        [JsonPropertyOrder(120)]
+        public string? SignatureSource { get; set; }
+
+        /// <summary>Why that signature, or why none, in one sentence.</summary>
+        [JsonPropertyOrder(130)]
+        public string? SignatureReason { get; set; }
+
+        /// <summary>The Outlook profile whose defaults decided it.</summary>
+        [JsonPropertyOrder(140)]
+        public string? SignatureProfile { get; set; }
+
+        /// <summary>The sending account's own default, when the draft got something else - pass it to update_draft to switch.</summary>
+        [JsonPropertyOrder(150)]
+        public string? SignatureSuggestion { get; set; }
+
+        /// <summary>Why <see cref="SignatureSuggestion"/>.</summary>
+        [JsonPropertyOrder(160)]
+        public string? SignatureSuggestionReason { get; set; }
+
+        /// <summary>
+        /// Whether the chosen signature was inserted (absent when none was chosen). False means the draft
+        /// carries NO signature - the account default is not put in its place - and update_draft with the
+        /// same signature retries it.
+        /// </summary>
+        [JsonPropertyOrder(170)]
+        public bool? SignatureApplied { get; set; }
+
+        /// <summary>Content-free reason the chosen signature could not be inserted; the draft exists, without a signature.</summary>
+        [JsonPropertyOrder(180)]
+        public string? SignatureError { get; set; }
 
         /// <summary>
         /// D49: present (true) only when Outlook was window-less and the compose surface had
@@ -2655,6 +2723,7 @@ namespace OutlookAI.Core.Services
         /// draft is composed to the full standard either way; it exists so headless
         /// composition is observable instead of assumed.
         /// </summary>
+        [JsonPropertyOrder(420)]
         public bool? ComposeSurfacePromoted { get; set; }
 
         /// <summary>
@@ -2663,31 +2732,18 @@ namespace OutlookAI.Core.Services
         /// signature override having been requested: a fallback draft is a lesser draft
         /// whatever the caller asked for, and D48 shipped precisely because that was silent.
         /// </summary>
+        [JsonPropertyOrder(430)]
         public string? ComposeSurfaceError { get; set; }
 
         /// <summary>D49: what the caller can do about a degraded composition. Present with <see cref="ComposeSurfaceError"/>.</summary>
+        [JsonPropertyOrder(440)]
         public string? ComposeSurfaceAdvice { get; set; }
-
-        /// <summary>
-        /// Only present when body_html was supplied AND normalization changed something:
-        /// exactly what was dropped, unwrapped, escaped or repaired, so the agent can see
-        /// how its markup was altered instead of guessing (batch B, B1).
-        /// </summary>
-        public IReadOnlyList<string>? HtmlAdjustments { get; set; }
-
-        /// <summary>
-        /// Files actually on the SAVED draft (name + size read back from Outlook, not
-        /// echoed from the request - D46/C3). Absent when the draft carries none.
-        /// </summary>
-        public IReadOnlyList<AttachmentView>? Attachments { get; set; }
-
-        /// <summary>Total size of the attachment set in bytes (present only with attachments).</summary>
-        public long? AttachmentsTotalBytes { get; set; }
 
         /// <summary>
         /// How many files the call asked to attach - present only when attachments were
         /// requested, so a mismatch with the Attachments list is visible rather than silent.
         /// </summary>
+        [JsonPropertyOrder(530)]
         public int? AttachmentsRequested { get; set; }
     }
 
@@ -2696,9 +2752,10 @@ namespace OutlookAI.Core.Services
     /// <see cref="Changed"/> names exactly which parts this call rewrote, so an agent can
     /// see that an omitted field really was left alone.
     /// </summary>
-    public sealed class UpdateDraftOutcome
+    public sealed class UpdateDraftOutcome : DraftOutcomeBase
     {
         /// <summary>Always "updated" on success (a refusal comes back as an error object).</summary>
+        [JsonPropertyOrder(10)]
         public string Status { get; set; } = "updated";
 
         /// <summary>
@@ -2706,120 +2763,50 @@ namespace OutlookAI.Core.Services
         /// unknown, instead of performing a fresh revision. Absent on an ordinary update, so
         /// an agent never has to read it to know nothing unusual happened.
         /// </summary>
+        [JsonPropertyOrder(11)]
         public bool? Resumed { get; set; }
 
         /// <summary>What <see cref="Resumed"/> means for the fields beside it; present only with it.</summary>
+        [JsonPropertyOrder(12)]
         public string? ResumedAdvice { get; set; }
 
-        /// <summary>The hit id the draft was referenced by, when one was used.</summary>
-        public string? Id { get; set; }
-
-        /// <summary>EntryID of the updated draft.</summary>
-        public string EntryId { get; set; } = string.Empty;
-
-        /// <summary>Store holding the draft.</summary>
-        public string? Store { get; set; }
-
-        /// <summary>Drafts folder name (localized).</summary>
-        public string? Folder { get; set; }
-
-        /// <summary>SmtpAddress the draft will send as.</summary>
-        public string? Account { get; set; }
-
-        /// <summary>Subject after the update.</summary>
-        public string? Subject { get; set; }
-
         /// <summary>Which parts this call actually changed (body, subject, to, cc, bcc, ...).</summary>
+        [JsonPropertyOrder(95)]
         public IReadOnlyList<string>? Changed { get; set; }
 
-        /// <summary>True when the revised draft was (re)opened in an Outlook window.</summary>
-        public bool Displayed { get; set; }
-
-        /// <summary>
-        /// Conversation id after the update. A subject rewrite keeps it on Exchange (A3); in a non-Exchange store
-        /// Outlook derives a renamed derived draft's id from the kept topic instead (measured on a renamed reply,
-        /// 2026-10-03 - QUESTIONS.md decision log).
-        /// </summary>
-        public string? ConversationId { get; set; }
-
-        /// <summary>Recipients on the draft AFTER the update (capped).</summary>
-        public IReadOnlyList<RecipientView>? Recipients { get; set; }
-
-        /// <summary>True when Recipients was capped at the payload limit.</summary>
-        public bool? RecipientsTruncated { get; set; }
-
-        /// <summary>Real recipient count before capping (present only when capped).</summary>
-        public int? RecipientsTotal { get; set; }
-
-        /// <summary>
-        /// Addresses Outlook could not resolve; they stay on the draft. Capped at
-        /// <see cref="MailService.UnresolvedRecipientsCap"/> - check
-        /// <see cref="UnresolvedRecipientsTruncated"/> before reporting it as complete.
-        /// </summary>
-        public IReadOnlyList<string>? UnresolvedRecipients { get; set; }
-
-        /// <summary>True when the unresolved list was cut by the cap; null when it is whole.</summary>
-        public bool? UnresolvedRecipientsTruncated { get; set; }
-
-        /// <summary>How many addresses failed to resolve, when that is more than the list shows.</summary>
-        public int? UnresolvedRecipientsTotal { get; set; }
-
-        /// <summary>
-        /// What to do about a cut unresolved list, present only with
-        /// <see cref="UnresolvedRecipientsTruncated"/>. Same sentence, same source values, as
-        /// the draft creators emit - one cap, one wording, whichever tool hit it.
-        /// </summary>
-        public string? UnresolvedRecipientsAdvice { get; set; }
-
-        /// <summary>Only when the subject was replaced: whether threading survived it (A3).</summary>
-        public bool? ConversationTopicPreserved { get; set; }
-
-        /// <summary>Importance when it is not the default.</summary>
-        public string? Importance { get; set; }
-
-        /// <summary>Present (true) only when a read receipt is requested.</summary>
-        public bool? ReadReceiptRequested { get; set; }
-
         /// <summary>Signature name requested for this update, when one was ("none" when it was removed).</summary>
+        [JsonPropertyOrder(320)]
         public string? Signature { get; set; }
 
         /// <summary>Whether the requested signature swap was applied.</summary>
+        [JsonPropertyOrder(330)]
         public bool? SignatureApplied { get; set; }
 
         /// <summary>For signature="none": true when the draft's signature was removed, false when it had none to remove.</summary>
+        [JsonPropertyOrder(340)]
         public bool? SignatureRemoved { get; set; }
 
         /// <summary>Why, in one sentence, when a signature was swapped or removed.</summary>
+        [JsonPropertyOrder(350)]
         public string? SignatureReason { get; set; }
 
         /// <summary>The sending account's own default, when the draft now has something else.</summary>
+        [JsonPropertyOrder(360)]
         public string? SignatureSuggestion { get; set; }
 
-        /// <summary>"text" or "html" - present only when a body was supplied.</summary>
-        public string? BodyFormat { get; set; }
-
-        /// <summary>"wordEditor" - present only when a body was supplied.</summary>
-        public string? BodyPlacement { get; set; }
-
-        /// <summary>What the HTML normalizer changed, when body_html was supplied.</summary>
-        public IReadOnlyList<string>? HtmlAdjustments { get; set; }
-
-        /// <summary>Files on the draft after the update (read back from the saved item).</summary>
-        public IReadOnlyList<AttachmentView>? Attachments { get; set; }
-
-        /// <summary>Total size of the attachment set in bytes.</summary>
-        public long? AttachmentsTotalBytes { get; set; }
-
         /// <summary>File names this call added.</summary>
+        [JsonPropertyOrder(530)]
         public IReadOnlyList<string>? AttachmentsAdded { get; set; }
 
         /// <summary>File names this call removed.</summary>
+        [JsonPropertyOrder(540)]
         public IReadOnlyList<string>? AttachmentsRemoved { get; set; }
 
         /// <summary>
         /// Requested removals that matched nothing on the draft - reported rather than
         /// silently ignored, so a misspelled file name is visible.
         /// </summary>
+        [JsonPropertyOrder(550)]
         public IReadOnlyList<string>? AttachmentsNotFound { get; set; }
 
         /// <summary>
@@ -2827,6 +2814,7 @@ namespace OutlookAI.Core.Services
         /// silent: the rest of the update stands, and these names say exactly what did not
         /// make it onto the draft.
         /// </summary>
+        [JsonPropertyOrder(560)]
         public IReadOnlyList<string>? AttachmentsFailed { get; set; }
 
         /// <summary>
@@ -2835,9 +2823,11 @@ namespace OutlookAI.Core.Services
         /// instead of an embedded resource, which Word cannot re-serialize. Paired with
         /// <see cref="InlineImagesAdvice"/>, which names the fix.
         /// </summary>
+        [JsonPropertyOrder(570)]
         public int? InlineImagesDropped { get; set; }
 
         /// <summary>What to do about <see cref="InlineImagesDropped"/>; null when none were lost.</summary>
+        [JsonPropertyOrder(580)]
         public string? InlineImagesAdvice { get; set; }
     }
 
