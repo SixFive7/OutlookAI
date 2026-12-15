@@ -280,6 +280,19 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **Live runs on the Exchange test machine show Office's grace left, and past it run only read tests.**
+  Decided by the maintainer on 2026-12-15 (220 (a)). Office there is never activated, and past its
+  30-day grace Outlook creates no item through its object model, so on 2026-11-17 every write test
+  failed at its first item. The runner now reads Office's licence on that machine before the suite,
+  after the sign-in check, with the query `Testbed/MEDIA.md` records. The summary's `licence` line
+  and summary.json's `officeLicence` give the days left, the day the grace ends and the re-arms
+  left. Past the grace a run keeps to the tests that write nothing, its filter ending in
+  `&Writes=Nothing`, and its first line says NARROWED BY OFFICE'S LICENCE; the verdict then does not
+  ask for the artifact sweep a whole run must prove. The query returns no row for a while as
+  Windows' licensing service starts, so the machine asks again for a minute, and a licence still not
+  read leaves the filter as it is and says NOT READ. The runner's `-SelfTest` pins each state, the
+  narrowing and both summary lines.
+
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
   `Properties/AssemblyInfo.cs`, the mail server and its tools through
