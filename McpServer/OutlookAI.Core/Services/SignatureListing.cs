@@ -124,11 +124,10 @@ namespace OutlookAI.Core.Services
                 return "signatures are disabled by " + SignaturePolicy.Describe(policy.DisabledBy);
             }
 
-            if (policy.TakesDefault(false) || policy.TakesDefault(true))
+            if (policy.LocksSignatures)
             {
-                return SignaturePolicy.Describe(policy.TakesDefault(false) ? policy.NewMessageSource : policy.ReplyForwardSource)
-                    + " names a default signature, and OutlookAI does not change an account's default while such a setting names one, "
-                    + "as Outlook's own Signatures dialog does not (Q156)";
+                return policy.DescribeNamedDefaults() + ", and while such a setting names one OutlookAI changes no signature and "
+                    + "no default, as Outlook's own Signatures dialog does not (Q156, Q228 (b))";
             }
 
             if (entry.AccountKind == MailAccountKind.Exchange && environment.Roaming.MayRoamFor(entry.Address))

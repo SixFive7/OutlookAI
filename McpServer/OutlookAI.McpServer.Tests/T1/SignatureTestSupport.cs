@@ -76,6 +76,19 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
         return this;
     }
 
+    /// <summary>NewSignature and ReplySignature both set to <paramref name="raw"/>, of whatever type, in all three sources.</summary>
+    public FakeSignatureSettings DefaultValuesEverywhere(object raw)
+    {
+        foreach (SignaturePolicySource source in new[] { SignaturePolicySource.CloudPolicy, SignaturePolicySource.GroupPolicy, SignaturePolicySource.Preference })
+        {
+            string key = SignaturePolicy.KeyPath(source, Office);
+            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.NewSignatureValueName, raw);
+            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.ReplySignatureValueName, raw);
+        }
+
+        return this;
+    }
+
     public FakeSignatureSettings FolderValue(string value)
     {
         return Set(SignatureRegistryHive.CurrentUser, @"Software\Microsoft\Office\" + Office + @"\Common\General", "Signatures", value);

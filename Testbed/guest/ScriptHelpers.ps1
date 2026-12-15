@@ -426,15 +426,25 @@ function Test-OutlookInThisSession {
 # whether an OUTLOOK.EXE runs in this session, and Why, what stopped it, or $null. Reset-HubPopulation.ps1,
 # OutlookDialogUia.ps1's dialog helper, Measure-FolderIdResolution.ps1 and Measure-SignatureRoaming.ps1 each attached
 # their own way until 2026-11-18, and the probe could not attach where the first two could.
+# WITH -StartWithNoWindow, AND ONLY THEN, an Outlook that does not run in this session is started: through the class
+# factory, as the MCP server's OutlookAutomation.CreateApplication starts one, so that COM starts OUTLOOK.EXE with
+# -Embedding and no window. Via is then 'StartedWithNoWindow'. Measure-FolderIdResolution.ps1 asks for it, for the
+# cold read of Q216 (5); without the switch nothing here ever starts an Outlook.
 function Connect-RunningOutlook {
-    if (-not (Test-OutlookInThisSession)) {
+    param([switch] $StartWithNoWindow)
+    $running = Test-OutlookInThisSession
+    if (-not $running -and -not $StartWithNoWindow) {
         return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE runs in this session ($((Get-Process -Id $PID).SessionId)), and none is started" }
     }
-    $rot = ''
-    try { return [pscustomobject]@{ App = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); Via = 'RunningObjectTable'; Running = $true; Why = $null } }
-    catch { $rot = $_.Exception.Message }
-    try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'ClassFactory'; Running = $true; Why = $null } }
-    catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $true; Why = "neither the Running Object Table ($rot) nor the class factory ($($_.Exception.Message)) gave the running Outlook" } }
+    if ($running) {
+        $rot = ''
+        try { return [pscustomobject]@{ App = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); Via = 'RunningObjectTable'; Running = $true; Why = $null } }
+        catch { $rot = $_.Exception.Message }
+        try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'ClassFactory'; Running = $true; Why = $null } }
+        catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $true; Why = "neither the Running Object Table ($rot) nor the class factory ($($_.Exception.Message)) gave the running Outlook" } }
+    }
+    try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'StartedWithNoWindow'; Running = $true; Why = $null } }
+    catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE ran in this session ($((Get-Process -Id $PID).SessionId)), and its class factory started none: $($_.Exception.Message)" } }
 }
 
 # ---- Core's window calls, for the scripts that look at windows (Q171 (c), the survey's P10).
