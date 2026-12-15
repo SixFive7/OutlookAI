@@ -459,11 +459,11 @@ namespace OutlookAI.TaskPane
             // --- Claude Code tab: the signature ---
             chkAutoSignature = NewCheck("chkAutoSignature", "Allow the AI to automatically choose the correct signature");
             lblAutoSignatureHelp = NewLabel(
-                "When the AI writes or rewrites a mail in this pane, it also puts in the signature that "
-                + "suits the mail - its language, for one - from the signatures the sending account can "
-                + "use, also where the mail had none. Nothing happens to a signature when you open, start "
-                + "or edit a mail yourself, and the AI leaves a signature you changed after it put one in "
-                + "or while it was writing.",
+                "When the AI writes or rewrites a mail in the AI Assistant sidebar, it also puts in "
+                + "the signature that suits the mail - its language, for one - from the signatures the "
+                + "sending account can use, also where the mail had none. Nothing happens to a signature "
+                + "when you open, start or edit a mail yourself, and the AI leaves a signature you "
+                + "changed after it put one in or while it was writing.",
                 LabelRole.Secondary, wrap: true);
             lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
             grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);

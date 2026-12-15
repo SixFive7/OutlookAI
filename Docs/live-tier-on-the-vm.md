@@ -5504,13 +5504,15 @@ pane wrote the body, may put another signature in, or none.
 change also took the add-in's own choice off the opening of a compose window (Q225, Q226, Q231), so the two
 runs with the add-in drove the pane. Each guest rested on its frozen checkpoint, saved, its lease released;
 crash dumps were armed in every run and Outlook crashed in none; every count-tripwire census found 0
-failures. The runner's artifact sweep was in none of these selections, so it says NOT PROVEN; each test that
-makes items checks at its end that none of its run's tagged items is left.
+failures. The runner's artifact sweep was in none of these selections, so their summaries say NOT PROVEN for
+artifacts. Nothing here opened an unsaved reply or forward on screen, the one case the removed opening choice
+acted on: that removal rests on T1 `TaskPaneSignatureChoiceTests`, which reads the pane's source, and on the
+add-in built from it.
 
 | Run (`.work\build-vm-runs\`, `.work\guest-live-runs\`) | Machine | What ran | What came back |
 | --- | --- | --- | --- |
 | `20261215-141747-98c1d8aceda0` | `OutlookAI-Build2` | the non-live suite, the zone pass and every self-test | PASS: 5003 of 5003, 391 of 391, 47 of 47 |
-| `20261215-142919-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | `-WithAddIn`, the 22 live tests whose names hold `LivePaneTests` or `Signature` | PASS, 22 of 22. G2 had create, update, delete and the other scope's default refused with the deployed default written, both test signatures unchanged. The pane asked nothing before its button was clicked, then replaced the agent's signature with its AI's choice and added its choice to a draft made with `"none"`, the picture embedded each time (0 of 1 linked). `update_draft` added a signature to a reply that had none, between the text and the quote |
+| `20261215-142919-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | `-WithAddIn`, the 22 live tests whose names hold `LivePaneTests` or `Signature` | PASS, 22 of 22 (21 in T2 and the T3 manage_signature cycle over stdio). G2 had create, update, delete and the other scope's default refused with the deployed default written, both test signatures unchanged. The pane asked nothing before its button was clicked, then replaced the agent's signature with its AI's choice and added its choice to a draft made with `"none"`, the picture embedded each time (0 of 1 linked); both drafts were saved ones, which the opening choice of before left alone too. `update_draft` added a signature to a reply that had none, between the text and the quote |
 | `20261215-144232-indexed-98c1d8aceda0` | `OutlookAI-Indexed` | the same | PASS, 22 of 22, the same lines |
 | `20261215-145525-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed3` | Group Policy, `-SignatureDialog` | PASS: the account, New messages and Replies/forwards boxes, the signature list, New and Delete disabled, the boxes empty, and OutlookAI refuses every write; opening the dialog rewrote both accounts' own defaults to the policy's, as finding 7 says |
 | `20261215-150611-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | NoSetting, `-SignatureDialog` | PASS: settled after 2.2 s, the three boxes, the list and New enabled, the boxes showing '(none)', and OutlookAI refuses no write for a setting; no default changed |
