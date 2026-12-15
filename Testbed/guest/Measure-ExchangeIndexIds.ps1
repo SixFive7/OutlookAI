@@ -133,51 +133,49 @@ function Get-RouteVerdict([string[]] $PerFolderMatches) {
 . "$PSScriptRoot\StagedLiveTestSettings.ps1"
 if (-not $SettingsPath) { $SettingsPath = $StagedSettingsPath }
 
+# Write-ReportLine prints a line and keeps it in $ReportLines; it is one of the helpers the scripts share,
+# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)) -
+# before the self-test, which asserts through the shared assertions (Q232 (1)).
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $Name, [bool] $Ok) { if ($Ok) { $script:p++; Write-Host "  PASS  $Name" } else { $script:f++; Write-Host "  FAIL  $Name" } }
+    Start-SelfTest
     # flags 00000000, provider UID 16 bytes, type 0100, database GUID 16 bytes, counter 00000000ABCD, pad 0000
     $hex = '00000000' + ('11' * 16) + '0100' + ('22' * 16) + '00000000ABCD' + '0000'
     $id = ConvertFrom-ExchangeFolderId $hex
-    Check 'a 46-byte id parses' ($null -ne $id)
-    Check 'its folder type is read little-endian' ($id.FolderType -eq 1)
-    Check 'its global counter is read big-endian, six bytes' ($id.GlobalCounter -eq 0xABCD)
-    Check 'its database GUID is bytes 22 to 37' ($id.DatabaseGuidHex -eq ('22' * 16))
-    Check 'a 24-byte PST id is not an Exchange folder id' ($null -eq (ConvertFrom-ExchangeFolderId ('00' * 24)))
-    Check 'a node id is N and ten digits' ((ConvertTo-ProviderItemId 32898) -eq 'N0000032898')
+    Assert-SelfTestTrue 'a 46-byte id parses' ($null -ne $id)
+    Assert-SelfTestTrue 'its folder type is read little-endian' ($id.FolderType -eq 1)
+    Assert-SelfTestTrue 'its global counter is read big-endian, six bytes' ($id.GlobalCounter -eq 0xABCD)
+    Assert-SelfTestTrue 'its database GUID is bytes 22 to 37' ($id.DatabaseGuidHex -eq ('22' * 16))
+    Assert-SelfTestTrue 'a 24-byte PST id is not an Exchange folder id' ($null -eq (ConvertFrom-ExchangeFolderId ('00' * 24)))
+    Assert-SelfTestTrue 'a node id is N and ten digits' ((ConvertTo-ProviderItemId 32898) -eq 'N0000032898')
     $c = Get-Candidates $hex '82800000AABB'
-    Check 'the counter candidate is the counter''s node spelling' ($c['counter'] -eq 'N0000043981')
-    Check 'the record key reads little-endian as a node id' ($c['record-key'] -eq ('N' + (0x00008082).ToString('D10')))
+    Assert-SelfTestTrue 'the counter candidate is the counter''s node spelling' ($c['counter'] -eq 'N0000043981')
+    Assert-SelfTestTrue 'the record key reads little-endian as a node id' ($c['record-key'] -eq ('N' + (0x00008082).ToString('D10')))
     $pst = Get-Candidates ('00' * 20 + '82800000') ''
-    Check 'a PST-shaped id''s tail is its node id' ($pst['id-tail'] -eq ('N' + (0x00008082).ToString('D10')))
-    Check 'a match names the candidate' ((@(Get-Matches $c 'N0000043981')) -contains 'counter')
-    Check 'no row id, no match' ((@(Get-Matches $c '')).Count -eq 0)
-    Check 'every folder by its id: WORKS' ((Get-RouteVerdict @('counter', 'counter,record-key')) -eq 'WORKS (counter)')
-    Check 'every folder by its record key only: THROUGH-OUTLOOK' ((Get-RouteVerdict @('record-key', 'record-key')) -eq 'THROUGH-OUTLOOK (record-key)')
-    Check 'one folder by nothing: DOES-NOT-WORK' ((Get-RouteVerdict @('record-key', '')) -eq 'DOES-NOT-WORK')
-    Check 'nothing compared: NOT-MEASURED' ((Get-RouteVerdict @()) -eq 'NOT-MEASURED')
-    Check 'the parent of /0/Top/Inbox is /0/Top' ((Get-ParentPath '/0/Top/Inbox') -eq '/0/Top')
-    Check 'and a trailing slash changes nothing' ((Get-ParentPath '/0/Top/Inbox/') -eq '/0/Top')
+    Assert-SelfTestTrue 'a PST-shaped id''s tail is its node id' ($pst['id-tail'] -eq ('N' + (0x00008082).ToString('D10')))
+    Assert-SelfTestTrue 'a match names the candidate' ((@(Get-Matches $c 'N0000043981')) -contains 'counter')
+    Assert-SelfTestTrue 'no row id, no match' ((@(Get-Matches $c '')).Count -eq 0)
+    Assert-SelfTestTrue 'every folder by its id: WORKS' ((Get-RouteVerdict @('counter', 'counter,record-key')) -eq 'WORKS (counter)')
+    Assert-SelfTestTrue 'every folder by its record key only: THROUGH-OUTLOOK' ((Get-RouteVerdict @('record-key', 'record-key')) -eq 'THROUGH-OUTLOOK (record-key)')
+    Assert-SelfTestTrue 'one folder by nothing: DOES-NOT-WORK' ((Get-RouteVerdict @('record-key', '')) -eq 'DOES-NOT-WORK')
+    Assert-SelfTestTrue 'nothing compared: NOT-MEASURED' ((Get-RouteVerdict @()) -eq 'NOT-MEASURED')
+    Assert-SelfTestTrue 'the parent of /0/Top/Inbox is /0/Top' ((Get-ParentPath '/0/Top/Inbox') -eq '/0/Top')
+    Assert-SelfTestTrue 'and a trailing slash changes nothing' ((Get-ParentPath '/0/Top/Inbox/') -eq '/0/Top')
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     # The index's ADODB recordset and connection are closed, and nothing else is: $rs and $conn are the only Close targets allowed.
     $members = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | Where-Object { -not ($_.Member.Extent.Text -eq 'Close' -and @('$rs', '$conn') -contains $_.Expression.Extent.Text) } | ForEach-Object { $_.Member.Extent.Text.Trim("'", '"') })
     $bad = @($members | Where-Object { $_ -match '^(Delete|Save|Move|Send|SetProperty|SetProperties|DeleteProperties|Remove|Copy|Close|Quit|Display|SaveAs|ExecuteMso)$' })
-    Check ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
+    Assert-SelfTestTrue ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^(Set-|New-Item|Remove-|Rename-|Move-|Add-Content|Out-File)' })
-    Check ('no cmdlet that writes: ' + ($commands -join ', ')) ($commands.Count -eq 0)
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    Assert-SelfTestTrue ('no cmdlet that writes: ' + ($commands -join ', ')) ($commands.Count -eq 0)
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }
 if (-not $Hub) { $Hub = Get-StagedSettingsValue $SettingsPath 'testHubStoreDisplayName' }
 if (-not $Hub) { throw "No -Hub, and no staged live-test settings at $SettingsPath name one: give the test account's address, or stage the settings (Invoke-LiveTierOnGuest.ps1 does on every run)." }
 
-# Write-ReportLine prints a line and keeps it in $ReportLines; it is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)).
-. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 # The guest guard is Assert-TestbedGuestIdentity, one of the helpers the scripts share (Q154, S7c),
 # dot-sourced from ScriptHelpers.ps1: this is what it says this script would have done elsewhere.
 $GuestGuardWhy = @"
