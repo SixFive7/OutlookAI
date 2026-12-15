@@ -232,50 +232,41 @@ function Get-SettingsVerdict {
 }
 
 function Invoke-SelfTest {
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    $script:stChecks = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
-        if ($e -cne $a) { $script:stFailures.Add("$Name - expected '$e', got '$a'") }
-    }
+    Start-SelfTest
     Write-Host "Set-SignatureSettings.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no server, no registry, no file."
 
     $g = Get-SignatureSettingsPlan 'GroupPolicy' '16.0'
-    Check 'the policy is Group Policy''s MailSettings key' 'Software\Policies\Microsoft\Office\16.0\Common\MailSettings' $g.Key
-    Check 'and list_signatures names its source groupPolicy' 'groupPolicy' $g.Source
-    Check 'it names a new-mail and a reply default, and the hub has its own reply default' 'OutlookAI-McpTest-Q200-Forced-New|OutlookAI-McpTest-Q200-Forced-Reply|OutlookAI-McpTest-Q200-Own-Reply' $g.Signatures
-    Check 'and no new-mail default of its own' 'OutlookAI-McpTest-Q200-Own-Reply|True' @($g.OwnReply, ($null -eq $g.OwnNew))
+    Assert-SelfTestEqual 'the policy is Group Policy''s MailSettings key' 'Software\Policies\Microsoft\Office\16.0\Common\MailSettings' $g.Key
+    Assert-SelfTestEqual 'and list_signatures names its source groupPolicy' 'groupPolicy' $g.Source
+    Assert-SelfTestEqual 'it names a new-mail and a reply default, and the hub has its own reply default' @('OutlookAI-McpTest-Q200-Forced-New', 'OutlookAI-McpTest-Q200-Forced-Reply', 'OutlookAI-McpTest-Q200-Own-Reply') $g.Signatures
+    Assert-SelfTestEqual 'and no new-mail default of its own' @('OutlookAI-McpTest-Q200-Own-Reply', 'True') @($g.OwnReply, ($null -eq $g.OwnNew))
     $p = Get-SignatureSettingsPlan 'Preference' '16.0'
-    Check 'the deployed default is in Outlook''s own MailSettings, not a policy' 'Software\Microsoft\Office\16.0\Common\MailSettings' $p.Key
-    Check 'and list_signatures names its source preference' 'preference' $p.Source
-    Check 'the hub has its own new-mail default only' 'OutlookAI-McpTest-Q201-Own-New|True' @($p.OwnNew, ($null -eq $p.OwnReply))
-    Check 'three signatures' 3 @($p.Signatures).Count
+    Assert-SelfTestEqual 'the deployed default is in Outlook''s own MailSettings, not a policy' 'Software\Microsoft\Office\16.0\Common\MailSettings' $p.Key
+    Assert-SelfTestEqual 'and list_signatures names its source preference' 'preference' $p.Source
+    Assert-SelfTestEqual 'the hub has its own new-mail default only' @('OutlookAI-McpTest-Q201-Own-New', 'True') @($p.OwnNew, ($null -eq $p.OwnReply))
+    Assert-SelfTestEqual 'three signatures' 3 @($p.Signatures).Count
     $n = Get-SignatureSettingsPlan 'PreferenceNoOwnNew' '16.0'
-    Check 'the third scenario is the deployed setting too' 'Software\Microsoft\Office\16.0\Common\MailSettings|preference' @($n.Key, $n.Source)
-    Check 'and the hub has its own reply default only' 'OutlookAI-McpTest-Q201-Deployed-New|OutlookAI-McpTest-Q201-Deployed-Reply|OutlookAI-McpTest-Q201-Own-Reply|True' (@($n.Signatures) + @($null -eq $n.OwnNew))
+    Assert-SelfTestEqual 'the third scenario is the deployed setting too' @('Software\Microsoft\Office\16.0\Common\MailSettings', 'preference') @($n.Key, $n.Source)
+    Assert-SelfTestEqual 'and the hub has its own reply default only' @('OutlookAI-McpTest-Q201-Deployed-New', 'OutlookAI-McpTest-Q201-Deployed-Reply', 'OutlookAI-McpTest-Q201-Own-Reply', 'True') (@($n.Signatures) + @($null -eq $n.OwnNew))
     $c = Get-SignatureSettingsPlan 'NoSetting' '16.0'
-    Check 'the control writes no setting, and gives the hub both own defaults' 'False|OutlookAI-McpTest-Q156-Own-New|OutlookAI-McpTest-Q156-Own-Reply' (@($c.WritesSetting) + @($c.Signatures))
-    Check 'the other three write theirs' 'True|True|True' @($g.WritesSetting, $p.WritesSetting, $n.WritesSetting)
+    Assert-SelfTestEqual 'the control writes no setting, and gives the hub both own defaults' @('False', 'OutlookAI-McpTest-Q156-Own-New', 'OutlookAI-McpTest-Q156-Own-Reply') (@($c.WritesSetting) + @($c.Signatures))
+    Assert-SelfTestEqual 'the other three write theirs' @('True', 'True', 'True') @($g.WritesSetting, $p.WritesSetting, $n.WritesSetting)
     foreach ($plan in @($g, $p, $n, $c)) {
         foreach ($name in $plan.Signatures) {
-            Check "$name is a test signature" $true $name.StartsWith($TestPrefix, [System.StringComparison]::Ordinal)
-            Check "$name is in no other name of its plan" 1 @($plan.Signatures | Where-Object { $_.Contains($name) }).Count
+            Assert-SelfTestEqual "$name is a test signature" $true $name.StartsWith($TestPrefix, [System.StringComparison]::Ordinal)
+            Assert-SelfTestEqual "$name is in no other name of its plan" 1 @($plan.Signatures | Where-Object { $_.Contains($name) }).Count
         }
     }
-    Check 'the Office major is the one asked for' 'Software\Policies\Microsoft\Office\17.0\Common\MailSettings' (Get-SignatureSettingsPlan 'GroupPolicy' '17.0').Key
-    Check 'the values are expandable strings unless asked otherwise' 'ExpandString|String' @($g.ValueKind, (Get-SignatureSettingsPlan 'Preference' '16.0' 'String').ValueKind)
+    Assert-SelfTestEqual 'the Office major is the one asked for' 'Software\Policies\Microsoft\Office\17.0\Common\MailSettings' (Get-SignatureSettingsPlan 'GroupPolicy' '17.0').Key
+    Assert-SelfTestEqual 'the values are expandable strings unless asked otherwise' @('ExpandString', 'String') @($g.ValueKind, (Get-SignatureSettingsPlan 'Preference' '16.0' 'String').ValueKind)
     $threw = $false; try { [void](Get-SignatureSettingsPlan 'GroupPolicy' '16.0' 'Binary') } catch { $threw = $true }
-    Check 'an unknown value kind is refused' $true $threw
+    Assert-SelfTestEqual 'an unknown value kind is refused' $true $threw
     $threw = $false; try { [void](Get-SignatureSettingsPlan 'CloudPolicy' '16.0') } catch { $threw = $true }
-    Check 'an unknown scenario is refused' $true $threw
-    Check 'a signature''s HTML holds its own name' $true ((Get-SignatureHtml 'OutlookAI-McpTest-X').Contains('<p>OutlookAI-McpTest-X</p>'))
+    Assert-SelfTestEqual 'an unknown scenario is refused' $true $threw
+    Assert-SelfTestEqual 'a signature''s HTML holds its own name' $true ((Get-SignatureHtml 'OutlookAI-McpTest-X').Contains('<p>OutlookAI-McpTest-X</p>'))
 
     $ok = @{ User = 'vmadmin'; Computer = 'OAI-UNINDEXED'; Elevated = $true; OutlookRunning = $false; ValuesSet = @(); SignaturesThere = @(); Profiles = @('OutlookAI-Tier', 'CorpusProfile'); AccountsOfProfile = @('tier@vm.invalid', 'identity@vm.invalid') }
-    Check 'a closed Outlook on a test guest, elevated, may be set' '' (Get-StepRefusal $g $ok 'tier@vm.invalid' 'OutlookAI-Tier')
+    Assert-SelfTestEqual 'a closed Outlook on a test guest, elevated, may be set' '' (Get-StepRefusal $g $ok 'tier@vm.invalid' 'OutlookAI-Tier')
     $cases = [ordered]@{
         'another user'          = @{ User = 'someone' }
         'another machine'       = @{ Computer = 'WORKSTATION' }
@@ -291,10 +282,10 @@ function Invoke-SelfTest {
         $o = @{}
         foreach ($k in $ok.Keys) { $o[$k] = $ok[$k] }
         foreach ($k in $cases[$case].Keys) { $o[$k] = $cases[$case][$k] }
-        Check "refused: $case" $true ((Get-StepRefusal $g $o 'tier@vm.invalid' 'OutlookAI-Tier') -ne '')
+        Assert-SelfTestEqual "refused: $case" $true ((Get-StepRefusal $g $o 'tier@vm.invalid' 'OutlookAI-Tier') -ne '')
     }
-    Check 'refused: no account' $true ((Get-StepRefusal $g $ok '' 'OutlookAI-Tier') -ne '')
-    Check 'the profile and the account are compared ignoring case' '' (Get-StepRefusal $g $ok 'TIER@vm.invalid' 'outlookai-tier')
+    Assert-SelfTestEqual 'refused: no account' $true ((Get-StepRefusal $g $ok '' 'OutlookAI-Tier') -ne '')
+    Assert-SelfTestEqual 'the profile and the account are compared ignoring case' '' (Get-StepRefusal $g $ok 'TIER@vm.invalid' 'outlookai-tier')
 
     $set = @{
         Values     = @{ NewSignature = $g.SettingNew; ReplySignature = $g.SettingReply }
@@ -304,25 +295,25 @@ function Invoke-SelfTest {
         Signatures = @($g.Signatures) + @('Identity')
     }
     $v = Get-SettingsVerdict $g $set
-    Check 'everything in place is SET' 'SET|0' @($v.Verdict, @($v.Missing).Count)
+    Assert-SelfTestEqual 'everything in place is SET' @('SET', '0') @($v.Verdict, @($v.Missing).Count)
     $wrongSource = @{}
     foreach ($k in $set.Keys) { $wrongSource[$k] = $set[$k] }
     $wrongSource['Policy'] = [pscustomobject]@{ newMessage = $g.SettingNew; newMessageFrom = 'preference'; replyForward = $g.SettingReply; replyForwardFrom = 'groupPolicy' }
-    Check 'a default read from the wrong source is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g $wrongSource).Verdict
+    Assert-SelfTestEqual 'a default read from the wrong source is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g $wrongSource).Verdict
     $wrongKind = @{}
     foreach ($k in $set.Keys) { $wrongKind[$k] = $set[$k] }
     $wrongKind['Kinds'] = @{ NewSignature = 'String'; ReplySignature = 'ExpandString' }
     $v = Get-SettingsVerdict $g $wrongKind
-    Check 'a value of the other kind is NOT-SET, and named' $true ($v.Verdict -eq 'NOT-SET' -and (@($v.Missing)[0]).Contains('a String value, not ExpandString'))
+    Assert-SelfTestEqual 'a value of the other kind is NOT-SET, and named' $true ($v.Verdict -eq 'NOT-SET' -and (@($v.Missing)[0]).Contains('a String value, not ExpandString'))
     $noReply = @{}
     foreach ($k in $set.Keys) { $noReply[$k] = $set[$k] }
     $noReply['Values'] = @{ NewSignature = $g.SettingNew; ReplySignature = $null }
     $v = Get-SettingsVerdict $g $noReply
-    Check 'a value not written is NOT-SET, and named' $true ($v.Verdict -eq 'NOT-SET' -and (@($v.Missing)[0]).Contains('ReplySignature'))
+    Assert-SelfTestEqual 'a value not written is NOT-SET, and named' $true ($v.Verdict -eq 'NOT-SET' -and (@($v.Missing)[0]).Contains('ReplySignature'))
     $noSignature = @{}
     foreach ($k in $set.Keys) { $noSignature[$k] = $set[$k] }
     $noSignature['Signatures'] = @($g.SettingNew)
-    Check 'a signature not listed is NOT-SET' 2 @((Get-SettingsVerdict $g $noSignature).Missing).Count
+    Assert-SelfTestEqual 'a signature not listed is NOT-SET' 2 @((Get-SettingsVerdict $g $noSignature).Missing).Count
     $pSet = @{
         Values     = @{ NewSignature = $p.SettingNew; ReplySignature = $p.SettingReply }
         Kinds      = @{ NewSignature = 'ExpandString'; ReplySignature = 'ExpandString' }
@@ -330,13 +321,13 @@ function Invoke-SelfTest {
         Own        = [pscustomobject]@{ newMessage = $p.OwnNew; replyForward = $null }
         Signatures = @($p.Signatures)
     }
-    Check 'the deployed setting with no own reply default is SET' 'SET' (Get-SettingsVerdict $p $pSet).Verdict
+    Assert-SelfTestEqual 'the deployed setting with no own reply default is SET' 'SET' (Get-SettingsVerdict $p $pSet).Verdict
     $gOwnReply = @{}
     foreach ($k in $set.Keys) { $gOwnReply[$k] = $set[$k] }
     $gOwnReply['Own'] = [pscustomobject]@{ newMessage = 'Identity'; replyForward = $g.OwnReply }
-    Check 'under the policy too, an own default the plan did not set is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g $gOwnReply).Verdict
+    Assert-SelfTestEqual 'under the policy too, an own default the plan did not set is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g $gOwnReply).Verdict
     $pSet['Own'] = [pscustomobject]@{ newMessage = $p.OwnNew; replyForward = 'Identity' }
-    Check 'an own reply default the plan did not set is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $p $pSet).Verdict
+    Assert-SelfTestEqual 'an own reply default the plan did not set is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $p $pSet).Verdict
     $nSet = @{
         Values     = @{ NewSignature = $n.SettingNew; ReplySignature = $n.SettingReply }
         Kinds      = @{ NewSignature = 'ExpandString'; ReplySignature = 'ExpandString' }
@@ -344,9 +335,9 @@ function Invoke-SelfTest {
         Own        = [pscustomobject]@{ newMessage = $null; replyForward = $n.OwnReply }
         Signatures = @($n.Signatures)
     }
-    Check 'the deployed setting with no own new-mail default is SET' 'SET' (Get-SettingsVerdict $n $nSet).Verdict
+    Assert-SelfTestEqual 'the deployed setting with no own new-mail default is SET' 'SET' (Get-SettingsVerdict $n $nSet).Verdict
     $nSet['Own'] = [pscustomobject]@{ newMessage = $p.OwnNew; replyForward = $n.OwnReply }
-    Check 'and NOT-SET when the hub has a new-mail default of its own' 'NOT-SET' (Get-SettingsVerdict $n $nSet).Verdict
+    Assert-SelfTestEqual 'and NOT-SET when the hub has a new-mail default of its own' 'NOT-SET' (Get-SettingsVerdict $n $nSet).Verdict
     $cSet = @{
         Values     = @{ NewSignature = $null; ReplySignature = $null }
         Kinds      = @{ NewSignature = $null; ReplySignature = $null }
@@ -354,26 +345,26 @@ function Invoke-SelfTest {
         Own        = [pscustomobject]@{ newMessage = $c.OwnNew; replyForward = $c.OwnReply }
         Signatures = @($c.Signatures)
     }
-    Check 'the control with both own defaults and no setting is SET' 'SET' (Get-SettingsVerdict $c $cSet).Verdict
+    Assert-SelfTestEqual 'the control with both own defaults and no setting is SET' 'SET' (Get-SettingsVerdict $c $cSet).Verdict
     $cSet['Values'] = @{ NewSignature = 'Somebody'; ReplySignature = $null }
-    Check 'and NOT-SET where a setting is there after all' 'NOT-SET' (Get-SettingsVerdict $c $cSet).Verdict
-    Check 'no policy at all is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g @{ Values = @{}; Kinds = @{}; Policy = $null; Own = $null; Signatures = @() }).Verdict
+    Assert-SelfTestEqual 'and NOT-SET where a setting is there after all' 'NOT-SET' (Get-SettingsVerdict $c $cSet).Verdict
+    Assert-SelfTestEqual 'no policy at all is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g @{ Values = @{}; Kinds = @{}; Policy = $null; Own = $null; Signatures = @() }).Verdict
 
     # The stdio client's pure parts (McpStdioClient.ps1).
-    Check 'a request carries its id and params' '{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"list_signatures"}}' (ConvertTo-McpMessage -Method 'tools/call' -Params ([ordered]@{ name = 'list_signatures' }) -Id 7)
-    Check 'a notification carries no id' '{"jsonrpc":"2.0","method":"notifications/initialized"}' (ConvertTo-McpMessage -Method 'notifications/initialized' -Notification)
-    Check 'the reply to the request is found' 'ok' (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"result":{"v":"ok"}}' 7).result.v
-    Check 'another request''s reply is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":8,"result":{}}' 7))
-    Check 'a notification is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","method":"notifications/message","params":{}}' 7))
-    Check 'a line that is not JSON is skipped' $true ($null -eq (Get-McpReplyFor 'info: starting' 7))
+    Assert-SelfTestEqual 'a request carries its id and params' '{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"list_signatures"}}' (ConvertTo-McpMessage -Method 'tools/call' -Params ([ordered]@{ name = 'list_signatures' }) -Id 7)
+    Assert-SelfTestEqual 'a notification carries no id' '{"jsonrpc":"2.0","method":"notifications/initialized"}' (ConvertTo-McpMessage -Method 'notifications/initialized' -Notification)
+    Assert-SelfTestEqual 'the reply to the request is found' 'ok' (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"result":{"v":"ok"}}' 7).result.v
+    Assert-SelfTestEqual 'another request''s reply is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":8,"result":{}}' 7))
+    Assert-SelfTestEqual 'a notification is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","method":"notifications/message","params":{}}' 7))
+    Assert-SelfTestEqual 'a line that is not JSON is skipped' $true ($null -eq (Get-McpReplyFor 'info: starting' 7))
     $answer = Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"name\":\"x\"}"}]}}' | ConvertFrom-Json) 'manage_signature'
-    Check 'a tool''s answer is its text, parsed' 'x' $answer.name
+    Assert-SelfTestEqual 'a tool''s answer is its text, parsed' 'x' $answer.name
     $threw = $false; try { [void](Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"{\"error\":{\"type\":\"InvalidArgument\"}}"}]}}' | ConvertFrom-Json) 'manage_signature') } catch { $threw = $_.Exception.Message.Contains('manage_signature refused') }
-    Check 'a tool''s refusal throws, naming the tool' $true $threw
+    Assert-SelfTestEqual 'a tool''s refusal throws, naming the tool' $true $threw
     $threw = $false; try { [void](Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"bad"}}' | ConvertFrom-Json) 'list_signatures') } catch { $threw = $_.Exception.Message.Contains('list_signatures failed') }
-    Check 'a JSON-RPC error throws' $true $threw
-    Check 'an error answer to the request is its reply too' '-32601' ([string](Get-McpReplyFor '{"jsonrpc":"2.0","id":3,"error":{"code":-32601}}' 3).error.code)
-    Check 'a line that carries the id but neither a result nor an error is no reply' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"method":"sampling/createMessage","params":{}}' 7))
+    Assert-SelfTestEqual 'a JSON-RPC error throws' $true $threw
+    Assert-SelfTestEqual 'an error answer to the request is its reply too' '-32601' ([string](Get-McpReplyFor '{"jsonrpc":"2.0","id":3,"error":{"code":-32601}}' 3).error.code)
+    Assert-SelfTestEqual 'a line that carries the id but neither a result nor an error is no reply' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"method":"sampling/createMessage","params":{}}' 7))
 
     # The client against a stand-in server: a Windows PowerShell that answers each request on a line of its own,
     # after a notification that carries the request's id in its params, and takes 4 s over one called 'slow'. For
@@ -397,19 +388,19 @@ while ($null -ne ($line = $reader.ReadLine())) {
     $s = $null
     try {
         $s = Start-McpStdioServer -ServerExe $standInShell -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $standIn + '"') -TimeoutSeconds 30
-        Check 'the client starts a server and initializes it: request 1, then the initialized notification' 2 $s.NextId
-        Check 'a request is answered by its own reply, past a notification that carries its id' 'tools/list' ([string](Invoke-McpRequest -Session $s -Method 'tools/list').result.method)
+        Assert-SelfTestEqual 'the client starts a server and initializes it: request 1, then the initialized notification' 2 $s.NextId
+        Assert-SelfTestEqual 'a request is answered by its own reply, past a notification that carries its id' 'tools/list' ([string](Invoke-McpRequest -Session $s -Method 'tools/list').result.method)
         $slowId = Send-McpRequest -Session $s -Method 'slow'
-        Check 'a request sent now is numbered next, for a reply read later' 3 $slowId
-        Check 'a reply that has not come within its time is $null with -NullWhenNone' $true ($null -eq (Read-McpReply -Session $s -Id $slowId -TimeoutSeconds 1 -NullWhenNone))
-        Check 'and the read still waiting is kept for the next call' $true ($null -ne $s.PendingRead)
-        Check 'which takes it up: the late reply is skipped and the next request''s found' 'ping' ([string](Invoke-McpRequest -Session $s -Method 'ping').result.method)
-        Check 'and the line a reply came in is kept as the server wrote it' $true ([string]$s.LastReplyLine).Contains('"method":"ping"')
+        Assert-SelfTestEqual 'a request sent now is numbered next, for a reply read later' 3 $slowId
+        Assert-SelfTestEqual 'a reply that has not come within its time is $null with -NullWhenNone' $true ($null -eq (Read-McpReply -Session $s -Id $slowId -TimeoutSeconds 1 -NullWhenNone))
+        Assert-SelfTestEqual 'and the read still waiting is kept for the next call' $true ($null -ne $s.PendingRead)
+        Assert-SelfTestEqual 'which takes it up: the late reply is skipped and the next request''s found' 'ping' ([string](Invoke-McpRequest -Session $s -Method 'ping').result.method)
+        Assert-SelfTestEqual 'and the line a reply came in is kept as the server wrote it' $true ([string]$s.LastReplyLine).Contains('"method":"ping"')
         $threw = ''
         try { [void](Read-McpReply -Session $s -Id 999 -TimeoutSeconds 1) } catch { $threw = $_.Exception.Message }
-        Check 'without -NullWhenNone a silence throws, naming the request' $true ($threw.Contains('request 999'))
+        Assert-SelfTestEqual 'without -NullWhenNone a silence throws, naming the request' $true ($threw.Contains('request 999'))
         $stderr = Stop-McpStdioServer -Session $s -WaitMilliseconds 15000
-        Check 'closing its input ends the server, and what it wrote to standard error comes back to the end' 'True|True' ('{0}|{1}' -f $s.Process.HasExited, $stderr.Contains('stand-in: input closed'))
+        Assert-SelfTestEqual 'closing its input ends the server, and what it wrote to standard error comes back to the end' 'True|True' ('{0}|{1}' -f $s.Process.HasExited, $stderr.Contains('stand-in: input closed'))
         $s = $null
     }
     finally {
@@ -417,13 +408,7 @@ while ($null -ne ($line = $reader.ReadLine())) {
         Remove-Item -LiteralPath $standIn -Force -ErrorAction SilentlyContinue
     }
 
-    if ($script:stFailures.Count -gt 0) {
-        foreach ($f in $script:stFailures) { Write-Host "FAIL: $f" }
-        Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
-        return 1
-    }
-    Write-Host "SelfTest: $($script:stChecks) passed, 0 failed."
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
