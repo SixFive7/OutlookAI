@@ -1148,142 +1148,128 @@ function Get-OutlookRunningWhy {
 # SELF-TEST
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
+    Start-SelfTest
     # -ceq and String.Contains only. Never -like: Testbed/README.md section 4b.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
     function V([string] $kind, $data) { return @{ Kind = $kind; Data = $data } }
 
     Write-Host '== the guard =='
-    Test-Case 'vmadmin on OAI-INDEXED passes' $true (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-INDEXED' -Users @('vmadmin') -Prefix 'OAI-')
-    Test-Case 'the maintainer workstation is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
-    Test-Case 'vmadmin on a non-guest name is refused' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
-    Test-Case 'the right name as another user is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'OAI-INDEXED' -Users @('vmadmin') -Prefix 'OAI-')
-    Test-Case 'an empty prefix is refused, never "matches everything"' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-X' -Users @('vmadmin') -Prefix '')
+    Assert-SelfTestEqual 'vmadmin on OAI-INDEXED passes' $true (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-INDEXED' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'the maintainer workstation is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'vmadmin on a non-guest name is refused' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'DEV-PC' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'the right name as another user is refused' $false (Test-GuestIdentity -UserName 'devuser' -ComputerName 'OAI-INDEXED' -Users @('vmadmin') -Prefix 'OAI-')
+    Assert-SelfTestEqual 'an empty prefix is refused, never "matches everything"' $false (Test-GuestIdentity -UserName 'vmadmin' -ComputerName 'OAI-X' -Users @('vmadmin') -Prefix '')
 
     Write-Host ''
     Write-Host '== the installer switches =='
     $inno = Get-InnoArguments -SetupLog 'C:\OutlookAI-Q5\s.log'
-    Test-Case 'are exactly these' '/VERYSILENT | /SUPPRESSMSGBOXES | /NORESTART | /NOCLOSEAPPLICATIONS | /SP- | /LOG="C:\OutlookAI-Q5\s.log"' $inno
-    Test-Case 'never merely /SILENT, which shows progress' $false ($inno -contains '/SILENT')
+    Assert-SelfTestEqual 'are exactly these' @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/SP-', '/LOG="C:\OutlookAI-Q5\s.log"') $inno
+    Assert-SelfTestEqual 'never merely /SILENT, which shows progress' $false ($inno -contains '/SILENT')
 
     Write-Host ''
     Write-Host '== the VSTO runtime version =='
-    Test-Case 'the pinned version is current' 0 (Compare-DottedVersion '10.0.60917' $VstoRuntimeVersion)
-    Test-Case 'what Office itself may bring is older' -1 (Compare-DottedVersion '10.0.60910' $VstoRuntimeVersion)
-    Test-Case 'a later one is newer' 1 (Compare-DottedVersion '10.0.60918' $VstoRuntimeVersion)
-    Test-Case 'a two-part pad compares' 0 (Compare-DottedVersion '10.0.60917.0' $VstoRuntimeVersion)
-    Test-Case 'absent is older than anything' -1 (Compare-DottedVersion '' $VstoRuntimeVersion)
+    Assert-SelfTestEqual 'the pinned version is current' 0 (Compare-DottedVersion '10.0.60917' $VstoRuntimeVersion)
+    Assert-SelfTestEqual 'what Office itself may bring is older' -1 (Compare-DottedVersion '10.0.60910' $VstoRuntimeVersion)
+    Assert-SelfTestEqual 'a later one is newer' 1 (Compare-DottedVersion '10.0.60918' $VstoRuntimeVersion)
+    Assert-SelfTestEqual 'a two-part pad compares' 0 (Compare-DottedVersion '10.0.60917.0' $VstoRuntimeVersion)
+    Assert-SelfTestEqual 'absent is older than anything' -1 (Compare-DottedVersion '' $VstoRuntimeVersion)
 
     Write-Host ''
     Write-Host '== the trust entry URL =='
-    Test-Case 'from the installer''s registration, as the runtime wrote it on the host' 'file:///C:/Users/vmadmin/AppData/Local/OutlookAI/Setup/OutlookAI.vsto' (ConvertTo-InclusionUrl 'file:///C:\Users\vmadmin\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal')
-    Test-Case 'from a plain path' 'file:///C:/a/OutlookAI.vsto' (ConvertTo-InclusionUrl 'C:\a\OutlookAI.vsto')
-    Test-Case 'spaces stay literal, as the runtime writes them' 'file:///C:/a b/x.vsto' (ConvertTo-InclusionUrl 'file:///C:\a b\x.vsto|vstolocal')
-    Test-Case 'an already-normal URL is unchanged' 'file:///C:/a/x.vsto' (ConvertTo-InclusionUrl 'file:///C:/a/x.vsto')
-    Test-Case 'the same URL in another case is the same entry' $true (Test-SameInclusionUrl 'file:///c:/USERS/x.vsto' 'file:///C:/Users/x.vsto')
-    Test-Case 'a different folder is a different entry' $false (Test-SameInclusionUrl 'file:///C:/a/x.vsto' 'file:///C:/b/x.vsto')
-    Test-Case 'nothing is never a match' $false (Test-SameInclusionUrl '' 'file:///C:/a/x.vsto')
+    Assert-SelfTestEqual 'from the installer''s registration, as the runtime wrote it on the host' 'file:///C:/Users/vmadmin/AppData/Local/OutlookAI/Setup/OutlookAI.vsto' (ConvertTo-InclusionUrl 'file:///C:\Users\vmadmin\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal')
+    Assert-SelfTestEqual 'from a plain path' 'file:///C:/a/OutlookAI.vsto' (ConvertTo-InclusionUrl 'C:\a\OutlookAI.vsto')
+    Assert-SelfTestEqual 'spaces stay literal, as the runtime writes them' 'file:///C:/a b/x.vsto' (ConvertTo-InclusionUrl 'file:///C:\a b\x.vsto|vstolocal')
+    Assert-SelfTestEqual 'an already-normal URL is unchanged' 'file:///C:/a/x.vsto' (ConvertTo-InclusionUrl 'file:///C:/a/x.vsto')
+    Assert-SelfTestEqual 'the same URL in another case is the same entry' $true (Test-SameInclusionUrl 'file:///c:/USERS/x.vsto' 'file:///C:/Users/x.vsto')
+    Assert-SelfTestEqual 'a different folder is a different entry' $false (Test-SameInclusionUrl 'file:///C:/a/x.vsto' 'file:///C:/b/x.vsto')
+    Assert-SelfTestEqual 'nothing is never a match' $false (Test-SameInclusionUrl '' 'file:///C:/a/x.vsto')
 
     Write-Host ''
     Write-Host '== the signing key =='
     $k1 = '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
     $manifest = '<asmv1:assembly xmlns:asmv1="urn:schemas-microsoft-com:asm.v1"><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><KeyInfo><KeyValue><RSAKeyValue><Modulus>AAEC
 AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Signature></asmv1:assembly>'
-    Test-Case 'read out of a signed manifest, namespace and line break ignored' $k1 (Get-ManifestSigningKeyXml -ManifestXml $manifest)
-    Test-Case 'the same key with a namespace and whitespace is the same key' $true (Test-SameRsaKey $k1 '<RSAKeyValue xmlns="http://www.w3.org/2000/09/xmldsig#"> <Modulus>AAEC AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
-    Test-Case 'a leading zero byte does not make a different key' $true (Test-SameRsaKey '<RSAKeyValue><Modulus>AQIDBA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
-    Test-Case 'a different modulus is a different key' $false (Test-SameRsaKey $k1 '<RSAKeyValue><Modulus>BBBBBBB=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
-    Test-Case 'a different exponent is a different key' $false (Test-SameRsaKey $k1 '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>Aw==</Exponent></RSAKeyValue>')
-    Test-Case 'garbage is never the same key' $false (Test-SameRsaKey $k1 'not xml')
+    Assert-SelfTestEqual 'read out of a signed manifest, namespace and line break ignored' $k1 (Get-ManifestSigningKeyXml -ManifestXml $manifest)
+    Assert-SelfTestEqual 'the same key with a namespace and whitespace is the same key' $true (Test-SameRsaKey $k1 '<RSAKeyValue xmlns="http://www.w3.org/2000/09/xmldsig#"> <Modulus>AAEC AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+    Assert-SelfTestEqual 'a leading zero byte does not make a different key' $true (Test-SameRsaKey '<RSAKeyValue><Modulus>AQIDBA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+    Assert-SelfTestEqual 'a different modulus is a different key' $false (Test-SameRsaKey $k1 '<RSAKeyValue><Modulus>BBBBBBB=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+    Assert-SelfTestEqual 'a different exponent is a different key' $false (Test-SameRsaKey $k1 '<RSAKeyValue><Modulus>AAECAwQ=</Modulus><Exponent>Aw==</Exponent></RSAKeyValue>')
+    Assert-SelfTestEqual 'garbage is never the same key' $false (Test-SameRsaKey $k1 'not xml')
     $threw = $false; try { $null = Get-ManifestSigningKeyXml '<a/>' } catch { $threw = $true }
-    Test-Case 'an unsigned manifest is refused' $true $threw
+    Assert-SelfTestEqual 'an unsigned manifest is refused' $true $threw
 
     Write-Host ''
     Write-Host '== what the tests read: the mirror of HealthReporting.ReadTuningState =='
     $good = @{ Initialized = (V 'DWord' 1); Enabled = (V 'DWord' 1); SearchEnabled = (V 'DWord' 1); CachingEnabled = (V 'DWord' 1)
                OstEnabled = (V 'DWord' 1); RestartNeeded = (V 'DWord' 1); PolicyConflicts = (V 'String' ''); LastReconcileUtc = (V 'String' '2026-09-24T12:00:00.0000000Z') }
     $v = Get-TuningView $good
-    Test-Case 'a first-run state is managed' $true $v.Managed
-    Test-Case 'and enabled' $true $v.Enabled
-    Test-Case 'and carries its reconcile time' '2026-09-24T12:00:00.0000000Z' $v.LastReconcileUtc
-    Test-Case 'an empty PolicyConflicts reads as none' $null $v.PolicyConflicts
-    Test-Case 'and the tests have nothing to fail on' 0 (Get-TestReadProblems $v).Count
+    Assert-SelfTestEqual 'a first-run state is managed' $true $v.Managed
+    Assert-SelfTestEqual 'and enabled' $true $v.Enabled
+    Assert-SelfTestEqual 'and carries its reconcile time' '2026-09-24T12:00:00.0000000Z' $v.LastReconcileUtc
+    Assert-SelfTestEqual 'an empty PolicyConflicts reads as none' $null $v.PolicyConflicts
+    Assert-SelfTestEqual 'and the tests have nothing to fail on' 0 (Get-TestReadProblems $v).Count
     $v = Get-TuningView $null
-    Test-Case 'no key: not managed' $false $v.Managed
-    Test-Case 'no key: named as never having run' $true ((Get-TestReadProblems $v) -join ' ').Contains('has never run its tuning service')
+    Assert-SelfTestEqual 'no key: not managed' $false $v.Managed
+    Assert-SelfTestEqual 'no key: named as never having run' $true ((Get-TestReadProblems $v) -join ' ').Contains('has never run its tuning service')
     $bad = $good.Clone(); $bad['Initialized'] = (V 'QWord' 1)
-    Test-Case 'Initialized as a REG_QWORD 1 is NOT managed - AsBool takes an int only' $false (Get-TuningView $bad).Managed
+    Assert-SelfTestEqual 'Initialized as a REG_QWORD 1 is NOT managed - AsBool takes an int only' $false (Get-TuningView $bad).Managed
     $bad = $good.Clone(); $bad['Initialized'] = (V 'String' '1')
-    Test-Case 'Initialized as the string "1" is NOT managed' $false (Get-TuningView $bad).Managed
+    Assert-SelfTestEqual 'Initialized as the string "1" is NOT managed' $false (Get-TuningView $bad).Managed
     $bad = $good.Clone(); $bad['Initialized'] = (V 'DWord' 0)
-    Test-Case 'Initialized 0 is not managed' $false (Get-TuningView $bad).Managed
-    Test-Case 'and the problem names both tests' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('Phase7LiveMcpToolShapeTests')
+    Assert-SelfTestEqual 'Initialized 0 is not managed' $false (Get-TuningView $bad).Managed
+    Assert-SelfTestEqual 'and the problem names both tests' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('Phase7LiveMcpToolShapeTests')
     $bad = $good.Clone(); $bad.Remove('Initialized')
-    Test-Case 'no Initialized at all is not managed' $false (Get-TuningView $bad).Managed
+    Assert-SelfTestEqual 'no Initialized at all is not managed' $false (Get-TuningView $bad).Managed
     $bad = $good.Clone(); $bad['Enabled'] = (V 'DWord' 0)
-    Test-Case 'Enabled 0 fails LiveHealthTests only' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('tuning.enabled is not true')
+    Assert-SelfTestEqual 'Enabled 0 fails LiveHealthTests only' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('tuning.enabled is not true')
     $bad = $good.Clone(); $bad['Enabled'] = (V 'QWord' 1)
-    Test-Case 'Enabled as a REG_QWORD is not true' $null (Get-TuningView $bad).Enabled
+    Assert-SelfTestEqual 'Enabled as a REG_QWORD is not true' $null (Get-TuningView $bad).Enabled
     $bad = $good.Clone(); $bad.Remove('LastReconcileUtc')
-    Test-Case 'no LastReconcileUtc is a null the test fails on' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('tuning.lastReconcileUtc is null')
+    Assert-SelfTestEqual 'no LastReconcileUtc is a null the test fails on' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('tuning.lastReconcileUtc is null')
     $bad = $good.Clone(); $bad['LastReconcileUtc'] = (V 'MultiString' @('2026-09-24T12:00:00Z'))
-    Test-Case 'LastReconcileUtc as a REG_MULTI_SZ is null - "as string" fails on string[]' $null (Get-TuningView $bad).LastReconcileUtc
+    Assert-SelfTestEqual 'LastReconcileUtc as a REG_MULTI_SZ is null - "as string" fails on string[]' $null (Get-TuningView $bad).LastReconcileUtc
     $bad = $good.Clone(); $bad['LastReconcileUtc'] = (V 'ExpandString' '2026-09-24T12:00:00Z')
-    Test-Case 'LastReconcileUtc as a REG_EXPAND_SZ is still a string' '2026-09-24T12:00:00Z' (Get-TuningView $bad).LastReconcileUtc
+    Assert-SelfTestEqual 'LastReconcileUtc as a REG_EXPAND_SZ is still a string' '2026-09-24T12:00:00Z' (Get-TuningView $bad).LastReconcileUtc
     $bad = $good.Clone(); $bad['PolicyConflicts'] = (V 'String' 'caching.policy.SyncWindowSetting')
-    Test-Case 'a real PolicyConflicts is reported' 'caching.policy.SyncWindowSetting' (Get-TuningView $bad).PolicyConflicts
-    Test-Case 'no NeedsAdministrator reads as none' $null (Get-TuningView $good).NeedsAdministrator
+    Assert-SelfTestEqual 'a real PolicyConflicts is reported' 'caching.policy.SyncWindowSetting' (Get-TuningView $bad).PolicyConflicts
+    Assert-SelfTestEqual 'no NeedsAdministrator reads as none' $null (Get-TuningView $good).NeedsAdministrator
     $five = 'caching.policy.SyncWindowSetting;caching.policy.SyncWindowSettingDays;caching.policy.DownloadSharedFolders;caching.policy.CacheOthersMail;caching.policy.DisableSyncSliderForSharedMailbox'
     $na = $good.Clone(); $na['NeedsAdministrator'] = (V 'String' $five)
-    Test-Case 'NeedsAdministrator is reported as written (Q128)' $five (Get-TuningView $na).NeedsAdministrator
+    Assert-SelfTestEqual 'NeedsAdministrator is reported as written (Q128)' $five (Get-TuningView $na).NeedsAdministrator
     $na['NeedsAdministrator'] = (V 'String' '')
-    Test-Case 'an empty NeedsAdministrator reads as none' $null (Get-TuningView $na).NeedsAdministrator
+    Assert-SelfTestEqual 'an empty NeedsAdministrator reads as none' $null (Get-TuningView $na).NeedsAdministrator
     $na['NeedsAdministrator'] = (V 'String' $five)
-    Test-Case 'and it is not a problem either test fails on' 0 @(Get-TestReadProblems (Get-TuningView $na)).Count
-    Test-Case 'it becomes a note naming all five' $true ([string](Get-NeedsAdministratorNote (Get-TuningView $na))).Contains('5 value(s)')
-    Test-Case 'no list, no note' $null (Get-NeedsAdministratorNote (Get-TuningView $good))
+    Assert-SelfTestEqual 'and it is not a problem either test fails on' 0 @(Get-TestReadProblems (Get-TuningView $na)).Count
+    Assert-SelfTestEqual 'it becomes a note naming all five' $true ([string](Get-NeedsAdministratorNote (Get-TuningView $na))).Contains('5 value(s)')
+    Assert-SelfTestEqual 'no list, no note' $null (Get-NeedsAdministratorNote (Get-TuningView $good))
 
     Write-Host ''
     Write-Host '== freshness =='
     $t0 = New-Object DateTime(2026, 9, 24, 12, 0, 0, [DateTimeKind]::Utc)
-    Test-Case 'written after the start is fresh' $true (Test-ReconcileFresh '2026-09-24T12:00:05.1234567Z' $t0).Fresh
-    Test-Case 'written within the second before is fresh' $true (Test-ReconcileFresh '2026-09-24T11:59:59.5000000Z' $t0).Fresh
-    Test-Case 'written an hour before is not' $false (Test-ReconcileFresh '2026-09-24T11:00:00.0000000Z' $t0).Fresh
-    Test-Case 'and says the add-in did not run during this start' $true (Test-ReconcileFresh '2026-09-24T11:00:00.0000000Z' $t0).Reason.Contains('did not run during it')
-    Test-Case 'an offset timestamp is compared in UTC' $true (Test-ReconcileFresh '2026-09-24T14:00:05.0000000+02:00' $t0).Fresh
-    Test-Case 'garbage does not parse' $false (Test-ReconcileFresh 'yesterday' $t0).Fresh
-    Test-Case 'absent is not fresh' $false (Test-ReconcileFresh '' $t0).Fresh
+    Assert-SelfTestEqual 'written after the start is fresh' $true (Test-ReconcileFresh '2026-09-24T12:00:05.1234567Z' $t0).Fresh
+    Assert-SelfTestEqual 'written within the second before is fresh' $true (Test-ReconcileFresh '2026-09-24T11:59:59.5000000Z' $t0).Fresh
+    Assert-SelfTestEqual 'written an hour before is not' $false (Test-ReconcileFresh '2026-09-24T11:00:00.0000000Z' $t0).Fresh
+    Assert-SelfTestEqual 'and says the add-in did not run during this start' $true (Test-ReconcileFresh '2026-09-24T11:00:00.0000000Z' $t0).Reason.Contains('did not run during it')
+    Assert-SelfTestEqual 'an offset timestamp is compared in UTC' $true (Test-ReconcileFresh '2026-09-24T14:00:05.0000000+02:00' $t0).Fresh
+    Assert-SelfTestEqual 'garbage does not parse' $false (Test-ReconcileFresh 'yesterday' $t0).Fresh
+    Assert-SelfTestEqual 'absent is not fresh' $false (Test-ReconcileFresh '' $t0).Fresh
 
     Write-Host ''
     Write-Host '== the registration =='
     $dir = 'C:\Users\vmadmin\AppData\Local\OutlookAI\Setup'
     $reg = 'file:///C:\Users\vmadmin\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal'
-    Test-Case 'the installer''s own registration is clean' 0 (Get-RegistrationProblems -Manifest $reg -LoadBehavior 3 -InstallDir $dir).Count
-    Test-Case 'LoadBehavior 2 is a failed load, and says where the reason is' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 2 -InstallDir $dir) -join ' ').Contains('OutlookAI.vsto.log')
-    Test-Case 'LoadBehavior 0 is switched off' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 0 -InstallDir $dir) -join ' ').Contains('switched off')
-    Test-Case 'a build output registered instead is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:/Source/OutlookAI/bin/Release/OutlookAI.vsto|vstolocal' -LoadBehavior 3 -InstallDir $dir) -join ' ').Contains('not at the installed copy')
-    Test-Case 'a ClickOnce-style registration is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:\x\OutlookAI.vsto' -LoadBehavior 3 -InstallDir '') -join ' ').Contains('|vstolocal')
-    Test-Case 'no registration at all' $true ((Get-RegistrationProblems -Manifest '' -LoadBehavior $null -InstallDir $dir) -join ' ').Contains('nothing to load')
+    Assert-SelfTestEqual 'the installer''s own registration is clean' 0 (Get-RegistrationProblems -Manifest $reg -LoadBehavior 3 -InstallDir $dir).Count
+    Assert-SelfTestEqual 'LoadBehavior 2 is a failed load, and says where the reason is' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 2 -InstallDir $dir) -join ' ').Contains('OutlookAI.vsto.log')
+    Assert-SelfTestEqual 'LoadBehavior 0 is switched off' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 0 -InstallDir $dir) -join ' ').Contains('switched off')
+    Assert-SelfTestEqual 'a build output registered instead is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:/Source/OutlookAI/bin/Release/OutlookAI.vsto|vstolocal' -LoadBehavior 3 -InstallDir $dir) -join ' ').Contains('not at the installed copy')
+    Assert-SelfTestEqual 'a ClickOnce-style registration is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:\x\OutlookAI.vsto' -LoadBehavior 3 -InstallDir '') -join ' ').Contains('|vstolocal')
+    Assert-SelfTestEqual 'no registration at all' $true ((Get-RegistrationProblems -Manifest '' -LoadBehavior $null -InstallDir $dir) -join ' ').Contains('nothing to load')
 
     Write-Host ''
     Write-Host '== Outlook''s hard-disable list =='
     $blob = [System.Text.Encoding]::Unicode.GetBytes('file:///C:/Users/vmadmin/AppData/Local/OutlookAI/Setup/OutlookAI.vsto|vstolocal')
-    Test-Case 'a blob naming the add-in is found' $true (Test-DisabledItemsMention @(, $blob))
-    Test-Case 'another add-in is not' $false (Test-DisabledItemsMention @(, ([System.Text.Encoding]::Unicode.GetBytes('SomeOtherAddin.dll'))))
-    Test-Case 'nothing is nothing' $false (Test-DisabledItemsMention @())
+    Assert-SelfTestEqual 'a blob naming the add-in is found' $true (Test-DisabledItemsMention @(, $blob))
+    Assert-SelfTestEqual 'another add-in is not' $false (Test-DisabledItemsMention @(, ([System.Text.Encoding]::Unicode.GetBytes('SomeOtherAddin.dll'))))
+    Assert-SelfTestEqual 'nothing is nothing' $false (Test-DisabledItemsMention @())
 
     Write-Host ''
     Write-Host '== the suite''s commit, from its zip comment =='
@@ -1291,11 +1277,11 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $eocd = New-Object byte[] 22
     $eocd[0] = 0x50; $eocd[1] = 0x4B; $eocd[2] = 0x05; $eocd[3] = 0x06; $eocd[20] = [byte]$comment.Length; $eocd[21] = 0
     $zip = [byte[]](@(1, 2, 3, 4) + $eocd + [System.Text.Encoding]::ASCII.GetBytes($comment))
-    Test-Case 'the comment is the commit' $comment (Get-ZipComment $zip)
+    Assert-SelfTestEqual 'the comment is the commit' $comment (Get-ZipComment $zip)
     $noComment = [byte[]](@(9, 9) + $eocd)
     $noComment[2 + 20] = 0
-    Test-Case 'a zip with no comment gives an empty one' '' (Get-ZipComment $noComment)
-    Test-Case 'not a zip gives nothing' $null (Get-ZipComment ([byte[]](1..40)))
+    Assert-SelfTestEqual 'a zip with no comment gives an empty one' '' (Get-ZipComment $noComment)
+    Assert-SelfTestEqual 'not a zip gives nothing' $null (Get-ZipComment ([byte[]](1..40)))
 
     Write-Host ''
     Write-Host '== the payload manifest =='
@@ -1305,33 +1291,33 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         addin = [pscustomobject]@{ 'OutlookAI.dll' = ('B' * 64); 'OutlookAI.vsto' = ('C' * 64); 'OutlookAI.dll.manifest' = ('D' * 64) }
         signing = [pscustomobject]@{ publicKeyXml = $k1 }
     }
-    Test-Case 'a complete manifest is accepted' 0 (Test-PayloadManifestShape $okManifest).Count
+    Assert-SelfTestEqual 'a complete manifest is accepted' 0 (Test-PayloadManifestShape $okManifest).Count
     $bad = $okManifest.PSObject.Copy(); $bad.version = '3.1.0'
-    Test-Case 'a three-part version is refused' $true ((Test-PayloadManifestShape $bad) -join ' ').Contains('version:')
+    Assert-SelfTestEqual 'a three-part version is refused' $true ((Test-PayloadManifestShape $bad) -join ' ').Contains('version:')
     $bad = $okManifest.PSObject.Copy(); $bad.installer = [pscustomobject]@{ file = 'x.exe'; sha256 = 'abc' }
-    Test-Case 'a short hash is refused' $true ((Test-PayloadManifestShape $bad) -join ' ').Contains('installer.sha256')
+    Assert-SelfTestEqual 'a short hash is refused' $true ((Test-PayloadManifestShape $bad) -join ' ').Contains('installer.sha256')
 
     Write-Host ''
     Write-Host '== the index exclusion, before and after =='
     $before = [pscustomobject]@{ PreventIndexingOutlook = 1; MapiRules = @('mapi16://{S-1-5-21-1}/ include=0'); SearchPolicyValue = $null }
-    Test-Case 'unchanged is unchanged' 0 (Compare-InteractionFacts $before $before).Count
+    Assert-SelfTestEqual 'unchanged is unchanged' 0 (Compare-InteractionFacts $before $before).Count
     $after = [pscustomobject]@{ PreventIndexingOutlook = 1; MapiRules = @('mapi16://{S-1-5-21-1}/ include=1'); SearchPolicyValue = $null }
-    Test-Case 'a rule flipping back to included is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('crawl-scope rules')
+    Assert-SelfTestEqual 'a rule flipping back to included is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('crawl-scope rules')
     $after = [pscustomobject]@{ PreventIndexingOutlook = $null; MapiRules = @('mapi16://{S-1-5-21-1}/ include=0'); SearchPolicyValue = $null }
-    Test-Case 'the policy going away is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('PreventIndexingOutlook')
+    Assert-SelfTestEqual 'the policy going away is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('PreventIndexingOutlook')
     $after = [pscustomobject]@{ PreventIndexingOutlook = 1; MapiRules = @('mapi16://{S-1-5-21-1}/ include=0'); SearchPolicyValue = 1 }
-    Test-Case 'a Search POLICY value appearing is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('POLICY')
+    Assert-SelfTestEqual 'a Search POLICY value appearing is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('POLICY')
 
     Write-Host ''
     Write-Host '== the Office hive, as Core''s AddIn/OfficeVersions.cs picks it =='
-    Test-Case 'a real 16.0 hive wins' '16.0' (Select-OfficeVersion @{ '16.0' = @{ Values = @('x'); SubKeys = @('Profiles') }; '15.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Test-Case 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Test-Case '17.0 is tried before 15.0' '17.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '15.0' = @{ Values = @('a'); SubKeys = @() } })
+    Assert-SelfTestEqual 'a real 16.0 hive wins' '16.0' (Select-OfficeVersion @{ '16.0' = @{ Values = @('x'); SubKeys = @('Profiles') }; '15.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
+    Assert-SelfTestEqual 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
+    Assert-SelfTestEqual '17.0 is tried before 15.0' '17.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '15.0' = @{ Values = @('a'); SubKeys = @() } })
 
     Write-Host ''
     Write-Host '== the registration question =='
-    Test-Case 'a pending question is a problem' $true ([bool](Get-McpStatusProblem $StatusAwaitingChoice))
-    Test-Case 'no Claude Code on the guest is not' $null (Get-McpStatusProblem $StatusNoClaude)
+    Assert-SelfTestEqual 'a pending question is a problem' $true ([bool](Get-McpStatusProblem $StatusAwaitingChoice))
+    Assert-SelfTestEqual 'no Claude Code on the guest is not' $null (Get-McpStatusProblem $StatusNoClaude)
 
     Write-Host ''
     Write-Host '== the verdict =='
@@ -1339,42 +1325,42 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
                          DisabledItemHit = $false; McpProblem = $null; ComProblems = @(); Notes = @(); Tuning = (Get-TuningView $good); RequireFresh = $false; Fresh = $false; FreshReason = ''
                          InstallRecordProblem = $null; RanSinceInstall = $null; RanSinceInstallReason = ''; ForbidReady = $false }
     $r = Get-AddInVerdict ([pscustomobject]$installedFacts)
-    Test-Case 'everything in place is READY' $VerdictReady $r.Verdict
-    Test-Case 'and exits 0' 0 $r.ExitCode
+    Assert-SelfTestEqual 'everything in place is READY' $VerdictReady $r.Verdict
+    Assert-SelfTestEqual 'and exits 0' 0 $r.ExitCode
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $null)
     $r = Get-AddInVerdict ([pscustomobject]$f)
-    Test-Case 'installed but never ran is its own verdict' $VerdictNeverRan $r.Verdict
-    Test-Case 'exiting 2' 2 $r.ExitCode
+    Assert-SelfTestEqual 'installed but never ran is its own verdict' $VerdictNeverRan $r.Verdict
+    Assert-SelfTestEqual 'exiting 2' 2 $r.ExitCode
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $null); $f.TrustProblems = @('no trust entry')
-    Test-Case 'never ran AND untrusted is BROKEN - the first load would prompt' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'never ran AND untrusted is BROKEN - the first load would prompt' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.RequireFresh = $true; $f.Fresh = $false; $f.FreshReason = 'stale'
-    Test-Case 'under -Phase FirstRun a stale state is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'under -Phase FirstRun a stale state is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.DisabledItemHit = $true
-    Test-Case 'a hard-disabled add-in is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'a hard-disabled add-in is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $bad = $good.Clone(); $bad['Enabled'] = (V 'DWord' 0); $f.Tuning = (Get-TuningView $bad)
-    Test-Case 'a state the tests would fail on is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'a state the tests would fail on is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.Installed = $false
     $r = Get-AddInVerdict ([pscustomobject]$f)
-    Test-Case 'not installed is its own verdict' $VerdictNotInstalled $r.Verdict
-    Test-Case 'exiting 3' 3 $r.ExitCode
-    Test-Case 'and naming both phases to run' $true ((($r.Notes -join ' ').Contains("-Phase $PhaseInstall")) -and (($r.Notes -join ' ').Contains("-Phase $PhaseFirstRun")))
+    Assert-SelfTestEqual 'not installed is its own verdict' $VerdictNotInstalled $r.Verdict
+    Assert-SelfTestEqual 'exiting 3' 3 $r.ExitCode
+    Assert-SelfTestEqual 'and naming both phases to run' $true ((($r.Notes -join ' ').Contains("-Phase $PhaseInstall")) -and (($r.Notes -join ' ').Contains("-Phase $PhaseFirstRun")))
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $false; $f.RanSinceInstallReason = 'not since the install'
     $r = Get-AddInVerdict ([pscustomobject]$f)
-    Test-Case 'a valid state OLDER than the last -Phase Install is NEVER-RAN, not READY' $VerdictNeverRan $r.Verdict
-    Test-Case 'exiting 2, and saying why' '2|True' ('{0}|{1}' -f $r.ExitCode, ($r.Notes -join ' ').Contains('not since the install'))
+    Assert-SelfTestEqual 'a valid state OLDER than the last -Phase Install is NEVER-RAN, not READY' $VerdictNeverRan $r.Verdict
+    Assert-SelfTestEqual 'exiting 2, and saying why' '2|True' ('{0}|{1}' -f $r.ExitCode, ($r.Notes -join ' ').Contains('not since the install'))
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $true
-    Test-Case 'the same state written after it is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'the same state written after it is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $null
-    Test-Case 'no install record - an install from before the split - reads as before: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'no install record - an install from before the split - reads as before: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.ForbidReady = $true
     $r = Get-AddInVerdict ([pscustomobject]$f)
-    Test-Case '-Phase Install never says READY, even over a valid state an earlier run left' $VerdictNeverRan $r.Verdict
-    Test-Case 'and exits 2, not 0' 2 $r.ExitCode
-    Test-Case 'and says the first run is what proves it' $true (($r.Notes -join ' ').Contains("-Phase $PhaseFirstRun is what proves"))
+    Assert-SelfTestEqual '-Phase Install never says READY, even over a valid state an earlier run left' $VerdictNeverRan $r.Verdict
+    Assert-SelfTestEqual 'and exits 2, not 0' 2 $r.ExitCode
+    Assert-SelfTestEqual 'and says the first run is what proves it' $true (($r.Notes -join ' ').Contains("-Phase $PhaseFirstRun is what proves"))
     $f = $installedFacts.Clone(); $f.ForbidReady = $true; $f.TrustProblems = @('no trust entry')
-    Test-Case '-Phase Install with anything wrong is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual '-Phase Install with anything wrong is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.InstallRecordProblem = 'the install record is unreadable'
-    Test-Case 'an unreadable install record is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'an unreadable install record is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     # MEASURED 2026-10-03, the first guest run of the two phases: the add-in started in a NOT elevated
     # Outlook - its registration reconcile wrote Mcp\LastReconcileUtc - and its tuning reconcile
     # stopped part-way, leaving Initialized and no LastReconcileUtc. -Verify said NEVER-RAN.
@@ -1383,105 +1369,105 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $f.StartedSinceInstall = $true; $f.StartedSinceInstallAt = '2026-10-03T16:01:28.0000000Z'; $f.TuningDesiredCount = 13
     $f.TuningUnapplied = @('caching.policy.SyncWindowSetting', 'caching.policy.SyncWindowSettingDays')
     $r = Get-AddInVerdict ([pscustomobject]$f)
-    Test-Case 'started since the install, tuning reconcile never finished: BROKEN, not NEVER-RAN' $VerdictBroken $r.Verdict
-    Test-Case 'and exits 1' 1 $r.ExitCode
+    Assert-SelfTestEqual 'started since the install, tuning reconcile never finished: BROKEN, not NEVER-RAN' $VerdictBroken $r.Verdict
+    Assert-SelfTestEqual 'and exits 1' 1 $r.ExitCode
     $x = ($r.Problems -join ' ')
-    Test-Case 'saying it HAS run, when, and where its walk stopped' $true ($x.Contains('HAS run since') -and $x.Contains('2026-10-03T16:01:28') -and $x.Contains("records 11 of the 13 Desired values; the walk stopped at or before 'caching.policy.SyncWindowSetting'"))
-    Test-Case 'and that the test-read problem is reported too' $true $x.Contains('tuning.lastReconcileUtc is null')
+    Assert-SelfTestEqual 'saying it HAS run, when, and where its walk stopped' $true ($x.Contains('HAS run since') -and $x.Contains('2026-10-03T16:01:28') -and $x.Contains("records 11 of the 13 Desired values; the walk stopped at or before 'caching.policy.SyncWindowSetting'"))
+    Assert-SelfTestEqual 'and that the test-read problem is reported too' $true $x.Contains('tuning.lastReconcileUtc is null')
     $f.Tuning = (Get-TuningView $good)
-    Test-Case 'the same with an OLDER valid state - one an earlier build left - is BROKEN too' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
-    Test-Case 'and names that older time' $true ((Get-AddInVerdict ([pscustomobject]$f)).Problems -join ' ').Contains("is '2026-09-24T12:00:00.0000000Z', from before the install")
+    Assert-SelfTestEqual 'the same with an OLDER valid state - one an earlier build left - is BROKEN too' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'and names that older time' $true ((Get-AddInVerdict ([pscustomobject]$f)).Problems -join ' ').Contains("is '2026-09-24T12:00:00.0000000Z', from before the install")
     $f.StartedSinceInstall = $false
-    Test-Case 'neither marker since the install is still NEVER-RAN' $VerdictNeverRan (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'neither marker since the install is still NEVER-RAN' $VerdictNeverRan (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
-    Test-Case 'both markers since the install is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'both markers since the install is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f.RanSinceInstall = $null
-    Test-Case 'no install record ignores the second marker, as before the split' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'no install record ignores the second marker, as before the split' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     # Q128: a fresh guest's designed state - five values skipped for an administrator, the reconcile
     # finished - is ADDIN-READY. The values are a note, never a problem.
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $na); $f.TuningDesiredCount = 13
     $f.TuningUnapplied = @(($five -split ';')); $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
-    Test-Case 'five values needing an administrator, reconcile finished: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'five values needing an administrator, reconcile finished: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.ForbidReady = $true; $f.RanSinceInstall = $false; $f.StartedSinceInstall = $false
-    Test-Case '-Phase Install over a state that ran, both markers now older than its record: NEVER-RAN' $VerdictNeverRan (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual '-Phase Install over a state that ran, both markers now older than its record: NEVER-RAN' $VerdictNeverRan (Get-AddInVerdict ([pscustomobject]$f)).Verdict
 
     Write-Host ''
     Write-Host '== how far the add-in''s tuning walk got =='
-    Test-Case 'Desired minus Applied, in Desired''s order' 'c.p.a | c.p.b | o.c' (Get-UnappliedTuning -Desired @('s.a', 's.b', 'c.p.a', 'c.p.b', 'o.c') -Applied @('s.b', 's.a'))
-    Test-Case 'everything applied is nothing' '' (Get-UnappliedTuning -Desired @('s.a', 's.b') -Applied @('s.a', 's.b', 'x'))
-    Test-Case 'no Desired values is nothing' '' (Get-UnappliedTuning -Desired @() -Applied @('s.a'))
+    Assert-SelfTestEqual 'Desired minus Applied, in Desired''s order' @('c.p.a', 'c.p.b', 'o.c') (Get-UnappliedTuning -Desired @('s.a', 's.b', 'c.p.a', 'c.p.b', 'o.c') -Applied @('s.b', 's.a'))
+    Assert-SelfTestEqual 'everything applied is nothing' '' (Get-UnappliedTuning -Desired @('s.a', 's.b') -Applied @('s.a', 's.b', 'x'))
+    Assert-SelfTestEqual 'no Desired values is nothing' '' (Get-UnappliedTuning -Desired @() -Applied @('s.a'))
 
     Write-Host ''
     Write-Host '== the two phases: which one runs, and how each is started =='
     $m = Resolve-RunMode -Execute $true -Verify $false -Phase ''
-    Test-Case '-Execute with no -Phase is refused - it used to do both halves' 'True|' ('{0}|{1}' -f [bool]$m.Refusal, $m.Mode)
+    Assert-SelfTestEqual '-Execute with no -Phase is refused - it used to do both halves' 'True|' ('{0}|{1}' -f [bool]$m.Refusal, $m.Mode)
     $refusal = [string]$m.Refusal
     $i1 = $refusal.IndexOf("-Phase $PhaseInstall -Execute"); $i2 = $refusal.IndexOf("-Phase $PhaseFirstRun -Execute")
-    Test-Case 'and the refusal gives both commands, the install first' $true ($i1 -ge 0 -and $i2 -gt $i1)
-    Test-Case '-Phase Install -Execute is the install' $PhaseInstall (Resolve-RunMode -Execute $true -Verify $false -Phase $PhaseInstall).Mode
-    Test-Case '-Phase FirstRun -Execute is the first run' $PhaseFirstRun (Resolve-RunMode -Execute $true -Verify $false -Phase $PhaseFirstRun).Mode
-    Test-Case '-Verify is a verify' 'Verify' (Resolve-RunMode -Execute $false -Verify $true -Phase '').Mode
-    Test-Case '-Verify with a -Phase is refused' $true ([bool](Resolve-RunMode -Execute $false -Verify $true -Phase $PhaseInstall).Refusal)
-    Test-Case '-Execute -Verify is refused' $true ([bool](Resolve-RunMode -Execute $true -Verify $true -Phase $PhaseInstall).Refusal)
+    Assert-SelfTestEqual 'and the refusal gives both commands, the install first' $true ($i1 -ge 0 -and $i2 -gt $i1)
+    Assert-SelfTestEqual '-Phase Install -Execute is the install' $PhaseInstall (Resolve-RunMode -Execute $true -Verify $false -Phase $PhaseInstall).Mode
+    Assert-SelfTestEqual '-Phase FirstRun -Execute is the first run' $PhaseFirstRun (Resolve-RunMode -Execute $true -Verify $false -Phase $PhaseFirstRun).Mode
+    Assert-SelfTestEqual '-Verify is a verify' 'Verify' (Resolve-RunMode -Execute $false -Verify $true -Phase '').Mode
+    Assert-SelfTestEqual '-Verify with a -Phase is refused' $true ([bool](Resolve-RunMode -Execute $false -Verify $true -Phase $PhaseInstall).Refusal)
+    Assert-SelfTestEqual '-Execute -Verify is refused' $true ([bool](Resolve-RunMode -Execute $true -Verify $true -Phase $PhaseInstall).Refusal)
     $m = Resolve-RunMode -Execute $false -Verify $false -Phase ''
-    Test-Case 'no switch is a dry run of both' 'DryRun|' ('{0}|{1}' -f $m.Mode, $m.Phase)
+    Assert-SelfTestEqual 'no switch is a dry run of both' 'DryRun|' ('{0}|{1}' -f $m.Mode, $m.Phase)
     $m = Resolve-RunMode -Execute $false -Verify $false -Phase $PhaseFirstRun
-    Test-Case '-Phase FirstRun alone is a dry run of it' "DryRun|$PhaseFirstRun" ('{0}|{1}' -f $m.Mode, $m.Phase)
-    Test-Case 'the install is started at the task''s default run level, Highest' ".\Register-InteractiveTask.ps1 -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase $PhaseInstall -Execute""" (Get-PhaseCommand -Phase $PhaseInstall)
-    Test-Case 'the first run at -RunLevel Limited' ".\Register-InteractiveTask.ps1 -RunLevel Limited -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase $PhaseFirstRun -Execute""" (Get-PhaseCommand -Phase $PhaseFirstRun)
+    Assert-SelfTestEqual '-Phase FirstRun alone is a dry run of it' "DryRun|$PhaseFirstRun" ('{0}|{1}' -f $m.Mode, $m.Phase)
+    Assert-SelfTestEqual 'the install is started at the task''s default run level, Highest' ".\Register-InteractiveTask.ps1 -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase $PhaseInstall -Execute""" (Get-PhaseCommand -Phase $PhaseInstall)
+    Assert-SelfTestEqual 'the first run at -RunLevel Limited' ".\Register-InteractiveTask.ps1 -RunLevel Limited -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase $PhaseFirstRun -Execute""" (Get-PhaseCommand -Phase $PhaseFirstRun)
 
     Write-Host ''
     Write-Host '== the run level each phase demands =='
-    Test-Case 'Install, elevated: runs' $null (Get-ElevationRefusal -Phase $PhaseInstall -Elevated $true)
-    Test-Case 'Install, NOT elevated: refused - the VSTO runtime is a machine-wide install' $true ([string](Get-ElevationRefusal -Phase $PhaseInstall -Elevated $false)).Contains('machine-wide')
-    Test-Case 'FirstRun, NOT elevated: runs' $null (Get-ElevationRefusal -Phase $PhaseFirstRun -Elevated $false)
+    Assert-SelfTestEqual 'Install, elevated: runs' $null (Get-ElevationRefusal -Phase $PhaseInstall -Elevated $true)
+    Assert-SelfTestEqual 'Install, NOT elevated: refused - the VSTO runtime is a machine-wide install' $true ([string](Get-ElevationRefusal -Phase $PhaseInstall -Elevated $false)).Contains('machine-wide')
+    Assert-SelfTestEqual 'FirstRun, NOT elevated: runs' $null (Get-ElevationRefusal -Phase $PhaseFirstRun -Elevated $false)
     $x = [string](Get-ElevationRefusal -Phase $PhaseFirstRun -Elevated $true)
-    Test-Case 'FirstRun, elevated: refused - an elevated Outlook never feeds Windows Search' $true $x.Contains('never feeds Windows Search')
-    Test-Case 'and the refusal says how to start it instead' $true $x.Contains('-RunLevel Limited -Script')
+    Assert-SelfTestEqual 'FirstRun, elevated: refused - an elevated Outlook never feeds Windows Search' $true $x.Contains('never feeds Windows Search')
+    Assert-SelfTestEqual 'and the refusal says how to start it instead' $true $x.Contains('-RunLevel Limited -Script')
 
     Write-Host ''
     Write-Host '== the install record =='
     $t1 = (New-Object DateTime(2026, 10, 3, 1, 2, 3, [DateTimeKind]::Utc)).AddTicks(1234567)
     $rr = ConvertFrom-InstallRecord (ConvertTo-InstallRecordJson -Commit ('a' * 40) -Version '99.99.99.0' -InstalledUtc $t1 -InstallDir 'C:\x')
-    Test-Case 'a record reads back' $null $rr.Problem
-    Test-Case 'with its commit' ('a' * 40) $rr.Record.Commit
-    Test-Case 'and its time to the tick, in UTC - under either shell''s ConvertFrom-Json' ('{0}|Utc' -f $t1.Ticks) ('{0}|{1}' -f $rr.Record.InstalledUtc.Ticks, $rr.Record.InstalledUtc.Kind)
+    Assert-SelfTestEqual 'a record reads back' $null $rr.Problem
+    Assert-SelfTestEqual 'with its commit' ('a' * 40) $rr.Record.Commit
+    Assert-SelfTestEqual 'and its time to the tick, in UTC - under either shell''s ConvertFrom-Json' ('{0}|Utc' -f $t1.Ticks) ('{0}|{1}' -f $rr.Record.InstalledUtc.Ticks, $rr.Record.InstalledUtc.Kind)
     $rr = ConvertFrom-InstallRecord ('{"commit":"' + ('a' * 40) + '","installedUtc":"2026-10-03T03:02:03.0000000+02:00"}')
-    Test-Case 'an offset time is read as the same instant in UTC' ('{0}|Utc' -f $t1.AddTicks(-1234567).Ticks) ('{0}|{1}' -f $rr.Record.InstalledUtc.Ticks, $rr.Record.InstalledUtc.Kind)
-    Test-Case 'a short commit is refused' $true ([string](ConvertFrom-InstallRecord '{"commit":"abc","installedUtc":"2026-10-03T01:02:03.0000000Z"}').Problem).Contains('commit')
-    Test-Case 'a time with no zone is refused' $true ([string](ConvertFrom-InstallRecord ('{"commit":"' + ('a' * 40) + '","installedUtc":"2026-10-03T01:02:03"}')).Problem).Contains('zone')
-    Test-Case 'not JSON is refused' $true ([bool](ConvertFrom-InstallRecord 'not json').Problem)
+    Assert-SelfTestEqual 'an offset time is read as the same instant in UTC' ('{0}|Utc' -f $t1.AddTicks(-1234567).Ticks) ('{0}|{1}' -f $rr.Record.InstalledUtc.Ticks, $rr.Record.InstalledUtc.Kind)
+    Assert-SelfTestEqual 'a short commit is refused' $true ([string](ConvertFrom-InstallRecord '{"commit":"abc","installedUtc":"2026-10-03T01:02:03.0000000Z"}').Problem).Contains('commit')
+    Assert-SelfTestEqual 'a time with no zone is refused' $true ([string](ConvertFrom-InstallRecord ('{"commit":"' + ('a' * 40) + '","installedUtc":"2026-10-03T01:02:03"}')).Problem).Contains('zone')
+    Assert-SelfTestEqual 'not JSON is refused' $true ([bool](ConvertFrom-InstallRecord 'not json').Problem)
 
     Write-Host ''
     Write-Host '== has the installed build run since -Phase Install? =='
     $ti = New-Object DateTime(2026, 10, 3, 12, 0, 0, [DateTimeKind]::Utc)
-    Test-Case 'reconciled after the install: it has' $true (Test-RanSinceInstall '2026-10-03T12:00:05.0000000Z' $ti).Ran
+    Assert-SelfTestEqual 'reconciled after the install: it has' $true (Test-RanSinceInstall '2026-10-03T12:00:05.0000000Z' $ti).Ran
     $x = Test-RanSinceInstall '2026-10-02T12:00:00.0000000Z' $ti
-    Test-Case 'reconciled the day before: it has not' $false $x.Ran
-    Test-Case 'and the reason says so, and what to run' $true ($x.Reason.Contains('has not run since') -and $x.Reason.Contains("-Phase $PhaseFirstRun -Execute"))
-    Test-Case 'no state at all: it has not' $false (Test-RanSinceInstall '' $ti).Ran
+    Assert-SelfTestEqual 'reconciled the day before: it has not' $false $x.Ran
+    Assert-SelfTestEqual 'and the reason says so, and what to run' $true ($x.Reason.Contains('has not run since') -and $x.Reason.Contains("-Phase $PhaseFirstRun -Execute"))
+    Assert-SelfTestEqual 'no state at all: it has not' $false (Test-RanSinceInstall '' $ti).Ran
 
     Write-Host ''
     Write-Host '== the first run''s preflight: what stops it before Outlook starts =='
     $pf = $installedFacts.Clone(); $pf.Tuning = (Get-TuningView $null)
-    Test-Case 'installed and trusted, never ran: go' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
+    Assert-SelfTestEqual 'installed and trusted, never ran: go' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
     $pf = $installedFacts.Clone(); $bad = $good.Clone(); $bad['Enabled'] = (V 'DWord' 0); $pf.Tuning = (Get-TuningView $bad)
-    Test-Case 'a state the tests would fail on does not stop it - rewriting that is the point' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
+    Assert-SelfTestEqual 'a state the tests would fail on does not stop it - rewriting that is the point' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
     $pf = $installedFacts.Clone(); $pf.ContractProblems = @('contract drift'); $pf.McpProblem = 'a pending question'
-    Test-Case 'nor do contract drift and a pending question - the verdict reports both' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
+    Assert-SelfTestEqual 'nor do contract drift and a pending question - the verdict reports both' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
     $pf = $installedFacts.Clone(); $pf.TrustProblems = @('no trust entry')
     $x = Get-FirstRunPreflight ([pscustomobject]$pf)
-    Test-Case 'untrusted stops it - the start would put the trust prompt on the console' $VerdictBroken $x.Verdict
-    Test-Case 'and says Outlook was not started' $true (($x.Notes -join ' ').Contains('Outlook was NOT started'))
+    Assert-SelfTestEqual 'untrusted stops it - the start would put the trust prompt on the console' $VerdictBroken $x.Verdict
+    Assert-SelfTestEqual 'and says Outlook was not started' $true (($x.Notes -join ' ').Contains('Outlook was NOT started'))
     $pf = $installedFacts.Clone(); $pf.DisabledItemHit = $true
-    Test-Case 'hard-disabled stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
+    Assert-SelfTestEqual 'hard-disabled stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
     $pf = $installedFacts.Clone(); $pf.FileProblems = @('another build is installed')
-    Test-Case 'another build installed stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
+    Assert-SelfTestEqual 'another build installed stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
     $pf = $installedFacts.Clone(); $pf.RuntimeProblems = @('no runtime')
-    Test-Case 'no runtime stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
+    Assert-SelfTestEqual 'no runtime stops it' $VerdictBroken (Get-FirstRunPreflight ([pscustomobject]$pf)).Verdict
     $pf = $installedFacts.Clone(); $pf.Installed = $false
     $x = Get-FirstRunPreflight ([pscustomobject]$pf)
-    Test-Case 'not installed stops it, exiting 3' "$VerdictNotInstalled|3" ('{0}|{1}' -f $x.Verdict, $x.ExitCode)
+    Assert-SelfTestEqual 'not installed stops it, exiting 3' "$VerdictNotInstalled|3" ('{0}|{1}' -f $x.Verdict, $x.ExitCode)
 
     Write-Host ''
     Write-Host '== the two phases, read from this script''s own syntax tree =='
@@ -1550,19 +1536,19 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $firstHits = @(); $firstWrites = @()
     foreach ($n in (Get-PhaseReach 'Invoke-FirstRunPhase')) { $firstHits += Get-OutlookStartsIn $defs[$n].Body $n; $firstWrites += Get-WritesIn $defs[$n].Body $n }
     $jobAssign = @($selfAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$FirstRunJob' }, $true))
-    Test-Case 'the install phase reaches no Outlook start, no COM attach and no first-run job' '' ($installHits -join '; ')
-    Test-Case 'the first-run phase does reach one - so the line above is not vacuous' $true ($firstHits.Count -gt 0)
-    Test-Case 'the first-run phase reaches no installer and no registry, environment or file write' '' ($firstWrites -join '; ')
-    Test-Case 'nor does the job it starts' '1|' ('{0}|{1}' -f $jobAssign.Count, ((@($jobAssign | ForEach-Object { Get-WritesIn $_.Right '$FirstRunJob' })) -join '; '))
+    Assert-SelfTestEqual 'the install phase reaches no Outlook start, no COM attach and no first-run job' '' ($installHits -join '; ')
+    Assert-SelfTestEqual 'the first-run phase does reach one - so the line above is not vacuous' $true ($firstHits.Count -gt 0)
+    Assert-SelfTestEqual 'the first-run phase reaches no installer and no registry, environment or file write' '' ($firstWrites -join '; ')
+    Assert-SelfTestEqual 'nor does the job it starts' '1|' ('{0}|{1}' -f $jobAssign.Count, ((@($jobAssign | ForEach-Object { Get-WritesIn $_.Right '$FirstRunJob' })) -join '; '))
     # The job runs the token read it is handed as text, which the line above cannot see into: so the text
     # itself, the shared Get-ProcessElevation, is held to the same rule, and the job to compiling none of its own.
-    Test-Case 'nor does the token read it is handed, the shared Get-ProcessElevation' '' ((Get-WritesIn ${function:Get-ProcessElevation}.Ast 'Get-ProcessElevation') -join '; ')
-    Test-Case 'and the job compiles no token reader of its own' 0 @($jobAssign | ForEach-Object { $_.Right.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq 'Add-Type' }, $true) }).Count
+    Assert-SelfTestEqual 'nor does the token read it is handed, the shared Get-ProcessElevation' '' ((Get-WritesIn ${function:Get-ProcessElevation}.Ast 'Get-ProcessElevation') -join '; ')
+    Assert-SelfTestEqual 'and the job compiles no token reader of its own' 0 @($jobAssign | ForEach-Object { $_.Right.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq 'Add-Type' }, $true) }).Count
     # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
-    Test-Case 'the token read works where the job runs it: handed as text, it reads this process as 0 or 1' $true (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID))
-    Test-Case 'the install phase does reach them - so the line above is not vacuous' $true ($installWrites.Count -gt 0)
-    Test-Case 'the install phase refuses a token that is not elevated before anything else' 'Assert-PhaseElevation -ForPhase $PhaseInstall' (Get-FirstCommandIn 'Invoke-InstallPhase')
-    Test-Case 'the first-run phase refuses an elevated one before anything else' 'Assert-PhaseElevation -ForPhase $PhaseFirstRun' (Get-FirstCommandIn 'Invoke-FirstRunPhase')
+    Assert-SelfTestEqual 'the token read works where the job runs it: handed as text, it reads this process as 0 or 1' $true (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID))
+    Assert-SelfTestEqual 'the install phase does reach them - so the line above is not vacuous' $true ($installWrites.Count -gt 0)
+    Assert-SelfTestEqual 'the install phase refuses a token that is not elevated before anything else' 'Assert-PhaseElevation -ForPhase $PhaseInstall' (Get-FirstCommandIn 'Invoke-InstallPhase')
+    Assert-SelfTestEqual 'the first-run phase refuses an elevated one before anything else' 'Assert-PhaseElevation -ForPhase $PhaseFirstRun' (Get-FirstCommandIn 'Invoke-FirstRunPhase')
 
     Write-Host ''
     Write-Host '== the contract this script mirrors, read from the repository =='
@@ -1576,15 +1562,13 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
             $path = Join-Path $repo $c.File
             $text = ''
             if (Test-Path -LiteralPath $path) { $text = [System.IO.File]::ReadAllText($path) }
-            Test-Case "$($c.File): $($c.Why)" $true ($text.Contains($c.Needle))
+            Assert-SelfTestEqual "$($c.File): $($c.Why)" $true ($text.Contains($c.Needle))
         }
     }
     else {
         Write-Host "  SKIP no repository two levels above $PSScriptRoot - the contract cannot be read from here. Run -SelfTest from the staged suite source (C:\OutlookAI-Q5\src\Testbed\guest) to include it."
     }
 
-    Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a guest can settle these, and nothing above stands in for them.'
     Write-Host 'Settled on OutlookAI-Unindexed, 2026-10-03, by the two phases (the banner):'
@@ -1601,12 +1585,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Write-Host '  * that the indexed guest stays INDEXED, its index taking the first run''s Outlook'
     Write-Host '  * that the two live tests then pass on BOTH guests, which is the claim all of this is for'
 
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ''
-        foreach ($f in $script:Failures) { Write-Host "  $f" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
