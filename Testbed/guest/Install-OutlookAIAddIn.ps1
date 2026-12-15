@@ -1394,8 +1394,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Write-Host ''
     Write-Host '== how far the add-in''s tuning walk got =='
     Assert-SelfTestEqual 'Desired minus Applied, in Desired''s order' @('c.p.a', 'c.p.b', 'o.c') (Get-UnappliedTuning -Desired @('s.a', 's.b', 'c.p.a', 'c.p.b', 'o.c') -Applied @('s.b', 's.a'))
-    Assert-SelfTestEqual 'everything applied is nothing' '' (Get-UnappliedTuning -Desired @('s.a', 's.b') -Applied @('s.a', 's.b', 'x'))
-    Assert-SelfTestEqual 'no Desired values is nothing' '' (Get-UnappliedTuning -Desired @() -Applied @('s.a'))
+    Assert-SelfTestEqual 'everything applied is nothing' $null (Get-UnappliedTuning -Desired @('s.a', 's.b') -Applied @('s.a', 's.b', 'x'))
+    Assert-SelfTestEqual 'no Desired values is nothing' $null (Get-UnappliedTuning -Desired @() -Applied @('s.a'))
 
     Write-Host ''
     Write-Host '== the two phases: which one runs, and how each is started =='
