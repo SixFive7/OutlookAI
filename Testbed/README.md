@@ -1420,23 +1420,25 @@ and, if the grace had run out, Outlook restarted with `host/Restart-Guest.ps1 -E
 checkpoint, made the resting one (E15, E17). `SoftwareLicensingProduct.RemainingAppReArmCount` is the
 count.
 
-**The one write the bystander ever gets: its confirmed leftover (Q138, 2026-11-18).** The maintainer
-confirmed the one tagged item the workstation years left in the bystander's Sent Items by its EntryID,
-and `T2/LiveConfirmedLeftoverTests` takes it out through `LiveOutlookTestMailer.RemoveConfirmedLeftover`:
-the item selected by its long-term EntryID - pinned in `T2/ConfirmedLeftover.cs` by its SHA-256, so the
-repository holds no identifier of the real mailbox - AND its exact tagged subject; only on the
-`ExchangeTestAccount` profile and only in its one declared bystander; moved to that store's Deleted Items,
-the copy the move hands back checked again, deleted there, and both folders read back. The count tripwire
-censuses the bystander item by item around it and accepts that one tagged departure, once recorded
-(`ConfirmedRemovals`), and nothing else. No derived filter selects it (capability `ConfirmedLeftover`);
-it runs only when named:
+**The one write the bystander ever gets: its confirmed leftover (Q138, Q219).** The maintainer
+confirmed the one tagged item the workstation years left in the bystander's Sent Items by its EntryID
+(Q138, 2026-11-18). A run that day moved it to the bystander's Deleted Items, where Delete() on the copy
+the move handed back did not purge it (runbook §4.4a); its new EntryID was read on 2026-12-15 and pinned
+on his go of that day (Q219 (a)). `T2/LiveConfirmedLeftoverTests` purges it through
+`LiveOutlookTestMailer.RemoveConfirmedLeftover`: the item selected by its long-term EntryID - pinned in
+`T2/ConfirmedLeftover.cs` by its SHA-256, so the repository holds no identifier of the real mailbox - AND
+its exact tagged subject; only on the `ExchangeTestAccount` profile, only in its one declared bystander and
+only from Deleted Items; opened afresh from the folder's own table, its parent proven, deleted, and read
+back: no row left with its subject, and Deleted Items one item lighter. The count tripwire censuses the
+bystander around it; Deleted Items is a folder it counts and never fails a departure from, so the
+read-back is the proof there, and the removal is recorded (`ConfirmedRemovals`) only once it reads back
+gone. The same purge runs on items of the run in the test account's Deleted Items in every write run
+(`T2/LiveDeletedItemsPurgeTests`), beside the sequence that did not purge. No derived filter selects the
+one-off (capability `ConfirmedLeftover`); it runs only when named:
 
 ```powershell
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -Filter 'Category=Live&Requires=ConfirmedLeftover'
 ```
-
-On 2026-11-18 it moved the item to the bystander's Deleted Items, where the delete did not purge it
-(runbook §4.4a); the item's purge from there waits for the maintainer's decision.
 
 **The read-only run (Q108 to Q111), for a settings file that declares `ExchangeGuest`.** Before
 2026-10-08 the VM's one mailbox was also its hub, and it ran only tests that write nothing. That
