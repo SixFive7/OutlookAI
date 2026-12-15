@@ -2401,13 +2401,13 @@ its mailbox tests on, and change nothing you install.
 ### Fixed
 
 - 🐛 **A tooltip or its shadow no longer counts as an Outlook window that somebody can see.**
-  Q230 (a), decided by the maintainer 2026-11-30. Two rules ask whether a person can see Outlook:
-  the add-in's, before it puts its question about registering the mail server with Claude Code to
-  anyone, and the mail server's count of the windows a person can see, which its step that closes
-  Outlook's hidden Explorers refuses on and the live tests compare before and after a draft is
-  composed without a window. Both counted a tooltip, and the drop shadow Windows draws under it, as
-  a window. A tooltip comes up where the pointer rests and can stay after its window has closed: on
-  the test machines, where nobody moves the pointer, one of Outlook's and its shadow stood on screen
+  Q230 (a), decided on the maintainer's behalf on 2026-11-30. Two rules ask whether a person can see
+  Outlook: the add-in's, before it puts its question about registering the mail server with Claude
+  Code to anyone, and the mail server's count of the windows a person can see, which its step that
+  closes Outlook's hidden Explorers refuses on and the live tests compare before and after a draft is
+  composed without a window. Both counted a tooltip, and the drop shadow Windows draws under it, as a
+  window. A tooltip comes up where the pointer rests and can stay after its window has closed: on the
+  test machines, where nobody moves the pointer, one of Outlook's and its shadow stood on screen
   through the headless tests, which counted 1 to 3 windows in two of eleven runs on 2026-11-18 and
   failed. Both rules now leave out the windows of comctl32's tooltip class, `tooltips_class32`, of
   WinForms' copy of it, which the add-in's pane uses, and of `SysShadow`, through one check in Core,

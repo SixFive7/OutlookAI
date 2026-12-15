@@ -256,10 +256,10 @@ namespace OutlookAI.Core.AddIn
         /// Whether a window of this class is a tooltip or the drop shadow under one: not a window anybody looks at,
         /// however visible and on screen it is, so neither rule that asks whether a human can see Outlook counts it -
         /// <see cref="AnyWindowAHumanCanSee"/> here and <c>ComposeSurface.CountUserVisibleWindows</c> in the mail
-        /// server (Q230 (a), decided by the maintainer 2026-11-30). A tooltip comes up where the pointer rests and
-        /// can stay after the window it belongs to has closed. On the test machines, where nobody moves the pointer,
-        /// one of Outlook's and its shadow stood on screen while the mail server composed a draft nobody saw, and the
-        /// count of windows put on screen went from 1 to 3 (runbook section 2.3). Windows compares class names
+        /// server (Q230 (a), decided on the maintainer's behalf on 2026-11-30). A tooltip comes up where the pointer
+        /// rests and can stay after the window it belongs to has closed. On the test machines, where nobody moves the
+        /// pointer, one of Outlook's and its shadow stood on screen while the mail server composed a draft nobody saw,
+        /// and the count of windows put on screen went from 1 to 3 (runbook section 2.3). Windows compares class names
         /// without case, and so does this. An empty name - a class that could not be read - is no tooltip, so such a
         /// window counts as it did before.
         /// </summary>
