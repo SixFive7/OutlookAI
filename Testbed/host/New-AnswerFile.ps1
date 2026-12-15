@@ -264,13 +264,7 @@ function Get-AnswerVolumeProblems {
 }
 
 function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = @()
-    function Check([string] $What, $Expected, $Actual) {
-        $script:stChecks++
-        if ([string]$Expected -ceq [string]$Actual) { Write-Host "  OK   $What" }
-        else { $script:stFailures += $What; Write-Host "  FAIL $What - expected [$Expected], got [$Actual]" }
-    }
+    Start-SelfTest
     Write-Host "New-AnswerFile.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The committed template and first-logon script, synthetic values: no credential, nothing written."
     $guestDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'guest'
     $template = [System.IO.File]::ReadAllText((Join-Path $guestDir 'autounattend.template.xml'))
@@ -279,32 +273,35 @@ function Invoke-SelfTest {
 
     Write-Host '== the template =='
     $filled = Get-FilledAnswerFile -TemplateText $template -Substitutions $synthetic -TemplatePath 'the committed template'
-    Check 'the committed template fills, every token used and none left' $true ($filled.Contains('<ComputerName>OAI-SELFTEST</ComputerName>') -and -not $filled.Contains('{{'))
+    Assert-SelfTestEqual 'the committed template fills, every token used and none left' $true ($filled.Contains('<ComputerName>OAI-SELFTEST</ComputerName>') -and -not $filled.Contains('{{'))
     $threw = ''
     try { [void](Get-FilledAnswerFile -TemplateText $template.Replace('{{COMPUTER_NAME}}', 'X') -Substitutions $synthetic -TemplatePath 't') } catch { $threw = $_.Exception.Message }
-    Check 'a template that lost a token is refused, naming it' $true $threw.Contains('{{COMPUTER_NAME}}')
+    Assert-SelfTestEqual 'a template that lost a token is refused, naming it' $true $threw.Contains('{{COMPUTER_NAME}}')
     $threw = ''
     try { [void](Get-FilledAnswerFile -TemplateText ($template + '<!-- {{SURPRISE}} -->') -Substitutions $synthetic -TemplatePath 't') } catch { $threw = $_.Exception.Message }
-    Check 'a token nothing fills is refused, naming it' $true $threw.Contains('{{SURPRISE}}')
+    Assert-SelfTestEqual 'a token nothing fills is refused, naming it' $true $threw.Contains('{{SURPRISE}}')
 
     Write-Host '== the volume: the answer file and the first-logon script beside it =='
-    Check 'the committed pair has no problem' '' (@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $firstLogon) -join ' | ')
+    Assert-SelfTestEqual 'the committed pair has no problem' '' (@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $firstLogon) -join ' | ')
     $noFlag = (@($firstLogon -split "`r?`n") | Where-Object { $_ -notmatch 'Set-LocalUser' }) -join "`n"
-    Check 'a first-logon script that does not set the password never to expire is refused (2026-11-17)' $true ((@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $noFlag) -join ' ').Contains('never to expire'))
+    Assert-SelfTestEqual 'a first-logon script that does not set the password never to expire is refused (2026-11-17)' $true ((@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $noFlag) -join ' ').Contains('never to expire'))
     $false_ = 'Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires $false'
-    Check 'so is one that sets it to $false' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $false_).Count
-    Check 'and one that only mentions it in a comment' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText '# Set-LocalUser -Name x -PasswordNeverExpires $true').Count
-    Check '-PasswordNeverExpires:$true counts' 0 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText 'Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires:$true').Count
-    Check 'an answer file whose first logon does not run Complete-FirstLogon.ps1 is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $filled.Replace('Complete-FirstLogon.ps1', 'Other.ps1') -FirstLogonText $firstLogon) -join ' ').Contains('runs Complete-FirstLogon.ps1'))
+    Assert-SelfTestEqual 'so is one that sets it to $false' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $false_).Count
+    Assert-SelfTestEqual 'and one that only mentions it in a comment' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText '# Set-LocalUser -Name x -PasswordNeverExpires $true').Count
+    Assert-SelfTestEqual '-PasswordNeverExpires:$true counts' 0 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText 'Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires:$true').Count
+    Assert-SelfTestEqual 'an answer file whose first logon does not run Complete-FirstLogon.ps1 is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $filled.Replace('Complete-FirstLogon.ps1', 'Other.ps1') -FirstLogonText $firstLogon) -join ' ').Contains('runs Complete-FirstLogon.ps1'))
     $emptied = ([regex]'<Value>synthetic-not-a-password</Value>').Replace($filled, '<Value></Value>', 1)
-    Check 'an empty password is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $emptied -FirstLogonText $firstLogon) -join ' ').Contains('empty password'))
-    Check 'an answer file that does not parse is refused' $true ((@(Get-AnswerVolumeProblems -FilledText '<unattend>' -FirstLogonText $firstLogon) -join ' ').Contains('not well-formed'))
+    Assert-SelfTestEqual 'an empty password is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $emptied -FirstLogonText $firstLogon) -join ' ').Contains('empty password'))
+    Assert-SelfTestEqual 'an answer file that does not parse is refused' $true ((@(Get-AnswerVolumeProblems -FilledText '<unattend>' -FirstLogonText $firstLogon) -join ' ').Contains('not well-formed'))
 
-    Write-Host ''
-    Write-Host "$($script:stChecks) check(s), $($script:stFailures.Count) failure(s)."
-    if ($script:stFailures.Count -gt 0) { return 1 }
-    return 0
+    return (Complete-SelfTest)
 }
+
+# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end the script
+# on a program's first stderr line (Q78), and the self-test asserts through the shared assertions (Q232 (1)):
+# helpers the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)),
+# which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
@@ -462,10 +459,6 @@ Copy-Item -LiteralPath $FirstLogonScriptPath -Destination (Join-Path $staging 'C
 # Build the ISO.
 # ---------------------------------------------------------------------------------------------
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 function Find-Oscdimg {
     param([string] $Explicit)
