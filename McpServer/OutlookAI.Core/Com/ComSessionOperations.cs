@@ -136,6 +136,18 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Whether <paramref name="operationName"/> makes a draft:
+        /// <see cref="IOutlookSession.TryCreateNewDraft"/> or <see cref="IOutlookSession.TryCreateDerivedDraft"/>.
+        /// A draft whose Outlook went away under one of these is told so in one sentence,
+        /// <see cref="Services.MailService.DescribeOutlookWentAway"/>, whichever route its failure takes (Q234 (b)).
+        /// </summary>
+        public static bool MakesADraft(string? operationName)
+        {
+            return string.Equals(operationName, nameof(IOutlookSession.TryCreateNewDraft), StringComparison.Ordinal)
+                || string.Equals(operationName, nameof(IOutlookSession.TryCreateDerivedDraft), StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// Whether <paramref name="operationName"/> has been classified at all. Used by the
         /// T1 guard, which compares both sets against the contract itself.
         /// </summary>

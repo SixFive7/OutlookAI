@@ -286,6 +286,20 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
+  `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
+  store for a word only those mails carry, two at a time: once with no restart, as a control, and once
+  restarting Outlook after the first and the third page. Each page after a restart must carry on the
+  chain in the folder it stopped in, and each pass must hold what one unpaged scan holds, each mail
+  once. Only Outlook can show that the long-term ids the scan keys on survive a restart, which was
+  fixed on 2026-11-18, and the test's first run on the Exchange test machine is what found the two
+  paging faults fixed under Fixed (Q229). It needs a cached Exchange mailbox, so it runs on the
+  Exchange test machine alone, in its write selection. It writes in the test account only, and the
+  tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
+  bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
+  sweep, so a run of it alone proves that the run left no tagged item in any store; in the bystander
+  mailbox that sweep only counts.
+
 - ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
   Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe,
   `Measure-FolderIdResolution.ps1`, can now start Outlook itself with no window, as the MCP server
@@ -2560,6 +2574,35 @@ its mailbox tests on, and change nothing you install.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
+  Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
+  draft tools said only that the draft could not be created, or that its creation did not complete,
+  with an error code an agent cannot read. When the call failed because Outlook's process ended
+  under it - one of the disconnect errors, or the detached reference left when Outlook's objects are
+  let go of after it ends - the message now opens with "Outlook went away (it crashed or was closed)
+  while the draft was being made", keeps the error code, still says whether a draft may have been
+  saved and where, and sends the agent to outlook_health first. A draft whose session had already
+  been let go reached the agent as a bare `ComFailure` with the exception's name, and now opens with
+  the same sentence. A failure of an Outlook that is still running keeps its old wording. Telling the
+  agent was decided on the maintainer's behalf on 2026-11-30 (Q234 (b)). The wording is the chat's,
+  decided on 2026-12-15 under his rule: a failed call cannot tell a crash from a close, the sentence
+  is true of both, and the agent's next step is the same either way.
+
+- 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
+  Each page handed the next one the received time of the last mail it returned, and the next page
+  restricted to mail received at or before it. That restriction's date holds whole seconds while
+  Outlook compares a received time to the millisecond, so a cursor at 10:59:35.865 became a bound of
+  10:59:35.000, and mail received between the two that no page had returned was never returned. And
+  a page carried forward only the mail it had returned itself at that exact instant, so when more
+  mail shared one instant than a page holds, the next page returned the earlier pages' share again
+  and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
+  the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
+  every mail already returned within that second is carried from page to page, so none comes twice
+  and none is skipped (Q229 (a), decided on the maintainer's behalf on 2026-11-30). For the same
+  reason the way to carry on without a token now gives the second after the cursor's as the
+  `before` to pass: `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the
+  live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
 
 - 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
   A delegate or shared mailbox's search index files every folder under its own name, without the
