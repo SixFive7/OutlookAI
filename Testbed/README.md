@@ -315,8 +315,8 @@ which in its summary (`vm`), so three agents' runs go at once. A member other th
 taken only while the host has its 6 GB and 16 GB more available, so the maintainer's own work keeps its
 memory; `-VMName OutlookAI-Build2` pins one member. Budget, measured: 27.5 GB of disk a clone, and memory only
 while it runs. **When the base is replaced** (above, or as on 2026-11-17), the clones are made again:
-remove each (`Remove-VM`, then its folders under `E:\Hyper-V\VirtualMachines` and
-`E:\Hyper-V\VirtualHardDisks`), run `host/New-TestbedClone.ps1 -Source OutlookAI-Build -Name
+remove each (`Remove-VM`, then its own folder, which `host/New-TestbedClone.ps1` made beside its
+source's and which holds every file of it), run `host/New-TestbedClone.ps1 -Source OutlookAI-Build -Name
 OutlookAI-Build2,OutlookAI-Build3 -Execute`, prove each with `-VMName`, and record them in `testbed.json`'s
 `vmPools` - whose check in the runner's `-SelfTest` fails while a clone names a base its source no longer
 has. Runbook section 4.7 is the record.
@@ -400,7 +400,7 @@ Everything else is the other guests' media, unchanged (`MEDIA.md`).
 | # | Step | What runs it | What it gave |
 | --- | --- | --- | --- |
 | E1 | The answer volume | `host/New-AnswerFile.ps1 -VMName OutlookAI-Exchange -ComputerName OAI-EXCHANGE -RepoRoot <main checkout>` | |
-| E2 | Create it and boot | `host/New-TestbedVm.ps1 -Name OutlookAI-Exchange -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath <E1's ISO> -VhdPath E:\Hyper-V\VirtualHardDisks\OutlookAI-Exchange\OutlookAI-Exchange.vhdx -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start` - no `-SwitchName`, and a disk folder of its own, where its checkpoints' differencing disks land too | `AutomaticStartAction Nothing`, `AutomaticStopAction Save` |
+| E2 | Create it and boot | `host/New-TestbedVm.ps1 -Name OutlookAI-Exchange -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath <E1's ISO> -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start` - no `-SwitchName`. Built with `-VhdPath`, a disk folder of its own; since 2026-11-30 the script puts a VM, its disks, checkpoints and spec in a folder of its own in the testbed's project folder (`-ProjectPath`, read from the testbed VMs that exist), where `Move-VMStorage` moved this one that day (runbook section 4.16) | `AutomaticStartAction Nothing`, `AutomaticStopAction Save` |
 | E3 | Windows; then eject, `CP-01-WIN-CLEAN`, delete the answer ISO | `host/New-TestbedVm.ps1 -Name OutlookAI-Exchange -CompleteInstall -Execute -RepoRoot <main checkout>` | first logon `DONE` about six minutes after the start |
 | E4 | Internet, and no restart under a run | `Connect-VMNetworkAdapter -VMName OutlookAI-Exchange -SwitchName 'Default Switch'`; then, over PowerShell Direct, the documented Windows Update policy under `HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`: `NoAutoUpdate` 0, `AUOptions` 4, `NoAutoRebootWithLoggedOnUsers` 1 | updates still install - Defender's signatures stay current, which keeps Outlook's programmatic-access prompt away without Q80's policy (not applied: it is for offline guests) - and Windows never restarts under the autologon session |
 | E5 | Office | `.work/office-odt/setup.exe` and `Testbed.xml`, unchanged, in with `host/Copy-ToGuest.ps1`; `setup.exe /configure Testbed.xml` over PowerShell Direct; the configuration, which holds a product key, deleted from the guest; step 4b's `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute` and `-Verify` in session 1, staged in `C:\OutlookAI-Q5` as §1 step 4a stages the guest scripts - `guest/ScriptHelpers.ps1` beside them, as for E7 and E14; checkpoint `CP-02-OFFICE-INSTALLED` | 2.3 min, online: 16.0.17932.21000, `ProPlus2024Volume`, x64, updates off. Licence `VOLUME_KMSCLIENT`, out-of-box grace: no KMS host is reachable, so nothing was activated and nothing consumed |
