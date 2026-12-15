@@ -6151,6 +6151,82 @@ that), so the product inserted none, where the test named its test signature on 
 mail for each test, and do the suite's other work in that Outlook first. Whether one of those is what that crash needed is
 not settled by this.
 
+**With a signature on every draft, the agent's pattern crashed Outlook twice - 2026-12-15** (the coordinator's decision
+on stream K2's question 6, option (b)). The block above named a signature as the first thing R1's crashing test did and
+the loop did not. So the same loop, at 1f26a278, ran again with `-HuntSignature`: each leg made the run's test signature
+through `TestSignature` - an `OutlookAI-McpTest-` name, an `.htm` that shows a 1x1 PNG from its `_files` folder - named
+it on every `reply_draft`, `update_draft` and `forward_draft`, and deleted it when the leg ended. On the update the reply
+already carries that signature, and the product replaces it: `ComposeDocument.ApplySignature` deletes the `_MailAutoSig`
+region and inserts the file again. So every one of the product's calls inserted the signature through Word's
+`InsertFile`, with `EmbedLinkedPictures` after it. `update_draft`'s description tells an agent to omit the signature to
+keep the one the draft has; naming it there was chosen to put the insertion in every call. Every draft and update was
+read directly after, as in the block above, with a debugger on every OUTLOOK.EXE, and each run was to go three legs of
+20 minutes:
+
+| Run | Guest | The product's replies, updates, forwards before the crash | Signed, read and found | The crash |
+| --- | --- | --- | --- | --- |
+| `20261215-231409-indexed-1f26a2788bb0` | `OutlookAI-Indexed3` (`CP-24C-FROZEN-CLOCK`) | 18, 17, 17 | 52 of 52 | in the 53rd call, an `update_draft`, 50 s into the first leg |
+| `20261215-232446-unindexed-1f26a2788bb0` | `OutlookAI-Unindexed` (`CP-18B-FROZEN-CLOCK`) | 91, 90, 90 | 271 of 271 | in the 272nd call, an `update_draft`, 188 s into the first leg |
+
+* **Every call before the crash did what it should.** None failed; the product said the signature was applied on each,
+  the direct read found the signature's marker text in Word's layout of each, and each update kept its draft's EntryID
+  (17 of 17, 90 of 90). The 53rd and the 272nd call, each the update of the leg's latest reply, failed with "Outlook
+  failed part-way through the revision (COMException 0x800706BA)" in a `DraftRefusedException`. The loop's catch did not
+  name that type, so the leg ended with no failure line, no summary and no end readings, and the test failed on the
+  exception rather than the "OUTLOOK.EXE ended" assert; the catch names it now. The runner stops a hunt at its first
+  dump, so each run went one leg.
+* **The fault and the dumps.** Both are this section's crash: a first-chance access violation at
+  `mso40uiwin32client.dll+0x11D8C7`, in the function at `+0x11D74C`, `lock inc dword ptr [rbx+8]` with `rbx` 0x40000,
+  WRITING 0x40008, which left the kernel's callback as `0xC000041D`; event 1000 read `0xc000041d` at offset `0x11d8c7`.
+  The two Outlook processes had been up 2.2 and 4.3 minutes. The debugger's first- and second-chance dumps and WER's
+  own, 914 and 922 MB each, are kept whole in each run's `dumps\<guest>\` with their reports (`OUTLOOK.EXE.9756.*`,
+  `OUTLOOK.EXE.6656.*`), WER's report in its `wer\<guest>\` and the debugger's log in its
+  `results\<guest>\first-chance.log`.
+* **The stack**, the same in both but for the depth of the tree walk: Outlook's main thread, its message loop
+  dispatching an incoming COM call - `combase!CStdStubBuffer_Invoke`, `rpcrt4!NdrStubCall3`, then nine frames of
+  `combase`'s own code - into `OUTLOOK.EXE+0x208600`; six more Outlook frames, `mso98win32client.dll` and `mso.dll`, and
+  `mso40uiwin32client` destroying a window (`NtUserDestroyWindow`), whose kernel callback re-entered
+  `mso40uiwin32client`'s window procedure (`+0x1D66D0`); that walked its tree of UI elements (`+0x66510`), six levels deep
+  in one run and one in the other, to the bad pointer. `+0x208600` is Outlook's `Release`: it fills slot 2 of 131 of the
+  132 vtables in the image whose slot 6 is `+0x207C60`, the `IDispatch::Invoke` 4.6 found - read from both dumps'
+  memory. So Outlook crashed as another process let go of one of its objects, whose last release tore down an Office
+  window. The third catch above died on the same path beneath an object-model call; here no `oleaut32`, no `Invoke` and
+  no Word (`WWLIB.DLL`) are on the stack.
+* **The release was the update's own, as far as the code and the times show.** Had Outlook already gone when the update
+  began, the update would have failed with another message: its open by EntryID, its checks after it and its inspector
+  each turn a failure into their own ("could not be opened", "already been sent", "would not open the draft's editor").
+  "Part-way through the revision" comes from a COM failure after those, so Outlook answered them. From the access
+  violation the update then waited, through the debugger's dumps, until Outlook's process ended, 37 s and 24 s later,
+  and the test failed 0.5 s and 0.3 s after that. `0x800706BA` is what a call meets once Outlook has gone, not the
+  in-flight `0x800706BE` of the first catch's `Forward()`, and a release reports no failure. The likeliest reading: the
+  update's revision closed its inspector with `olSave` and released it (`ReviseHeldDocument`), Outlook crashed in that
+  release, and the re-open that follows met `0x800706BA`. That the object was the inspector is inferred from the window
+  its release destroyed.
+* **The guards held.** The fixture printed that the Signatures folder outside `OutlookAI-McpTest-` stayed bit-identical
+  and every signature setting in the registry as before (rule 6). The sweeps found 9 and 119 tagged artifacts on the hub
+  and purged them, leaving 0, and the post-run census found no failure. A leg leaves its replies and forwards and 2, and
+  every earlier leg's sweep found exactly that; these found fewer than the 37 and 183 that makes. Why is not known. The
+  four .NET exceptions each summary counts were thrown in the Outlook the teardown started after the crash; the Outlook
+  that crashed threw none.
+* **What it changes.** Without a signature the loop made 6,519 calls and Outlook did not crash; with it, Outlook crashed
+  in the 53rd and the 272nd, 325 calls in all. Were a signed call no likelier to crash, both crashes falling among those
+  325 of 6,844 calls would have a chance of about 0.2 %. So the signature is the ingredient R1's test had and the loop
+  lacked, and the crash came with Outlook's window up and nothing promoted by the hunt, where the product reads directly
+  (Q208 B). R1's crash, the product's forward with a signature failing with `0x800706BA` and "a draft may have been
+  saved", fits the same reading: the creators revise through the same `ReviseHeldDocument`. What these runs cannot
+  separate: the signature was inserted on the creators and again on every update; both crashes struck at an update,
+  R1's at a forward, so not one kind of call; and the picture, Word's `InsertFile`, the replaced region and the test's
+  read of each draft just before were in every call. The runs without a signature had used `OutlookAI-Indexed` and
+  `OutlookAI-Unindexed3`, these the other guest of each kind, from the same checkpoints, and at a commit whose draft and
+  compose code is the same by the diff. And a reply or forward with no signature named inserts the account's default
+  signature, where one is set, through the same `ApplySignature` (`ComposeReopened`, read in the code); how often real
+  use meets the crash was not measured.
+* **The slowdown, as far as these runs show.** Both ended in their first leg, so they give no rate from leg to leg. The
+  readings are new at this commit, with nothing to compare them with in the runs without a signature. On the unindexed
+  guest, at the start and after 100 and 200 calls, Outlook held 2,549, 4,520 and 6,252 handles, about 18 more a call
+  with no inspector open, and 98, 137 and 144 MB of private bytes; the hub's Deleted Items held 0, 66 and 133 items, the
+  drafts deleted so far. Not looked into.
+
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
 
