@@ -55,23 +55,26 @@ its mailbox tests on, and change nothing you install.
   runs RegisterAI, his own registrar, which adds the server with Codex's own `codex mcp add`, reads
   the entry back and never edits Codex's file itself. Install and every update register: an absent
   entry is added, an entry of OutlookAI's that names an older install is pointed at this one, one
-  that already names this install is left exactly as it is, and an `outlookai` entry OutlookAI did
-  not write is never touched. The uninstaller removes only OutlookAI's own entry. A new ChatGPT tab
+  that names this install's server spelled exactly as setup writes it is left exactly as it is, and
+  an `outlookai` entry OutlookAI did not write is never touched. RegisterAI compares the command as
+  written, so this install's server spelled another way, with forward slashes, say, is written again
+  (measured on 2026-12-15). An OutlookAI installed before this version gets its entry at its next
+  update, without being asked. The uninstaller removes only OutlookAI's own entry. A new ChatGPT tab
   in OutlookAI Settings shows what Codex holds, with Register, Remove and Check again, and the
   Claude Code group gains a line with RegisterAI's reading of that app's entry. Remove lasts until
   the next install or update, which registers again, as BrowserAI's updates do. Register passes no
   `--replace`, where BrowserAI's page does: Codex builds a fresh entry on every add, which drops the
   startup and tool timeouts and the tool approval mode a person set on it (measured on 2026-12-15 at
-  codex-cli 0.166.0-alpha.6), and an entry that is already right needs no rewrite. `outlook_health`
-  reports RegisterAI's reading of every app, Claude Code included, in `registration.registerAi`,
-  with the last pass in Codex, which is recorded under `HKCU\Software\OutlookAI\Mcp\Clients\codex`.
-  Registering needs the server and its .NET runtime, so a machine without the runtime registers
-  nothing in Codex until the next install brings it. RegisterAI is never ended: each run gets its
-  own `--timeout` a little under the wait, and one that outlasts the wait finishes on its own.
-  Claude Code keeps the add-in's own registration, with your choice. The registration sets no tool
-  approval mode yet, because RegisterAI 0.3.0 has no option for it, so Codex asks before each tool
-  until you choose to always allow it; and its timeouts stay Codex's defaults, by its documentation
-  10 s to start and 60 s per tool.
+  codex-cli 0.166.0-alpha.6), and an entry that is already right needs no rewrite; a stale one still
+  loses them. `outlook_health` reports RegisterAI's reading of every app, Claude Code included, in
+  `registration.registerAi`, with the last pass in Codex, which is recorded under
+  `HKCU\Software\OutlookAI\Mcp\Clients\codex`. Registering needs the server and its .NET runtime, so
+  a machine without the runtime registers nothing in Codex until the next install brings it.
+  RegisterAI is never ended: each run gets its own `--timeout` a little under the wait, and one that
+  outlasts the wait finishes on its own. Claude Code keeps the add-in's own registration, with your
+  choice. The registration sets no tool approval mode yet, because RegisterAI 0.3.0 has no option
+  for it, so Codex asks before each tool until you choose to always allow it; and its timeouts stay
+  Codex's defaults, by its documentation 10 s to start and 60 s per tool.
 
 - ✨ **The add-in's AI chooses a mail's signature by itself, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)): OutlookAI Settings has one tick box on
@@ -328,8 +331,12 @@ its mailbox tests on, and change nothing you install.
   back into its arguments. `Installer.iss` is read for the two passes and their exit codes, and
   `Publish-AddInPayload.ps1` for the pin `Testbed/MEDIA.md` declares. The real RegisterAI 0.3.0 and
   a copy of codex-cli 0.166.0-alpha.6 were run on 2026-12-15 against scratch homes only, with the
-  installer's exact command lines: added, none, replaced, removed, refused-foreign with exit 3 and
-  client-not-found with exit 5, each read of every app's entry under a second.
+  command lines setup and Settings build, the client named with `--client-exe` and, once, found
+  through a scratch copy of the Codex desktop app's manifest as on a desktop-only install: added,
+  none, replaced, removed, refused-foreign with exit 3 and client-not-found with exit 5, each read
+  of every app's entry under a second. The compiled installer then ran on a test guest as its user,
+  not elevated: install, silent update and uninstall each recorded its pass, with Codex not found
+  there.
 
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
