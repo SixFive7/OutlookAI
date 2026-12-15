@@ -1151,7 +1151,7 @@ function Invoke-SelfTest {
         '+nothing personal'
     ) -join "`n"
     $files = @(ConvertFrom-UnifiedDiff $diff)
-    Assert-SelfTestEqual 'a diff is its files' 'T/a.cs | K/new.pfx | D/zebrafinch-notes.md' (@($files | ForEach-Object { $_.Path }))
+    Assert-SelfTestEqual 'a diff is its files' @('T/a.cs', 'K/new.pfx', 'D/zebrafinch-notes.md') (@($files | ForEach-Object { $_.Path }))
     Assert-SelfTestEqual 'with the new-file lines numbered' '10 21 22' (@($files[0].Added | ForEach-Object { $_.Line }) -join ' ')
     $diffFailures = @(Get-DiffFindings $files $catalog)
     Assert-SelfTestEqual 'an edited line that keeps its value adds nothing; a new pair does' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs:22  pdx2') }).Count
