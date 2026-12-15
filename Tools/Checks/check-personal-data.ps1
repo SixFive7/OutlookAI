@@ -1037,24 +1037,11 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
 # SELF-TEST
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
+    # The shared assertions (Q232 (1)) are in Testbed/guest/ScriptHelpers.ps1, dot-sourced here and only here: the
+    # git hooks run a copy of this file from .git\hooks, where that file is not, and never with -SelfTest.
+    . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
+    Start-SelfTest
     $script:PrivateListState = 'identifiers not reached'
-
-    # Compared with -ceq; never -like, whose brackets are a character class.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
 
     Write-Host "Tools/Checks/check-personal-data.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
     Write-Host ''
@@ -1070,74 +1057,74 @@ function Invoke-SelfTest {
     $defaultPc = 'DESKTOP-' + 'AB12CD3'
 
     Write-Host '== words and hashes =='
-    Test-Case 'a value is its lower-case words, one space apart' 'ab cd ef 12' (ConvertTo-NormalizedIdentifier 'Ab-Cd  EF.12')
-    Test-Case 'an address is its words' 'someone example net' (ConvertTo-NormalizedIdentifier ('Someone' + $at + 'Example.NET'))
-    Test-Case 'letters with diacritics are letters' ('zo' + [char]0x00EB + ' m' + [char]0x00FC + 'ller') (ConvertTo-NormalizedIdentifier ('Zo' + [char]0x00EB + ' M' + [char]0x00FC + 'ller'))
-    Test-Case 'the salt is pinned' 'OutlookAI personal data v1|' $Salt
+    Assert-SelfTestEqual 'a value is its lower-case words, one space apart' 'ab cd ef 12' (ConvertTo-NormalizedIdentifier 'Ab-Cd  EF.12')
+    Assert-SelfTestEqual 'an address is its words' 'someone example net' (ConvertTo-NormalizedIdentifier ('Someone' + $at + 'Example.NET'))
+    Assert-SelfTestEqual 'letters with diacritics are letters' ('zo' + [char]0x00EB + ' m' + [char]0x00FC + 'ller') (ConvertTo-NormalizedIdentifier ('Zo' + [char]0x00EB + ' M' + [char]0x00FC + 'ller'))
+    Assert-SelfTestEqual 'the salt is pinned' 'OutlookAI personal data v1|' $Salt
     $pinned = Get-IdentifierHash 'Zebra Finch'
-    Test-Case 'the hash is SHA-256 of the salt and the normalized words, pinned' 'c685da9104cb8e753c6079885f3e75e8c00777450cf040f8e357298b91ed6693' $pinned
-    Test-Case 'the same words in another case and punctuation hash alike' $pinned (Get-IdentifierHash 'zebra-FINCH')
+    Assert-SelfTestEqual 'the hash is SHA-256 of the salt and the normalized words, pinned' 'c685da9104cb8e753c6079885f3e75e8c00777450cf040f8e357298b91ed6693' $pinned
+    Assert-SelfTestEqual 'the same words in another case and punctuation hash alike' $pinned (Get-IdentifierHash 'zebra-FINCH')
 
     $zebra = New-EntryFromValue 'pdx1' 'a synthetic bird' 'zebrafinch' @('LICENSE') 'private'
     $pair = New-EntryFromValue 'pdx2' 'a synthetic pair' 'lorem ipsum' @() 'private'
-    Test-Case 'a value of two words is found by its first' "2 $(Get-IdentifierHash 'lorem')" "$($pair.Words) $($pair.First)"
-    Test-Case 'a value of one word has no first' '1 ' "$($zebra.Words) $($zebra.First)"
+    Assert-SelfTestEqual 'a value of two words is found by its first' "2 $(Get-IdentifierHash 'lorem')" "$($pair.Words) $($pair.First)"
+    Assert-SelfTestEqual 'a value of one word has no first' '1 ' "$($zebra.Words) $($zebra.First)"
     $catalog = New-Catalog @($zebra, $pair) @()
 
     Write-Host ''
     Write-Host '== known identifiers =='
     $f = @(Find-PersonalData "one`nThe ZebraFinch sang" 'Docs/x.md' $catalog)
-    Test-Case 'a word is found whatever its case' 'pdx1 2 5' ("$($f[0].Rule) $($f[0].Line) $($f[0].Column)")
-    Test-Case 'never inside a longer word' 0 @(Find-PersonalData 'zebrafinches and xzebrafinch' 'Docs/x.md' $catalog).Count
-    Test-Case 'two words across punctuation' 'pdx2' @(Find-PersonalData ('lorem' + $at + 'ipsum.example') 'Docs/x.md' $catalog)[0].Rule
-    Test-Case 'two words across a line break' 'pdx2 1' ("$(@(Find-PersonalData "lorem`r`n  ipsum" 'Docs/x.md' $catalog)[0].Rule) $(@(Find-PersonalData "lorem`r`n  ipsum" 'Docs/x.md' $catalog)[0].Line)")
-    Test-Case 'not with a word between them' 0 @(Find-PersonalData 'lorem dolor ipsum' 'Docs/x.md' $catalog).Count
-    Test-Case 'an allowance covers its file' 0 @(Find-PersonalData 'Copyright ZebraFinch' 'LICENSE' $catalog).Count
-    Test-Case 'and only its file' 1 @(Find-PersonalData 'Copyright ZebraFinch' 'Docs/LICENSE.md' $catalog).Count
-    Test-Case 'a finding carries no value' '' @(Find-PersonalData 'zebrafinch' 'x.cs' $catalog)[0].Shown
+    Assert-SelfTestEqual 'a word is found whatever its case' 'pdx1 2 5' ("$($f[0].Rule) $($f[0].Line) $($f[0].Column)")
+    Assert-SelfTestEqual 'never inside a longer word' 0 @(Find-PersonalData 'zebrafinches and xzebrafinch' 'Docs/x.md' $catalog).Count
+    Assert-SelfTestEqual 'two words across punctuation' 'pdx2' @(Find-PersonalData ('lorem' + $at + 'ipsum.example') 'Docs/x.md' $catalog)[0].Rule
+    Assert-SelfTestEqual 'two words across a line break' 'pdx2 1' ("$(@(Find-PersonalData "lorem`r`n  ipsum" 'Docs/x.md' $catalog)[0].Rule) $(@(Find-PersonalData "lorem`r`n  ipsum" 'Docs/x.md' $catalog)[0].Line)")
+    Assert-SelfTestEqual 'not with a word between them' 0 @(Find-PersonalData 'lorem dolor ipsum' 'Docs/x.md' $catalog).Count
+    Assert-SelfTestEqual 'an allowance covers its file' 0 @(Find-PersonalData 'Copyright ZebraFinch' 'LICENSE' $catalog).Count
+    Assert-SelfTestEqual 'and only its file' 1 @(Find-PersonalData 'Copyright ZebraFinch' 'Docs/LICENSE.md' $catalog).Count
+    Assert-SelfTestEqual 'a finding carries no value' '' @(Find-PersonalData 'zebrafinch' 'x.cs' $catalog)[0].Shown
     $twice = New-Catalog @($zebra) @((New-EntryFromValue 'this-machine-user' 'the same value, as a machine name' 'ZEBRAFINCH' @() 'machine'))
-    Test-Case 'a machine name equal to a listed value adds no second entry' 1 @($twice.Entries).Count
-    Test-Case 'and the listed one keeps its allowance' 0 @(Find-PersonalData 'zebrafinch' 'LICENSE' $twice).Count
+    Assert-SelfTestEqual 'a machine name equal to a listed value adds no second entry' 1 @($twice.Entries).Count
+    Assert-SelfTestEqual 'and the listed one keeps its allowance' 0 @(Find-PersonalData 'zebrafinch' 'LICENSE' $twice).Count
 
     Write-Host ''
     Write-Host '== the machine running the check =='
     $machine = @(Get-MachineEntries $realUser ('PC' + '4711') 'S-1-5-21-1234567890-2345678901-3456789012-1001')
-    Test-Case 'its user, its computer and its SID are identifiers' 'this-machine-user this-machine-name this-machine-sid' (@($machine | ForEach-Object { $_.Id }) -join ' ')
+    Assert-SelfTestEqual 'its user, its computer and its SID are identifiers' 'this-machine-user this-machine-name this-machine-sid' (@($machine | ForEach-Object { $_.Id }) -join ' ')
     $mc = New-Catalog @() $machine
-    Test-Case 'its user name is found in a sentence' 'this-machine-user' @(Find-PersonalData "logged on as $realUser here" 'x.md' $mc)[0].Rule
-    Test-Case 'its SID by the part that names the machine' 'this-machine-sid' @(Find-PersonalData 'S-1-5-21-1234567890-1-2-500' 'x.md' $mc)[0].Rule
-    Test-Case 'a testbed VM and its account are not' 0 @(Get-MachineEntries 'vmadmin' 'OAI-BUILD' '').Count
+    Assert-SelfTestEqual 'its user name is found in a sentence' 'this-machine-user' @(Find-PersonalData "logged on as $realUser here" 'x.md' $mc)[0].Rule
+    Assert-SelfTestEqual 'its SID by the part that names the machine' 'this-machine-sid' @(Find-PersonalData 'S-1-5-21-1234567890-1-2-500' 'x.md' $mc)[0].Rule
+    Assert-SelfTestEqual 'a testbed VM and its account are not' 0 @(Get-MachineEntries 'vmadmin' 'OAI-BUILD' '').Count
 
     Write-Host ''
     Write-Host '== generic shapes =='
-    Test-Case 'an address at a real domain is found, masked' ('p***@z***.nl') @(Find-PersonalData "mail $realAddress now" 'x.cs' $catalog)[0].Shown
+    Assert-SelfTestEqual 'an address at a real domain is found, masked' ('p***@z***.nl') @(Find-PersonalData "mail $realAddress now" 'x.cs' $catalog)[0].Shown
     foreach ($ok in @(('a' + $at + 'example.com'), ('tier' + $at + 'vm.invalid'), ('x' + $at + 'mail.example'), ('y' + $at + 'host.test'), ('carol' + $at + 'example.com.ost'), ('git' + $at + 'github.com'), ('noreply' + $at + 'anthropic.com'), ('1+k' + $at + 'users.noreply.github.com'))) {
-        Test-Case "reserved or public by design: $(Get-MaskedValue $ok)" 0 @(Find-PersonalData $ok 'x.cs' $catalog | Where-Object { $_.Rule -eq 'email' }).Count
+        Assert-SelfTestEqual "reserved or public by design: $(Get-MaskedValue $ok)" 0 @(Find-PersonalData $ok 'x.cs' $catalog | Where-Object { $_.Rule -eq 'email' }).Count
     }
-    Test-Case 'a profile path with a real-looking name is found' 'user-path' @(Find-PersonalData ('C:\Users\' + $realUser + '\AppData') 'x.md' $catalog)[0].Rule
-    Test-Case 'escaped as JSON too' 'user-path' @(Find-PersonalData ('"C:\\Users\\' + $realUser + '\\Documents"') 'x.json' $catalog)[0].Rule
-    Test-Case 'and as a file URL' 'user-path' @(Find-PersonalData ('file:///C:/Users/' + $realUser + '/x.vsto') 'x.ps1' $catalog)[0].Rule
-    Test-Case 'and as a Claude project folder' 'user-path' @(Find-PersonalData ('C--Users-' + $realUser + '-Downloads') 'x.md' $catalog)[0].Rule
+    Assert-SelfTestEqual 'a profile path with a real-looking name is found' 'user-path' @(Find-PersonalData ('C:\Users\' + $realUser + '\AppData') 'x.md' $catalog)[0].Rule
+    Assert-SelfTestEqual 'escaped as JSON too' 'user-path' @(Find-PersonalData ('"C:\\Users\\' + $realUser + '\\Documents"') 'x.json' $catalog)[0].Rule
+    Assert-SelfTestEqual 'and as a file URL' 'user-path' @(Find-PersonalData ('file:///C:/Users/' + $realUser + '/x.vsto') 'x.ps1' $catalog)[0].Rule
+    Assert-SelfTestEqual 'and as a Claude project folder' 'user-path' @(Find-PersonalData ('C--Users-' + $realUser + '-Downloads') 'x.md' $catalog)[0].Rule
     foreach ($ok in @('C:\Users\<user>\AppData', 'C:\Users\%USERNAME%\x', 'C:\Users\$env:USERNAME\x', 'C:\Users\vmadmin\Documents', 'C:\Users\Public\x', 'C:\Users\x\AppData', 'file:///C:/Users/x.vsto', 'C:\Users\...\x', 'C:\Users\tester\AppData')) {
-        Test-Case "a placeholder path: $ok" 0 @(Find-PersonalData $ok 'x.cs' $catalog).Count
+        Assert-SelfTestEqual "a placeholder path: $ok" 0 @(Find-PersonalData $ok 'x.cs' $catalog).Count
     }
-    Test-Case 'a private key block is found' 'private-key' @(Find-PersonalData "x`n$keyBlock`nMIIE" 'x.txt' $catalog)[0].Rule
-    Test-Case 'a public certificate block is not' 0 @(Find-PersonalData ('-----BEGIN ' + 'CERTIFICATE-----') 'x.txt' $catalog).Count
-    Test-Case 'a Windows default computer name is found' 'machine-name' @(Find-PersonalData "host $defaultPc." 'x.md' $catalog)[0].Rule
-    Test-Case 'a testbed name is not' 0 @(Find-PersonalData 'WIN-CLEAN and OAI-BUILD' 'x.md' $catalog).Count
-    foreach ($p in @('a.pfx', 'b/c.P12', 'k.snk', 'x.pem', 'y.key')) { Test-Case "a key file by name: $p" $true (Test-KeyFilePath $p) }
-    Test-Case 'a keys.json is not' $false (Test-KeyFilePath 'keys.json')
+    Assert-SelfTestEqual 'a private key block is found' 'private-key' @(Find-PersonalData "x`n$keyBlock`nMIIE" 'x.txt' $catalog)[0].Rule
+    Assert-SelfTestEqual 'a public certificate block is not' 0 @(Find-PersonalData ('-----BEGIN ' + 'CERTIFICATE-----') 'x.txt' $catalog).Count
+    Assert-SelfTestEqual 'a Windows default computer name is found' 'machine-name' @(Find-PersonalData "host $defaultPc." 'x.md' $catalog)[0].Rule
+    Assert-SelfTestEqual 'a testbed name is not' 0 @(Find-PersonalData 'WIN-CLEAN and OAI-BUILD' 'x.md' $catalog).Count
+    foreach ($p in @('a.pfx', 'b/c.P12', 'k.snk', 'x.pem', 'y.key')) { Assert-SelfTestEqual "a key file by name: $p" $true (Test-KeyFilePath $p) }
+    Assert-SelfTestEqual 'a keys.json is not' $false (Test-KeyFilePath 'keys.json')
 
     Write-Host ''
     Write-Host '== the baseline =='
     $groups = Group-Findings @([pscustomobject]@{ Rule = 'pdx1'; Kind = 'k'; Line = 3; Column = 1; Shown = '' }, [pscustomobject]@{ Rule = 'pdx1'; Kind = 'k'; Line = 9; Column = 1; Shown = '' })
     $base = @([pscustomobject]@{ path = 'T/a.cs'; rule = 'pdx1'; count = 2 })
-    Test-Case 'as many as the ceiling passes' '0 0' ("$(@((Compare-Baseline 'T/a.cs' $groups $base).Over).Count) $(@((Compare-Baseline 'T/a.cs' $groups $base).Under).Count)")
+    Assert-SelfTestEqual 'as many as the ceiling passes' '0 0' ("$(@((Compare-Baseline 'T/a.cs' $groups $base).Over).Count) $(@((Compare-Baseline 'T/a.cs' $groups $base).Under).Count)")
     $low = @([pscustomobject]@{ path = 'T/a.cs'; rule = 'pdx1'; count = 1 })
-    Test-Case 'one more fails' 1 @((Compare-Baseline 'T/a.cs' $groups $low).Over).Count
+    Assert-SelfTestEqual 'one more fails' 1 @((Compare-Baseline 'T/a.cs' $groups $low).Over).Count
     $high = @([pscustomobject]@{ path = 'T/a.cs'; rule = 'pdx1'; count = 5 })
-    Test-Case 'fewer is a notice, not a failure' '0 1' ("$(@((Compare-Baseline 'T/a.cs' $groups $high).Over).Count) $(@((Compare-Baseline 'T/a.cs' $groups $high).Under).Count)")
-    Test-Case 'a ceiling is per file' 1 @((Compare-Baseline 'T/b.cs' $groups $base).Over).Count
+    Assert-SelfTestEqual 'fewer is a notice, not a failure' '0 1' ("$(@((Compare-Baseline 'T/a.cs' $groups $high).Over).Count) $(@((Compare-Baseline 'T/a.cs' $groups $high).Under).Count)")
+    Assert-SelfTestEqual 'a ceiling is per file' 1 @((Compare-Baseline 'T/b.cs' $groups $base).Over).Count
 
     Write-Host ''
     Write-Host '== the hooks: what a diff adds, a message, a push =='
@@ -1164,50 +1151,50 @@ function Invoke-SelfTest {
         '+nothing personal'
     ) -join "`n"
     $files = @(ConvertFrom-UnifiedDiff $diff)
-    Test-Case 'a diff is its files' 'T/a.cs | K/new.pfx | D/zebrafinch-notes.md' (@($files | ForEach-Object { $_.Path }))
-    Test-Case 'with the new-file lines numbered' '10 21 22' (@($files[0].Added | ForEach-Object { $_.Line }) -join ' ')
+    Assert-SelfTestEqual 'a diff is its files' 'T/a.cs | K/new.pfx | D/zebrafinch-notes.md' (@($files | ForEach-Object { $_.Path }))
+    Assert-SelfTestEqual 'with the new-file lines numbered' '10 21 22' (@($files[0].Added | ForEach-Object { $_.Line }) -join ' ')
     $diffFailures = @(Get-DiffFindings $files $catalog)
-    Test-Case 'an edited line that keeps its value adds nothing; a new pair does' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs:22  pdx2') }).Count
-    Test-Case 'and nothing else in that file' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs') }).Count
-    Test-Case 'a new key file fails by its name' 1 @($diffFailures | Where-Object { $_.StartsWith('K/new.pfx  key-file') }).Count
-    Test-Case 'a new file whose name holds an identifier fails' 1 @($diffFailures | Where-Object { $_.StartsWith('D/zebrafinch-notes.md  the file''s own name') }).Count
+    Assert-SelfTestEqual 'an edited line that keeps its value adds nothing; a new pair does' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs:22  pdx2') }).Count
+    Assert-SelfTestEqual 'and nothing else in that file' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs') }).Count
+    Assert-SelfTestEqual 'a new key file fails by its name' 1 @($diffFailures | Where-Object { $_.StartsWith('K/new.pfx  key-file') }).Count
+    Assert-SelfTestEqual 'a new file whose name holds an identifier fails' 1 @($diffFailures | Where-Object { $_.StartsWith('D/zebrafinch-notes.md  the file''s own name') }).Count
     $moved = @(
         'diff --git a/T/b.cs b/T/b.cs', '--- a/T/b.cs', '+++ b/T/b.cs',
         '@@ -3,1 +2,0 @@', '-x zebrafinch', '@@ -9,0 +9,1 @@', '+x zebrafinch'
     ) -join "`n"
-    Test-Case 'a line moved within a file adds nothing' 0 @(Get-DiffFindings @(ConvertFrom-UnifiedDiff $moved) $catalog).Count
+    Assert-SelfTestEqual 'a line moved within a file adds nothing' 0 @(Get-DiffFindings @(ConvertFrom-UnifiedDiff $moved) $catalog).Count
     $msg = "Fix the zebrafinch thing`n`nCo-Authored-By: Claude <noreply$($at)anthropic.com>`n# ------------------------ >8 ------------------------`n+ lorem ipsum"
-    Test-Case 'a message is cut at the scissors line' $false ((Get-MessageText $msg).Contains('lorem'))
+    Assert-SelfTestEqual 'a message is cut at the scissors line' $false ((Get-MessageText $msg).Contains('lorem'))
     $messageFindings = @(Get-MessageFindings (Get-MessageText $msg) $catalog '(commit message)')
-    Test-Case 'and its identifiers are found, the trailer''s address is not' '1 True' "$($messageFindings.Count) $($messageFindings[0].StartsWith('(commit message):1  pdx1 - '))"
+    Assert-SelfTestEqual 'and its identifiers are found, the trailer''s address is not' '1 True' "$($messageFindings.Count) $($messageFindings[0].StartsWith('(commit message):1  pdx1 - '))"
     $push = "refs/heads/master 1234567890123456789012345678901234567890 refs/heads/master abcdefabcdefabcdefabcdefabcdefabcdefabcd`nrefs/heads/gone 0000000000000000000000000000000000000000 refs/heads/gone 1111111111111111111111111111111111111111`n"
     $refs = @(ConvertFrom-PrePushInput $push)
-    Test-Case 'a push is its refs, deletions left out' '1 refs/heads/master 1234567890123456789012345678901234567890' ("$($refs.Count) $($refs[0].LocalRef) $($refs[0].LocalOid)")
-    Test-Case 'an argument with a space is quoted for git' 'log "a b" "c\"d"' (ConvertTo-ArgumentString @('log', 'a b', 'c"d'))
+    Assert-SelfTestEqual 'a push is its refs, deletions left out' '1 refs/heads/master 1234567890123456789012345678901234567890' ("$($refs.Count) $($refs[0].LocalRef) $($refs[0].LocalOid)")
+    Assert-SelfTestEqual 'an argument with a space is quoted for git' 'log "a b" "c\"d"' (ConvertTo-ArgumentString @('log', 'a b', 'c"d'))
 
     Write-Host ''
     Write-Host '== the committed baseline, and the private list as this run has it =='
     $repoRoot = $RepoRoot
     $listOk = $true
-    try { $list = Read-CommittedList $ListPath } catch { $listOk = $false; Test-Case "personal-data.json reads: $($_.Exception.Message)" $true $false }
+    try { $list = Read-CommittedList $ListPath } catch { $listOk = $false; Assert-SelfTestEqual "personal-data.json reads: $($_.Exception.Message)" $true $false }
     $fingerprint = New-Item -ItemType File -Force -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('oai-pd-' + [guid]::NewGuid().ToString('N') + '.json'))
     try {
         [System.IO.File]::WriteAllText($fingerprint.FullName, '{ "identifiers": [ { "id": "x", "sha256": "00" } ], "baseline": [] }')
         $refused = $false
         try { [void](Read-CommittedList $fingerprint.FullName) } catch { $refused = $true }
-        Test-Case 'a committed list that carries an identifier hash is refused (Q196 (c))' $true $refused
+        Assert-SelfTestEqual 'a committed list that carries an identifier hash is refused (Q196 (c))' $true $refused
     }
     finally { Remove-Item -LiteralPath $fingerprint.FullName -Force }
     if ($listOk) {
-        Test-Case 'personal-data.json reads, and carries no identifier' $true $true
+        Assert-SelfTestEqual 'personal-data.json reads, and carries no identifier' $true $true
         $privatePath = Resolve-PrivateListPath $repoRoot
         $private = @()
         if ($privatePath) { $private = @(Read-PrivateList $privatePath) }
         $ids = @{}
         foreach ($p in $private) { $ids[$p.Id] = $true }
         $generic = @('email', 'user-path', 'private-key', 'machine-name')
-        Test-Case 'every baseline entry names a known rule' '' (@($list.Baseline | Where-Object { $generic -notcontains [string]$_.rule -and -not ([string]$_.rule -match '^[a-z][a-z0-9-]{1,30}$') } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
-        Test-Case 'and a count above zero' '' (@($list.Baseline | Where-Object { [int]$_.count -lt 1 } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
+        Assert-SelfTestEqual 'every baseline entry names a known rule' '' (@($list.Baseline | Where-Object { $generic -notcontains [string]$_.rule -and -not ([string]$_.rule -match '^[a-z][a-z0-9-]{1,30}$') } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
+        Assert-SelfTestEqual 'and a count above zero' '' (@($list.Baseline | Where-Object { [int]$_.count -lt 1 } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
 
         Write-Host ''
         Write-Host '== this commit''s own files, against the private list and the baseline =='
@@ -1222,24 +1209,18 @@ function Invoke-SelfTest {
         }
         else {
             Write-Host "  identifiers: $($private.Count) from the staged private list"
-            Test-Case 'every baseline entry for an identifier names one on the private list' '' (@($list.Baseline | Where-Object { $generic -notcontains [string]$_.rule -and -not $ids.ContainsKey([string]$_.rule) } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
+            Assert-SelfTestEqual 'every baseline entry for an identifier names one on the private list' '' (@($list.Baseline | Where-Object { $generic -notcontains [string]$_.rule -and -not $ids.ContainsKey([string]$_.rule) } | ForEach-Object { "$($_.path) $($_.rule)" }) -join ' ')
         }
         $result = Invoke-TreeCheck $repoRoot $realCatalog $baseline $false
         Write-Host "  read $($result.Scanned) text files of $($result.Files), by $($result.Source)"
-        Test-Case 'it read the tree' $true ($result.Scanned -gt 100)
+        Assert-SelfTestEqual 'it read the tree' $true ($result.Scanned -gt 100)
         foreach ($n in $result.Notices) { Write-Host "  NOTE $n" }
-        Test-Case 'no personal data beyond the baseline' '' ($result.Failures -join ' | ')
+        Assert-SelfTestEqual 'no personal data beyond the baseline' '' ($result.Failures -join ' | ')
         $script:PrivateListState = 'identifiers NOT checked: no private list'
         if ($privatePath) { $script:PrivateListState = "identifiers checked against the private list ($($private.Count))" }
     }
 
-    Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s); $($script:PrivateListState)."
-    if ($script:Failures.Count -gt 0) {
-        foreach ($x in $script:Failures) { Write-Host "  FAILED: $x" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest -Note $script:PrivateListState)
 }
 
 # ---------------------------------------------------------------------------------------------
