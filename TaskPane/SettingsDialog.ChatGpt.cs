@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Services;
 
 namespace OutlookAI.TaskPane
 {
