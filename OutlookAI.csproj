@@ -204,6 +204,9 @@
     <Compile Include="TaskPane\SettingsDialog.Prompts.cs">
       <DependentUpon>SettingsDialog.cs</DependentUpon>
     </Compile>
+    <Compile Include="TaskPane\SettingsDialog.ChatGpt.cs">
+      <DependentUpon>SettingsDialog.cs</DependentUpon>
+    </Compile>
     <Compile Include="TaskPane\ThemedTabControl.cs">
       <SubType>Component</SubType>
     </Compile>
