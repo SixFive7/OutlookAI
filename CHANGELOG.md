@@ -347,7 +347,13 @@ its mailbox tests on, and change nothing you install.
   collection's fixture now holds the registry half of the signature guard beside the folder's
   snapshot, and says in one line that both held. Every 100 drafts, and at each leg's start and end,
   the loop also reads the hub's Deleted Items, Outlook's memory and handles and its open inspectors.
-  The coordinator's decision of 2026-12-15 on question 6 (b).
+  The coordinator's decision of 2026-12-15 on question 6 (b). With the signature, Outlook crashed in
+  both runs that night, on both guest kinds: in the 53rd and the 272nd of the product's calls, each
+  an `update_draft`, after every call before them was signed and read; without it the loop had made
+  6,519 calls with no crash. The dumps show Outlook releasing one of its objects at another
+  process's request, and that release tearing down an Office window (runbook section 4.15). The
+  loop now counts the `DraftRefusedException` such an update fails with as the step's failure, so a
+  crash there keeps the leg's failure line and summary.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

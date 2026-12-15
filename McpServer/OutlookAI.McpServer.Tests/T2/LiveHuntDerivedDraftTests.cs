@@ -301,8 +301,11 @@ public sealed class LiveHuntDerivedDraftTests
                 }
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or AggregateException or ArgumentException or OutlookUnavailableException
-                || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+                || ex is DraftRefusedException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
             {
+                // update_draft reports a failure as a DraftRefusedException, which derives from Exception alone. Before
+                // this filter named it, Outlook ending inside an update ended the leg with no failure line, no summary
+                // and no readings - 1f26a278's two signature runs.
                 failed++;
                 failedInARow++;
                 failure = Describe(ex);
