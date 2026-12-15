@@ -5483,10 +5483,22 @@ signature folder's hashes and every profile's per-account defaults before and af
 
 **What OutlookAI does since the follow-up:** `manage_signature` refuses a change of an account's default, and
 deleting the signature the setting names, under a policy and under a deployed setting alike
-(`SignaturePolicy.TakesDefault` and `LocksSignature`), where until then a deployed setting left both open. A
+(`SignaturePolicy.TakesDefault` and `LocksSignature` then), where until then a deployed setting left both open. A
 draft's default stays the account's own, read each time - after the dialog's rewrite that is the setting's, as in
-Outlook. Not followed, and open: the dialog also shuts creating, editing, renaming and deleting every other
-signature under a setting, which `manage_signature` still does.
+Outlook. The dialog also shuts creating, editing, renaming and deleting every other signature under a setting,
+which `manage_signature` still allowed until Q228 (b), below.
+
+**What OutlookAI does since Q228 (b):** while a policy or a deployed setting names a default signature,
+`manage_signature` refuses every write - `create`, `update`, `delete`, `set_default` and `clear_default`, for the
+setting's signature or any other and for either scope - with the reason `default_set_by_policy`, before anything is
+written (`signature_forced_by_policy` is gone). One rule decides it, `SignaturePolicy.LocksSignatures`, and the
+refusal, `list_signatures`' `defaultsLocked` and the dialog test ask it; the dialog test's contract is now that the
+dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut exactly when
+OutlookAI refuses every write. Every setting measured here named both scopes, so a setting that names one scope
+alone was not measured, and is treated as shutting the dialog the same way. A value that is empty, blank or not a
+string names nothing (T1 pins it), so it locks nothing. One message's signature stays free under a setting, as
+Outlook's Signature button left it (finding 3, Q231): the draft tools, and the add-in's own choice after its task
+pane wrote the body, may put another signature in, or none.
 
 ### 4.15 The Outlook crashes that left no dump - `OutlookAI-Indexed`, `OutlookAI-Unindexed` and `OutlookAI-Indexed2`, 2026-11-18 (stream K2)
 

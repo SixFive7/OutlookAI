@@ -4,18 +4,18 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's own signature choice (Q158, Q162 (b)): when its AI may choose a draft's signature,
-/// among which, and how its answer is matched. The signatures it chooses among are
-/// <see cref="SignatureSelector.Candidates"/>'s, pinned by <c>SignatureSelectionTests</c>; what is
-/// pinned here is what only the add-in decides.
+/// The add-in's own signature choice (Q158, Q162 (b), narrowed by Q225, Q226 and Q231): when its AI's
+/// choice goes into a draft, from which signatures, and how its answer is matched. The signatures it
+/// chooses among are <see cref="SignatureSelector.Candidates"/>'s, pinned by <c>SignatureSelectionTests</c>;
+/// what is pinned here is what only the add-in decides. That the pane asks only after it wrote the body
+/// is pinned by <c>TaskPaneSignatureChoiceTests</c>.
 /// </summary>
 public sealed class SignatureAutoChoiceTests
 {
     private static SignatureInfo Signature(string name) =>
         new SignatureInfo(name, name + " excerpt", @"C:\sig\" + name + ".htm", null, null, null, 0);
 
-    private static SignatureCandidates Candidates(
-        int usable = 2, bool disabled = false, bool forced = false)
+    private static SignatureCandidates Candidates(int usable = 2, bool disabled = false)
     {
         List<SignatureInfo> list = new List<SignatureInfo>();
         for (int i = 0; i < usable; i++)
@@ -23,7 +23,7 @@ public sealed class SignatureAutoChoiceTests
             list.Add(Signature("Sig" + i));
         }
 
-        return new SignatureCandidates("Outlook", list, "Sig0", "Sig0", disabled, forced);
+        return new SignatureCandidates("Outlook", list, "Sig0", "Sig0", disabled);
     }
 
     // ===== The tick box =====
@@ -41,17 +41,18 @@ public sealed class SignatureAutoChoiceTests
     // ===== A person's signature =====
 
     [Theory]
-    [InlineData("Kind regards\r\nJane", null, false)]                    // nothing put yet that the add-in saw
+    [InlineData("Kind regards\r\nJane", null, false)]                    // nothing to compare with
     [InlineData("Kind regards\r\nJane", "Kind regards\r\nJane", false)]
     [InlineData("Kind regards\r\nJane\r\n", "Kind regards\r\nJane", false)] // Word's trailing marks
     [InlineData("Vriendelijke groeten\r\nJane", "Kind regards\r\nJane", true)]
     [InlineData("", "Kind regards\r\nJane", true)]                        // a person deleted it
-    public void ASignatureChangedSinceItWasPut_IsAPersons(string now, string? put, bool expected)
+    [InlineData("Kind regards\r\nJane", "", true)]                        // a person added one where there was none
+    public void ASignatureChangedSinceItWasPut_IsAPersons(string now, string? before, bool expected)
     {
-        Assert.Equal(expected, SignatureAutoChoice.ChangedByPerson(now, put));
+        Assert.Equal(expected, SignatureAutoChoice.ChangedByPerson(now, before));
     }
 
-    // ===== Whether to ask the AI =====
+    // ===== Whether the AI's choice goes in =====
 
     [Fact]
     public void WithEverythingInPlace_TheAIChoosesAmongTheAccountsSignatures()
@@ -73,29 +74,43 @@ public sealed class SignatureAutoChoiceTests
         AssertLeft(SignatureAutoChoiceOutcome.SignaturesDisabled, SignatureAutoChoice.Plan(true, Candidates(disabled: true), true, false));
 
     [Fact]
-    public void PolicyForcingADefault_LeavesItAlone() =>
-        AssertLeft(SignatureAutoChoiceOutcome.DefaultsForced, SignatureAutoChoice.Plan(true, Candidates(forced: true), true, false));
-
-    [Fact]
     public void APersonsSignature_IsNeverReplaced() =>
         AssertLeft(SignatureAutoChoiceOutcome.ChosenByPerson, SignatureAutoChoice.Plan(true, Candidates(), true, changedByPerson: true));
 
     [Fact]
-    public void ADraftWithoutASignature_GetsNoneAdded() =>
-        AssertLeft(SignatureAutoChoiceOutcome.NoSignatureInDraft, SignatureAutoChoice.Plan(true, Candidates(), draftHasSignature: false, false));
+    public void ADraftWithoutASignature_GetsTheAIsChoiceAdded()
+    {
+        // Q226: where the pane wrote the body of a draft that has no signature, its AI's choice is added.
+        SignatureCandidates candidates = Candidates(usable: 2);
+
+        SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature: false, changedByPerson: false);
+
+        Assert.Equal(SignatureAutoChoiceOutcome.Choose, plan.Outcome);
+        Assert.Same(candidates.Usable, plan.Candidates);
+    }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void OneSignatureOrNone_IsNothingToChooseBetween(int usable) =>
-        AssertLeft(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(true, Candidates(usable), true, false));
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NoSignatureToUse_IsNothingToChooseBetween(bool draftHasSignature) =>
+        AssertLeft(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(true, Candidates(0), draftHasSignature, false));
+
+    [Fact]
+    public void OneSignature_GoesInWhereThereIsNone_AndIsLeftWhereThereIsOne()
+    {
+        SignatureAutoChoicePlan added = SignatureAutoChoice.Plan(true, Candidates(1), draftHasSignature: false, changedByPerson: false);
+        Assert.Equal(SignatureAutoChoiceOutcome.Choose, added.Outcome);
+        Assert.Equal("Sig0", Assert.Single(added.Candidates).Name);
+
+        AssertLeft(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(true, Candidates(1), true, false));
+    }
 
     [Fact]
     public void ThePolicyRules_ComeBeforeAPersonsChoice()
     {
         // Disabled by policy: nothing may be inserted, whoever chose what.
         AssertLeft(SignatureAutoChoiceOutcome.SignaturesDisabled,
-            SignatureAutoChoice.Plan(true, Candidates(disabled: true, forced: true), false, true));
+            SignatureAutoChoice.Plan(true, Candidates(disabled: true), false, true));
     }
 
     // ===== An administrator's setting, read through the rule the server's drafts use =====
@@ -103,10 +118,20 @@ public sealed class SignatureAutoChoiceTests
     [Theory]
     [InlineData(SignaturePolicySource.CloudPolicy)]
     [InlineData(SignaturePolicySource.GroupPolicy)]
-    [InlineData(SignaturePolicySource.Preference)] // a deployed default: Outlook's own dialog treats it as a policy (Q156 (d))
-    public void ASettingNamingADefault_LeavesItAlone_PolicyOrDeployed(SignaturePolicySource source) =>
-        AssertLeft(SignatureAutoChoiceOutcome.DefaultsForced,
-            SignatureAutoChoice.Plan(true, CandidatesRead(new FakeSignatureSettings().Policy(source, newMessage: "Kind regards")), true, false));
+    [InlineData(SignaturePolicySource.Preference)] // a deployed default, which Outlook's own dialog treats as a policy (Q156 (d))
+    public void ASettingNamingADefault_LeavesTheChoiceForOneMessage_PolicyOrDeployed(SignaturePolicySource source)
+    {
+        // Q231: the choice is the one message's, as Outlook lets a person choose per message under such a setting
+        // (measured 2026-11-18, Q200 (a)); only the stored signatures and defaults are shut (Q228 (b)).
+        SignatureCandidates candidates = CandidatesRead(new FakeSignatureSettings().Policy(source, newMessage: "Kind regards", reply: "Kind regards"));
+
+        foreach (bool draftHasSignature in new[] { true, false })
+        {
+            SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature, false);
+            Assert.Equal(SignatureAutoChoiceOutcome.Choose, plan.Outcome);
+            Assert.Equal(new[] { "Kind regards", "Vriendelijke groeten" }, plan.Candidates.Select(s => s.Name).OrderBy(n => n, StringComparer.Ordinal));
+        }
+    }
 
     [Fact]
     public void WithNoSetting_TheSameSignaturesAreAChoice() =>
