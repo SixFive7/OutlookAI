@@ -534,6 +534,9 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private const uint WmClose = 0x0010;
     private const uint WmDestroy = 0x0002;
     private const uint WmChar = 0x0102;
+    private const uint WmActivate = 0x0006;
+    private const uint WmKillFocus = 0x0008;
+    private const uint WmActivateApp = 0x001C;
     private const uint InputKeyboard = 1;
     private const uint KeyEventKeyUp = 0x0002;
     private const uint KeyEventUnicode = 0x0004;
@@ -557,6 +560,9 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private int _sent;
     private int _skipped;
     private int _failed;
+    private int _deactivated;
+    private int _lostFocus;
+    private int _appDeactivated;
     private int _sentWhileOutlookForeground;
     private int _sentWhileOutlookFocus;
     private string? _skippedTo;
@@ -877,8 +883,29 @@ internal sealed class Q149ForegroundHolder : IDisposable
         }
     }
 
+    /// <summary>
+    /// The holder's own view of losing the foreground (Q223 (b)), counted since it was made: Windows deactivated its window
+    /// (WM_ACTIVATE, WA_INACTIVE), took the keyboard focus from it (WM_KILLFOCUS), and told it another program became the
+    /// active one (WM_ACTIVATEAPP, FALSE). What decides between Windows announcing a foreground change and making it.
+    /// </summary>
+    public (int Deactivated, int LostFocus, int AppDeactivated) Deactivations =>
+        (Volatile.Read(ref _deactivated), Volatile.Read(ref _lostFocus), Volatile.Read(ref _appDeactivated));
+
     private IntPtr Proc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
     {
+        if (message == WmActivate && (wParam.ToInt64() & 0xFFFF) == 0)
+        {
+            Interlocked.Increment(ref _deactivated);
+        }
+        else if (message == WmKillFocus)
+        {
+            Interlocked.Increment(ref _lostFocus);
+        }
+        else if (message == WmActivateApp && wParam == IntPtr.Zero)
+        {
+            Interlocked.Increment(ref _appDeactivated);
+        }
+
         if (message == WmChar && wParam == (IntPtr)TypedKey)
         {
             Interlocked.Increment(ref _received);
@@ -1450,6 +1477,90 @@ internal sealed class Q149WindowWatch : IDisposable
     }
 }
 
+/// <summary>
+/// Q223 (b), decided on the maintainer's behalf on 2026-11-30: Windows' default foreground lock time-out, 200 s, in effect
+/// for one cell, where the test machines have one that never runs out (2147483647 ms). Set for this session only
+/// (<see cref="Q149Native.SetForegroundLockTimeoutMs"/>), once the holder has the foreground - Windows refuses the call
+/// to a process that may not set it - read back, and put back as it was when the cell ends, or earlier through
+/// <see cref="Restore"/>. Its facts go on the cell's lock line: the profile's value, the value in effect before, what was
+/// asked, what Windows read back, and what was put back.
+/// </summary>
+internal sealed class Q149ForegroundLock : IDisposable
+{
+    private readonly Q149ForegroundHolder _holder;
+    private readonly Q149Attempt _record;
+    private readonly Action<Q149Attempt> _write;
+    private readonly long? _original;
+    private bool _restored;
+    private bool _written;
+
+    private Q149ForegroundLock(Q149ForegroundHolder holder, Q149Attempt record, Action<Q149Attempt> write, long? original)
+    {
+        _holder = holder;
+        _record = record;
+        _write = write;
+        _original = original;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="milliseconds"/> in effect, or throws - after putting the old value back - when Windows does not
+    /// read it back: the cell would otherwise measure the test machine's own lock and call it Windows' default.
+    /// </summary>
+    public static Q149ForegroundLock Set(Q149ForegroundHolder holder, uint milliseconds, Q149Attempt record, Action<Q149Attempt> write)
+    {
+        bool holderHad = holder.TakeForeground();
+        long? before = Q149Native.ForegroundLockTimeoutMs();
+        bool set = Q149Native.SetForegroundLockTimeoutMs(milliseconds, out int error);
+        long? readBack = Q149Native.ForegroundLockTimeoutMs();
+        record.Set("lockInTheProfile", Q149Native.ForegroundLockTimeoutInTheProfile()?.ToString())
+            .Set("lockBeforeMs", before)
+            .Set("lockAskedMs", (long)milliseconds)
+            .Set("lockSet", set)
+            .Set("lockSetError", set ? null : error)
+            .Set("lockReadBackMs", readBack)
+            .Set("holderHadForegroundWhenSet", holderHad);
+        Q149ForegroundLock scope = new(holder, record, write, before);
+        if (readBack != milliseconds)
+        {
+            scope.Dispose();
+            throw new InvalidOperationException(string.Format(
+                CultureInfo.InvariantCulture,
+                "Q223 (b): Windows did not take a foreground lock time-out of {0} ms (read back {1}, error {2}), so the cell would measure the test machine's own lock.",
+                milliseconds,
+                readBack?.ToString(CultureInfo.InvariantCulture) ?? "nothing",
+                error));
+        }
+
+        return scope;
+    }
+
+    /// <summary>Puts the test machine's own lock back now; the line is written when the cell ends.</summary>
+    public void Restore()
+    {
+        if (_restored)
+        {
+            return;
+        }
+
+        _restored = true;
+        bool holderHad = _holder.TakeForeground();
+        bool restored = _original != null && Q149Native.SetForegroundLockTimeoutMs((uint)_original.Value, out _);
+        _record.Set("lockRestored", restored)
+            .Set("lockRestoredMs", Q149Native.ForegroundLockTimeoutMs())
+            .Set("holderHadForegroundWhenRestored", holderHad);
+    }
+
+    public void Dispose()
+    {
+        Restore();
+        if (!_written)
+        {
+            _written = true;
+            _write(_record);
+        }
+    }
+}
+
 /// <summary>The Windows calls the measurement makes.</summary>
 internal static class Q149Native
 {
@@ -1688,9 +1799,33 @@ internal static class Q149Native
         return SystemParametersInfo(GetForegroundLockTimeout, 0, ref timeout, 0) ? timeout : null;
     }
 
+    /// <summary>
+    /// Sets the foreground lock time-out for this session only (SPI_SETFOREGROUNDLOCKTIMEOUT, nothing written to the
+    /// user's profile). Windows refuses it to a process that may not set the foreground window, so it is asked while the
+    /// holder has it. True when Windows took the call; <paramref name="error"/> is its last error otherwise.
+    /// </summary>
+    internal static bool SetForegroundLockTimeoutMs(uint milliseconds, out int error)
+    {
+        const uint SetForegroundLockTimeout = 0x2001;
+        bool ok = SystemParametersInfoValue(SetForegroundLockTimeout, 0, new IntPtr(milliseconds), 0);
+        error = ok ? 0 : Marshal.GetLastWin32Error();
+        return ok;
+    }
+
+    /// <summary>The foreground lock time-out the user's profile holds (HKCU\Control Panel\Desktop), which need not be the one in effect.</summary>
+    internal static object? ForegroundLockTimeoutInTheProfile()
+    {
+        using Microsoft.Win32.RegistryKey? desktop = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
+        return desktop?.GetValue("ForegroundLockTimeout");
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint param, ref uint value, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfoValue(uint action, uint param, IntPtr value, uint winIni);
 
     internal static void Park(IntPtr hwnd)
     {
