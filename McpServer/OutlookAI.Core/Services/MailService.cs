@@ -5080,6 +5080,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeDraftsFolderFailure(string account, string? comError)
         {
+            if (Com.ComGateway.DescribesOutlookEnded(comError))
+            {
+                return OutlookCrashedWhile("opening the Drafts folder of account '" + account + "'", comError)
+                    + " NO DRAFT WAS CREATED: the failure came before Outlook was given anything to save, so there is "
+                    + "nothing to look for in Drafts." + RetryAfterCrashClause;
+            }
+
             return "Outlook failed while opening the Drafts folder of account '" + account + "' ("
                 + (comError ?? "unknown") + "), so NO DRAFT WAS CREATED: the failure came before Outlook was given "
                 + "anything to save, so there is nothing to look for in Drafts." + RetryCannotDuplicateClause;
@@ -5094,6 +5101,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeDraftNotStarted(string? comError)
         {
+            if (Com.ComGateway.DescribesOutlookEnded(comError))
+            {
+                return OutlookCrashedWhile("the draft was being made", comError)
+                    + " NO DRAFT WAS SAVED: the failure came before Outlook was given anything to save, so there is nothing "
+                    + "to look for in Drafts." + RetryAfterCrashClause;
+            }
+
             return "The draft could not be created (" + (comError ?? "unknown") + "), and NO DRAFT WAS SAVED: the failure "
                 + "came before Outlook was given anything to save, so there is nothing to look for in Drafts."
                 + RetryCannotDuplicateClause;
@@ -5102,6 +5116,25 @@ namespace OutlookAI.Core.Services
         /// <summary>The remedy for a draft failure that provably saved nothing: a retry cannot make a second draft.</summary>
         private const string RetryCannotDuplicateClause =
             " Retrying cannot leave a second draft; check outlook_health first if Outlook may be busy.";
+
+        /// <summary><see cref="RetryCannotDuplicateClause"/> after a crash: Outlook has to run again before anything else.</summary>
+        private const string RetryAfterCrashClause =
+            " Retrying cannot leave a second draft once Outlook runs again; check outlook_health first.";
+
+        /// <summary>What to check after a crash that may have left a draft: the residue sentence says where, this says when.</summary>
+        private const string CheckAfterCrashClause = " Outlook has to run again first; check outlook_health.";
+
+        /// <summary>
+        /// The plain opening of every draft failure whose COM call failed because Outlook went away under it
+        /// (<see cref="Com.ComGateway.DescribesOutlookEnded"/>; Q234 (b), decided by the maintainer 2026-11-30). Before,
+        /// such a failure said only that the draft "could not be created", and an agent had no word to pass on that
+        /// Outlook itself had crashed - which it does, now and then, while a reply or a forward is made (runbook section
+        /// 4.15). The failure's own description stays in it, for whoever reads the call's record.
+        /// </summary>
+        private static string OutlookCrashedWhile(string what, string? comError)
+        {
+            return "Outlook crashed while " + what + ": it went away in the middle of OutlookAI's call (" + (comError ?? "unknown") + ").";
+        }
 
         /// <summary>
         /// The twin of <see cref="BuildDraftCreationFailure"/> for reply/replyall/forward,
@@ -5131,6 +5164,14 @@ namespace OutlookAI.Core.Services
                 return new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeDraftNotStarted(earlyFailure));
             }
 
+            if (Com.ComGateway.DescribesOutlookEnded(error))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unknown,
+                    OutlookCrashedWhile("the reply or forward was being made", error) + " "
+                    + DescribeSavedDraftResidue(savedDraftEntryId) + CheckAfterCrashClause);
+            }
+
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unknown,
                 "The source mail could not be opened or the draft could not be created ("
@@ -5145,6 +5186,12 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeDraftCreationOutcomeUnknown(string? comError, string? savedDraftEntryId)
         {
+            if (Com.ComGateway.DescribesOutlookEnded(comError))
+            {
+                return OutlookCrashedWhile("the draft was being made", comError) + " "
+                    + DescribeSavedDraftResidue(savedDraftEntryId) + CheckAfterCrashClause;
+            }
+
             return "The draft creation did not complete (" + (comError ?? "unknown") + "). "
                 + DescribeSavedDraftResidue(savedDraftEntryId);
         }

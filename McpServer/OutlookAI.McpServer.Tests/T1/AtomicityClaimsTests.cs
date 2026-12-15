@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 using OutlookAI.ComHost.Supervision;
@@ -410,6 +411,124 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("COMException 0x80004005", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("MAY HAVE BEEN SAVED", failure.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- Q234 (b): Outlook crashed while the draft was made
+
+    [Theory]
+    [InlineData("new")]
+    [InlineData("reply")]
+    [InlineData("forward")]
+    public void ADraftWhoseOutlookCrashedBeforeTheCompose_SaysPlainlyThatOutlookCrashed_AndThatNoDraftWasSaved(string tool)
+    {
+        // Q234 (b), decided by the maintainer 2026-11-30. The hunts of November saw Outlook crash inside Reply() and
+        // Forward() themselves (runbook section 4.15), and the agent was told only that "the draft could not be created".
+        RecordingSession session = new RecordingSession
+        {
+            CreateRefusal = ComErrorTokens.With(ComErrorTokens.DraftNotStarted, "COMException 0x800706BE"),
+        };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() =>
+        {
+            _ = tool switch
+            {
+                "new" => service.NewDraft("me@example.com", "them@example.com", null, "A subject", "body", display: false),
+                "reply" => service.ReplyDraft(ItemId, "body", display: false),
+                _ => service.ForwardDraft(ItemId, "body", "them@example.com", display: false),
+            };
+        });
+
+        Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
+        Assert.StartsWith("Outlook crashed while the draft was being made", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("COMException 0x800706BE", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("NO DRAFT WAS SAVED", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be created", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANewDraftWhoseOutlookCrashedAfterTheSave_SaysPlainlyThatOutlookCrashed_AndWhereTheDraftIs()
+    {
+        RecordingSession session = new RecordingSession
+        {
+            CreateRefusal = "COMException 0x800706BA",
+            SavedDraftEntryId = DraftId,
+        };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
+            () => service.NewDraft("me@example.com", "them@example.com", null, "A subject", "body"));
+
+        Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
+        Assert.StartsWith("Outlook crashed while the draft was being made", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(DraftId, failure.Message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", failure.Message, StringComparison.Ordinal);
+        Assert.True(service.DraftRegistry.Contains(DraftId));
+    }
+
+    [Fact]
+    public void AReplyWhoseOutlookWentAwayPartWay_SaysPlainlyThatOutlookCrashed_AndToLookInDrafts()
+    {
+        // The detached reference the exit watcher leaves when it releases a dead Outlook's objects mid-call.
+        RecordingSession session = new RecordingSession { CreateRefusal = "InvalidComObjectException" };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
+            () => service.ReplyDraft(ItemId, "body", display: false));
+
+        Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
+        Assert.StartsWith("Outlook crashed while the reply or forward was being made", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("MAY HAVE BEEN SAVED", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AComFailureOfALiveOutlook_DoesNotSayOutlookCrashed()
+    {
+        // E_FAIL is Outlook refusing a call while it runs: there is no crash to report, and saying so would send the
+        // agent and its user after the wrong thing.
+        RecordingSession session = new RecordingSession { CreateRefusal = "COMException 0x80004005" };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
+            () => service.NewDraft("me@example.com", "them@example.com", null, "A subject", "body"));
+
+        Assert.DoesNotContain("crashed", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("The draft creation did not complete", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("crashed", MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80004005"), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith(
+            "Outlook crashed while opening the Drafts folder of account 'me@example.com'",
+            MailService.DescribeDraftsFolderFailure("me@example.com", "COMException 0x80010108"),
+            StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(unchecked((int)0x800706BE), true)]
+    [InlineData(unchecked((int)0x800706BA), true)]
+    [InlineData(unchecked((int)0x80010108), true)]
+    [InlineData(unchecked((int)0x80010007), true)]
+    [InlineData(unchecked((int)0x80010012), true)]
+    [InlineData(unchecked((int)0x80004005), false)]
+    [InlineData(unchecked((int)0x80020009), false)]
+    public void AFailureSaysOutlookEnded_ByTheDisconnectFamily_AsDescribeFailureWritesIt(int hresult, bool ended)
+    {
+        string described = ComObjects.DescribeFailure(new COMException("x", hresult));
+
+        Assert.Equal(ended, ComGateway.DescribesOutlookEnded(described));
+        Assert.Equal(ended, ComGateway.DescribesOutlookEnded(ComErrorTokens.With(ComErrorTokens.DraftNotStarted, described)));
+    }
+
+    [Fact]
+    public void ADetachedReference_SaysOutlookEnded_AndNoOtherShapeDoes()
+    {
+        Assert.True(ComGateway.DescribesOutlookEnded(ComObjects.DescribeFailure(new InvalidComObjectException("x"))));
+
+        // A missing member was seen with Outlook exiting, and also comes from a live Outlook: no crash is claimed on it.
+        Assert.False(ComGateway.DescribesOutlookEnded(ComObjects.DescribeFailure(new MissingMemberException("x"))));
+        Assert.False(ComGateway.DescribesOutlookEnded(null));
+        Assert.False(ComGateway.DescribesOutlookEnded("unknown"));
+        Assert.False(ComGateway.DescribesOutlookEnded("COMException 0x8007"));
     }
 
     // ---------------------------------------------------------------- Q96 question 4 (b): a discard that failed before its delete

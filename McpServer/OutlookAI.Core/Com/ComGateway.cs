@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
@@ -448,7 +449,39 @@ namespace OutlookAI.Core.Com
                 || OutlookComSession.IsComCallFailure(ex);
         }
 
-        private static bool IsDisconnectHResult(int hresult)
+        /// <summary>
+        /// Whether a COM failure, as <see cref="AddIn.ComObjects.DescribeFailure"/> describes one, says Outlook went away
+        /// under the call: an HRESULT of the disconnect family (<see cref="IsDisconnectHResult"/>), or the detached
+        /// reference the process-exit watcher leaves behind (<see cref="InvalidComObjectException"/>). The draft tools
+        /// tell an agent plainly that Outlook crashed on it (Q234 (b), decided by the maintainer 2026-11-30): a call that
+        /// failed this way failed because Outlook's process ended while the call ran. Pure, and public so T1 holds it to
+        /// what <c>DescribeFailure</c> writes.
+        /// </summary>
+        public static bool DescribesOutlookEnded(string? failure)
+        {
+            if (string.IsNullOrEmpty(failure))
+            {
+                return false;
+            }
+
+            if (failure!.IndexOf(nameof(InvalidComObjectException), StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+
+            const string ComPrefix = "COMException 0x";
+            int at = failure.IndexOf(ComPrefix, StringComparison.Ordinal);
+            if (at < 0 || failure.Length < at + ComPrefix.Length + 8)
+            {
+                return false;
+            }
+
+            return int.TryParse(
+                    failure.Substring(at + ComPrefix.Length, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int hresult)
+                && IsDisconnectHResult(hresult);
+        }
+
+        internal static bool IsDisconnectHResult(int hresult)
         {
             const int RpcDisconnected = unchecked((int)0x80010108); // RPC_E_DISCONNECTED
             const int RpcServerUnavailable = unchecked((int)0x800706BA); // HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE)
