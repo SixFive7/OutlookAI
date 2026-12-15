@@ -374,6 +374,11 @@ $GuestSettingsPath = 'C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\li
 # tested, because the frozen checkpoints predate it - and fetched into dumps\ before the guest rests.
 $GuestDumpDir = 'C:\OutlookAI-Q5\crash-dumps'
 $CrashDumpScript = 'Set-OutlookCrashDumps.ps1'
+# THE CLOCK HELD (240 (a), decided 2026-11-30): after every restore of a frozen checkpoint, the guest's
+# Windows stops setting its clock from the VM's hardware clock - which follows this host's real time -
+# through guest\Set-GuestClockHold.ps1, THIS checkout's copy, whatever commit is tested; and no tests run
+# when it did not take (Docs/live-tier-on-the-vm.md section 4.5c).
+$ClockHoldScript = 'Set-GuestClockHold.ps1'
 # THE HUNT (-HuntFirstChance; decided 2026-11-18, runbook section 4.15): the debugger, THIS checkout's copy, the module
 # whose first first-chance access violation it dumps, and the legs of each round - the tests the two crashes of that
 # day struck in, as suffixes of the guest's derived filter. Each leg runs in a dotnet test of its own: the Q149 gate
@@ -911,6 +916,28 @@ function Read-ConsoleFacts {
 # The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite
 # is INFRA; once the suite ran, the TRX file and the safety proofs decide - and every proof can only
 # FAIL a run, never pass one.
+# 240 (a): what guest\Set-GuestClockHold.ps1 -Execute said, judged - Held, and Text: the state it read back,
+# or why the clock is not held - a call that failed, no state reported, periodic time adjustment still off
+# or at another rate than the normal one, or the script's exit not 0.
+function Get-ClockHoldVerdict {
+    param([string] $Output)
+    $failed = [regex]::Match([string]$Output, 'CLOCK-HOLD-FAILED ([^\r\n]+)')
+    if ($failed.Success) { return [pscustomobject]@{ Held = $false; Text = "the call failed: $($failed.Groups[1].Value.Trim())" } }
+    $m = [regex]::Match([string]$Output, 'CLOCK-HOLD adjustment=(\d+) increment=(\d+) disabled=(True|False)')
+    if (-not $m.Success) { return [pscustomobject]@{ Held = $false; Text = 'the guest reported no state' } }
+    $adjustment = [long]$m.Groups[1].Value
+    $increment = [long]$m.Groups[2].Value
+    $disabled = ($m.Groups[3].Value -ceq 'True')
+    $exit = [regex]::Match([string]$Output, 'CLOCK-HOLD-EXIT (-?\d+)')
+    $onOff = 'on'
+    if ($disabled) { $onOff = 'off' }
+    $state = "periodic time adjustment $onOff, $adjustment per $increment"
+    if ($disabled -or $increment -le 0 -or $adjustment -ne $increment -or -not $exit.Success -or $exit.Groups[1].Value -ne '0') {
+        return [pscustomobject]@{ Held = $false; Text = "it reads $state" }
+    }
+    return [pscustomobject]@{ Held = $true; Text = "Windows' hourly check of the clock against the VM's hardware clock is off ($state, the normal rate)" }
+}
+
 function Get-LiveVerdict {
     param(
         [string] $Stage,        # 'BUILD' / 'INFRA' when the run stopped before the suite finished, else ''
@@ -1365,6 +1392,24 @@ function Invoke-SelfTest {
     Check 'an unfinished run still fails on what failed' 'FAIL' (Get-LiveVerdict 'INFRA' 'the guest went away' $trx $null -1 $null $false).Verdict
     Check 'exit codes' '0|1|2|3|4' @($ExitCodes['PASS'], $ExitCodes['FAIL'], $ExitCodes['BUILD'], $ExitCodes['INFRA'], $ExitCodes['REFUSED'])
 
+    Write-Host '== the clock held (240 (a), guest\Set-GuestClockHold.ps1) =='
+    $held = Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 0"
+    Check 'periodic time adjustment on at the normal rate, and exit 0: held' 'True' $held.Held
+    Check 'and the run says so' "Windows' hourly check of the clock against the VM's hardware clock is off (periodic time adjustment on, 156250 per 156250, the normal rate)" $held.Text
+    Check 'still off, as every frozen checkpoint holds it: not held' 'False|it reads periodic time adjustment off, 156250 per 156250' @((Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=True`r`nCLOCK-HOLD-EXIT 1").Held, (Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=True`r`nCLOCK-HOLD-EXIT 1").Text)
+    Check 'on at another rate, which would make the clock run fast or slow: not held' 'False' (Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156000 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 0").Held
+    Check 'the right state with the script''s exit not 0: not held' 'False' (Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 1").Held
+    Check 'a call that failed: not held, and why' 'False|the call failed: this account may not change the system time here' @((Get-ClockHoldVerdict "CLOCK-HOLD-FAILED this account may not change the system time here`r`nCLOCK-HOLD-EXIT 1").Held, (Get-ClockHoldVerdict "CLOCK-HOLD-FAILED this account may not change the system time here`r`nCLOCK-HOLD-EXIT 1").Text)
+    Check 'no state at all: not held' 'False|the guest reported no state' @((Get-ClockHoldVerdict 'GUEST-CALL-THREW: x').Held, (Get-ClockHoldVerdict 'GUEST-CALL-THREW: x').Text)
+    $holdScript = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$ClockHoldScript"))
+    Check 'the guest script prints the line this verdict reads' $true ($holdScript.Contains('return "CLOCK-HOLD adjustment=$Adjustment increment=$Increment disabled=$Disabled"') -and $holdScript.Contains('Write-Host "CLOCK-HOLD-FAILED $why"'))
+    $holdAt = $runCode.IndexOf('$o = Invoke-Guest ''clock-hold''')
+    Check 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf('-Path $guestScripts -Destination $GuestRoot') -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
+    Check 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify"))
+    Check 'a clock not held stops the run before the tests, as staging that failed' $true ($runCode.Contains('if (-not $clockHold.Held) { throw "the guest''s hourly clock check is still on'))
+    Check 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($runCode.Contains('Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"') -and $runCode.Contains('$_.Name -ne $ClockHoldScript'))
+    Check 'summary.json records it' $true ($runCode.Contains("`$summary['clockHold'] = [ordered]@{ held = [bool]`$clockHold.Held; state = `$clockHold.Text }"))
+
     Write-Host '== summary.json =='
     $one = New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $trx $clean 0 1 $false) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $false -Trx $trx -Console $clean -Crashes 0 -SuiteExit 1 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd'
     $json = $one | ConvertTo-Json -Depth 8
@@ -1802,6 +1847,8 @@ function Get-GuestSession {
 # summary; each also a line in guest-clock.log, and a warning in run.log when the clock moved. A record
 # that cannot be written is said and passed over: it never fails the call.
 $guestClockRecords = New-Object System.Collections.Generic.List[object]
+# The clock held (THE CLOCK HELD): Get-ClockHoldVerdict's answer once a frozen guest is restored, else $null.
+$clockHold = $null
 function Add-GuestClockRecord([string] $Call, [string] $Output, [DateTime] $HostBefore, [DateTime] $HostAfter) {
     try {
         $readings = Read-GuestClock $Output
@@ -2088,8 +2135,9 @@ try {
         }
         # The commit's guest scripts - but the crash-dump arming is THIS checkout's, whatever commit is
         # tested, so an older commit (a bisection) is dumped the same way.
-        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $_.Name -ne $CrashDumpScript -and $_.Name -ne $FirstChanceScript } | ForEach-Object { $_.FullName })
+        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $_.Name -ne $CrashDumpScript -and $_.Name -ne $FirstChanceScript -and $_.Name -ne $ClockHoldScript } | ForEach-Object { $_.FullName })
         $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$CrashDumpScript"))
+        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"))
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
         # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
         $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
@@ -2098,6 +2146,14 @@ try {
         if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $guestScripts -Destination $GuestRoot *>> (Join-Path $runDir 'copy.log')
+        # The clock held (THE CLOCK HELD, above), as soon as the script is on the guest after the restore: the
+        # check would come 38 to 54 minutes after it, and none of what follows sets the clock.
+        if ($startIsFrozen) {
+            $o = Invoke-Guest 'clock-hold' "& '$GuestRoot\$ClockHoldScript' -Execute; `"CLOCK-HOLD-EXIT `$LASTEXITCODE`"" 120 -Session0
+            $clockHold = Get-ClockHoldVerdict $o
+            if (-not $clockHold.Held) { throw "the guest's hourly clock check is still on - $($clockHold.Text) - and its clock would jump to today's date part-way through the run, so no tests run: guest\clock-hold.log" }
+            Say "clock     held: $($clockHold.Text)"
+        }
         # What must not be running while the payload is swapped. The Exchange VM's Outlook stays up: its
         # resting checkpoint holds it signed in, and it uses nothing the swap replaces.
         $swapGuard = 'OUTLOOK,OutlookAI.RemediationTools,OutlookAI.McpServer,OutlookAI.ComHost,testhost,dotnet'
@@ -2427,6 +2483,8 @@ if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; 
 $summary['outlookStart'] = $outlookStart
 $summary['signatureSettings'] = $signatureSettingsState
 $summary['indexRoots'] = $indexRoots
+$summary['clockHold'] = $null
+if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
 $huntDumps = @(@($crashDumpState['files']) | Where-Object { [string]$_['name'] -match 'chance\.dmp$' } | ForEach-Object { [string]$_['name'] })
 if ($HuntFirstChance) { $summary['hunt'] = [ordered]@{ module = $HuntModule; variant = $HuntVariant; showEach = [bool]$HuntShowEach; typeEach = [bool]$HuntTypeEach; legMinutes = $(if (Test-HuntLoopVariant $HuntVariant) { $HuntLegMinutes } else { $null }); legs = $huntFilters; roundsAsked = $HuntRounds; minutes = $HuntMinutes; roundsRun = $huntRoundsRun; dumps = $huntDumps; office = $huntOffice; addIn = $huntAddIn; ablate = $(if ($HuntAblate) { $HuntAblate } else { $null }); clrTrace = $huntClrTrace; log = "results\$($facts.Name)\first-chance.log" } }
 if ($HuntFirstChance) { $summary['hunt']['clrExceptions'] = $huntClrExceptions }

@@ -4509,6 +4509,38 @@ anyway. One made for this alone moves each frozen instant by about five minutes,
 the indexed guest's hub has 1.8 minutes of its frontier margin to spare (section 4.12), so it would need a hub
 rebuild as well.
 
+### 4.5c The hourly clock check, turned off after every restore - both Outlook guests and their clones, measured 2026-11-20, in the runner since 2026-12-15 (240 (a))
+
+**What jumped the frozen clocks.** Stream K2's seven hunting runs that lasted past about 35 minutes all met the
+guest's clock leaving its frozen instant for the real date (section 4.15): about 36 minutes into the suite on
+`CP-18B-FROZEN-CLOCK`, about 51 on `CP-24C-FROZEN-CLOCK`, each time at the same guest time. The System log calls it
+"System time synchronized with the hardware clock", process 4. With no time service in control - time
+synchronisation off, Windows' time service stopped - Windows keeps periodic time adjustment disabled, and in that
+mode, Microsoft writes, "the system may adjust the time of day using its own internal time synchronization
+mechanisms", which "can include noticeable jumps in time": it compares its clock with the hardware clock about
+once an hour, from an hour after boot, and corrects any gap of more than a minute. A VM's hardware clock follows
+the host's real time, and a restore does not take it back. Every frozen checkpoint was taken less than an hour
+after its guest's boot - `CP-16B` 16.6 minutes after, `CP-18B` 21.8, `CP-24C` about 6 - and the saved state keeps
+the countdown, so every restore meets the first check: 43.4, 38.3 and 53.8 minutes after the restore.
+
+**Measured on `OutlookAI-Unindexed2`, from `CP-16B-FROZEN-CLOCK`, under a lease, restored and saved after each
+run.** Without the fix the clock jumped 43.6 minutes after the restore, from 2026-10-03T15:34:05.42Z - the very
+guest time K2's `CP-18B` runs jumped at, though `CP-16B` is five minutes older, so the moment is tied to the guest's
+uptime (3,600.4 s), not to the checkpoint or the restore - to the host's time, then left summer time (a second
+event, the zone's offset +2 to +1). With periodic time adjustment enabled at the normal rate three seconds after
+the restore - one call, `SetSystemTimeAdjustment(increment, FALSE)` - the clock did not move in the 52 minutes
+watched, 8.6 minutes past the check, and kept the host's pace to 0.1 s; Microsoft documents that in that mode "the
+system will not interfere with the time adjustment scheme, and will not attempt to synchronize time of day on its
+own". It is kernel memory: a restore puts the checkpoint's state back. The measurement's script and logs are in
+`.work\q-clock\` of the main checkout.
+
+**Since 2026-12-15 the live runner makes that call after every restore of a frozen checkpoint**, as soon as
+`Testbed/guest/Set-GuestClockHold.ps1` - this checkout's copy, whatever commit is tested - is on the guest, before the
+payload swap, the frozen-clock guard and the suite. It reads the state back, and when the check is not off the run
+stops before the tests, not tested (exit 3), and the guest rests as after any run; `summary.json`'s `clockHold`
+records the state. Branches without it stay unprotected. Question 240 (b), the same change baked into new frozen
+checkpoints, waits for the next refreeze that is needed anyway.
+
 ### 4.6 Crash dumps, and the compose crash they caught - both Outlook guests, 2026-10-04
 
 **Why this section exists.** OUTLOOK.EXE died now and then in the compose tests on both guests - `wwlib.dll`
