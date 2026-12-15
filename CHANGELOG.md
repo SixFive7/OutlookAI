@@ -1260,6 +1260,28 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **A test machine starts only while the host's memory covers it, at its realistic size (236 (d)).**
+  Only a pool's second and third machines were checked, at their startup memory - 6 GB for a build
+  machine, 12 GB for an Outlook machine - against the memory free at that moment, plus 16 GB; the first
+  machines and the Exchange machine were never checked, and runs that looked at once all saw the same free
+  memory. Now `Testbed/host/TestbedLoad.ps1`'s start step decides it for every machine, under the gate's
+  claim: the host's available memory must cover the new machine's realistic size and what the machines in
+  use will still take as they grow to theirs, with 16 GB kept free. Realistic is what a machine holds once
+  a run has it going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about 6 GB of its
+  dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. What the machines hold now
+  comes from one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, which gives the
+  processor budget its sizes too; a run that waits asks nothing. The maintainer chose this budget
+  (236 (d)); how it counts - realistic sizes, one query a start, 16 GB free - was decided on his behalf by
+  the coordinating chat on 2026-12-15, as a technical detail he had delegated. The runners' own memory
+  check is gone; the pause switch's self-test pins the sizes and the decision, and the runners' theirs.
+
+- ⚡ **The testbed's check that a run's process still lives takes 0.4 ms instead of 21 ms (238 (b)).**
+  `Testbed/host/TestbedPool.ps1`'s `Test-TestbedTicketAlive`, which judges every queue ticket, waiting
+  record and lease holder, asked `Get-Process -Id`, which under Windows PowerShell 5.1 lists every process
+  first: 21 ms a call on the testbed host, with about 19,000 threads running. It now asks for the one
+  process by its id, 0.4 ms a call (0.1 ms under PowerShell 7), measured on 2026-12-15. Since the processor
+  budget the gate asks it for every live lease at every start; the build runner's self-test pins it.
+
 - 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
   A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
   read less than 70 % busy, and under Windows 11's root scheduler Hyper-V's own processor caps and

@@ -5389,10 +5389,27 @@ used against 3.74 uncapped. Each VM's virtual processors run as threads at prior
 thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
 most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
 (4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
-lease, taken by hand or by a process that still runs; the sizes come from one `Get-VM` a run, the leases from their
+lease, taken by hand or by a process that still runs; the sizes come from one narrow Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their
 files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
 test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
 wait for the next base rebuild or refreeze.
+
+**The memory budget (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf by
+the coordinating chat, 2026-12-15).** Until then a pool's second and third members started only while the
+memory free at that moment covered their startup memory - 6 GB for a build VM, 12 GB for an Outlook guest -
+plus 16 GB; the first members and the Exchange VM were never checked, and runs that looked at once all saw
+the same free memory, so they could pile up. Now the gate's start step decides it for every VM, under its
+claim: the host's available memory (kernel32's `GlobalMemoryStatusEx`) must cover the new VM's realistic
+size, less what it holds already, and what the test VMs in use will still take as they grow to their own,
+with 16 GB kept free. Realistic is what a VM holds once a run has it going: a build VM its static 6 GB, the
+Exchange VM its static 8 GB, an Outlook guest about 6 GB of its dynamic memory - `OutlookAI-Indexed` resumed
+at 2.5 GB on 2026-11-20; on 2026-12-15 `OutlookAI-Unindexed` held 3.9 to 4.7 GB in a short live run and
+`OutlookAI-Indexed3` 5.0 GB in another. What the VMs hold now is one query of `Msvm_SummaryInformation` for
+`Name, NumberOfProcessors, MemoryUsage`, about 16 ms where a `Get-VM` of the same VMs took 3 s, asked at a
+start only; it gives the processor budget its sizes too. The leases' liveness check asks for its one process
+by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 where `Get-Process -Id` took
+21 ms, and the gate asks it for every live lease at every start. Less memory for the VMs themselves (236
+(a) to (c)) waits for the next base rebuild or refreeze.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
