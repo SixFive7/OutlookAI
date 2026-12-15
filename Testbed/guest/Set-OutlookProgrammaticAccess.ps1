@@ -372,13 +372,13 @@ function Invoke-SelfTest {
     foreach ($v in $PolicyValues) { $good[$v.Name] = @{ Kind = 'DWord'; Data = $v.Data } }
     Assert-SelfTestEqual 'all nine present and right: no problem' 0 (Get-PolicyProblems -Wanted $PolicyValues -Observed $good).Count
     $missing = $good.Clone(); $missing.Remove('AdminSecurityMode')
-    Assert-SelfTestEqual 'AdminSecurityMode absent is named' 'AdminSecurityMode is absent (wanted REG_DWORD 3)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $missing)
+    Assert-SelfTestEqual 'AdminSecurityMode absent is named' @('AdminSecurityMode is absent (wanted REG_DWORD 3)') (Get-PolicyProblems -Wanted $PolicyValues -Observed $missing)
     $wrongKind = $good.Clone(); $wrongKind['PromptOOMSend'] = @{ Kind = 'String'; Data = '2' }
-    Assert-SelfTestEqual 'a REG_SZ "2" is not a DWORD' 'PromptOOMSend is a String, not a REG_DWORD' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongKind)
+    Assert-SelfTestEqual 'a REG_SZ "2" is not a DWORD' @('PromptOOMSend is a String, not a REG_DWORD') (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongKind)
     $wrongData = $good.Clone(); $wrongData['PromptOOMSaveAs'] = @{ Kind = 'DWord'; Data = 1 }
-    Assert-SelfTestEqual 'Prompt user (1) is a problem' 'PromptOOMSaveAs = 1, wanted 2' (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongData)
+    Assert-SelfTestEqual 'Prompt user (1) is a problem' @('PromptOOMSaveAs = 1, wanted 2') (Get-PolicyProblems -Wanted $PolicyValues -Observed $wrongData)
     $absentKind = $good.Clone(); $absentKind['PromptOOMCustomAction'] = @{ Kind = $null; Data = $null }
-    Assert-SelfTestEqual 'a null kind reads as absent' 'PromptOOMCustomAction is absent (wanted REG_DWORD 2)' (Get-PolicyProblems -Wanted $PolicyValues -Observed $absentKind)
+    Assert-SelfTestEqual 'a null kind reads as absent' @('PromptOOMCustomAction is absent (wanted REG_DWORD 2)') (Get-PolicyProblems -Wanted $PolicyValues -Observed $absentKind)
 
     Write-Host '== the verdict =='
     Assert-SelfTestEqual 'all read, no prompt' $VerdictOk (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 2 -JobError '')
