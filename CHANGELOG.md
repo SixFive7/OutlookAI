@@ -690,9 +690,14 @@ its mailbox tests on, and change nothing you install.
   runs is logged for Q180 (b): the time until Outlook answered, Windows' verdict on it every 100 ms,
   and any hang. They run like the rest of the suite, alone. Run on 2026-11-18, they found typed text
   in Word's "Normal" style with no space before or after, as in the product's drafts without a
-  signature, while with a signature the product's text takes the signature's "Normal (Web)", 5 pt
-  before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
-  (`Docs/research/q149-draft-text`, stage 4).
+  signature, while with a signature the product's text took the signature's "Normal (Web)", 5 pt
+  before and after, until Q222 (a) gave it the Normal style; 22 cold starts answered in 2.3 to 4.1 s
+  and none hung (`Docs/research/q149-draft-text`, stage 4). Since 2026-12-15 cells P6 to P9 put
+  Windows' default foreground lock of 200 s in effect for themselves, where the test machines have
+  one that never runs out, and wait out 215 s without input or a change of the foreground before a
+  step, with controls that show the instruments see a real loss (Q223 (b), stage 5). Under that
+  lock the one compose window per start took the foreground once in 12 promotions made after the
+  lock had run out, and four trials arranged like that one did not repeat it.
 
 - ✅ **A tested one-off purged the confirmed test leftover from the bystander mailbox.**
   The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
@@ -1373,7 +1378,10 @@ its mailbox tests on, and change nothing you install.
   170 drafts in 22 starts of Outlook: the first draft of each of the 18 starts with no window showed
   its window, for 81 to 410 ms, no other draft showed one, every edit was kept, and a person typing in
   another program throughout 30 of the drafts lost none of 1,090 keys. Windows announced Outlook's
-  windows as the foreground during most drafts, but never made one the foreground window.
+  windows as the foreground during most drafts, but never made one the foreground window. With
+  Windows' default foreground lock of 200 s in effect, which the test machines do not have, the
+  window took the foreground once in 12 first drafts made after more than 200 s without input, and
+  left it on a hidden Outlook window (Q223 (b), measured 2026-12-15).
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does (Q175 (b)).**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
@@ -1865,7 +1873,9 @@ its mailbox tests on, and change nothing you install.
   measured on Office LTSC 2024 and what changed with it: with no Outlook window open, the first draft
   after each start of Outlook shows its compose window near the top left of the screen for 80 to 650
   ms, which on the test machines took neither the foreground nor a key from a person typing in
-  another program, and no later draft shows anything.
+  another program, and no later draft shows anything. Since 2026-12-15 it adds that where Windows'
+  default foreground lock of 200 s is in effect, the window took the foreground once in 12 such
+  drafts made after more than 200 s without input (Q223 (b)).
 
 - ♻️ **The scripts share one copy of the helpers they restated, in Testbed/guest/ScriptHelpers.ps1 (Q166).**
   Seventeen scripts each declared the same `Invoke-NativeCommand`, the wrapper every program call
@@ -2786,6 +2796,22 @@ its mailbox tests on, and change nothing you install.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **Text an agent drafts above a signature has no extra space around it, like text you type.**
+  Outlook's compose window gives typed text Word's Normal style, with no space before or after it
+  (Q211 (b), measured 2026-11-18). OutlookAI's drafts matched that without a signature, but with one
+  the text went into the signature's first paragraph and took its style, "Normal (Web)", with 5 pt
+  before and after, and so did the blank line under it: 6 of 6 drafts measured. As decided on the
+  maintainer's behalf on 2026-11-30 (Q222 (a)), the text and its blank line now get the document's
+  Normal style once they are in, and lose the paragraph formatting they took along; the signature
+  keeps its own. Above a signature whose first line is in a font of its own, Courier New 9 pt red,
+  the text came out in the Normal style's Aptos 12 pt. The task pane writes its text through the
+  same code, so its rewrites above a signature get the same; its live test, which runs only with
+  the tested add-in installed, checks the paragraphs it writes but not their style. An HTML body
+  keeps the styles Word gives it. The live draft tests check the text's style, font, size and
+  spacing against the draft's own Normal style in a new mail, a reply and a forward with a
+  signature, a new mail whose signature has its own font, and after a reply's signature is swapped
+  or added.
 
 - 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit (243).**
   In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers

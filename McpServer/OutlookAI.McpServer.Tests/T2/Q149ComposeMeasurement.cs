@@ -130,6 +130,68 @@ public static class Q149Cells
     /// <summary>P3's drafts - an Outlook that shows a window - while a person types, as in <see cref="P4"/>.</summary>
     public const string P5 = "S1-P5-with-a-window-while-a-person-types";
 
+    // Q223 (b), decided on the maintainer's behalf on 2026-11-30: the same, once Windows' default foreground lock has run out.
+
+    /// <summary>
+    /// P1's drafts with Windows' default foreground lock time-out (200 s) in effect, where the test machines have one that
+    /// never runs out, and more than 200 s without input before them: the lock has run out, and Windows lets any program
+    /// take the foreground. Whether the promotion's window - or any later draft - then takes it, and keeps it.
+    /// </summary>
+    public const string P6 = "S1-P6-after-the-foreground-lock-runs-out";
+
+    /// <summary>P6's control: the same lock, with a person typing throughout each draft, so the lock is engaged.</summary>
+    public const string P6Control = "S1-P6c-the-same-lock-with-recent-input";
+
+    /// <summary>
+    /// P3's drafts - an Outlook that shows a window - under P6's lock and idle time, and the positive control: the displayed
+    /// Explorer's own <c>Activate()</c>, a request Outlook makes for itself as the promotion's is, under the lock run out
+    /// and under the test machine's own.
+    /// </summary>
+    public const string P7 = "S1-P7-with-a-window-after-the-lock-runs-out";
+
+    /// <summary>
+    /// The controls of P6 and P7: can the instruments see a real loss - a second window of the test's own takes the
+    /// foreground for 300 ms - and does the 200 s lock running out let a program take the foreground at all - a program of
+    /// its own asks for it under the machine's lock, under the 200 s lock run out, and under that lock with a person typing.
+    /// </summary>
+    public const string P8 = "S1-P8-the-controls-a-window-and-a-program-of-its-own";
+
+    // Q223 (b) once more, the condition made explicit: P6's one loss came 249 s after the holder last took the foreground,
+    // every other trial within 90 s of it. Windows' lock may run from the last foreground change too, not from input alone.
+
+    /// <summary>
+    /// The promotion after a quiet spell: the person's window takes the foreground once, then nothing types and nothing
+    /// changes the foreground for 215 s, under Windows' default 200 s lock - two starts.
+    /// </summary>
+    public const string P9a = "S1-P9a-promotion-after-a-quiet-spell";
+
+    /// <summary>P9a under the test machine's own lock, which never runs out - one start.</summary>
+    public const string P9b = "S1-P9b-the-same-under-the-machines-lock";
+
+    /// <summary>
+    /// P9a with the person's window in a program of its own, as in use - another process than the one that calls Outlook,
+    /// which the test host hands the foreground to before the quiet spell - two starts.
+    /// </summary>
+    public const string P9c = "S1-P9c-with-the-person-in-another-process";
+
+    /// <summary>
+    /// One direct draft after a quiet spell, in an Outlook already promoted, and an Explorer displayed after one - whether a
+    /// draft that shows no window, or the user's own opening of Outlook, takes the foreground then.
+    /// </summary>
+    public const string P9d = "S1-P9d-a-direct-draft-and-a-display-after-a-quiet-spell";
+
+    // The quiet spells of P9a and P9b, after an input from long before, kept the foreground (0 of 3); P6's one loss came
+    // 248 s after the holder itself had been typed into. So the person types first, then the quiet spell runs.
+
+    /// <summary>P9a with the person typing into the test's own window for a second before each quiet spell - P6's loss replicated.</summary>
+    public const string P9e = "S1-P9e-the-person-typed-then-a-quiet-spell";
+
+    /// <summary>
+    /// P9e with the person's window in a program of its own, which receives the person's last input - as in use, where the
+    /// program a person types in and OutlookAI are different processes.
+    /// </summary>
+    public const string P9f = "S1-P9f-the-person-in-another-process-typed-then-a-quiet-spell";
+
     // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
 
     /// <summary>
@@ -1125,6 +1187,19 @@ public sealed record WordParagraphLook(
             ShapeWidth,
             ShapeHeight,
             TopBorder);
+    }
+}
+
+/// <summary>
+/// A document's own style as Word defines it - its name in the user's language, font, size and spacing: the yardstick
+/// Q222 (a)'s check holds the agent's text to (the draft's Normal style).
+/// </summary>
+public sealed record WordStyleFacts(string Name, string Font, double Size, double SpaceBefore, double SpaceAfter)
+{
+    /// <summary>One line describing the style.</summary>
+    public string Describe()
+    {
+        return string.Format(CultureInfo.InvariantCulture, "'{0}' {1} {2} pt, {3}/{4} pt", Name, Font, Size, SpaceBefore, SpaceAfter);
     }
 }
 

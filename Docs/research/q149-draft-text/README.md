@@ -128,6 +128,26 @@ In P1 to P5 a small window of the test's own takes the foreground before each dr
 program a person is typing in, and a hook on every foreground change of the desktop records where the
 foreground went during the draft and for how long it was not on that window.
 
+### Stage 5 - after the next decisions (2026-11-30)
+
+Decided on the maintainer's behalf on 2026-11-30: text written above a signature gets the document's Normal
+style (Q222 (a)), which the live draft tests now check; the one compose window per Outlook start stays (Q223
+(a)), and whether it takes the focus once Windows' default foreground lock has run out is measured once (Q223
+(b)). The test machines' lock time-out never runs out (2147483647 ms, stage 4), so these cells put Windows'
+default of 200 s in effect for themselves, for the session only, and put the old value back after.
+
+| Cell | What it does | n | Class |
+| --- | --- | --- | --- |
+| **P6** | P1's drafts with the 200 s lock in effect, after more than 200 s without input (215 s, waited for with nothing sent): the lock has run out, and Windows lets any program take the foreground | 3 starts x 4 | `LiveQ149WindowlessComposeTests` |
+| P6c | The control: P6 with a person typing throughout each draft, so the same lock is engaged | 1 start x 3 | the same |
+| P7 | P3's drafts under P6's lock and idle time, then the positive control: the displayed Explorer's own `Activate()` - Outlook's request for itself, as the promotion's is - under the lock run out and under the machine's own | 3, and 2 activations | the same |
+
+**Real focus loss**, for these cells: Windows deactivated the holder's window (`WM_ACTIVATE` inactive,
+`WM_KILLFOCUS` or `WM_ACTIVATEAPP`), or `GetForegroundWindow`, asked every 10 ms, named another window.
+Windows' foreground event alone does not count: stage 4 found it announcing changes it did not make. The
+holder belongs to the test process, which is also the product's COM client; in use the program a person
+types in and OutlookAI are different processes.
+
 ### What is not run, and why
 
 - The editor plan's A7, an in-process read through the add-in: whether the add-in loads in a COM-started
@@ -426,6 +446,75 @@ border (18 of 18 layouts).
 - **The guests' foreground lock time-out is 2147483647 ms** (`SPI_GETFOREGROUNDLOCKTIMEOUT`): it never
   runs out, where Windows' default is 200 s. Whether that is the guests' setting or Office LTSC 2024's
   doing is not known.
+
+### Stage 5: after the next decisions
+
+Measured on 2026-12-15 on `OutlookAI-Unindexed` from `CP-18B-FROZEN-CLOCK`. Every run below passed.
+
+| Cells | Run |
+| --- | --- |
+| P6, P6c, P7 | `20261215-194228-unindexed-c2fe074b3e0f` |
+| P6, P6c, P7, P8 | `20261215-201956-unindexed-36bd9f4a4c5a` |
+| P9a, P9b | `20261215-212723-unindexed-27c5766f298d` |
+| P9e, P9f | `20261215-220340-unindexed-52d63c688e00` |
+| Q222 (a)'s checks in `LiveSignatureTests` and `LiveDraftOptionsTests` | `20261215-210505-unindexed-36bd9f4a4c5a` |
+
+**Q222 (a): the text above a signature in the Normal style.** In all six checks the agent's text and the
+blank line under it were in the draft's Normal style - "Normal", Aptos 12 pt, 0 pt before and after - and
+the signature's first paragraph kept its own, "Normal (Web)" with 5 pt before and after: a new mail, a reply
+and a forward with the test signature, the reply after its signature was swapped and after one was added,
+and a new mail whose signature's first line is Courier New 9 pt red. That line kept its font, and the text
+above it came out in Aptos 12 pt, automatic colour.
+
+**The test machines' foreground lock.** Windows on the guests has 2147483647 ms in effect
+(`SPI_GETFOREGROUNDLOCKTIMEOUT`) while the user's profile holds 200000, Windows' default: something sets the
+value for the session, and the lock it sets never runs out. That answers stage 4's question about where the
+value comes from only as far as this: not the profile. The cells put 200000 in effect for themselves, read
+it back each time, and put the old value back.
+
+**The instruments see a real loss.** A second window of the test's own, which may take the foreground, took
+it for about 420 ms in 3 of 3 tries; the 10 ms poll saw it, and the holder counted one deactivation, one
+loss of the keyboard focus and one loss of activation each time.
+
+**What a lock that had run out did (P6, P6c, P7).** In the first two runs Windows announced Outlook's windows
+as the foreground in every promotion and most direct drafts, as in stage 4, and in all but one draft the
+foreground stayed where it was: 35 of 36 drafts under the 200 s lock, the 6 of P6c with a person typing among
+them. The one was P6's first promotion in the second run, 248 s after the holder had last been typed into and
+249 s after it had last taken the foreground: Outlook's hidden compose window took the foreground before
+anything showed, kept it while the window was on screen, and still held it, hidden and parked, after the
+draft: the holder deactivated, its keyboard focus gone, the poll on Outlook's window for the rest of the trial
+(2138 ms). Every other trial in these runs came within 90 s of the holder taking the foreground.
+
+**The controls (P7, P8).** The displayed Explorer's own `Activate()` moved nothing under either lock, not even
+an announcement, so it is no request for the foreground. The program of its own was refused the foreground in
+all 9 of its requests - under the machine's lock, under the 200 s lock after 25 minutes without input, and with
+a person typing - but each came within seconds of the holder taking the foreground, so that arm says nothing
+about a lock that had run out.
+
+**The quiet spells (P9).** So each measured step then waited until the person's window had held the foreground,
+untouched, and the desktop had had no input, for 215 s. No promotion took the foreground:
+
+| Cell | The person's window | Before the quiet spell | Promotions | Taken |
+| --- | --- | --- | --- | --- |
+| P9a | the test's own | last input 33 minutes before | 2 | 0 |
+| P9b, the machine's lock | the test's own | last input 29 minutes before | 1 | 0 |
+| P9e | the test's own | typed into for a second | 2 | 0 |
+| P9f | a program of its own | typed into for a second | 2 | 0 |
+
+**Q223 (b), then.** With Windows' default 200 s lock in effect, the one compose window per Outlook start took the
+foreground once in the 12 promotions made more than 200 s after the last input - once in the 7 made more than
+200 s after the foreground last changed too - and kept it on a hidden Outlook window.
+Four trials in which the person's window had the last input did not repeat it: two with the test's own window,
+as in that one (P9e), and two with a program of its own (P9f), so what made it happen is not known. Under the
+lock the test machines have in effect, which never runs out, no draft took the foreground in any run of stage 4
+or 5. P9c, and P9d's direct draft and displayed Explorer, were not run: with no loss in P9f there was nothing
+for them to place.
+
+**Found in stage 5.**
+
+- **A cold start now takes about 21 s to connect** (20.7 to 20.9 s in all 17 here), where stage 4 measured 2.3 to
+  4.1 s. That is deliberate: Q175 (a) has the product wait until Outlook is 20 s old before it opens a mailbox
+  (`OutlookStartPolicy.MinimumAgeMilliseconds`). Windows answered Responsive 0.1 to 0.2 s after the start request.
 
 ### Found on the way
 

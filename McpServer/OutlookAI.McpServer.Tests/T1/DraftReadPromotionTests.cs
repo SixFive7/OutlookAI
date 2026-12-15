@@ -35,6 +35,8 @@ public sealed class DraftReadPromotionTests
     [InlineData("LiveComposeDrafts.cs", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
     [InlineData("LiveComposeDrafts.cs", "private static (List<WordParagraphLook>? Look, string? Failure) ReadLookThrough(")]
     [InlineData("LiveOutlookTestMailer.cs", "public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
+    [InlineData("LiveOutlookTestMailer.cs", "public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
+    [InlineData("LiveOutlookTestMailer.cs", "private static object DraftEditorReadDirectly(")]
     [InlineData("LiveOutlookTestMailer.cs", "private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(")]
     public void TheLayoutReaders_NeverPromoteNorActivate(string file, string declaration)
     {
@@ -47,13 +49,23 @@ public sealed class DraftReadPromotionTests
 
     [Theory]
     [InlineData("LiveComposeDrafts.cs", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
-    [InlineData("LiveOutlookTestMailer.cs", "public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
+    [InlineData("LiveOutlookTestMailer.cs", "private static object DraftEditorReadDirectly(")]
     public void TheLayoutReaders_ReadTheEditorDirectly_AsTheProductsDirectRouteDoes(string file, string declaration)
     {
         string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource(file)), declaration, "    ", file));
 
         Assert.Contains("ReadEditor(", body, StringComparison.Ordinal);
         Assert.Contains("ComposeSurface.DirectReadBudgetMilliseconds", body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
+    [InlineData("public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
+    public void TheMailersLayoutReaders_HaveTheirEditorReadDirectly(string declaration)
+    {
+        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer.cs")), declaration, "    ", "LiveOutlookTestMailer.cs"));
+
+        Assert.Contains("DraftEditorReadDirectly", body, StringComparison.Ordinal);
     }
 
     [Fact]
