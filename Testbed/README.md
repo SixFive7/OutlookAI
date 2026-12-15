@@ -1402,19 +1402,23 @@ add-in's tests run: it is installed (E14). Before the baseline census the tripwi
 and that the automapped online entry of the same mailbox is neither watched nor a bystander
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
-**Office's grace, and the write tests (decision 206).** Office on the VM was never activated, and
-past its 30-day grace Outlook there creates no item through its object model: on 2026-11-17 every test
-that seeds a mail or makes a draft failed at its first item, and from then until 2026-11-18 the runner
-typed only the tests that write nothing. On 2026-11-18 the grace was re-armed once with Office's own
-`OSPPREARM.EXE` (206 (a), runbook §4.4a): 30 days, to 2026-12-18, two re-arms left. A draft was made
-at once, and the runner types the write filter above again. Once the grace runs out again the write
-tests fail at their first item: until it is re-armed, narrow a run with `-FilterSuffix '&Writes=Nothing'`
-to
+**Office's grace, and the write tests (decisions 206 and 220).** Office on the VM was never activated,
+and past its 30-day grace Outlook there creates no item through its object model: on 2026-11-17 every
+test that seeds a mail or makes a draft failed at its first item. The grace was re-armed with Office's
+own `OSPPREARM.EXE` on 2026-11-18 (206 (a)) and on 2026-12-15 (220 (a)): 30 days, to about 2027-01-14,
+one re-arm left (runbook §4.4a), and after it a volume key that the maintainer supplies (220 (c)).
+**The runner reads the licence on every run** (220 (a)), after the preflight, with the query of
+`MEDIA.md`: the summary's `licence` line gives the days left, the day the grace ends and the re-arms
+left, and summary.json's `officeLicence` the same. Past the grace a run keeps to the tests that write
+nothing - its filter with `&Writes=Nothing`, for the derived one
 `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Writes=Nothing`
-(`LiveRunFilters.ExchangeTestAccountWritesNothing`). To re-arm: a lease, then, over PowerShell Direct
-(elevated), `& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'` - "Microsoft Office rearm
-successful." - and Outlook restarted with `host/Restart-Guest.ps1 -Execute`. The licence query in
-`MEDIA.md` reads the state; `SoftwareLicensingProduct.RemainingAppReArmCount` is the count.
+(`LiveRunFilters.ExchangeTestAccountWritesNothing`) - and its first line says NARROWED BY OFFICE'S
+LICENCE. A licence it could not read - no row, as while the licensing service starts - leaves the filter
+as it is, and the line says NOT READ. To re-arm: a lease, then, over PowerShell Direct (elevated),
+`& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'` - "Microsoft Office rearm successful." -
+and, if the grace had run out, Outlook restarted with `host/Restart-Guest.ps1 -Execute`; then a
+checkpoint, made the resting one (E15, E17). `SoftwareLicensingProduct.RemainingAppReArmCount` is the
+count.
 
 **The one write the bystander ever gets: its confirmed leftover (Q138, 2026-11-18).** The maintainer
 confirmed the one tagged item the workstation years left in the bystander's Sent Items by its EntryID,
