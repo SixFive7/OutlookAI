@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 
@@ -52,7 +53,7 @@ public sealed class StoreWalkerTests
 
         Assert.Equal(3, slots.Count);
         Assert.False(slots[0].Opened);
-        Assert.Equal(hresult, StoreOpenFailures.HResultOf(slots[0].OpenFailure));
+        Assert.Equal(hresult, ComObjects.HResultOf(slots[0].OpenFailure));
         Assert.True(slots[1].Opened);
         Assert.True(slots[2].Opened);
     }
@@ -183,10 +184,17 @@ public sealed class StoreWalkerTests
     {
         Assert.Equal("it answered COMException 0x800401E3", StoreOpenFailures.Describe("COMException 0x800401E3"));
         Assert.Equal("it answered ArgumentException", StoreOpenFailures.Describe("ArgumentException"));
-        Assert.Null(StoreOpenFailures.HResultOf("ArgumentException"));
-        Assert.Null(StoreOpenFailures.HResultOf("COMException 0x8004"));
-        Assert.Null(StoreOpenFailures.HResultOf(null));
-        Assert.Equal(LogonFailed, StoreOpenFailures.HResultOf("COMException 0x80040111"));
+        Assert.Null(ComObjects.HResultOf("ArgumentException"));
+        Assert.Null(ComObjects.HResultOf("COMException 0x8004"));
+        Assert.Null(ComObjects.HResultOf(null));
+        Assert.Equal(LogonFailed, ComObjects.HResultOf("COMException 0x80040111"));
+
+        // The one reader of the token: the draft tools find it inside a longer failure, so it is read there too,
+        // and never from fewer than eight digits or from digits that are not hexadecimal.
+        Assert.Equal(unchecked((int)0x800706BA), ComObjects.HResultOf("DraftNotStarted: COMException 0x800706BA"));
+        Assert.Null(ComObjects.HResultOf("COMException 0x8004011G"));
+        Assert.Null(ComObjects.HResultOf("COMException 0x 8004011"));
+        Assert.Equal(LogonFailed, ComObjects.HResultOf(ComObjects.DescribeFailure(new COMException("x", LogonFailed))));
     }
 
     // ============================================================== whose mailbox

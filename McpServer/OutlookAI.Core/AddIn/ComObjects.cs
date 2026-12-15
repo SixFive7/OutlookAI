@@ -12,6 +12,9 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class ComObjects
     {
+        /// <summary>What <see cref="DescribeFailure"/> writes before a COMException's eight hexadecimal digits.</summary>
+        private const string FailureHResultPrefix = "COMException 0x";
+
         /// <summary>Releases a COM reference; null and objects that are not COM objects are left alone.</summary>
         public static void Release(object? comObject)
         {
@@ -98,8 +101,27 @@ namespace OutlookAI.Core.AddIn
         public static string DescribeFailure(Exception ex)
         {
             return ex is COMException com
-                ? string.Format(CultureInfo.InvariantCulture, "COMException 0x{0:X8}", com.HResult)
+                ? string.Format(CultureInfo.InvariantCulture, FailureHResultPrefix + "{0:X8}", com.HResult)
                 : ex.GetType().Name;
+        }
+
+        /// <summary>
+        /// The HRESULT a failure <see cref="DescribeFailure"/> wrote carries - <c>COMException 0x80040111</c> carries
+        /// 0x80040111, also inside a longer message - or null when it names none. The one reader of that token: what a
+        /// store that would not open answered, and whether a draft failed because Outlook went away, are both read here.
+        /// </summary>
+        public static int? HResultOf(string? failure)
+        {
+            int at = failure == null ? -1 : failure.IndexOf(FailureHResultPrefix, StringComparison.Ordinal);
+            if (at < 0 || failure!.Length < at + FailureHResultPrefix.Length + 8)
+            {
+                return null;
+            }
+
+            return uint.TryParse(
+                    failure.Substring(at + FailureHResultPrefix.Length, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint value)
+                ? unchecked((int)value)
+                : null;
         }
     }
 }
