@@ -267,7 +267,9 @@ namespace OutlookAI.Core.AddIn
     /// <b>The same rules as BrowserAI's passes.</b> Install and update register: an absent entry is
     /// added, an entry of ours naming another file - an older install's - is pointed at this one, an
     /// entry of ours naming this install is left exactly as it is, and an entry OutlookAI did not write
-    /// is never touched. Uninstall removes only an entry of ours. <b>Settings' Register passes no
+    /// is never touched. "Naming this install" is RegisterAI's comparison of the command as written,
+    /// case aside: this install's server in forward slashes is ours-stale and written again, which drops
+    /// what a person set on it (measured 2026-12-15). Uninstall removes only an entry of ours. <b>Settings' Register passes no
     /// <c>--replace</c></b>, where BrowserAI's page does: <c>codex mcp add</c> builds a fresh entry, so a
     /// rewrite drops whatever a person set on it - its startup and tool timeouts and its tool approval
     /// mode among them (measured 2026-12-15 at codex-cli 0.166.0-alpha.6) - and a current entry needs
