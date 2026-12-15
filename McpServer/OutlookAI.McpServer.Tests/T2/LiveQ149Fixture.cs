@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -7,13 +8,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// Shared state for the Q149 (d) measurement (<see cref="LiveCollections.ComposeSurface"/>): the settings, the
 /// count tripwire's baseline (every guarded collection passes the funnel), the run marker every subject
-/// carries, the EntryID allowlist, the Signatures-directory snapshot (the measurement makes one test
-/// signature, D38), the product's MailService for the cells that compare against it, and the gate that
-/// keeps the whole measurement out of any run that did not select it alone.
+/// carries, the EntryID allowlist, the Signatures-directory snapshot and its registry half (the measurement and
+/// the hunt make test signatures: D38, Q147), the product's MailService for the cells that compare against it, and
+/// the gate that keeps the whole measurement out of any run that did not select it alone.
 /// <para>
 /// Its teardown deletes what the run created by EntryID, runs the tested artifact sweep over every watched
 /// store (so a narrowed run still PROVES zero tagged artifacts - the runner reads its lines), checks the
-/// user's signatures are bit-identical, and hands the collection to the count tripwire.
+/// user's signatures are bit-identical and every signature setting as it was, says so in one line, and hands
+/// the collection to the count tripwire.
 /// </para>
 /// </summary>
 public sealed class LiveQ149Fixture : IDisposable
@@ -29,6 +31,7 @@ public sealed class LiveQ149Fixture : IDisposable
         ShouldRun = Q149RunGate.ShouldRun(LiveTierRunPlan.Current);
         Run = new Q149Run(Settings, "q9" + Guid.NewGuid().ToString("N").Substring(0, 14), line => _output?.WriteLine(line));
         SignatureSnapshot = SignatureDirectorySnapshot.Capture();
+        SignatureRegistry = SignatureRegistrySnapshot.Capture();
 
         // Q180 (b): every start of Outlook while the measurement runs is logged, whoever causes it.
         _starts = ShouldRun ? new Q180StartObserver() : null;
@@ -42,6 +45,9 @@ public sealed class LiveQ149Fixture : IDisposable
     public bool ShouldRun { get; }
 
     public SignatureDirectorySnapshot SignatureSnapshot { get; }
+
+    /// <summary>Pre-collection snapshot of every signature setting in the registry (Q147: put back, or the run fails).</summary>
+    public SignatureRegistrySnapshot SignatureRegistry { get; }
 
     /// <summary>The product's own service - created on first use, against whatever Outlook runs then.</summary>
     public MailService Service => _service ??= MailService.CreateDefault();
@@ -90,7 +96,19 @@ public sealed class LiveQ149Fixture : IDisposable
             ReleaseService();
             try
             {
-                SignatureSnapshot.VerifyRealSignaturesUntouched();
+                // D38 and Q147: the files outside the test prefix bit-identical, and every signature setting as it
+                // was - the registry checked even when the files are not. The line says both held.
+                try
+                {
+                    SignatureSnapshot.VerifyRealSignaturesUntouched();
+                }
+                finally
+                {
+                    SignatureRegistry.VerifySettingsUntouched();
+                }
+
+                Console.WriteLine("q149: signature guard held - the Signatures folder outside '" + SignatureCatalog.TestSignaturePrefix
+                    + "' bit-identical and every signature setting in the registry as before the collection");
             }
             finally
             {
