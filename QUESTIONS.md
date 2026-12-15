@@ -375,8 +375,8 @@ spelling".** See the decision log below.
 questions it did not decide itself under his rule (the next entry), and on 2026-12-15 he answered
 them. The questions as he saw them, each with its primer, options and recommendation, are in
 `.work\open-questions-2026-11-18.md` of his checkout, which is gitignored, so not in a clone; the
-letters below are that 2026-11-30 wording's, which for Q220, Q234 and Q241 differs from the earlier
-wording the next entry uses. His answers reached this record as the coordinator relayed them, and
+letters below are that 2026-11-30 wording's, and for Q220, Q234 and Q241 they differ from the
+2026-11-23 wording's. His answers reached this record as the coordinator relayed them, and
 only his combined answer to Q225, Q226 and Q231 is quoted, word for word. Where his words leave a
 point open, the coordinator's reading is recorded too, as the chat's. Q246 is new and open.
 
@@ -459,9 +459,10 @@ point open, the coordinator's reading is recorded too, as the chat's. Q246 is ne
   merged, clean agent worktrees with their branches, each checked just before it went. 13 more were
   merged and clean, but a committed document - mostly the testbed runbook - points at them or at
   evidence inside them: console captures, a measurement and crash-repro dumps from 3 and 4 October,
-  whose results the runbook states. A 14th folder was a broken leftover git no longer tracks. Options:
-  (a) remove the 13 with their branches and the broken folder, each checked again just before it goes
-  - recommended; (b) move the cited evidence into the main checkout's `.work` first; (c) keep them.
+  whose results the runbook states. A 14th folder was a broken leftover git no longer tracks.
+  Options: (a) remove the 13 with their branches and the broken folder, each checked again just
+  before it goes - recommended; (b) move the cited evidence into the main checkout's `.work` first;
+  (c) keep them.
   **His answer: (a).** The documents' pointers to that October evidence then lead nowhere.
 - **Q245 - the two agent worktrees whose commits never reached master.** Both are from 3 October. One
   holds 2 commits of unit tests: one pins the write paths only Exchange uses, the other makes a
