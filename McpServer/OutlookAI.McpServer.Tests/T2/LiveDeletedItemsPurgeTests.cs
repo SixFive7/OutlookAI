@@ -22,7 +22,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/> - the purge
 /// <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/> runs, pinned the same way, by the long-term EntryID read
 /// afresh from Deleted Items AND the exact subject - and must read back gone: no row left with its subject, and
-/// Deleted Items one item lighter. Whatever the first leaves is this run's, and the run's sweep takes it by its marker.
+/// Deleted Items one item lighter. At the end, pass or fail, the sweep's own path takes back every item of this test by
+/// its marker - which purges from Deleted Items with items it takes from the folder itself - and none may be left: a
+/// third reading of the same question, and the test's own cleanup, whatever filter the run has.
 /// </para>
 /// <para>
 /// Content-free (S4): counts and yes-or-no comparisons of ids, never an id or another item's subject.
@@ -47,7 +49,34 @@ public sealed class LiveDeletedItemsPurgeTests
     {
         string hub = _fixture.Settings.TestHubStoreDisplayName;
         string marker = LiveRunMarker.ForFixture("q219");
+        Exception? cleanupFailure = null;
+        int left = -1;
+        try
+        {
+            TryThePurge(hub, marker);
+        }
+        finally
+        {
+            try
+            {
+                int swept = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(hub, marker);
+                left = LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker);
+                _output.WriteLine("cleanup by the sweep's path: " + swept.ToString(CultureInfo.InvariantCulture)
+                    + " deletion(s), " + left.ToString(CultureInfo.InvariantCulture) + " item(s) of this test left");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.Runtime.InteropServices.COMException)
+            {
+                cleanupFailure = ex;
+                _output.WriteLine("cleanup by the sweep's path failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
 
+        Assert.True(cleanupFailure == null, "the cleanup of this test's items failed: " + cleanupFailure?.Message);
+        Assert.True(left == 0, left.ToString(CultureInfo.InvariantCulture) + " item(s) of this test are left in the test account after its cleanup");
+    }
+
+    private void TryThePurge(string hub, string marker)
+    {
         // Run 10's sequence: moved to Deleted Items, then Delete() on the copy the move handed back. Reported, never failed.
         string replaySubject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial, run 10 sequence");
         string replayId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, replaySubject, "q219 purge trial " + marker, Array.Empty<string>());

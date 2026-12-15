@@ -8,9 +8,9 @@
 
 .DESCRIPTION
     RUN ON A GUEST, in session 1 through Testbed/guest/Register-InteractiveTask.ps1 -RunLevel Limited,
-    with Outlook ALREADY RUNNING: it attaches to that Outlook and never starts one. On the Exchange VM
-    a start past Office's activation grace raises the activation wizard, and a start is not what is
-    being measured. Windows PowerShell 5.1.
+    with Outlook ALREADY RUNNING: it attaches to that Outlook and, unless -StartWithNoWindow asks for a
+    cold read (below), never starts one. On the Exchange VM a start past Office's activation grace raises
+    the activation wizard, so start it so only inside the grace. Windows PowerShell 5.1.
 
     -Section Roots (written for option (b) of the uncached Exchange store's ID). A store's ID is S and the
     provider UID at bytes 4..19 of its top folder's entry id - except an Exchange store Outlook does not
@@ -24,12 +24,14 @@
     (Docs/live-tier-on-the-vm.md section 4.4a) - one mailbox in two entries.
 
     -StartWithNoWindow (Q216 (5), decided 2026-11-30 on the maintainer's behalf: a cold read). When no Outlook
-    runs in this session, the probe starts one as the MCP server does - through Outlook's class factory, so that
-    COM starts it with -Embedding, on the default profile and with no window (Connect-RunningOutlook,
-    ScriptHelpers.ps1) - and reads nothing but the store count, once a second, until the profile's store list
-    has stood still for 20 s (at most 180 s): Outlook adds the mailboxes Exchange maps in as it starts. Then it
-    reads every store once, and that first read is a COLD one, as nothing has held any top folder open: the
-    Roots lines give it as rootColdMs and storeColdMs. Without the switch it never starts an Outlook.
+    runs in this session, the probe starts one through Outlook's class factory, as the MCP server's
+    OutlookAutomation.CreateApplication does, so that COM starts it with -Embedding, with no window
+    (Connect-RunningOutlook, ScriptHelpers.ps1); then, as OutlookComSession does, the namespace and its Logon on the
+    default profile. In place of the server's settle wait (OutlookStartGuard) it reads nothing but the store count,
+    once a second, until the profile's store list has stood still for 20 s (at most 180 s): Outlook adds the
+    mailboxes Exchange maps in as it starts. Then it reads every store once, and that first read is a COLD one, as
+    nothing has held any top folder open: the Roots lines give it as rootColdMs and storeColdMs. Without the switch
+    it never starts an Outlook.
 
     -HostCut <folder> (the same decision's second half: a read with the server unreachable). After the Roots
     section the probe writes roots-done.txt into the folder and waits, up to -HostCutWaitSeconds, for the host's
@@ -357,6 +359,11 @@ if ($startedHere) { Out-Line ('started Outlook with no window through its class 
 else { Out-Line ('attached through the ' + $(if ($attach.Via -eq 'RunningObjectTable') { 'Running Object Table' } else { 'class factory' })) }
 
 $ns = $outlook.GetNamespace('MAPI')
+# An Outlook this probe started is logged on as the product's session logs on one it started: the default profile,
+# no dialog (OutlookComSession).
+if ($startedHere) {
+    try { $ns.Logon([Type]::Missing, [Type]::Missing, $false, $false) } catch { Out-Line ('LOGON ' + (Get-HResult $_) + ' - read on regardless') }
+}
 # The namespace's connection mode and offline flag, every account's mode by position, and the explorers.
 function Get-NamespaceStateLine([string] $Label) {
     $explorers = -1
