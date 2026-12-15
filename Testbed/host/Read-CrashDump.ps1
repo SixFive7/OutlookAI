@@ -766,58 +766,46 @@ function New-SelfTestDump {
 }
 
 function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    function Check([string] $What, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected; $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else { $script:stFailures.Add("$What : expected [$e], got [$a]"); Write-Host "  FAIL $What - expected [$e], got [$a]" }
-    }
+    Start-SelfTest
     Write-Host "Read-CrashDump.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). An in-memory dump; no file, no process."
     Import-CrashDumpReader
     $d = New-Object OutlookAICrashDump.Dump(, (New-SelfTestDump))
-    Check 'the header: a full-memory minidump with six streams' 'True|6' @((($d.Flags -band 2) -ne 0), $d.Streams.Count)
-    Check 'the system: Windows 10.0.26100, x64' '10|0|26100|9' (@($d.OsMajor, $d.OsMinor, $d.OsBuild, $d.Architecture) -join '|')
-    Check 'the process id' 4242 $d.ProcessId
-    Check 'one module, by its file name' 'wwtest.dll' $d.Modules[0].ShortName
-    Check 'its version from VS_FIXEDFILEINFO' '16.0.17932.20036' $d.Modules[0].Version
-    Check 'its export, read from the image in memory' 'DoWork' $d.Modules[0].Exports[0].Value
-    Check 'its .pdata, both functions' 2 $d.Modules[0].FunctionBegin.Length
-    Check 'the exception: an access violation on thread 77' '3221225477|77' (@($d.ExceptionCode, $d.ExceptionThread) -join '|')
-    Check 'an address inside an exported function is named by it' 'wwtest.dll!DoWork+0x10' ($d.Describe([uint64]0x7FF600002010))
-    Check 'one inside an unexported function is named by module, RVA and function start' 'wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' ($d.Describe([uint64]0x7FF60000220A))
-    Check 'one outside every module is a bare address' '0x0000000000001234' ($d.Describe([uint64]0x1234))
-    Check 'RTTI names the object a register points at' 'CTestDocument [wwtest.dll]' ($d.ClassOf([uint64]0x0000020000001000))
-    Check 'and nothing for a pointer that is no object' '' ([string]$d.ClassOf([uint64]0x0000009F00000000))
-    Check 'a decorated name in a namespace is undecorated' 'NS::CFoo' ([OutlookAICrashDump.Dump]::Undecorate('.?AVCFoo@NS@@'))
-    Check 'a template is left decorated rather than guessed' '.?AV?$CList@H@@' ([OutlookAICrashDump.Dump]::Undecorate('.?AV?$CList@H@@'))
-    Check 'E8 rel32 is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0, 0xE8, 1, 2, 3, 4)))
-    Check 'FF 15 disp32 is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0xFF, 0x15, 1, 2, 3, 4)))
-    Check 'FF D0 (call rax) is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0, 0, 0, 0, 0xFF, 0xD0)))
-    Check 'a plain mov is not' $false ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0x48, 0x8B, 0x45, 0x10, 0x90, 0x90, 0x90)))
+    Assert-SelfTestEqual 'the header: a full-memory minidump with six streams' @('True', '6') @((($d.Flags -band 2) -ne 0), $d.Streams.Count)
+    Assert-SelfTestEqual 'the system: Windows 10.0.26100, x64' '10|0|26100|9' (@($d.OsMajor, $d.OsMinor, $d.OsBuild, $d.Architecture) -join '|')
+    Assert-SelfTestEqual 'the process id' 4242 $d.ProcessId
+    Assert-SelfTestEqual 'one module, by its file name' 'wwtest.dll' $d.Modules[0].ShortName
+    Assert-SelfTestEqual 'its version from VS_FIXEDFILEINFO' '16.0.17932.20036' $d.Modules[0].Version
+    Assert-SelfTestEqual 'its export, read from the image in memory' 'DoWork' $d.Modules[0].Exports[0].Value
+    Assert-SelfTestEqual 'its .pdata, both functions' 2 $d.Modules[0].FunctionBegin.Length
+    Assert-SelfTestEqual 'the exception: an access violation on thread 77' '3221225477|77' (@($d.ExceptionCode, $d.ExceptionThread) -join '|')
+    Assert-SelfTestEqual 'an address inside an exported function is named by it' 'wwtest.dll!DoWork+0x10' ($d.Describe([uint64]0x7FF600002010))
+    Assert-SelfTestEqual 'one inside an unexported function is named by module, RVA and function start' 'wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' ($d.Describe([uint64]0x7FF60000220A))
+    Assert-SelfTestEqual 'one outside every module is a bare address' '0x0000000000001234' ($d.Describe([uint64]0x1234))
+    Assert-SelfTestEqual 'RTTI names the object a register points at' 'CTestDocument [wwtest.dll]' ($d.ClassOf([uint64]0x0000020000001000))
+    Assert-SelfTestEqual 'and nothing for a pointer that is no object' '' ([string]$d.ClassOf([uint64]0x0000009F00000000))
+    Assert-SelfTestEqual 'a decorated name in a namespace is undecorated' 'NS::CFoo' ([OutlookAICrashDump.Dump]::Undecorate('.?AVCFoo@NS@@'))
+    Assert-SelfTestEqual 'a template is left decorated rather than guessed' '.?AV?$CList@H@@' ([OutlookAICrashDump.Dump]::Undecorate('.?AV?$CList@H@@'))
+    Assert-SelfTestEqual 'E8 rel32 is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0, 0xE8, 1, 2, 3, 4)))
+    Assert-SelfTestEqual 'FF 15 disp32 is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0xFF, 0x15, 1, 2, 3, 4)))
+    Assert-SelfTestEqual 'FF D0 (call rax) is a call' $true ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0, 0, 0, 0, 0, 0xFF, 0xD0)))
+    Assert-SelfTestEqual 'a plain mov is not' $false ([OutlookAICrashDump.Walker]::FollowsCall([byte[]](0x48, 0x8B, 0x45, 0x10, 0x90, 0x90, 0x90)))
     $scan = @([OutlookAICrashDump.Walker]::Scan($d, [uint64]0x0000009F00000000, [uint64]0x0000009F00000100, 8))
-    Check 'the stack scan finds the return address after the CALL' 'wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' (@($scan | ForEach-Object { $_.Text }) -join '|')
+    Assert-SelfTestEqual 'the stack scan finds the return address after the CALL' 'wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' (@($scan | ForEach-Object { $_.Text }) -join '|')
     $stop = $null
     $frames = @([OutlookAICrashDump.Walker]::Unwind($d, $d.Context(1232 * 0 + $d.ExceptionContextRva, 1232), 8, [ref]$stop))
-    Check 'dbghelp unwinds the exception context: the faulting function, then its caller' 'wwtest.dll!DoWork+0x10|wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' ((@($frames | Select-Object -First 2 | ForEach-Object { $_.Text })) -join '|')
+    Assert-SelfTestEqual 'dbghelp unwinds the exception context: the faulting function, then its caller' 'wwtest.dll!DoWork+0x10|wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' ((@($frames | Select-Object -First 2 | ForEach-Object { $_.Text })) -join '|')
     $report = [OutlookAICrashDump.Report]::Build($d, 4)
-    Check 'the report names the fault' $true ($report.Contains('EXCEPTION  access violation (0xC0000005)') -and $report.Contains('WRITING 0x0000000000000018 - a null (or near-null) pointer'))
-    Check 'and the class rcx points at' $true $report.Contains('rcx 0x0000020000001000  -> object of class CTestDocument [wwtest.dll]')
+    Assert-SelfTestEqual 'the report names the fault' $true ($report.Contains('EXCEPTION  access violation (0xC0000005)') -and $report.Contains('WRITING 0x0000000000000018 - a null (or near-null) pointer'))
+    Assert-SelfTestEqual 'and the class rcx points at' $true $report.Contains('rcx 0x0000020000001000  -> object of class CTestDocument [wwtest.dll]')
     $threw = $false; try { New-Object OutlookAICrashDump.Dump(, [byte[]](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)) | Out-Null } catch { $threw = $true }
-    Check 'a file that is no minidump is refused' $true $threw
+    Assert-SelfTestEqual 'a file that is no minidump is refused' $true $threw
 
-    Write-Host ''
-    if ($script:stFailures.Count -gt 0) {
-        Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
-        $script:stFailures | ForEach-Object { Write-Host "  $_" }
-        return 1
-    }
-    Write-Host "SelfTest: $($script:stChecks) passed, 0 failed."
-    return 0
+    return (Complete-SelfTest)
 }
+
+# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
+# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
