@@ -408,8 +408,12 @@ What the measurement below found left behind is now prevented by a **per-user se
 `T1/OutlookSessionRegistryTests`, are `SessionRegistryRules`).
 
 - **Every COM session joins it** when it connects - an OUTLOOK.EXE identified by its id and start time,
-  the session by its process, a sequence number and whether its connect started that Outlook - and
-  **leaves it** in `Dispose`. A session whose process is gone is pruned by the next change anyone makes.
+  the session by its process and a sequence number - and **leaves it** in `Dispose`. A session whose
+  process is gone is pruned by the next change anyone makes. Who started an Outlook is not in it: the
+  start record says that (`OutlookStartRecord.StarterOf`), and `outlook_health`'s start and sessions
+  blocks both read that one note (227 (c), decided 2026-11-30). The connection that starts Outlook
+  writes it under the start lock once `Outlook.Application` has been created and the new OUTLOOK.EXE
+  is seen, before its settle wait, with its server's process and its own.
 - **No pin at connect** (Q175 (b)). The pin is made by the first compose that needs one
   (`EnsureComposeSurfacePin`, from new_draft, the reply and forward tools and update_draft), under the
   lock, only when Outlook has no Explorer, and **recorded by its window handle**. A recorded pin whose

@@ -2935,7 +2935,11 @@ its mailbox tests on, and change nothing you install.
   recorded window that is still hidden is ever closed. `outlook_health` lists the sessions attached
   to Outlook, whether OutlookAI started it, the hidden window and who made it, and what will end
   Outlook, and calls a window that no session holds any more a problem, with File > Exit as the way
-  out.
+  out. Whether OutlookAI started it is the start record's answer, the same note the start block
+  reads: the list keeps none of its own, so the two blocks cannot disagree, also when the starting
+  connection hung in its settle wait or its logon, before it joined the list. That note now names
+  the process whose connection started Outlook besides its server, which marks that session's row.
+  Decided on 2026-11-30 (227 (c)).
 
 - 🐛 **A reply's or forward's text and signature sit above the quoted message, not under its line.**
   `Reply()` and `Forward()` leave two empty paragraphs above the quoted message's header block for

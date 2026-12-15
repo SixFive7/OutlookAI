@@ -304,7 +304,7 @@ namespace OutlookAI.Core.Com
                 start,
                 observation.Windows.HasVisibleWindow,
                 observation.Windows.HasVisibleWindow || aboutThis(windowSeenNote),
-                aboutThis(startedNote) ? startedNote!.ServerProcessId : null,
+                OutlookStartRecord.StarterOf(startedNote, pid, start)?.ServerProcessId,
                 aboutThis(notRespondingNote) ? notRespondingNote!.AtUtc : (DateTime?)null,
                 connectAboutThis ? connect : null,
                 observation.ConnectLockHeldElsewhere,
