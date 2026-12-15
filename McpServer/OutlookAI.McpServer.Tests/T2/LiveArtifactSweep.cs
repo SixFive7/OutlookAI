@@ -54,7 +54,8 @@ public static class LiveArtifactSweep
 
     /// <summary>
     /// The post-suite proof (S3) both sweeping suites run - LiveDraftTests and LiveSendTests, also run explicitly
-    /// after the full suite: NO item tagged as a test artifact, from this or any earlier run, remains in
+    /// after the full suite - and LiveScanAcrossRestartTests ends with, because it writes in the Lifecycle collection,
+    /// after both: NO item tagged as a test artifact, from this or any earlier run, remains in
     /// Drafts/Inbox/Sent/Outbox/Deleted or the SYNC ISSUES subtree (Sync Issues, Conflicts, Local Failures, Server
     /// Failures - widened in soak fix 15 after a tagged item was found stranded in the hub's Local Failures folder,
     /// where nothing had ever swept) of ANY store. Self-send copies of earlier collections can MATERIALIZE with lag

@@ -887,10 +887,16 @@ namespace OutlookAI.Core.Services
             {
                 // The COM tree is needed only for a delegate FOLDER scope: to map the
                 // requested subtree onto the flat leaf names it contains, and to spot
-                // leaf names the flat namespace merges.
+                // leaf names the flat namespace merges. The folder and the tree as NAMES: a
+                // delegate folder whose name holds '/', or begins or ends with a space, is filed
+                // flat under that whole name, which a joined path split again cannot say. A tree
+                // from a producer that gave only joined paths is read the old way.
                 ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(store);
-                return FolderScopeResolver.ForDelegateStore(
-                    delegateScopes[0].Scope, folder, includeSubfolders, tree?.Paths, tree?.Incomplete ?? false);
+                IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
+                    ? null
+                    : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();
+                return FolderScopeResolver.ForDelegateStoreSegments(
+                    delegateScopes[0].Scope, folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
             }
 
             // NOTHING IN THE INDEX ADDRESSES THIS STORE - a store the profile HAS (it was named by its ID,

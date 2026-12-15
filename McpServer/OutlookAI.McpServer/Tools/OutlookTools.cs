@@ -1394,9 +1394,14 @@ public static partial class OutlookTools
         catch (Exception ex) when (ex is COMException || IsLostSession(ex))
         {
             string? failedIn = ComHostRequestContext.LastOperationName;
+            string failure = string.Format(CultureInfo.InvariantCulture, "{0} 0x{1:X8}", ex.GetType().Name, ex.HResult);
             return Error(
                 "ComFailure",
-                string.Format(CultureInfo.InvariantCulture, "{0} 0x{1:X8}", ex.GetType().Name, ex.HResult),
+                // Q234 (b): a draft whose Outlook went away - its session already let go, or the call disconnected - is
+                // told so in the sentence the draft tools give when the same failure reaches them inside the call.
+                ComSessionOperations.MakesADraft(failedIn) && ComGateway.IsDisconnectException(ex)
+                    ? MailService.DescribeOutlookWentAway(failure)
+                    : failure,
                 ComFailureAdvice(failedIn),
                 outcome: failedIn == null ? null : MutationOutcome.ForInterrupted(failedIn));
         }

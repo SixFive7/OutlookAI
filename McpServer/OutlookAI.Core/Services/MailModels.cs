@@ -164,8 +164,11 @@ namespace OutlookAI.Core.Services
         public bool ResumeWithinFolder { get; set; }
 
         /// <summary>
-        /// The inclusive received-date bound the next page restricts on, when the folder's
-        /// table sorted. Absent on the other two rungs, which have no date to resume from.
+        /// The received-date bound the next page restricts on, when the folder's table sorted:
+        /// mail received BEFORE it. It is the second after the scan's cursor, so that every mail
+        /// of the cursor's own second is read again - the next page by token tells the ones it
+        /// already returned apart by id (Q229 (a)) - and it is what a hand resume passes as
+        /// <c>before</c>. Absent on the other two rungs, which have no date to resume from.
         /// </summary>
         public DateTime? ResumeCursorUtc { get; set; }
 
@@ -218,7 +221,13 @@ namespace OutlookAI.Core.Services
         /// <summary>The store's ID (Q133), read off the hit's own entry id; absent when that does not carry one.</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>Folder path within the store ('/'-separated; leaf name for live hits) - for reading only.</summary>
+        /// <summary>
+        /// The folder within the store, its names from the store's top down joined by '/' - for reading
+        /// only; <see cref="FolderId"/> is its address. The same form for every tier: index, live
+        /// (gap-sweep), exhaustive and conversation hits, as list_folders and read print a folder. A
+        /// delegate (shared) mailbox's index hit names only the folder itself, which is all that mailbox's
+        /// index records.
+        /// </summary>
         public string? Folder { get; set; }
 
         /// <summary>

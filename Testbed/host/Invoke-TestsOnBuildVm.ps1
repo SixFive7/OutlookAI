@@ -746,7 +746,7 @@ function Invoke-SelfTest {
     Check 'OutlookAI-Build keeps the lock every runner took before the pool, so older checkouts'' runs and these exclude each other' 'runner.lock|runner.owner.json' "$($lockNames.Lock)|$($lockNames.Owner)"
     $lockNames = Get-BuildRunnerLockNames 'OutlookAI-Build2'
     Check 'a clone has a lock and an owner file of its own' 'runner.OutlookAI-Build2.lock|runner.OutlookAI-Build2.owner.json' "$($lockNames.Lock)|$($lockNames.Owner)"
-    Check 'another member starts only with its memory and the reserve to spare' 'True|False|False' ('{0}|{1}|{2}' -f (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 22GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 21GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes -1 -ReserveBytes 16GB))
+    Check 'the gate''s memory budget fits a VM only with the reserve to spare (TestbedLoad.ps1, 236 (d))' 'True|False|False' ('{0}|{1}|{2}' -f (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 22GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 21GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes -1 -ReserveBytes 16GB))
     Check 'the reserve kept for the maintainer is 16 GB' 16 ($TestbedHostReserveBytes / 1GB)
     Check 'OAI-BUILD as vmadmin in UTC is the guest a run expects' '' (Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone 'UTC')
     Check 'another computer is refused' $true ((Get-GuestRefusal -Computer 'OAI-INDEXED' -User 'vmadmin' -TimeZone 'UTC') -like "*not 'vmadmin' on 'OAI-BUILD'*")
@@ -1126,15 +1126,18 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 
     Write-Host ''
     Write-Host '== a run that waits asks Hyper-V nothing (2026-11-18, TestbedPool.ps1) =='
+    $poolTextForAlive = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
     Check 'a waiting run looks again at most every 30 s; a running one asks its guest every 15 s and a heartbeat every 2 s' '30|15|2' "$TestbedWaitSeconds|$TestbedGuestPollSeconds|$TestbedHeartbeatSeconds"
     $enterPoolVm = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Enter-PoolVm' }, $true))
     $body = ''
     if ($enterPoolVm.Count -eq 1) { $body = $enterPoolVm[0].Body.Extent.Text }
     $at = @{}
-    foreach ($mark in @('Get-PoolVms $Candidates', 'Find-PoolVm $Candidates[$i]', '$ticket = Join-TestbedQueue', 'while ($true)', '$ahead = Get-TestbedQueueTurn', 'Get-TestbedLease -VMName $name', '$available = Get-HostAvailableBytes', '[System.IO.File]::Open($script:lockPath', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }')) { $at[$mark] = $body.IndexOf($mark) }
-    Check 'which members are on this host, their ids and startup memory are asked once, before the queue is joined' $true ($at['Get-PoolVms $Candidates'] -ge 0 -and $at['Find-PoolVm $Candidates[$i]'] -gt $at['Get-PoolVms $Candidates'] -and $at['$ticket = Join-TestbedQueue'] -gt $at['Find-PoolVm $Candidates[$i]'] -and $at['while ($true)'] -gt $at['$ticket = Join-TestbedQueue'])
+    foreach ($mark in @('Get-PoolVms $Candidates', 'Find-PoolVm $Candidates[$i]', '$ticket = Join-TestbedQueue', 'while ($true)', '$ahead = Get-TestbedQueueTurn', 'Get-TestbedLease -VMName $name', '[System.IO.File]::Open($script:lockPath', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }')) { $at[$mark] = $body.IndexOf($mark) }
+    Check 'which members are on this host, their ids and virtual processors are asked once, before the queue is joined' $true ($at['Get-PoolVms $Candidates'] -ge 0 -and $at['Find-PoolVm $Candidates[$i]'] -gt $at['Get-PoolVms $Candidates'] -and $at['$ticket = Join-TestbedQueue'] -gt $at['Find-PoolVm $Candidates[$i]'] -and $at['while ($true)'] -gt $at['$ticket = Join-TestbedQueue'])
     Check 'and never in a turn: no Hyper-V call after the turns begin' $true ($body.LastIndexOf('Get-PoolVms') -lt $at['while ($true)'] -and $body.LastIndexOf('Find-PoolVm') -lt $at['while ($true)'] -and $body.IndexOf('Get-VM') -lt 0)
-    Check 'each turn reads its place in the queue, then a member''s lease, the host''s memory and the member''s lock' $true ($at['$ahead = Get-TestbedQueueTurn'] -gt $at['while ($true)'] -and $at['Get-TestbedLease -VMName $name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$available = Get-HostAvailableBytes'] -gt $at['Get-TestbedLease -VMName $name'] -and $at['[System.IO.File]::Open($script:lockPath'] -gt $at['$available = Get-HostAvailableBytes'])
+    Check 'each turn reads its place in the queue, then a member''s lease and the member''s lock - the memory is the gate''s budget, at the start (236 (d))' $true ($at['$ahead = Get-TestbedQueueTurn'] -gt $at['while ($true)'] -and $at['Get-TestbedLease -VMName $name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['[System.IO.File]::Open($script:lockPath'] -gt $at['Get-TestbedLease -VMName $name'] -and -not $body.Contains('Get-HostAvailableBytes') -and -not $body.Contains('MemoryStartup'))
+    $alive = [regex]::Match($poolTextForAlive, '(?s)function Test-TestbedTicketAlive \{.*?\n\}').Value
+    Check 'a run''s liveness is asked of its one process by its id, never by listing processes (238 (b))' $true ($alive.Contains('[System.Diagnostics.Process]::GetProcessById(') -and -not $alive.Contains('Get-Process'))
     Check 'between turns it sleeps on the testbed''s files, never on a timer of its own, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['[System.IO.File]::Open($script:lockPath'] -and $body.IndexOf('Start-Sleep') -lt 0 -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
     $memory = Get-HostAvailableBytes
     $poolText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
@@ -1432,13 +1435,12 @@ function Get-LockHolder([string] $OwnerFile) {
 }
 
 # A RUN TAKES WHICHEVER BUILD VM IS FREE (2026-11-17), AND WAITS FOR ONE ASKING HYPER-V NOTHING
-# (2026-11-18, TestbedPool.ps1's banner). Which members are on this host, their ids, the startup memory
-# of each but the first and the virtual processors of each are asked once, before the wait. Then the run
-# joins the queue, and each turn tries - in pool order - the members no run that queued before it wants.
-# A member is passed over while somebody holds a lease on it by hand (Set-TestbedLease.ps1, for
-# maintenance), while - any member but the first - the host lacks its startup memory and the reserve
-# TestbedPool.ps1 keeps for the maintainer, or while a run holds its lock: files and GlobalMemoryStatusEx,
-# no Hyper-V and no WMI in a turn at all. Once the lock is ours the lease is read again and taken in one
+# (2026-11-18, TestbedPool.ps1's banner). Which members are on this host, their ids and the virtual
+# processors of each are asked once, before the wait. Then the run joins the queue, and each turn tries - in
+# pool order - the members no run that queued before it wants. A member is passed over while somebody holds
+# a lease on it by hand (Set-TestbedLease.ps1, for maintenance), or while a run holds its lock: files only,
+# no Hyper-V and no WMI in a turn at all. Whether the host has the memory and the processors for it is the
+# gate's, decided at the start (TestbedLoad.ps1's budgets, 237 (a) and 236 (d)). Once the lock is ours the lease is read again and taken in one
 # step (Enter-TestbedLeaseClaim), so a lease taken by hand in between still holds the VM back. Between
 # turns the run sleeps until a lock's owner file, a lease, a ticket or the gate's switch changes, or 30 s
 # pass. What holds each member back is said once a minute, with since when. Returns the lock; $null when
@@ -1457,19 +1459,17 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $since = $null
     # What Hyper-V must say, said once, before the run waits: which members are on this host and their
     # ids - one narrow query - then, for each, its virtual processors, which the gate counts for the runs
-    # after this one, and for each but the first its startup memory, for the reserve.
+    # after this one.
     $ids = @{}
     foreach ($row in @(Get-PoolVms $Candidates)) { if (-not $ids.ContainsKey($row.Name)) { $ids[$row.Name] = $row.Id } }
     $here = @($Candidates | Where-Object { $ids.ContainsKey($_) })
     if ($here.Count -eq 0) { throw "no build VM of the pool is on this host ($($Candidates -join ', ')); Testbed/README.md section 1c builds OutlookAI-Build." }
-    $startupBytes = @{}
     $processors = @{}
     for ($i = 0; $i -lt $Candidates.Count; $i++) {
         if ($here -notcontains $Candidates[$i]) { continue }
         $found = @(Find-PoolVm $Candidates[$i])
         if ($found.Count -ne 1) { continue }
         $processors[$Candidates[$i]] = [int]$found[0].ProcessorCount
-        if ($i -gt 0) { $startupBytes[$Candidates[$i]] = [long]$found[0].MemoryStartup }
     }
     $ticket = Join-TestbedQueue -Run $runId -What "Invoke-TestsOnBuildVm run $runId, $Ref in $repo" -Candidates $here
     try {
@@ -1491,16 +1491,6 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     if ($ahead.ContainsKey($name)) { $why.Add("$name is wanted first by run $($ahead[$name]), queued before this one"); continue }
                     $lease = Get-TestbedLease -VMName $name
                     if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix) -and (Get-LeaseDecision $lease "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $why.Add("$name is leased by hand until $($lease.expiresUtc) - '$($lease.reason)'"); continue }
-                    if ($i -gt 0) {
-                        # The reserve: the startup memory read before the wait, the host's memory now - no WMI.
-                        if (-not $startupBytes.ContainsKey($name)) { $why.Add("$name is passed over: Hyper-V did not say its startup memory before the wait"); continue }
-                        $need = [long]$startupBytes[$name]
-                        $available = Get-HostAvailableBytes
-                        if (-not (Test-HostHasRoom -NeedBytes $need -AvailableBytes $available)) {
-                            $why.Add(("{0} waits for memory: the host has {1:N1} GB available, under its {2:N0} GB and the {3:N0} GB kept free" -f $name, ($available / 1GB), ($need / 1GB), ($TestbedHostReserveBytes / 1GB)))
-                            continue
-                        }
-                    }
                     Use-PoolVm $name
                     $held = $null
                     try { $held = [System.IO.File]::Open($script:lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
