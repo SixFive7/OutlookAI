@@ -317,6 +317,16 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- 📝 **Runbook section 4.15 records an Outlook crash that came with no compose window promoted.**
+  Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
+  Outlook at `mso40uiwin32client.dll+0x11DA7E`, in the product's forward with a signature right
+  after its reply, 5.7 s into the reply-signature test. Outlook had its window, so by its rule the
+  product took its direct route and promoted nothing; the forward was not that Outlook's first
+  draft; and the test read its drafts directly. The hunts had found the crash needs each draft
+  re-opened and promoted - this one did not need a promotion. No dump was written although dumps
+  were armed: event 1000 read `0xc0000005` and WER's report `IsFatal` -1, the signs of a crash
+  Windows reports from the kernel's callback, on which no local dump has been written.
+
 - 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
   The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.
   `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
@@ -3043,7 +3053,7 @@ its mailbox tests on, and change nothing you install.
   the new script's pin the line between them, the verdict and where the step stands. Runbook section 4.5c
   is the record; baking the same change into new frozen checkpoints waits for the next refreeze.
 
-- ✅ **The live tests read a draft's layout without promoting its window, the step Outlook's crash needs.**
+- ✅ **The live tests read a draft's layout without promoting its window.**
   Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
   hidden - is the step the mso40uiwin32client.dll crash on the test machines needs: a loop doing that
   and nothing else crashed Outlook on its 121st draft (runbook section 4.15), and the typed-text
@@ -3056,7 +3066,9 @@ its mailbox tests on, and change nothing you install.
   `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`, which reads one of
   the product's replies both ways and wants the same paragraphs, so the promotion stays exercised.
   T1 `DraftReadPromotionTests` holds the two readers to the direct read and every other promotion in
-  the live tests to that list. Decided by the coordinator on 2026-11-20.
+  the live tests to that list. Decided by the coordinator on 2026-11-20. On 2026-12-15 Outlook
+  crashed the same way in a suite run in which nothing was promoted (runbook section 4.15), so the
+  promotion is the step that set the crash off in the hunts, not one it cannot do without.
 
 - ✅ **The live pane test reads the draft only once the pane says which signature it chose.**
   The pane puts a chosen signature into the draft, then embeds its pictures, and only then says
