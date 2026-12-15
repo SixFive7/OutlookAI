@@ -1245,7 +1245,8 @@ namespace OutlookAI.Core.Services
                         + " h old - either the store is quiet or its index is behind. "
                     : "The index is very stale (" + hours + " h behind). ")
                 + "For correctness-critical queries search again with exhaustive:true (bounded COM scan, store + "
-                + "folder/after required) - it bypasses the index entirely.";
+                + "folder/after required). On a store with Instant Search that scan still matches whole-word terms "
+                + "through this same index; a term ending in * is matched by the store itself, as a substring.";
         }
 
         /// <summary>
@@ -1690,7 +1691,7 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            return "This scan matched the PLAIN-TEXT body property only - it bypasses the index, so it reads neither "
+            return "This scan matched the PLAIN-TEXT body property only, so it reads neither "
                 + "attachment content nor an HTML body Outlook would have rendered for you. Two consequences: a term "
                 + "sitting only inside an attachment is not matched here at all (the index tier is the only one that "
                 + "reads attachment text, and this mode does not use it), and a mail carrying an HTML body with no "
@@ -3023,9 +3024,41 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ exhaustive (Phase 3, D19)
 
         /// <summary>
-        /// exhaustive:true - folder/date-bounded COM scan that bypasses the index
-        /// entirely (ci_phrasematch DASL when Store.IsInstantSearchEnabled, LIKE
-        /// fallback). Bounding rules: store is required, plus a folder or an 'after'
+        /// The advice sentence for an exhaustive scan that matched its terms with LIKE, saying why, or null when it
+        /// matched none that way - no terms, or every term through ci_phrasematch. Three reasons, because each is read
+        /// differently: the store has no Instant Search; every term is a prefix term (<c>stem*</c>), which is matched as
+        /// a substring under either engine (<see cref="Com.ExhaustiveDaslFilter.MatchesThroughContentIndex"/>); or
+        /// Outlook rejected ci_phrasematch in a folder. Until 2026-12-15 the second was reported as ci_phrasematch with
+        /// whole-word matching and no sentence at all, and a scan without terms on a store without Instant Search was
+        /// told about term matching that never ran. Public so T1 pins every case.
+        /// </summary>
+        public static string? DescribeLikeTermMatching(string? engine, bool instantSearchEnabled, IReadOnlyList<string>? terms)
+        {
+            if (terms == null || terms.Count == 0)
+            {
+                return null;
+            }
+
+            string? why = !instantSearchEnabled
+                ? "Instant Search is disabled for this store"
+                : !Com.ExhaustiveDaslFilter.MatchesThroughContentIndex(terms)
+                    ? "every term ends in *, and a * term is matched as a substring"
+                    : engine != null && engine.IndexOf("like", StringComparison.Ordinal) >= 0
+                        ? "ci_phrasematch was rejected here"
+                        : null;
+            return why == null
+                ? null
+                : "Term matching used LIKE (substring semantics; " + why + ") - slower and broader than index word matching.";
+        }
+
+        /// <summary>
+        /// exhaustive:true - folder/date-bounded COM scan through Outlook, in place of the
+        /// index query. It does NOT bypass Windows Search's index everywhere: on a store with
+        /// Instant Search its whole-word terms are matched with ci_phrasematch, which Outlook
+        /// answers from that index, so mail the indexer has not taken yet is not found
+        /// (Docs/completeness-gaps.md F6). Prefix terms, a scan without terms and a store
+        /// without Instant Search use LIKE, which the store evaluates against the folder's own
+        /// contents. Bounding rules: store is required, plus a folder or an 'after'
         /// date - an unbounded scan of a multi-GB store would be the multi-minute
         /// anti-pattern this project exists to avoid (v3.MD section 0.6 Phase 3).
         /// </summary>
@@ -3034,7 +3067,7 @@ namespace OutlookAI.Core.Services
             if (request.StoreId == null && request.FolderId == null)
             {
                 throw new ArgumentException(
-                    "An exhaustive search requires store_id (from list_accounts) or folder_id (from find_folder or list_folders) - it scans Outlook folders directly instead of the index.",
+                    "An exhaustive search requires store_id (from list_accounts) or folder_id (from find_folder or list_folders) - it scans Outlook folders instead of querying the index, though on a store with Instant Search Outlook still matches its terms through that index.",
                     nameof(request));
             }
 
@@ -3170,10 +3203,10 @@ namespace OutlookAI.Core.Services
             }
 
             List<string> advice = new List<string>();
-            if (!scan.InstantSearchEnabled || scan.Engine.IndexOf("like", StringComparison.Ordinal) >= 0)
+            string? likeMatching = DescribeLikeTermMatching(scan.Engine, scan.InstantSearchEnabled, terms);
+            if (likeMatching != null)
             {
-                advice.Add("Term matching used LIKE (substring semantics" + (scan.InstantSearchEnabled
-                    ? "; ci_phrasematch was rejected here" : "; Instant Search is disabled for this store") + ") - slower and broader than index word matching.");
+                advice.Add(likeMatching);
             }
 
             ExhaustiveInfo exhaustive = new ExhaustiveInfo
@@ -8227,7 +8260,7 @@ namespace OutlookAI.Core.Services
         /// The remedy is the shape of the defect: the delegate index namespace is flat, so
         /// the scope is an OR of folder NAMES, and a name the walk never reached is a folder
         /// no tier looks in. Naming one folder at a time re-walks a smaller tree; exhaustive
-        /// bypasses the index and its name matching entirely.
+        /// walks the folders themselves and uses none of the index's name matching.
         /// </para>
         /// </summary>
         public static string? DescribeTruncatedFolderNames(FolderScopeResolution? folderScope)
