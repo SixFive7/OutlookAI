@@ -468,6 +468,36 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void ComMailBrief_CarriesItsFolderPathAcrossTheWire()
+    {
+        // The sweep, the exhaustive scan and the conversation walk read the folder's path in the CHILD,
+        // and the parent prints it as the hit's folder (Q99 follow-up, carried over). Lost on the hop, a
+        // live hit would fall back to the folder's own name without a sound.
+        ComMailBrief original = new ComMailBrief(
+            "0000000000000000000000000000000000000000000000AB",
+            "alice@example.com",
+            "storeid",
+            "a/b 50%",
+            null,
+            "Filed",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            folderPath: "Inbox/Projects/a/b 50%");
+
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        ComMailBrief? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json);
+
+        Assert.NotNull(read);
+        Assert.Equal("Inbox/Projects/a/b 50%", read!.FolderPath);
+        Assert.Equal("a/b 50%", read.FolderName);
+    }
+
+    [Fact]
     public void ComExhaustiveResult_CarriesItsDroppedRowCountsAcrossTheWire()
     {
         // The scan runs in the child too (gap F5). Both numbers still cross the wire, and
@@ -668,6 +698,31 @@ public sealed class ComHostProtocolTests
         Assert.True(read.WalkCapReached);
         Assert.False(read.DepthLimitReached);
         Assert.True(read.Incomplete);
+    }
+
+    [Fact]
+    public void ComFolderPathList_CarriesItsFoldersNamesAcrossTheWire()
+    {
+        // The walk runs in the child, and the delegate folder scope in the parent reads the folders'
+        // NAMES from this list: Archive > "2024/25" and Archive > 2024 > 25 have one joined path, and
+        // only the names tell them apart (Q99 follow-up, carried over). Lost on the hop, the scope
+        // would fall back to splitting the joined paths again.
+        ComFolderPathList original = new ComFolderPathList(
+            new[] { "Archive", "Archive/2024/25", "Archive/2024", "Archive/2024/25" },
+            segments: new IReadOnlyList<string>[]
+            {
+                new[] { "Archive" }, new[] { "Archive", "2024/25" }, new[] { "Archive", "2024" }, new[] { "Archive", "2024", "25" },
+            });
+
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
+
+        Assert.NotNull(read);
+        Assert.NotNull(read!.Segments);
+        Assert.Equal(new[] { "Archive", "2024/25" }, read.Segments![1]);
+        Assert.Equal(new[] { "Archive", "2024", "25" }, read.Segments[3]);
+        Assert.Null(JsonSerializer.Deserialize<ComFolderPathList>(
+            JsonSerializer.Serialize(new ComFolderPathList(new[] { "Archive" }), ComHostProtocol.Json), ComHostProtocol.Json)!.Segments);
     }
 
     [Fact]
