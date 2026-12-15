@@ -369,6 +369,300 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-15 - the maintainer's answers to Q217 to Q220, Q225, Q226, Q231, Q234, Q241 and Q245; Q246 open
+
+**What this is.** On 2026-11-30 the coordinating chat - the coordinator - put to the maintainer the
+questions it did not decide itself under his rule (the next entry), and on 2026-12-15 he answered
+them. The questions as he saw them, each with its primer, options and recommendation, are in
+`.work\open-questions-2026-11-18.md` of his checkout, which is gitignored, so not in a clone; the
+letters below are that 2026-11-30 wording's, which for Q220, Q234 and Q241 differs from the earlier
+wording the next entry uses. His answers reached this record as the coordinator relayed them, and
+only his combined answer to Q225, Q226 and Q231 is quoted, word for word. Where his words leave a
+point open, the coordinator's reading is recorded too, as the chat's. Q246 is new and open.
+
+- **Q217 - the original author's licence notice.** OutlookAI began as a copy of another developer's
+  MIT-licensed OutlookAI, and about 500 of those original lines were still in the add-in when this
+  was asked. MIT's one condition is that its copyright notice stays with that code; until the move to
+  the FSL licence (Q173 (b), Q214) LICENSE carried it. Options: (a) keep the separate notices file,
+  `THIRD-PARTY-NOTICES.txt`, that stream S had added unasked - recommended; (b) the notice at the end
+  of the new LICENSE; (c) rewrite the original lines. Dropping the notice was not offered, because it
+  does not meet MIT's condition. **His answer, none of the three:** no MIT notice is needed any more,
+  because in his view the code is far removed from what it used to be; LICENSE ends with a short
+  historical note on where the project began. Stream S carries it, with Q218.
+- **Q218 - the licence files in the install folder.** The FSL licence covers the software it is
+  shipped with, and the installer has never carried LICENSE, nor the notices of the packages it
+  bundles; one of them, the Model Context Protocol library, is under Apache-2.0, which asks for its
+  notice to travel with every copy handed out. Options: (a) the installer copies LICENSE, the notices
+  file and the packages' notices into the install folder - recommended; (b) (a) plus a licence page in
+  the setup wizard; (c) (a) plus a licence view in OutlookAI Settings; (d) no change. **His answer:
+  (a).** Under his Q217 the original author's notice is not carried at all.
+- **Q219 - the leftover test message in the Exchange VM's mailbox, now in its Deleted Items.** He had
+  confirmed deleting it from that mailbox's Sent Items (Q138 (a)). The tested helper matched it by
+  the ID he confirmed and its test tag and moved it to Deleted Items, but Outlook's delete did not
+  purge the moved copy; nothing else in that mailbox changed - the count check flagged exactly that
+  one move. In Deleted Items the message has a new ID he never confirmed, and the safety rule for
+  deleting from a real mailbox needs a confirmed ID plus the exact test tag. Options: (a) he confirms
+  here - recommended; (b) leave it; (c) purge it by subject, received time and size, which is weaker
+  than the rule; (d) he deletes it by hand. **His answer: (a)**, his confirmation: an agent reads the
+  message's new ID, tries the purge on a test item in the test account first, then purges this one.
+  Stream E2 carries it.
+- **Q220 - Office on the Exchange VM once its grace runs out, around 18 December.** Q206 (a) worked:
+  Office's own grace reset gave a fresh 30 days, the write tests create their items again (95 of 106
+  passed, and none failed to create an item), and two resets are left. Options: (a) reset each month
+  until the resets are used up, with a runner that shows the grace days left and, once the grace is
+  gone, runs only the tests that write nothing - recommended; (b) Microsoft 365 Apps on that VM now;
+  (c) a volume key (SPLA MAK) he supplies; (d) the monthly resets alone. **His answer: (a), and once
+  the free resets are used up, (c):** a volume key he supplies, not Microsoft 365 Apps. Stream E2
+  carries it; the next reset is due before 2026-12-18.
+- **Q225, Q226 and Q231 - when the add-in's AI picks a signature; answered together.** The add-in
+  has a checkbox "Allow the AI to automatically choose the correct signature", on by default, and the
+  AI picks the right signature - by the mail's language, for example (Q158, Q162 (b)); it is built,
+  and the AI never replaces a signature someone chose by hand. **Q225** asked which replies and
+  forwards it picks a signature for when they open: (a) only those a person starts and has not yet
+  saved, as built - recommended; (b) every one; (c) every one but a signature an agent asked for by
+  name. **Q226** asked whether it adds a signature to a draft that has none: (a) no, as built -
+  recommended; (b) whenever the account has one it can use; (c) on replies and forwards only.
+  **Q231** asked whether it picks one while an administrator's Group Policy or deployed setting names
+  a default - under which Outlook locks its signature dialog but still lets a person pick another
+  signature for one message: (a) no choice, as built - recommended; (b) per message anyway; (c) only
+  for the kind of mail the setting does not cover; (d) stopped by a policy only. His answer, in his
+  words: *"changing the signature should be either part of the message being created/altered through
+  the mcp server or when the tab inside outlook is used to create/modify the message and the
+  checkmark 'auto choose signature' is enabled (it is by default). The signature related ai stuff
+  should not be involved at all when the user is manually using outlook."* So a signature changes in
+  two cases only: in a message an agent creates or changes through the MCP server, and when the
+  add-in's tab in Outlook creates or changes the message while that checkbox is on. **Q225:** when a
+  person opens a reply or forward in Outlook by hand, the AI picks nothing - which also takes back
+  the part of Q162 (b) that had it choose when a reply or forward opens. **The chat's reading, where
+  his words leave it open:** for Q226, in those two cases a signature may also be added to a draft
+  that had none; for Q231, the choice is per message and applies even while an administrator's
+  setting names a default, as Outlook lets a person choose per message, and it never changes the
+  stored signatures or defaults. Q228 (b) stands: no `manage_signature` write while such a setting
+  names a default (the next entry).
+- **Q234 - whether the Office crash is reported to Microsoft.** On the test machines Outlook crashed
+  eight times inside Office's own code, each time while OutlookAI was making a reply or forward
+  draft. The trigger is re-opening one of OutlookAI's reply or forward drafts, bringing its compose
+  window up off-screen so Word's editor loads ("promoting" it), then closing it: a loop doing only
+  that crashed Outlook on its 121st draft. OutlookAI itself promotes only the first draft after each
+  start of an Outlook with no window, and 100 such starts made 200 drafts without a crash, which caps
+  the real risk at about 3 in 100 starts. Microsoft lists no fix. Options: (a) a report with a
+  two-minute reproduction and two crash dumps holding only the test machines' data - recommended;
+  (b) first test whether a newer Office build fixes it, on a throwaway copy of a test machine updated
+  offline - Q235's question, folded in on 2026-11-30; (c) about 200 more cold starts, for a tighter
+  risk number; (d) no report. **His answer: (d)**, no report: he considers classic Outlook
+  abandonware. So Q235's newer-build test is not run either. The runbook's write-up stays
+  (`Docs/live-tier-on-the-vm.md` section 4.15), and so does the chat's decision of 2026-11-30 that
+  OutlookAI tells the agent plainly when Outlook crashed in the middle of a draft (the next entry).
+- **Q241 - the 13 agent worktrees the documents still point into, and one broken leftover.** An agent
+  working in its own copy of the repository leaves a worktree with its own branch and a `.work` folder
+  of run records, logs and builds, which git does not keep. On 2026-11-30 the coordinator removed 31
+  merged, clean agent worktrees with their branches, each checked just before it went. 13 more were
+  merged and clean, but a committed document - mostly the testbed runbook - points at them or at
+  evidence inside them: console captures, a measurement and crash-repro dumps from 3 and 4 October,
+  whose results the runbook states. A 14th folder was a broken leftover git no longer tracks. Options:
+  (a) remove the 13 with their branches and the broken folder, each checked again just before it goes
+  - recommended; (b) move the cited evidence into the main checkout's `.work` first; (c) keep them.
+  **His answer: (a).** The documents' pointers to that October evidence then lead nowhere.
+- **Q245 - the two agent worktrees whose commits never reached master.** Both are from 3 October. One
+  holds 2 commits of unit tests: one pins the write paths only Exchange uses, the other makes a
+  store-ID test fail if a comparison turns case-sensitive. The other holds 12 commits of follow-up work
+  on folder names with unusual characters, such as a slash or a trailing space: measurements and
+  fixes, some marked work in progress, far behind master. Options: (a) remove both worktrees and keep
+  both branches - recommended; (b) compare each commit with master first; (c) keep both; (d) remove
+  both and delete the branches. **His answer, none of the four:** finish the work on both unmerged
+  branches and merge it into master cleanly.
+- **Q246 - whether OutlookAI registers itself in the ChatGPT app too. Open.** New on 2026-12-15. Today
+  the add-in registers OutlookAI's mail server with Claude Code only, and only where the user chooses
+  in OutlookAI Settings (`README.md`).
+
+### 2026-11-30 - 18 decisions taken on the maintainer's behalf under his rule; Q242 and Q244 resolved
+
+**What this is.** Since 2026-11-23 the maintainer's standing rule for the agents that work for him is
+that only real design choices, small choices with a large effect and choices where his intent is
+unclear go to him; the coordinating chat - the coordinator - decides the rest. On 2026-11-30 the
+coordinator went through Q216 to Q244 by that rule: it decided 17 of them and part of Q234, folded
+Q235 into Q234, found Q242 and Q244 resolved by a read-only check, and put the rest to him - Q217,
+Q218, Q219, Q220, Q225, Q226, Q231, the rest of Q234 and Q241 - together with a new one, Q245. He
+answered those on 2026-12-15 (the entry above). None of the decisions below is his own answer, so
+none is quoted; each is marked as decided on his behalf, and was decided as recommended unless it
+says otherwise. The letters are the 2026-11-23 wording's, in
+`.work\open-questions-2026-11-18.as-of-2026-11-23.md` of his checkout, which is gitignored; its
+primers are restated here. The work each decision starts waited for the move of the test VMs under
+way that day, because each ends in test runs. The stream that carries it is named at its end.
+
+- **Q216 - the short store ID of an Exchange mailbox Outlook does not cache, while Outlook is
+  offline.** Under Q131 and Q132 every store gets the short 28-character ID; for an Exchange mailbox
+  Outlook keeps no cached copy of, that takes one read of the mailbox's top folder from the server,
+  2 to 3 ms on the Exchange VM. Right after the VM resumed, Outlook said it was connected before it
+  had reconnected, and a lookup of a folder ID no folder has waited about 26 seconds before failing.
+  So stream K added an exception on his behalf: while Outlook says it is offline or disconnected it
+  does not read, and such a store keeps its long ID - which still works - until Outlook reconnects; a
+  short ID handed out earlier for that store is refused until then. Directions: (1) keep the
+  exception as built; (2) remove it and always read, risking an unmeasured wait inside the health
+  check's 5-second budget; (3) never read these stores' top folders, as before, so that their long IDs
+  change whenever the caching mode does; (4) read the top folder only when a tool asks for that
+  store's ID; (5) measure first: a cold read in an Outlook with no window, and a read with the server
+  unreachable. **Decided on his behalf: (1), then (5)**: the exception stays, and a cold read is
+  measured at the next Exchange VM session that restarts Outlook anyway. Stream E2.
+- **Q221 - the signature tests on the Exchange VM.** Q194's second roaming run showed Office LTSC 2024
+  picking up a signature made in Outlook on the web once the testbed's four connected-experience
+  policy values were removed. The signature tests are excluded on the Exchange VM, because a roaming
+  copy could change what they measure. Directions: (a) keep them excluded there; (b) allow them only
+  while a check confirms the four policy values are present; (c) make the VM a deliberate roaming
+  testbed, with tests of its own. **Decided on his behalf: (a)**: the Outlook test machines already
+  cover signatures, and roaming is understood. No change.
+- **Q222 - the spacing of draft text written above a signature.** Q211 (b) asked to measure first what
+  Outlook's own compose window does with typed text: stream N found Word's Normal style, Aptos 12 pt,
+  no space before or after, one paragraph per line. OutlookAI's drafts without a signature match
+  that; with one, the text goes into the signature's first paragraph and takes its "Normal (Web)"
+  style, 5 pt before and after, and several lines go in as one paragraph with soft line breaks.
+  Directions: (a) give the inserted text the document's Normal style; (b) insert the text before
+  applying the signature; (c) (a), plus one paragraph per line; (d) leave it. **Decided on his
+  behalf: (a)**, with a layout check in the live tests. Stream N.
+- **Q223 - the one compose window per Outlook start that still shows.** Under Q208 B a draft shows a
+  compose window at most once per Outlook start, and never while his Outlook window is open: over 170
+  drafts in 22 starts, the first draft of each of the 18 starts with no Outlook window showed its
+  window near the top left for 81 to 410 ms, and a stand-in for his own program, typing in the
+  foreground throughout 30 drafts, lost none of its 1,090 keys. The test machines never time out the
+  foreground lock, whose Windows default is 200 s, so whether that window takes focus after more than
+  200 s without input is unmeasured. Directions: (a) accept it, as Q208 B decided; (b) measure once
+  with Windows' default foreground-lock timeout, after more than 200 s without input; (c) place the
+  window off-screen, or minimise it, before activating it; (d) a shown but parked Outlook main window
+  as the pin. **Decided on his behalf: (a) and (b).** Stream N.
+- **Q224 - the warm-ups the add-in runs after each AI action.** Q182 (a) removed the warm-up the
+  add-in ran at every Outlook start. Stream M found the same `WarmUp()` called in four more places in
+  `Services/ClaudeServices.cs`, after AI actions; they likely do not stay warm either, and each would
+  make a model request (inferred from the code, not measured). Directions: (a) remove them; (b)
+  measure first; (c) keep them. **Decided on his behalf: (a)**, for Q182's reason. Stream M or R1.
+- **Q227 - two records of "OutlookAI started this Outlook".** Stream N's session list for drafting
+  (Q208 B) and stream M's start record for the hang report (Q176 (c)) each record it, and
+  `outlook_health` shows both. The start record is written under the start lock, before anything can
+  hang; the session list only once the connection has finished. So the two can disagree, and when a
+  start hangs only the start record knows. Directions: (a) keep both; (b) the health check uses the
+  session list only; (c) the session list takes its answer from the start record; (d) move the start
+  record into the session list's file. **Decided on his behalf: (c).** Stream M or R1.
+- **Q228 - signature changes while an organisation's setting names a default.** Under a Group Policy
+  or a setting deployed into the registry that names a default, Outlook locks its whole Signatures
+  dialog - the list, New, Delete, Save, Rename and the default boxes (measured by stream L) - and Q156
+  allows only what Outlook allows. `manage_signature` refused changing a default and deleting the
+  signature the setting names, under both kinds, and allowed the rest; Q204 (a) already refuses every
+  change while a policy turns signatures off. Directions: (a) leave those two refusals; (b) refuse
+  every `manage_signature` write while such a setting names a default; (c) refuse creating and
+  deleting, but allow editing in place. **Decided on his behalf: (b)**, as Outlook's dialog does and as
+  Q204 (a) does. Stream L or R1.
+- **Q229 - a search read page by page repeats or skips mail, a bug on master.** When a search has more
+  results than fit on a page, the next page carries on after the last mail returned, back in time by
+  received time. Stream K2's live test on the Exchange VM found two bugs in that hand-over: when more
+  mails share one received time than fit on a page, the following pages alternate between the same
+  mails and never reach the rest - normal in an Exchange Sent Items, which stamps every copy sent
+  within one minute with that whole minute; and the next page is limited to whole seconds while the
+  hand-over time has milliseconds, so mail from earlier in that second is never returned (the cause
+  inferred from the order the rest came in). Directions: (a) fix both in the search: hand over at
+  whole seconds, include that whole second in the next page, and carry forward the mails already
+  returned in it, so that none comes twice; (b) switch the folder to the search's unsorted mode when
+  a page does not move on; (c) only stop the repeating; (d) bigger pages in the test. **Decided on his
+  behalf: (a)**, proven on the Exchange VM. Stream K2.
+- **Q230 - Outlook's tooltips counted as windows a user can see.** One morning's compose test failures,
+  "user-visible windows 1 -> 3", were an Outlook tooltip and its shadow under the test machine's mouse
+  pointer. OutlookAI counts the Outlook windows a user can see in the tests, and in one product step
+  that closes invisible windows OutlookAI left behind and does nothing while the count is above 0.
+  Directions: (a) the count ignores tooltips and their shadows; (b) only the tests ignore them; (c)
+  move the mouse pointer off Outlook before the tests; (d) (a), plus finding out why a draft makes the
+  tooltip show. **Decided on his behalf: (a).** Stream R2c.
+- **Q232 - the scripts' self-test helpers, the last big piece of duplicated code (Q154).** About 40
+  scripts each define their own assertion helpers for their `-SelfTest`: 18 copies of `Test-Case` in 7
+  shapes (1,377 calls), 25 of `Check` in 13 shapes (1,146 calls), and 17 of `Pass` and `Fail`. The
+  shapes differ in what they treat as equal, so one shared helper changes what some cases check.
+  Directions: (1) one strict shared set under new names, converted script by script, each step proven
+  on the build VM, a case that passed only loosely fixed in its step; (2) one shared name per group of
+  identical copies; (3) the commonest shape keeps the plain name; (4) exempt self-test helpers from
+  the rule; (5) (1), started later. **Decided on his behalf: (1)**, the largest groups first. Stream
+  R2c.
+- **Q233 - the two draft tools' results declare the same 15 fields (Q154).** `DraftOutcome` and
+  `UpdateDraftOutcome` each declare the same 15 fields of the JSON every draft tool returns; the code
+  that fills them is shared. A base class would move those fields into one block and change the field
+  order an agent sees. Directions: (a) leave them, as an exception for data shapes whose logic is
+  shared - recommended; (b) a base class, with the new field order; (c) a base class that keeps
+  today's order, by numbering every field's position; (d) one result type for both tools. **Decided on
+  his behalf: (c), not the recommended (a)**: one shared base that keeps today's JSON field order, so
+  no exception to the no-duplication rule is needed. Stream R1.
+- **Q234 - Outlook crashing in Office's own code while OutlookAI makes replies and forwards; in
+  part.** Its primer is with his answer in the entry above. Of the 2026-11-23 directions, (b) -
+  **decided on his behalf:** when Outlook dies in the middle of making a draft, OutlookAI tells the
+  agent plainly that Outlook crashed, instead of only that the draft could not be created. Stream K2.
+  Whether to report the crash to Microsoft went to him, reworded (the entry above).
+- **Q235 - does a newer Office build fix that crash?** The test machines are offline, so their Office
+  was never updated; Microsoft has released two newer LTSC builds and publishes no fixed-issues notes
+  for them, so only a test would tell, and staging the update as new media needs his word
+  (`Testbed/MEDIA.md`). **Folded into Q234:** testing a newer build before reporting became option (b)
+  of its 2026-11-30 wording. He chose no report, so that test is not run (the entry above).
+- **Q236 - test VM memory.** Each VM's memory and processor settings are stored in its snapshots and
+  come back with every restore, so every change to them means new snapshots - for the Outlook test VMs
+  a re-freeze of their clocks (Q130). A build VM never needed more than 4.2 GB in 275 past runs.
+  Directions: (a) dynamic memory for the build VMs, in their next base snapshot; (b) the Exchange VM
+  dynamic too; (c) a ceiling for the Outlook test VMs, at their next re-freeze; (d) code only: the
+  runners count each VM at its realistic size in a memory budget before starting it, so runs queue
+  instead of piling up; (e) leave it. **Decided on his behalf: (d)**; (a) to (c) wait for the next
+  base rebuild or re-freeze that is needed anyway. Stream Q.
+- **Q237 - making the test VMs yield the CPU to his own programs.** On Windows 11, Windows itself
+  schedules the VMs, so Hyper-V's own CPU caps and weights are not enforced - a 25 % cap changed
+  nothing measured - and a VM's virtual processors run above every normal program thread.
+  Directions: (a) a CPU budget in the runners: at most 12 of the host's 32 logical processors in
+  running test VMs at any time, on top of the 70 % load rule (Q195 (e)); (b) fewer virtual processors
+  per VM, in new snapshots; (c) trim the build VMs' own background work; (d) an elevated task that
+  confines each VM's process; (e) leave it at the 70 % rule. **Decided on his behalf: (a)**; (b) and
+  (c) wait for the next base rebuild or re-freeze. Stream Q.
+- **Q238 - WMI polling load.** One "list all processes" query to Windows' management service costs
+  0.6 to 0.8 s of CPU on the host. OutlookAI's tools make almost no such queries since the runners'
+  polling was cut on 2026-11-18, and the service's remaining load came from two programs of his own.
+  Directions: (a) a guard that refuses the expensive WMI queries - `Win32_Process`, and
+  `Win32_OperatingSystem` with every property - anywhere in OutlookAI's code and scripts; (b) two
+  small cuts when that code is next touched; (c) settings in his two programs, his to try; (d)
+  nothing. **Decided on his behalf: (a)**, and (b) when that code is next touched; (c) is his own.
+  Stream Q.
+- **Q239 - a leftover data store frozen into every Outlook test VM since 3 October.** A data file that
+  a since-deleted script attached before each live run was attached when the snapshots of 3 October
+  were taken, so every frozen snapshot since carries it; it holds only an empty Deleted Items, no
+  settings file names it, and every run has passed with it. Directions: (1) leave it, and record in
+  the runbook where it came from; (2) detach it at the next re-freeze that is needed anyway; (3)
+  re-freeze both test VMs now for it. **Decided on his behalf: (1)**, done: the runbook records it
+  (`Docs/live-tier-on-the-vm.md` section 4.5b, landed 2026-11-20); (2) waits for the next re-freeze,
+  and `TODO.md` holds it.
+- **Q240 - the Outlook test VMs' frozen clock jumps to the real date 38 to 54 minutes into a run.**
+  Windows compares its clock with the VM's hardware clock about once an hour, from an hour after
+  boot, and corrects any gap over a minute; the hardware clock follows the host's real time, a
+  restore does not take it back, and every frozen snapshot was taken less than an hour after its
+  boot, so in a long run the clock jumps about 46 days to the real date. Stream Q measured a fix on a
+  throwaway copy: turning that hourly check off right after the restore kept the clock frozen for the
+  52 minutes watched. Directions: (a) the runner turns the hourly check off after every restore, and
+  refuses to run the tests if it did not take; (b) bake that into new frozen snapshots; (c) set the
+  hardware clock to the frozen time after every restore; (d) Windows' time service with no time
+  source; (e) keep runs short. **Decided on his behalf: (a)**; (b) waits for the next re-freeze.
+  Stream Q.
+- **Q242 - which store in his Outlook will not open. Resolved.** Asked on 2026-11-23 with Q243, when
+  on his workstation every search with no store and folder, the health check and the reading of an
+  index hit failed with 0x80040111, which from a store means that its logon failed. A read-only
+  check through the session's own OutlookAI tools on 2026-11-30 found the fault gone since an Outlook
+  restart that day: the health check reached every store, a search with no store or folder ran its
+  live sweep, and the folder list returned every store. Reading a search hit was not tested, because
+  it opens an item. One sample.
+- **Q243 - one store that will not open breaks every unscoped search, a bug on master too.** OutlookAI
+  walks Outlook's list of stores for several jobs. Fetching a store Outlook cannot open fails, and the
+  walk is not protected at that call, so the whole job fails: a search with no store and folder, the
+  health check, and reading or replying to an index hit. Master had the same unprotected fetch, and
+  two misleading messages. Directions: (a) protect each fetch, loop by loop - the same fix copied into
+  five loops; (b) one shared store walker that every walk uses, which skips a store that will not
+  open, labels it with its error and goes on; (c) a search hit takes its store from the store it was
+  opened in; (d) honest diagnostics; (e) `store_id` lookups that survive a failed list, unnecessary
+  once (b) is in. **Decided on his behalf: (b), (c) and (d)**: one shared guarded store walker in Core,
+  used by every walk; a search hit takes its StoreID from the store it was opened in; the health check
+  separates "cannot attach" from "a store will not open", names the store and decodes its error; and
+  master's two misleading messages are corrected. Stream R1.
+- **Q244 - Windows Search took in no new mail. Resolved.** On 2026-11-23 the index of his mail had
+  taken in nothing new since that afternoon, and the helper that feeds it Outlook's mail had stopped
+  starting; OutlookAI only reads the index. Checked read-only on 2026-11-30: the index takes in
+  new mail again, a few minutes behind.
+
 ### 2026-11-18 - the maintainer's answers to Q138, Q163 to Q182 and Q194 to Q215
 
 **What this is.** Forty-two questions went to the maintainer on 2026-11-18, and he sent 41 one-line
@@ -570,8 +864,8 @@ depend on Q208.
 through COM, with no window, while Outlook was closed. About 5 seconds into its start that Outlook
 deadlocked - inferred: OutlookAI's connect sequence and the Teams Meeting add-in's start-up call met
 on Outlook's main thread - never showed a window, and Outlook would not start for him until the
-process was ended 34 minutes later (`TODO.md`, the item on the hang). What master has done since
-reaches his PC only with a release.
+process was ended 34 minutes later (`Docs/research/outlook-start-hang-2026-11-15.md`). What master
+has done since reaches his PC only with a release.
 
 - **Q174 - his installed OutlookAI until his next release.** *"174 a"*. **Decided: (a)**: it stays
   as it is, and the installed MCP server is not disabled. The recommended (c) would also have put the
@@ -632,7 +926,8 @@ reaches his PC only with a release.
 - **Q182 - the add-in's Claude warm-up.** At every Outlook start the add-in runs a full Claude Code
   session from inside OUTLOOK.EXE to "warm up" the command line: one model request with the prompt
   "-", under the user's global Claude settings, run from `C:\Windows\system32` when a program started
-  Outlook. It does not stay warm - it runs and exits - and about 656 such sessions were on disk. It
+  Outlook. It does not stay warm - it runs and exits - and 747 such sessions were on disk (counted
+  2026-11-18; the newest from 2026-11-15). It
   played no part in the hang. *"182 a"*. **Decided: (a)**: the warm-up is removed.
 
 #### The Exchange VM - Q206, Q207, Q212, Q194, Q138
@@ -1296,7 +1591,8 @@ signature", over the add-in's own copy of the server's signature catalog. Resear
 - **Q162 - when the add-in's AI chooses, 2026-11-17.** *"b"*. **Decided:** when it writes or
   rewrites the body, and when a reply or forward opens, matching the language of the mail being
   answered. It never replaces a signature someone chose by hand, and never changes a mail as it is
-  sent. It waits for the add-in's reference to Core (Q154); `TODO.md` holds it.
+  sent. It waits for the add-in's reference to Core (Q154); `TODO.md` holds it. His answer to Q225 on
+  2026-12-15 took back the choice when a reply or forward opens (the 2026-12-15 entry).
 
 #### Tests and scans - Q144, Q146, 2026-10-11
 
