@@ -26,7 +26,10 @@ internal sealed class TestSignature : IDisposable
     private readonly string _resourceDir;
     private readonly string _txtPath;
 
-    private TestSignature(string name, string directory, bool second)
+    /// <summary>The font, size and colour the styled signature's first line carries (<see cref="Create"/>, <c>styled</c>).</summary>
+    public const string StyledFirstLineFont = "Courier New";
+
+    private TestSignature(string name, string directory, bool second, bool styled)
     {
         Name = name;
         _directory = directory;
@@ -39,7 +42,7 @@ internal sealed class TestSignature : IDisposable
         File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), TinyPng);
         File.WriteAllText(FilePath,
             "<html><head><meta charset=\"utf-8\"></head><body>"
-            + "<p>Met vriendelijke groet,</p>"
+            + (styled ? "<p style=\"font-family:'" + StyledFirstLineFont + "';font-size:9.0pt;color:#C00000\">" : "<p>") + "Met vriendelijke groet,</p>"
             + "<p>" + BodyMarker + "</p>"
             + "<p><img width=\"1\" height=\"1\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>"
             + "</body></html>");
@@ -57,12 +60,15 @@ internal sealed class TestSignature : IDisposable
     /// <summary>
     /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a
     /// SECOND one with its own name and its own body marker - what a test swapping one signature for
-    /// another needs, since swapping a signature for itself proves nothing.
+    /// another needs, since swapping a signature for itself proves nothing. <paramref name="styled"/>
+    /// gives its first line a font, size and colour of its own (<see cref="StyledFirstLineFont"/>, 9 pt,
+    /// red), as a person's signature often has: what Q222 (a)'s check needs to see whether the text
+    /// written above a signature takes the signature's font.
     /// </summary>
-    public static TestSignature Create(string runMarker, string? label = null)
+    public static TestSignature Create(string runMarker, string? label = null, bool styled = false)
     {
         string name = SignatureCatalog.TestSignaturePrefix + "Sig" + runMarker + (label ?? string.Empty);
-        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null);
+        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled);
     }
 
     public void Dispose()

@@ -75,7 +75,8 @@ internal static class QuotedDraftLayout
         string agentText,
         string? signatureText,
         string what,
-        Action<string> log)
+        Action<string> log,
+        string? signatureFirstLineFont = null)
     {
         Assert.NotEmpty(look);
         int agent = IndexOf(look, p => p.Text.Contains(Normalize(agentText), StringComparison.Ordinal));
@@ -118,6 +119,13 @@ internal static class QuotedDraftLayout
                 !string.Equals(look[next].Style, normal.Name, StringComparison.Ordinal),
                 what + ": p" + (next + 1).ToString(CultureInfo.InvariantCulture) + ", the signature's first paragraph, is in the Normal style too - the restyle reached"
                     + " into the signature, whose paragraphs are '" + look[marker].Style + "'");
+            if (signatureFirstLineFont != null)
+            {
+                Assert.True(
+                    string.Equals(look[next].Font, signatureFirstLineFont, StringComparison.Ordinal),
+                    what + ": p" + (next + 1).ToString(CultureInfo.InvariantCulture) + ", the signature's first paragraph, is in " + look[next].Font
+                        + ", not its own " + signatureFirstLineFont + " - the restyle reached into the signature");
+            }
         }
     }
 
