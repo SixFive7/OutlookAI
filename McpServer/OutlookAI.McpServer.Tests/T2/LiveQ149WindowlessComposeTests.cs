@@ -436,7 +436,7 @@ public sealed class LiveQ149WindowlessComposeTests
         ProductOncePerStart(Q149Cells.P4, 1, 2, typing: true);
         ComStartWithAWindow(Q149Cells.P5, 2, typing: true);
 
-        // P6 to P8 are left out: each waits until the desktop has had no input for 215 s, and they run alone.
+        // P6 to P9f are left out: each waits until the desktop has had no input for 215 s, and they run alone.
     }
 
     // ------------------------------------------------------------------ L1: the shipped compose

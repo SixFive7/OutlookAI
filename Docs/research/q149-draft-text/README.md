@@ -504,10 +504,11 @@ untouched, and the desktop had had no input, for 215 s. No promotion took the fo
 **Q223 (b), then.** With Windows' default 200 s lock in effect, the one compose window per Outlook start took the
 foreground once in the 12 promotions made more than 200 s after the last input - once in the 7 made more than
 200 s after the foreground last changed too - and kept it on a hidden Outlook window.
-Four trials arranged as that one was (P9e) or as in use (P9f), the person's program receiving the last input,
-did not repeat it, so what made it happen is not known. Under the lock the test machines have in effect, which
-never runs out, no draft took the foreground in any run of stage 4 or 5. P9c, and P9d's direct draft and
-displayed Explorer, were not run: with no loss in P9f there was nothing for them to place.
+Four trials in which the person's window had the last input did not repeat it: two with the test's own window,
+as in that one (P9e), and two with a program of its own (P9f), so what made it happen is not known. Under the
+lock the test machines have in effect, which never runs out, no draft took the foreground in any run of stage 4
+or 5. P9c, and P9d's direct draft and displayed Explorer, were not run: with no loss in P9f there was nothing
+for them to place.
 
 **Found in stage 5.**
 
