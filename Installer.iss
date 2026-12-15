@@ -75,6 +75,15 @@ CreateAppDir=yes
 ; installer carries neither.
 Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; OutlookAI's licence and the licence notices of the packages the payload bundles (Q218 (a),
+; decided by the maintainer 2026-12-15), into OutlookAI's folder beside the programs they cover.
+; LICENSE becomes LICENSE.txt there, so that it opens with a double-click. Both are tracked at the
+; repository's root beside this script, so the testbed build of the same script finds them too.
+; The release build refuses a payload file that THIRD-PARTY-NOTICES.txt does not name
+; (Testbed/host/Publish-AddInPayload.ps1).
+Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+
 ; The Visual Studio 2010 Tools for Office Runtime redistributable, vstor_redist.exe
 ; 10.0.60917.00 (41,828,424 bytes, SHA-256
 ; CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18) - the package that
