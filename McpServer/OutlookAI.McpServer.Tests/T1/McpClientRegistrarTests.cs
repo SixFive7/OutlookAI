@@ -268,6 +268,7 @@ public sealed class McpClientRegistrarTests
         Assert.True(reading.Answered);
         Assert.Null(reading.Problem);
         Assert.Equal("0.3.0", reading.Version);
+        Assert.False(reading.TakesCodexOptions);
         Assert.Equal(McpClientRegistrar.StatusArguments(Docs.InstallDir), Assert.Single(tool.Calls));
         Assert.Equal(McpClientRegistrar.StatusWait, Assert.Single(tool.Waits));
         Assert.Equal(new[] { "claude-code", "codex" }, reading.Readings.Select(r => r.Client));
@@ -287,8 +288,35 @@ public sealed class McpClientRegistrarTests
         McpClientStatusReading reading = McpClientRegistrar.ReadStatus(Docs.InstallDir, tool);
 
         Assert.Equal("0.4.0", reading.Version);
+        Assert.True(reading.TakesCodexOptions);
         Assert.Equal("approve", reading.For(McpClients.Codex)!.CodexToolApproval);
         Assert.Null(reading.For(McpClients.ClaudeCode)!.CodexToolApproval);
+    }
+
+    /// <summary>
+    /// A RegisterAI that sets Codex's options writes the member <c>codex</c> on every result, null or not
+    /// (RegisterAI's 4f9b5e7), and 0.3.0 never does: that, more than a release number not yet chosen,
+    /// tells which RegisterAI may be given them.
+    /// </summary>
+    [Fact]
+    public void ARegisterAiThatTakesCodexsOptionsIsToldByTheMemberItWrites()
+    {
+        static RegisterAiDocument Read(string document)
+        {
+            Assert.True(RegisterAiDocument.TryRead(Docs.Ran(document), out RegisterAiDocument? read, out string problem), problem);
+            return read!;
+        }
+
+        RegisterAiDocument old = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")));
+        RegisterAiDocument numberedOddly = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent"), version: "0.3.1", codexMembers: true));
+        RegisterAiDocument write = Read(Docs.Change("register", "added", Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, Docs.CodexKeys(null)), version: "0.4.0"));
+
+        Assert.False(old.CarriesCodexSettings);
+        Assert.False(RegisterAiCodexOptions.TakenBy(old));
+        Assert.True(numberedOddly.CarriesCodexSettings);
+        Assert.True(RegisterAiCodexOptions.TakenBy(numberedOddly));
+        Assert.True(write.CarriesCodexSettings);
+        Assert.False(RegisterAiCodexOptions.TakenBy(null));
     }
 
     [Fact]

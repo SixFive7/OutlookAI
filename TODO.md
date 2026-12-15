@@ -8,9 +8,9 @@
   version has them, and only for a value that is set. When the coordinating chat names the release:
   1. Stage it and move the pin in `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md` to
      its version, length and the SHA-256 its own `SHA256SUMS` lists.
-  2. Check the option names, the `codex` object's fields, the action `updated` and the advice
-     `codex-settings-not-set` against the release, and correct `RegisterAiCodexOptions` and the fake in
-     `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` where they differ.
+  2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
+     `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
+     `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
   3. Set `McpClientDefaults.CodexToolApproval` from the maintainer's answer to BrowserAI's question
      231 (off by default with an entry already saying approve turning the box on, or on for
      everyone), and the two timeouts from his answer to Q251.

@@ -82,7 +82,8 @@ its mailbox tests on, and change nothing you install.
   the background for the next call. RegisterAI is never ended, two reconciles never run at once, and
   only a file named `RegisterAI.exe` is ever started. Codex's approval line and timeouts wait for
   RegisterAI 0.4.0: 0.3.0, which this release carries, can set neither, so OutlookAI leaves both as
-  they are, and passes them only to a RegisterAI whose version has them. Until then Codex asks before
+  they are, and passes them only to a RegisterAI that has them: one that writes the `codex` member of
+  RegisterAI's commit 4f9b5e7, committed on 2026-12-15 and not yet released. Until then Codex asks before
   each OutlookAI tool unless its line says approve, and its timeouts stay Codex's defaults, by its
   documentation 10 s to start and 60 s per tool. What the approval box starts at waits on the
   maintainer's answer for BrowserAI, and the timeouts on his answer to Q251.

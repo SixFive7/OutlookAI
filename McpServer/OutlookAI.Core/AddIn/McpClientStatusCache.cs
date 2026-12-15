@@ -46,6 +46,7 @@ namespace OutlookAI.Core.AddIn
                     string? problem = Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
                     string registerAi = key.GetValue(AddInServerContract.McpClientsStatusRegisterAiValueName) as string ?? "";
                     string? version = Blank(key.GetValue(AddInServerContract.McpClientsStatusVersionValueName) as string);
+                    bool takes = key.GetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName) is int o && o != 0;
                     var readings = new List<McpClientReading>();
                     foreach (string client in McpClients.All)
                     {
@@ -66,7 +67,7 @@ namespace OutlookAI.Core.AddIn
                         }
                     }
 
-                    reading = new McpClientStatusReading(registerAi, answered, problem, readings, version);
+                    reading = new McpClientStatusReading(registerAi, answered, problem, readings, version, takes);
                     return true;
                 }
             }
@@ -108,6 +109,7 @@ namespace OutlookAI.Core.AddIn
                     key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusRegisterAiValueName, reading.RegisterAi ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusVersionValueName, reading.Version ?? "", RegistryValueKind.String);
+                    key.SetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName, reading.TakesCodexOptions ? 1 : 0, RegistryValueKind.DWord);
                     // Last, so a reader that comes between the writes finds the older time, not a mix.
                     key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,
                         DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);

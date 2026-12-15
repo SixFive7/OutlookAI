@@ -152,14 +152,22 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The tool's name every document carries.</summary>
         public const string ToolName = "registerai";
 
-        public RegisterAiDocument(string? verb, int exitCode, string? error, IReadOnlyList<RegisterAiResult> results, string? version = null)
+        public RegisterAiDocument(string? verb, int exitCode, string? error, IReadOnlyList<RegisterAiResult> results, string? version = null, bool carriesCodexSettings = false)
         {
             Verb = verb;
             ExitCode = exitCode;
             Error = error;
             Results = results;
             Version = version;
+            CarriesCodexSettings = carriesCodexSettings;
         }
+
+        /// <summary>
+        /// Whether its results carry the member <c>codex</c> - null or an object - which a RegisterAI that sets
+        /// Codex's approval line and timeouts writes on every result (RegisterAI's 4f9b5e7, 2026-12-15) and
+        /// 0.3.0 never does. It tells such a RegisterAI by what it writes, whatever its release is numbered.
+        /// </summary>
+        public bool CarriesCodexSettings { get; }
 
         /// <summary>The version RegisterAI gives for itself, or null. It decides which options it is passed (<see cref="RegisterAiCodexOptions.IsSupportedBy"/>).</summary>
         public string? Version { get; }
@@ -252,13 +260,17 @@ namespace OutlookAI.Core.AddIn
             }
 
             var results = new List<RegisterAiResult>();
+            bool codexMember = false;
             foreach (object? item in JsonTree.Items(root, "results"))
             {
-                if (item is Dictionary<string, object?>)
+                if (item is Dictionary<string, object?> result)
+                {
                     results.Add(ReadResult(item));
+                    codexMember = codexMember || HasCodexMember(result) || HasCodexMember(JsonTree.Member(result, "before")) || HasCodexMember(JsonTree.Member(result, "after"));
+                }
             }
 
-            document = new RegisterAiDocument(JsonTree.Text(root, "verb"), exitCode.Value, JsonTree.Text(root, "error"), results, JsonTree.Text(root, "version"));
+            document = new RegisterAiDocument(JsonTree.Text(root, "verb"), exitCode.Value, JsonTree.Text(root, "error"), results, JsonTree.Text(root, "version"), codexMember);
             problem = "";
             return true;
         }
@@ -290,6 +302,11 @@ namespace OutlookAI.Core.AddIn
                 advice,
                 JsonTree.Text(result, "manual"),
                 JsonTree.Text(result, "error"));
+        }
+
+        private static bool HasCodexMember(object? value)
+        {
+            return value is Dictionary<string, object?> members && members.ContainsKey("codex");
         }
 
         private static RegisterAiEntry ReadEntry(object? entry)

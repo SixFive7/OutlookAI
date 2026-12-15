@@ -207,7 +207,7 @@ namespace OutlookAI.Core.AddIn
                     return Finish(reports, reading, writes, record);
                 }
 
-                bool optionsTaken = RegisterAiCodexOptions.IsSupportedBy(document.Version);
+                bool optionsTaken = RegisterAiCodexOptions.TakenBy(document);
                 foreach (string client in McpClients.All)
                 {
                     RegisterAiResult? result = document.For(client);

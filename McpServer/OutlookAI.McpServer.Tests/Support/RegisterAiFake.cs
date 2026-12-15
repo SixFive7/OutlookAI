@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using OutlookAI.Core.AddIn;
 
@@ -114,13 +115,13 @@ internal static class RegisterAiDocuments
     /// A status document for both apps. An app RegisterAI did not find has no client path; Claude Code's
     /// entry is still read from its file then, Codex's reads unknown.
     /// </summary>
-    public static string Status(object claude, object codex, int exitCode = 0, bool claudeFound = true, bool codexFound = true, string version = "0.3.0")
+    public static string Status(object claude, object codex, int exitCode = 0, bool claudeFound = true, bool codexFound = true, string version = "0.3.0", bool? codexMembers = null)
     {
         return Document("status", exitCode, new object[]
         {
             StatusResult("claude-code", claudeFound ? ClaudePath : null, ClaudeConfig, claude),
             StatusResult("codex", codexFound ? CodexPath : null, CodexConfig, codex),
-        }, version: version);
+        }, version: version, codexMembers: codexMembers);
     }
 
     private static object StatusResult(string client, string? path, string config, object entry)
@@ -146,7 +147,31 @@ internal static class RegisterAiDocuments
         };
     }
 
-    public static string Document(string verb, int exitCode, object[] results, string? error = null, string version = "0.3.0")
+    /// <summary>
+    /// A whole document. RegisterAI 0.3.0 writes no <c>codex</c> member anywhere; the release planned as 0.4.0
+    /// (its commit 4f9b5e7) writes one on every result and on every <c>before</c> and <c>after</c>, null or an
+    /// object - so the members are taken out of a "0.3.0" document unless <paramref name="codexMembers"/> says otherwise.
+    /// </summary>
+    public static string Document(string verb, int exitCode, object[] results, string? error = null, string version = "0.3.0", bool? codexMembers = null)
+    {
+        string json = Serialize(verb, exitCode, results, error, version);
+        if (codexMembers ?? version != "0.3.0")
+            return json;
+
+        JsonNode root = JsonNode.Parse(json)!;
+        foreach (JsonNode? result in root["results"]!.AsArray())
+        {
+            if (result is not JsonObject r)
+                continue;
+            r.Remove("codex");
+            (r["before"] as JsonObject)?.Remove("codex");
+            (r["after"] as JsonObject)?.Remove("codex");
+        }
+
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private static string Serialize(string verb, int exitCode, object[] results, string? error, string version)
     {
         return JsonSerializer.Serialize(new
         {
