@@ -102,7 +102,11 @@ namespace OutlookAI.Core.Com
             int timeBudgetMs = 0,
             string? folderEntryId = null);
 
-        /// <summary>Index-bypassing COM scan, bounded by item count and time budget.</summary>
+        /// <summary>
+        /// COM scan through Outlook, in place of the index query, bounded by item count and time budget. On a store with
+        /// Instant Search its whole-word terms still go through Windows Search's index (ci_phrasematch), so mail not yet
+        /// indexed is not matched (Docs/completeness-gaps.md F6).
+        /// </summary>
         /// <param name="resumeFrom">
         /// Where a previous page of this same scan stopped, or null to start at the top of
         /// the scope. It carries the finished-folder set and the within-folder cursor, and
