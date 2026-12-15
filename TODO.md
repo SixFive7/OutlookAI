@@ -326,16 +326,6 @@
   free is left: decision 220 (c) is a volume key (SPLA MAK) that the maintainer supplies - ask him for
   it in time, and never obtain one any other way (AGENTS.md, Q206).
 
-- [ ] **Decide how the Q138 leftover leaves the Exchange VM bystander's Deleted Items (2026-11-18).** The
-  tested one-off moved the confirmed item out of the bystander's Sent Items on 2026-11-18, but the delete
-  in Deleted Items did not purge it (runbook §4.4a, run 10): it sits there under a new EntryID, which the
-  maintainer has not confirmed, and the rule is an EntryID allowlist AND an ordinal tag match.
-  Directions: (1) he confirms the new EntryID (read on the host, kept out of the repository), and the
-  same helper, with a second pin and the copy opened afresh, purges it - tried in the test account first;
-  (2) leave it, for him to empty or for the tenant's retention to take; (3) purge it by its exact subject
-  and its move-stable received time and size, without a confirmed EntryID - weaker than the rule.
-  Recommended: (1).
-
 - [ ] **Decide what to do about the test account's automapping into the Exchange VM's mailbox.** Since
   the test account joined the profile, Outlook shows a THIRD store, named by the test account's display
   name: the test account's mailbox once more, as an online delegate store under the real mailbox's

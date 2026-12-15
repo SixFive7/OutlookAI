@@ -501,20 +501,23 @@ its mailbox tests on, and change nothing you install.
   before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
   (`Docs/research/q149-draft-text`, stage 4).
 
-- ✅ **A tested one-off took the confirmed test leftover out of the bystander mailbox's Sent Items.**
-  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in that
-  mailbox's Sent Items in July, when they still ran on his own computer. It is the only write that
-  mailbox ever gets. A new live test, which no machine's filter selects and which runs only when named,
-  finds the item by its EntryID and its exact subject, both required, moves it to the mailbox's Deleted
-  Items, checks the copy the move hands back, deletes it there, and reads both folders again. The
-  EntryID is pinned by its SHA-256, so the repository holds no identifier of the real mailbox. The count
-  tripwire, which censuses that mailbox item by item around the run, accepts exactly that departure: a
-  tagged item, by EntryID, from a folder it identified item by item, once. Any other change there still
-  fails the run. Two runs on 2026-11-18 found two things. A folder table on a cached Exchange store
-  gives a short-term id, so the first run matched nothing and changed nothing; the item's own long-term
-  id is read now. The second run moved the item to Deleted Items, but the delete there did not purge it,
-  so the tripwire failed that run on the one departure, as it should. The item waits in the bystander's
-  Deleted Items, under a new EntryID, for the maintainer's decision.
+- ✅ **A tested one-off purged the confirmed test leftover from the bystander mailbox.**
+  The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
+  that mailbox's Sent Items in July, when they still ran on his own computer. It is the only write
+  that mailbox ever gets. A live test, which no machine's filter selects and which runs only when
+  named, finds the item by its EntryID and its exact subject, both required. The EntryID is pinned
+  by its SHA-256, so the repository holds no identifier of the real mailbox, and the count tripwire
+  censuses that mailbox around the run, failing any other change. Two runs on 2026-11-18 found two
+  things. A folder table on a cached Exchange store gives a short-term id, so the first run matched
+  nothing and changed nothing; the item's own long-term id is read now. The second run moved the
+  item to Deleted Items, but the delete on the copy the move handed back did not purge it, so the
+  tripwire failed that run on the one departure, as it should. On 2026-12-15, as he answered Q219
+  (a), its new EntryID in Deleted Items was read and pinned, and the purge was rebuilt to open the
+  item afresh from that folder, prove it by id, subject and folder, delete it and read back one item
+  fewer and no row with its subject. A new live test tried it in the test account first: there the
+  old sequence left its item in Deleted Items under the same id, and the new purge took its own at
+  once. Then the one-off purged the leftover: gone, Deleted Items 7 to 6, no tagged item left in the
+  bystander, every other folder unchanged. The test account's trial stays in every write run.
 
 - ✅ **A live run records the guest's clock and time zone around every call it makes into the guest.**
   In two measurement runs on a frozen-clock test machine, the machine's clock jumped about two hours
