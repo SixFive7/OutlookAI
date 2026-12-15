@@ -2637,6 +2637,21 @@ its mailbox tests on, and change nothing you install.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **A frozen test machine's clock no longer jumps to today's date part-way through a long run.**
+  Windows on the Outlook test machines, whose clocks are frozen (Q130), compares its clock with the VM's
+  hardware clock about once an hour, from an hour after boot, while no time service is in control, and
+  corrects any gap over a minute. The hardware clock follows the host's real time, and every frozen
+  checkpoint was taken less than an hour after its boot, so any run longer than 38 minutes (the
+  unindexed machine) or 54 minutes (the indexed one) after the restore met its clock jumping about 46
+  days to the real date, and leaving summer time; stream K2's long hunts all did. Measured on a copy of
+  the unindexed machine: the clock jumped 43.6 minutes after the restore, and with periodic time
+  adjustment enabled at the normal rate right after it, one call, it did not move in the 52 minutes
+  watched. `Testbed/host/Invoke-LiveTierOnGuest.ps1` now makes that call through the new
+  `Testbed/guest/Set-GuestClockHold.ps1`, its own copy, after every restore of a frozen checkpoint, reads
+  it back, and runs no tests when it did not take; `summary.json` records the state. Its self-test and
+  the new script's pin the line between them, the verdict and where the step stands. Runbook section 4.5c
+  is the record; baking the same change into new frozen checkpoints waits for the next refreeze.
+
 - ✅ **The live tests read a draft's layout without promoting its window, the step Outlook's crash needs.**
   Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
   hidden - is the step the mso40uiwin32client.dll crash on the test machines needs: a loop doing that
