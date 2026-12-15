@@ -624,23 +624,47 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The registration.registerAi block (Q246): what RegisterAI reads each app to hold under
-        /// OutlookAI's name - through its <c>status</c>, which writes nothing - and the record of the
-        /// last pass in Codex. The install folder is the one setup recorded, else the one this server
-        /// runs from when it sits in an install's <c>McpServer</c> folder; RegisterAI is looked for
-        /// there and nowhere else. Never throws; a RegisterAI that could not be asked is reported as
-        /// such, never as "nothing registered".
+        /// OutlookAI's name, at most <see cref="McpClientStatusCache.MaxAge"/> old, and the record of the
+        /// last pass in Codex. <b>It never runs RegisterAI</b> (the coordinator's rule of 2026-12-15, under
+        /// the maintainer's): agents call outlook_health often and on a budget of seconds, and a RegisterAI
+        /// run starts Codex's command line. The reading comes from <see cref="McpClientStatusCache"/>, which
+        /// every process of the user shares; when it is older, or there is none, one is started in the
+        /// background and the block says so, and the next call has it. The install folder is the one setup
+        /// recorded, else the one this server runs from when it sits in an install's <c>McpServer</c>
+        /// folder. Never throws.
         /// </summary>
         public static RegisterAiHealthView ReadRegisterAi(string? runningFrom)
         {
             string? installDir = McpClientRegistrar.InstalledDirectory() ?? InstallDirOf(runningFrom);
+            McpClientStatusSnapshot? snapshot = installDir == null ? null : StatusCacheFor(installDir).Current();
             return ReadRegisterAi(
                 installDir,
-                installDir == null ? null : RegisterAiTool.Under(installDir),
+                installDir == null ? null : RegisterAiTool.PathUnder(installDir),
+                snapshot,
                 McpClientRecord.Read(McpClients.Codex));
         }
 
-        /// <summary>The block from its three inputs (pure but for the tool's own run, T1-pinned with a fake tool).</summary>
-        public static RegisterAiHealthView ReadRegisterAi(string? installDir, IRegisterAi? tool, McpClientPassReport? codexLastPass)
+        private static readonly object StatusCacheGate = new object();
+        private static string? _statusCacheDir;
+        private static McpClientStatusCache? _statusCache;
+
+        /// <summary>This process's cache for an install folder: one, so that one reading is taken at a time.</summary>
+        private static McpClientStatusCache StatusCacheFor(string installDir)
+        {
+            lock (StatusCacheGate)
+            {
+                if (_statusCache == null || !string.Equals(_statusCacheDir, installDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    _statusCache = McpClientStatusCache.ForInstall(installDir);
+                    _statusCacheDir = installDir;
+                }
+
+                return _statusCache;
+            }
+        }
+
+        /// <summary>The block from its inputs (pure, T1-pinned).</summary>
+        public static RegisterAiHealthView ReadRegisterAi(string? installDir, string? registerAiPath, McpClientStatusSnapshot? snapshot, McpClientPassReport? codexLastPass)
         {
             var view = new RegisterAiHealthView
             {
@@ -656,15 +680,28 @@ namespace OutlookAI.Core.Services
                 },
             };
 
-            if (installDir == null || tool == null)
+            if (installDir == null || snapshot == null)
             {
                 view.Problem = "no installed OutlookAI was found (setup records its folder as InstallDir under HKCU\\"
                     + Contract.AppKeyPath + "), so RegisterAI was not asked";
                 return view;
             }
 
-            view.Path = tool.Executable;
-            McpClientStatusReading reading = McpClientRegistrar.ReadStatus(installDir, tool);
+            view.Path = registerAiPath;
+            view.ReadUtc = snapshot.ReadUtc.HasValue ? DateTime.SpecifyKind(snapshot.ReadUtc.Value, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture) : null;
+            view.Refreshing = snapshot.Refreshing ? true : (bool?)null;
+            McpClientStatusReading? reading = snapshot.Fresh ? snapshot.Reading : null;
+            if (reading == null)
+            {
+                view.Problem = (snapshot.ReadUtc.HasValue
+                        ? "the last reading of what each app holds is older than " + McpClientStatusCache.MaxAge.TotalMinutes.ToString("F0", CultureInfo.InvariantCulture) + " minutes"
+                        : "what each app holds has not been read yet")
+                    + (snapshot.Refreshing
+                        ? "; a reading is being taken in the background, and the next outlook_health shows it"
+                        : "; no reading could be started");
+                return view;
+            }
+
             view.Answered = reading.Answered;
             view.Problem = reading.Problem;
             if (reading.Answered)

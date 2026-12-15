@@ -16,6 +16,12 @@ namespace OutlookAI.TaskPane
     /// Claude Code group gets one line from the same reading, so each app's entry is shown where that
     /// app is managed.
     /// <para>
+    /// <b>RegisterAI runs when a person asks, not whenever the tab is shown.</b> Opening the window shows
+    /// the reading every process of the user shares (<see cref="RegistryMcpClientStatusStore"/>) when it is
+    /// at most <see cref="McpClientStatusCache.MaxAge"/> old, and takes a new one only when there is none;
+    /// Check again, Register and Remove always take one, and write it there for <c>outlook_health</c>.
+    /// </para>
+    /// <para>
     /// <b>Nothing here runs on the UI thread but the painting.</b> RegisterAI starts Codex's command
     /// line, which takes about a second and may take up to its own budget, so every run goes to the
     /// thread pool and its answer comes back through <see cref="UiThread.Post"/>. While one runs the
@@ -78,7 +84,7 @@ namespace OutlookAI.TaskPane
 
             btnCodexRegister.Click += (s, e) => RunCodexPass(McpClientPass.SettingsRegister);
             btnCodexRemove.Click += (s, e) => RunCodexPass(McpClientPass.SettingsRemove);
-            btnCodexCheck.Click += (s, e) => RefreshChatGpt();
+            btnCodexCheck.Click += (s, e) => RefreshChatGpt(true);
         }
 
         private void ApplyChatGptMetrics(int pad, int gap, int rowHeight)
@@ -98,8 +104,12 @@ namespace OutlookAI.TaskPane
         /// <summary>Set while a first reading waits for the window's handle.</summary>
         private bool _codexRefreshWhenShown;
 
-        /// <summary>Reads what Codex and Claude Code hold, on the thread pool, and paints the answer.</summary>
-        private void RefreshChatGpt()
+        /// <summary>
+        /// Shows what Codex and Claude Code hold: the shared reading when it is fresh and
+        /// <paramref name="ask"/> is false, else a new one taken on the thread pool and kept for the
+        /// other processes too.
+        /// </summary>
+        private void RefreshChatGpt(bool ask)
         {
             ShowLastCodexPass();
             if (_codexBusy)
@@ -113,7 +123,12 @@ namespace OutlookAI.TaskPane
                 if (!_codexRefreshWhenShown)
                 {
                     _codexRefreshWhenShown = true;
+                    _codexAskWhenShown = ask;
                     HandleCreated += RefreshChatGptOnceShown;
+                }
+                else if (ask)
+                {
+                    _codexAskWhenShown = true;
                 }
 
                 SetCodexButtons(false);
@@ -132,6 +147,15 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
+            var store = new RegistryMcpClientStatusStore();
+            McpClientStatusReading kept;
+            DateTime keptUtc;
+            if (!ask && store.TryRead(out kept, out keptUtc) && McpClientStatusCache.IsFresh(keptUtc, DateTime.UtcNow))
+            {
+                ShowCodexReading(kept);
+                return;
+            }
+
             _codexBusy = true;
             SetCodexButtons(false);
             SetCodexLine("Asking RegisterAI what Codex holds...", false);
@@ -143,6 +167,7 @@ namespace OutlookAI.TaskPane
                 try
                 {
                     reading = McpClientRegistrar.ReadStatus(installDir, RegisterAiTool.Under(installDir));
+                    store.Write(reading, DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -153,11 +178,14 @@ namespace OutlookAI.TaskPane
             });
         }
 
+        /// <summary>Whether the reading that waits for the handle was asked for with Check again.</summary>
+        private bool _codexAskWhenShown;
+
         private void RefreshChatGptOnceShown(object sender, EventArgs e)
         {
             HandleCreated -= RefreshChatGptOnceShown;
             _codexRefreshWhenShown = false;
-            RefreshChatGpt();
+            RefreshChatGpt(_codexAskWhenShown);
         }
 
         /// <summary>Register or Remove, on the thread pool; then the record, the answer and a fresh reading.</summary>
@@ -169,7 +197,7 @@ namespace OutlookAI.TaskPane
             string installDir = McpClientRegistrar.InstalledDirectory();
             if (installDir == null)
             {
-                RefreshChatGpt();
+                RefreshChatGpt(false);
                 return;
             }
 
@@ -186,9 +214,10 @@ namespace OutlookAI.TaskPane
                 UiThread.Post(this, _disposedCustom, () =>
                 {
                     _codexBusy = false;
-                    // The reading that follows repaints the state line; the pass's own sentence stays
-                    // on the "last change" line, from the record just written.
-                    RefreshChatGpt();
+                    // The reading that follows repaints the state line - a new one, since the pass may
+                    // have changed what Codex holds; the pass's own sentence stays on the "last change"
+                    // line, from the record just written.
+                    RefreshChatGpt(true);
                 });
             });
         }

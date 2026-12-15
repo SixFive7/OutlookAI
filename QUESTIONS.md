@@ -385,13 +385,17 @@ and is quoted word for word.
   OutlookAI's entry, OutlookAI Settings has a ChatGPT tab with Register and Remove, and
   `outlook_health` reports RegisterAI's reading of every app (`CHANGELOG.md`, Added;
   `McpServer/README.md`). His answer is also the decision to ship his own RegisterAI, which the
-  Dependencies section of `AGENTS.md` is to record. **What his words leave open, and was put to him
-  with the work:** whether Claude Code moves to RegisterAI as well or keeps the add-in's own
-  registration, which asks the user first; Codex's tool timeouts, which `codex mcp add` cannot set;
-  and whether an update may register again an entry the user removed, as BrowserAI's do. Whether
-  `send` keeps a prompt of its own once every other tool runs without asking is Q247, his since the
-  same day; whether RegisterAI gains an option for Codex's tool approval mode is a question about
-  RegisterAI, put to him through BrowserAI's chat.
+  Dependencies section of `AGENTS.md` is to record. **What his words leave open was put to him with
+  the work**, as Q250, whether Claude Code moves to RegisterAI as well or keeps the add-in's own
+  registration, which asks the user first; Q251, Codex's tool timeouts, which `codex mcp add` cannot
+  set; and Q252, whether an update may register again an entry the user removed, as BrowserAI's do.
+  A fourth the chat decided under his rule: an entry of OutlookAI's that names this install's server
+  in another spelling, forward slashes for one, is to count as current, in the RegisterAI release
+  that carries Q251's change; until then OutlookAI keeps RegisterAI's rule, which writes such an
+  entry again, and the entry on his PC is spelled as setup spells it. Whether `send` keeps a prompt
+  of its own once every other tool runs without asking is Q247, his since the same day; whether
+  RegisterAI gains an option for Codex's tool approval mode is a question about RegisterAI, put to
+  him through BrowserAI's chat.
 
 ### 2026-12-15 - the maintainer's answers to Q217 to Q220, Q225, Q226, Q231, Q234, Q241 and Q245; Q246 open
 

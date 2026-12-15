@@ -63,6 +63,38 @@ public sealed class RegisterAiReadingTests
         Assert.Throws<FormatException>(() => JsonTree.Parse(text));
     }
 
+    /// <summary>
+    /// The second half of the one grammar (Q154): McpConfigEditor walks and validates Claude Code's file with
+    /// these, where it carried a scanner of its own until 2026-12-15.
+    /// </summary>
+    [Fact]
+    public void JsonTree_SkipsAValueWithoutBuildingIt_AndReadsAStringWhereItStands()
+    {
+        const string text = "{\"a\": [1, {\"b\": \"}\"}], \"c\": \"x\\\"y\"}";
+
+        Assert.True(JsonTree.TrySkipValue(text, 0, out int end));
+        Assert.Equal(text.Length, end);
+        Assert.True(JsonTree.TrySkipValue(text, text.IndexOf('['), out int arrayEnd));
+        Assert.Equal(',', text[arrayEnd]);
+        int quote = text.IndexOf("\"x", StringComparison.Ordinal);
+        Assert.True(JsonTree.TryReadString(text, quote, out string value, out int stringEnd));
+        Assert.Equal("x\"y", value);
+        Assert.Equal('}', text[stringEnd]);
+
+        Assert.False(JsonTree.TrySkipValue("{\"a\":}", 0, out _));
+        Assert.False(JsonTree.TrySkipValue("{\"a\":1}", 99, out _));
+        Assert.False(JsonTree.TryReadString("{}", 0, out _, out _));
+        Assert.False(JsonTree.TryReadString("\"no end", 0, out _, out _));
+    }
+
+    /// <summary>White space between tokens is what char.IsWhiteSpace says: the editor's rule since it was written, so no file it accepted reads as malformed now.</summary>
+    [Fact]
+    public void JsonTree_TakesWhiteSpaceAsTheEditorAlwaysHas()
+    {
+        Assert.Equal(1.0, JsonTree.Member(JsonTree.Parse("{ \"a\" :\u000b1 }"), "a"));
+        Assert.True(McpConfigEditor.TryValidateJsonObject("{ \"a\": 1}", out _));
+    }
+
     [Fact]
     public void JsonTree_BoundsTheNesting()
     {

@@ -58,9 +58,6 @@ namespace OutlookAI.Core.AddIn
         public const string PortableInstalledCommand =
             "${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe";
 
-        /// <summary>Nesting limit for the validator, so a hostile/broken file cannot blow the stack.</summary>
-        private const int MaxDepth = 200;
-
         // ===== Environment-variable references =====
 
         /// <summary>
@@ -680,7 +677,12 @@ namespace OutlookAI.Core.AddIn
             if (json[commandStart] != '"')
                 return false;
 
-            command = Unescape(json.Substring(commandStart + 1, commandEnd - commandStart - 2));
+            int end;
+            if (!JsonTree.TryReadString(json, commandStart, out command, out end))
+            {
+                command = "";
+                return false;
+            }
             return true;
         }
 
@@ -833,7 +835,12 @@ namespace OutlookAI.Core.AddIn
             int memberStart, valueStart, valueEnd;
             if (!TryFindMemberSpan(json, objectStart, name, out memberStart, out valueStart, out valueEnd) || json[valueStart] != '"')
                 return false;
-            value = Unescape(json.Substring(valueStart + 1, valueEnd - valueStart - 2));
+            int end;
+            if (!JsonTree.TryReadString(json, valueStart, out value, out end))
+            {
+                value = "";
+                return false;
+            }
             return true;
         }
 
@@ -966,12 +973,11 @@ namespace OutlookAI.Core.AddIn
             if (i >= json.Length || json[i] != '"')
                 return false;
 
-            int keyEnd = SkipString(json, i);
-            if (keyEnd < 0)
+            int keyEnd;
+            if (!JsonTree.TryReadString(json, i, out name, out keyEnd))
                 return false;
 
             memberStart = i;
-            name = Unescape(json.Substring(i + 1, keyEnd - i - 2));
 
             int colon = SkipWhitespace(json, keyEnd);
             if (colon >= json.Length || json[colon] != ':')
@@ -981,8 +987,7 @@ namespace OutlookAI.Core.AddIn
             if (valueStart >= json.Length)
                 return false;
 
-            valueEnd = SkipValue(json, valueStart);
-            if (valueEnd < 0)
+            if (!JsonTree.TrySkipValue(json, valueStart, out valueEnd))
                 return false;
 
             int next = SkipWhitespace(json, valueEnd);
@@ -1033,119 +1038,11 @@ namespace OutlookAI.Core.AddIn
             return from;
         }
 
-        // ===== Lenient scanning (post-validation splicing) =====
+        // ===== Scanning: JsonTree's grammar, the one in OutlookAI.Core.AddIn (Q154) =====
 
         private static int SkipWhitespace(string json, int i)
         {
-            while (i < json.Length && char.IsWhiteSpace(json[i]))
-                i++;
-            return i;
-        }
-
-        /// <summary>Index just past the closing quote, or -1 when unterminated.</summary>
-        private static int SkipString(string json, int i)
-        {
-            i++; // opening quote
-            while (i < json.Length)
-            {
-                char c = json[i];
-                if (c == '\\')
-                {
-                    i += 2;
-                    continue;
-                }
-                if (c == '"')
-                    return i + 1;
-                i++;
-            }
-            return -1;
-        }
-
-        /// <summary>Index just past the end of the value starting at i, or -1.</summary>
-        private static int SkipValue(string json, int i)
-        {
-            if (i >= json.Length)
-                return -1;
-
-            char c = json[i];
-            if (c == '"')
-                return SkipString(json, i);
-
-            if (c == '{' || c == '[')
-            {
-                int depth = 0;
-                while (i < json.Length)
-                {
-                    char d = json[i];
-                    if (d == '"')
-                    {
-                        int end = SkipString(json, i);
-                        if (end < 0)
-                            return -1;
-                        i = end;
-                        continue;
-                    }
-                    if (d == '{' || d == '[')
-                        depth++;
-                    else if (d == '}' || d == ']')
-                    {
-                        depth--;
-                        if (depth == 0)
-                            return i + 1;
-                    }
-                    i++;
-                }
-                return -1;
-            }
-
-            // Number, true, false, null: runs until a structural character.
-            while (i < json.Length)
-            {
-                char d = json[i];
-                if (d == ',' || d == '}' || d == ']' || char.IsWhiteSpace(d))
-                    return i;
-                i++;
-            }
-            return i;
-        }
-
-        private static string Unescape(string s)
-        {
-            if (s.IndexOf('\\') < 0)
-                return s;
-            var sb = new StringBuilder(s.Length);
-            for (int i = 0; i < s.Length; i++)
-            {
-                if (s[i] != '\\' || i + 1 >= s.Length)
-                {
-                    sb.Append(s[i]);
-                    continue;
-                }
-                i++;
-                char c = s[i];
-                switch (c)
-                {
-                    case 'n': sb.Append('\n'); break;
-                    case 'r': sb.Append('\r'); break;
-                    case 't': sb.Append('\t'); break;
-                    case 'b': sb.Append('\b'); break;
-                    case 'f': sb.Append('\f'); break;
-                    case 'u':
-                        // Exactly four hex digits, as TryValidateJsonObject requires of a file: .NET's
-                        // hex number parsing, which read them until the code-sharing refactor's S5a,
-                        // let a space through, so "\u 41 " read as "A".
-                        if (i + 4 < s.Length && Hex.TryDecode(s.Substring(i + 1, 4), out byte[] unit))
-                        {
-                            sb.Append((char)((unit[0] << 8) | unit[1]));
-                            i += 4;
-                            break;
-                        }
-                        sb.Append(c);
-                        break;
-                    default: sb.Append(c); break;
-                }
-            }
-            return sb.ToString();
+            return JsonTree.SkipWhitespace(json, i);
         }
 
         // ===== Strict validation (the gate that decides we may touch the file at all) =====
@@ -1153,8 +1050,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Whether <paramref name="text"/> is one complete JSON OBJECT and nothing else.
         /// Strict on purpose — this is the guard in front of every write, and "it looked
-        /// close enough" is how a user loses the rest of their configuration. The lenient
-        /// scanners above then run only on text that got through here.
+        /// close enough" is how a user loses the rest of their configuration. The member
+        /// walking above then runs only on text that got through here.
         /// </summary>
         public static bool TryValidateJsonObject(string text, out string error)
         {
@@ -1172,8 +1069,10 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
 
-            int end = ScanValue(text, i, 0);
-            if (end < 0)
+            // The whole grammar, nesting bound included, is JsonTree's: until 2026-12-15 this file
+            // carried a scanner of its own that repeated it.
+            int end;
+            if (!JsonTree.TrySkipValue(text, i, out end))
             {
                 error = "the file is not well-formed JSON";
                 return false;
@@ -1186,167 +1085,6 @@ namespace OutlookAI.Core.AddIn
             }
 
             return true;
-        }
-
-        /// <summary>Index just past a strictly well-formed JSON value at i, or -1.</summary>
-        private static int ScanValue(string json, int i, int depth)
-        {
-            if (depth > MaxDepth || i >= json.Length)
-                return -1;
-
-            char c = json[i];
-            switch (c)
-            {
-                case '{': return ScanObject(json, i, depth);
-                case '[': return ScanArray(json, i, depth);
-                case '"': return ScanString(json, i);
-                case 't': return MatchLiteral(json, i, "true");
-                case 'f': return MatchLiteral(json, i, "false");
-                case 'n': return MatchLiteral(json, i, "null");
-                default: return ScanNumber(json, i);
-            }
-        }
-
-        private static int ScanObject(string json, int i, int depth)
-        {
-            i = SkipWhitespace(json, i + 1);
-            if (i < json.Length && json[i] == '}')
-                return i + 1;
-
-            while (true)
-            {
-                if (i >= json.Length || json[i] != '"')
-                    return -1;
-                i = ScanString(json, i);
-                if (i < 0)
-                    return -1;
-
-                i = SkipWhitespace(json, i);
-                if (i >= json.Length || json[i] != ':')
-                    return -1;
-
-                i = ScanValue(json, SkipWhitespace(json, i + 1), depth + 1);
-                if (i < 0)
-                    return -1;
-
-                i = SkipWhitespace(json, i);
-                if (i >= json.Length)
-                    return -1;
-                if (json[i] == '}')
-                    return i + 1;
-                if (json[i] != ',')
-                    return -1;
-                i = SkipWhitespace(json, i + 1);
-            }
-        }
-
-        private static int ScanArray(string json, int i, int depth)
-        {
-            i = SkipWhitespace(json, i + 1);
-            if (i < json.Length && json[i] == ']')
-                return i + 1;
-
-            while (true)
-            {
-                i = ScanValue(json, i, depth + 1);
-                if (i < 0)
-                    return -1;
-
-                i = SkipWhitespace(json, i);
-                if (i >= json.Length)
-                    return -1;
-                if (json[i] == ']')
-                    return i + 1;
-                if (json[i] != ',')
-                    return -1;
-                i = SkipWhitespace(json, i + 1);
-            }
-        }
-
-        /// <summary>Strict string scan: valid escapes only, no raw control characters.</summary>
-        private static int ScanString(string json, int i)
-        {
-            i++; // opening quote
-            while (i < json.Length)
-            {
-                char c = json[i];
-                if (c == '"')
-                    return i + 1;
-                if (c < ' ')
-                    return -1;
-                if (c != '\\')
-                {
-                    i++;
-                    continue;
-                }
-
-                i++;
-                if (i >= json.Length)
-                    return -1;
-                char e = json[i];
-                if (e == 'u')
-                {
-                    if (i + 4 >= json.Length)
-                        return -1;
-                    for (int k = 1; k <= 4; k++)
-                    {
-                        if (!Hex.IsDigit(json[i + k]))
-                            return -1;
-                    }
-                    i += 5;
-                    continue;
-                }
-                if (e != '"' && e != '\\' && e != '/' && e != 'b' && e != 'f' && e != 'n' && e != 'r' && e != 't')
-                    return -1;
-                i++;
-            }
-            return -1;
-        }
-
-        private static int MatchLiteral(string json, int i, string literal)
-        {
-            if (i + literal.Length > json.Length)
-                return -1;
-            return string.CompareOrdinal(json, i, literal, 0, literal.Length) == 0 ? i + literal.Length : -1;
-        }
-
-        private static int ScanNumber(string json, int i)
-        {
-            int start = i;
-            if (i < json.Length && json[i] == '-')
-                i++;
-
-            if (i >= json.Length || !IsDigit(json[i]))
-                return -1;
-            if (json[i] == '0')
-                i++;
-            else
-                while (i < json.Length && IsDigit(json[i])) i++;
-
-            if (i < json.Length && json[i] == '.')
-            {
-                i++;
-                if (i >= json.Length || !IsDigit(json[i]))
-                    return -1;
-                while (i < json.Length && IsDigit(json[i])) i++;
-            }
-
-            if (i < json.Length && (json[i] == 'e' || json[i] == 'E'))
-            {
-                i++;
-                if (i < json.Length && (json[i] == '+' || json[i] == '-'))
-                    i++;
-                if (i >= json.Length || !IsDigit(json[i]))
-                    return -1;
-                while (i < json.Length && IsDigit(json[i])) i++;
-            }
-
-            return i > start ? i : -1;
-        }
-
-        private static bool IsDigit(char c)
-        {
-            return c >= '0' && c <= '9';
         }
     }
 }

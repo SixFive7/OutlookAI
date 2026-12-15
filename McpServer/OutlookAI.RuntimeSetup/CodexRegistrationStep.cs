@@ -52,7 +52,15 @@ namespace OutlookAI.RuntimeSetup
         {
             string here = Path.GetDirectoryName(typeof(CodexRegistrationStep).Assembly.Location) ?? "";
             string installDir = Path.GetDirectoryName(here) ?? "";
-            return (int)Run(args, installDir, RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable, DateTime.UtcNow, McpClientRecord.Write, Console.Out);
+            // The pass is recorded, and the last status reading forgotten: what Codex holds may have
+            // changed, so the next outlook_health takes a new reading rather than showing the old one.
+            return (int)Run(args, installDir, RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable, DateTime.UtcNow,
+                (client, report) =>
+                {
+                    McpClientRecord.Write(client, report);
+                    RegistryMcpClientStatusStore.Invalidate();
+                },
+                Console.Out);
         }
 
         /// <summary>The step itself, with everything it touches handed in, so T1 runs it against a fake RegisterAI.</summary>

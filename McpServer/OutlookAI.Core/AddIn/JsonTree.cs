@@ -6,31 +6,32 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A JSON text read into plain .NET values, for a document another program wrote whole: an object
-    /// becomes a <see cref="Dictionary{TKey,TValue}"/> of string to value, an array a
-    /// <see cref="List{T}"/>, a string a <see cref="string"/>, a number a <see cref="double"/>,
-    /// <c>true</c> and <c>false</c> a <see cref="bool"/>, and <c>null</c> null.
+    /// THE ONE JSON GRAMMAR OF OUTLOOKAI.CORE.ADDIN (Q154): a reader that turns a JSON text into plain
+    /// .NET values, and the same grammar run without building anything, which tells where a value ends.
+    /// <see cref="McpConfigEditor"/> validates and walks Claude Code's configuration with the second -
+    /// the file it splices byte for byte - and RegisterAI's answers (Q246) are read with the first. Until
+    /// 2026-12-15 the editor carried a scanner of its own beside this reader, which repeated the
+    /// grammar's string, number and literal rules; it is gone.
     /// <para>
-    /// <b>Why it exists beside <see cref="McpConfigEditor"/>'s scanner.</b> That one finds spans in a
-    /// file it must rewrite byte for byte, and builds no values. RegisterAI's answers (Q246) are read,
-    /// never written back, and they nest - a list of results, each with an entry before and after and a
-    /// list of advice - so they are read into values instead. Framework-neutral for the same reason as
-    /// the scanner: the add-in runs on .NET Framework 4.8, where there is no <c>System.Text.Json</c>, and
-    /// the mail server on .NET 11, where there is no <c>JavaScriptSerializer</c>, and both read the same
-    /// documents with this one class.
+    /// Values: an object becomes a <see cref="Dictionary{TKey,TValue}"/> of string to value, an array a
+    /// <see cref="List{T}"/>, a string a <see cref="string"/>, a number a <see cref="double"/>,
+    /// <c>true</c> and <c>false</c> a <see cref="bool"/>, and <c>null</c> null. Framework-neutral: the
+    /// add-in runs on .NET Framework 4.8, where there is no <c>System.Text.Json</c>, and the mail server
+    /// on .NET 11, where there is no <c>JavaScriptSerializer</c>.
     /// </para>
     /// <para>
-    /// Strict: one value, then only white space; a string holds no raw control character and only the
-    /// escapes JSON defines; a <c>\u</c> escape takes exactly four hexadecimal digits, as the scanner's
-    /// reader does (<see cref="Hex.TryDecode"/>). Anything else is a <see cref="FormatException"/>
-    /// naming the offset. Nesting is bounded at <see cref="MaxDepth"/>, so no document can exhaust the
-    /// stack. Pure: no I/O.
+    /// Strict, as the editor's validator always was: a string holds no raw control character and only
+    /// the escapes JSON defines, a <c>\u</c> escape takes exactly four hexadecimal digits
+    /// (<see cref="Hex.TryDecode"/>), and a number is JSON's grammar, no more. Between tokens, white
+    /// space is what <see cref="char.IsWhiteSpace(char)"/> says it is - the editor's rule since it was
+    /// written, kept so that no configuration it accepted becomes unreadable. Nesting is bounded at
+    /// <see cref="MaxDepth"/>, so no text can exhaust the stack. Pure: no I/O.
     /// </para>
     /// </summary>
     public static class JsonTree
     {
-        /// <summary>The deepest nesting accepted, objects and arrays counted together.</summary>
-        public const int MaxDepth = 64;
+        /// <summary>The deepest nesting accepted, objects and arrays counted together - the editor's bound.</summary>
+        public const int MaxDepth = 200;
 
         /// <summary>Reads <paramref name="text"/> as exactly one JSON value.</summary>
         /// <exception cref="FormatException">The text is not one well-formed JSON value.</exception>
@@ -40,11 +41,64 @@ namespace OutlookAI.Core.AddIn
                 throw new FormatException("There is no text to read.");
 
             int i = SkipWhitespace(text, 0);
-            object? value = ReadValue(text, ref i, 0);
+            object? value = ReadValue(text, ref i, 0, build: true);
             i = SkipWhitespace(text, i);
             if (i != text.Length)
                 throw Malformed(text, i, "more text follows the value");
             return value;
+        }
+
+        /// <summary>
+        /// Where the value that begins at <paramref name="start"/> ends: the index just past it, read by the
+        /// full grammar without building anything. False when no well-formed value begins there.
+        /// </summary>
+        public static bool TrySkipValue(string text, int start, out int end)
+        {
+            end = -1;
+            if (text == null || start < 0 || start >= text.Length)
+                return false;
+            try
+            {
+                int i = start;
+                ReadValue(text, ref i, 0, build: false);
+                end = i;
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// The string literal that begins at <paramref name="start"/> (its opening quote), decoded, and the
+        /// index just past its closing quote. False when no well-formed string begins there.
+        /// </summary>
+        public static bool TryReadString(string text, int start, out string value, out int end)
+        {
+            value = "";
+            end = -1;
+            if (text == null || start < 0 || start >= text.Length || text[start] != '"')
+                return false;
+            try
+            {
+                int i = start;
+                value = ReadString(text, ref i, build: true)!;
+                end = i;
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>The index of the first character at or after <paramref name="i"/> that is not white space.</summary>
+        public static int SkipWhitespace(string text, int i)
+        {
+            while (i < text.Length && char.IsWhiteSpace(text[i]))
+                i++;
+            return i;
         }
 
         /// <summary>The member <paramref name="name"/> of <paramref name="value"/> when that is an object holding it, else null.</summary>
@@ -73,7 +127,9 @@ namespace OutlookAI.Core.AddIn
             return Member(value, name) as List<object?> ?? (IReadOnlyList<object?>)Array.Empty<object?>();
         }
 
-        private static object? ReadValue(string text, ref int i, int depth)
+        // ===== The grammar, once. With build false nothing is allocated and null is returned. =====
+
+        private static object? ReadValue(string text, ref int i, int depth, bool build)
         {
             if (i >= text.Length)
                 throw Malformed(text, i, "a value was expected");
@@ -82,31 +138,31 @@ namespace OutlookAI.Core.AddIn
             switch (c)
             {
                 case '{':
-                    return ReadObject(text, ref i, depth + 1);
+                    return ReadObject(text, ref i, depth + 1, build);
                 case '[':
-                    return ReadArray(text, ref i, depth + 1);
+                    return ReadArray(text, ref i, depth + 1, build);
                 case '"':
-                    return ReadString(text, ref i);
+                    return ReadString(text, ref i, build);
                 case 't':
                     ReadLiteral(text, ref i, "true");
-                    return true;
+                    return build ? (object)true : null;
                 case 'f':
                     ReadLiteral(text, ref i, "false");
-                    return false;
+                    return build ? (object)false : null;
                 case 'n':
                     ReadLiteral(text, ref i, "null");
                     return null;
                 default:
-                    return ReadNumber(text, ref i);
+                    return ReadNumber(text, ref i, build);
             }
         }
 
-        private static Dictionary<string, object?> ReadObject(string text, ref int i, int depth)
+        private static Dictionary<string, object?>? ReadObject(string text, ref int i, int depth, bool build)
         {
             if (depth > MaxDepth)
                 throw Malformed(text, i, "it nests deeper than " + MaxDepth.ToString(CultureInfo.InvariantCulture));
 
-            var members = new Dictionary<string, object?>(StringComparer.Ordinal);
+            Dictionary<string, object?>? members = build ? new Dictionary<string, object?>(StringComparer.Ordinal) : null;
             i = SkipWhitespace(text, i + 1);
             if (i < text.Length && text[i] == '}')
             {
@@ -118,15 +174,17 @@ namespace OutlookAI.Core.AddIn
             {
                 if (i >= text.Length || text[i] != '"')
                     throw Malformed(text, i, "a member name was expected");
-                string name = ReadString(text, ref i);
+                string? name = ReadString(text, ref i, build);
 
                 i = SkipWhitespace(text, i);
                 if (i >= text.Length || text[i] != ':')
                     throw Malformed(text, i, "':' was expected");
                 i = SkipWhitespace(text, i + 1);
 
-                // A repeated name keeps its last value, as most readers do; RegisterAI writes none.
-                members[name] = ReadValue(text, ref i, depth);
+                // A repeated name keeps its last value, as most readers do.
+                object? value = ReadValue(text, ref i, depth, build);
+                if (members != null)
+                    members[name!] = value;
 
                 i = SkipWhitespace(text, i);
                 if (i >= text.Length)
@@ -142,12 +200,12 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static List<object?> ReadArray(string text, ref int i, int depth)
+        private static List<object?>? ReadArray(string text, ref int i, int depth, bool build)
         {
             if (depth > MaxDepth)
                 throw Malformed(text, i, "it nests deeper than " + MaxDepth.ToString(CultureInfo.InvariantCulture));
 
-            var items = new List<object?>();
+            List<object?>? items = build ? new List<object?>() : null;
             i = SkipWhitespace(text, i + 1);
             if (i < text.Length && text[i] == ']')
             {
@@ -157,7 +215,9 @@ namespace OutlookAI.Core.AddIn
 
             while (true)
             {
-                items.Add(ReadValue(text, ref i, depth));
+                object? item = ReadValue(text, ref i, depth, build);
+                if (items != null)
+                    items.Add(item);
                 i = SkipWhitespace(text, i);
                 if (i >= text.Length)
                     throw Malformed(text, i, "the array is not closed");
@@ -172,18 +232,18 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static string ReadString(string text, ref int i)
+        private static string? ReadString(string text, ref int i, bool build)
         {
             int start = i;
             i++; // the opening quote
-            var sb = new StringBuilder();
+            StringBuilder? sb = build ? new StringBuilder() : null;
             while (i < text.Length)
             {
                 char c = text[i];
                 if (c == '"')
                 {
                     i++;
-                    return sb.ToString();
+                    return sb?.ToString();
                 }
 
                 if (c < ' ')
@@ -191,7 +251,7 @@ namespace OutlookAI.Core.AddIn
 
                 if (c != '\\')
                 {
-                    sb.Append(c);
+                    sb?.Append(c);
                     i++;
                     continue;
                 }
@@ -201,18 +261,18 @@ namespace OutlookAI.Core.AddIn
                 char e = text[i + 1];
                 switch (e)
                 {
-                    case '"': sb.Append('"'); break;
-                    case '\\': sb.Append('\\'); break;
-                    case '/': sb.Append('/'); break;
-                    case 'b': sb.Append('\b'); break;
-                    case 'f': sb.Append('\f'); break;
-                    case 'n': sb.Append('\n'); break;
-                    case 'r': sb.Append('\r'); break;
-                    case 't': sb.Append('\t'); break;
+                    case '"': sb?.Append('"'); break;
+                    case '\\': sb?.Append('\\'); break;
+                    case '/': sb?.Append('/'); break;
+                    case 'b': sb?.Append('\b'); break;
+                    case 'f': sb?.Append('\f'); break;
+                    case 'n': sb?.Append('\n'); break;
+                    case 'r': sb?.Append('\r'); break;
+                    case 't': sb?.Append('\t'); break;
                     case 'u':
                         if (i + 6 > text.Length || !Hex.TryDecode(text.Substring(i + 2, 4), out byte[] unit))
                             throw Malformed(text, i, "a \\u escape needs four hexadecimal digits");
-                        sb.Append((char)((unit[0] << 8) | unit[1]));
+                        sb?.Append((char)((unit[0] << 8) | unit[1]));
                         i += 4;
                         break;
                     default:
@@ -232,7 +292,7 @@ namespace OutlookAI.Core.AddIn
             i += literal.Length;
         }
 
-        private static double ReadNumber(string text, ref int i)
+        private static object? ReadNumber(string text, ref int i, bool build)
         {
             int start = i;
             if (i < text.Length && text[i] == '-')
@@ -263,14 +323,7 @@ namespace OutlookAI.Core.AddIn
                 while (i < text.Length && IsDigit(text[i])) i++;
             }
 
-            return double.Parse(text.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture);
-        }
-
-        private static int SkipWhitespace(string text, int i)
-        {
-            while (i < text.Length && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r'))
-                i++;
-            return i;
+            return build ? (object)double.Parse(text.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture) : null;
         }
 
         private static bool IsDigit(char c)
