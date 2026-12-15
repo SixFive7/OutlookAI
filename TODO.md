@@ -385,17 +385,6 @@
   `Inspector.WindowState` minimized; each needs a Q149-style cell measuring the window shown and the
   editor had.
 
-- [ ] **Decide what Q211 (b)'s measurement changes: with a signature, a draft's text takes the
-  signature's spacing.** Measured 2026-11-18 (`Docs/research/q149-draft-text`, stage 4): text typed in
-  Outlook's own compose window is Word's "Normal" style, 0 pt before and after, a paragraph per line,
-  in a new mail, a reply and a forward. The product's drafts match it in style and spacing without a
-  signature. With one, the text and the blank line after it are "Normal (Web)", 5 pt before and after,
-  because the text goes in at the start of the signature's first paragraph and takes its format. The
-  product also writes the text's lines as soft line breaks in one paragraph. Options: give the
-  inserted text the document's "Normal" style once it is in; insert the text before the signature
-  rather than into it; write a paragraph per line as well; or leave it. The maintainer decides
-  (Q211).
-
 - [ ] **Let the count tripwire's census read a table date by its column spelling too.**
   `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every
   value as UTC; Q11's measurement (2026-10-03) showed the explicit `ReceivedTime` column - the census's

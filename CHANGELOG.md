@@ -642,9 +642,9 @@ its mailbox tests on, and change nothing you install.
   runs is logged for Q180 (b): the time until Outlook answered, Windows' verdict on it every 100 ms,
   and any hang. They run like the rest of the suite, alone. Run on 2026-11-18, they found typed text
   in Word's "Normal" style with no space before or after, as in the product's drafts without a
-  signature, while with a signature the product's text takes the signature's "Normal (Web)", 5 pt
-  before and after; 22 cold starts answered in 2.3 to 4.1 s and none hung
-  (`Docs/research/q149-draft-text`, stage 4).
+  signature, while with a signature the product's text took the signature's "Normal (Web)", 5 pt
+  before and after, until Q222 (a) gave it the Normal style; 22 cold starts answered in 2.3 to 4.1 s
+  and none hung (`Docs/research/q149-draft-text`, stage 4).
 
 - ✅ **A tested one-off purged the confirmed test leftover from the bystander mailbox.**
   The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
@@ -2695,6 +2695,19 @@ its mailbox tests on, and change nothing you install.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **Text an agent drafts above a signature has no extra space around it, like text you type.**
+  Outlook's compose window gives typed text Word's Normal style, with no space before or after it
+  (Q211 (b), measured 2026-11-18). OutlookAI's drafts matched that without a signature, but with one
+  the text went into the signature's first paragraph and took its style, "Normal (Web)", with 5 pt
+  before and after, and so did the blank line under it: 6 of 6 drafts measured. As decided on the
+  maintainer's behalf on 2026-11-30 (Q222 (a)), the text and its blank line now get the document's
+  Normal style once they are in, and lose the paragraph formatting they took along; the signature
+  keeps its own, and so do the characters' fonts. The task pane writes its text through the same
+  code, so its rewrites above a signature get the same. An HTML body keeps the styles Word gives
+  it. The live draft tests check the text's style, font, size and spacing against the draft's own
+  Normal style in a new mail, a reply and a forward with a signature, and after a reply's signature
+  is swapped or added.
 
 - 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit (243).**
   In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers

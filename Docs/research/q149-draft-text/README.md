@@ -128,6 +128,26 @@ In P1 to P5 a small window of the test's own takes the foreground before each dr
 program a person is typing in, and a hook on every foreground change of the desktop records where the
 foreground went during the draft and for how long it was not on that window.
 
+### Stage 5 - after the next decisions (2026-11-30)
+
+Decided on the maintainer's behalf on 2026-11-30: text written above a signature gets the document's Normal
+style (Q222 (a)), which the live draft tests now check; the one compose window per Outlook start stays (Q223
+(a)), and whether it takes the focus once Windows' default foreground lock has run out is measured once (Q223
+(b)). The test machines' lock time-out never runs out (2147483647 ms, stage 4), so these cells put Windows'
+default of 200 s in effect for themselves, for the session only, and put the old value back after.
+
+| Cell | What it does | n | Class |
+| --- | --- | --- | --- |
+| **P6** | P1's drafts with the 200 s lock in effect, after more than 200 s without input (215 s, waited for with nothing sent): the lock has run out, and Windows lets any program take the foreground | 3 starts x 4 | `LiveQ149WindowlessComposeTests` |
+| P6c | The control: P6 with a person typing throughout each draft, so the same lock is engaged | 1 start x 3 | the same |
+| P7 | P3's drafts under P6's lock and idle time, then the positive control: the displayed Explorer's own `Activate()` - Outlook's request for itself, as the promotion's is - under the lock run out and under the machine's own | 3, and 2 activations | the same |
+
+**Real focus loss**, for these cells: Windows deactivated the holder's window (`WM_ACTIVATE` inactive,
+`WM_KILLFOCUS` or `WM_ACTIVATEAPP`), or `GetForegroundWindow`, asked every 10 ms, named another window.
+Windows' foreground event alone does not count: stage 4 found it announcing changes it did not make. The
+holder belongs to the test process, which is also the product's COM client; in use the program a person
+types in and OutlookAI are different processes.
+
 ### What is not run, and why
 
 - The editor plan's A7, an in-process read through the add-in: whether the add-in loads in a COM-started
