@@ -102,6 +102,14 @@ function Get-TestbedPoolMembers {
     return $all
 }
 
+# Every testbed VM: every pool's members, then OutlookAI-Exchange, which is in no pool (the banner) - what
+# the idle-saver watches, what the pause switch's status lists, and what the gate's processor budget
+# counts (TestbedLoad.ps1, 237 (a)).
+$TestbedExchangeVmName = 'OutlookAI-Exchange'
+function Get-TestbedVmNames {
+    return @(@(Get-TestbedPoolMembers) + @($TestbedExchangeVmName))
+}
+
 # Whether a pool may start one more VM that needs $NeedBytes, with $AvailableBytes available. Pure.
 function Test-HostHasRoom {
     param([long] $NeedBytes, [long] $AvailableBytes, [long] $ReserveBytes = $TestbedHostReserveBytes)

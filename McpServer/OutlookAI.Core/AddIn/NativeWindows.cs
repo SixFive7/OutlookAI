@@ -97,6 +97,16 @@ namespace OutlookAI.Core.AddIn
         public static extern int GetClassNameW(IntPtr hWnd, StringBuilder className, int maxCount);
 
         /// <summary>
+        /// The window's class name, the name its class was registered under; empty when Windows will not say. A class
+        /// name is at most 256 characters long.
+        /// </summary>
+        public static string ClassNameOf(IntPtr hWnd)
+        {
+            StringBuilder className = new StringBuilder(256);
+            return GetClassNameW(hWnd, className, className.Capacity) > 0 ? className.ToString() : string.Empty;
+        }
+
+        /// <summary>
         /// Windows' own judgement: true when the window's thread has stopped servicing
         /// its message queue. This is the same signal Explorer uses to grey out a
         /// window and offer to close it.
