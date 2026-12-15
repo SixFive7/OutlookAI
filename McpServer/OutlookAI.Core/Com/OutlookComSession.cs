@@ -31,8 +31,9 @@ namespace OutlookAI.Core.Com
     /// <summary>Data snapshot of an opened item (COM-free once returned).</summary>
     public sealed class ComOpenResult
     {
-        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass)
+        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass, string? storeId = null)
         {
+            StoreId = storeId;
             EntryId = entryId;
             Subject = subject;
             ReceivedTime = receivedTime;
@@ -50,6 +51,17 @@ namespace OutlookAI.Core.Com
 
         /// <summary>OlObjectClass value (43 = olMail); null when unavailable.</summary>
         public int? ItemClass { get; }
+
+        /// <summary>
+        /// The StoreID of the store the item was found in - the folder's own <c>StoreID</c>, read where the item was
+        /// found - when the open located it in a folder; null otherwise or when it would not read. What a located
+        /// search hit is re-opened with (question 243 (c)): it used to be looked up again by the store's display name
+        /// in the whole store list, a walk one store that would not open was enough to fail.
+        /// </summary>
+        public string? StoreId { get; }
+
+        /// <summary>This result with <see cref="StoreId"/> set.</summary>
+        public ComOpenResult WithStoreId(string? storeId) => new ComOpenResult(EntryId, Subject, ReceivedTime, ItemClass, storeId);
     }
 
     /// <summary>One item captured by a store walk (COM-free once returned).</summary>
@@ -807,30 +819,26 @@ namespace OutlookAI.Core.Com
             {
                 dynamic ns = _namespace!;
                 List<ComStoreInfo> result = new List<ComStoreInfo>();
-                dynamic stores = ns.Stores;
+                object stores = ns.Stores;
                 try
                 {
-                    int count = stores.Count;
-                    for (int i = 1; i <= count; i++)
+                    foreach (StoreSlot slot in StoreWalker.Walk(stores))
                     {
-                        dynamic store = stores[i];
-                        try
+                        // Question 243: a store that will not open is labelled and the list goes on, like a
+                        // store whose name will not read (gap G2). This overload is used by the live-test
+                        // fixtures to find a store by name, and a fixture that dies on the one profile shape
+                        // this work is about would hide exactly the case it is meant to exercise.
+                        if (!slot.Opened)
                         {
-                            // Gap G2's rule, applied here too: a store whose DisplayName read
-                            // throws is LABELLED, never dropped and never allowed to take the
-                            // whole enumeration down with it. This overload is used by the
-                            // live-test fixtures to find a store by name, and a fixture that
-                            // dies on the one profile shape this work is about would hide
-                            // exactly the case it is meant to exercise.
-                            string? name = TryGetString(() => (string?)store.DisplayName);
-                            result.Add(new ComStoreInfo(
-                                string.IsNullOrEmpty(name) ? StoreNaming.LabelForUnnamedStore(i) : name!,
-                                TryGetString(() => (string?)store.StoreID) ?? string.Empty));
+                            result.Add(new ComStoreInfo(StoreNaming.LabelForUnopenedStore(slot.Position), string.Empty));
+                            continue;
                         }
-                        finally
-                        {
-                            Release(store);
-                        }
+
+                        object store = slot.Store!;
+                        string? name = TryGetString(() => (string?)((dynamic)store).DisplayName);
+                        result.Add(new ComStoreInfo(
+                            string.IsNullOrEmpty(name) ? StoreNaming.LabelForUnnamedStore(slot.Position) : name!,
+                            TryGetString(() => (string?)((dynamic)store).StoreID) ?? string.Empty));
                     }
                 }
                 finally
@@ -947,7 +955,7 @@ namespace OutlookAI.Core.Com
                         ComOpenResult? found = ProbeFolderForItem(first, itemSubject, indexReceivedUtc, toleranceSeconds, out reason);
                         if (found != null)
                         {
-                            return found;
+                            return WithStoreOf(found, first);
                         }
 
                         firstEntryId = TryReadFolderEntryId(first);
@@ -978,6 +986,15 @@ namespace OutlookAI.Core.Com
 
             error = capturedError;
             return result;
+        }
+
+        /// <summary>
+        /// STA-side: <paramref name="found"/> with the StoreID of <paramref name="folder"/>, the folder it was found in
+        /// (question 243 (c)). Read-only; releases nothing.
+        /// </summary>
+        private static ComOpenResult WithStoreOf(ComOpenResult found, object folder)
+        {
+            return found.WithStoreId(TryGetString(() => (string?)((dynamic)folder).StoreID));
         }
 
         /// <summary>
@@ -1070,7 +1087,7 @@ namespace OutlookAI.Core.Com
 
                     if (found != null)
                     {
-                        return found;
+                        return WithStoreOf(found, candidate);
                     }
 
                     reason = HitLocator.MoreInformative(reason, probeError);
@@ -1407,19 +1424,23 @@ namespace OutlookAI.Core.Com
                 try
                 {
                     stores = (object)ns.Stores;
-                    dynamic list = (dynamic)stores!;
-                    int count = list.Count;
                     int total = 0;
-                    for (int i = 1; i <= count; i++)
+                    foreach (StoreSlot slot in StoreWalker.Walk(stores!))
                     {
-                        object? store = null;
+                        // A store that will not open has an Outbox nobody can read: counted as none, as a store
+                        // without one is (question 243). Its unsent mail is still in it when Outlook next opens it.
+                        if (!slot.Opened)
+                        {
+                            continue;
+                        }
+
+                        object store = slot.Store!;
                         object? outbox = null;
                         object? items = null;
                         try
                         {
-                            store = list[i];
-                            string? storeId = TryGetString(() => (string?)((dynamic)store!).StoreID);
-                            ComSpecialFolderStore special = new ComSpecialFolderStore(store!, (object)ns, storeId);
+                            string? storeId = TryGetString(() => (string?)((dynamic)store).StoreID);
+                            ComSpecialFolderStore special = new ComSpecialFolderStore(store, (object)ns, storeId);
                             if (SpecialFolders.Resolve(special, SpecialFolders.OlFolderOutbox, out outbox, out _)
                                 != DefaultFolderResolution.Resolved)
                             {
@@ -1437,7 +1458,6 @@ namespace OutlookAI.Core.Com
                         {
                             Release(items);
                             Release(outbox);
-                            Release(store);
                         }
                     }
 
@@ -1702,21 +1722,26 @@ namespace OutlookAI.Core.Com
                             string? display = TryGetString(() => (string?)acc.DisplayName);
                             string? deliveryName = null;
                             string? deliveryStoreId = null;
+                            string? deliveryOpenFailure = null;
                             try
                             {
                                 deliveryStore = acc.DeliveryStore;
-                                if (deliveryStore != null)
-                                {
-                                    object delivery = deliveryStore;
-                                    deliveryName = (string)((dynamic)delivery).DisplayName;
-                                    deliveryStoreId = TryGetString(() => (string?)((dynamic)delivery).StoreID);
-                                }
                             }
-                            catch (COMException)
+                            catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
                             {
+                                // The account's own mailbox would not open: recorded, because it is what can name a
+                                // store that will not open (question 243 (d), StoreOpenFailures).
+                                deliveryOpenFailure = DescribeComFailure(ex);
                             }
 
-                            result.Add(new ComAccountInfo(smtp, display, deliveryName, deliveryStoreId));
+                            if (deliveryStore != null)
+                            {
+                                object delivery = deliveryStore;
+                                deliveryName = TryGetString(() => (string?)((dynamic)delivery).DisplayName);
+                                deliveryStoreId = TryGetString(() => (string?)((dynamic)delivery).StoreID);
+                            }
+
+                            result.Add(new ComAccountInfo(smtp, display, deliveryName, deliveryStoreId, deliveryOpenFailure));
                         }
                         finally
                         {
@@ -1744,13 +1769,23 @@ namespace OutlookAI.Core.Com
                 dynamic ns = _namespace!;
                 List<ComStoreDetail> result = new List<ComStoreDetail>();
                 int? connectionMode = TryReadConnectionMode((object)ns);
-                dynamic stores = ns.Stores;
+                object stores = ns.Stores;
                 try
                 {
-                    int count = stores.Count;
-                    for (int i = 1; i <= count; i++)
+                    foreach (StoreSlot slot in StoreWalker.Walk(stores))
                     {
-                        dynamic store = stores[i];
+                        int i = slot.Position;
+
+                        // Question 243 (b): a store that will not open is listed under a label with what it
+                        // answered, and the list goes on. It used to throw out of this loop and fail list_accounts,
+                        // outlook_health, every store_id lookup and every read of an index hit with it.
+                        if (!slot.Opened)
+                        {
+                            result.Add(UnopenedStoreDetail(i, slot.OpenFailure!));
+                            continue;
+                        }
+
+                        dynamic store = slot.Store!;
                         try
                         {
                             // The display name and the StoreID are read APART now (gap G2).
@@ -1845,15 +1880,13 @@ namespace OutlookAI.Core.Com
 
                             result.Add(new ComStoreDetail(
                                 displayName, storeId, exchangeType, cached, nameUnreadable, filePath, mappingSignature, profileSection,
-                                ownName, rootFolderEntryId));
+                                ownName, rootFolderEntryId, profilePosition: i));
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
                         {
-                            // The store object itself would not answer anything at all.
-                        }
-                        finally
-                        {
-                            Release(store);
+                            // The store object itself would not answer anything at all: listed as one that would
+                            // not open, never dropped.
+                            result.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
                         }
                     }
                 }
@@ -1864,6 +1897,17 @@ namespace OutlookAI.Core.Com
 
                 return (IReadOnlyList<ComStoreDetail>)result;
             });
+        }
+
+        /// <summary>
+        /// The entry of a store that would not open (question 243): its <see cref="StoreNaming"/> label, no StoreID,
+        /// and what it answered. Pure.
+        /// </summary>
+        internal static ComStoreDetail UnopenedStoreDetail(int profilePosition, string openFailure)
+        {
+            return new ComStoreDetail(
+                StoreNaming.LabelForUnopenedStore(profilePosition), string.Empty, null, null, nameUnreadable: true,
+                openFailure: openFailure, profilePosition: profilePosition);
         }
 
         /// <summary>
@@ -1926,61 +1970,115 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: every store of the profile as <see cref="StoreTwins"/> tells two entries of one mailbox
-        /// apart - its name (or its <see cref="StoreNaming"/> label), StoreID, Exchange store type, cached flag
-        /// and top folder's entry id - in the profile's order. A value that will not read is left empty; a
-        /// store that will not answer at all is still counted, so the positions stay the profile's.
+        /// The profile's stores, each fetched once for a whole operation (question 243): their entries as
+        /// <see cref="StoreTwins"/> tells two entries of one mailbox apart, and the store objects, held until
+        /// <see cref="Dispose"/>. Position k of <see cref="Entries"/> and <see cref="Objects"/> is store k + 1 of
+        /// <c>Namespace.Stores</c>; the object of a store that would not open is null.
         /// </summary>
-        private IReadOnlyList<ComStoreDetail> ReadStoreEntries(dynamic stores, int count)
+        private sealed class HeldStores : IDisposable
         {
-            int? connectionMode = TryReadConnectionMode(_namespace!);
-            List<ComStoreDetail> entries = new List<ComStoreDetail>(count);
-            for (int i = 1; i <= count; i++)
+            internal HeldStores(IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> objects)
             {
-                object? store = null;
-                try
-                {
-                    store = stores[i];
-                    object probe = store!;
-                    string name = TryGetString(() => (string?)((dynamic)probe).DisplayName) ?? StoreNaming.LabelForUnnamedStore(i);
-                    string storeId = TryGetString(() => (string?)((dynamic)probe).StoreID) ?? string.Empty;
-                    int? type = null;
-                    bool? cached = null;
-                    try
-                    {
-                        type = (int)((dynamic)probe).ExchangeStoreType;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
+                Entries = entries;
+                Objects = objects;
+                KeptEntryOf = StoreTwins.KeptEntryOf(entries);
+            }
 
-                    try
-                    {
-                        cached = (bool)((dynamic)probe).IsCachedExchange;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
+            internal IReadOnlyList<ComStoreDetail> Entries { get; }
 
-                    string? rootEntryId = null;
-                    if (ReadsTopFolder(type, cached, connectionMode))
-                    {
-                        TryReadRootFolder(probe, out _, out rootEntryId);
-                    }
+            internal IReadOnlyList<object?> Objects { get; }
 
-                    entries.Add(new ComStoreDetail(name, storeId, type, cached, rootFolderEntryId: rootEntryId));
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                    entries.Add(new ComStoreDetail(StoreNaming.LabelForUnnamedStore(i), string.Empty, null, null));
-                }
-                finally
+            /// <summary><see cref="StoreTwins.KeptEntryOf"/> over <see cref="Entries"/>.</summary>
+            internal int[] KeptEntryOf { get; }
+
+            public void Dispose()
+            {
+                foreach (object? store in Objects)
                 {
                     Release(store);
                 }
             }
+        }
 
-            return entries;
+        /// <summary>
+        /// STA-side: every store of <paramref name="stores"/> in ONE walk (question 243 (b)) - its name (or its
+        /// <see cref="StoreNaming"/> label), StoreID, Exchange store type, cached flag and top folder's entry id, and
+        /// the store object, held for the caller. A value that will not read is left empty; a store that will not
+        /// open is counted under its label with what it answered, so the positions stay the profile's. The walk
+        /// used to fetch every store twice for this and again for the work - three fetches each in list_folders.
+        /// CALLER disposes.
+        /// </summary>
+        private HeldStores HoldStoreEntries(object stores)
+        {
+            int? connectionMode = TryReadConnectionMode(_namespace!);
+            List<ComStoreDetail> entries = new List<ComStoreDetail>();
+            List<object?> objects = new List<object?>();
+            try
+            {
+                foreach (StoreSlot slot in StoreWalker.Walk(stores))
+                {
+                    int i = slot.Position;
+                    if (!slot.Opened)
+                    {
+                        entries.Add(UnopenedStoreDetail(i, slot.OpenFailure!));
+                        objects.Add(null);
+                        continue;
+                    }
+
+                    object probe = slot.Take();
+                    try
+                    {
+                        string? readName = TryGetString(() => (string?)((dynamic)probe).DisplayName);
+                        bool unnamed = string.IsNullOrEmpty(readName);
+                        string name = unnamed ? StoreNaming.LabelForUnnamedStore(i) : readName!;
+                        string storeId = TryGetString(() => (string?)((dynamic)probe).StoreID) ?? string.Empty;
+                        int? type = null;
+                        bool? cached = null;
+                        try
+                        {
+                            type = (int)((dynamic)probe).ExchangeStoreType;
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                        }
+
+                        try
+                        {
+                            cached = (bool)((dynamic)probe).IsCachedExchange;
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                        }
+
+                        string? rootEntryId = null;
+                        if (ReadsTopFolder(type, cached, connectionMode))
+                        {
+                            TryReadRootFolder(probe, out _, out rootEntryId);
+                        }
+
+                        entries.Add(new ComStoreDetail(
+                            name, storeId, type, cached, nameUnreadable: unnamed, rootFolderEntryId: rootEntryId, profilePosition: i));
+                        objects.Add(probe);
+                    }
+                    catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                    {
+                        Release(probe);
+                        entries.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
+                        objects.Add(null);
+                    }
+                }
+            }
+            catch
+            {
+                foreach (object? store in objects)
+                {
+                    Release(store);
+                }
+
+                throw;
+            }
+
+            return new HeldStores(entries, objects);
         }
 
         /// <summary>
@@ -2005,68 +2103,70 @@ namespace OutlookAI.Core.Com
                 dynamic ns = _namespace!;
                 List<ComFolderInfo> result = new List<ComFolderInfo>();
                 FolderWalkBounds bounds = new FolderWalkBounds();
-                dynamic stores = ns.Stores;
+                object stores = ns.Stores;
                 List<(string Name, int Index)> storeOrder = new List<(string, int)>();
                 List<ComStoreRoot> walkedStores = new List<ComStoreRoot>();
+                List<ComStoreRoot> unopenedStores = new List<ComStoreRoot>();
                 HashSet<int> unnamedIndexes = new HashSet<int>();
                 int unnamed = 0;
                 try
                 {
-                    int count = stores.Count;
+                    // Every store fetched ONCE for the whole listing (question 243 (b)) - it was three times, each
+                    // one more call into a store that will not open.
+                    using HeldStores held = HoldStoreEntries(stores);
 
                     // One mailbox in two store entries - its own cached store and the online entry
                     // Exchange automapped beside it, one StoreID and one provider UID between them
                     // (measured on the Exchange guest, 2026-11-18) - is listed ONCE, through its kept
                     // entry (StoreTwins, decided 2026-11-18): an unscoped listing walks the other entry
                     // not at all, and a listing scoped by the shared StoreID walks the kept one alone.
-                    int[] keptEntryOf = StoreTwins.KeptEntryOf(ReadStoreEntries(stores, count));
-                    for (int i = 1; i <= count; i++)
+                    for (int k = 0; k < held.Entries.Count; k++)
                     {
-                        if (keptEntryOf[i - 1] >= 0)
+                        if (held.KeptEntryOf[k] >= 0)
                         {
                             continue;
                         }
 
-                        object? probe = null;
-                        try
-                        {
-                            probe = stores[i];
+                        ComStoreDetail entry = held.Entries[k];
 
-                            // A SCOPED listing names its store by the store's own entry id (Q133):
-                            // never by a name, which two stores may share and an unnamed store
-                            // cannot be matched against - so a scope that is an unnamed store's own
-                            // lists it, where a scope by name had to leave it out.
-                            if (storeEntryId != null
-                                && !string.Equals(
-                                    TryGetString(() => (string?)((dynamic)probe!).StoreID), storeEntryId, StringComparison.OrdinalIgnoreCase))
+                        // A store that will not open has no tree to walk and no ID to match a scope by: an unscoped
+                        // listing reports it beside the tree with what it answered (question 243), never dropped
+                        // silently. A scoped one is about the one store it names, which opened - store_id was
+                        // resolved against the stores that did - so another store's failure is not its to report.
+                        if (entry.OpenFailure != null)
+                        {
+                            if (storeEntryId == null)
                             {
-                                continue;
+                                unopenedStores.Add(new ComStoreRoot(
+                                    entry.DisplayName, null, null, nameUnreadable: true, openFailure: entry.OpenFailure));
                             }
 
-                            string? name = TryGetString(() => (string?)((dynamic)probe!).DisplayName);
-                            if (string.IsNullOrEmpty(name))
-                            {
-                                // Gap G2. This store used to vanish here, tree and all: an
-                                // unscoped list_folders answered as though the profile did
-                                // not have it, and nothing in the payload said a store had
-                                // been dropped. It gets a label instead (StoreNaming), so
-                                // its folders are listed and the fact that the label is not
-                                // a name travels with them.
-                                unnamed++;
-                                unnamedIndexes.Add(i);
-                                storeOrder.Add((StoreNaming.LabelForUnnamedStore(i), i));
-                                continue;
-                            }
+                            continue;
+                        }
 
-                            storeOrder.Add((name!, i));
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        // A SCOPED listing names its store by the store's own entry id (Q133):
+                        // never by a name, which two stores may share and an unnamed store
+                        // cannot be matched against - so a scope that is an unnamed store's own
+                        // lists it, where a scope by name had to leave it out.
+                        if (storeEntryId != null
+                            && !string.Equals(entry.StoreId, storeEntryId, StringComparison.OrdinalIgnoreCase))
                         {
+                            continue;
                         }
-                        finally
+
+                        if (entry.NameUnreadable)
                         {
-                            Release(probe);
+                            // Gap G2. This store used to vanish here, tree and all: an
+                            // unscoped list_folders answered as though the profile did
+                            // not have it, and nothing in the payload said a store had
+                            // been dropped. It gets a label instead (StoreNaming), so
+                            // its folders are listed and the fact that the label is not
+                            // a name travels with them.
+                            unnamed++;
+                            unnamedIndexes.Add(k);
                         }
+
+                        storeOrder.Add((entry.DisplayName, k));
                     }
 
                     // Stable order leg 1: stores by display name (ties broken by
@@ -2086,16 +2186,14 @@ namespace OutlookAI.Core.Com
                             break;
                         }
 
-                        object? store = null;
+                        object store = held.Objects[index]!;
                         object? root = null;
                         try
                         {
-                            store = stores[index];
-                            object walkedStore = store!;
-                            string? walkedStoreId = TryGetString(() => (string?)((dynamic)walkedStore).StoreID);
-                            root = ((dynamic)store!).GetRootFolder();
+                            string walkedStoreId = held.Entries[index].StoreId;
+                            root = ((dynamic)store).GetRootFolder();
                             walkedStores.Add(new ComStoreRoot(
-                                name, walkedStoreId, TryReadFolderEntryId(root!), unnamedIndexes.Contains(index)));
+                                name, walkedStoreId.Length == 0 ? null : walkedStoreId, TryReadFolderEntryId(root!), unnamedIndexes.Contains(index)));
                             CollectFolders(root!, name, string.Empty, 1, absoluteWalkCap, result, bounds);
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -2104,7 +2202,6 @@ namespace OutlookAI.Core.Com
                         finally
                         {
                             Release(root);
-                            Release(store);
                         }
                     }
                 }
@@ -2114,7 +2211,7 @@ namespace OutlookAI.Core.Com
                 }
 
                 return new ComFolderTree(
-                    result, bounds.WalkCapReached, bounds.DepthLimitReached, unnamed, walkedStores);
+                    result, bounds.WalkCapReached, bounds.DepthLimitReached, unnamed, walkedStores, unopenedStores);
             });
         }
 
@@ -2711,16 +2808,18 @@ namespace OutlookAI.Core.Com
                 List<StoreSweepBucket> buckets = new List<StoreSweepBucket>();
                 int storesUnnamed = 0;
 
-                dynamic stores = ns.Stores;
+                List<string> storesUnopened = new List<string>();
+                object stores = ns.Stores;
                 try
                 {
-                    int count = stores.Count;
+                    // Every store fetched ONCE for the whole sweep (question 243 (b)): one walk gives the entries
+                    // the twin rule reads and the store objects swept below.
+                    using HeldStores held = HoldStoreEntries(stores);
 
                     // A second view of an indexed mailbox - the online entry Exchange automaps beside the
                     // mailbox's own cached store - is the same mail: the search covers the mailbox once, through
                     // the kept entry, and never sweeps it live a second time (decision 207 (b), StoreTwins).
-                    int[] keptEntryOf = StoreTwins.KeptEntryOf(ReadStoreEntries(stores, count));
-                    for (int i = 1; i <= count; i++)
+                    for (int k = 0; k < held.Entries.Count; k++)
                     {
                         // Stop at a STORE boundary as well as at a folder one: on a profile
                         // whose first store is the 108 000-item archive, every store after
@@ -2730,160 +2829,171 @@ namespace OutlookAI.Core.Com
                             break;
                         }
 
-                        if (keptEntryOf[i - 1] >= 0)
+                        if (held.KeptEntryOf[k] >= 0)
                         {
                             continue;
                         }
 
-                        dynamic store = stores[i];
-                        try
+                        ComStoreDetail entry = held.Entries[k];
+                        if (entry.OpenFailure != null)
                         {
-                            // Gap G2. This used to be one try around both reads, and either
-                            // failure abandoned the store: its four default folders were
-                            // added to the SKIPPED total and to no per-store bucket, so an
-                            // unscoped search lost that store's fresh mail with nothing in
-                            // the payload attributing the loss to anything. Both reads are
-                            // separate now and neither is fatal - the name falls back to a
-                            // StoreNaming label, and the id falls back to empty, which the
-                            // one-argument GetItemFromID overload handles wherever a swept
-                            // hit is later re-opened.
-                            string? readName = TryGetString(() => (string?)store.DisplayName);
-                            bool nameUnreadable = string.IsNullOrEmpty(readName);
-                            string storeName = nameUnreadable
-                                ? StoreNaming.LabelForUnnamedStore(i)
-                                : readName!;
-                            string storeId = TryGetString(() => (string?)store.StoreID) ?? string.Empty;
-
-                            if (onlyStoreDisplayName != null
-                                && (nameUnreadable
-                                    || !string.Equals(storeName, onlyStoreDisplayName, StringComparison.OrdinalIgnoreCase)))
+                            // Question 243: a store that will not open used to throw out of this loop and fail
+                            // every unscoped search. Its mail is not swept, and that is a hole: its default folders
+                            // count as skipped, in a bucket under its label, and the answer says which store and
+                            // why. A SCOPED sweep leaves it alone, as it leaves an unnamed store: it can be neither
+                            // matched against the requested store nor ruled out.
+                            if (onlyStoreDisplayName == null)
                             {
-                                // A store that will not say its name can be neither matched
-                                // against the requested one nor ruled out of it, so a SCOPED
-                                // sweep leaves it alone - sweeping it would answer a
-                                // store-scoped search with another store's mail. It is not
-                                // counted as this store's skip either: the requested store's
-                                // own coverage is untouched by it.
-                                continue;
+                                StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName);
+                                unopened.Skipped = DefaultSweepFolders.Length;
+                                skipped += DefaultSweepFolders.Length;
+                                buckets.Add(unopened);
+                                storesUnopened.Add(StoreOpenFailures.Line(entry.DisplayName, entry.OpenFailure));
                             }
 
-                            if (nameUnreadable)
+                            continue;
+                        }
+
+                        dynamic store = held.Objects[k]!;
+
+                        // Gap G2. This used to be one try around both reads, and either
+                        // failure abandoned the store: its four default folders were
+                        // added to the SKIPPED total and to no per-store bucket, so an
+                        // unscoped search lost that store's fresh mail with nothing in
+                        // the payload attributing the loss to anything. Both reads are
+                        // separate now (HoldStoreEntries) and neither is fatal - the name falls back to a
+                        // StoreNaming label, and the id falls back to empty, which the
+                        // one-argument GetItemFromID overload handles wherever a swept
+                        // hit is later re-opened.
+                        bool nameUnreadable = entry.NameUnreadable;
+                        string storeName = entry.DisplayName;
+                        string storeId = entry.StoreId;
+
+                        if (onlyStoreDisplayName != null
+                            && (nameUnreadable
+                                || !string.Equals(storeName, onlyStoreDisplayName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            // A store that will not say its name can be neither matched
+                            // against the requested one nor ruled out of it, so a SCOPED
+                            // sweep leaves it alone - sweeping it would answer a
+                            // store-scoped search with another store's mail. It is not
+                            // counted as this store's skip either: the requested store's
+                            // own coverage is untouched by it.
+                            continue;
+                        }
+
+                        if (nameUnreadable)
+                        {
+                            storesUnnamed++;
+                        }
+
+                        StoreSweepBucket bucket = new StoreSweepBucket(storeName);
+                        buckets.Add(bucket);
+
+                        // One per store, so its ExchangeStoreType is read once. It
+                        // borrows the store; HoldStoreEntries' dispose still releases it.
+                        ISpecialFolderStore special = new ComSpecialFolderStore((object)store, (object)ns, storeId);
+
+                        foreach ((int folderId, string folderKind) in DefaultSweepFolders)
+                        {
+                            // Graceful expiry (maintainer decision (d)): stop at the
+                            // next folder boundary and keep what is already collected,
+                            // instead of letting the outer deadline turn a slow sweep
+                            // into a host kill that throws all of it away. The folders
+                            // not reached are simply not counted as swept, and the
+                            // coverage code says the budget is why.
+                            if (tally.CheckSweepDeadline())
                             {
-                                storesUnnamed++;
+                                break;
                             }
 
-                            StoreSweepBucket bucket = new StoreSweepBucket(storeName);
-                            buckets.Add(bucket);
-
-                            // One per store, so its ExchangeStoreType is read once. It
-                            // borrows the store; the finally below still releases it.
-                            ISpecialFolderStore special = new ComSpecialFolderStore((object)store, (object)ns, storeId);
-
-                            foreach ((int folderId, string folderKind) in DefaultSweepFolders)
+                            object? folder = null;
+                            try
                             {
-                                // Graceful expiry (maintainer decision (d)): stop at the
-                                // next folder boundary and keep what is already collected,
-                                // instead of letting the outer deadline turn a slow sweep
-                                // into a host kill that throws all of it away. The folders
-                                // not reached are simply not counted as swept, and the
-                                // coverage code says the budget is why.
-                                if (tally.CheckSweepDeadline())
+                                DefaultFolderResolution resolution =
+                                    ResolveDefaultFolder(special, folderId, out folder);
+                                if (resolution == DefaultFolderResolution.Absent)
                                 {
-                                    break;
+                                    // This store HAS no such folder, so no mail can be
+                                    // sitting in it: not a skip, not a gap, nothing to
+                                    // report. Counted only so the arithmetic still adds
+                                    // up to the folder set this sweep set out to cover.
+                                    absent++;
+                                    bucket.Absent++;
+                                    continue;
                                 }
 
-                                object? folder = null;
-                                try
+                                if (resolution == DefaultFolderResolution.Unreadable)
                                 {
-                                    DefaultFolderResolution resolution =
-                                        ResolveDefaultFolder(special, folderId, out folder);
-                                    if (resolution == DefaultFolderResolution.Absent)
-                                    {
-                                        // This store HAS no such folder, so no mail can be
-                                        // sitting in it: not a skip, not a gap, nothing to
-                                        // report. Counted only so the arithmetic still adds
-                                        // up to the folder set this sweep set out to cover.
-                                        absent++;
-                                        bucket.Absent++;
-                                        continue;
-                                    }
-
-                                    if (resolution == DefaultFolderResolution.Unreadable)
-                                    {
-                                        // The folder is there and would not open - mail may
-                                        // be sitting in it unseen, which IS a coverage gap.
-                                        skipped++;
-                                        bucket.Skipped++;
-                                        continue;
-                                    }
-
-                                    string label = DescribeSweptFolder(storeName, folder!, folderKind);
-
-                                    // The folder as its hits print it, as read prints a mail's folder:
-                                    // one read per folder, never one per item.
-                                    string defaultFolderPath = ToStoreRelativeFolderPath(
-                                        TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
-                                    SweepOutcome outcome = SweepFolder(
-                                        ns, folder!, storeName, storeId, folderKind,
-                                        defaultFolderPath.Length == 0 ? null : defaultFolderPath,
-                                        WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
-                                        tally,
-                                        out int rowsUnreadable,
-                                        out bool sortApplied,
-                                        out bool sortRefused);
-                                    tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
-
-                                    // Counted whatever the outcome, and attributed to this
-                                    // store: rows lost inside a folder are this store's
-                                    // loss, and a folder that then FAILED can still have
-                                    // dropped rows before it did.
-                                    tally.RowsUnreadable += rowsUnreadable;
-                                    bucket.RowsUnreadable += rowsUnreadable;
-                                    if (outcome == SweepOutcome.Failed)
-                                    {
-                                        // A folder whose table could not be read has NO
-                                        // freshness coverage - reporting it as swept was a
-                                        // lie (section-12 no-silent-caps discipline).
-                                        skipped++;
-                                        bucket.Skipped++;
-                                        tally.Failed++;
-                                        bucket.Failed++;
-                                        continue;
-                                    }
-
-                                    sweptFolders.Add(label);
-                                    bucket.Swept++;
-                                    if (outcome == SweepOutcome.ItemCapped)
-                                    {
-                                        tally.ItemCapped.Add(label);
-                                        if (!sortApplied)
-                                        {
-                                            // Only where BOTH happened: an unsorted folder
-                                            // that stayed under the cap lost nothing, and a
-                                            // sorted folder that hit it lost its oldest end,
-                                            // which is exactly what the advice already says.
-                                            tally.ItemCappedUnsorted.Add(label);
-                                        }
-                                    }
-                                }
-                                catch (Exception ex) when (IsComCallFailure(ex))
-                                {
-                                    // The folder RESOLVED and then failed - it could not be
-                                    // named or its table would not open. A folder that is
-                                    // there but unreadable has no freshness coverage, so it
-                                    // stays a skip (absence is handled above, at resolution).
+                                    // The folder is there and would not open - mail may
+                                    // be sitting in it unseen, which IS a coverage gap.
                                     skipped++;
                                     bucket.Skipped++;
+                                    continue;
                                 }
-                                finally
+
+                                string label = DescribeSweptFolder(storeName, folder!, folderKind);
+
+                                // The folder as its hits print it, as read prints a mail's folder:
+                                // one read per folder, never one per item.
+                                string defaultFolderPath = ToStoreRelativeFolderPath(
+                                    TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
+                                SweepOutcome outcome = SweepFolder(
+                                    ns, folder!, storeName, storeId, folderKind,
+                                    defaultFolderPath.Length == 0 ? null : defaultFolderPath,
+                                    WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
+                                    tally,
+                                    out int rowsUnreadable,
+                                    out bool sortApplied,
+                                    out bool sortRefused);
+                                tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
+
+                                // Counted whatever the outcome, and attributed to this
+                                // store: rows lost inside a folder are this store's
+                                // loss, and a folder that then FAILED can still have
+                                // dropped rows before it did.
+                                tally.RowsUnreadable += rowsUnreadable;
+                                bucket.RowsUnreadable += rowsUnreadable;
+                                if (outcome == SweepOutcome.Failed)
                                 {
-                                    Release(folder);
+                                    // A folder whose table could not be read has NO
+                                    // freshness coverage - reporting it as swept was a
+                                    // lie (section-12 no-silent-caps discipline).
+                                    skipped++;
+                                    bucket.Skipped++;
+                                    tally.Failed++;
+                                    bucket.Failed++;
+                                    continue;
+                                }
+
+                                sweptFolders.Add(label);
+                                bucket.Swept++;
+                                if (outcome == SweepOutcome.ItemCapped)
+                                {
+                                    tally.ItemCapped.Add(label);
+                                    if (!sortApplied)
+                                    {
+                                        // Only where BOTH happened: an unsorted folder
+                                        // that stayed under the cap lost nothing, and a
+                                        // sorted folder that hit it lost its oldest end,
+                                        // which is exactly what the advice already says.
+                                        tally.ItemCappedUnsorted.Add(label);
+                                    }
                                 }
                             }
-                        }
-                        finally
-                        {
-                            Release(store);
+                            catch (Exception ex) when (IsComCallFailure(ex))
+                            {
+                                // The folder RESOLVED and then failed - it could not be
+                                // named or its table would not open. A folder that is
+                                // there but unreadable has no freshness coverage, so it
+                                // stays a skip (absence is handled above, at resolution).
+                                skipped++;
+                                bucket.Skipped++;
+                            }
+                            finally
+                            {
+                                Release(folder);
+                            }
                         }
                     }
                 }
@@ -2907,7 +3017,8 @@ namespace OutlookAI.Core.Com
                     foldersSkipped: skipped,
                     foldersAbsent: absent,
                     perStore: perStore,
-                    storesUnnamed: storesUnnamed);
+                    storesUnnamed: storesUnnamed,
+                    storesUnopened: storesUnopened);
             });
         }
 
@@ -2944,7 +3055,8 @@ namespace OutlookAI.Core.Com
             int foldersSkipped,
             int foldersAbsent,
             IReadOnlyList<ComStoreSweepCounters> perStore,
-            int storesUnnamed = 0)
+            int storesUnnamed = 0,
+            IReadOnlyList<string>? storesUnopened = null)
         {
             return new ComSweepResult(
                 items,
@@ -2964,7 +3076,8 @@ namespace OutlookAI.Core.Com
                 tally.BodiesTruncated,
                 tally.BodyBudgetExhausted,
                 tally.SweepBudgetExpired,
-                tally.SortRefused);
+                tally.SortRefused,
+                storesUnopened);
         }
 
         /// <summary>
@@ -5563,37 +5676,34 @@ namespace OutlookAI.Core.Com
             try
             {
                 stores = ns.Stores;
-                dynamic all = stores!;
-                int count = all.Count;
-                for (int i = 1; i <= count; i++)
+
+                // Question 243: a store that will not open is passed over and the walk goes on. It used to end the
+                // walk, so a folder in any store after it was answered as "no folder has this ID".
+                foreach (StoreSlot slot in StoreWalker.Walk(stores!))
                 {
-                    object? store = null;
+                    if (!slot.Opened)
+                    {
+                        continue;
+                    }
+
+                    object probe = slot.Store!;
+                    string? storeId = TryGetString(() => (string?)((dynamic)probe).StoreID);
+                    if (string.IsNullOrEmpty(storeId)
+                        || string.Equals(storeId, storeEntryIdHint, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     try
                     {
-                        store = all[i];
-                        object probe = store!;
-                        string? storeId = TryGetString(() => (string?)((dynamic)probe).StoreID);
-                        if (string.IsNullOrEmpty(storeId)
-                            || string.Equals(storeId, storeEntryIdHint, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        try
-                        {
-                            return ns.GetFolderFromID(folderEntryId, storeId);
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
+                        return ns.GetFolderFromID(folderEntryId, storeId);
                     }
-                    finally
+                    catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                        Release(store);
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsComCallFailure(ex) && !ComGateway.IsDisconnectException(ex))
             {
             }
             finally
@@ -11998,36 +12108,18 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// The store whose display name is <paramref name="displayName"/>, or null - through
+        /// <see cref="OutlookAutomation.FindStore"/>, the one find-by-name, which walks the stores with
+        /// <see cref="StoreWalker"/> and so passes over a store that will not open (question 243). CALLER releases.
+        /// </summary>
         private dynamic? FindStoreByDisplayName(string displayName)
         {
             dynamic ns = _namespace!;
-            dynamic stores = ns.Stores;
+            object stores = ns.Stores;
             try
             {
-                int count = stores.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    dynamic store = stores[i];
-                    string name;
-                    try
-                    {
-                        name = (string)store.DisplayName;
-                    }
-                    catch (COMException)
-                    {
-                        Release(store);
-                        continue;
-                    }
-
-                    if (string.Equals(name, displayName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return store;
-                    }
-
-                    Release(store);
-                }
-
-                return null;
+                return OutlookAutomation.FindStore(stores, displayName);
             }
             finally
             {

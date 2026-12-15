@@ -155,8 +155,13 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates an account snapshot.</summary>
         public ComAccountInfo(
-            string? smtpAddress, string? displayName, string? deliveryStoreDisplayName, string? deliveryStoreEntryId = null)
+            string? smtpAddress,
+            string? displayName,
+            string? deliveryStoreDisplayName,
+            string? deliveryStoreEntryId = null,
+            string? deliveryStoreOpenFailure = null)
         {
+            DeliveryStoreOpenFailure = deliveryStoreOpenFailure;
             DeliveryStoreEntryId = deliveryStoreEntryId;
             SmtpAddress = smtpAddress;
             DisplayName = displayName;
@@ -174,6 +179,13 @@ namespace OutlookAI.Core.Com
 
         /// <summary><c>Store.StoreID</c> of that store - what ties the account to its store's ID (Q133); null when it would not read.</summary>
         public string? DeliveryStoreEntryId { get; }
+
+        /// <summary>
+        /// Why <c>Account.DeliveryStore</c> would not open, in the few words of
+        /// <see cref="OutlookAI.Core.AddIn.ComObjects.DescribeFailure"/>; null when it opened or the account has none. What
+        /// can name the account whose mailbox a store that will not open is (<see cref="StoreOpenFailures"/>, question 243 (d)).
+        /// </summary>
+        public string? DeliveryStoreOpenFailure { get; }
     }
 
     /// <summary>Detailed store description for list_accounts (COM-free data).</summary>
@@ -190,8 +202,12 @@ namespace OutlookAI.Core.Com
             string? mappingSignatureHex = null,
             string? exchangeProfileSectionHex = null,
             string? ownName = null,
-            string? rootFolderEntryId = null)
+            string? rootFolderEntryId = null,
+            string? openFailure = null,
+            int? profilePosition = null)
         {
+            OpenFailure = openFailure;
+            ProfilePosition = profilePosition;
             DisplayName = displayName;
             StoreId = storeId;
             RootFolderEntryId = rootFolderEntryId;
@@ -272,6 +288,18 @@ namespace OutlookAI.Core.Com
         /// then addressed by its own entry id instead.
         /// </summary>
         public string? RootFolderEntryId { get; }
+
+        /// <summary>
+        /// Why the store would not open - <c>Stores.Item(i)</c> failed, in the few words of
+        /// <see cref="OutlookAI.Core.AddIn.ComObjects.DescribeFailure"/> - or null for a store that opened (question 243,
+        /// <see cref="StoreWalker"/>). Such a store is listed so it can be told about, never used: its
+        /// <see cref="DisplayName"/> is a <see cref="StoreNaming"/> label, <see cref="NameUnreadable"/> is true, and it
+        /// has no <see cref="StoreId"/>. <see cref="StoreOpenFailures"/> says what the failure means.
+        /// </summary>
+        public string? OpenFailure { get; }
+
+        /// <summary>The store's 1-based position in <c>Namespace.Stores</c> - the profile's order - when it was recorded.</summary>
+        public int? ProfilePosition { get; }
     }
 
     /// <summary>
@@ -287,9 +315,11 @@ namespace OutlookAI.Core.Com
             bool walkCapReached = false,
             bool depthLimitReached = false,
             int storesUnnamed = 0,
-            IReadOnlyList<ComStoreRoot>? stores = null)
+            IReadOnlyList<ComStoreRoot>? stores = null,
+            IReadOnlyList<ComStoreRoot>? storesUnopened = null)
         {
             Stores = stores ?? Array.Empty<ComStoreRoot>();
+            StoresUnopened = storesUnopened ?? Array.Empty<ComStoreRoot>();
             Folders = folders;
             WalkCapReached = walkCapReached;
             DepthLimitReached = depthLimitReached;
@@ -316,6 +346,13 @@ namespace OutlookAI.Core.Com
         /// display name (gap G2).
         /// </summary>
         public int StoresUnnamed { get; }
+
+        /// <summary>
+        /// The stores the walk could not enter because they would not open (question 243), each under its
+        /// <see cref="StoreNaming"/> label with <see cref="ComStoreRoot.OpenFailure"/> set: their folders are not in
+        /// <see cref="Folders"/>, and a listing that leaves them out has to say so.
+        /// </summary>
+        public IReadOnlyList<ComStoreRoot> StoresUnopened { get; }
     }
 
     /// <summary>
@@ -407,8 +444,10 @@ namespace OutlookAI.Core.Com
     public sealed class ComStoreRoot
     {
         /// <summary>Creates a store-root snapshot.</summary>
-        public ComStoreRoot(string displayName, string? storeEntryId, string? rootFolderEntryId, bool nameUnreadable = false)
+        public ComStoreRoot(
+            string displayName, string? storeEntryId, string? rootFolderEntryId, bool nameUnreadable = false, string? openFailure = null)
         {
+            OpenFailure = openFailure;
             DisplayName = displayName;
             StoreEntryId = storeEntryId;
             RootFolderEntryId = rootFolderEntryId;
@@ -426,6 +465,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>True when Outlook would not report the store's name (gap G2).</summary>
         public bool NameUnreadable { get; }
+
+        /// <summary>
+        /// Why the store would not open, as <see cref="ComStoreDetail.OpenFailure"/> records it; null for a store the
+        /// walk entered.
+        /// </summary>
+        public string? OpenFailure { get; }
     }
 
     /// <summary>
@@ -1998,8 +2043,10 @@ namespace OutlookAI.Core.Com
             int bodiesTruncated = 0,
             bool bodyBudgetExhausted = false,
             bool sweepBudgetExpired = false,
-            int sortRefusedFolders = 0)
+            int sortRefusedFolders = 0,
+            IReadOnlyList<string>? storesUnopened = null)
         {
+            StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
             SweepBudgetExpired = sweepBudgetExpired;
             BodiesTruncated = bodiesTruncated;
@@ -2050,6 +2097,15 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public int StoresUnnamed { get; }
+
+        /// <summary>
+        /// The stores an all-stores sweep could not sweep because they would not open (question 243), each as its
+        /// <see cref="StoreNaming"/> label, a colon and what it answered in words. Their default folders are in
+        /// <see cref="FoldersSkipped"/> and in a <see cref="PerStore"/> entry under the label, so the coverage
+        /// arithmetic still adds up; this list is what lets the answer say which store and why. A scoped sweep
+        /// leaves such a store alone, as it leaves an unnamed one, and lists none.
+        /// </summary>
+        public IReadOnlyList<string> StoresUnopened { get; }
 
         /// <summary>
         /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the

@@ -558,7 +558,8 @@ public static partial class OutlookTools
         + "isDelegate, onlineOnly/locallySearchable (server-only stores like Online Archives are invisible to local search), "
         + "and inLocalIndex. Each store's storeId is what every store_id argument takes (search, thread, list_folders, "
         + "find_folder, goto_folder, show_search_results), and its rootFolderId is the parent_id for a top-level "
-        + "create_folder. Display names are for reading only: two stores may share one.")]
+        + "create_folder. Display names are for reading only: two stores may share one. A store Outlook cannot open is "
+        + "listed under a placeholder label with openFailure, what it answered, and no storeId.")]
     public static async Task<CallToolResult> ListAccounts(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ListAccounts());
@@ -572,7 +573,8 @@ public static partial class OutlookTools
         + "One call returns up to 1000 folders (virtually always the whole tree). truncated=true means this is NOT the "
         + "whole tree: continue with offset=nextOffset when that is present; when it is absent the folder WALK itself was "
         + "cut short (walkCapReached / depthLimitReached) and no offset can reach the rest - narrow with store_id. A store "
-        + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it.")]
+        + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it. "
+        + "A store Outlook cannot open is not walked: storesUnopened names it with what it answered.")]
     public static async Task<CallToolResult> ListFolders(
         [Description("storeId of the one store to list (from list_accounts). Omit for all stores. " + StoreIdRule)] string? store_id = null,
         [Description("Folders to skip in the stable traversal (default 0). Use the previous result's nextOffset to continue a truncated listing.")] int offset = 0,

@@ -118,6 +118,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException(
                     "No store in this Outlook profile has the ID '" + parts.Id + "' (" + parameterName + "). It may come "
                     + "from another profile or from a store removed since. " + DescribeStoreList(stores)
+                    + DescribeUnopenedForId(stores)
                     + " list_accounts lists every store with its storeId.",
                     parameterName);
             }
@@ -192,6 +193,47 @@ namespace OutlookAI.Core.Services
             return -1;
         }
 
+        /// <summary>
+        /// For a refusal of an ID no store has: the stores that would not open (question 243), whose ID cannot be read, so
+        /// the ID may be one of theirs. Empty when every store opened. Pure.
+        /// </summary>
+        internal static string DescribeUnopenedForId(IReadOnlyList<ComStoreDetail> stores)
+        {
+            IReadOnlyList<ComStoreDetail> unopened = StoreOpenFailures.Unopened(stores);
+            if (unopened.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            return " " + UnopenedStoresSentence(stores)
+                + " A store that will not open shows no ID, so the ID may be " + (unopened.Count == 1 ? "that store's" : "one of theirs") + ".";
+        }
+
+        /// <summary>
+        /// For a "not found" while a store of the profile would not open at the last listing (question 243): the
+        /// <paramref name="what"/> may be in that store, which no lookup can see into. Empty when every store opened. Pure.
+        /// </summary>
+        internal static string DescribeUnopenedForNotFound(IReadOnlyList<ComStoreDetail>? listing, string what)
+        {
+            IReadOnlyList<ComStoreDetail> unopened = StoreOpenFailures.Unopened(listing);
+            if (unopened.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            return " " + UnopenedStoresSentence(listing)
+                + " The " + what + " may be in " + (unopened.Count == 1 ? "it" : "one of them") + ", which nothing can look into until it opens.";
+        }
+
+        /// <summary>
+        /// Health's sentence for each store of <paramref name="listing"/> that would not open - "Store 3 (of 5) of the
+        /// profile would not open: ..." - without the accounts, which a refusal does not stop to ask for. Pure.
+        /// </summary>
+        private static string UnopenedStoresSentence(IReadOnlyList<ComStoreDetail>? listing)
+        {
+            return string.Join(" ", StoreOpenFailures.DescribeUnopened(listing, accounts: null));
+        }
+
         /// <summary>"The stores here are: 'A' (S...), 'B' (S...)." - capped, for a refusal.</summary>
         private static string DescribeStoreList(IReadOnlyList<ComStoreDetail> stores)
         {
@@ -211,17 +253,95 @@ namespace OutlookAI.Core.Services
         /// The profile's stores - fresh (from the <see cref="StoreDetailsCacheTtl"/> cache) when Outlook
         /// answers, else the list it gave last - or null when it has not answered since this server
         /// started. A store's ID does not change while it stays attached, so the last list is a sound
-        /// answer about which store an ID names; it is never used for where a FOLDER is.
+        /// answer about which store an ID names; it is never used for where a FOLDER is. Every store is in it,
+        /// a store that would not open included under its label (question 243): it matches no ID, and a refusal
+        /// can say it may be the store an ID names.
         /// </summary>
-        private IReadOnlyList<ComStoreDetail>? TryGetStoreDetailsForIds()
+        private IReadOnlyList<ComStoreDetail>? TryGetStoreDetailsForIds() => TryGetStoreDetailsForIds(out _);
+
+        /// <summary>
+        /// <see cref="TryGetStoreDetailsForIds()"/>, with what went wrong when there is no list: what Outlook answered,
+        /// in words, for the refusal to say (question 243 (d)) - it used to say "Outlook is not answering" whatever the
+        /// cause.
+        /// </summary>
+        private IReadOnlyList<ComStoreDetail>? TryGetStoreDetailsForIds(out string? whyNone)
         {
+            whyNone = null;
             try
             {
-                return _gateway.Run(s => GetStoreDetails(s));
+                return _gateway.Run(s => GetStoreListing(s));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return LastKnownStoreDetails();
+                IReadOnlyList<ComStoreDetail>? last = LastKnownStoreListing();
+                if (last == null)
+                {
+                    whyNone = DescribeStoreListUnavailable(ex);
+                }
+
+                return last;
+            }
+        }
+
+        /// <summary>What stopped a read of Outlook's store list: health and a store_id refusal both sort it this one way.</summary>
+        internal enum StoreListFailure
+        {
+            /// <summary>The wait for Outlook's answer ran out (<see cref="TimeoutException"/>).</summary>
+            NoAnswer,
+
+            /// <summary>OutlookAI could not attach to Outlook (<see cref="OutlookUnavailableException"/>).</summary>
+            NotAttached,
+
+            /// <summary>Outlook answered, with an error.</summary>
+            Failed,
+        }
+
+        /// <summary>
+        /// Sorts <paramref name="ex"/>, from a read of Outlook's store list, and gives its <paramref name="cause"/> in
+        /// words (question 243 (d)): the wait's exception type for <see cref="StoreListFailure.NoAnswer"/>, the reason
+        /// the attach gave for <see cref="StoreListFailure.NotAttached"/>, and for <see cref="StoreListFailure.Failed"/> a
+        /// COM failure decoded or anything else by its type and message. Pure.
+        /// </summary>
+        internal static StoreListFailure SortStoreListFailure(Exception ex, out string cause)
+        {
+            if (ex == null)
+            {
+                throw new ArgumentNullException(nameof(ex));
+            }
+
+            if (ex is TimeoutException)
+            {
+                cause = ex.GetType().Name;
+                return StoreListFailure.NoAnswer;
+            }
+
+            string message = (ex.Message ?? string.Empty).TrimEnd('.');
+            if (ex is OutlookUnavailableException)
+            {
+                cause = message.Length == 0 ? ex.GetType().Name : message;
+                return StoreListFailure.NotAttached;
+            }
+
+            cause = ex is System.Runtime.InteropServices.COMException
+                ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
+                : ex.GetType().Name + (message.Length == 0 ? string.Empty : ": " + message);
+            return StoreListFailure.Failed;
+        }
+
+        /// <summary>
+        /// Why Outlook's store list could not be read, for a store_id refusal, in words, sorted as
+        /// <see cref="SortStoreListFailure"/> sorts it. Pure and public so T1 pins the wording.
+        /// </summary>
+        public static string DescribeStoreListUnavailable(Exception ex)
+        {
+            switch (SortStoreListFailure(ex, out string cause))
+            {
+                case StoreListFailure.NoAnswer:
+                    return "Outlook did not answer when asked for its stores (" + cause + ")";
+                case StoreListFailure.NotAttached:
+                    return "Outlook is not answering - it is not running or could not be reached (" + cause + ")";
+                default:
+                    return "Outlook's store list could not be read (" + cause + ")";
             }
         }
 
@@ -237,12 +357,12 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException(problem, parameterName);
             }
 
-            IReadOnlyList<ComStoreDetail>? stores = TryGetStoreDetailsForIds();
+            IReadOnlyList<ComStoreDetail>? stores = TryGetStoreDetailsForIds(out string? whyNone);
             if (stores == null)
             {
                 throw new ArgumentException(
-                    "store_id '" + parts.Id + "' cannot be looked up right now: Outlook is not answering and has not listed "
-                    + "its stores since this server started. Outlook is started when it is needed - retry in a few "
+                    "store_id '" + parts.Id + "' cannot be looked up right now: " + whyNone + ", and no list of its stores "
+                    + "was read since this server started. Outlook is started when it is needed - retry in a few "
                     + "seconds; outlook_health shows its state.",
                     parameterName);
             }
@@ -324,18 +444,22 @@ namespace OutlookAI.Core.Services
                 return detail;
             }
 
-            throw new ArgumentException(DescribeFolderNotOpened(parameterName, folderId, error), parameterName);
+            throw new ArgumentException(DescribeFolderNotOpened(parameterName, folderId, error, LastKnownStoreListing()), parameterName);
         }
 
-        /// <summary>Why a folder ID did not open, as a refusal. Pure.</summary>
-        public static string DescribeFolderNotOpened(string parameterName, string folderId, string? comError)
+        /// <summary>
+        /// Why a folder ID did not open, as a refusal - saying, when a store of <paramref name="listing"/> would not open, that
+        /// the folder may be in it (question 243). Pure.
+        /// </summary>
+        public static string DescribeFolderNotOpened(
+            string parameterName, string folderId, string? comError, IReadOnlyList<ComStoreDetail>? listing = null)
         {
             if (comError == null || comError == "FolderNotFound")
             {
                 return "No folder in this Outlook profile has the ID '" + folderId + "' (" + parameterName + "): the folder "
                     + "was deleted for good (a folder in Deleted Items still keeps its ID), or the ID comes from another "
                     + "profile or from a data file no longer attached. Get a current folderId from find_folder or "
-                    + "list_folders.";
+                    + "list_folders." + DescribeUnopenedForNotFound(listing, "folder");
             }
 
             return "The folder with ID '" + folderId + "' (" + parameterName + ") could not be read in Outlook ("
@@ -369,7 +493,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException(problem, "store_id");
             }
 
-            IReadOnlyList<ComStoreDetail>? stores = TryGetStoreDetailsForIds();
+            IReadOnlyList<ComStoreDetail>? stores = TryGetStoreDetailsForIds(out string? whyNone);
             if (stores != null)
             {
                 ComStoreDetail detail = PickStore(stores, parts, "store_id");
@@ -378,7 +502,7 @@ namespace OutlookAI.Core.Services
             }
 
             // Outlook has never answered: the index alone, by the provider UID the store's items carry.
-            StoreScopeInfo root = FindIndexRootOrThrow(parts.ProviderUidHex, parts.Id, "store_id");
+            StoreScopeInfo root = FindIndexRootOrThrow(parts.ProviderUidHex, parts.Id, "store_id", whyNone);
             request.ScopeStoreName = root.StoreDisplayName;
             return FolderScopeResolver.ForPrimaryStore(root.StorePrefix, null, request.IncludeSubfolders);
         }
@@ -615,7 +739,7 @@ namespace OutlookAI.Core.Services
         /// The one index store whose items carry <paramref name="providerUidHex"/> - the route a store ID
         /// takes while Outlook has never answered - or a refusal.
         /// </summary>
-        private StoreScopeInfo FindIndexRootOrThrow(string? providerUidHex, string storeId, string parameterName)
+        private StoreScopeInfo FindIndexRootOrThrow(string? providerUidHex, string storeId, string parameterName, string? whyNoStoreList)
         {
             IReadOnlyList<StoreScopeInfo> roots = providerUidHex == null
                 ? Array.Empty<StoreScopeInfo>()
@@ -626,8 +750,8 @@ namespace OutlookAI.Core.Services
             }
 
             throw new ArgumentException(
-                "store_id '" + storeId + "' cannot be searched right now: Outlook is not answering and has not listed its "
-                + "stores since this server started, and " + (roots.Count == 0
+                "store_id '" + storeId + "' cannot be searched right now: " + (whyNoStoreList ?? "Outlook's store list could not be read")
+                + ", no list of its stores was read since this server started, and " + (roots.Count == 0
                     ? "the search index holds no store whose mail carries this ID"
                     : roots.Count.ToString(CultureInfo.InvariantCulture) + " stores in the search index carry it, so it "
                         + "cannot say which (after an .ost rebuild the index keeps the old copy beside the new)")
@@ -939,6 +1063,15 @@ namespace OutlookAI.Core.Services
                     + "), so a matching folder beyond it is not listed - narrow with store_id.");
             }
 
+            // Question 243: a store that would not open was not walked, so a folder in it is neither found nor ruled out.
+            IReadOnlyList<string>? unopened = UnopenedStoreLines(tree.StoresUnopened);
+            if (unopened != null)
+            {
+                advice.Add(unopened.Count.ToString(CultureInfo.InvariantCulture) + " store(s) would not open, so a folder in "
+                    + (unopened.Count == 1 ? "it" : "them") + " is not listed: " + string.Join("; ", unopened)
+                    + ". outlook_health names them; ask again once Outlook can open them.");
+            }
+
             return new FindFolderOutcome
             {
                 Name = wanted,
@@ -947,6 +1080,7 @@ namespace OutlookAI.Core.Services
                 Truncated = matched.Count > candidates.Count,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
                 DepthLimitReached = tree.DepthLimitReached ? true : (bool?)null,
+                StoresUnopened = unopened,
                 Advice = advice.Count > 0 ? advice : null,
             };
         }
