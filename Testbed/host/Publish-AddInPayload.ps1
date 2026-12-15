@@ -411,6 +411,23 @@ function Get-ServerPublishArgumentList {
         "-p:Version=$Version", '-o', $output, '--disable-build-servers', '--nologo')
 }
 
+# Every program file the installer carries that this repository does not build has its licence notice
+# in THIRD-PARTY-NOTICES.txt, which names each one by its place in OutlookAI's folder, on a line of its
+# own (Q218 (a), decided by the maintainer 2026-12-15). A package that enters the payload with no notice
+# stops the build here, not at a reader who finds its licence missing. OutlookAI's own files,
+# OutlookAI*.dll and OutlookAI*.exe, are under LICENSE, and a file that is no program needs no entry.
+function Get-UnnoticedPayloadFiles {
+    param([string[]] $RelativePaths, [string] $NoticesText)
+    $missing = @()
+    foreach ($relative in $RelativePaths) {
+        $leaf = Split-Path -Leaf $relative
+        if ($leaf -notmatch '\.(dll|exe)$') { continue }
+        if ($leaf -like 'OutlookAI*') { continue }
+        if (-not [regex]::IsMatch($NoticesText, '(?mi)^  ' + [regex]::Escape($relative) + '\s')) { $missing += $relative }
+    }
+    return $missing
+}
+
 # The runtime helper: .NET Framework 4.8, for which -r and --self-contained mean nothing - it runs on
 # the Framework every supported Windows has, before any .NET 11 is on the machine (Q172).
 function Get-RuntimeSetupPublishArgumentList {
@@ -676,6 +693,18 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Test-Case 'into publish\RuntimeSetup, where Installer.iss runs it from' $true ($setupArgs -contains 'C:\b\source\publish\RuntimeSetup')
     Test-Case 'with no runtime identifier - a .NET Framework executable has none' $false (($setupArgs -contains '-r') -or (($setupArgs -join ' ').Contains('--self-contained')))
     Test-Case 'the executable Installer.iss runs' $true ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss')).Contains("{app}\RuntimeSetup\$RuntimeSetupExecutable"))
+
+    Write-Host ''
+    Write-Host '== the licence notices of the payload (Q218 (a)) =='
+    $noticesSample = "notices`n  McpServer\Lib.dll     Lib 1.0     MIT`n  setup.exe     Visual Studio`n"
+    Test-Case 'a bundled file the notices name on a line of its own passes' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\Lib.dll', 'setup.exe') -NoticesText $noticesSample).Count
+    Test-Case 'one they do not name is reported by its place' 'McpServer\Other.dll' (@(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\Other.dll') -NoticesText $noticesSample) -join ',')
+    Test-Case 'the same file name in another folder is not enough' 'Lib.dll' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Lib.dll') -NoticesText $noticesSample) -join ',')
+    Test-Case 'a name in passing, not on a line of its own, is not enough' 'Mentioned.dll' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Mentioned.dll') -NoticesText 'as Mentioned.dll says') -join ',')
+    Test-Case 'OutlookAI''s own files need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('OutlookAI.dll', 'McpServer\OutlookAI.Core.dll', 'RuntimeSetup\OutlookAI.RuntimeSetup.exe') -NoticesText '').Count
+    Test-Case 'nor does a file that is no program' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\appsettings.json', 'OutlookAI.vsto', 'OutlookAI.dll.manifest') -NoticesText '').Count
+    $realNotices = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'THIRD-PARTY-NOTICES.txt'))
+    Test-Case 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll') -NoticesText $realNotices).Count
 
     Write-Host ''
     Write-Host '== the output directory =='
@@ -1119,6 +1148,19 @@ if ($Release -or $WithServer) {
     $payloadMb = [math]::Round((Get-ChildItem -LiteralPath (Join-Path $sourceDir 'publish') -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 2)
     Say "  total uncompressed payload $payloadMb MB"
 }
+
+# ---------------------------------------------------------------------------------------------
+Say ''
+Say '== Licence notices: every program file of another maker is named in THIRD-PARTY-NOTICES.txt (Q218 (a)) =='
+$publishRoot = Join-Path $sourceDir 'publish'
+$payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
+$noticesText = [System.IO.File]::ReadAllText((Join-Path $sourceDir 'THIRD-PARTY-NOTICES.txt'))
+$unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText $noticesText)
+if ($unnoticed.Count -gt 0) {
+    throw ("REFUSING TO BUILD: the installer would carry {0} program file(s) that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder, with its package's licence reproduced in full (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+}
+$foreign = @($payloadFiles | Where-Object { ((Split-Path -Leaf $_) -match '\.(dll|exe)$') -and ((Split-Path -Leaf $_) -notlike 'OutlookAI*') })
+Say "  OK  $($foreign.Count) program file(s) of other makers, every one named there with its licence"
 
 # ---------------------------------------------------------------------------------------------
 Say ''

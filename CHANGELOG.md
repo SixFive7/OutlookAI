@@ -284,6 +284,20 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- 📦 **Setup puts OutlookAI's licence, and the licences of the 28 packages it bundles, in its folder.**
+  OutlookAI's folder now holds `LICENSE.txt`, OutlookAI's own terms, and `THIRD-PARTY-NOTICES.txt`
+  (Q218 (a), decided by the maintainer 2026-12-15). Until now the installer carried neither, and a
+  NuGet package's licence stays in the package cache of the computer that built the release. The
+  notices name every file setup installs that OutlookAI did not build, 34 in all, by its place in
+  the folder and with the package it comes from: the MCP C# SDK's two packages, under Apache-2.0,
+  whose licence also covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's
+  .NET packages under the MIT License, both copyright lines reproduced; and three files from Visual
+  Studio's Office tools. Each licence text is the one the commit named in its package's .nuspec
+  published, with its size and SHA-256. The release build reads the payload before it makes the
+  installer and refuses a program file of another maker that the notices do not name, so a package
+  that arrives later cannot ship without its licence; `T1/InstallerLicenceFilesTests` pins the two
+  lines of `Installer.iss` that install the files.
+
 - ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
   CodeQL followed untrusted input to such calls at release until it left with the licence change,
   because its licence covers only open-source code. In its place every build of a shipped project
@@ -1095,8 +1109,12 @@ published under the MIT License and stay under it.
   it. The variant is not the canonical FSL, so where an SPDX name is wanted it is
   `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`, never `FSL-1.1-MIT`. `LICENSE` holds the terms, and the
   README's licence section a summary. OutlookAI began as a fork of kirklandsig's OutlookAI, released
-  under the MIT License, and some of that code is still in the add-in, so
-  `THIRD-PARTY-NOTICES.txt` keeps the notice that licence asks for.
+  under the MIT License, and a short note at the end of `LICENSE`, outside its terms, records that
+  (Q217). The fork's code carries no notice of its own any more, because so little of it is left:
+  measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the fork's
+  first commit, 330 of them more than a blank line or a lone brace, and all but 72 of those in the
+  project file, the task pane's designer code and the assembly attributes. None is in the part of
+  OutlookAI.Core the add-in uses.
 
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
