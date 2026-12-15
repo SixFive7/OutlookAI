@@ -17,7 +17,7 @@ What setup puts in OutlookAI's folder, and whose it is
 ------------------------------------------------------
 
 Every file setup installs that OutlookAI did not build, by its place in
-OutlookAI's folder, with the package it comes from and that package's licence.
+OutlookAI's folder, with the package or release it comes from and its licence.
 Every build of the installer refuses to carry a program file this list does not
 name (Testbed/host/Publish-AddInPayload.ps1). OutlookAI's own files, whose names
 begin with OutlookAI, are under LICENSE.txt. Application Files\OutlookAI_<version>
@@ -60,6 +60,7 @@ written as underscores; the add-in's libraries are there a second time, with
   McpServer\System.Diagnostics.EventLog.Messages.dll                                              System.Diagnostics.EventLog 11.0.0                              MIT
   McpServer\System.Diagnostics.PerformanceCounter.dll                                             System.Diagnostics.PerformanceCounter 11.0.0                    MIT
   McpServer\System.Security.Cryptography.ProtectedData.dll                                        System.Security.Cryptography.ProtectedData 11.0.0               MIT
+  RegisterAI\RegisterAI.exe                                                                       RegisterAI 0.3.0                                                RegisterAI License: FSL 1.1, MIT after five years
   RuntimeSetup\System.Data.OleDb.dll                                                              System.Data.OleDb 11.0.0                                        MIT
   RuntimeSetup\System.Reflection.DispatchProxy.dll                                                System.Reflection.DispatchProxy 4.7.1                           MIT
 
@@ -67,6 +68,13 @@ Setup also carries the installer of the Visual Studio 2010 Tools for Office
 Runtime, vstor_redist.exe, which it runs only on a computer that lacks that
 runtime and never puts in OutlookAI's folder. It is Microsoft's, and installs
 under its own terms.
+
+RegisterAI, by OutlookAI's author, is the registrar setup runs to register
+OutlookAI's mail server in the ChatGPT app's Codex. It is release 0.3.0 of
+https://github.com/SixFive7/RegisterAI, under the RegisterAI License: the
+Functional Source License 1.1, which becomes the MIT License five years after
+each release. Its licence text travels inside the program: run
+RegisterAI.exe license, in OutlookAI's folder under RegisterAI, to read it.
 
 The files from Visual Studio are Microsoft's: Visual Studio's Office development
 tools put them in the output of every Outlook add-in, to be installed with it,
@@ -327,7 +335,7 @@ the full license text.
 Microsoft's .NET libraries - MIT
 --------------------------------
 
-Every package in the list above but the MCP SDK's: the Microsoft.Extensions
+Every NuGet package in the list above but the MCP SDK's: the Microsoft.Extensions
 libraries the mail server hosts itself with, and
 System.Configuration.ConfigurationManager, System.Data.OleDb,
 System.Diagnostics.EventLog, System.Diagnostics.PerformanceCounter,
