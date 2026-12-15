@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -23,16 +22,21 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The store of <paramref name="stores"/> whose display name is <paramref name="storeDisplayName"/>, compared
-        /// ignoring case, or null. A store whose name will not read - a COM failure, or a value that is not a string -
-        /// is passed over. Every store it read and did not return is released; the one returned is the caller's.
+        /// ignoring case, or null. A store that will not open, or whose name will not read - a COM failure, or a value
+        /// that is not a string - is passed over: the stores are walked with <see cref="StoreWalker"/> (question 243),
+        /// so one store Outlook cannot open no longer fails the search for another. Every store it read and did not
+        /// return is released; the one returned is the caller's.
         /// </summary>
         public static object? FindStore(object stores, string storeDisplayName)
         {
-            dynamic all = stores;
-            int storeCount = all.Count;
-            for (int i = 1; i <= storeCount; i++)
+            foreach (StoreSlot slot in StoreWalker.Walk(stores))
             {
-                object candidate = all[i];
+                if (!slot.Opened)
+                {
+                    continue;
+                }
+
+                object candidate = slot.Store!;
                 string? name = null;
                 try
                 {
@@ -44,10 +48,8 @@ namespace OutlookAI.Core.Com
 
                 if (string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return candidate;
+                    return slot.Take();
                 }
-
-                ComObjects.Release(candidate);
             }
 
             return null;

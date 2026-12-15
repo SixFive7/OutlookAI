@@ -752,6 +752,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public int? StoresUnnamed { get; set; }
 
+        /// <summary>
+        /// The stores an all-stores sweep could not sweep because they would not open (question 243), each as its label and
+        /// what it answered. A coverage hole: their default folders are in <see cref="FoldersSkipped"/>. Null when every
+        /// store opened, and for a store-scoped answer, which another store's failure does not concern.
+        /// </summary>
+        public IReadOnlyList<string>? StoresUnopened { get; set; }
+
         /// <summary>Content-free error when the sweep could not run.</summary>
         public string? Error { get; set; }
     }
@@ -1948,6 +1955,35 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Whether any indexed item was found for this store (null = not probed).</summary>
         public bool? InLocalIndex { get; set; }
+
+        /// <summary>
+        /// Why the store would not open (question 243), in words; null for every store that opened. Such a store is listed
+        /// under a label (nameUnreadable: true) with no storeId: nothing can be searched or opened in it until Outlook can
+        /// open it again, and the flags beside it describe nothing.
+        /// </summary>
+        public string? OpenFailure { get; set; }
+
+        /// <summary>The account whose own mailbox this unopened store is, when that can be told; null otherwise.</summary>
+        public string? MailboxOfAccount { get; set; }
+    }
+
+    /// <summary>One store that would not open (question 243), as outlook_health reports it.</summary>
+    public sealed class StoreNotOpenedView
+    {
+        /// <summary>The store's 1-based position in Outlook's store list, the profile's order.</summary>
+        public int? Position { get; set; }
+
+        /// <summary>Its label - a store that will not open gives no name to read.</summary>
+        public string Store { get; set; } = string.Empty;
+
+        /// <summary>What it answered, as recorded: <c>COMException 0x80040111</c>, say.</summary>
+        public string Failure { get; set; } = string.Empty;
+
+        /// <summary>What that means, in words.</summary>
+        public string Reason { get; set; } = string.Empty;
+
+        /// <summary>The account whose own mailbox it is, when that can be told: one store would not open, and one account's mailbox.</summary>
+        public string? MailboxOfAccount { get; set; }
     }
 
     /// <summary>list_accounts outcome.</summary>
@@ -2413,6 +2449,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public int? StoresUnnamed { get; set; }
 
+        /// <summary>
+        /// The stores whose folders are not in this listing because they would not open (question 243), each as its label
+        /// and what it answered. Null when every store opened.
+        /// </summary>
+        public IReadOnlyList<string>? StoresUnopened { get; set; }
 
         /// <summary>
         /// What a caller has to know about this listing that the counters alone do not say -
@@ -2954,6 +2995,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Reachable store display names.</summary>
         public IReadOnlyList<string>? Stores { get; set; }
+
+        /// <summary>
+        /// The stores that would not open when Outlook was asked for its stores (question 243): Outlook answered, and these
+        /// stores of it did not - which is not Outlook failing to answer. Left out of <see cref="StoresReachable"/>; each is
+        /// named by its position, what it answered and, when it can be told, whose mailbox it is. Null when every store opened.
+        /// </summary>
+        public IReadOnlyList<StoreNotOpenedView>? StoresNotOpened { get; set; }
 
         /// <summary>
         /// How Outlook is being reached and whether that path is healthy. With the COM

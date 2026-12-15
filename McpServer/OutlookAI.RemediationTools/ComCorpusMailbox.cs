@@ -336,77 +336,83 @@ public static class ComCorpusMailbox
             (ns, stores, checkpoint) =>
             {
                 var results = new List<ResidueSweep>();
-                int storeCount = (int)stores.Count;
-                for (int i = 1; i <= storeCount && checkpoint.Step("residue sweep store"); i++)
+                // Through the store walker every walk shares (question 243). A store that will not open still stops
+                // the sweep, as its unguarded fetch did: residue in a store this sweep cannot open is residue it
+                // cannot report as gone.
+                foreach (StoreSlot slot in StoreWalker.Walk((object)stores))
                 {
-                    dynamic? other = null;
-                    try
+                    if (!checkpoint.Step("residue sweep store"))
                     {
-                        other = stores[i];
-                        string? name = TryRead<string>(() => (string)other!.DisplayName);
-                        string? otherId = TryRead<string>(() => (string)other!.StoreID);
-                        if (name == null || otherId == null
-                            || string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+                        break;
+                    }
+
+                    if (!slot.Opened)
+                    {
+                        throw new InvalidOperationException(
+                            "Store " + slot.Position + " of the profile would not open (" + slot.OpenFailure
+                            + "), so its probe residue cannot be swept.");
+                    }
+
+                    dynamic other = slot.Store!;
+                    string? name = TryRead<string>(() => (string)other!.DisplayName);
+                    string? otherId = TryRead<string>(() => (string)other!.StoreID);
+                    if (name == null || otherId == null
+                        || string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    int found = 0;
+                    int deleted = 0;
+                    for (int pass = 0; pass < ProbeResiduePasses; pass++)
+                    {
+                        var rows = new List<ScanRow>();
+                        int legacy = 0;
+                        foreach (int folderId in CrossStoreResidueFolderIds)
                         {
-                            continue;
-                        }
-
-                        int found = 0;
-                        int deleted = 0;
-                        for (int pass = 0; pass < ProbeResiduePasses; pass++)
-                        {
-                            var rows = new List<ScanRow>();
-                            int legacy = 0;
-                            foreach (int folderId in CrossStoreResidueFolderIds)
+                            dynamic? folder = null;
+                            try
                             {
-                                dynamic? folder = null;
-                                try
+                                folder = ResolveVisibleDefaultFolder((object)other!, folderId, out _, out _);
+                                if (folder != null)
                                 {
-                                    folder = ResolveVisibleDefaultFolder((object)other!, folderId, out _, out _);
-                                    if (folder != null)
-                                    {
-                                        CollectCorpusItems(folder!, folderId, corpusId, rows, ref legacy, checkpoint);
-                                    }
-                                }
-                                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                                {
-                                    // A folder that will not open is reported by what the sweep did not find.
-                                }
-                                finally
-                                {
-                                    Release(folder);
+                                    CollectCorpusItems(folder!, folderId, corpusId, rows, ref legacy, checkpoint);
                                 }
                             }
-
-                            IReadOnlyList<ScanRow> residue = SelectProbeResidue(rows);
-                            if (residue.Count == 0)
+                            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                             {
-                                break;
+                                // A folder that will not open is reported by what the sweep did not find.
                             }
-
-                            if (pass == 0)
+                            finally
                             {
-                                found = residue.Count;
-                            }
-
-                            HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(residue.Select(r => r.EntryId));
-                            foreach (ScanRow row in checkpoint.Steps(residue, "residue sweep delete"))
-                            {
-                                if (DeleteOne(ns!, otherId, row.EntryId, allowlist, corpusId) == DeleteVerdict.Deleted && pass == 0)
-                                {
-                                    deleted++;
-                                }
+                                Release(folder);
                             }
                         }
 
-                        if (found > 0)
+                        IReadOnlyList<ScanRow> residue = SelectProbeResidue(rows);
+                        if (residue.Count == 0)
                         {
-                            results.Add(new ResidueSweep(name, found, deleted));
+                            break;
+                        }
+
+                        if (pass == 0)
+                        {
+                            found = residue.Count;
+                        }
+
+                        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(residue.Select(r => r.EntryId));
+                        foreach (ScanRow row in checkpoint.Steps(residue, "residue sweep delete"))
+                        {
+                            if (DeleteOne(ns!, otherId, row.EntryId, allowlist, corpusId) == DeleteVerdict.Deleted && pass == 0)
+                            {
+                                deleted++;
+                            }
                         }
                     }
-                    finally
+
+                    if (found > 0)
                     {
-                        Release(other);
+                        results.Add(new ResidueSweep(name, found, deleted));
                     }
                 }
 
