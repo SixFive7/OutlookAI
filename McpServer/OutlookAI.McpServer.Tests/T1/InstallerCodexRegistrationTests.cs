@@ -42,7 +42,8 @@ public sealed class InstallerCodexRegistrationTests
     {
         string uninstall = InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurUninstallStepChanged");
 
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin\s+UnregisterFromCodex;", uninstall);
+        // usUninstall comes before the files are removed, so the helper and RegisterAI are still there.
+        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+UnregisterFromCodex;", uninstall);
     }
 
     [Fact]

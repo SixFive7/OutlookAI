@@ -20,7 +20,7 @@ public sealed class RegisterAiReadingTests
     [Fact]
     public void JsonTree_ReadsEveryKindOfValue()
     {
-        object? root = JsonTree.Parse("{\"s\":\"a\\\"b\\\\c\\/d\\n\\u00e9\",\"n\":-12.5e1,\"i\":3,\"t\":true,\"f\":false,\"z\":null,\"a\":[1,\"x\",{}],\"o\":{\"k\":[]}}");
+        object? root = JsonTree.Parse("{\"s\":\"a\\\"b\\\\c\\/d\\n\\u00e9\",\"n\":-12.5e1,\"d\":2.5,\"i\":3,\"t\":true,\"f\":false,\"z\":null,\"a\":[1,\"x\",{}],\"o\":{\"k\":[]}}");
 
         Assert.Equal("a\"b\\c/d\n\u00e9", JsonTree.Text(root, "s"));
         Assert.Equal(-125.0, JsonTree.Member(root, "n"));
@@ -31,7 +31,9 @@ public sealed class RegisterAiReadingTests
         Assert.Equal(3, JsonTree.Items(root, "a").Count);
         Assert.Empty(JsonTree.Items(JsonTree.Member(root, "o"), "k"));
         Assert.Empty(JsonTree.Items(root, "missing"));
-        Assert.Null(JsonTree.Integer(root, "n"));
+        // -12.5e1 is -125, a whole number; 2.5 is not one.
+        Assert.Equal(-125, JsonTree.Integer(root, "n"));
+        Assert.Null(JsonTree.Integer(root, "d"));
     }
 
     [Fact]
