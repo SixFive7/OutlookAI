@@ -670,7 +670,7 @@ It is not the canonical FSL, and must not be referred to by, or distributed unde
 
 This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/main/LICENSE). It began as a fork of that project, as a note at the end of [LICENSE](LICENSE) records.
 
-Setup puts the licence in OutlookAI's folder as `LICENSE.txt`, beside [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which names every file it installs that OutlookAI did not build, with the licence of the package it comes from, reproduced in full.
+Setup puts the licence in OutlookAI's folder as `LICENSE.txt`, beside [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which names every file it installs that OutlookAI did not build and where each comes from, and reproduces in full the licence of every package among them.
 
 ## Acknowledgments
 

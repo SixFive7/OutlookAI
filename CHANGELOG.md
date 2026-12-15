@@ -1114,7 +1114,7 @@ published under the MIT License and stay under it.
   under the MIT License, and a short note at the end of `LICENSE`, outside its terms, records that
   (Q217). OutlookAI no longer carries that project's MIT notice, because so little of its code is
   left: measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the
-  original project's one commit, 330 of them more than a blank line or a lone brace, and all but 72
+  original project's one commit, 330 of them more than a blank line or a lone brace, and all but 79
   of those in the project file, the task pane's designer code and the assembly attributes. None is
   in the part of OutlookAI.Core the add-in uses.
 
