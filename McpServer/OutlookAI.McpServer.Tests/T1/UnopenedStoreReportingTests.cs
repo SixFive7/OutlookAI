@@ -74,7 +74,7 @@ public sealed class UnopenedStoreReportingTests
         ArgumentException refused = Assert.Throws<ArgumentException>(() => service.ListFolders(unknownId));
 
         Assert.Contains("No store in this Outlook profile has the ID", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("'(store 2, would not open)' would not open", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Store 2 (of 2) of the profile would not open", refused.Message, StringComparison.Ordinal);
         Assert.Contains("MAPI_E_LOGON_FAILED", refused.Message, StringComparison.Ordinal);
         Assert.Contains("the ID may be that store's", refused.Message, StringComparison.Ordinal);
     }
@@ -100,7 +100,7 @@ public sealed class UnopenedStoreReportingTests
         string message = MailService.DescribeFolderNotOpened("folder_id", "F123", "FolderNotFound", Listing);
 
         Assert.StartsWith("No folder in this Outlook profile has the ID 'F123'", message, StringComparison.Ordinal);
-        Assert.Contains("'(store 2, would not open)' would not open", message, StringComparison.Ordinal);
+        Assert.Contains("Store 2 (of 2) of the profile would not open", message, StringComparison.Ordinal);
         Assert.Contains("The folder may be in it", message, StringComparison.Ordinal);
 
         // And says nothing of the kind while every store opened.
@@ -159,6 +159,25 @@ public sealed class UnopenedStoreReportingTests
         Assert.Null(whole.Advice);
     }
 
+    [Fact]
+    public void FindFolder_SaysAFolderInAStoreThatWouldNotOpenIsNotListed()
+    {
+        ComFolderTree tree = new ComFolderTree(
+            new[] { new ComFolderInfo(AliceMailbox.Store, "Inbox", "Inbox", 1, 0, 0) },
+            storesUnopened: new[] { new ComStoreRoot("(store 2, would not open)", null, null, nameUnreadable: true, openFailure: "COMException 0x80040111") });
+
+        FindFolderOutcome found = MailService.MatchFolders(tree, "Projects", Listing);
+
+        Assert.Empty(found.Candidates);
+        string line = Assert.Single(found.StoresUnopened!);
+        Assert.StartsWith("(store 2, would not open): Outlook could not log on to it", line, StringComparison.Ordinal);
+        Assert.Contains(found.Advice!, a => a.StartsWith("1 store(s) would not open, so a folder in it is not listed", StringComparison.Ordinal));
+
+        FindFolderOutcome whole = MailService.MatchFolders(new ComFolderTree(tree.Folders), "Inbox", Listing);
+        Assert.Null(whole.StoresUnopened);
+        Assert.Null(whole.Advice);
+    }
+
     // ============================================================== health's words
 
     [Fact]
@@ -176,6 +195,14 @@ public sealed class UnopenedStoreReportingTests
 
         string unavailable = MailService.DescribeStoreProbeFailure(new OutlookUnavailableException("not attached"), 5000);
         Assert.StartsWith("Outlook is running but OutlookAI could not attach to it to read its store list (not attached)", unavailable, StringComparison.Ordinal);
+
+        // Anything else is said by its type and what it said, the same way the store_id refusal says it.
+        Assert.Equal(
+            "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. Search still returns indexed results meanwhile.",
+            MailService.DescribeStoreProbeFailure(new InvalidOperationException("broken."), 5000));
+        Assert.Equal(
+            "Outlook's store list could not be read (InvalidOperationException: broken)",
+            MailService.DescribeStoreListUnavailable(new InvalidOperationException("broken.")));
     }
 
     [Fact]

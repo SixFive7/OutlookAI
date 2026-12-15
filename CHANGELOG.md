@@ -2431,15 +2431,19 @@ its mailbox tests on, and change nothing you install.
   the answers say what happened (243 (d)): outlook_health tells a store that will not open apart
   from Outlook not answering, names it by its position, what it answered in words -
   MAPI_E_LOGON_FAILED, MAPI_E_FAILONEPROVIDER, MAPI_E_NETWORK_ERROR or MAPI_E_NOT_FOUND - and, when
-  exactly one store and one account's own mailbox would not open, that account, under
-  `outlook.storesNotOpened`; it says "did not answer within 5s" only for a wait it gave up on, where
-  it said so for every failure. list_accounts lists the store with `openFailure`, an unscoped search
-  and list_folders say which store they could not cover, and a store_id or folder ID nothing has
-  says it may be in that store. A store_id lookup in a server that never listed its stores works
-  again, and when no list can be read the refusal says what failed instead of "Outlook is not
-  answering". The live tests' mailer and the corpus tool walk with the same walker and still stop on
-  a store they cannot open. After Outlook restarted on 2026-11-30 the reporting machine had no such
-  store, so this is proven on stand-ins, never against a real store that will not open: T1
+  exactly one store and one account's own mailbox would not open with the same code, that account,
+  under `outlook.storesNotOpened`; it says "did not answer within 5s" only for a wait it gave up on,
+  where it said so for every failure, and "could not attach" when OutlookAI could not reach Outlook.
+  list_accounts lists the store with `openFailure`; an unscoped search, an unscoped list_folders and
+  find_folder name it in `storesUnopened`; and a store_id, folder ID or item nothing has says it may
+  be in that store. A store_id lookup in a server that never listed its stores works again, and when
+  no list can be read the refusal says what failed: "Outlook is not answering" only when OutlookAI
+  could not reach Outlook, where it said so for every failure. A store list with a store that would
+  not open is read again after 30 seconds instead of 5 minutes, so a failure that clears stops being
+  reported soon after. The live tests' mailer and the corpus tool walk with the same walker: their
+  walks over every store refuse one that will not open, as their lookups of one store by name that
+  find nothing always refused. After Outlook restarted on 2026-11-30 the reporting machine had no
+  such store, so this is proven on stand-ins, never against a real store that will not open: T1
   `StoreWalkerTests` walks a store list that throws 0x80040111 at one position, and its controls
   hold a disconnect leaving the walk; `UnopenedStoreReportingTests` holds each answer above through
   the stand-in session; `ComHostProtocolTests` carries every new field across the COM host's wire;
