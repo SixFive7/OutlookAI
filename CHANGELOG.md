@@ -2703,11 +2703,13 @@ its mailbox tests on, and change nothing you install.
   before and after, and so did the blank line under it: 6 of 6 drafts measured. As decided on the
   maintainer's behalf on 2026-11-30 (Q222 (a)), the text and its blank line now get the document's
   Normal style once they are in, and lose the paragraph formatting they took along; the signature
-  keeps its own, and so do the characters' fonts. The task pane writes its text through the same
-  code, so its rewrites above a signature get the same. An HTML body keeps the styles Word gives
-  it. The live draft tests check the text's style, font, size and spacing against the draft's own
-  Normal style in a new mail, a reply and a forward with a signature, and after a reply's signature
-  is swapped or added.
+  keeps its own. Above a signature whose first line is in a font of its own, Courier New 9 pt red,
+  the text came out in the Normal style's Aptos 12 pt. The task pane writes its text through the
+  same code, so its rewrites above a signature get the same, though no live test drives the pane
+  that far. An HTML body keeps the styles Word gives it. The live draft tests check the text's
+  style, font, size and spacing against the draft's own Normal style in a new mail, a reply and a
+  forward with a signature, a new mail whose signature has its own font, and after a reply's
+  signature is swapped or added.
 
 - 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit (243).**
   In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers

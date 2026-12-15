@@ -33,7 +33,7 @@ public sealed class DraftTextNormalStyleTests
     }
 
     [Fact]
-    public void TheNormalStyle_ReachesOnlyTheWrittenParagraphs_AndLeavesTheirCharactersAlone()
+    public void TheNormalStyle_ReachesOnlyTheWrittenParagraphs_AndSetsNoFontOfItsOwn()
     {
         string body = MemberCode("private static void GiveTheWrittenTextTheNormalStyle(");
 
@@ -45,7 +45,8 @@ public sealed class DraftTextNormalStyleTests
         Assert.Contains(".Style = WdStyleNormal;", body, StringComparison.Ordinal);
         Assert.Equal(-1, ComposeDocument.WdStyleNormal);
 
-        // The direct paragraph formatting the text took along goes; its characters' formatting stays.
+        // The direct paragraph formatting the text took along goes. No font is set here: the live test of a signature in
+        // a font of its own reads the text in the Normal style's font all the same (LiveDraftOptionsTests).
         Assert.Contains("((dynamic)paragraph).Reset();", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Font", body, StringComparison.Ordinal);
     }

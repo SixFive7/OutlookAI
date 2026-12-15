@@ -572,9 +572,12 @@ namespace OutlookAI.Core.AddIn
         /// so did the blank line under them (6 of 6 of the product's drafts with a signature).
         /// <para>
         /// Every paragraph that ends at or before <paramref name="writtenEnd"/> - the text and the blank line, never the
-        /// signature, which starts there - gets the Normal style and loses the direct paragraph formatting it took along;
-        /// its characters keep theirs. A failure leaves the text as written, in the spacing it had: the write itself has
-        /// already succeeded, and a draft must not drop to the HTML fallback over its spacing.
+        /// signature, which starts there - gets the Normal style and loses the direct paragraph formatting it took along.
+        /// Nothing here sets a font: measured 2026-12-15 above a signature whose first line is Courier New 9 pt red, the
+        /// text came out in the Normal style's Aptos 12 pt, automatic colour, and the signature kept its own (1 of 1;
+        /// whether Word never gave the text the signature's font or the style took it away again is not known). A failure
+        /// leaves the text as written, in the spacing it had: the write itself has already succeeded, and a draft must not
+        /// drop to the HTML fallback over its spacing.
         /// </para>
         /// </summary>
         private static void GiveTheWrittenTextTheNormalStyle(object document, int writtenEnd)
