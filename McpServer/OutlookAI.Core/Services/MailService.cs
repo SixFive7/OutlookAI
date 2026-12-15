@@ -265,6 +265,14 @@ namespace OutlookAI.Core.Services
         private static readonly TimeSpan StoreDetailsCacheTtl = TimeSpan.FromMinutes(5);
 
         /// <summary>
+        /// How long a store list in which a store would not open is reused (question 243): a store that would not open
+        /// was seen to open again after Outlook restarted, so health and the refusals ask again soon instead of telling
+        /// about a failure for five minutes after it is gone - and not on every call, because a store that will not
+        /// open can be slow to say so.
+        /// </summary>
+        private static readonly TimeSpan StoreListingWithUnopenedCacheTtl = TimeSpan.FromSeconds(30);
+
+        /// <summary>
         /// How long a store's COM folder-path list is reused. Only DELEGATE folder scopes
         /// need it (the flat index namespace has to be mapped back onto the real tree), so
         /// this keeps a per-search COM walk off the hot path.
@@ -434,6 +442,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The Outlook profile name last read for the store map, for a rebuild while Outlook does not answer.</summary>
         private string? _lastProfileName;
         private IReadOnlyList<ComStoreDetail>? _storeDetails;
+        private IReadOnlyList<ComStoreDetail>? _storeListing;
         private DateTime _storeDetailsFetchedUtc;
         private int _nextHitId;
 
@@ -914,6 +923,12 @@ namespace OutlookAI.Core.Services
                 if (unnamedStoreAdvice != null)
                 {
                     advice.Add(unnamedStoreAdvice);
+                }
+
+                string? unopenedStoreAdvice = DescribeUnopenedStores(sweep.StoresUnopened);
+                if (unopenedStoreAdvice != null)
+                {
+                    advice.Add(unopenedStoreAdvice);
                 }
             }
 
@@ -3399,7 +3414,8 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return d ?? throw new InvalidOperationException("Item could not be opened (" + (error ?? "unknown") + ").");
+                return d ?? throw new InvalidOperationException("Item could not be opened (" + (error ?? "unknown") + ")."
+                    + (error == ItemNotFoundToken ? DescribeUnopenedForNotFound(LastKnownStoreListing(), "item") : string.Empty));
             });
 
             string fullBody;
@@ -4514,6 +4530,10 @@ namespace OutlookAI.Core.Services
             // it there would report another store's naming failure inside this store's
             // answer, which is the cross-store leak the per-store buckets exist to prevent.
             info.StoresUnnamed = !perStore && result.StoresUnnamed > 0 ? result.StoresUnnamed : (int?)null;
+
+            // Question 243, by the same rule: only an all-stores sweep reaches a store that will not open, and only an
+            // answer for all stores is about it.
+            info.StoresUnopened = !perStore && result.StoresUnopened.Count > 0 ? result.StoresUnopened : null;
             int absent = perStore ? scoped?.FoldersAbsent ?? 0 : result.FoldersAbsent;
             info.FoldersAbsent = absent > 0 ? absent : (int?)null;
 
@@ -7187,6 +7207,7 @@ namespace OutlookAI.Core.Services
             bool comProbeFailed = false;
             int? storesReachable = null;
             List<string>? storeNames = null;
+            IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
 
             // The stores the index has to cover - a second view of an indexed mailbox is covered through its kept entry
             // (decision 207 (b)), so it is never named as a store the index holds nothing for.
@@ -7198,11 +7219,22 @@ namespace OutlookAI.Core.Services
                     // Bounded: health is asked precisely when Outlook may be unresponsive,
                     // so it must report that quickly rather than join it. Exceeding the
                     // budget degrades this block; it never fails the report.
-                    IReadOnlyList<ComStoreDetail> stores = _gateway.Run(GetStoreDetails, HealthProbeBudgetMs);
+                    IReadOnlyList<ComStoreDetail> listing = _gateway.Run(GetStoreListing, HealthProbeBudgetMs);
+                    IReadOnlyList<ComStoreDetail> stores = StoreOpenFailures.Opened(listing);
                     storesReachable = stores.Count;
                     storeNames = stores.Select(s => s.DisplayName).ToList();
                     indexedStoreNames = WithoutSecondViews(stores).Select(s => s.DisplayName).ToList();
-                    if (stores.Count == 0)
+
+                    // Question 243 (d): Outlook answered, and a store of it would not open. That is not Outlook failing
+                    // to answer, and it is said apart: which store, what it answered and - when it can be told -
+                    // whose mailbox it is. The accounts are asked for only then.
+                    if (stores.Count != listing.Count)
+                    {
+                        IReadOnlyList<ComAccountInfo>? accounts = TryGetAccounts(HealthProbeBudgetMs);
+                        problems.AddRange(StoreOpenFailures.DescribeUnopened(listing, accounts));
+                        storesNotOpened = DescribeStoresNotOpened(listing, accounts);
+                    }
+                    else if (stores.Count == 0)
                     {
                         problems.Add("Outlook is running but reports no stores.");
                     }
@@ -7223,10 +7255,7 @@ namespace OutlookAI.Core.Services
                     // be a second, contradictory account of the same fact.
                     if (liveness == OutlookLivenessState.Responsive || liveness == OutlookLivenessState.NotRunning)
                     {
-                        problems.Add("Outlook is running but did not answer within "
-                            + (HealthProbeBudgetMs / 1000).ToString(CultureInfo.InvariantCulture)
-                            + "s (" + ex.GetType().Name + "). It may be busy, showing a dialog, or not responding; "
-                            + "search still returns indexed results meanwhile.");
+                        problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
                     }
                 }
             }
@@ -7479,6 +7508,7 @@ namespace OutlookAI.Core.Services
                     // An Outlook still without windows past the starting limit is stuck, not starting (Q176 (c)).
                     State = OutlookLiveness.Describe(start.State == OutlookStartState.NotResponding ? OutlookLivenessState.Hung : liveness),
                     StoresReachable = storesReachable,
+                    StoresNotOpened = storesNotOpened,
                     Stores = storeNames,
                     ComHost = comHost,
                     Start = DescribeStart(startObservation, start),
@@ -7967,6 +7997,7 @@ namespace OutlookAI.Core.Services
         {
             (IReadOnlyList<ComAccountInfo> accounts, IReadOnlyList<ComStoreDetail> stores) = _gateway.Run(s =>
                 (s.GetAccounts(), s.GetStoreDetails()));
+            string? mailboxOfUnopened = StoreOpenFailures.AccountOfUnopenedStore(stores, accounts);
 
             HashSet<string> deliveryStores = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (ComAccountInfo account in accounts)
@@ -7982,6 +8013,20 @@ namespace OutlookAI.Core.Services
             for (int position = 0; position < stores.Count; position++)
             {
                 ComStoreDetail store = stores[position];
+                if (store.OpenFailure != null)
+                {
+                    // Question 243: a store that would not open is listed, so it can be told about - under its label,
+                    // with no ID, nothing to search, and what it answered.
+                    storeViews.Add(new StoreView
+                    {
+                        DisplayName = store.DisplayName,
+                        NameUnreadable = true,
+                        OpenFailure = StoreOpenFailures.Describe(store.OpenFailure),
+                        MailboxOfAccount = mailboxOfUnopened,
+                    });
+                    continue;
+                }
+
                 // Live-verified on this machine (Phase 2): delegate caches report
                 // OlExchangeStoreType 1 (olExchangeDelegateMailbox) and, despite being
                 // locally cached AND indexed, IsCachedExchange=false - so index
@@ -8133,6 +8178,24 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// What to say when an all-stores sweep could not sweep a store because it would not open (question 243), or null
+        /// when every store opened. It is a hole, unlike an unnamed store: that store's newest mail was not checked. Pure and
+        /// public so T1 pins the wording.
+        /// </summary>
+        public static string? DescribeUnopenedStores(IReadOnlyList<string>? storesUnopened)
+        {
+            if (storesUnopened == null || storesUnopened.Count == 0)
+            {
+                return null;
+            }
+
+            return "INCOMPLETE RESULTS - TELL THE USER: " + storesUnopened.Count.ToString(CultureInfo.InvariantCulture)
+                + " store(s) of this profile would not open, so their mail newer than the search index was not checked "
+                + "live: " + string.Join("; ", storesUnopened) + ". Their indexed mail can still be in this answer, but "
+                + "opening it needs the store. outlook_health names them; once Outlook can open them again, search again.";
+        }
+
+        /// <summary>
         /// What to say when the freshness sweep covered a store Outlook would not name (gap
         /// G2), or null when every store named itself.
         /// <para>
@@ -8251,9 +8314,18 @@ namespace OutlookAI.Core.Services
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
                 DepthLimitReached = tree.DepthLimitReached ? true : (bool?)null,
                 StoresUnnamed = tree.StoresUnnamed > 0 ? tree.StoresUnnamed : (int?)null,
+                StoresUnopened = UnopenedStoreLines(tree.StoresUnopened),
                 Advice = DescribeFolderListingCoverage(
-                    tree.WalkCapReached, tree.DepthLimitReached, tree.StoresUnnamed),
+                    tree.WalkCapReached, tree.DepthLimitReached, tree.StoresUnnamed, UnopenedStoreLines(tree.StoresUnopened)),
             };
+        }
+
+        /// <summary>Each store of <paramref name="unopened"/> as its label and what it answered; null for none. Pure.</summary>
+        internal static IReadOnlyList<string>? UnopenedStoreLines(IReadOnlyList<ComStoreRoot>? unopened)
+        {
+            return unopened == null || unopened.Count == 0
+                ? null
+                : unopened.Select(s => s.DisplayName + ": " + StoreOpenFailures.Describe(s.OpenFailure)).ToList();
         }
 
         /// <summary>
@@ -8268,9 +8340,16 @@ namespace OutlookAI.Core.Services
         /// </para>
         /// </summary>
         public static IReadOnlyList<string>? DescribeFolderListingCoverage(
-            bool walkCapReached, bool depthLimitReached, int storesUnnamed)
+            bool walkCapReached, bool depthLimitReached, int storesUnnamed, IReadOnlyList<string>? storesUnopened = null)
         {
             List<string> advice = new List<string>();
+            if (storesUnopened != null && storesUnopened.Count > 0)
+            {
+                advice.Add("INCOMPLETE LISTING - " + storesUnopened.Count.ToString(CultureInfo.InvariantCulture)
+                    + " store(s) would not open, so their folders are not in this tree: " + string.Join("; ", storesUnopened)
+                    + ". outlook_health names them; list again once Outlook can open them.");
+            }
+
             if (walkCapReached)
             {
                 advice.Add("INCOMPLETE LISTING - the folder walk stopped at its "
@@ -8411,12 +8490,12 @@ namespace OutlookAI.Core.Services
                     throw new InvalidOperationException(LocateFailureAdvice.Describe(location.Error));
                 }
 
-                string? storeId = null;
-                if (location.StoreDisplayName != null)
-                {
-                    storeId = _gateway.Run(s => GetStoreDetails(s)
-                        .FirstOrDefault(d => string.Equals(d.DisplayName, location.StoreDisplayName, StringComparison.OrdinalIgnoreCase))?.StoreId);
-                }
+                // The store the hit was just found in (question 243 (c)): its folder's own StoreID, read where the
+                // item was found. It used to be looked up again by the store's display name in the whole store
+                // list - a second walk, which one store that would not open was enough to fail, and which two
+                // stores of one name made a guess. Null when the folder would not say, and a later open then
+                // searches the stores for the item as it does for a bare EntryID.
+                string? storeId = string.IsNullOrEmpty(location.Located.StoreId) ? null : location.Located.StoreId;
 
                 cached.LocatedEntryId = location.Located.EntryId;
                 cached.LocatedStoreId = storeId;
@@ -8444,6 +8523,68 @@ namespace OutlookAI.Core.Services
 
             throw new ArgumentException(
                 "Unknown id '" + id + "'. Pass a hit id from a previous search/thread call in this session, or a full EntryID hex string.");
+        }
+
+        /// <summary>
+        /// Why health's question for Outlook's stores got no answer, in words (question 243 (d)): a wait it gave up on
+        /// is said as one, and anything else as what failed. Until 2026-11-30 every failure read "did not answer within
+        /// 5s ... may be busy" - also a store that would not open, which answered at once. Pure and public so T1 pins
+        /// the wording.
+        /// </summary>
+        public static string DescribeStoreProbeFailure(Exception ex, int budgetMs)
+        {
+            if (ex == null)
+            {
+                throw new ArgumentNullException(nameof(ex));
+            }
+
+            if (ex is TimeoutException)
+            {
+                return "Outlook is running but did not answer within "
+                    + (budgetMs / 1000).ToString(CultureInfo.InvariantCulture)
+                    + "s when asked for its stores (" + ex.GetType().Name + "). It may be busy, showing a dialog, or not "
+                    + "responding; search still returns indexed results meanwhile.";
+            }
+
+            return "Outlook is running but OutlookAI could not read its store list: "
+                + (ex is System.Runtime.InteropServices.COMException
+                    ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
+                    : ex.GetType().Name + (string.IsNullOrEmpty(ex.Message) ? string.Empty : " (" + ex.Message + ")"))
+                + ". Search still returns indexed results meanwhile.";
+        }
+
+        /// <summary>The stores of <paramref name="listing"/> that would not open, for health's payload. Pure.</summary>
+        internal static IReadOnlyList<StoreNotOpenedView>? DescribeStoresNotOpened(
+            IReadOnlyList<ComStoreDetail> listing, IReadOnlyList<ComAccountInfo>? accounts)
+        {
+            IReadOnlyList<ComStoreDetail> unopened = StoreOpenFailures.Unopened(listing);
+            if (unopened.Count == 0)
+            {
+                return null;
+            }
+
+            string? account = StoreOpenFailures.AccountOfUnopenedStore(listing, accounts);
+            return unopened.Select(s => new StoreNotOpenedView
+            {
+                Position = s.ProfilePosition,
+                Store = s.DisplayName,
+                Failure = s.OpenFailure!,
+                Reason = StoreOpenFailures.Describe(s.OpenFailure),
+                MailboxOfAccount = account,
+            }).ToList();
+        }
+
+        /// <summary>The profile's accounts within <paramref name="budgetMs"/>, or null when Outlook would not say.</summary>
+        private IReadOnlyList<ComAccountInfo>? TryGetAccounts(int budgetMs)
+        {
+            try
+            {
+                return _gateway.Run(s => s.GetAccounts(), budgetMs);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -9338,6 +9479,18 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// The store list Outlook gave last with the stores that would not open in it (<see cref="GetStoreListing"/>),
+        /// or null when Outlook has not answered since this server started.
+        /// </summary>
+        private IReadOnlyList<ComStoreDetail>? LastKnownStoreListing()
+        {
+            lock (_catalogLock)
+            {
+                return _storeListing;
+            }
+        }
+
+        /// <summary>
         /// A store's hash candidates, from the inputs Microsoft documents
         /// (<see cref="StoreHash.Candidates"/>): its StoreID for every store, and for an Exchange
         /// store also its mapping signature - from the store object, and from the profile section
@@ -9635,19 +9788,47 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>
+        /// The profile's stores that OPENED, from the <see cref="StoreDetailsCacheTtl"/> cache - the list every reader
+        /// works with. A store that would not open is kept apart (<see cref="GetStoreListing"/>, question 243): it has no
+        /// ID to open or search anything with, and health, list_accounts and the store_id refusals are what tell about it.
+        /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreDetails(IOutlookSession session)
         {
             lock (_catalogLock)
             {
-                // MonotonicClock, for the same reason as the folder-path cache above: this
-                // stamp exists only to be subtracted from a later reading of the same clock.
-                if (_storeDetails == null || MonotonicClock.UtcNow - _storeDetailsFetchedUtc > StoreDetailsCacheTtl)
-                {
-                    _storeDetails = session.GetStoreDetails();
-                    _storeDetailsFetchedUtc = MonotonicClock.UtcNow;
-                }
+                RefreshStoreListing(session);
+                return _storeDetails!;
+            }
+        }
 
-                return _storeDetails;
+        /// <summary>
+        /// Every store of the profile in its order, a store that would not open included under its label with what it
+        /// answered (question 243) - from the same cache as <see cref="GetStoreDetails(IOutlookSession)"/>.
+        /// </summary>
+        private IReadOnlyList<ComStoreDetail> GetStoreListing(IOutlookSession session)
+        {
+            lock (_catalogLock)
+            {
+                RefreshStoreListing(session);
+                return _storeListing!;
+            }
+        }
+
+        /// <summary>Re-reads the store list when the cache is empty or old. Caller holds <c>_catalogLock</c>.</summary>
+        private void RefreshStoreListing(IOutlookSession session)
+        {
+            // MonotonicClock, for the same reason as the folder-path cache above: this
+            // stamp exists only to be subtracted from a later reading of the same clock.
+            TimeSpan ttl = _storeListing != null && _storeDetails != null && _storeListing.Count != _storeDetails.Count
+                ? StoreListingWithUnopenedCacheTtl
+                : StoreDetailsCacheTtl;
+            if (_storeListing == null || MonotonicClock.UtcNow - _storeDetailsFetchedUtc > ttl)
+            {
+                IReadOnlyList<ComStoreDetail> listing = session.GetStoreDetails();
+                _storeListing = listing;
+                _storeDetails = StoreOpenFailures.Opened(listing);
+                _storeDetailsFetchedUtc = MonotonicClock.UtcNow;
             }
         }
 

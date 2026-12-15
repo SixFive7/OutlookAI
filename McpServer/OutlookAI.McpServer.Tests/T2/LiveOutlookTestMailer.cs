@@ -939,24 +939,25 @@ public static class LiveOutlookTestMailer
             {
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
-                int storeCount = (int)stores.Count;
-                for (int i = 1; i <= storeCount; i++)
+
+                // Through the store walker every walk shares (question 243). A store that will not open still
+                // fails this reading, as its unguarded fetch did: it is the identity proof's input, and a store
+                // it cannot see is not one it may vouch for.
+                foreach (StoreSlot slot in StoreWalker.Walk((object)stores))
                 {
-                    dynamic? store = null;
-                    try
+                    if (!slot.Opened)
                     {
-                        store = stores.Item(i);
-                        string name = (string?)store.DisplayName ?? string.Empty;
-                        int? type = null;
-                        bool? cached = null;
-                        try { type = (int)store.ExchangeStoreType; } catch (COMException) { } catch (RuntimeBinderException) { }
-                        try { cached = (bool)store.IsCachedExchange; } catch (COMException) { } catch (RuntimeBinderException) { }
-                        storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, RecordKey)));
+                        throw new InvalidOperationException(
+                            "Store " + slot.Position + " of the profile would not open (" + slot.OpenFailure + "), so the mailbox identity cannot be read.");
                     }
-                    finally
-                    {
-                        Release(store);
-                    }
+
+                    dynamic store = slot.Store!;
+                    string name = (string?)store.DisplayName ?? string.Empty;
+                    int? type = null;
+                    bool? cached = null;
+                    try { type = (int)store.ExchangeStoreType; } catch (COMException) { } catch (RuntimeBinderException) { }
+                    try { cached = (bool)store.IsCachedExchange; } catch (COMException) { } catch (RuntimeBinderException) { }
+                    storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, RecordKey)));
                 }
 
                 accounts = ns.Accounts;

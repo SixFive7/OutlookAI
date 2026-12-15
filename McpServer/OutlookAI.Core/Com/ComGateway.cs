@@ -424,9 +424,10 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The RPC_E_DISCONNECTED family: Outlook exited (or is exiting) under a live
         /// proxy. Includes the RCW-separated and disposed shapes those calls take after
-        /// the SF-2 watcher released the refs mid-flight.
+        /// the SF-2 watcher released the refs mid-flight. Internal for <see cref="StoreWalker"/>,
+        /// which passes over a store that will not open but never over Outlook going away.
         /// </summary>
-        private static bool IsDisconnectException(Exception ex)
+        internal static bool IsDisconnectException(Exception ex)
         {
             if (ex is InvalidComObjectException || ex is ObjectDisposedException)
             {
