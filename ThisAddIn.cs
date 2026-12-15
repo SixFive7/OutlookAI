@@ -17,8 +17,8 @@ namespace OutlookAI
         ///
         /// THE SAME NAME IS IN Installer.iss AS SetupMutex. Renaming one side evaporates the
         /// guard with no error at all: the add-in initialises during a silent auto-update,
-        /// spins up the updater and warm-up processes, and the installer tears them down
-        /// mid-flight - exactly the failure this exists to prevent. The two are therefore
+        /// spins up the updater, and the installer tears it down mid-flight - exactly the
+        /// failure this exists to prevent. The two are therefore
         /// compared mechanically by Tools/Checks/check-pinned-constants.ps1 rather than
         /// left to a comment on one side.
         /// </summary>
@@ -125,8 +125,8 @@ namespace OutlookAI
             // Outlook start - the ones OutlookAI's mail server makes for an agent included - ran a whole
             // Claude Code session from inside OUTLOOK.EXE, in system32 when Outlook was started over COM,
             // and it did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited
-            // 3.3 s later. The first request after a start now starts its own process; every request
-            // still warms one up for the next (ClaudeService.ExecutePrompt).
+            // 3.3 s later. Nor does any request warm one up for the next since 224 (a), 2026-11-30: each
+            // starts its own process (ClaudeService.ExecutePrompt).
             UpdateService.Start();
             ThemeService.StartWatching();
 
@@ -229,7 +229,6 @@ namespace OutlookAI
 
             UpdateService.Stop();
             ThemeService.StopWatching();
-            ClaudeService.Shutdown();
 
             if (_inspectors != null)
                 _inspectors.NewInspector -= Inspectors_NewInspector;
