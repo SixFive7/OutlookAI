@@ -280,6 +280,18 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
+  `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
+  store for a word only those mails carry, two at a time: once with no restart, as a control, and once
+  restarting Outlook after the first and the third page. Each page after a restart must carry on the
+  chain in the folder it stopped in, and each pass must hold what one unpaged scan holds, each mail
+  once. Only Outlook can show that the long-term ids the scan keys on survive a restart, which was
+  fixed on 2026-11-18, and the test's first run on the Exchange test machine is what found the two
+  paging faults fixed under Fixed (Q229). It needs a cached Exchange mailbox, so it runs on the
+  Exchange test machine alone, in its write selection. It writes in the test account only, and the
+  tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
+  bystander mailbox.
+
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
   `Properties/AssemblyInfo.cs`, the mail server and its tools through
