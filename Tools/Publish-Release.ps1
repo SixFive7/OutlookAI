@@ -278,7 +278,7 @@ $InstallerSignatureType = 'OutlookAI.Core.AddIn.InstallerSignature'
 # The guards, and the two read-only comparisons D7 (c) runs here.
 $GuardDirectory = 'Tools\Checks'
 $GuardPattern = 'check-*.ps1'
-$ExpectedGuardCount = 5
+$ExpectedGuardCount = 6   # the sixth, check-wmi-queries.ps1, since 2026-12-15 (238 (a))
 $PinnedConstantsGuard = 'check-pinned-constants.ps1'
 $D7Comparisons = @('Testbed\host\Publish-AddInPayload.ps1', 'Tools\Switch-AddInBuild.ps1')
 $D7Switch = 'CompareInstalledTargets'
