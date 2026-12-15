@@ -1258,6 +1258,20 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
+  On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in
+  the testbed's project folder, and the host's default folders were pointed at a folder kept empty on
+  purpose, so that a VM made without explicit paths stands out. `Testbed/host/New-TestbedVm.ps1` put a
+  new VM in the host's default folders and its disk in the host's default disk folder, and
+  `Testbed/host/New-TestbedClone.ps1` put a clone and its export there too. A new VM now goes in a
+  folder of its own in the project folder, which the script reads from the testbed VMs that exist
+  (`-ProjectPath` when there are none): `New-VM -Path` makes its configuration folder, its disk goes in
+  its `Virtual Hard Disks` folder, its checkpoints and smart paging in the folder itself, and its spec
+  beside them. A clone goes in a folder of its own beside its source's, and the export is staged in the
+  project folder's `_exports`. Neither script asks the host for its default folders any more, which both
+  self-tests pin. `Testbed/testbed.json` names the Exchange VM's disk where it is now, and runbook
+  section 4.16 records the move and what was checked after it.
+
 - ♻️ **Five testbed scripts look at windows through Core's window calls (Q171).**
   `Set-OutlookProgrammaticAccess.ps1`'s prompt watch, `Measure-TrustRemoval.ps1`,
   `Measure-PinWindows.ps1`, `Start-OutlookUnelevated.ps1`'s starter and `Restart-Guest.ps1`'s quit
@@ -1629,16 +1643,15 @@ its mailbox tests on, and change nothing you install.
   file with the suite's itself and reports a drift. The trust entries' reader takes its registry
   key, where the installer's copy read the script's own.
 
-- 📝 **If Office's own grace reset fails, the Exchange test machine may get Microsoft 365 Apps (Q206).**
-  The maintainer's decision Q206, 2026-11-18, now in AGENTS.md beside the machine's internet
-  exception. Its Office LTSC 2024 was never activated, and since the grace ran out in late October
-  Outlook there creates no item through its object model, so the machine runs only the tests that
-  write nothing. In his words: *"a with fallback to b with fallback to reporting to me for spla mak
-  keys"*. First Office's own grace-period reset, `ospprearm.exe`; if that does not bring item
-  creation back, Microsoft 365 Apps, activated by the test account's own licence, a licensed
-  component allowed on that machine alone; and failing that, a volume key (SPLA MAK) that the
-  maintainer supplies. Every other condition of the exception stands. `QUESTIONS.md` records the
-  decision with his other answers of that day, to Q138, Q163 to Q182 and Q194 to Q215.
+- 📝 **The Exchange test machine resets Office's grace, then needs a volume key (Q206, Q220).**
+  The maintainer's decisions Q206 (2026-11-18) and Q220 (2026-12-15), in AGENTS.md beside the
+  machine's internet exception. Its Office LTSC 2024 was never activated, and past its grace Outlook
+  there creates no item through its object model. Q206 set the order in his words: *"a with fallback
+  to b with fallback to reporting to me for spla mak keys"*; his Q220 answer goes from the resets
+  straight to the key, so Microsoft 365 Apps is no longer part of it. Office's own grace-period
+  reset, `ospprearm.exe`, has three uses: on 2026-11-18, on 2026-12-15 and, the last, about
+  2027-01-14; after that comes a volume key (SPLA MAK) that the maintainer supplies. Every other
+  condition of the exception stands. `QUESTIONS.md` records both decisions with his other answers.
 
 - ♻️ **The test suite keeps one copy of each stand-in, helper and Win32 call its files share (Q154).**
   Nineteen test files each declared a stand-in for Outlook's connection that runs an operation
