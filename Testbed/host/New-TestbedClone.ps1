@@ -211,77 +211,74 @@ function Get-SourceCheckpointName {
 }
 
 function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = @()
-    function Check([string] $What, $Expected, $Actual) {
-        $script:stChecks++
-        if ([string]$Expected -ceq [string]$Actual) { Write-Host "  OK   $What" }
-        else { $script:stFailures += $What; Write-Host "  FAIL $What - expected [$Expected], got [$Actual]" }
-    }
+    Start-SelfTest
     Write-Host "New-TestbedClone.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No Hyper-V."
 
     Write-Host '== what may be cloned =='
-    Check 'the Exchange VM never, naming why' $true ((Get-CloneRefusal 'OutlookAI-Exchange' @('OutlookAI-Exchange2') @()).Contains('Microsoft 365'))
-    Check 'nor in any case' $true ((Get-CloneRefusal 'outlookai-exchange' @('OutlookAI-Build2') @()).Contains('never cloned'))
-    Check 'nor under its name' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Exchange') @()).Contains('never cloned'))
-    Check 'a pool source and clones it lists may' '' (Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build3') @('OutlookAI-Build', 'OutlookAI-Indexed'))
-    Check 'and an Outlook guest''s clone' '' (Get-CloneRefusal 'OutlookAI-Indexed' @('OutlookAI-Indexed3') @())
-    Check 'the retired guest is no source' $true ((Get-CloneRefusal 'OutlookAI-TestVM' @('OutlookAI-TestVM2') @()).Contains('not the source of a pool'))
-    Check 'a clone is no source either' $true ((Get-CloneRefusal 'OutlookAI-Build2' @('OutlookAI-Build3') @()).Contains('not the source of a pool'))
-    Check 'nor is a source spelled otherwise' $true ((Get-CloneRefusal 'outlookai-build' @('OutlookAI-Build2') @()).Contains('not the source of a pool'))
-    Check 'the source itself is no clone' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build') @()).Contains('the source itself'))
-    Check 'a name the pool does not list is refused, saying where to list it' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build9') @()).Contains('List it there first'))
-    Check 'and another pool''s clone' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Indexed3') @()).Contains('not a clone TestbedPool.ps1 lists'))
-    Check 'and a padded name' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2 ') @()) -ne '')
-    Check 'and a name given twice' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build2') @()).Contains('named twice'))
-    Check 'and no name at all' $true ((Get-CloneRefusal 'OutlookAI-Build' @() @()).Contains('no clone'))
-    Check 'a VM that exists is never replaced' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2') @('outlookai-build2')).Contains('never replaces'))
-    Check 'names arriving as one comma-joined string are split' 'OutlookAI-Build2|OutlookAI-Build3' ((Split-NameList @('OutlookAI-Build2, OutlookAI-Build3')) -join '|')
+    Assert-SelfTestEqual 'the Exchange VM never, naming why' $true ((Get-CloneRefusal 'OutlookAI-Exchange' @('OutlookAI-Exchange2') @()).Contains('Microsoft 365'))
+    Assert-SelfTestEqual 'nor in any case' $true ((Get-CloneRefusal 'outlookai-exchange' @('OutlookAI-Build2') @()).Contains('never cloned'))
+    Assert-SelfTestEqual 'nor under its name' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Exchange') @()).Contains('never cloned'))
+    Assert-SelfTestEqual 'a pool source and clones it lists may' '' (Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build3') @('OutlookAI-Build', 'OutlookAI-Indexed'))
+    Assert-SelfTestEqual 'and an Outlook guest''s clone' '' (Get-CloneRefusal 'OutlookAI-Indexed' @('OutlookAI-Indexed3') @())
+    Assert-SelfTestEqual 'the retired guest is no source' $true ((Get-CloneRefusal 'OutlookAI-TestVM' @('OutlookAI-TestVM2') @()).Contains('not the source of a pool'))
+    Assert-SelfTestEqual 'a clone is no source either' $true ((Get-CloneRefusal 'OutlookAI-Build2' @('OutlookAI-Build3') @()).Contains('not the source of a pool'))
+    Assert-SelfTestEqual 'nor is a source spelled otherwise' $true ((Get-CloneRefusal 'outlookai-build' @('OutlookAI-Build2') @()).Contains('not the source of a pool'))
+    Assert-SelfTestEqual 'the source itself is no clone' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build') @()).Contains('the source itself'))
+    Assert-SelfTestEqual 'a name the pool does not list is refused, saying where to list it' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build9') @()).Contains('List it there first'))
+    Assert-SelfTestEqual 'and another pool''s clone' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Indexed3') @()).Contains('not a clone TestbedPool.ps1 lists'))
+    Assert-SelfTestEqual 'and a padded name' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2 ') @()) -ne '')
+    Assert-SelfTestEqual 'and a name given twice' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build2') @()).Contains('named twice'))
+    Assert-SelfTestEqual 'and no name at all' $true ((Get-CloneRefusal 'OutlookAI-Build' @() @()).Contains('no clone'))
+    Assert-SelfTestEqual 'a VM that exists is never replaced' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2') @('outlookai-build2')).Contains('never replaces'))
+    Assert-SelfTestEqual 'names arriving as one comma-joined string are split' 'OutlookAI-Build2|OutlookAI-Build3' ((Split-NameList @('OutlookAI-Build2, OutlookAI-Build3')) -join '|')
 
     Write-Host '== where it goes =='
     $p = Get-ClonePaths -Name 'OutlookAI-Build2' -ProjectPath 'X:\VMs\OutlookAI'
-    Check 'a folder of its own beside its source''s, its disks in "Virtual Hard Disks" in it' 'X:\VMs\OutlookAI\OutlookAI-Build2|X:\VMs\OutlookAI\OutlookAI-Build2\Virtual Hard Disks' ("$($p.VmDir)|$($p.VhdDir)")
-    Check 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot ([System.IO.Path]::Combine('X:\VMs\OutlookAI', '_exports')))
+    Assert-SelfTestEqual 'a folder of its own beside its source''s, its disks in "Virtual Hard Disks" in it' 'X:\VMs\OutlookAI\OutlookAI-Build2|X:\VMs\OutlookAI\OutlookAI-Build2\Virtual Hard Disks' ("$($p.VmDir)|$($p.VhdDir)")
+    Assert-SelfTestEqual 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot ([System.IO.Path]::Combine('X:\VMs\OutlookAI', '_exports')))
 
     Write-Host '== the checkpoint each source is cloned from (the committed testbed.json) =='
     $testbed = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json')) | ConvertFrom-Json
-    Check 'the build VM: the base its runner restores' ([string]$testbed.buildVm.runnerBaseCheckpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Build')
-    Check 'the indexed guest: its frozen checkpoint' ([string]$testbed.frozenClocks.'OutlookAI-Indexed'.checkpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Indexed')
-    Check 'the unindexed guest: its frozen checkpoint' ([string]$testbed.frozenClocks.'OutlookAI-Unindexed'.checkpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Unindexed')
+    Assert-SelfTestEqual 'the build VM: the base its runner restores' ([string]$testbed.buildVm.runnerBaseCheckpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Build')
+    Assert-SelfTestEqual 'the indexed guest: its frozen checkpoint' ([string]$testbed.frozenClocks.'OutlookAI-Indexed'.checkpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'the unindexed guest: its frozen checkpoint' ([string]$testbed.frozenClocks.'OutlookAI-Unindexed'.checkpoint) (Get-SourceCheckpointName $testbed 'OutlookAI-Unindexed')
     $threw = ''
     try { [void](Get-SourceCheckpointName $testbed 'OutlookAI-Exchange') } catch { $threw = $_.Exception.Message }
-    Check 'the Exchange VM has none' $true ($threw -ne '')
+    Assert-SelfTestEqual 'the Exchange VM has none' $true ($threw -ne '')
 
     Write-Host '== this file =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
     $names = @($commands | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
     foreach ($forbidden in @('Remove-VM', 'Stop-VM', 'Restart-VM', 'Start-VM', 'Restore-VMSnapshot', 'Remove-VMSnapshot', 'Remove-VMCheckpoint', 'Remove-VMHardDiskDrive', 'Set-VMProcessor', 'Set-VMMemory', 'Stop-Process')) {
-        Check "it never calls $forbidden" $false ($names -contains $forbidden)
+        Assert-SelfTestEqual "it never calls $forbidden" $false ($names -contains $forbidden)
     }
     $removes = @($commands | Where-Object { $_.GetCommandName() -eq 'Remove-Item' } | ForEach-Object { $_.Extent.Text })
-    Check 'it deletes nothing but its own export' '' (@($removes | Where-Object { $_ -notmatch '^Remove-Item -LiteralPath \$exportDir ' }) -join ' ; ')
-    Check 'it never asks the host for its default folders' $false ($names -contains 'Get-VMHost')
+    Assert-SelfTestEqual 'it deletes nothing but its own export' '' (@($removes | Where-Object { $_ -notmatch '^Remove-Item -LiteralPath \$exportDir ' }) -join ' ; ')
+    Assert-SelfTestEqual 'it never asks the host for its default folders' $false ($names -contains 'Get-VMHost')
     $renames = @($commands | Where-Object { $_.GetCommandName() -eq 'Rename-VM' } | ForEach-Object { $_.Extent.Text })
-    Check 'it renames only the VM in an import''s report, before it is registered' '1|1' ("{0}|{1}" -f @($renames | Where-Object { $_ -match '^Rename-VM -VM \$report\.VM ' }).Count, $renames.Count)
+    Assert-SelfTestEqual 'it renames only the VM in an import''s report, before it is registered' '1|1' ("{0}|{1}" -f @($renames | Where-Object { $_ -match '^Rename-VM -VM \$report\.VM ' }).Count, $renames.Count)
     # The gate (Q195 (e)) and the waits (2026-11-18), looked for in the code after this function, whose own
     # lines name the same text.
     $selfTestAst = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-SelfTest' }, $false))
     $runCode = ''
     if ($selfTestAst.Count -eq 1) { $runCode = [System.IO.File]::ReadAllText($PSCommandPath).Substring($selfTestAst[0].Extent.EndOffset) }
     $gateAt = $runCode.IndexOf('$gate = Wait-TestbedGate -Run $leaseReason')
-    Check 'the gate is waited for before the source is taken - the runner''s lock and the lease' $true ($gateAt -gt 0 -and $gateAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $gateAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
-    Check 'and one that does not open ends the run with nothing changed' $true ($runCode.IndexOf('if (-not $gate.Go) {') -gt $gateAt -and $runCode.IndexOf('if (-not $gate.Go) {') -lt $runCode.IndexOf('Export-VMSnapshot'))
+    Assert-SelfTestEqual 'the gate is waited for before the source is taken - the runner''s lock and the lease' $true ($gateAt -gt 0 -and $gateAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $gateAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
+    Assert-SelfTestEqual 'and one that does not open ends the run with nothing changed' $true ($runCode.IndexOf('if (-not $gate.Go) {') -gt $gateAt -and $runCode.IndexOf('if (-not $gate.Go) {') -lt $runCode.IndexOf('Export-VMSnapshot'))
     $queuedAt = $runCode.IndexOf('$ticket = Join-TestbedQueue -Run $leaseReason')
-    Check 'it waits for its source at the head of the queue, from before it asks for the lock or the lease' $true ($queuedAt -gt 0 -and $runCode.Contains('-Candidates @($Source) -Ahead') -and $queuedAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $queuedAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
-    Check 'it sleeps on the testbed''s files, never polls, and leaves the queue on every path' $true (([regex]::Matches($runCode, [regex]::Escape('[void](Wait-TestbedChange)'))).Count -eq 2 -and -not $runCode.Contains('Start-Sleep') -and $runCode.Contains('Exit-TestbedQueue $ticket'))
+    Assert-SelfTestEqual 'it waits for its source at the head of the queue, from before it asks for the lock or the lease' $true ($queuedAt -gt 0 -and $runCode.Contains('-Candidates @($Source) -Ahead') -and $queuedAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $queuedAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
+    Assert-SelfTestEqual 'it sleeps on the testbed''s files, never polls, and leaves the queue on every path' $true (([regex]::Matches($runCode, [regex]::Escape('[void](Wait-TestbedChange)'))).Count -eq 2 -and -not $runCode.Contains('Start-Sleep') -and $runCode.Contains('Exit-TestbedQueue $ticket'))
 
     Write-Host ''
-    Write-Host "$($script:stChecks) check(s), $($script:stFailures.Count) failure(s)."
     Write-Host 'NOT COVERED HERE, because it needs Hyper-V: the export, the imports, the settings and the checkpoints. Clones made with -Execute, and the runs that prove them, cover them.'
-    if ($script:stFailures.Count -gt 0) { return 1 }
-    return 0
+    return (Complete-SelfTest)
 }
+
+# Say and Stop-Refused, and the shared assertions the self-test makes (Q232 (1)), are among the helpers the
+# scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which
+# says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
@@ -289,9 +286,6 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # THE CLONES.
 # =============================================================================================
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
-# Say and Stop-Refused are among the helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 function Get-TimeSyncEnabled($Services) {
     $ts = @($Services | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
