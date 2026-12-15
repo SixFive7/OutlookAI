@@ -317,6 +317,19 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A hunting run can make the product's drafts the way an agent does, and read each one directly.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant AgentLoop` makes the
+  product's drafts in cycles of `reply_draft`, `update_draft` of that reply and `forward_draft`,
+  display off, in the runner's windowed Outlook, and `-HuntReadAfter` re-opens every draft the loop
+  makes or revises as soon as it is made and reads its editor directly - the inspector never
+  activated, Word's layout walked, the inspector closed discarding - as the live tests have read
+  drafts since 2026-11-20, never promoted. Together they repeat what a suite run did when it crashed
+  Outlook on 2026-12-15 with nothing promoted, as far as it recorded (runbook section 4.15), with a
+  debugger on Outlook to keep the crash's dump. The loop's summary line counts the replies, updates,
+  forwards and direct reads. T1 `HuntPlanTests` pins the variant, its cycle and the switch's
+  refusals, and the runner's self-test pins the switch's line in the suite script and its refusals.
+  The coordinator's direction of 2026-12-15.
+
 - 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
   The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.
   `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and

@@ -73,6 +73,15 @@ public sealed class HuntPlan
     public const string PromoteAfterVariable = "OUTLOOKAI_HUNT_PROMOTE_AFTER";
 
     /// <summary>
+    /// The variable that, set to 1, has each of the loop's drafts - the product's, or NoFormPage's - and each draft the
+    /// product's update_draft revised re-opened by its EntryID as soon as it is made, its editor read DIRECTLY with the
+    /// inspector never activated and Word's layout walked, and the inspector closed discarding: the way the live tests have
+    /// read every draft since 2026-11-20 (<c>Q149Editor.ReadLookOf</c>), never promoted. On 2026-12-15 Outlook crashed in a
+    /// suite run that read the product's drafts that way and promoted nothing, as far as the run recorded (runbook 4.15).
+    /// </summary>
+    public const string ReadAfterVariable = "OUTLOOKAI_HUNT_READ_AFTER";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -115,8 +124,9 @@ public sealed class HuntPlan
     /// <summary>ColdStarts: the most Outlook starts one leg makes - about a hundred, the coordinator's measure of the exposure (2026-11-20).</summary>
     public const int MostColdStarts = 100;
 
-    private HuntPlan(string variant, HuntMaker maker, bool windowless, bool showsCalendar, int legMinutes, bool showsEach, bool typesEach = false, bool keepsAWindowOpen = false, bool coldStarts = false)
+    private HuntPlan(string variant, HuntMaker maker, bool windowless, bool showsCalendar, int legMinutes, bool showsEach, bool typesEach = false, bool keepsAWindowOpen = false, bool coldStarts = false, bool agentCycle = false)
     {
+        AgentCycle = agentCycle;
         ColdStarts = coldStarts;
         TypesEach = typesEach;
         KeepsAWindowOpen = keepsAWindowOpen;
@@ -132,7 +142,7 @@ public sealed class HuntPlan
     /// The variants this test runs, in the order the runner lists them; the runner's <c>-HuntVariant</c> takes these and
     /// its own default, Legs - the tests the crashes struck in, which are not this test's.
     /// </summary>
-    public static IReadOnlyList<string> Variants { get; } = new[] { "ProductLoop", "OtherFolder", "NoWindow", "NoFormPage", "BareCreators", "PersonTyping", "ColdStarts" };
+    public static IReadOnlyList<string> Variants { get; } = new[] { "ProductLoop", "OtherFolder", "NoWindow", "NoFormPage", "BareCreators", "PersonTyping", "ColdStarts", "AgentLoop" };
 
     public string Variant { get; }
 
@@ -147,6 +157,30 @@ public sealed class HuntPlan
     /// product make <see cref="DraftsPerColdStart"/> drafts in it, up to <see cref="MostColdStarts"/> starts a leg.
     /// </summary>
     public bool ColdStarts { get; }
+
+    /// <summary>
+    /// AgentLoop: the product's drafts the way an agent makes them, three steps a cycle - reply_draft of the source,
+    /// update_draft of that reply (its body replaced), forward_draft of the source - in the runner's windowed Outlook,
+    /// where the product takes its direct route for every one (Q208 B). The coordinator's direction of 2026-12-15, after
+    /// a suite run crashed Outlook in the product's forward right after its reply, with nothing promoted (runbook 4.15).
+    /// </summary>
+    public bool AgentCycle { get; }
+
+    /// <summary>The step of the agent's cycle a loop's attempt <paramref name="i"/> (from 1) takes: reply, update or forward.</summary>
+    public static string AgentStep(int i)
+    {
+        if (i < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(i));
+        }
+
+        return ((i - 1) % 3) switch
+        {
+            0 => "reply",
+            1 => "update",
+            _ => "forward",
+        };
+    }
 
     /// <summary>Whether the main window is moved to the Calendar before the first draft, so no mail of the Inbox is on screen.</summary>
     public bool ShowsCalendar { get; }
@@ -201,6 +235,51 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = PromoteAfterVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether each of the loop's drafts is re-opened, read directly and closed as soon as it is made (<see cref="ReadAfterVariable"/>).</summary>
+    public bool ReadsAfter { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="ReadsAfter"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with the
+    /// reason otherwise, for a maker that saves no draft, for ColdStarts, or beside <see cref="PromotesAfter"/> - one
+    /// re-opening a draft, promoted or direct, not both.
+    /// </summary>
+    public HuntPlan? WithReadAfter(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                ReadsAfter = false;
+                return this;
+            case "1":
+                if (Maker is not (HuntMaker.Product or HuntMaker.NoFormPage))
+                {
+                    why = ReadAfterVariable + " re-opens the loop's drafts: " + Variant + " makes none";
+                    return null;
+                }
+
+                if (ColdStarts)
+                {
+                    why = ReadAfterVariable + " re-opens the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
+                    return null;
+                }
+
+                if (PromotesAfter)
+                {
+                    why = ReadAfterVariable + " reads each draft directly and " + PromoteAfterVariable + " promotes it: give one";
+                    return null;
+                }
+
+                ReadsAfter = true;
+                return this;
+            default:
+                why = ReadAfterVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }
@@ -332,6 +411,8 @@ public sealed class HuntPlan
                 return new HuntPlan(variant, HuntMaker.Bare, windowless: false, showsCalendar: false, minutes, shows, types);
             case "PersonTyping":
                 return new HuntPlan(variant, HuntMaker.Product, windowless: false, showsCalendar: false, minutes, showsEach: false, typesEach: false, keepsAWindowOpen: true);
+            case "AgentLoop":
+                return new HuntPlan(variant, HuntMaker.Product, windowless: false, showsCalendar: false, minutes, shows, types, agentCycle: true);
             case "ColdStarts":
                 if (shows)
                 {
