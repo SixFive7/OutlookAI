@@ -291,8 +291,8 @@ its mailbox tests on, and change nothing you install.
   Exchange test machine alone, in its write selection. It writes in the test account only, and the
   tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
   bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
-  sweep, so a run of it alone proves every store free of tagged items; in the bystander mailbox that
-  sweep only counts.
+  sweep, so a run of it alone proves that the run left no tagged item in any store; in the bystander
+  mailbox that sweep only counts.
 
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
