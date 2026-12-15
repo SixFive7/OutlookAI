@@ -2425,15 +2425,19 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
-- 🐛 **A draft tool tells the agent plainly when Outlook crashed while it was making the draft.**
+- 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
   Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
   draft tools said only that the draft could not be created, or that its creation did not complete,
-  with an error code an agent cannot read. When the call failed because Outlook's process went away
+  with an error code an agent cannot read. When the call failed because Outlook's process ended
   under it - one of the disconnect errors, or the detached reference left when Outlook's objects are
-  let go of after it ends - the message now opens with "Outlook crashed while the draft was being
-  made", keeps the error code, still says whether a draft may have been saved and where, and sends
-  the agent to outlook_health first. A failure of an Outlook that is still running keeps its old
-  wording. Decided by the maintainer on 2026-11-30 (Q234 (b)).
+  let go of after it ends - the message now opens with "Outlook went away (it crashed or was closed)
+  while the draft was being made", keeps the error code, still says whether a draft may have been
+  saved and where, and sends the agent to outlook_health first. A draft whose session had already
+  been let go reached the agent as a bare `ComFailure` with the exception's name, and now opens with
+  the same sentence. A failure of an Outlook that is still running keeps its old wording. Telling the
+  agent was decided on the maintainer's behalf on 2026-11-30 (Q234 (b)). The wording is the chat's,
+  decided on 2026-12-15 under his rule: a failed call cannot tell a crash from a close, the sentence
+  is true of both, and the agent's next step is the same either way.
 
 - 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
   Each page handed the next one the received time of the last mail it returned, and the next page
@@ -2445,10 +2449,10 @@ its mailbox tests on, and change nothing you install.
   and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
   the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
   every mail already returned within that second is carried from page to page, so none comes twice
-  and none is skipped (Q229 (a), decided by the maintainer on 2026-11-30). For the same reason the
-  way to carry on without a token now gives the second after the cursor's as the `before` to pass:
-  `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the live test of a
-  paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
+  and none is skipped (Q229 (a), decided on the maintainer's behalf on 2026-11-30). For the same
+  reason the way to carry on without a token now gives the second after the cursor's as the
+  `before` to pass: `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the
+  live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
 
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it

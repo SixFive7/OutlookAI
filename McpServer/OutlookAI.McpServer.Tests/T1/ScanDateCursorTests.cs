@@ -4,7 +4,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The exhaustive scan's date rung at whole seconds (Q229 (a), decided by the maintainer 2026-11-30): a page hands over
+/// The exhaustive scan's date rung at whole seconds (Q229 (a), decided on the maintainer's behalf 2026-11-30): a page hands over
 /// the second of the last mail it returned, the next page admits that whole second, and every mail already returned
 /// within it is carried forward, so none comes twice and none is skipped. The two bugs it ends were seen on the Exchange
 /// test machine on 2026-11-18 (stream K2): the skip - a cursor at 10:59:35.865 became a bound of 10:59:35.000, so the

@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The date rung's resume position in one folder of an exhaustive scan, kept at WHOLE SECONDS (Q229 (a), decided by
-    /// the maintainer 2026-11-30). A page hands over the second of the last mail it returned; the next page's restriction
+    /// The date rung's resume position in one folder of an exhaustive scan, kept at WHOLE SECONDS (Q229 (a), decided on
+    /// the maintainer's behalf 2026-11-30). A page hands over the second of the last mail it returned; the next page's restriction
     /// admits that whole second (<see cref="BoundBefore"/>, through <see cref="ExhaustiveDaslFilter"/>); and the cursor
     /// carries every mail already returned within that second, from this page and from every earlier page whose cursor
     /// stood in the same second, so that none comes back and none is skipped.
