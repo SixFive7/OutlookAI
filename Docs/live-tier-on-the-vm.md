@@ -797,7 +797,17 @@ Outlook's main window on screen, and both headless tests counted 1 before and af
 and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
 of 51 each). The guard `48c7d6e` and
 `2973eb7` added stays - the pane leaves the Word editor of a compose window nobody sees alone - but it was not
-what the failing count was about.
+what the failing count was about. Since Q230 (a), decided on the maintainer's behalf on 2026-11-30, the count
+leaves out a tooltip and its shadow by their class - `tooltips_class32`, WinForms' copy of it and `SysShadow` - as
+the add-in's check before its registration question does, and the tests' window listing names what it left out. The
+pane test still moves the pointer, for a tooltip of a class the count does not know. Two runs on
+`OutlookAI-Indexed` from `CP-24C-FROZEN-CLOCK` on 2026-12-15, with `-WithAddIn` and the same draft, signature,
+headless and pane tests, 53 of 53 each, show it. In `20261215-140404-indexed-c837a9f09a95` the pane test moved
+the pointer, no tooltip came up, and every listing left nothing out. `20261215-142142-indexed-c7b6d32a5743` ran a
+commit made for the measurement alone and not landed, which left the pointer where it rests: the pane test left
+Outlook's `tooltips_class32` at 500,402 to 594,420 and its `SysShadow` at 500,402 to 599,425 on screen, and the
+second headless test, during which a new shadow came up with the tooltip, counted 1 window before and after and
+listed both as left out.
 
 **Checkpoint `CP-03-OUTLOOKAI-INSTALLED` once `-Phase FirstRun` prints `ADDIN-READY`.** `CP-05-ADDIN-TRUSTED`
 is no longer a separate manual step - the trust entry is part of the scripted install - and the name
@@ -4509,6 +4519,38 @@ anyway. One made for this alone moves each frozen instant by about five minutes,
 the indexed guest's hub has 1.8 minutes of its frontier margin to spare (section 4.12), so it would need a hub
 rebuild as well.
 
+### 4.5c The hourly clock check, turned off after every restore - both Outlook guests and their clones, measured 2026-11-20, in the runner since 2026-12-15 (240 (a))
+
+**What jumped the frozen clocks.** Stream K2's seven hunting runs that lasted past about 35 minutes all met the
+guest's clock leaving its frozen instant for the real date (section 4.15): about 36 minutes into the suite on
+`CP-18B-FROZEN-CLOCK`, about 51 on `CP-24C-FROZEN-CLOCK`, each time at the same guest time. The System log calls it
+"System time synchronized with the hardware clock", process 4. With no time service in control - time
+synchronisation off, Windows' time service stopped - Windows keeps periodic time adjustment disabled, and in that
+mode, Microsoft writes, "the system may adjust the time of day using its own internal time synchronization
+mechanisms", which "can include noticeable jumps in time": it compares its clock with the hardware clock about
+once an hour, from an hour after boot, and corrects any gap of more than a minute. A VM's hardware clock follows
+the host's real time, and a restore does not take it back. Every frozen checkpoint was taken less than an hour
+after its guest's boot - `CP-16B` 16.6 minutes after, `CP-18B` 21.8, `CP-24C` about 6 - and the saved state keeps
+the countdown, so every restore meets the first check: 43.4, 38.3 and 53.8 minutes after the restore.
+
+**Measured on `OutlookAI-Unindexed2`, from `CP-16B-FROZEN-CLOCK`, under a lease, restored and saved after each
+run.** Without the fix the clock jumped 43.6 minutes after the restore, from 2026-10-03T15:34:05.42Z - the very
+guest time K2's `CP-18B` runs jumped at, though `CP-16B` is five minutes older, so the moment is tied to the guest's
+uptime (3,600.4 s), not to the checkpoint or the restore - to the host's time, then left summer time (a second
+event, the zone's offset +2 to +1). With periodic time adjustment enabled at the normal rate three seconds after
+the restore - one call, `SetSystemTimeAdjustment(increment, FALSE)` - the clock did not move in the 52 minutes
+watched, 8.6 minutes past the check, and kept the host's pace to 0.1 s; Microsoft documents that in that mode "the
+system will not interfere with the time adjustment scheme, and will not attempt to synchronize time of day on its
+own". It is kernel memory: a restore puts the checkpoint's state back. The measurement's script and logs are in
+`.work\q-clock\` of the main checkout.
+
+**Since 2026-12-15 the live runner makes that call after every restore of a frozen checkpoint**, as soon as
+`Testbed/guest/Set-GuestClockHold.ps1` - this checkout's copy, whatever commit is tested - is on the guest, before the
+payload swap, the frozen-clock guard and the suite. It reads the state back, and when the check is not off the run
+stops before the tests, not tested (exit 3), and the guest rests as after any run; `summary.json`'s `clockHold`
+records the state. Branches without it stay unprotected. Question 240 (b), the same change baked into new frozen
+checkpoints, waits for the next refreeze that is needed anyway.
+
 ### 4.6 Crash dumps, and the compose crash they caught - both Outlook guests, 2026-10-04
 
 **Why this section exists.** OUTLOOK.EXE died now and then in the compose tests on both guests - `wwlib.dll`
@@ -5349,6 +5391,19 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
 
+**The processor budget (237 (a), decided by the maintainer 2026-11-30; in the gate since 2026-12-15).** The
+load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
+Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
+and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
+used against 3.74 uncapped. Each VM's virtual processors run as threads at priority 15, above every normal program
+thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
+most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
+(4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
+lease, taken by hand or by a process that still runs; the sizes come from one `Get-VM` a run, the leases from their
+files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
+test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
+wait for the next base rebuild or refreeze.
+
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
 **Why this section exists.** OutlookAI follows an administrator's signature rules (Q156). A Group Policy or
@@ -5483,10 +5538,39 @@ signature folder's hashes and every profile's per-account defaults before and af
 
 **What OutlookAI does since the follow-up:** `manage_signature` refuses a change of an account's default, and
 deleting the signature the setting names, under a policy and under a deployed setting alike
-(`SignaturePolicy.TakesDefault` and `LocksSignature`), where until then a deployed setting left both open. A
+(`SignaturePolicy.TakesDefault` and `LocksSignature` then), where until then a deployed setting left both open. A
 draft's default stays the account's own, read each time - after the dialog's rewrite that is the setting's, as in
-Outlook. Not followed, and open: the dialog also shuts creating, editing, renaming and deleting every other
-signature under a setting, which `manage_signature` still does.
+Outlook. The dialog also shuts creating, editing, renaming and deleting every other signature under a setting,
+which `manage_signature` still allowed until Q228 (b), below.
+
+**What OutlookAI does since Q228 (b):** while a policy or a deployed setting names a default signature,
+`manage_signature` refuses every write - `create`, `update`, `delete`, `set_default` and `clear_default`, for the
+setting's signature or any other and for either scope - with the reason `default_set_by_policy`, before anything is
+written (`signature_forced_by_policy` is gone). One rule decides it, `SignaturePolicy.LocksSignatures`, and the
+refusal, `list_signatures`' `defaultsLocked` and the dialog test ask it; the dialog test's contract is now that the
+dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut exactly when
+OutlookAI refuses every write. Every setting measured here named both scopes, so a setting that names one scope
+alone was not measured, and is treated as shutting the dialog the same way. A value that is empty, blank or not a
+string names nothing (T1 pins it), so it locks nothing. One message's signature stays free under a setting, as
+Outlook's Signature button left it (finding 3, Q231): the draft tools, and the add-in's own choice after its task
+pane wrote the body, may put another signature in, or none.
+
+**The runs of 2026-12-15**, at `98c1d8ac` of the worktree `stream-l-signature-choice`, one at a time. The
+change also took the add-in's own choice off the opening of a compose window (Q225, Q226, Q231), so the two
+runs with the add-in drove the pane. Each guest rested on its frozen checkpoint, saved, its lease released;
+crash dumps were armed in every run and Outlook crashed in none; every count-tripwire census found 0
+failures. The runner's artifact sweep was in none of these selections, so their summaries say NOT PROVEN for
+artifacts. Nothing here opened an unsaved reply or forward on screen, the one case the removed opening choice
+acted on: that removal rests on T1 `TaskPaneSignatureChoiceTests`, which reads the pane's source, and on the
+add-in built from it.
+
+| Run (`.work\build-vm-runs\`, `.work\guest-live-runs\`) | Machine | What ran | What came back |
+| --- | --- | --- | --- |
+| `20261215-141747-98c1d8aceda0` | `OutlookAI-Build2` | the non-live suite, the zone pass and every self-test | PASS: 5003 of 5003, 391 of 391, 47 of 47 |
+| `20261215-142919-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | `-WithAddIn`, the 22 live tests whose names hold `LivePaneTests` or `Signature` | PASS, 22 of 22 (21 in T2 and the T3 manage_signature cycle over stdio). G2 had create, update, delete and the other scope's default refused with the deployed default written, both test signatures unchanged. The pane asked nothing before its button was clicked, then replaced the agent's signature with its AI's choice and added its choice to a draft made with `"none"`, the picture embedded each time (0 of 1 linked); both drafts were saved ones, which the opening choice of before left alone too. `update_draft` added a signature to a reply that had none, between the text and the quote |
+| `20261215-144232-indexed-98c1d8aceda0` | `OutlookAI-Indexed` | the same | PASS, 22 of 22, the same lines |
+| `20261215-145525-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed3` | Group Policy, `-SignatureDialog` | PASS: the account, New messages and Replies/forwards boxes, the signature list, New and Delete disabled, the boxes empty, and OutlookAI refuses every write; opening the dialog rewrote both accounts' own defaults to the policy's, as finding 7 says |
+| `20261215-150611-unindexed-98c1d8aceda0` | `OutlookAI-Unindexed` | NoSetting, `-SignatureDialog` | PASS: settled after 2.2 s, the three boxes, the list and New enabled, the boxes showing '(none)', and OutlookAI refuses no write for a setting; no default changed |
 
 ### 4.15 The Outlook crashes that left no dump - `OutlookAI-Indexed`, `OutlookAI-Unindexed` and `OutlookAI-Indexed2`, 2026-11-18 (stream K2)
 

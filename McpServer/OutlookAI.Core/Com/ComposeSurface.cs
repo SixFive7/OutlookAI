@@ -814,7 +814,10 @@ namespace OutlookAI.Core.Com
             return windows;
         }
 
-        /// <summary>Count of windows a HUMAN can currently see (visible, not minimized, on screen).</summary>
+        /// <summary>
+        /// Count of windows a HUMAN can currently see: visible, not minimized, on screen, and neither a tooltip nor its
+        /// shadow (<see cref="McpRegistrationDecision.IsTooltipOrItsShadow"/>, Q230 (a)).
+        /// </summary>
         public static int CountUserVisibleWindows() => UserVisibleWindowHandles().Count;
 
         /// <summary>
@@ -846,6 +849,11 @@ namespace OutlookAI.Core.Com
                 if (r.Left <= ParkX / 2 && r.Top <= ParkY / 2)
                 {
                     continue; // parked
+                }
+
+                if (McpRegistrationDecision.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
+                {
+                    continue;
                 }
 
                 handles.Add(w.Handle);
