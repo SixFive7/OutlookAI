@@ -33,6 +33,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </list>
 /// With <see cref="HuntPlan.ReadsAfter"/> every draft the loop makes or revises is re-opened at once and its editor read
 /// directly, the inspector never activated - the way the live tests read drafts since 2026-11-20, never promoted.
+/// With <see cref="HuntPlan.NamesSignature"/> every one of the product's drafts names the leg's test signature, made
+/// for the leg and deleted after it (rule 6; the fixture's snapshots prove the rest of the folder and every signature
+/// setting untouched), and each attempt line says whether the product applied it and whether the direct read found it.
+/// Every <see cref="ReadingsEvery"/> drafts, and at the leg's start and end, a line reads the hub's Deleted Items,
+/// Outlook's memory and handles and its open inspectors, for the slowdown from leg to leg.
 /// With <see cref="HuntPlan.ShowsEach"/> every draft comes after a compose window shown and closed - a reply or forward
 /// the object model made, promoted the product's own way and closed discarding - as the typed-text tests do before each
 /// of the product's drafts; the loops without it make no window at all. With <see cref="HuntPlan.DisplaysEach"/> the
@@ -55,6 +60,12 @@ public sealed class LiveHuntDerivedDraftTests
 
     /// <summary>How long any other failed draft looks for the process to end before the loop goes on.</summary>
     private static readonly TimeSpan FailureWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>How many drafts apart the loop takes its readings (<see cref="Readings"/>).</summary>
+    private const int ReadingsEvery = 100;
+
+    /// <summary>The first cycle's steps: a signature missing among them stops the leg, which would hunt nothing it was asked to.</summary>
+    private const int FirstCycle = 3;
 
     private readonly LiveQ149Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -80,7 +91,8 @@ public sealed class LiveHuntDerivedDraftTests
             out string? why)?.WithPromoteAfter(Environment.GetEnvironmentVariable(HuntPlan.PromoteAfterVariable), out why)
             ?.WithReleaseAfterClose(Environment.GetEnvironmentVariable(HuntPlan.ReleaseAfterCloseVariable), out why)
             ?.WithDisplay(Environment.GetEnvironmentVariable(HuntPlan.DisplayVariable), out why)
-            ?.WithReadAfter(Environment.GetEnvironmentVariable(HuntPlan.ReadAfterVariable), out why);
+            ?.WithReadAfter(Environment.GetEnvironmentVariable(HuntPlan.ReadAfterVariable), out why)
+            ?.WithSignature(Environment.GetEnvironmentVariable(HuntPlan.SignatureVariable), out why);
         if (plan == null)
         {
             _output.WriteLine("NOT RUN: " + why + ".");
@@ -112,6 +124,11 @@ public sealed class LiveHuntDerivedDraftTests
             return;
         }
 
+        // The leg's test signature, when the plan names one: through the tested helper, under the prefix rule 6 allows
+        // and nothing else, deleted when the leg ends however it ends. The fixture's snapshots, taken before the
+        // collection, prove the rest of the Signatures folder and every signature setting untouched after it.
+        using TestSignature? signature = plan.NamesSignature ? TestSignature.Create(Run.Marker) : null;
+
         if (plan.Windowless)
         {
             _fixture.ReleaseService();
@@ -123,7 +140,7 @@ public sealed class LiveHuntDerivedDraftTests
         Q149OutlookClient client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: plan.Windowless);
         try
         {
-            Hunt(plan, client, sourceEntryId);
+            Hunt(plan, client, sourceEntryId, signature);
         }
         finally
         {
@@ -138,8 +155,11 @@ public sealed class LiveHuntDerivedDraftTests
         }
     }
 
-    /// <summary>One leg: the variant's main window, then drafts until the leg's minutes are up or Outlook ends.</summary>
-    private void Hunt(HuntPlan plan, Q149OutlookClient client, string sourceEntryId)
+    /// <summary>
+    /// One leg: the variant's main window, then drafts until the leg's minutes are up or Outlook ends - each of the
+    /// product's naming <paramref name="signature"/> when there is one.
+    /// </summary>
+    private void Hunt(HuntPlan plan, Q149OutlookClient client, string sourceEntryId, TestSignature? signature)
     {
         IReadOnlyList<int> pids = LiveOutlookRestart.OutlookProcessIds();
         Assert.True(pids.Count == 1, "hunt: not exactly one OUTLOOK.EXE before the first draft (" + pids.Count.ToString(CultureInfo.InvariantCulture) + ")");
@@ -158,13 +178,15 @@ public sealed class LiveHuntDerivedDraftTests
             .Set("releasesAfterClose", plan.ReleasesAfterClose)
             .Set("displaysEach", plan.DisplaysEach)
             .Set("readsAfter", plan.ReadsAfter)
-            .Set("agentCycle", plan.AgentCycle);
+            .Set("agentCycle", plan.AgentCycle)
+            .Set("namesSignature", signature != null);
         if (plan.ShowsCalendar)
         {
             start.Set("moved", MoveMainWindowToTheCalendar(client));
         }
 
         start.Set("mainWindow", DescribeMainWindow(client)).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
+        Readings(start, client, pid);
         Run.Write(start);
 
         // The drafts' own allowlist, under the run's marker: the fixture's holds the source alone, so its teardown does
@@ -182,6 +204,11 @@ public sealed class LiveHuntDerivedDraftTests
         int updates = 0;
         int forwards = 0;
         int readsAfter = 0;
+        int signedDrafts = 0;
+        int signedUpdates = 0;
+        int signatureReads = 0;
+        int unsigned = 0;
+        bool unsignedInTheFirstCycle = false;
         bool alive = true;
 
         // AgentLoop keeps each cycle's reply for the update after it, and deletes it once updated.
@@ -197,6 +224,11 @@ public sealed class LiveHuntDerivedDraftTests
             string? updatedFrom = null;
             string? failure = null;
             bool going = false;
+
+            // Set by the step that made a draft or an update, when the leg names a signature: what the product said of it.
+            bool madeOne = false;
+            bool? signatureApplied = null;
+            string? signatureError = null;
             try
             {
                 if (plan.KeepsAWindowOpen)
@@ -227,7 +259,11 @@ public sealed class LiveHuntDerivedDraftTests
                         // Whatever the update does, its own outcome decides what is deleted after it.
                         updatedFrom = agentReply;
                         agentReply = null;
-                        entryId = ProductUpdate(updatedFrom, i, plan.DisplaysEach);
+                        UpdateDraftOutcome updated = ProductUpdate(updatedFrom, i, plan.DisplaysEach, signature?.Name);
+                        entryId = string.IsNullOrEmpty(updated.EntryId) ? updatedFrom : updated.EntryId;
+                        signatureApplied = updated.SignatureApplied;
+                        signatureError = updated.SignatureApplied == true ? null : updated.SignatureReason;
+                        madeOne = true;
                         attempt.Set("entryIdKept", string.Equals(entryId, updatedFrom, StringComparison.OrdinalIgnoreCase));
                         updates++;
                         made++;
@@ -236,12 +272,21 @@ public sealed class LiveHuntDerivedDraftTests
                 }
                 else
                 {
-                    entryId = plan.Maker switch
+                    if (plan.Maker == HuntMaker.Product)
                     {
-                        HuntMaker.Product => ProductDraft(sourceEntryId, forward, i, plan.DisplaysEach),
-                        HuntMaker.NoFormPage => DirectWithoutTheFormPage(drafts, client, sourceEntryId, storeId, forward, i, attempt),
-                        _ => BareCreator(client, sourceEntryId, storeId, forward),
-                    };
+                        DraftOutcome outcome = ProductDraftOutcome(sourceEntryId, forward, i, plan.DisplaysEach, signature?.Name);
+                        entryId = outcome.EntryId;
+                        signatureApplied = outcome.SignatureApplied;
+                        signatureError = outcome.SignatureApplied == true ? null : outcome.SignatureError ?? outcome.SignatureReason;
+                    }
+                    else
+                    {
+                        entryId = plan.Maker == HuntMaker.NoFormPage
+                            ? DirectWithoutTheFormPage(drafts, client, sourceEntryId, storeId, forward, i, attempt)
+                            : BareCreator(client, sourceEntryId, storeId, forward);
+                    }
+
+                    madeOne = true;
                     made++;
                     if (forward)
                     {
@@ -266,6 +311,23 @@ public sealed class LiveHuntDerivedDraftTests
             }
 
             attempt.Set("ms", one.ElapsedMilliseconds).Set("made", made).Set("atSecond", (long)leg.Elapsed.TotalSeconds);
+            if (signature != null && madeOne)
+            {
+                // What the product said of the signature the step named: applied, or why not.
+                attempt.Set("signatureApplied", signatureApplied);
+                if (signatureApplied == true)
+                {
+                    signedUpdates += kind == "update" ? 1 : 0;
+                    signedDrafts += kind == "update" ? 0 : 1;
+                }
+                else
+                {
+                    unsigned++;
+                    unsignedInTheFirstCycle = unsignedInTheFirstCycle || i <= FirstCycle;
+                    attempt.Set("signatureError", signatureError ?? "none given");
+                }
+            }
+
             if (entryId != null && plan.DisplaysEach)
             {
                 // As the person the product opened it for: the compose window closed, discarding nothing the product saved.
@@ -305,13 +367,20 @@ public sealed class LiveHuntDerivedDraftTests
                 // crashed Outlook that way on 2026-12-15 with nothing promoted, as far as it recorded (runbook 4.15).
                 try
                 {
-                    (_, string? readFailure) = Q149Editor.ReadLookOf(drafts, client, entryId, storeId, readLayout: true);
+                    (List<WordParagraphLook>? look, string? readFailure) = Q149Editor.ReadLookOf(drafts, client, entryId, storeId, readLayout: true);
                     if (readFailure == null)
                     {
                         readsAfter++;
                     }
 
                     attempt.Set("readAfter", readFailure ?? "read");
+                    if (signature != null && look != null)
+                    {
+                        // The signature as Word lays the stored draft out: its marker in one of the paragraphs.
+                        bool found = look.Exists(p => p.Text.Contains(signature.BodyMarker, StringComparison.Ordinal));
+                        signatureReads += found ? 1 : 0;
+                        attempt.Set("signatureRead", found);
+                    }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
                 {
@@ -339,6 +408,12 @@ public sealed class LiveHuntDerivedDraftTests
 
             alive = failure == null ? Alive(pid) : StaysAlive(pid, going ? GoingWait : FailureWait);
             attempt.Set("outlookAlive", alive).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
+            if (alive && i % ReadingsEvery == 0)
+            {
+                // After the step's draft is read and deleted, never between a draft and its read.
+                Readings(attempt, client, pid);
+            }
+
             if (person != null && alive && i % HuntPlan.DraftsPerOpenWindow == 0)
             {
                 attempt.Set("personClosed", person.CloseAndDelete(client));
@@ -346,7 +421,7 @@ public sealed class LiveHuntDerivedDraftTests
             }
 
             Run.Write(attempt);
-            if (HuntPlan.StopsAfter(alive, failedInARow))
+            if (HuntPlan.StopsAfter(alive, failedInARow) || unsignedInTheFirstCycle)
             {
                 break;
             }
@@ -360,49 +435,90 @@ public sealed class LiveHuntDerivedDraftTests
         Q149Attempt end = new(plan.Cell + "-summary", 0);
         if (agentReply != null && alive)
         {
-            // The leg's minutes ended between a cycle's reply and its update.
+            // The leg ended between a cycle's reply and its update: its minutes were up, or the reply's signature was missing.
             Delete(agentReply, end);
         }
 
         end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid)
-            .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter);
+            .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter)
+            .Set("namesSignature", signature != null);
+        if (signature != null)
+        {
+            end.Set("signedDrafts", signedDrafts).Set("signedUpdates", signedUpdates).Set("signatureReads", signatureReads).Set("unsigned", unsigned);
+        }
+
         if (alive)
         {
             end.Set("mainWindow", DescribeMainWindow(client));
+            Readings(end, client, pid);
         }
 
         Run.Write(end);
         Assert.True(alive, "hunt: OUTLOOK.EXE " + pid.ToString(CultureInfo.InvariantCulture) + " ended after " + made.ToString(CultureInfo.InvariantCulture)
             + " derived draft(s) of variant " + plan.Variant + " in " + ((long)leg.Elapsed.TotalSeconds).ToString(CultureInfo.InvariantCulture) + " s - the crash the hunt is for; its dumps are the run's");
         Assert.True(failedInARow < HuntPlan.MostFailuresInARow, "hunt: " + failedInARow.ToString(CultureInfo.InvariantCulture) + " drafts in a row failed with Outlook still running - the attempt lines say how");
+        Assert.True(
+            unsigned == 0,
+            "hunt: " + unsigned.ToString(CultureInfo.InvariantCulture) + " of the product's " + made.ToString(CultureInfo.InvariantCulture)
+                + " drafts and updates came back without the signature they named" + (unsignedInTheFirstCycle ? ", in the first cycle too, so the leg stopped there" : string.Empty)
+                + " - the attempt lines say which, and why");
     }
 
-    /// <summary>The product's own reply_draft or forward_draft of the source, display off - or on, the tools' default, with <paramref name="display"/>.</summary>
-    private string ProductDraft(string sourceEntryId, bool forward, int i, bool display = false)
-    {
-        return ProductDraftOutcome(sourceEntryId, forward, i, display).EntryId;
-    }
-
-    /// <summary><see cref="ProductDraft"/>'s whole outcome: whether the product promoted the draft's compose surface among it.</summary>
-    private DraftOutcome ProductDraftOutcome(string sourceEntryId, bool forward, int i, bool display = false)
+    /// <summary>
+    /// The product's own reply_draft or forward_draft of the source, display off - or on, the tools' default, with
+    /// <paramref name="display"/> - naming <paramref name="signature"/>, or none, and its whole outcome: whether the
+    /// product promoted the draft's compose surface among it, and whether it applied the signature.
+    /// </summary>
+    private DraftOutcome ProductDraftOutcome(string sourceEntryId, bool forward, int i, bool display = false, string? signature = null)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, forward ? "hunt forward_draft" : "hunt reply_draft");
         string text = "Hunt " + (forward ? "forward " : "reply ") + i.ToString(CultureInfo.InvariantCulture) + " " + Run.Marker;
         return forward
-            ? _fixture.Service.ForwardDraft(sourceEntryId, text, to: Run.Hub, display: display, signature: null)
-            : _fixture.Service.ReplyDraft(sourceEntryId, text, replyAll: false, display: display, signature: null);
+            ? _fixture.Service.ForwardDraft(sourceEntryId, text, to: Run.Hub, display: display, signature: signature)
+            : _fixture.Service.ReplyDraft(sourceEntryId, text, replyAll: false, display: display, signature: signature);
     }
 
     /// <summary>
     /// AgentLoop: the product's own update_draft of the cycle's reply - its body replaced, display off, or on with
-    /// <paramref name="display"/> - and the EntryID the updated draft has.
+    /// <paramref name="display"/> - naming <paramref name="signature"/> when there is one, which with the signature the
+    /// reply already carries replaces that region (<c>ComposeDocument.ApplySignature</c>), so the update inserts it too.
     /// </summary>
-    private string ProductUpdate(string replyEntryId, int i, bool display = false)
+    private UpdateDraftOutcome ProductUpdate(string replyEntryId, int i, bool display = false, string? signature = null)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "hunt update_draft");
         string text = "Hunt update " + i.ToString(CultureInfo.InvariantCulture) + " " + Run.Marker;
-        UpdateDraftOutcome updated = _fixture.Service.UpdateDraft(replyEntryId, body: text, display: display);
-        return string.IsNullOrEmpty(updated.EntryId) ? replyEntryId : updated.EntryId;
+        return _fixture.Service.UpdateDraft(replyEntryId, body: text, signature: signature, display: display);
+    }
+
+    /// <summary>
+    /// The readings the slowdown from leg to leg is looked at by (the coordinator's note of 2026-12-15, on 1,637, 1,024
+    /// and 705 calls in three legs of one Outlook): how many items the hub's Deleted Items holds - every draft the loop
+    /// deletes goes there until the leg's sweep - Outlook's working set, private bytes and handles, read through
+    /// System.Diagnostics, and how many inspectors Outlook has open. A reading that fails is said, and stops nothing.
+    /// </summary>
+    private void Readings(Q149Attempt attempt, Q149OutlookClient client, int pid)
+    {
+        try
+        {
+            using Process outlook = Process.GetProcessById(pid);
+            attempt.Set("outlookWorkingSetMB", outlook.WorkingSet64 / (1024 * 1024))
+                .Set("outlookPrivateMB", outlook.PrivateMemorySize64 / (1024 * 1024))
+                .Set("outlookHandles", outlook.HandleCount);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            attempt.Set("processReadingFailure", ex.GetType().Name);
+        }
+
+        try
+        {
+            (int deletedItems, int inspectors) = Q149Drafts.HubDeletedItemsAndInspectors(Run, client);
+            attempt.Set("deletedItems", deletedItems).Set("inspectors", inspectors);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+        {
+            attempt.Set("outlookReadingFailure", Q149Com.Failure(ex));
+        }
     }
 
     /// <summary>

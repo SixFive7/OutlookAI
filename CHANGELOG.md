@@ -338,7 +338,16 @@ its mailbox tests on, and change nothing you install.
   The coordinator's direction of 2026-12-15. Run on both guest kinds that day, three legs of 20
   minutes each with a debugger on Outlook, it made 6,519 of the product's calls - 4,347 replies and
   forwards and 2,172 updates - each read directly after, and Outlook did not crash (runbook section
-  4.15). The summary's hunt line names the direct read.
+  4.15). The summary's hunt line names the direct read. `-HuntSignature` adds the leg's test
+  signature, made through the tested helper under the `OutlookAI-McpTest-` prefix and deleted after
+  the leg, to every one of the product's drafts: the reply and the forward name it, and so does the
+  update, which with the signature already in the draft replaces that region, so each of the three
+  calls inserts it through Word. The loop's lines say whether the product applied it and whether the
+  direct read found it, and a signature missing in a leg's first cycle stops the leg. The compose
+  collection's fixture now holds the registry half of the signature guard beside the folder's
+  snapshot, and says in one line that both held. Every 100 drafts, and at each leg's start and end,
+  the loop also reads the hub's Deleted Items, Outlook's memory and handles and its open inspectors.
+  The coordinator's decision of 2026-12-15 on question 6 (b).
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
