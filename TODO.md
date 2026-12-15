@@ -104,8 +104,9 @@
   which collects problems and which `check-measurement-privacy.ps1` calls - and four guards keep
   identical copies of a `Pass`, and three of a `Fail`, for their own verdicts.
   S6 folded the server's own repetition, the survey's S01 to S14, but for four shapes it left. The
-  two draft results' shared fields (S04, S11), which a base class would move to one block of the
-  JSON every draft tool returns, wait on question 233 to the maintainer. The parameter lists the
+  two draft results' shared fields (S04, S11) are declared once since question 233 (c), in
+  `DraftOutcomeBase`, each with its JSON position so both answers keep their order; the four
+  signature fields stay in each result, which place them differently. The parameter lists the
   four draft tools each declare (S12) stay as they are, as the survey's target says: the MCP SDK
   reads each tool's parameters from its own method, so they cannot be one list, and every
   description two of them share is already a constant - twelve, `ToHint` and `CcHint` among them;
