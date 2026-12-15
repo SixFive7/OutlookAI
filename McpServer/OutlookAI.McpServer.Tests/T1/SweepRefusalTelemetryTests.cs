@@ -131,7 +131,8 @@ public sealed class SweepRefusalTelemetryTests
             foldersSkipped: 13,
             foldersAbsent: 17,
             perStore: new[] { new ComStoreSweepCounters("alice@example.com", 2, 13, 3, 17, 5) },
-            storesUnnamed: 19);
+            storesUnnamed: 19,
+            storesUnopened: new[] { "(store 2, would not open): it answered COMException 0x80040111" });
 
         Assert.Equal(3, result.FoldersFailed);
         Assert.Equal(5, result.RowsUnreadable);
@@ -140,6 +141,7 @@ public sealed class SweepRefusalTelemetryTests
         Assert.Equal(13, result.FoldersSkipped);
         Assert.Equal(17, result.FoldersAbsent);
         Assert.Equal(19, result.StoresUnnamed);
+        Assert.Equal("(store 2, would not open): it answered COMException 0x80040111", Assert.Single(result.StoresUnopened));
         Assert.Equal(2, result.Items.Count);
         Assert.Equal(new[] { "alice@example.com/Inbox" }, result.ItemCappedFolders);
         Assert.Equal(new[] { "alice@example.com/Sent Items" }, result.ItemCappedFoldersUnsorted);
@@ -291,7 +293,8 @@ public sealed class SweepRefusalTelemetryTests
         int foldersSkipped = 0,
         int foldersAbsent = 0,
         IReadOnlyList<ComStoreSweepCounters>? perStore = null,
-        int storesUnnamed = 0)
+        int storesUnnamed = 0,
+        IReadOnlyList<string>? storesUnopened = null)
     {
         MethodInfo method =
             typeof(OutlookComSession).GetMethod("BuildSweepResult", BindingFlags.NonPublic | BindingFlags.Static)
@@ -309,6 +312,7 @@ public sealed class SweepRefusalTelemetryTests
             foldersAbsent,
             perStore ?? Array.Empty<ComStoreSweepCounters>(),
             storesUnnamed,
+            storesUnopened,
         };
 
         return (ComSweepResult?)method.Invoke(null, args)

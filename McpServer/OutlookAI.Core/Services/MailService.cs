@@ -8546,6 +8546,13 @@ namespace OutlookAI.Core.Services
                     + "responding; search still returns indexed results meanwhile.";
             }
 
+            if (ex is OutlookUnavailableException)
+            {
+                return "Outlook is running but OutlookAI could not attach to it to read its store list ("
+                    + (string.IsNullOrEmpty(ex.Message) ? ex.GetType().Name : ex.Message.TrimEnd('.'))
+                    + "). Search still returns indexed results meanwhile.";
+            }
+
             return "Outlook is running but OutlookAI could not read its store list: "
                 + (ex is System.Runtime.InteropServices.COMException
                     ? StoreOpenFailures.Describe(ComObjects.DescribeFailure(ex))
