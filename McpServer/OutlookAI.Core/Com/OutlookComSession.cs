@@ -10705,18 +10705,19 @@ namespace OutlookAI.Core.Com
             return _runner.Run(() =>
             {
                 List<string> result = new List<string>();
+                List<IReadOnlyList<string>> segments = new List<IReadOnlyList<string>>();
                 FolderWalkBounds bounds = new FolderWalkBounds();
                 dynamic? store = FindStoreByDisplayName(storeDisplayName);
                 if (store == null)
                 {
-                    return new ComFolderPathList(result);
+                    return new ComFolderPathList(result, segments: segments);
                 }
 
                 object? root = null;
                 try
                 {
                     root = store.GetRootFolder();
-                    CollectFolderPaths(root!, string.Empty, 1, absoluteWalkCap, result, bounds);
+                    CollectFolderPaths(root!, string.Empty, new List<string>(), 1, absoluteWalkCap, result, segments, bounds);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -10727,7 +10728,7 @@ namespace OutlookAI.Core.Com
                     Release((object?)store);
                 }
 
-                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached);
+                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached, segments);
             });
         }
 
@@ -10850,9 +10851,11 @@ namespace OutlookAI.Core.Com
         private void CollectFolderPaths(
             object folderObject,
             string parentPath,
+            List<string> parentSegments,
             int depth,
             int absoluteWalkCap,
             List<string> result,
+            List<IReadOnlyList<string>> segmentsResult,
             FolderWalkBounds bounds)
         {
             if (depth > FolderWalkDepthGuard)
@@ -10892,9 +10895,13 @@ namespace OutlookAI.Core.Com
                             continue;
                         }
 
+                        // The joined path for reading, and the names themselves beside it: a name may
+                        // hold '/', which the joined path cannot tell from nesting.
                         string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
+                        List<string> segments = new List<string>(parentSegments) { name };
                         result.Add(path);
-                        CollectFolderPaths(child!, path, depth + 1, absoluteWalkCap, result, bounds);
+                        segmentsResult.Add(segments);
+                        CollectFolderPaths(child!, path, segments, depth + 1, absoluteWalkCap, result, segmentsResult, bounds);
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {

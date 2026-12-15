@@ -671,6 +671,31 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void ComFolderPathList_CarriesItsFoldersNamesAcrossTheWire()
+    {
+        // The walk runs in the child, and the delegate folder scope in the parent reads the folders'
+        // NAMES from this list: Archive > "2024/25" and Archive > 2024 > 25 have one joined path, and
+        // only the names tell them apart (Q99 follow-up, carried over). Lost on the hop, the scope
+        // would fall back to splitting the joined paths again.
+        ComFolderPathList original = new ComFolderPathList(
+            new[] { "Archive", "Archive/2024/25", "Archive/2024", "Archive/2024/25" },
+            segments: new IReadOnlyList<string>[]
+            {
+                new[] { "Archive" }, new[] { "Archive", "2024/25" }, new[] { "Archive", "2024" }, new[] { "Archive", "2024", "25" },
+            });
+
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
+
+        Assert.NotNull(read);
+        Assert.NotNull(read!.Segments);
+        Assert.Equal(new[] { "Archive", "2024/25" }, read.Segments![1]);
+        Assert.Equal(new[] { "Archive", "2024", "25" }, read.Segments[3]);
+        Assert.Null(JsonSerializer.Deserialize<ComFolderPathList>(
+            JsonSerializer.Serialize(new ComFolderPathList(new[] { "Archive" }), ComHostProtocol.Json), ComHostProtocol.Json)!.Segments);
+    }
+
+    [Fact]
     public void ComSweepResult_CarriesItsUnnameableStoreCountAcrossTheWire()
     {
         // Gap G2. The sweep names such a store in the child (a StoreNaming label) and the

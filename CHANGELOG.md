@@ -2441,6 +2441,20 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
+  A delegate or shared mailbox's search index files every folder under its own name, without the
+  folders above it, so OutlookAI narrows a search of one of its folders by that name. It took the
+  name from the folder's path, after the path's last `/`, and trimmed spaces and `/` off the path's
+  ends: for a folder named `2024/25` it searched a folder named `25`, another folder or none, and a
+  name ending with a space lost the space. The folder ID gives the folder's names, and the walk of
+  the mailbox's folders now reads every folder's names beside its path, so the whole name is used,
+  and a folder whose path merely starts like another's is no longer taken for one of its
+  subfolders. Carried over from the October follow-up on folder names (branch
+  `q99-name-encoding-followup`). Not measured on Exchange, where such mailboxes live: it applies to
+  them what the indexed test machine measured for a mail file's folders, that the index keeps every
+  name whole (runbook section 8 items 26 and 30). T1 `FolderScopeResolverTests`,
+  `FolderWalkReportingTests` and `ComHostProtocolTests` pin it.
+
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
   refreshes a window's ribbon, and the add-in looked the window's pane up with the window as Office
