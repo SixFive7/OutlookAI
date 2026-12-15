@@ -1083,6 +1083,17 @@ its mailbox tests on, and change nothing you install.
 
 ### Changed
 
+- 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
+  Hits found by the check of recent mail, by a full scan (`exhaustive`) and by a conversation walk
+  (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
+  and `read` show as `Inbox/Projects`. They show the folder's names from the top of the mail file
+  joined by `/` now. The scan and the check read the path from the folders they walk, once a folder
+  and never once a mail; the check of the default folders and the conversation walk read it from
+  Outlook's own folder path, as `read` does. A folder whose path could not be read is still shown by
+  its own name, and `folderId` beside it stays the folder's address. Carried over from the October
+  follow-up on folder names (branch `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and
+  `ComHostProtocolTests` pin it.
+
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
   code the MCP server's drafts use (the code-sharing refactor's stage S4, Q154). The signature's

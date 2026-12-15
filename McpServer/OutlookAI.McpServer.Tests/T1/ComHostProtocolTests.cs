@@ -468,6 +468,36 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void ComMailBrief_CarriesItsFolderPathAcrossTheWire()
+    {
+        // The sweep, the exhaustive scan and the conversation walk read the folder's path in the CHILD,
+        // and the parent prints it as the hit's folder (Q99 follow-up, carried over). Lost on the hop, a
+        // live hit would fall back to the folder's own name without a sound.
+        ComMailBrief original = new ComMailBrief(
+            "0000000000000000000000000000000000000000000000AB",
+            "alice@example.com",
+            "storeid",
+            "a/b 50%",
+            null,
+            "Filed",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            folderPath: "Inbox/Projects/a/b 50%");
+
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        ComMailBrief? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json);
+
+        Assert.NotNull(read);
+        Assert.Equal("Inbox/Projects/a/b 50%", read!.FolderPath);
+        Assert.Equal("a/b 50%", read.FolderName);
+    }
+
+    [Fact]
     public void ComExhaustiveResult_CarriesItsDroppedRowCountsAcrossTheWire()
     {
         // The scan runs in the child too (gap F5). Both numbers still cross the wire, and

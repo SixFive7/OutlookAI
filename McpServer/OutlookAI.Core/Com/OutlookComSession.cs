@@ -2818,8 +2818,14 @@ namespace OutlookAI.Core.Com
                                     }
 
                                     string label = DescribeSweptFolder(storeName, folder!, folderKind);
+
+                                    // The folder as its hits print it, as read prints a mail's folder:
+                                    // one read per folder, never one per item.
+                                    string defaultFolderPath = ToStoreRelativeFolderPath(
+                                        TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
                                     SweepOutcome outcome = SweepFolder(
                                         ns, folder!, storeName, storeId, folderKind,
+                                        defaultFolderPath.Length == 0 ? null : defaultFolderPath,
                                         WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
                                         tally,
                                         out int rowsUnreadable,
@@ -3337,7 +3343,7 @@ namespace OutlookAI.Core.Com
             try
             {
                 SweepFolderTree(
-                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath),
+                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath), string.Join("/", folderPath),
                     sinceUtc, perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
@@ -3386,9 +3392,12 @@ namespace OutlookAI.Core.Com
                 string storeName = storeNameHint ?? TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
-                List<string> segments = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId).Segments;
+                (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
+
+                // The hits' folder path only from a walk that reached the store's top: a path cut short
+                // would print as a folder it is not.
                 SweepFolderTree(
-                    ns, opened, storeName, storeId, string.Join("/", segments),
+                    ns, opened, storeName, storeId, string.Join("/", segments), complete ? string.Join("/", segments) : null,
                     WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
@@ -3401,12 +3410,18 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <param name="relativePath">The folder's path for the swept-folder labels, as they always read.</param>
+        /// <param name="hitFolderPath">
+        /// The folder as every tool prints one, for its hits: names from the store's top joined by <c>/</c>,
+        /// empty for the top folder itself, null where a name on the way could not be read.
+        /// </param>
         private void SweepFolderTree(
             dynamic ns,
             object folderObject,
             string storeName,
             string storeId,
             string relativePath,
+            string? hitFolderPath,
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
@@ -3444,7 +3459,8 @@ namespace OutlookAI.Core.Com
             {
                 string label = storeName + "/" + relativePath;
                 SweepOutcome outcome = SweepFolder(
-                    ns, folderObject, storeName, storeId, null, sinceUtc, perFolderCap, includeBodies, items,
+                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
+                    sinceUtc, perFolderCap, includeBodies, items,
                     tally,
                     out int rowsUnreadable,
                     out bool sortApplied,
@@ -3501,9 +3517,13 @@ namespace OutlookAI.Core.Com
                     {
                         child = folderCollection[i];
                         object childFolder = child!;
-                        string childName = TryGetString(() => (string?)((dynamic)childFolder).Name) ?? "?";
+                        string? readName = TryGetString(() => (string?)((dynamic)childFolder).Name);
+                        string childName = readName ?? "?";
+                        string? childHitPath = hitFolderPath == null || readName == null
+                            ? null
+                            : hitFolderPath.Length == 0 ? readName : hitFolderPath + "/" + readName;
                         SweepFolderTree(
-                            ns, childFolder, storeName, storeId, relativePath + "/" + childName,
+                            ns, childFolder, storeName, storeId, relativePath + "/" + childName, childHitPath,
                             sinceUtc, perFolderCap, includeBodies, includeSubfolders,
                             depth + 1, walk,
                             items, sweptFolders, ref skipped, tally);
@@ -9386,7 +9406,10 @@ namespace OutlookAI.Core.Com
                         ComMailBrief brief;
                         try
                         {
-                            brief = SnapshotBrief(ns, member!, null, folderName, false, storeName, storeId, null, reference.EntryId);
+                            // The folder's store-relative path from the walk, as its hits print it.
+                            brief = SnapshotBrief(
+                                ns, member!, null, folderName, false, storeName, storeId, null, reference.EntryId,
+                                reference.Path.Length == 0 ? null : reference.Path);
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
@@ -10217,12 +10240,17 @@ namespace OutlookAI.Core.Com
         /// order it came in - so the two are only ever paired at the call sites.
         /// </para>
         /// </summary>
+        /// <param name="folderPath">
+        /// The swept folder as every tool prints one (store-relative names joined by <c>/</c>), for its
+        /// hits; null when not known, and the hits then show the folder's own name.
+        /// </param>
         private SweepOutcome SweepFolder(
             dynamic ns,
             object folderObject,
             string storeName,
             string storeId,
             string? folderKind,
+            string? folderPath,
             DateTime sinceUtc,
             int cap,
             bool includeBodies,
@@ -10316,7 +10344,7 @@ namespace OutlookAI.Core.Com
                         try
                         {
                             brief = SnapshotBrief(
-                                ns, member!, folderKind, folderName, includeBodies, storeName, storeId, tally, sweptFolderEntryId);
+                                ns, member!, folderKind, folderName, includeBodies, storeName, storeId, tally, sweptFolderEntryId, folderPath);
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
@@ -10348,6 +10376,12 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <param name="folderPathHint">
+        /// The containing folder as every tool prints one - store-relative names joined by <c>/</c> - when
+        /// the caller's walk knows it already (a sweep, a scan): one value per folder, never a read per
+        /// item. Without it the snapshot reads the parent's <c>FolderPath</c>, but only where it reads the
+        /// parent anyway (the conversation walk), so a sweep's per-item cost is unchanged.
+        /// </param>
         private ComMailBrief SnapshotBrief(
             dynamic ns,
             object itemObject,
@@ -10357,7 +10391,8 @@ namespace OutlookAI.Core.Com
             string? storeNameHint = null,
             string? storeIdHint = null,
             SweepTally? bodyBudget = null,
-            string? folderEntryIdHint = null)
+            string? folderEntryIdHint = null,
+            string? folderPathHint = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -10426,6 +10461,7 @@ namespace OutlookAI.Core.Com
             string? storeId = storeIdHint;
             string? resolvedFolderName = folderName;
             string? folderEntryId = folderEntryIdHint;
+            string? folderPath = folderPathHint;
             if (storeName == null || resolvedFolderName == null || folderEntryId == null)
             {
                 object? parent = null;
@@ -10437,6 +10473,9 @@ namespace OutlookAI.Core.Com
                     {
                         resolvedFolderName ??= TryGetString(() => (string?)((dynamic)parent).Name);
                         folderEntryId ??= TryReadFolderEntryId(parent);
+                        string? outlookFolderPath = folderPath == null
+                            ? TryGetString(() => (string?)((dynamic)parent).FolderPath)
+                            : null;
                         if (storeName == null)
                         {
                             parentStore = ((dynamic)parent).Store;
@@ -10445,6 +10484,13 @@ namespace OutlookAI.Core.Com
                                 storeName = TryGetString(() => (string?)((dynamic)parentStore).DisplayName);
                                 storeId ??= TryGetString(() => (string?)((dynamic)parentStore).StoreID);
                             }
+                        }
+
+                        // Outlook's own FolderPath, its store and escapes taken off as read does it
+                        // (MailService.DescribeReadFolder): the store's top folder reads as empty.
+                        if (outlookFolderPath != null)
+                        {
+                            folderPath = ToStoreRelativeFolderPath(outlookFolderPath, storeName);
                         }
                     }
                 }
@@ -10491,7 +10537,8 @@ namespace OutlookAI.Core.Com
                 body,
                 messageClass,
                 bodyTruncated,
-                folderEntryId);
+                folderEntryId,
+                string.IsNullOrEmpty(folderPath) ? null : folderPath);
         }
 
         private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
