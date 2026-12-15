@@ -49,7 +49,7 @@ public sealed class LiveDeletedItemsPurgeTests
         string marker = LiveRunMarker.ForFixture("q219");
 
         // Run 10's sequence: moved to Deleted Items, then Delete() on the copy the move handed back. Reported, never failed.
-        string replaySubject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial, run 10's sequence");
+        string replaySubject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial, run 10 sequence");
         string replayId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, replaySubject, "q219 purge trial " + marker, Array.Empty<string>());
         DeletedItemsMove replay = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, replayId, marker, deleteReturnedCopy: true);
         int replayRows = replay.EntryIdsInDeletedItems.Count;
