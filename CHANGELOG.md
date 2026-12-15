@@ -293,12 +293,16 @@ published under the MIT License and stay under it.
   the MCP C# SDK's two packages, under Apache-2.0, whose licence also covers MIT and CC-BY-4.0
   parts, and is reproduced whole; 26 of Microsoft's .NET packages under the MIT License, both
   copyright lines reproduced; and three files from Visual Studio's Office tools. Each licence text
-  is the one the commit named in its package's .nuspec published, with its size and SHA-256. Every
-  build of the installer, the release's included, reads the payload first and refuses a program file
-  of another maker that the notices do not name, so a package that arrives later cannot ship without
-  its licence; a testbed build of an older commit, whose installer carries no notices, skips that
-  check. `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that install the
-  files.
+  is the one the commit named in its package's .nuspec published, with its size and SHA-256. 25 of
+  the packages also carry Microsoft's notice of the code in .NET that comes from others,
+  THIRD-PARTY-NOTICES.TXT, which holds other people's e-mail addresses and so is not kept here:
+  every build of the installer copies those files from its package cache into `package-notices`, as
+  the packages ship them, one copy per distinct file, two in all (Q248 (a), decided 2026-12-15).
+  Every build of the installer, the release's included, reads the payload first and refuses a
+  program file of another maker, or a copied notice, that the notices do not name, so a package that
+  arrives later cannot ship without its licence; a testbed build of an older commit, whose installer
+  carries no notices, skips that check. `T1/InstallerLicenceFilesTests` pins the two lines of
+  `Installer.iss` that install the files.
 
 - ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
   CodeQL followed untrusted input to such calls at release until it left with the licence change,

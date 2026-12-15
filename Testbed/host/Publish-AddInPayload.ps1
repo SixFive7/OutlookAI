@@ -315,6 +315,8 @@ $DeveloperVersion = '99.99.99.0'
 $ServerExecutables = @('OutlookAI.McpServer.exe', 'OutlookAI.ComHost.exe')
 # The helper Installer.iss runs from {app}\RuntimeSetup to set up the server's runtime (Q172).
 $RuntimeSetupExecutable = 'OutlookAI.RuntimeSetup.exe'
+# Where in OutlookAI's folder the packages' own notice files go, as the packages ship them (Q248 (a)).
+$PackageNoticesFolder = 'package-notices'
 
 # The one registry key whose change is always a failure, never a warning: it is what makes the
 # maintainer's own Outlook load an add-in, and the build is the only thing here that could touch it.
@@ -424,12 +426,14 @@ function Test-ForeignProgramFile {
     return (($leaf -match '\.(dll|exe)(\.deploy)?$') -and ($leaf -notlike 'OutlookAI*'))
 }
 
-# The files the list does not name, each in the form the list would give it.
+# The files the list does not name, each in the form the list would give it: the program files of
+# other makers, and the packages' own notice files copied under package-notices\ (Q248 (a)).
 function Get-UnnoticedPayloadFiles {
     param([string[]] $RelativePaths, [string] $NoticesText)
     $missing = @()
     foreach ($relative in $RelativePaths) {
-        if (-not (Test-ForeignProgramFile -RelativePath $relative)) { continue }
+        $isPackageNotice = $relative.StartsWith($PackageNoticesFolder + '\', [System.StringComparison]::OrdinalIgnoreCase)
+        if (-not $isPackageNotice -and -not (Test-ForeignProgramFile -RelativePath $relative)) { continue }
         $listed = $relative -replace '^Application Files\\OutlookAI_[^\\]+\\', 'Application Files\OutlookAI_<version>\'
         if (-not [regex]::IsMatch($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '\s')) { $missing += $listed }
     }
@@ -441,6 +445,112 @@ function Get-UnnoticedPayloadFiles {
 function Test-InstallerCarriesNotices {
     param([string] $InstallerText)
     return [regex]::IsMatch($InstallerText, '(?mi)^[ \t]*Source:[ \t]*"THIRD-PARTY-NOTICES\.txt"')
+}
+
+# A package's own notice of the other people's code it may hold - THIRD-PARTY-NOTICES.TXT in
+# Microsoft's packages - which NuGet leaves in the package cache and no build copies into its output.
+# Setup carries each one as the package ships it, under package-notices\ (Q248 (a), decided
+# 2026-12-15 on the maintainer's behalf: the part of Q218 (a) the licences alone left open). Copied
+# at build time, never committed: they hold other people's e-mail addresses, which
+# Tools/Checks/check-personal-data.ps1 keeps out of this repository.
+function Test-PackageNoticeFileName {
+    param([string] $Name)
+    return [bool]($Name -match '^third-?party-?notices(\.txt|\.md)?$')
+}
+
+# The packages a build's restore records - each obj\project.assets.json, parsed - say provide any of
+# the given file names: each package's key, id/version, whose runtime files carry one of them in any
+# target. A name two packages provide gives both, so no notice is missed; a name none provides - the
+# files from Visual Studio, OutlookAI's own - gives none.
+function Get-ProvidingPackages {
+    param([object[]] $AssetsRecords, [string[]] $FileNames)
+    $wanted = @{}
+    foreach ($n in $FileNames) { $wanted[$n.ToLowerInvariant()] = $true }
+    $found = @{}
+    foreach ($record in $AssetsRecords) {
+        if ($null -eq $record -or $null -eq $record.targets) { continue }
+        foreach ($target in $record.targets.PSObject.Properties) {
+            foreach ($library in $target.Value.PSObject.Properties) {
+                if ([string]$library.Value.type -ne 'package') { continue }
+                foreach ($section in @('runtime', 'runtimeTargets')) {
+                    $files = $library.Value.$section
+                    if ($null -eq $files) { continue }
+                    foreach ($file in $files.PSObject.Properties) {
+                        if ($wanted.ContainsKey(($file.Name -split '/')[-1].ToLowerInvariant())) { $found[$library.Name] = $true }
+                    }
+                }
+            }
+        }
+    }
+    return @($found.Keys | Sort-Object)
+}
+
+# The name a package's notice file gets under package-notices\: after the repository and commit its
+# .nuspec names, which the packages built from one tree share - dotnet-dotnet-297acf9.txt - or, for a
+# package that names neither, after the package - System.Reflection.DispatchProxy-4.7.1.txt.
+function Get-NoticeCopyName {
+    param([string] $PackageId, [string] $Version, [string] $RepositoryUrl, [string] $Commit)
+    $repository = [regex]::Match([string]$RepositoryUrl, '^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$', 'IgnoreCase')
+    if ($repository.Success -and ([string]$Commit -match '^[0-9A-Fa-f]{7,40}$')) {
+        return ('{0}-{1}-{2}.txt' -f $repository.Groups[1].Value, $repository.Groups[2].Value, $Commit.Substring(0, 7).ToLowerInvariant())
+    }
+    return ('{0}-{1}.txt' -f $PackageId, $Version)
+}
+
+# One copy of each distinct notice file, under its name, with every package that carries it. Two
+# packages whose files would share a name but not their bytes would overwrite each other, so that is a
+# problem, never a copy.
+function Get-NoticeCopyPlan {
+    param([object[]] $Notices)
+    $byName = [ordered]@{}
+    $problems = @()
+    foreach ($n in @($Notices | Sort-Object Name, Package)) {
+        if (-not $byName.Contains($n.Name)) {
+            $byName[$n.Name] = [pscustomobject]@{ Name = $n.Name; Source = $n.Source; Hash = $n.Hash; Packages = @($n.Package) }
+        }
+        elseif ($byName[$n.Name].Hash -ne $n.Hash) {
+            $problems += ('{0} and {1} carry different notices that would both be {2}' -f $byName[$n.Name].Packages[0], $n.Package, $n.Name)
+        }
+        else { $byName[$n.Name].Packages += $n.Package }
+    }
+    return [pscustomobject]@{ Copies = @($byName.Values); Problems = @($problems) }
+}
+
+# Each notice file the packages that provide the given file names carry, found through the restore
+# records and the package folders they name: the package, the file, its name under package-notices\
+# and its SHA-256. A package with no notice file adds nothing.
+function Get-PackageNotices {
+    param([object[]] $AssetsRecords, [string[]] $FileNames)
+    $notices = @()
+    foreach ($key in (Get-ProvidingPackages -AssetsRecords $AssetsRecords -FileNames $FileNames)) {
+        $folder = $null
+        foreach ($record in $AssetsRecords) {
+            if ($null -eq $record.libraries -or $null -eq $record.packageFolders) { continue }
+            $library = $record.libraries.PSObject.Properties[$key]
+            if ($null -eq $library) { continue }
+            foreach ($root in $record.packageFolders.PSObject.Properties) {
+                $candidate = Join-Path $root.Name ([string]$library.Value.path).Replace('/', '\')
+                if (Test-Path -LiteralPath $candidate) { $folder = $candidate; break }
+            }
+            if ($folder) { break }
+        }
+        if (-not $folder) { throw "No package folder the restore records name holds $key." }
+        $id, $version = $key -split '/', 2
+        $files = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { Test-PackageNoticeFileName -Name $_.Name })
+        if ($files.Count -eq 0) { continue }
+        $url = ''
+        $commit = ''
+        $nuspec = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.nuspec')
+        if ($nuspec.Count -gt 0) {
+            $repository = ([xml][System.IO.File]::ReadAllText($nuspec[0].FullName)).package.metadata.repository
+            if ($repository) { $url = [string]$repository.url; $commit = [string]$repository.commit }
+        }
+        $name = Get-NoticeCopyName -PackageId $id -Version $version -RepositoryUrl $url -Commit $commit
+        foreach ($f in $files) {
+            $notices += [pscustomobject]@{ Package = "$id $version"; Source = $f.FullName; Name = $name; Hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash }
+        }
+    }
+    return $notices
 }
 
 # The runtime helper: .NET Framework 4.8, for which -r and --self-contained mean nothing - it runs on
@@ -729,6 +839,53 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Test-Case 'one from before Q218 (a), which does not, is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
     Test-Case 'nor is one whose line for them is commented out' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`n; Source: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"`n")
     Test-Case 'the repository''s Installer.iss puts them there' $true (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'))))
+
+    Write-Host ''
+    Write-Host '== the packages'' own notices, copied as they ship (Q248 (a)) =='
+    Test-Case 'a package''s THIRD-PARTY-NOTICES.TXT is its notice file, in any case' 'True|True|True' ('{0}|{1}|{2}' -f (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT'), (Test-PackageNoticeFileName 'ThirdPartyNotices.txt'), (Test-PackageNoticeFileName 'third-party-notices.md'))
+    Test-Case 'its licence is not, nor a name that only starts so' 'False|False' ('{0}|{1}' -f (Test-PackageNoticeFileName 'LICENSE.TXT'), (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT.bak'))
+    Test-Case 'a package built from a GitHub tree is named after the tree and its commit' 'dotnet-dotnet-297acf9.txt' (Get-NoticeCopyName -PackageId 'Microsoft.Extensions.Hosting' -Version '11.0.0' -RepositoryUrl 'https://github.com/dotnet/dotnet' -Commit '297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f')
+    Test-Case 'a .git ending and a capital commit change nothing' 'dotnet-runtime-abcdef1.txt' (Get-NoticeCopyName -PackageId 'X' -Version '1.0.0' -RepositoryUrl 'https://github.com/dotnet/runtime.git' -Commit 'ABCDEF1234567')
+    Test-Case 'one that names no tree is named after itself' 'System.Reflection.DispatchProxy-4.7.1.txt' (Get-NoticeCopyName -PackageId 'System.Reflection.DispatchProxy' -Version '4.7.1' -RepositoryUrl '' -Commit '')
+    Test-Case 'and so is one that names a tree but no commit' 'Lib-1.0.0.txt' (Get-NoticeCopyName -PackageId 'Lib' -Version '1.0.0' -RepositoryUrl 'https://github.com/o/lib' -Commit '')
+    $recordJson = '{"targets":{"net11.0-windows/win-x64":{"Lib/1.0.0":{"type":"package","runtime":{"lib/net11.0/Lib.dll":{}}},"Native/2.0.0":{"type":"package","runtimeTargets":{"runtimes/win/lib/net11.0/Native.dll":{"assetType":"runtime"}}},"Unused/3.0.0":{"type":"package","runtime":{"lib/net11.0/Unused.dll":{}}},"OutlookAI.Core/1.0.0":{"type":"project","runtime":{"bin/placeholder/OutlookAI.Core.dll":{}}}}},"libraries":{},"packageFolders":{}}'
+    $record = $recordJson | ConvertFrom-Json
+    Test-Case 'the packages that provide the payload''s files, from a runtime and a runtime-target asset' 'Lib/1.0.0|Native/2.0.0' ((Get-ProvidingPackages -AssetsRecords @($record) -FileNames @('lib.DLL', 'Native.dll', 'setup.exe')) -join '|')
+    Test-Case 'a project is no package, and a file no package provides gives none' 0 @(Get-ProvidingPackages -AssetsRecords @($record) -FileNames @('OutlookAI.Core.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll')).Count
+    $samePlan = Get-NoticeCopyPlan -Notices @(
+        [pscustomobject]@{ Package = 'B 1.0.0'; Source = 'b'; Name = 'o-r-1234567.txt'; Hash = 'H1' },
+        [pscustomobject]@{ Package = 'A 1.0.0'; Source = 'a'; Name = 'o-r-1234567.txt'; Hash = 'H1' },
+        [pscustomobject]@{ Package = 'C 2.0.0'; Source = 'c'; Name = 'C-2.0.0.txt'; Hash = 'H2' })
+    Test-Case 'one copy of each distinct file, with every package that carries it' 'C-2.0.0.txt:C 2.0.0|o-r-1234567.txt:A 1.0.0,B 1.0.0' (@($samePlan.Copies | ForEach-Object { $_.Name + ':' + ($_.Packages -join ',') }) -join '|')
+    Test-Case 'and no problem' 0 $samePlan.Problems.Count
+    $clashPlan = Get-NoticeCopyPlan -Notices @(
+        [pscustomobject]@{ Package = 'A 1.0.0'; Source = 'a'; Name = 'o-r-1234567.txt'; Hash = 'H1' },
+        [pscustomobject]@{ Package = 'B 1.0.0'; Source = 'b'; Name = 'o-r-1234567.txt'; Hash = 'H9' })
+    Test-Case 'two different files under one name are a problem, not an overwrite' 1 $clashPlan.Problems.Count
+    Test-Case 'nothing to copy gives nothing' 0 (Get-NoticeCopyPlan -Notices @()).Copies.Count
+    Test-Case 'a copied notice the list does not name is reported' 'package-notices\o-r-1234567.txt' (@(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText $noticesSample) -join ',')
+    Test-Case 'one it names passes' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText "notices`n  package-notices\o-r-1234567.txt     A 1.0.0`n").Count
+    # Real files, in a scratch directory under %TEMP% that is removed afterwards: the one place these
+    # cases touch a disk, because what is pinned is reading a package folder and its .nuspec.
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-notices-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $cache = Join-Path $scratch 'packages'
+        foreach ($pkg in @(@('lib', '1.0.0', '<repository type="git" url="https://github.com/o/lib" commit="1234567890abcdef" />', 'notices of Lib'), @('native', '2.0.0', '', 'notices of Native'), @('plain', '3.0.0', '', ''))) {
+            $folder = Join-Path $cache (Join-Path $pkg[0] $pkg[1])
+            New-Item -ItemType Directory -Force -Path $folder | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $folder ($pkg[0] + '.nuspec')), ('<?xml version="1.0"?><package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>{0}</id>{1}</metadata></package>' -f $pkg[0], $pkg[2]))
+            if ($pkg[3]) { [System.IO.File]::WriteAllText((Join-Path $folder 'THIRD-PARTY-NOTICES.TXT'), $pkg[3]) }
+            [System.IO.File]::WriteAllText((Join-Path $folder 'LICENSE.TXT'), 'licence')
+        }
+        $diskJson = '{"targets":{"net48":{"Lib/1.0.0":{"type":"package","runtime":{"lib/net48/Lib.dll":{}}},"Native/2.0.0":{"type":"package","runtime":{"lib/net48/Native.dll":{}}},"Plain/3.0.0":{"type":"package","runtime":{"lib/net48/Plain.dll":{}}}}},"libraries":{"Lib/1.0.0":{"type":"package","path":"lib/1.0.0"},"Native/2.0.0":{"type":"package","path":"native/2.0.0"},"Plain/3.0.0":{"type":"package","path":"plain/3.0.0"}},"packageFolders":{"' + $cache.Replace('\', '\\') + '\\":{}}}'
+        $found = @(Get-PackageNotices -AssetsRecords @($diskJson | ConvertFrom-Json) -FileNames @('Lib.dll', 'Native.dll', 'Plain.dll'))
+        Test-Case 'the notice files found in the package cache, each named by its tree or its package' 'Lib 1.0.0=o-lib-1234567.txt|Native 2.0.0=Native-2.0.0.txt' (@($found | Sort-Object Package | ForEach-Object { $_.Package + '=' + $_.Name }) -join '|')
+        Test-Case 'each read from its own package folder, with its hash' 'True|True' ('{0}|{1}' -f ($found[0].Source -eq (Join-Path $cache 'lib\1.0.0\THIRD-PARTY-NOTICES.TXT')), ($found[0].Hash -match '^[0-9A-F]{64}$'))
+        $thrown = ''
+        try { Get-PackageNotices -AssetsRecords @($diskJson.Replace('"path":"plain/3.0.0"', '"path":"gone/3.0.0"') | ConvertFrom-Json) -FileNames @('Plain.dll') | Out-Null } catch { $thrown = $_.Exception.Message }
+        Test-Case 'a package whose folder is gone from the cache stops the build' $true ($thrown.Contains('Plain/3.0.0'))
+    }
+    finally { if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force } }
 
     Write-Host ''
     Write-Host '== the output directory =='
@@ -1184,13 +1341,30 @@ if (-not $carriesNotices) {
 }
 else {
     $publishRoot = Join-Path $sourceDir 'publish'
+    # The packages' own notices (Q248 (a)): each distinct one, byte for byte, from the package cache
+    # this build restored from - found through the restore records the builds above left.
+    $assetsRecords = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter 'project.assets.json' |
+        Where-Object { -not $_.FullName.StartsWith($publishRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json })
+    $programNames = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | Where-Object { Test-ForeignProgramFile -RelativePath $_.Name } |
+        ForEach-Object { $_.Name -replace '\.deploy$', '' } | Sort-Object -Unique)
+    $plan = Get-NoticeCopyPlan -Notices @(Get-PackageNotices -AssetsRecords $assetsRecords -FileNames $programNames)
+    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + ' (Q248 (a)).') }
+    $noticesOut = Join-Path $publishRoot $PackageNoticesFolder
+    foreach ($c in $plan.Copies) {
+        New-Item -ItemType Directory -Force -Path $noticesOut | Out-Null
+        $copy = Join-Path $noticesOut $c.Name
+        Copy-Item -LiteralPath $c.Source -Destination $copy -Force
+        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $c.Hash) { throw "The copy of $($c.Source) at $copy is not the package's file." }
+        Say ('  {0}\{1} - the notice {2} package(s) carry: {3}' -f $PackageNoticesFolder, $c.Name, @($c.Packages).Count, (@($c.Packages) -join ', '))
+    }
     $payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
     $unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
     if ($unnoticed.Count -gt 0) {
-        throw ("REFUSING TO BUILD: the installer would carry {0} program file(s) that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder, with its package's licence reproduced in full (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full (Q218 (a)), a package's own notice with the packages that carry it (Q248 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
     }
     $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
-    Say "  OK  $($foreign.Count) program file(s) of other makers, every one named there with its licence"
+    Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there"
 }
 
 # ---------------------------------------------------------------------------------------------
