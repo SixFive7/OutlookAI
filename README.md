@@ -237,6 +237,17 @@ It also stands down and reports instead of guessing: when Claude Code is not ins
 - the status line in the **Mail server in Claude Code** section of the [OutlookAI Settings](#outlook-tuning-and-settings) dialog, in plain language, with **Apply now** to re-check
 - the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom`, `registeredCommand`, plus what the add-in last recorded (`addInStatus`, `addInHealed`, `addInLastReconcileUtc`, `addInResolvedServerPath`). The status is computed by comparing the registered command against the executable the server is actually running from, so drift is visible even when the add-in has never reconciled. `outlook_health` only ever reports on the file — repairing it is the add-in's job.
 
+**The ChatGPT app (Codex): registered for you, the way BrowserAI does it.** Setup registers the server in Codex, the ChatGPT app's agent, for your Windows user, on every install and every update - the maintainer's decision of 2026-12-15 (Q246). It does that through RegisterAI, the maintainer's own registrar, which ships with OutlookAI (`%LOCALAPPDATA%\OutlookAI\Setup\RegisterAI\RegisterAI.exe`): RegisterAI makes the change with Codex's own `codex mcp add`, reads the entry back, and never edits Codex's configuration file itself.
+
+- An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path, because Codex expands no variable in a command.
+- An entry of OutlookAI's that names an older install is pointed at this one. One that already names this install is left exactly as it is, with any timeouts or tool approvals you set on it.
+- An `outlookai` entry OutlookAI did not write is never adopted, overwritten or removed.
+- Uninstalling removes OutlookAI's entry, and only that one.
+- The **ChatGPT** tab of [OutlookAI Settings](#outlook-tuning-and-settings) shows what Codex holds, with **Register**, **Remove** and **Check again**. Remove lasts until the next install or update, which registers the server again.
+- A conversation already open in Codex does not see a change; a new one does.
+
+Two things the registration does not set, because RegisterAI cannot yet: Codex's tool approval mode, so Codex asks before each OutlookAI tool until you choose to always allow it; and Codex's timeouts, which stay at Codex's defaults - by its documentation 10 seconds to start and 60 seconds per tool. A search across a large mailbox can take longer than 60 seconds, and Codex then stops waiting for it. A machine without the server's .NET runtime registers nothing in Codex until the runtime is there. Each change is recorded, and `outlook_health` reports what each app holds in its `registration.registerAi` block.
+
 **Updates and running server processes.** Claude Code spawns one server process per agent session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A session whose server was stopped simply spawns a fresh one on its next mail call; nothing is persisted in the server process, so nothing is lost.
 
 **Developer setup (secondary path)** — building the server from source and pointing Claude Code at the build output still works and is what contributors do. It needs the .NET 11 SDK:

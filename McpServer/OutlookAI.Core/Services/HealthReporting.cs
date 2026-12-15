@@ -623,6 +623,91 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// The registration.registerAi block (Q246): what RegisterAI reads each app to hold under
+        /// OutlookAI's name - through its <c>status</c>, which writes nothing - and the record of the
+        /// last pass in Codex. The install folder is the one setup recorded, else the one this server
+        /// runs from when it sits in an install's <c>McpServer</c> folder; RegisterAI is looked for
+        /// there and nowhere else. Never throws; a RegisterAI that could not be asked is reported as
+        /// such, never as "nothing registered".
+        /// </summary>
+        public static RegisterAiHealthView ReadRegisterAi(string? runningFrom)
+        {
+            string? installDir = McpClientRegistrar.InstalledDirectory() ?? InstallDirOf(runningFrom);
+            return ReadRegisterAi(
+                installDir,
+                installDir == null ? null : RegisterAiTool.Under(installDir),
+                McpClientRecord.Read(McpClients.Codex));
+        }
+
+        /// <summary>The block from its three inputs (pure but for the tool's own run, T1-pinned with a fake tool).</summary>
+        public static RegisterAiHealthView ReadRegisterAi(string? installDir, IRegisterAi? tool, McpClientPassReport? codexLastPass)
+        {
+            var view = new RegisterAiHealthView
+            {
+                InstallDir = installDir,
+                CodexLastPass = codexLastPass == null ? null : new RegisterAiPassHealthView
+                {
+                    Pass = McpClientPassReport.Word(codexLastPass.Pass),
+                    Outcome = McpClientPassReport.Word(codexLastPass.Outcome),
+                    Action = codexLastPass.Action,
+                    Detail = codexLastPass.Detail,
+                    Command = codexLastPass.Command,
+                    Utc = codexLastPass.Utc == default(DateTime) ? null : DateTime.SpecifyKind(codexLastPass.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                },
+            };
+
+            if (installDir == null || tool == null)
+            {
+                view.Problem = "no installed OutlookAI was found (setup records its folder as InstallDir under HKCU\\"
+                    + Contract.AppKeyPath + "), so RegisterAI was not asked";
+                return view;
+            }
+
+            view.Path = tool.Executable;
+            McpClientStatusReading reading = McpClientRegistrar.ReadStatus(installDir, tool);
+            view.Answered = reading.Answered;
+            view.Problem = reading.Problem;
+            if (reading.Answered)
+            {
+                view.Clients = reading.Readings
+                    .Select(r => new RegisterAiClientHealthView
+                    {
+                        Client = r.Client,
+                        State = r.State,
+                        Command = r.Command,
+                        ResolvesTo = r.ResolvesTo,
+                        ClientPath = r.ClientPath,
+                        Error = r.Error,
+                        Advice = r.AdviceCodes.Count > 0 ? r.AdviceCodes : null,
+                    })
+                    .ToList();
+            }
+
+            return view;
+        }
+
+        /// <summary>
+        /// The install folder a server path sits in: <c>{app}</c> for <c>{app}\McpServer\OutlookAI.McpServer.exe</c>,
+        /// and null for a server anywhere else - a developer build's output, say.
+        /// </summary>
+        public static string? InstallDirOf(string? serverPath)
+        {
+            if (string.IsNullOrWhiteSpace(serverPath))
+                return null;
+            try
+            {
+                string? folder = Path.GetDirectoryName(serverPath);
+                if (folder == null || !string.Equals(Path.GetFileName(folder), "McpServer", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                return Path.GetDirectoryName(folder);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// mcpServers.outlookai.command from ~/.claude.json. <paramref name="readable"/> is
         /// false only when the file exists but could not be read or understood - an absent
         /// file is perfectly readable and simply has no entry.

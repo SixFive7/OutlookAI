@@ -187,6 +187,9 @@
       * so is the helper that sets up the server's private .NET runtime, OutlookAI.RuntimeSetup,
         into publish\RuntimeSetup - for .NET Framework 4.8, because it runs before any .NET 11 is on
         the machine - and its executable must carry the version too (Q172, 2026-11-18);
+      * and RegisterAI, the maintainer's own registrar, which that helper runs to register the
+        server in the ChatGPT app's Codex (Q246, 2026-12-15), is copied into publish\RegisterAI from
+        the staged media -RegisterAiPath names, held to its pinned SHA-256 and length first;
       * it stops at the UNSIGNED installer: no guest manifest, no AddIn.zip. Signing the installer
         and publishing it are Tools/Publish-Release.ps1's.
 
@@ -221,6 +224,11 @@
     The staged VSTO runtime redistributable. Default: .work/media/vstor_redist.exe, the place
     Testbed/MEDIA.md declares. Identified by hash, copied into the build tree for the installer
     compile, never downloaded.
+
+.PARAMETER RegisterAiPath
+    The staged RegisterAI.exe (Q246). Default: .work/media/RegisterAI.exe, the place Testbed/MEDIA.md
+    declares. Identified by hash and length, copied into publish\RegisterAI for a build that carries
+    the server (the release, -WithServer), never downloaded. A build without the server needs none.
 
 .PARAMETER MSBuildPath
     MSBuild.exe to use. Default: found with vswhere, from a Visual Studio that has the Office
@@ -265,6 +273,7 @@ param(
     [string] $OutDir,
     [string] $Ref = 'HEAD',
     [string] $VstoRuntimePath,
+    [string] $RegisterAiPath,
     [string] $MSBuildPath,
     [string] $IsccPath,
     [string] $Version = '99.99.99.0',
@@ -301,6 +310,20 @@ if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScri
 $VstoRuntimeSha256 = 'CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18'
 $VstoRuntimeBytes  = 41828424
 $VstoRuntimeSource = 'https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe'
+
+# RegisterAI, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as browserai"):
+# setup's helper runs it to register the mail server in the ChatGPT app's Codex. Staged media like the
+# VSTO runtime - never downloaded by a build - at the version and SHA-256 its release's own SHA256SUMS
+# lists, which GitHub's asset digest and the file itself matched on 2026-12-15 (Testbed/MEDIA.md). A new
+# version is a deliberate edit of these four values from that release's SHA256SUMS.
+$RegisterAiVersion = '0.3.0'
+$RegisterAiSha256  = '4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D'
+$RegisterAiBytes   = 2765824
+$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.3.0/RegisterAI.exe'
+# Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
+# RegisterAiTool.Under looks for it (T1 InstallerCodexRegistrationTests holds the two together).
+$RegisterAiPublishFolder = 'RegisterAI'
+$RegisterAiFileName = 'RegisterAI.exe'
 
 $StandInSentinel = 'TESTBED-NO-HOST-WRITE'
 # The throwaway signing certificate's subject: what a testbed build signs with, and the one thing
@@ -676,6 +699,12 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Test-Case 'into publish\RuntimeSetup, where Installer.iss runs it from' $true ($setupArgs -contains 'C:\b\source\publish\RuntimeSetup')
     Test-Case 'with no runtime identifier - a .NET Framework executable has none' $false (($setupArgs -contains '-r') -or (($setupArgs -join ' ').Contains('--self-contained')))
     Test-Case 'the executable Installer.iss runs' $true ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss')).Contains("{app}\RuntimeSetup\$RuntimeSetupExecutable"))
+    Test-Case 'the staged RegisterAI that matches the pin is accepted' $true ($null -eq (Get-RegisterAiMediaProblem -Exists $true -Path 'C:\m\RegisterAI.exe' -Sha256 $RegisterAiSha256 -Bytes $RegisterAiBytes))
+    $missing = [string](Get-RegisterAiMediaProblem -Exists $false -Path 'C:\m\RegisterAI.exe' -Sha256 '' -Bytes 0)
+    Test-Case 'a RegisterAI that is not staged is refused, saying where it comes from' $true ($missing.Contains('NOT STAGED: C:\m\RegisterAI.exe') -and $missing.Contains($RegisterAiSource))
+    Test-Case 'one with another hash is refused, naming both' $true ([string](Get-RegisterAiMediaProblem -Exists $true -Path 'C:\m\RegisterAI.exe' -Sha256 ('0' * 64) -Bytes $RegisterAiBytes)).Contains($RegisterAiSha256)
+    Test-Case 'and one of another length' $true ([string](Get-RegisterAiMediaProblem -Exists $true -Path 'C:\m\RegisterAI.exe' -Sha256 $RegisterAiSha256 -Bytes 1)).Contains('not the pinned file')
+    Test-Case 'the pin is a SHA-256 and the source names its version' $true (($RegisterAiSha256 -match '^[0-9A-F]{64}$') -and $RegisterAiSource.Contains("/v$RegisterAiVersion/"))
 
     Write-Host ''
     Write-Host '== the output directory =='
@@ -724,6 +753,34 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 # =============================================================================================
 # I/O
 # =============================================================================================
+
+# What is wrong with the staged RegisterAI, or $null when it is the pinned file (Q246). Pure, so -SelfTest
+# holds the refusal's words: a missing file names where it comes from, a wrong one names both hashes.
+function Get-RegisterAiMediaProblem {
+    param([bool] $Exists, [string] $Path, [string] $Sha256, [long] $Bytes)
+    if (-not $Exists) {
+        return @"
+NOT STAGED: $Path
+
+This is a PRECONDITION, not an artefact - nothing here produces it and nothing here downloads it.
+It is RegisterAI $RegisterAiVersion, the maintainer's own registrar, which setup runs to register the
+mail server in the ChatGPT app's Codex (Q246). Get it from
+    $RegisterAiSource
+check it against the SHA256SUMS published beside it, put it there (or pass -RegisterAiPath), and
+re-run. Testbed/MEDIA.md declares it.
+"@
+    }
+    if ($Sha256 -ne $RegisterAiSha256 -or $Bytes -ne $RegisterAiBytes) {
+        return @"
+The staged RegisterAI is not the pinned file.
+
+  expected  $RegisterAiSha256, $RegisterAiBytes bytes (RegisterAI $RegisterAiVersion)
+  actual    $Sha256, $Bytes bytes
+  file      $Path
+"@
+    }
+    return $null
+}
 
 function Resolve-Iscc {
     if ($IsccPath) {
@@ -814,6 +871,7 @@ if ($Release) {
 
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-addin-payload' }
 if (-not $VstoRuntimePath) { $VstoRuntimePath = Join-Path $RepoRoot '.work\media\vstor_redist.exe' }
+if (-not $RegisterAiPath) { $RegisterAiPath = Join-Path $RepoRoot '.work\media\RegisterAI.exe' }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 $outDirProblem = Get-MSBuildPathProblem $OutDir
 if ($outDirProblem) { throw "REFUSING: $outDirProblem. Nothing was created, signed or built." }
@@ -887,6 +945,22 @@ $vstoSignature = Get-AuthenticodeSignature -LiteralPath $VstoRuntimePath
 Say "  $VstoRuntimePath"
 Say "  sha256 $vstoHash, $vstoLength bytes - MATCHES the pin"
 Say "  signed $($vstoSignature.Status) by $($vstoSignature.SignerCertificate.Subject)"
+
+if ($Release -or $WithServer) {
+    Say ''
+    Say '== Media: RegisterAI (Q246) =='
+    $registerAiExists = Test-Path -LiteralPath $RegisterAiPath -PathType Leaf
+    $registerAiHash = ''
+    $registerAiLength = 0
+    if ($registerAiExists) {
+        $registerAiHash = (Get-FileHash -LiteralPath $RegisterAiPath -Algorithm SHA256).Hash
+        $registerAiLength = (Get-Item -LiteralPath $RegisterAiPath).Length
+    }
+    $registerAiProblem = Get-RegisterAiMediaProblem -Exists $registerAiExists -Path $RegisterAiPath -Sha256 $registerAiHash -Bytes $registerAiLength
+    if ($registerAiProblem) { throw $registerAiProblem }
+    Say "  $RegisterAiPath"
+    Say "  sha256 $registerAiHash, $registerAiLength bytes - MATCHES the pin (RegisterAI $RegisterAiVersion)"
+}
 
 # ---------------------------------------------------------------------------------------------
 Say ''
@@ -1116,6 +1190,13 @@ if ($Release -or $WithServer) {
     $setupStamped = (Get-Item -LiteralPath $setupExe).VersionInfo.FileVersion
     if ($setupStamped -ne $Version) { throw "$RuntimeSetupExecutable is stamped $setupStamped, not $Version." }
     Say "  $RuntimeSetupExecutable $setupStamped"
+
+    # RegisterAI, which that helper runs (Q246): the staged file, checked again once copied.
+    $registerAiOut = New-Item -ItemType Directory -Force -Path (Join-Path $sourceDir ('publish\' + $RegisterAiPublishFolder))
+    $registerAiCopy = Join-Path $registerAiOut.FullName $RegisterAiFileName
+    Copy-Item -LiteralPath $RegisterAiPath -Destination $registerAiCopy -Force
+    if ((Get-FileHash -LiteralPath $registerAiCopy -Algorithm SHA256).Hash -ne $RegisterAiSha256) { throw "The copy of RegisterAI at $registerAiCopy does not hash to the pin." }
+    Say "  $RegisterAiPublishFolder\$RegisterAiFileName $RegisterAiVersion"
     $payloadMb = [math]::Round((Get-ChildItem -LiteralPath (Join-Path $sourceDir 'publish') -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 2)
     Say "  total uncompressed payload $payloadMb MB"
 }
@@ -1189,6 +1270,14 @@ $manifest = [ordered]@{
 }
 foreach ($rel in $ContractFiles) {
     $manifest.contract[$rel] = (Get-FileHash -LiteralPath (Join-Path $sourceDir ($rel.Replace('/', '\'))) -Algorithm SHA256).Hash
+}
+if ($WithServer) {
+    $manifest['registerAi'] = [ordered]@{
+        file    = "$RegisterAiPublishFolder\$RegisterAiFileName"
+        version = $RegisterAiVersion
+        sha256  = $RegisterAiSha256
+        bytes   = $RegisterAiBytes
+    }
 }
 $shape = Test-PayloadManifestShape ([pscustomobject]($manifest | ConvertTo-Json -Depth 6 | ConvertFrom-Json)) $VstoRuntimeSha256 $ContractFiles
 if ($shape.Count -gt 0) { throw ('The manifest this script just built is malformed: ' + ($shape -join '; ')) }

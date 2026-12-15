@@ -264,6 +264,27 @@ What differs from user scope:
 
 The CLI equivalent is `claude mcp add --scope project outlookai -- "<absolute path to the exe>"`, which is what the dialog's **Copy CLI command** puts on the clipboard. That one deliberately names the real path rather than `${LOCALAPPDATA}`: PowerShell expands `${NAME}` itself, quoted or not, so the portable spelling would reach the CLI blanked out. Claude Code expands it when it *reads* the file, which is exactly why the file the button writes may use it and a shell command may not.
 
+### Codex, the ChatGPT app's agent (Q246, decided by the maintainer 2026-12-15)
+
+His words: *"do it the same as browserai"*. So OutlookAI registers in Codex the way BrowserAI does: through **RegisterAI**, his own registrar, which ships with OutlookAI at `{app}\RegisterAI\RegisterAI.exe` (staged media, `Testbed/MEDIA.md`). RegisterAI makes every change with Codex's own `codex mcp add` and `codex mcp remove`, reads the entry back with `codex mcp list --json`, and never edits `config.toml` itself. What is OutlookAI's is `McpServer/OutlookAI.Core/AddIn/McpClientRegistrar.cs`: the install folder that makes an entry ours (`--owned-root {app}`), the command each pass hands over (the server's full path - Codex expands no variable in a command), when a pass may run, and the sentences.
+
+| When | Who runs it | What it asks RegisterAI |
+|---|---|---|
+| Install, and every update (the updater runs setup again, silently) | `Installer.iss` at `ssPostInstall`, after the runtime step: `{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe --register-codex install\|update` | `register --name outlookai --client codex --scope user --owned-root {app} --timeout 30 -- {app}\McpServer\OutlookAI.McpServer.exe` |
+| Uninstall, before the files go | `Installer.iss` at `usUninstall`: the same helper, `--unregister-codex` | `unregister`, the same options |
+| OutlookAI Settings, ChatGPT tab | the add-in, on the thread pool | **Register**: the same `register`; **Remove**: the same `unregister`; **Check again**: `status` |
+| `outlook_health` | the server | `status --name outlookai --owned-root {app} --timeout 10` |
+
+- **The rules are RegisterAI's state-by-verb table** (its `docs/contract.md`): an absent entry is added; an entry of ours that names another file - an older install's - is replaced; one that names this install is left exactly as it is; an entry OutlookAI did not write is refused (exit 3) and never touched; an unreadable configuration is refused (exit 4); no Codex for this user is `client-not-found` (exit 5), which is not a failure. Unregister removes only an entry of ours.
+- **No pass ever passes `--replace`**, where BrowserAI's page does for its Register. `codex mcp add` builds a fresh entry, so a rewrite drops whatever a person set on it: measured 2026-12-15 at codex-cli 0.166.0-alpha.6, an add over the entry and a remove-and-add both dropped `startup_timeout_sec`, `tool_timeout_sec`, `default_tools_approval_mode` and a `[mcp_servers.outlookai.tools.send]` table. A current entry needs no rewrite. A stale one is replaced, and loses them.
+- **`status` passes the install folder alone**, no command after `--`: with the absolute command, RegisterAI reads the add-in's `${LOCALAPPDATA}/...` entry for Claude Code as `ours-stale` (measured 2026-12-15); with the folder alone, `ours`.
+- **Registering needs the server and its runtime.** Without `{app}\McpServer\OutlookAI.McpServer.exe`, or without a .NET 11 runtime it can start on (`ServerDotnetRuntime.IsAvailable`), a pass runs nothing (`not_attempted`) - the same reason the add-in holds Claude Code's entry back: a server that cannot start fails in every new conversation. Removing needs neither.
+- **RegisterAI is never ended.** Every run hands it its own `--timeout` a little under the wait - 30 s and 32 s for a pass, 10 s and 12 s for `status` - and a run whose wait runs out anyway is abandoned and finishes on its own (`RegisterAiTool`): ended inside the call that starts a client, RegisterAI leaves that client suspended for good (BrowserAI's measurement of 2026-11-18, 10 of 10).
+- **Remove lasts until the next install or update**, which registers again: BrowserAI's rule, and the opposite of the add-in's Claude Code rule, which asks. A conversation already open in Codex does not see a change; a new one does.
+- **Not set, because RegisterAI 0.3.0 cannot**: Codex's tool approval mode (`default_tools_approval_mode`), so Codex asks before each tool until the person chooses to always allow it, and its timeouts, which stay Codex's defaults - by its documentation 10 s to start and 60 s per tool. A `search` whose freshness sweep covers a large profile can run longer than 60 s (its own budget is 600 s), and Codex then stops waiting for the answer while the server finishes the call.
+
+Every pass is recorded under `HKCU\Software\OutlookAI\Mcp\Clients\codex` (`LastPass`, `LastOutcome`, `LastAction`, `LastDetail`, `LastCommand`, `LastPassUtc`) by `McpClientRecord`, for the Settings tab and `outlook_health`; nothing decides anything from it. Passes: `install`, `update`, `uninstall`, `settings_register` and `settings_remove`. Outcomes: `registered`, `already_registered`, `unregistered`, `nothing_to_unregister`, `client_not_found`, `refused`, `failed` and `not_attempted`. Setup's helper turns them into exit codes - 0 for the first five, 20 refused, 21 failed, 22 not attempted - and setup logs them.
+
 ### Developer setup (secondary path)
 
 Building the server and registering the build output by hand still works, and is what contributors do during development and soak:
@@ -356,6 +377,17 @@ The **`registration`** block (Phase 8, `HealthReporting.ReadMcpRegistration`) an
 | `runningFrom` | The executable hosting this process (`CurrentProcessPath()` — not `Environment.ProcessPath`, which does not exist on the net48 target Core also compiles for) |
 | `registeredCommand` | `mcpServers.outlookai.command` as read from `~/.claude.json`, verbatim — including a `${LOCALAPPDATA}/…` form, which `status` expands before comparing (`HealthReporting.ExpandEnvironmentReferences`, the read-side twin of the add-in's writer) |
 | `addInStatus`, `addInHealed`, `addInLastReconcileUtc`, `addInResolvedServerPath` | What the add-in's last reconcile recorded under `HKCU\Software\OutlookAI\Mcp`; null when the add-in has never run one |
+| `registerAi` | RegisterAI's own reading of every app's entry, and the last pass in Codex (Q246; the table below) |
+
+The **`registration.registerAi`** block (`HealthReporting.ReadRegisterAi`) runs RegisterAI's `status`, which writes nothing, about a second (0.7 to 0.9 s measured on 2026-12-15), at most its own 10 s:
+
+| Field | Meaning |
+|---|---|
+| `path` | The RegisterAI that was asked, `{install folder}\RegisterAI\RegisterAI.exe`; absent when no install folder was found |
+| `installDir` | The install folder an entry is judged OutlookAI's by: setup's `InstallDir`, else the folder above the `McpServer` folder this server runs from |
+| `answered`, `problem` | Whether RegisterAI answered, and why not. Not answered means nothing is known about any app - which is not "nothing registered" |
+| `clients` | One row per app: `client` (`claude-code`, `codex`), `state` (`ours`, `ours-stale`, `foreign`, `absent`, `unreadable`, `unknown`), `command` as written, `resolvesTo`, `clientPath`, `error`, `advice` (RegisterAI's codes) |
+| `codexLastPass` | The record of the last pass in Codex: `pass`, `outcome`, `action` (RegisterAI's own word), `detail`, `command`, `utc` - the words are listed under "Codex, the ChatGPT app's agent" above |
 
 `status` is computed by comparing `registeredCommand` against `runningFrom` (path comparison, not string comparison — casing and separators may differ for the same file), so drift is visible **even when the add-in has never reconciled**, and the two halves of the block can legitimately disagree: that disagreement is the signal. Health only ever *reports* on `~/.claude.json` — it never reads it for writing and never repairs it. Repair is the add-in's job.
 
