@@ -461,8 +461,6 @@ $SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search' 
 $CrawlRulesKey           = 'SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules'
 $SupportedOffice         = @('16.0', '17.0', '15.0')                              # Core's AddIn/OfficeVersions.cs, same order
 $ManifestFileName        = 'addin-payload.json'
-$StatusAwaitingChoice    = 'awaiting_choice'                                      # McpRegistrationService
-$StatusNoClaude          = 'claude_code_not_installed'
 
 # What the live tests read, and which test fails when it is wrong. Printed by -Verify, pinned by
 # -SelfTest against HealthReporting.cs and the two tests.
@@ -662,14 +660,6 @@ function Compare-InteractionFacts {
     return $changes
 }
 
-function Get-McpStatusProblem {
-    param([string] $Status)
-    if ($Status -eq $StatusAwaitingChoice) {
-        return "The add-in has a Claude Code registration QUESTION pending ($StatusAwaitingChoice). It surfaces as a MODAL dialog the next time an Outlook window is visible - in the middle of an InteractiveDesktop test. On a guest it means Claude Code is installed here; decide it once in OutlookAI Settings."
-    }
-    return $null
-}
-
 # Core's AddIn/OfficeVersions.cs: the first of 16.0, 17.0, 15.0 whose Outlook key is a REAL hive -
 # at least one value, or a subkey other than the Resiliency shell our own installer creates under
 # every major.
@@ -703,7 +693,6 @@ function Get-AddInVerdict {
     $problems += @($Facts.RuntimeProblems)
     $problems += @($Facts.ContractProblems)
     if ($Facts.DisabledItemHit) { $problems += "Outlook's Resiliency\DisabledItems names the add-in: Outlook hard-disabled it after a crash." }
-    if ($Facts.McpProblem) { $problems += $Facts.McpProblem }
     if ($Facts.InstallRecordProblem) { $problems += $Facts.InstallRecordProblem }
     $problems += @($Facts.ComProblems)
     $notes += @($Facts.Notes)
@@ -825,8 +814,9 @@ function Get-UnappliedTuning {
 
 # Has the build -Phase Install put here STARTED since, while its tuning reconcile has not finished
 # since? The add-in has two startup markers: Tuning\LastReconcileUtc, the tuning reconcile's last
-# write, and Mcp\LastReconcileUtc, which its registration reconcile writes at every start, failed or
-# not (McpRegistrationService.Reconcile). The second newer than the install and the first not means
+# write, and Mcp\LastReconcileUtc, which it writes at every start once its reconcile of the apps'
+# registrations is done, failed or not (McpRegistrationService.ReconcileClients; until 2026-12-15 its
+# registration reconcile of Claude Code). The second newer than the install and the first not means
 # the build RAN and its tuning reconcile stopped part-way - BROKEN, never INSTALLED-NEVER-RAN, which
 # is what -Verify said when it read the tuning marker alone. MEASURED 2026-10-03 on
 # OutlookAI-Unindexed (the first guest run of the two phases): a NOT elevated Outlook loaded the
@@ -894,10 +884,9 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningNeedsAdministratorValueName = "NeedsAdministrator";'; Why = 'NeedsAdministrator is reported (Q128)' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'string? needsAdministrator = readValue(Contract.TuningNeedsAdministratorValueName) as string;'; Why = 'and read as a string, as here' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpKeyPath = AppKeyPath + @"\Mcp";'; Why = 'the registration status is read here' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpStatusValueName = "Status";'; Why = 'awaiting_choice is read from Status' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'the add-in''s second startup marker, Mcp\LastReconcileUtc' }
-        @{ File = 'Services\McpRegistrationService.cs'; Needle = 'snap.LastReconcileUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);'; Why = 'written at every reconcile, failed or not, as a round-trip UTC time' }
-        @{ File = 'ThisAddIn.cs'; Needle = 'try { McpRegistrationService.Reconcile(); }'; Why = 'and that reconcile runs at every startup' }
+        @{ File = 'Services\McpRegistrationService.cs'; Needle = 'key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);'; Why = 'written at every start, once the reconcile of the apps is done, failed or not, as a round-trip UTC time' }
+        @{ File = 'ThisAddIn.cs'; Needle = 'try { McpRegistrationService.ReconcileClients(OutlookAI.Core.AddIn.McpClientPass.Launch); }'; Why = 'and that reconcile runs at every startup' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string DesiredKeyPath = TuningKeyPath + @"\Desired";'; Why = 'the tuning walk is read from Tuning\Desired' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string AppliedKeyPath = TuningKeyPath + @"\Applied";'; Why = 'and Tuning\Applied' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on (Q128)' }
@@ -910,7 +899,6 @@ function Get-ContractChecks {
         @{ File = 'Services\OutlookTuningService.cs'; Needle = 'TuningReconciler.Reconcile(Store, Catalog, isStartup, DateTime.UtcNow);'; Why = 'stamped with the time of THIS reconcile' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public static readonly string[] Supported = { "16.0", "17.0", "15.0" };'; Why = 'the Office majors, in detection order' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public const string InstallerFootprintSubKeyName = "Resiliency";'; Why = 'a hive holding only Resiliency is not a real Outlook' }
-        @{ File = 'Services\McpRegistrationService.cs'; Needle = 'internal const string StatusAwaitingChoice = "awaiting_choice";'; Why = 'a pending registration question' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"'; Why = 'the registration this verifies' }
         @{ File = 'Installer.iss'; Needle = 'ValueName: "LoadBehavior"; ValueData: "3"'; Why = 'LoadBehavior 3' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\OutlookAI"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"'; Why = 'InstallDir locates {app}' }
@@ -1314,15 +1302,11 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
     Assert-SelfTestEqual '17.0 is tried before 15.0' '17.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '15.0' = @{ Values = @('a'); SubKeys = @() } })
 
-    Write-Host ''
-    Write-Host '== the registration question =='
-    Assert-SelfTestEqual 'a pending question is a problem' $true ([bool](Get-McpStatusProblem $StatusAwaitingChoice))
-    Assert-SelfTestEqual 'no Claude Code on the guest is not' $null (Get-McpStatusProblem $StatusNoClaude)
 
     Write-Host ''
     Write-Host '== the verdict =='
     $installedFacts = @{ Installed = $true; RegistrationProblems = @(); FileProblems = @(); TrustProblems = @(); RuntimeProblems = @(); ContractProblems = @()
-                         DisabledItemHit = $false; McpProblem = $null; ComProblems = @(); Notes = @(); Tuning = (Get-TuningView $good); RequireFresh = $false; Fresh = $false; FreshReason = ''
+                         DisabledItemHit = $false; ComProblems = @(); Notes = @(); Tuning = (Get-TuningView $good); RequireFresh = $false; Fresh = $false; FreshReason = ''
                          InstallRecordProblem = $null; RanSinceInstall = $null; RanSinceInstallReason = ''; ForbidReady = $false }
     $r = Get-AddInVerdict ([pscustomobject]$installedFacts)
     Assert-SelfTestEqual 'everything in place is READY' $VerdictReady $r.Verdict
@@ -1453,8 +1437,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'installed and trusted, never ran: go' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
     $pf = $installedFacts.Clone(); $bad = $good.Clone(); $bad['Enabled'] = (V 'DWord' 0); $pf.Tuning = (Get-TuningView $bad)
     Assert-SelfTestEqual 'a state the tests would fail on does not stop it - rewriting that is the point' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
-    $pf = $installedFacts.Clone(); $pf.ContractProblems = @('contract drift'); $pf.McpProblem = 'a pending question'
-    Assert-SelfTestEqual 'nor do contract drift and a pending question - the verdict reports both' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
+    $pf = $installedFacts.Clone(); $pf.ContractProblems = @('contract drift')
+    Assert-SelfTestEqual 'nor does contract drift - the verdict reports it' $null (Get-FirstRunPreflight ([pscustomobject]$pf))
     $pf = $installedFacts.Clone(); $pf.TrustProblems = @('no trust entry')
     $x = Get-FirstRunPreflight ([pscustomobject]$pf)
     Assert-SelfTestEqual 'untrusted stops it - the start would put the trust prompt on the console' $VerdictBroken $x.Verdict
@@ -1597,7 +1581,7 @@ function Get-AddInFacts {
     param([bool] $RequireFresh, [DateTime] $StartedUtc, $Payload, $InstallRecord, [string] $InstallRecordProblem)
     $facts = [ordered]@{
         Installed = $false; RegistrationProblems = @(); FileProblems = @(); TrustProblems = @(); RuntimeProblems = @()
-        ContractProblems = @(); DisabledItemHit = $false; McpProblem = $null; ComProblems = @(); Notes = @()
+        ContractProblems = @(); DisabledItemHit = $false; ComProblems = @(); Notes = @()
         Tuning = $null; RequireFresh = $RequireFresh; Fresh = $false; FreshReason = ''
         InstallRecordProblem = $InstallRecordProblem; RanSinceInstall = $null; RanSinceInstallReason = ''; ForbidReady = $false
         StartedSinceInstall = $null; StartedSinceInstallAt = ''; TuningDesiredCount = 0; TuningUnapplied = @()
@@ -1680,14 +1664,13 @@ function Get-AddInFacts {
         $facts.Notes += "no DoNotDisableAddinList entry for $AddinName under Office $office - Outlook may disable it after a slow start (the installer normally writes one)."
     }
 
-    # The registration question.
+    # The add-in's second startup marker: written at every start, once its reconcile of the apps'
+    # registrations is done (Q250, Q252). Until 2026-12-15 this also read a pending Claude Code
+    # registration question; the add-in asks none any more.
     $mcp = Get-HkcuValues $McpKey
-    $mcpStatus = $null
-    if ($mcp -and $mcp['Status']) { $mcpStatus = [string]$mcp['Status'].Data }
     $mcpReconciled = ''
     if ($mcp -and $mcp[$McpReconcileValue]) { $mcpReconciled = [string]$mcp[$McpReconcileValue].Data }
-    Say "  registration question status: $mcpStatus  (its reconcile, at every start: $mcpReconciled)"
-    $facts.McpProblem = Get-McpStatusProblem $mcpStatus
+    Say "  registration reconcile, at every start: $mcpReconciled"
 
     # The Search POLICY value that leaves LiveUiSearchBackendTests nothing to flip.
     $sp = Get-HkcuValues "Software\Policies\Microsoft\Office\$office\Outlook\Search"

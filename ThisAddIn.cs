@@ -136,29 +136,22 @@ namespace OutlookAI
             try { OutlookTuningService.ReconcileOnStartup(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Tuning reconcile: " + ex.Message); }
 
-            // Where the registration reconcile below sends a question it cannot answer on its
-            // own. Installed BEFORE the reconcile starts, so a first run has somewhere to ask;
-            // nothing is shown from here — the prompt waits for startup to settle and appears
-            // only if this Outlook has a window a human can see (it deliberately does not, when
-            // it was autostarted in the background for an agent session).
-            try { TaskPane.McpRegistrationPrompt.Install(); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP prompt install: " + ex.Message); }
-
-            // Keep Claude Code's MCP registration pointing at the installed mail server, and
-            // heal it when it drifts (a developer build output, or a path from an older
-            // install). Off the UI thread, unlike the tuning reconcile above: this one reads
-            // and may rewrite a file in the user profile, and Outlook startup must not wait
-            // on disk. It touches no COM and no Outlook object model, so running it on a
-            // worker thread does not disturb the add-in's COM ownership rules.
+            // Keep the mail server registered in Claude Code and the ChatGPT app as OutlookAI
+            // Settings say, at every Outlook start - the maintainer's "re-done if need be on every
+            // install, update and launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the
+            // tuning reconcile above: it runs RegisterAI, which reads both apps and writes only where
+            // an entry differs, and Outlook startup must not wait on it. It touches no COM and no
+            // Outlook object model, so running it on a worker thread does not disturb the add-in's
+            // COM ownership rules.
             try
             {
                 System.Threading.Tasks.Task.Run(() =>
                 {
-                    try { McpRegistrationService.Reconcile(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP registration reconcile: " + ex.Message); }
+                    try { McpRegistrationService.ReconcileClients(OutlookAI.Core.AddIn.McpClientPass.Launch); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile: " + ex.Message); }
                 });
             }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP registration reconcile start: " + ex.Message); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
             _inspectors = this.Application.Inspectors;
             _inspectors.NewInspector += Inspectors_NewInspector;
@@ -217,9 +210,6 @@ namespace OutlookAI
 
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
         {
-            try { TaskPane.McpRegistrationPrompt.Shutdown(); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP prompt shutdown: " + ex.Message); }
-
             try { SettingsDialog.CloseIfOpen(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Settings close on shutdown: " + ex.Message); }
 

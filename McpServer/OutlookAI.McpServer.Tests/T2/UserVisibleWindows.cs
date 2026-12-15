@@ -51,7 +51,7 @@ internal static class UserVisibleWindows
 
     /// <summary>
     /// Outlook's visible windows the count skips by their class - a tooltip or its shadow
-    /// (<see cref="McpRegistrationDecision.IsTooltipOrItsShadow"/>) - each read at once, wherever it stands.
+    /// (<see cref="NativeWindows.IsTooltipOrItsShadow"/>) - each read at once, wherever it stands.
     /// </summary>
     internal static IReadOnlyList<Window> SkippedByClass()
     {
@@ -59,7 +59,7 @@ internal static class UserVisibleWindows
         List<Window> windows = new List<Window>();
         foreach (ComposeSurface.WindowState w in ComposeSurface.SnapshotOutlookWindows())
         {
-            if (w.Visible && McpRegistrationDecision.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
+            if (w.Visible && NativeWindows.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
             {
                 windows.Add(Read(w.Handle, at));
             }

@@ -11,14 +11,17 @@ namespace OutlookAI.Core.AddIn
     /// <c>McpRegistrationService</c> so the paranoid parts can be pinned by the T1 unit suite
     /// (T1 McpConfigEditorTests), which exercises the one compiled copy the add-in loads: this
     /// file is OutlookAI.Core's, in the add-in namespace (Q163 (a)). Nothing here touches the
-    /// filesystem, the registry, Outlook or COM: every entry point takes text and returns text.
+    /// filesystem, the registry, Outlook or COM: every entry point takes text and returns text,
+    /// but for <see cref="UserConfigPath()"/>, which asks whether a file is there.
     ///
     /// Two files, one shape:
-    ///  - <c>~/.claude.json</c> — user scope, applies to every project of this user;
+    ///  - Claude Code's user configuration, <c>~/.claude.json</c> or its <c>.config.json</c> —
+    ///    every project of this user. Only READ here since 2026-12-15, by <c>outlook_health</c>:
+    ///    RegisterAI writes OutlookAI's entry, through Claude Code's own command line (Q250, Q252);
     ///  - a project's <c>.mcp.json</c> — committed to source control, and approved once
-    ///    per project by Claude Code before it is used.
-    /// Both carry a top-level <c>mcpServers</c> object, so one splice discipline serves
-    /// both, and it is the same discipline the user-scope reconcile has always used:
+    ///    per project by Claude Code before it is used; the settings dialog's button writes it.
+    /// Both carry a top-level <c>mcpServers</c> object, and the project file is spliced by the
+    /// discipline the add-in's user-scope writer used for <c>~/.claude.json</c> until that day:
     ///  - a file that does not PARSE is never edited — it is refused and reported, because
     ///    a truncating rewrite would cost the user everything else in that file;
     ///  - only our own member is re-rendered; every other byte is copied through, so no
@@ -138,16 +141,41 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Claude Code's user-scope configuration file, <c>~/.claude.json</c>: the one place its
-        /// path is built, for the add-in, which repairs the file, and <c>outlook_health</c>, which
-        /// reports on it. It reads where the user's profile folder is and touches no file.
+        /// Claude Code's user-scope configuration file, which <c>outlook_health</c> reports on: the one
+        /// place its path is built. Claude Code keeps its user configuration in <c>.config.json</c>
+        /// inside its configuration folder when that file exists, and otherwise in <c>.claude.json</c> -
+        /// inside <c>CLAUDE_CONFIG_DIR</c> when that is set, beside the profile when it is not. That is
+        /// RegisterAI's rule (its <c>ClientRules.ConfigFile</c>, read from Claude Code's own code at
+        /// 2.1.278), and since 2026-12-15 RegisterAI writes the entry, so health reads the file it writes:
+        /// measured that day, with <c>.config.json</c> there, Claude Code put the entry in it and left
+        /// <c>.claude.json</c> without one. It touches no file but to ask whether <c>.config.json</c> is there.
         /// </summary>
         public static string UserConfigPath()
         {
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                AddInServerContract.ClaudeConfigFileName);
+            return UserConfigPath(ProcessEnvironmentLookup(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), File.Exists);
         }
+
+        /// <summary><see cref="UserConfigPath()"/> from its inputs (pure, T1-pinned).</summary>
+        public static string UserConfigPath(Func<string, string> environment, string profile, Func<string, bool> exists)
+        {
+            string configDir = environment?.Invoke("CLAUDE_CONFIG_DIR") ?? "";
+            bool overridden = configDir.Trim().Length > 0;
+            string preferred = Path.Combine(overridden ? configDir : Path.Combine(profile ?? "", ".claude"), ClaudeDotConfigFileName);
+            bool there;
+            try
+            {
+                there = exists != null && exists(preferred);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                there = false;
+            }
+
+            return there ? preferred : Path.Combine(overridden ? configDir : profile ?? "", AddInServerContract.ClaudeConfigFileName);
+        }
+
+        /// <summary>The file Claude Code prefers for its user configuration, inside its configuration folder.</summary>
+        public const string ClaudeDotConfigFileName = ".config.json";
 
         /// <summary>The process environment as an expansion lookup ("" for anything unset).</summary>
         public static Func<string, string> ProcessEnvironmentLookup()
@@ -200,10 +228,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        // The opt-in toggle, and every "may Outlook change this by itself?" question, live in
-        // McpRegistrationDecision — also pure, also pinned by the T1 suite. This file stays
-        // what its name says: text in, text out.
-
         // ===== Reading: the one state "empty" must not be read as "nothing configured" =====
 
         /// <summary>
@@ -233,51 +257,6 @@ namespace OutlookAI.Core.AddIn
         {
             return "{ \"type\": \"stdio\", \"command\": \"" + EscapeJsonString(command ?? "")
                    + "\", \"args\": [], \"env\": {} }";
-        }
-
-        /// <summary>
-        /// Our entry, for a rewrite: <see cref="RenderEntryInline"/> unless
-        /// <paramref name="keepExistingEntryKeys"/> and the entry at <paramref name="entryStart"/> is
-        /// an object. Then its members stay, in their order and as written, except the keys only a
-        /// REMOTE server has, which go; <c>type</c> and <c>command</c> get our values, either where
-        /// they stood or first when the entry had none; and <c>args</c> and <c>env</c> are added last
-        /// when missing. A key that occurs twice is written once, with its first value.
-        /// </summary>
-        private static string RenderEntry(string json, int entryStart, string command, bool keepExistingEntryKeys)
-        {
-            if (!keepExistingEntryKeys || json[entryStart] != '{')
-                return RenderEntryInline(command);
-
-            string typeMember = "\"type\": \"stdio\"";
-            string commandMember = "\"" + AddInServerContract.CommandProperty + "\": \"" + EscapeJsonString(command ?? "") + "\"";
-            var members = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            int i = SkipWhitespace(json, entryStart + 1);
-            string name;
-            int memberStart, valueStart, valueEnd;
-            while (TryNextMember(json, ref i, out name, out memberStart, out valueStart, out valueEnd))
-            {
-                if (!seen.Add(name) || name == "url" || name == "httpUrl" || name == "headers")
-                    continue;
-                if (name == "type")
-                    members.Add(typeMember);
-                else if (name == AddInServerContract.CommandProperty)
-                    members.Add(commandMember);
-                else
-                    members.Add("\"" + EscapeJsonString(name) + "\": " + json.Substring(valueStart, valueEnd - valueStart));
-            }
-
-            var first = new List<string>();
-            if (!seen.Contains("type"))
-                first.Add(typeMember);
-            if (!seen.Contains(AddInServerContract.CommandProperty))
-                first.Add(commandMember);
-            members.InsertRange(0, first);
-            if (!seen.Contains("args"))
-                members.Add("\"args\": []");
-            if (!seen.Contains("env"))
-                members.Add("\"env\": {}");
-            return "{ " + string.Join(", ", members) + " }";
         }
 
         /// <summary>
@@ -344,48 +323,16 @@ namespace OutlookAI.Core.AddIn
         public static bool TryBuildProjectConfig(
             string raw, bool fileExists, string command, out string updated, out string error)
         {
-            return TryBuildConfigWithServer(
-                raw, fileExists, command, keepExistingEntryKeys: false, leaveMatchingEntryAlone: true,
-                out updated, out error);
+            return TryBuildConfigWithServer(raw, fileExists, command, out updated, out error);
         }
 
         /// <summary>
-        /// Produces the content of the user-scope <c>~/.claude.json</c> that registers our server, by
-        /// the same splice as <see cref="TryBuildProjectConfig"/>: every other server and every other
-        /// byte of the file survive as written, and the result is verified before the caller may
-        /// write it. A file that is genuinely absent yields a fresh document; a file that does not
-        /// parse, or exists yet reads back empty, is refused.
-        ///
-        /// <para>
-        /// <paramref name="keepExistingEntryKeys"/> is true ONLY when the entry being rewritten is
-        /// already ours. Its other keys - an <c>env</c> variable someone added by hand - are then
-        /// carried through, which is the promise made to a user maintaining their own registration;
-        /// the keys only a REMOTE server has (<c>url</c>, <c>httpUrl</c>, <c>headers</c>) go, so the
-        /// entry cannot come out of here as a half-remote hybrid. An entry that is NOT ours is
-        /// replaced whole, because merging into one produces exactly the nonsense an earlier version
-        /// wrote: a remote server's <c>url</c> left beside a <c>command</c>. The entry is written
-        /// even when it already names the command - the caller decides whether a rewrite is due, and
-        /// a hybrid with the right command is one.
-        /// </para>
-        ///
-        /// <para>
-        /// The add-in's <c>McpRegistrationService</c> did this with <c>JavaScriptSerializer</c> until
-        /// the code-sharing refactor's stage S3, re-rendering the whole <c>mcpServers</c> section and
-        /// with it every other server's entry; now only our entry is written (Q154, Q165 (c)).
-        /// </para>
+        /// The splice <see cref="TryBuildProjectConfig"/> makes. Until 2026-12-15 the add-in's user-scope
+        /// builder for <c>~/.claude.json</c> shared it; RegisterAI writes that entry now, through Claude Code's
+        /// own command line (Q250, Q252).
         /// </summary>
-        public static bool TryBuildUserConfig(
-            string raw, bool fileExists, string command, bool keepExistingEntryKeys,
-            out string updated, out string error)
-        {
-            return TryBuildConfigWithServer(
-                raw, fileExists, command, keepExistingEntryKeys, leaveMatchingEntryAlone: false,
-                out updated, out error);
-        }
-
-        /// <summary>The splice both scopes share; see the two builders above.</summary>
         private static bool TryBuildConfigWithServer(
-            string raw, bool fileExists, string command, bool keepExistingEntryKeys, bool leaveMatchingEntryAlone,
+            string raw, bool fileExists, string command,
             out string updated, out string error)
         {
             updated = "";
@@ -450,12 +397,11 @@ namespace OutlookAI.Core.AddIn
                         // left completely alone: re-running the button must not reformat a file
                         // under source control, and must not produce a diff that says nothing.
                         string existing;
-                        candidate = leaveMatchingEntryAlone
-                                    && TryReadServerCommand(raw, out existing)
+                        candidate = TryReadServerCommand(raw, out existing)
                                     && string.Equals(existing, command, StringComparison.Ordinal)
                             ? raw
                             : raw.Substring(0, valueStart)
-                              + RenderEntry(raw, valueStart, command, keepExistingEntryKeys)
+                              + RenderEntryInline(command)
                               + raw.Substring(valueEnd);
                     }
                     else
@@ -473,76 +419,6 @@ namespace OutlookAI.Core.AddIn
                 return false;
 
             updated = candidate;
-            return true;
-        }
-
-        /// <summary>
-        /// Produces the content of a config with our entry REMOVED — the deregistration path
-        /// behind turning the "all my projects" toggle off. Absent entry, absent
-        /// <c>mcpServers</c> and an empty file are all success with
-        /// <paramref name="changed"/> false (nothing to do, nothing written); a file that
-        /// does not parse is refused, exactly as on the way in.
-        ///
-        /// "Ours" means what we could have written: an <c>outlookai</c> member whose value is
-        /// a JSON OBJECT. A member of that name holding anything else — a string, say — is
-        /// left alone, because the presence detector that decides whether the user ever opted
-        /// in does not count it either. Matching by name alone here would have a fresh install
-        /// (opted out by default, so this path runs) silently delete a malformed-but-present
-        /// entry the user had put there by hand.
-        ///
-        /// Only the member is cut, plus the comma that separated it and the indentation that
-        /// belonged to it — whitespace is the sole unrelated byte this touches, and only so
-        /// the file is not left with a dangling blank line.
-        /// </summary>
-        public static bool TryBuildConfigWithoutServer(string raw, out string updated, out bool changed, out string error)
-        {
-            updated = raw ?? "";
-            changed = false;
-            error = "";
-
-            if (updated.Trim().Length == 0)
-                return true;
-
-            if (!TryValidateJsonObject(updated, out error))
-                return false;
-
-            int serversStart, serversEnd;
-            if (!TryFindTopLevelValueSpan(updated, ServersProperty, out serversStart, out serversEnd))
-                return true;
-            if (updated[serversStart] != '{')
-                return true; // not an object: not something we ever wrote, so not ours to remove
-
-            int memberStart, valueStart, valueEnd;
-            if (!TryFindMemberSpan(updated, serversStart, ServerName, out memberStart, out valueStart, out valueEnd))
-                return true;
-            if (updated[valueStart] != '{')
-                return true; // named ours, but not an object: not something we ever wrote, so not ours to remove
-
-            int floor = serversStart + 1;
-            int cutStart;
-            int cutEnd;
-            int afterValue = SkipWhitespace(updated, valueEnd);
-            if (afterValue < updated.Length && updated[afterValue] == ',')
-            {
-                // A member follows: take our member, its indentation, and the separating comma.
-                cutStart = TrimBackWhitespace(updated, memberStart, floor);
-                cutEnd = afterValue + 1;
-            }
-            else
-            {
-                // Last member: the comma BEFORE us is the one that has to go.
-                cutStart = TrimBackWhitespace(updated, memberStart, floor);
-                cutEnd = valueEnd;
-                if (cutStart > floor && updated[cutStart - 1] == ',')
-                    cutStart--;
-            }
-
-            string candidate = updated.Substring(0, cutStart) + updated.Substring(cutEnd);
-            if (!VerifyRemoval(updated, candidate, out error))
-                return false;
-
-            updated = candidate;
-            changed = true;
             return true;
         }
 
@@ -580,40 +456,6 @@ namespace OutlookAI.Core.AddIn
             if (!SameMultiset(expectedKeys, ListTopLevelKeys(candidate)))
             {
                 error = "the update would have changed the top-level settings";
-                return false;
-            }
-
-            return true;
-        }
-
-        private static bool VerifyRemoval(string raw, string candidate, out string error)
-        {
-            error = "";
-
-            if (!TryValidateJsonObject(candidate, out error))
-            {
-                error = "the updated file did not parse back (" + error + ")";
-                return false;
-            }
-
-            string readBack;
-            if (TryReadServerCommand(candidate, out readBack))
-            {
-                error = "the entry was still present after removal";
-                return false;
-            }
-
-            var expectedServers = ListServerNames(raw);
-            expectedServers.Remove(ServerName);
-            if (!SameMultiset(expectedServers, ListServerNames(candidate)))
-            {
-                error = "the removal would have changed which other MCP servers are configured";
-                return false;
-            }
-
-            if (!SameMultiset(ListTopLevelKeys(raw), ListTopLevelKeys(candidate)))
-            {
-                error = "the removal would have changed the top-level settings";
                 return false;
             }
 
@@ -696,8 +538,8 @@ namespace OutlookAI.Core.AddIn
         /// Whether a config file may be read and written at all: false for a file that is there but
         /// read back empty (<see cref="ExistsButReadsEmpty"/>) and for text that is not one
         /// well-formed JSON object; true for an ABSENT file, which holds nothing, and for a valid
-        /// object. The one rule the add-in repairs <c>~/.claude.json</c> by and <c>outlook_health</c>
-        /// reports on it by.
+        /// object. The one rule the project button writes a <c>.mcp.json</c> by and <c>outlook_health</c>
+        /// reports on Claude Code's user configuration by.
         /// </summary>
         public static bool IsReadableConfig(bool fileExists, string? raw)
         {
@@ -707,164 +549,6 @@ namespace OutlookAI.Core.AddIn
                 return true;
             string error;
             return TryValidateJsonObject(raw, out error);
-        }
-
-        /// <summary>
-        /// What <c>mcpServers.outlookai</c> IS - the single judgement the add-in's registration
-        /// reconcile hangs everything off. <paramref name="readable"/> is <see cref="IsReadableConfig"/>.
-        ///
-        /// <para>
-        /// "Ours" is deliberately narrow: a stdio entry whose <c>command</c>, once Claude Code's
-        /// <c>${VAR}</c> forms are expanded, names <paramref name="installedServerPath"/> - or, when
-        /// no server is installed (an older install layout, or a developer build of the add-in), whose
-        /// file name is <paramref name="serverExecutableFileName"/>, which is enough to tell a stale
-        /// entry of ours, which deregistration may remove, from a command the user chose, which it may
-        /// not. Anything else is FOREIGN, and foreign means untouchable - not adopted as a silent
-        /// opt-in, not overwritten, not deleted. The case that motivates the whole rule is a user who
-        /// ran <c>claude mcp add --scope user outlookai -- C:\my\wrapper.cmd</c> on purpose. A remote
-        /// entry (<c>url</c>) is foreign for a second reason as well: rewriting it as a stdio command
-        /// while its <c>url</c> stayed behind would leave a hybrid that is neither.
-        /// </para>
-        ///
-        /// <para>
-        /// The add-in's <c>McpRegistrationService.ClassifyEntry</c> judged a
-        /// <c>JavaScriptSerializer</c> dictionary until the code-sharing refactor's stage S3; this
-        /// reads the same members out of the text with the scanner <c>outlook_health</c> reads the
-        /// file with, and is pinned by T1.
-        /// </para>
-        /// </summary>
-        public static McpRegistrationDecision.EntryState ClassifyServerEntry(
-            bool readable, string raw, string installedServerPath, string serverExecutableFileName,
-            Func<string, string?>? lookup = null)
-        {
-            if (!readable)
-                return McpRegistrationDecision.EntryState.Unreadable;
-
-            int entryStart, entryEnd;
-            if (!TryFindServerEntry(raw, out entryStart, out entryEnd))
-                return McpRegistrationDecision.EntryState.Absent;
-            if (raw[entryStart] != '{')
-                return McpRegistrationDecision.EntryState.Foreign;
-            if (HasMember(raw, entryStart, "url") || HasMember(raw, entryStart, "httpUrl"))
-                return McpRegistrationDecision.EntryState.Foreign;
-
-            string type;
-            if (HasMember(raw, entryStart, "type")
-                && !(TryReadStringMember(raw, entryStart, "type", out type)
-                     && string.Equals(type, "stdio", StringComparison.OrdinalIgnoreCase)))
-            {
-                return McpRegistrationDecision.EntryState.Foreign;
-            }
-
-            string command;
-            if (!TryReadStringMember(raw, entryStart, AddInServerContract.CommandProperty, out command) || command.Length == 0)
-                return McpRegistrationDecision.EntryState.Foreign;
-
-            string expanded = ExpandEnvironmentReferences(command, lookup);
-            if (expanded.Length == 0)
-                return McpRegistrationDecision.EntryState.Foreign;
-
-            if (!string.IsNullOrEmpty(installedServerPath))
-            {
-                return SamePath(expanded, installedServerPath)
-                    ? McpRegistrationDecision.EntryState.Ours
-                    : McpRegistrationDecision.EntryState.Foreign;
-            }
-
-            return NamesExecutable(expanded, serverExecutableFileName)
-                ? McpRegistrationDecision.EntryState.Ours
-                : McpRegistrationDecision.EntryState.Foreign;
-        }
-
-        /// <summary>
-        /// Whether our entry still carries keys that only belong to a REMOTE server. They are
-        /// meaningless beside a <c>command</c>, and an entry holding both is exactly the hybrid an
-        /// earlier version could produce by overwriting a remote entry key by key - so their presence
-        /// means "not yet correct", and <see cref="TryBuildUserConfig"/> drops them.
-        /// </summary>
-        public static bool HasRemoteKeys(string raw)
-        {
-            int entryStart, entryEnd;
-            if (!TryFindServerEntry(raw, out entryStart, out entryEnd) || raw[entryStart] != '{')
-                return false;
-            return HasMember(raw, entryStart, "url") || HasMember(raw, entryStart, "httpUrl") || HasMember(raw, entryStart, "headers");
-        }
-
-        /// <summary>
-        /// Whether the registered entry is a stdio server the reconcile may keep maintaining. A
-        /// hand-written entry legitimately omits <c>type</c> - stdio is what a <c>command</c> means -
-        /// so requiring an explicit type would score every such entry as drift and rewrite the file on
-        /// every single Outlook start. A remote entry (<c>url</c>) is the case that must still score
-        /// false: taking one of those over would break it.
-        /// </summary>
-        public static bool IsStdioEntry(string raw)
-        {
-            int entryStart, entryEnd;
-            if (!TryFindServerEntry(raw, out entryStart, out entryEnd) || raw[entryStart] != '{')
-                return false;
-
-            string value;
-            if (HasMember(raw, entryStart, "type"))
-                return TryReadStringMember(raw, entryStart, "type", out value)
-                       && string.Equals(value, "stdio", StringComparison.OrdinalIgnoreCase);
-
-            if (!TryReadStringMember(raw, entryStart, AddInServerContract.CommandProperty, out value) || value.Length == 0)
-                return false;
-            return !HasMember(raw, entryStart, "url") && !HasMember(raw, entryStart, "httpUrl");
-        }
-
-        /// <summary>The value span of the top-level <c>mcpServers.outlookai</c>, or false when there is none.</summary>
-        private static bool TryFindServerEntry(string raw, out int entryStart, out int entryEnd)
-        {
-            entryStart = -1;
-            entryEnd = -1;
-            if (string.IsNullOrEmpty(raw))
-                return false;
-            int serversStart, serversEnd;
-            if (!TryFindTopLevelValueSpan(raw, ServersProperty, out serversStart, out serversEnd) || raw[serversStart] != '{')
-                return false;
-            int memberStart;
-            return TryFindMemberSpan(raw, serversStart, ServerName, out memberStart, out entryStart, out entryEnd);
-        }
-
-        /// <summary>Whether the object at <paramref name="objectStart"/> has a direct member of that name.</summary>
-        private static bool HasMember(string json, int objectStart, string name)
-        {
-            int memberStart, valueStart, valueEnd;
-            return TryFindMemberSpan(json, objectStart, name, out memberStart, out valueStart, out valueEnd);
-        }
-
-        /// <summary>A direct member's value when it is a JSON string; false for any other value, or none.</summary>
-        private static bool TryReadStringMember(string json, int objectStart, string name, out string value)
-        {
-            value = "";
-            int memberStart, valueStart, valueEnd;
-            if (!TryFindMemberSpan(json, objectStart, name, out memberStart, out valueStart, out valueEnd) || json[valueStart] != '"')
-                return false;
-            int end;
-            if (!JsonTree.TryReadString(json, valueStart, out value, out end))
-            {
-                value = "";
-                return false;
-            }
-            return true;
-        }
-
-        /// <summary>Whether a command's file name is the server executable's; false for a value that is no path.</summary>
-        private static bool NamesExecutable(string command, string executableFileName)
-        {
-            if (string.IsNullOrEmpty(executableFileName))
-                return false;
-            try
-            {
-                return string.Equals(Path.GetFileName(command), executableFileName, StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                // A value with invalid path characters names no executable of ours.
-                System.Diagnostics.Debug.WriteLine("server name compare: " + ex.Message);
-                return false;
-            }
         }
 
         /// <summary>Names under <c>mcpServers</c> (empty when absent or not an object).</summary>
@@ -943,7 +627,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Span of a TOP-LEVEL property's value in raw JSON text. Kept as its own entry point
-        /// because that is what the user-scope reconcile splices, and because the nested
+        /// because that is what the project splice and the readers start from, and because the nested
         /// <c>mcpServers</c> block inside a <c>projects</c> entry of <c>~/.claude.json</c>
         /// must never be mistaken for it.
         /// </summary>
@@ -1035,13 +719,6 @@ namespace OutlookAI.Core.AddIn
                 return c != '}';
             }
             return false;
-        }
-
-        private static int TrimBackWhitespace(string json, int from, int floor)
-        {
-            while (from > floor && char.IsWhiteSpace(json[from - 1]))
-                from--;
-            return from;
         }
 
         // ===== Scanning: JsonTree's grammar, the one in OutlookAI.Core.AddIn (Q154) =====

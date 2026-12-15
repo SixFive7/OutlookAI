@@ -65,46 +65,69 @@ internal static class RegisterAiDocuments
         return new RegisterAiRun(code, document, "", false, null);
     }
 
-    public static object Entry(string state, string? command = null) => new
+    /// <summary>An entry; with <paramref name="codex"/>, the planned 0.4.0 <c>codex</c> object on it.</summary>
+    public static object Entry(string state, string? command = null, object? codex = null) => new
     {
         state,
         command,
         args = Array.Empty<string>(),
         env = Array.Empty<string>(),
         resolvesTo = command,
+        codex,
     };
 
-    /// <summary>A register or unregister document for Codex alone, as RegisterAI 0.3.0 writes one.</summary>
-    public static string Change(string verb, string action, object before, object after, int exitCode = 0, string? error = null, string? said = null, bool clientFound = true, string[]? advice = null)
+    /// <summary>The planned 0.4.0 <c>codex</c> object: an entry's approval line and timeouts.</summary>
+    public static object CodexKeys(string? toolApproval, int? startupTimeout = null, int? toolTimeout = null, string? error = null) => new
     {
+        toolApproval,
+        startupTimeout,
+        toolTimeout,
+        error,
+    };
+
+    /// <summary>A register or unregister document for one app, as RegisterAI 0.3.0 writes one.</summary>
+    public static string Change(string verb, string action, object before, object after, int exitCode = 0, string? error = null, string? said = null, bool clientFound = true, string[]? advice = null, string client = "codex", string version = "0.3.0")
+    {
+        bool claude = client == "claude-code";
         var result = new
         {
-            client = "codex",
+            client,
             scope = "user",
             project = (string?)null,
-            clientPath = clientFound ? CodexPath : null,
-            config = CodexConfig,
+            clientPath = clientFound ? (claude ? ClaudePath : CodexPath) : null,
+            config = claude ? ClaudeConfig : CodexConfig,
             before,
             action,
             after,
             ran = Array.Empty<object>(),
             said,
             advice = (advice ?? Array.Empty<string>()).Select(code => new { code, text = "Text for " + code + ".", command = (string?)null }).ToArray(),
-            manual = verb == "register" ? "codex mcp add outlookai -- '" + Server + "'" : "codex mcp remove outlookai",
+            manual = verb == "register"
+                ? (claude ? "claude mcp add outlookai --scope user -- '" + Server + "'" : "codex mcp add outlookai -- '" + Server + "'")
+                : (claude ? "claude mcp remove outlookai --scope user" : "codex mcp remove outlookai"),
             error,
         };
-        return Document(verb, exitCode, new object[] { result });
+        return Document(verb, exitCode, new object[] { result }, version: version);
     }
 
-    /// <summary>A status document for both apps.</summary>
-    public static string Status(object claude, object codex, int exitCode = 0)
+    /// <summary>
+    /// A status document for both apps. An app RegisterAI did not find has no client path; Claude Code's
+    /// entry is still read from its file then, Codex's reads unknown.
+    /// </summary>
+    public static string Status(object claude, object codex, int exitCode = 0, bool claudeFound = true, bool codexFound = true, string version = "0.3.0")
     {
-        return Document("status", exitCode, new object[] { StatusResult("claude-code", ClaudePath, ClaudeConfig, claude), StatusResult("codex", CodexPath, CodexConfig, codex) });
+        return Document("status", exitCode, new object[]
+        {
+            StatusResult("claude-code", claudeFound ? ClaudePath : null, ClaudeConfig, claude),
+            StatusResult("codex", codexFound ? CodexPath : null, CodexConfig, codex),
+        }, version: version);
     }
 
-    private static object StatusResult(string client, string path, string config, object entry)
+    private static object StatusResult(string client, string? path, string config, object entry)
     {
         JsonElement e = JsonSerializer.SerializeToElement(entry);
+        JsonElement codex;
+        bool hasCodex = e.TryGetProperty("codex", out codex) && codex.ValueKind == JsonValueKind.Object;
         return new
         {
             client,
@@ -117,17 +140,18 @@ internal static class RegisterAiDocuments
             args = Array.Empty<string>(),
             env = Array.Empty<string>(),
             resolvesTo = e.GetProperty("resolvesTo").GetString(),
+            codex = hasCodex ? (object?)codex : null,
             advice = Array.Empty<object>(),
             error = (string?)null,
         };
     }
 
-    public static string Document(string verb, int exitCode, object[] results, string? error = null)
+    public static string Document(string verb, int exitCode, object[] results, string? error = null, string version = "0.3.0")
     {
         return JsonSerializer.Serialize(new
         {
             tool = "registerai",
-            version = "0.3.0",
+            version,
             schema = 1,
             verb,
             dryRun = false,
