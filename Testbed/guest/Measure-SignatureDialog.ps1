@@ -177,16 +177,7 @@ function Get-ReadOnlyViolations([string[]] $Paths) {
 }
 
 function Invoke-SelfTest {
-    $script:stChecks = 0
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    function Check([string] $Name, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
-        if ($e -cne $a) { $script:stFailures.Add("$Name - expected '$e', got '$a'") }
-    }
+    Start-SelfTest
     Write-Host "Measure-SignatureDialog.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no Outlook, no file."
 
     $controls = @(
@@ -196,44 +187,38 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Type = 'Button'; Name = 'Delete'; Enabled = $true; Value = $null },
         [pscustomobject]@{ Type = 'ComboBox'; Name = 'E-mail account:'; Enabled = $true; Value = 'hub@vm.invalid' }
     )
-    Check 'a box is read, not its label of the same name' 'ComboBox|False' @((Select-DialogControl $controls $NewMessagesPattern).Type, (Select-DialogControl $controls $NewMessagesPattern).Enabled)
-    Check 'Replies/forwards is found by its label' 'Replies/forwards:' (Select-DialogControl $controls $RepliesPattern).Name
-    Check 'so is the account box' 'hub@vm.invalid' (Select-DialogControl $controls $AccountBoxPattern).Value
-    Check 'the Delete button is a button' 'Button' (Select-DialogControl $controls $DeleteButtonPattern 'Button').Type
-    Check 'New is not New messages' $true ($null -eq (Select-DialogControl $controls $NewButtonPattern 'Button'))
-    Check 'a label alone is no box' $true ($null -eq (Select-DialogControl @($controls[0]) $NewMessagesPattern))
-    Check 'nothing named is nothing' $true ($null -eq (Select-DialogControl $controls '(?i)^stationery'))
+    Assert-SelfTestEqual 'a box is read, not its label of the same name' @('ComboBox', $false) @((Select-DialogControl $controls $NewMessagesPattern).Type, (Select-DialogControl $controls $NewMessagesPattern).Enabled)
+    Assert-SelfTestEqual 'Replies/forwards is found by its label' 'Replies/forwards:' (Select-DialogControl $controls $RepliesPattern).Name
+    Assert-SelfTestEqual 'so is the account box' 'hub@vm.invalid' (Select-DialogControl $controls $AccountBoxPattern).Value
+    Assert-SelfTestEqual 'the Delete button is a button' 'Button' (Select-DialogControl $controls $DeleteButtonPattern 'Button').Type
+    Assert-SelfTestEqual 'New is not New messages' $true ($null -eq (Select-DialogControl $controls $NewButtonPattern 'Button'))
+    Assert-SelfTestEqual 'a label alone is no box' $true ($null -eq (Select-DialogControl @($controls[0]) $NewMessagesPattern))
+    Assert-SelfTestEqual 'nothing named is nothing' $true ($null -eq (Select-DialogControl $controls '(?i)^stationery'))
 
-    Check 'an unchanged folder has no changes' 0 @(Get-FolderChanges @{ 'a.htm' = '1'; 'a_files\i.png' = '2' } @{ 'a.htm' = '1'; 'a_files\i.png' = '2' }).Count
-    Check 'every change is named, sorted' 'removed a.htm|changed b.txt|added c.rtf' (Get-FolderChanges @{ 'a.htm' = '1'; 'b.txt' = '2' } @{ 'b.txt' = '3'; 'c.rtf' = '4' })
+    Assert-SelfTestEqual 'an unchanged folder has no changes' 0 @(Get-FolderChanges @{ 'a.htm' = '1'; 'a_files\i.png' = '2' } @{ 'a.htm' = '1'; 'a_files\i.png' = '2' }).Count
+    Assert-SelfTestEqual 'every change is named, sorted' @('removed a.htm', 'changed b.txt', 'added c.rtf') (Get-FolderChanges @{ 'a.htm' = '1'; 'b.txt' = '2' } @{ 'b.txt' = '3'; 'c.rtf' = '4' })
 
     $good = [pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $true; defaultsUnchanged = $true; errors = @() }
-    Check 'a reading that is complete is exit 0' 0 (Get-DialogExitCode $good)
-    Check 'a refusal is exit 4' 4 (Get-DialogExitCode ([pscustomobject]@{ refused = 'no Outlook'; dialogFound = $false; closed = $false; folderUnchanged = $null; defaultsUnchanged = $null; errors = @() }))
-    Check 'a dialog not found is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $false; closed = $false; folderUnchanged = $true; defaultsUnchanged = $true; errors = @() }))
-    Check 'a dialog left open is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $false; folderUnchanged = $true; defaultsUnchanged = $true; errors = @() }))
-    Check 'a changed folder is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $false; defaultsUnchanged = $true; errors = @() }))
-    Check 'changed defaults are reported, not failed - the dialog rewrites them under a setting' 0 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $true; defaultsUnchanged = $false; errors = @() }))
-    Check 'the signature list is found by its name' 'List' (Select-DialogControl @([pscustomobject]@{ Type = 'Text'; Name = 'Select signature to edit'; Enabled = $true; Value = $null }, [pscustomobject]@{ Type = 'List'; Name = 'Select signature to edit'; Enabled = $false; Value = $null }) $SignatureListPattern 'List').Type
-    Check 'a step that failed is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $true; defaultsUnchanged = $true; errors = @('x') }))
-    Check 'a default written as UTF-16 bytes reads as its text' 'bytes:A' (ConvertTo-ValueText ([byte[]](0x41, 0, 0, 0)))
-    Check 'a string default as it is, none as none' 'Own|True' @((ConvertTo-ValueText 'Own'), ($null -eq (ConvertTo-ValueText $null)))
-    Check 'a changed default says what it was and became' "changed P\1\New Signature: 'bytes:A' -> 'bytes:B'|added P\2\New Signature: 'X'" (Get-DefaultsChanges @{ 'P\1\New Signature' = 'bytes:A' } @{ 'P\1\New Signature' = 'bytes:B'; 'P\2\New Signature' = 'X' })
+    Assert-SelfTestEqual 'a reading that is complete is exit 0' 0 (Get-DialogExitCode $good)
+    Assert-SelfTestEqual 'a refusal is exit 4' 4 (Get-DialogExitCode ([pscustomobject]@{ refused = 'no Outlook'; dialogFound = $false; closed = $false; folderUnchanged = $null; defaultsUnchanged = $null; errors = @() }))
+    Assert-SelfTestEqual 'a dialog not found is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $false; closed = $false; folderUnchanged = $true; defaultsUnchanged = $true; errors = @() }))
+    Assert-SelfTestEqual 'a dialog left open is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $false; folderUnchanged = $true; defaultsUnchanged = $true; errors = @() }))
+    Assert-SelfTestEqual 'a changed folder is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $false; defaultsUnchanged = $true; errors = @() }))
+    Assert-SelfTestEqual 'changed defaults are reported, not failed - the dialog rewrites them under a setting' 0 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $true; defaultsUnchanged = $false; errors = @() }))
+    Assert-SelfTestEqual 'the signature list is found by its name' 'List' (Select-DialogControl @([pscustomobject]@{ Type = 'Text'; Name = 'Select signature to edit'; Enabled = $true; Value = $null }, [pscustomobject]@{ Type = 'List'; Name = 'Select signature to edit'; Enabled = $false; Value = $null }) $SignatureListPattern 'List').Type
+    Assert-SelfTestEqual 'a step that failed is exit 1' 1 (Get-DialogExitCode ([pscustomobject]@{ refused = $null; dialogFound = $true; closed = $true; folderUnchanged = $true; defaultsUnchanged = $true; errors = @('x') }))
+    Assert-SelfTestEqual 'a default written as UTF-16 bytes reads as its text' 'bytes:A' (ConvertTo-ValueText ([byte[]](0x41, 0, 0, 0)))
+    Assert-SelfTestEqual 'a string default as it is, none as none' @('Own', $true) @((ConvertTo-ValueText 'Own'), ($null -eq (ConvertTo-ValueText $null)))
+    Assert-SelfTestEqual 'a changed default says what it was and became' @("changed P\1\New Signature: 'bytes:A' -> 'bytes:B'", "added P\2\New Signature: 'X'") (Get-DefaultsChanges @{ 'P\1\New Signature' = 'bytes:A' } @{ 'P\1\New Signature' = 'bytes:B'; 'P\2\New Signature' = 'X' })
 
     $shared = Join-Path $PSScriptRoot 'OutlookDialogUia.ps1'
     $violations = @(Get-ReadOnlyViolations @($PSCommandPath, $shared))
-    Check ('read-only, and nothing pressed but Cancel: ' + ($violations -join '; ')) 0 $violations.Count
+    Assert-SelfTestEqual ('read-only, and nothing pressed but Cancel: ' + ($violations -join '; ')) 0 $violations.Count
     $source = [System.IO.File]::ReadAllText($PSCommandPath)
-    Check 'the dialog is closed as Cancel does' $true $source.Contains('Close-WithCancel $dialog')
-    Check 'and opened only by Outlook''s own command' $true $source.Contains('Start-SignaturesDialog')
+    Assert-SelfTestEqual 'the dialog is closed as Cancel does' $true $source.Contains('Close-WithCancel $dialog')
+    Assert-SelfTestEqual 'and opened only by Outlook''s own command' $true $source.Contains('Start-SignaturesDialog')
 
-    if ($script:stFailures.Count -gt 0) {
-        foreach ($f in $script:stFailures) { Write-Host "FAIL: $f" }
-        Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
-        return 1
-    }
-    Write-Host "SelfTest: $($script:stChecks) passed, 0 failed."
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

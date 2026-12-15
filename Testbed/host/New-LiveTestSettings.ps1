@@ -1692,24 +1692,10 @@ function Get-MainCheckout {
 }
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
+    Start-SelfTest
 
     # Assertions compare with -ceq and search with String.Contains. Never -like: see Testbed/README.md
     # section 4b for the false greens a bracket in a -like pattern produced in a sibling script.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:SelfTestChecks++
-        $expectedText = ConvertTo-SelfTestText $Expected
-        $actualText = ConvertTo-SelfTestText $Actual
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
 
     function Test-Refused {
         param([string] $What, $Message, [string] $Needle)
@@ -1718,7 +1704,7 @@ function Invoke-SelfTest {
         $refused = ($null -ne $Message -and ([string]$Message).StartsWith('REFUSING') -and
             ([string]$Message).IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
         if (-not $refused -and $null -ne $Message) { Write-Host ("       (message was: {0})" -f $Message) }
-        Test-Case $What $true $refused
+        Assert-SelfTestTrue $What $refused
     }
 
     function Test-HasProblem {
@@ -1726,7 +1712,7 @@ function Invoke-SelfTest {
         $hit = $false
         foreach ($problem in $Problems) { if ($problem.Contains($Needle)) { $hit = $true } }
         if (-not $hit) { Write-Host ("       (problems were: {0})" -f ($Problems -join ' | ')) }
-        Test-Case $What $true $hit
+        Assert-SelfTestEqual $What $true $hit
     }
 
     $repoFull = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd('\')
@@ -1778,12 +1764,12 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== where a file may land =='
     $default = Join-Path $repoFull '.work\live-test-settings\OutlookAI-Indexed\live-test-settings.json'
-    Test-Case 'the default under .work\ is allowed' '<null>' (Get-OutputPathProblem -Path $default)
+    Assert-SelfTestEqual 'the default under .work\ is allowed' $null (Get-OutputPathProblem -Path $default)
     Test-Refused 'a tracked directory of this working tree is refused' (Get-OutputPathProblem -Path (Join-Path $repoFull 'Testbed\live-test-settings.json')) 'outside that tree''s gitignored scratch'
     Test-Refused 'the repository root is refused' (Get-OutputPathProblem -Path (Join-Path $repoFull 'rendered.json')) 'gitignored scratch'
     Test-Refused 'a path naming a directory is refused' (Get-OutputPathProblem -Path ($scratchRoot + '\')) 'names a directory'
     $outside = [System.IO.Path]::Combine([System.IO.Path]::GetPathRoot($repoFull), 'new-live-test-settings-selftest-' + [guid]::NewGuid().ToString('N'), 'x.json')
-    Test-Case 'a path outside every working tree is allowed (nothing there is created)' '<null>' (Get-OutputPathProblem -Path $outside)
+    Assert-SelfTestEqual 'a path outside every working tree is allowed (nothing there is created)' $null (Get-OutputPathProblem -Path $outside)
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
@@ -1810,39 +1796,39 @@ function Invoke-SelfTest {
 
         $plain = Join-Path $sandbox 'plain'
         [void][System.IO.Directory]::CreateDirectory($plain)
-        Test-Case 'an ordinary directory in scratch is allowed' '<null>' (Get-OutputPathProblem -Path (Join-Path $plain 'x.json'))
+        Assert-SelfTestEqual 'an ordinary directory in scratch is allowed' $null (Get-OutputPathProblem -Path (Join-Path $plain 'x.json'))
         $canonical = Get-CanonicalPath -FullPath (Join-Path $plain 'x.json')
-        Test-Case 'and Windows reports it where it is' $true ([string]::Equals($canonical, (Join-Path $plain 'x.json'), [System.StringComparison]::OrdinalIgnoreCase))
+        Assert-SelfTestEqual 'and Windows reports it where it is' $true ([string]::Equals($canonical, (Join-Path $plain 'x.json'), [System.StringComparison]::OrdinalIgnoreCase))
 
         $existing = Join-Path $plain 'existing.json'
         [System.IO.File]::WriteAllText($existing, '{}')
-        Test-Case 'an earlier render inside a working tree may be replaced' '<null>' (Get-OverwriteProblem -FullPath $existing -InsideWorkTree $true -Force $false)
+        Assert-SelfTestEqual 'an earlier render inside a working tree may be replaced' $null (Get-OverwriteProblem -FullPath $existing -InsideWorkTree $true -Force $false)
         Test-Refused 'an existing file outside every working tree needs -Force' (Get-OverwriteProblem -FullPath $existing -InsideWorkTree $false -Force $false) '-Force'
-        Test-Case 'and -Force allows it' '<null>' (Get-OverwriteProblem -FullPath $existing -InsideWorkTree $false -Force $true)
+        Assert-SelfTestEqual 'and -Force allows it' $null (Get-OverwriteProblem -FullPath $existing -InsideWorkTree $false -Force $true)
         Test-Refused 'a directory in the way is refused' (Get-OverwriteProblem -FullPath $plain -InsideWorkTree $true -Force $true) 'a directory is already there'
 
         $second = Join-Path $plain 'second-name.json'
         [void](New-Item -ItemType HardLink -Path $second -Target $existing)
-        Test-Case 'Windows counts two names for a hard-linked file' '2' ([string][OutlookAI.Testbed.LiveSettingsPathProbe]::LinkCount($existing))
+        Assert-SelfTestEqual 'Windows counts two names for a hard-linked file' '2' ([string][OutlookAI.Testbed.LiveSettingsPathProbe]::LinkCount($existing))
         Test-Refused 'a hard link at the destination is refused even with -Force' (Get-OverwriteProblem -FullPath $second -InsideWorkTree $true -Force $true) 'hard links'
 
         $written = Join-Path $plain 'written.json'
         Write-RenderedFile -FullPath $written -Text "{`n}`n"
-        Test-Case 'a new file is written' "{`n}`n" ([System.IO.File]::ReadAllText($written))
+        Assert-SelfTestEqual 'a new file is written' "{`n}`n" ([System.IO.File]::ReadAllText($written))
         Write-RenderedFile -FullPath $written -Text "{ `"a`": 1 }`n"
-        Test-Case 'and replaced through the rename' "{ `"a`": 1 }`n" ([System.IO.File]::ReadAllText($written))
-        Test-Case 'with no temporary file left behind' 0 ([System.IO.Directory]::GetFiles($plain, '*.tmp').Count)
+        Assert-SelfTestEqual 'and replaced through the rename' "{ `"a`": 1 }`n" ([System.IO.File]::ReadAllText($written))
+        Assert-SelfTestEqual 'with no temporary file left behind' 0 ([System.IO.Directory]::GetFiles($plain, '*.tmp').Count)
         $threw = $false
         try { Write-RenderedFile -FullPath $written -Text ('{ "a": "caf' + [char]0x00E9 + '" }') } catch { $threw = $true }
-        Test-Case 'text that is not pure ASCII is never written' $true $threw
-        Test-Case 'and the file it would have replaced is untouched' "{ `"a`": 1 }`n" ([System.IO.File]::ReadAllText($written))
+        Assert-SelfTestEqual 'text that is not pure ASCII is never written' $true $threw
+        Assert-SelfTestEqual 'and the file it would have replaced is untouched' "{ `"a`": 1 }`n" ([System.IO.File]::ReadAllText($written))
     }
     finally {
         # The junction first, as a link: removing it recursively could follow it.
         if ([System.IO.Directory]::Exists($junction)) { [System.IO.Directory]::Delete($junction, $false) }
         if ([System.IO.Directory]::Exists($sandbox)) { Remove-Item -LiteralPath $sandbox -Recurse -Force }
     }
-    Test-Case 'the scratch directory is gone again' $false ([System.IO.Directory]::Exists($sandbox))
+    Assert-SelfTestEqual 'the scratch directory is gone again' $false ([System.IO.Directory]::Exists($sandbox))
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
@@ -1851,9 +1837,9 @@ function Invoke-SelfTest {
     if (-not $templateFile) { $templateFile = Join-Path $repoFull 'Testbed\live-test-settings.template.json' }
     $template = ConvertFrom-JsonText -Text (Read-TextFile $templateFile 'The template') -What 'the template'
     $shape = Get-TemplateFields -Template $template
-    Test-Case 'every value in it is the token for its own path' '' ($shape.Problems -join ' | ')
-    Test-Case 'it names exactly the fields this script has rules for' '' ((Get-TemplateDriftProblems -Fields $shape.Fields) -join ' | ')
-    Test-Case 'in order' 'machineProfile,testHubStoreDisplayName,hubPopulationManifestPath,expectedStoreDisplayNames,indexedStoreDisplayNames,expectedDelegateStoreDisplayNames,bystanderStoreDisplayNames,probeTerm,subjectOnlyProbe.storeDisplayName,subjectOnlyProbe.folderPath,subjectOnlyProbe.subjectTerm,subjectOnlyProbe.senderFragment,corpus.storeDisplayName,corpus.manifestPath,corpus.corpusId,corpus.seed,corpus.anchorUtc,corpus.itemCount,corpus.windowDays,mailSink.submitHost,mailSink.submitPort,mailSink.retrieveHost,mailSink.retrievePort,mailSink.connectTimeoutMs' ((@($shape.Fields | ForEach-Object { $_.Path })) -join ',')
+    Assert-SelfTestEqual 'every value in it is the token for its own path' '' ($shape.Problems -join ' | ')
+    Assert-SelfTestEqual 'it names exactly the fields this script has rules for' '' ((Get-TemplateDriftProblems -Fields $shape.Fields) -join ' | ')
+    Assert-SelfTestEqual 'in order' 'machineProfile,testHubStoreDisplayName,hubPopulationManifestPath,expectedStoreDisplayNames,indexedStoreDisplayNames,expectedDelegateStoreDisplayNames,bystanderStoreDisplayNames,probeTerm,subjectOnlyProbe.storeDisplayName,subjectOnlyProbe.folderPath,subjectOnlyProbe.subjectTerm,subjectOnlyProbe.senderFragment,corpus.storeDisplayName,corpus.manifestPath,corpus.corpusId,corpus.seed,corpus.anchorUtc,corpus.itemCount,corpus.windowDays,mailSink.submitHost,mailSink.submitPort,mailSink.retrieveHost,mailSink.retrievePort,mailSink.connectTimeoutMs' ((@($shape.Fields | ForEach-Object { $_.Path })) -join ',')
 
     $bad = ConvertFrom-JsonText -Text '{ "machineProfile": "Portable", "corpus": { "seed": "{{corpus.itemCount}}", "deep": { "x": "{{corpus.deep.x}}" } } }' -What 'a bad template'
     $badShape = Get-TemplateFields -Template $bad
@@ -1866,9 +1852,9 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== matching a guest''s values against the template =='
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (New-Guest) -Where 'the synthetic guest'
-    Test-Case 'a complete guest has no problems' '' ($resolved.Problems -join ' | ')
-    Test-Case 'and no block left out' 0 $resolved.Omitted.Count
-    Test-Case 'and every field has a value' 24 $resolved.ByPath.Count
+    Assert-SelfTestEqual 'a complete guest has no problems' '' ($resolved.Problems -join ' | ')
+    Assert-SelfTestEqual 'and no block left out' 0 $resolved.Omitted.Count
+    Assert-SelfTestEqual 'and every field has a value' 24 $resolved.ByPath.Count
 
     $guest = New-Guest
     $guest.testHubStoreDisplayName = '<FILL: from the guest>'
@@ -1888,7 +1874,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a misspelt field is named, not ignored' $resolved.Problems 'bystanderStoreDisplayName: not a field of the template'
     Test-HasProblem 'a field missing from a block is named' $resolved.Problems 'corpus.windowDays: missing'
     Test-HasProblem 'a misspelt field inside a block is named' $resolved.Problems 'corpus.windowsDays: not a field'
-    Test-Case 'and every one of them is reported at once' 8 $resolved.Problems.Count
+    Assert-SelfTestEqual 'and every one of them is reported at once' 8 $resolved.Problems.Count
 
     $guest = New-Guest
     $guest.PSObject.Properties.Remove('machineProfile')
@@ -1900,8 +1886,8 @@ function Invoke-SelfTest {
     $guest.corpus = $null
     $guest.mailSink = $null
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $guest -Where 'the synthetic guest'
-    Test-Case 'blocks declared null are no problem' '' ($resolved.Problems -join ' | ')
-    Test-Case 'and are left out' 'corpus,mailSink' ($resolved.Omitted -join ',')
+    Assert-SelfTestEqual 'blocks declared null are no problem' '' ($resolved.Problems -join ' | ')
+    Assert-SelfTestEqual 'and are left out' 'corpus,mailSink' ($resolved.Omitted -join ',')
 
     $guest = New-Guest
     $guest.corpus = 42
@@ -1915,13 +1901,13 @@ function Invoke-SelfTest {
     if (-not $testbedFile) { $testbedFile = Join-Path $repoFull 'Testbed\testbed.json' }
     $testbed = ConvertFrom-JsonText -Text (Read-TextFile $testbedFile 'testbed.json') -What 'testbed.json'
     $section = Get-ExactProperty $testbed 'liveTestSettings'
-    Test-Case 'it has a liveTestSettings section' $true ($null -ne $section)
+    Assert-SelfTestEqual 'it has a liveTestSettings section' $true ($null -ne $section)
     if ($null -ne $section) {
         foreach ($entry in $section.Value.PSObject.Properties) {
             if ($entry.Name.StartsWith('_')) { continue }
             $check = Resolve-GuestValues -Fields $shape.Fields -Guest $entry.Value -Where $entry.Name
             $structural = @($check.Problems | Where-Object { -not $_.Contains('still a placeholder') })
-            Test-Case "$($entry.Name) names exactly the template's fields" '' ($structural -join ' | ')
+            Assert-SelfTestEqual "$($entry.Name) names exactly the template's fields" '' ($structural -join ' | ')
             $waiting = @($check.Problems | Where-Object { $_.Contains('still a placeholder') }).Count
             if ($waiting -gt 0) { Write-Host ("       ({0} still waits on {1} value(s) from the guest - a render refuses it, naming each)" -f $entry.Name, $waiting) }
             else { Write-Host ("       ({0} is filled in)" -f $entry.Name) }
@@ -1931,32 +1917,32 @@ function Invoke-SelfTest {
     # ---------------------------------------------------------------------------------------
     Write-Host ''
     Write-Host '== writing JSON =='
-    Test-Case 'a quote and a backslash are escaped' '"a\"b\\c"' (ConvertTo-JsonString -Text 'a"b\c')
-    Test-Case 'a newline is escaped' '"a\u000ab"' (ConvertTo-JsonString -Text "a`nb")
-    Test-Case 'anything outside ASCII is escaped' '"caf\u00e9"' (ConvertTo-JsonString -Text ('caf' + [char]0x00E9))
-    Test-Case 'integers are written plainly' '7777' (ConvertTo-JsonLiteral -Value 7777)
-    Test-Case 'a large one too' '9007199254740993' (ConvertTo-JsonLiteral -Value ([long]9007199254740993))
-    Test-Case 'null is null' 'null' (ConvertTo-JsonLiteral -Value $null)
-    Test-Case 'true is true' 'true' (ConvertTo-JsonLiteral -Value $true)
-    Test-Case 'an empty list stays a list' '[]' (ConvertTo-JsonLiteral -Value @())
-    Test-Case 'a ONE-element list stays a list' '[ "only" ]' (ConvertTo-JsonLiteral -Value @('only'))
-    Test-Case 'a list of numbers is written on one line' '[ 7, 30, 60 ]' (ConvertTo-JsonLiteral -Value @(7, 30, 60))
+    Assert-SelfTestEqual 'a quote and a backslash are escaped' '"a\"b\\c"' (ConvertTo-JsonString -Text 'a"b\c')
+    Assert-SelfTestEqual 'a newline is escaped' '"a\u000ab"' (ConvertTo-JsonString -Text "a`nb")
+    Assert-SelfTestEqual 'anything outside ASCII is escaped' '"caf\u00e9"' (ConvertTo-JsonString -Text ('caf' + [char]0x00E9))
+    Assert-SelfTestEqual 'integers are written plainly' '7777' (ConvertTo-JsonLiteral -Value 7777)
+    Assert-SelfTestEqual 'a large one too' '9007199254740993' (ConvertTo-JsonLiteral -Value ([long]9007199254740993))
+    Assert-SelfTestEqual 'null is null' 'null' (ConvertTo-JsonLiteral -Value $null)
+    Assert-SelfTestEqual 'true is true' 'true' (ConvertTo-JsonLiteral -Value $true)
+    Assert-SelfTestEqual 'an empty list stays a list' '[]' (ConvertTo-JsonLiteral -Value @())
+    Assert-SelfTestEqual 'a ONE-element list stays a list' '[ "only" ]' (ConvertTo-JsonLiteral -Value @('only'))
+    Assert-SelfTestEqual 'a list of numbers is written on one line' '[ 7, 30, 60 ]' (ConvertTo-JsonLiteral -Value @(7, 30, 60))
     $nested = [ordered]@{ a = 1; b = [ordered]@{ c = @('x') } }
-    Test-Case 'a nested object is laid out and indented' "{`n  `"a`": 1,`n  `"b`": {`n    `"c`": [ `"x`" ]`n  }`n}" (ConvertTo-JsonLiteral -Value $nested)
+    Assert-SelfTestEqual 'a nested object is laid out and indented' "{`n  `"a`": 1,`n  `"b`": {`n    `"c`": [ `"x`" ]`n  }`n}" (ConvertTo-JsonLiteral -Value $nested)
     $threw = $false
     try { [void](ConvertTo-JsonLiteral -Value (New-Object System.Object)) } catch { $threw = $true }
-    Test-Case 'a type it does not know is refused, not stringified' $true $threw
+    Assert-SelfTestEqual 'a type it does not know is refused, not stringified' $true $threw
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
     Write-Host '== dates, which PowerShell 7 would otherwise rewrite =='
-    Test-Case 'a UTC instant goes back to exactly the text it came from' '2026-08-19T00:00:00Z' (Repair-JsonDates -Node ([datetime]::SpecifyKind([datetime]'2026-08-19', [System.DateTimeKind]::Utc)) -Path 'x')
+    Assert-SelfTestEqual 'a UTC instant goes back to exactly the text it came from' '2026-08-19T00:00:00Z' (Repair-JsonDates -Node ([datetime]::SpecifyKind([datetime]'2026-08-19', [System.DateTimeKind]::Utc)) -Path 'x')
     $threw = $false
     try { [void](Repair-JsonDates -Node ([datetime]::SpecifyKind([datetime]'2026-08-19', [System.DateTimeKind]::Local)) -Path 'corpus.anchorUtc') } catch { $threw = $_.Exception.Message.Contains('corpus.anchorUtc') }
-    Test-Case 'a local time is refused, naming the field' $true $threw
-    Test-Case 'a string is left alone' '2026-08-19T00:00:00Z' (Repair-JsonDates -Node '2026-08-19T00:00:00Z')
+    Assert-SelfTestEqual 'a local time is refused, naming the field' $true $threw
+    Assert-SelfTestEqual 'a string is left alone' '2026-08-19T00:00:00Z' (Repair-JsonDates -Node '2026-08-19T00:00:00Z')
     $parsedDate = ConvertFrom-JsonText -Text '{ "anchorUtc": "2026-08-19T00:00:00Z" }' -What 'a date'
-    Test-Case 'and on this PowerShell an anchor reads back as the same string' '2026-08-19T00:00:00Z|System.String' ('{0}|{1}' -f $parsedDate.anchorUtc, $parsedDate.anchorUtc.GetType().FullName)
+    Assert-SelfTestEqual 'and on this PowerShell an anchor reads back as the same string' '2026-08-19T00:00:00Z|System.String' ('{0}|{1}' -f $parsedDate.anchorUtc, $parsedDate.anchorUtc.GetType().FullName)
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
@@ -1964,24 +1950,24 @@ function Invoke-SelfTest {
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (New-Guest) -Where 'the synthetic guest'
     $document = New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $vm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow)
     $text = (ConvertTo-JsonLiteral -Value $document) + "`n"
-    Test-Case 'no token is left in it' 0 ([regex]::Matches($text, $script:TokenPattern)).Count
-    Test-Case 'it is pure ASCII' $false ($text -match '[^\x00-\x7F]')
+    Assert-SelfTestEqual 'no token is left in it' 0 ([regex]::Matches($text, $script:TokenPattern)).Count
+    Assert-SelfTestEqual 'it is pure ASCII' $false ($text -match '[^\x00-\x7F]')
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered text'
-    Test-Case 'it parses' $true (Test-IsJsonObject $parsed)
-    Test-Case 'the hub arrives' 'hub@render.invalid' $parsed.testHubStoreDisplayName
-    Test-Case 'and its population''s manifest' 'C:\OutlookAI-Q5\corpus-hub-synthetic.jsonl' $parsed.hubPopulationManifestPath
-    Test-Case 'the store list arrives whole, in order' 'hub@render.invalid|Synthetic Corpus|bystander@render.invalid|identity@render.invalid' ($parsed.expectedStoreDisplayNames -join '|')
-    Test-Case 'the indexed list arrives whole, in order' 'hub@render.invalid|bystander@render.invalid|Synthetic Corpus' ($parsed.indexedStoreDisplayNames -join '|')
-    Test-Case 'the probe term and the subject-only probe arrive' 'invoice|bulletin|noticebot' ('{0}|{1}|{2}' -f $parsed.probeTerm, $parsed.subjectOnlyProbe.subjectTerm, $parsed.subjectOnlyProbe.senderFragment)
-    Test-Case 'an empty list arrives as a list' $true ($parsed.expectedDelegateStoreDisplayNames -is [System.Array])
-    Test-Case 'the corpus arrives with its numbers as numbers' '4242|1000|7,30,60' ('{0}|{1}|{2}' -f $parsed.corpus.seed, $parsed.corpus.itemCount, ($parsed.corpus.windowDays -join ','))
-    Test-Case 'and its anchor as the string it was' '2026-08-01T00:00:00Z' $parsed.corpus.anchorUtc
-    Test-Case 'the sink arrives' '127.0.0.1:2525' ('{0}:{1}' -f $parsed.mailSink.submitHost, $parsed.mailSink.submitPort)
-    Test-Case 'the provenance note says where it came from' $true ($parsed._rendered.Contains('liveTestSettings.OutlookAI-Synthetic'))
+    Assert-SelfTestEqual 'it parses' $true (Test-IsJsonObject $parsed)
+    Assert-SelfTestEqual 'the hub arrives' 'hub@render.invalid' $parsed.testHubStoreDisplayName
+    Assert-SelfTestEqual 'and its population''s manifest' 'C:\OutlookAI-Q5\corpus-hub-synthetic.jsonl' $parsed.hubPopulationManifestPath
+    Assert-SelfTestEqual 'the store list arrives whole, in order' 'hub@render.invalid|Synthetic Corpus|bystander@render.invalid|identity@render.invalid' ($parsed.expectedStoreDisplayNames -join '|')
+    Assert-SelfTestEqual 'the indexed list arrives whole, in order' 'hub@render.invalid|bystander@render.invalid|Synthetic Corpus' ($parsed.indexedStoreDisplayNames -join '|')
+    Assert-SelfTestEqual 'the probe term and the subject-only probe arrive' 'invoice|bulletin|noticebot' ('{0}|{1}|{2}' -f $parsed.probeTerm, $parsed.subjectOnlyProbe.subjectTerm, $parsed.subjectOnlyProbe.senderFragment)
+    Assert-SelfTestEqual 'an empty list arrives as a list' $true ($parsed.expectedDelegateStoreDisplayNames -is [System.Array])
+    Assert-SelfTestEqual 'the corpus arrives with its numbers as numbers' '4242|1000|7,30,60' ('{0}|{1}|{2}' -f $parsed.corpus.seed, $parsed.corpus.itemCount, ($parsed.corpus.windowDays -join ','))
+    Assert-SelfTestEqual 'and its anchor as the string it was' '2026-08-01T00:00:00Z' $parsed.corpus.anchorUtc
+    Assert-SelfTestEqual 'the sink arrives' '127.0.0.1:2525' ('{0}:{1}' -f $parsed.mailSink.submitHost, $parsed.mailSink.submitPort)
+    Assert-SelfTestEqual 'the provenance note says where it came from' $true ($parsed._rendered.Contains('liveTestSettings.OutlookAI-Synthetic'))
     $problems = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $vm -Assigned $assigned -Populations $populations -Problems $problems
-    Test-Case 'and it breaks no rule' '' ($problems -join ' | ')
-    Test-Case 'the identity grant is the one store left out of the bystanders' 'identity@render.invalid' ((Get-IdentityGrant -Settings $parsed) -join ',')
+    Assert-SelfTestEqual 'and it breaks no rule' '' ($problems -join ' | ')
+    Assert-SelfTestEqual 'the identity grant is the one store left out of the bystanders' 'identity@render.invalid' ((Get-IdentityGrant -Settings $parsed) -join ',')
 
     $guest = New-Guest
     $guest.corpus = $null
@@ -1991,11 +1977,11 @@ function Invoke-SelfTest {
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $guest -Where 'the synthetic guest'
     $text = (ConvertTo-JsonLiteral -Value (New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $vm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow))) + "`n"
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered text'
-    Test-Case 'a block declared null is absent from the file, not null in it' 'False|False' ('{0}|{1}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')))
-    Test-Case 'and a note says why the sink is absent' $true ($null -ne (Get-ExactProperty $parsed '_mailSink'))
+    Assert-SelfTestEqual 'a block declared null is absent from the file, not null in it' 'False|False' ('{0}|{1}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')))
+    Assert-SelfTestEqual 'and a note says why the sink is absent' $true ($null -ne (Get-ExactProperty $parsed '_mailSink'))
     $problems = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $vm -Assigned $assigned -Populations $populations -Problems $problems
-    Test-Case 'a guest with neither block breaks no rule' '' ($problems -join ' | ')
+    Assert-SelfTestEqual 'a guest with neither block breaks no rule' '' ($problems -join ' | ')
 
     # The unindexed guest's shape: nothing indexed, no probe term, no subject-only probe - rendered,
     # with the probe block left OUT, and accepted for a guest the record calls unindexed.
@@ -2008,12 +1994,12 @@ function Invoke-SelfTest {
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $guest -Where 'the synthetic guest'
     $text = (ConvertTo-JsonLiteral -Value (New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName 'OutlookAI-Other' -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow))) + "`n"
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered text'
-    Test-Case 'an unindexed guest''s probe block is absent from the file' $false ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe'))
-    Test-Case 'and a note says why' $true ($null -ne (Get-ExactProperty $parsed '_subjectOnlyProbe'))
-    Test-Case 'and its indexed list is an empty LIST' $true ($parsed.indexedStoreDisplayNames -is [System.Array])
+    Assert-SelfTestEqual 'an unindexed guest''s probe block is absent from the file' $false ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe'))
+    Assert-SelfTestEqual 'and a note says why' $true ($null -ne (Get-ExactProperty $parsed '_subjectOnlyProbe'))
+    Assert-SelfTestEqual 'and its indexed list is an empty LIST' $true ($parsed.indexedStoreDisplayNames -is [System.Array])
     $problems = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName 'OutlookAI-Other' -Assigned $assigned -Populations $populations -Problems $problems
-    Test-Case 'the unindexed guest''s shape breaks no rule' '' ($problems -join ' | ')
+    Assert-SelfTestEqual 'the unindexed guest''s shape breaks no rule' '' ($problems -join ' | ')
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
@@ -2047,8 +2033,8 @@ function Invoke-SelfTest {
         Add-SettingsProblems -Settings $settings -VMName $ForVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $RecordedVm
         return , $found.ToArray()
     }
-    Test-Case 'the Exchange VM''s shape breaks no rule - no population, corpus or sink record needed' '' ((Get-ExchangeProblems { param($s) }) -join ' | ')
-    Test-Case 'and its real address is not held to the .invalid domain' '' ((Get-ExchangeProblems { param($s) $s.testHubStoreDisplayName = 'mailbox@example.com'; $s.expectedStoreDisplayNames = @('mailbox@example.com'); $s.indexedStoreDisplayNames = @('mailbox@example.com') }) -join ' | ')
+    Assert-SelfTestEqual 'the Exchange VM''s shape breaks no rule - no population, corpus or sink record needed' '' ((Get-ExchangeProblems { param($s) }) -join ' | ')
+    Assert-SelfTestEqual 'and its real address is not held to the .invalid domain' '' ((Get-ExchangeProblems { param($s) $s.testHubStoreDisplayName = 'mailbox@example.com'; $s.expectedStoreDisplayNames = @('mailbox@example.com'); $s.indexedStoreDisplayNames = @('mailbox@example.com') }) -join ' | ')
     Test-HasProblem 'Portable on the Exchange VM is refused' (Get-ExchangeProblems { param($s) $s.machineProfile = 'Portable' }) "its profile is the string 'ExchangeGuest'"
     Test-HasProblem 'no profile on the Exchange VM is refused' (Get-ExchangeProblems { param($s) $s.PSObject.Properties.Remove('machineProfile') }) "its profile is the string 'ExchangeGuest'"
     Test-HasProblem 'ExchangeGuest on another VM is refused' (Get-ExchangeProblems { param($s) } -ForVm $vm) "and '$vm' is not it"
@@ -2063,17 +2049,17 @@ function Invoke-SelfTest {
     Test-HasProblem 'a corpus is refused' (Get-ExchangeProblems { param($s) $s.corpus = [pscustomobject]@{ storeDisplayName = 'x' } }) 'corpus: must be absent on the Exchange VM'
     Test-HasProblem 'a hub that is not an address is refused' (Get-ExchangeProblems { param($s) $s.testHubStoreDisplayName = 'Mailbox'; $s.expectedStoreDisplayNames = @('Mailbox'); $s.indexedStoreDisplayNames = @('Mailbox') }) 'not shaped like an SMTP address'
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (ConvertFrom-JsonText -Text $exchangeText -What 'the synthetic Exchange VM') -Where 'the synthetic Exchange VM'
-    Test-Case 'the Exchange VM''s section resolves with no problem' '' ($resolved.Problems -join ' | ')
+    Assert-SelfTestEqual 'the Exchange VM''s section resolves with no problem' '' ($resolved.Problems -join ' | ')
     $text = (ConvertTo-JsonLiteral -Value (New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $exchangeVm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow) -ExchangeGuest)) + "`n"
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered Exchange text'
-    Test-Case 'it renders its profile' 'ExchangeGuest' $parsed.machineProfile
-    Test-Case 'its population path is null in the file' $true ($null -eq $parsed.hubPopulationManifestPath)
-    Test-Case 'its blocks are absent from the file' 'False|False|False' ('{0}|{1}|{2}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')), ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe')))
-    Test-Case 'a note says why it has no sink' $true ([string]$parsed._mailSink).Contains('Q108')
-    Test-Case 'and a note says it is read-only' $true ([string]$parsed._exchangeGuest).Contains('read-only')
+    Assert-SelfTestEqual 'it renders its profile' 'ExchangeGuest' $parsed.machineProfile
+    Assert-SelfTestEqual 'its population path is null in the file' $true ($null -eq $parsed.hubPopulationManifestPath)
+    Assert-SelfTestEqual 'its blocks are absent from the file' 'False|False|False' ('{0}|{1}|{2}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')), ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe')))
+    Assert-SelfTestEqual 'a note says why it has no sink' $true ([string]$parsed._mailSink).Contains('Q108')
+    Assert-SelfTestEqual 'and a note says it is read-only' $true ([string]$parsed._exchangeGuest).Contains('read-only')
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm
-    Test-Case 'and the rendered file breaks no rule' '' ($found -join ' | ')
+    Assert-SelfTestEqual 'and the rendered file breaks no rule' '' ($found -join ' | ')
 
     Write-Host ''
     Write-Host '== the Exchange VM with its test account as the hub (2026-10-08) =='
@@ -2089,7 +2075,7 @@ function Invoke-SelfTest {
         Add-SettingsProblems -Settings $settings -VMName $ForVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm -ExchangeAccounts $Accounts
         return , $found.ToArray()
     }
-    Test-Case 'the test-account shape breaks no rule' '' ((Get-TestAccountProblems { param($s) }) -join ' | ')
+    Assert-SelfTestEqual 'the test-account shape breaks no rule' '' ((Get-TestAccountProblems { param($s) }) -join ' | ')
     Test-HasProblem 'the real mailbox as the hub is refused' (Get-TestAccountProblems { param($s) $s.testHubStoreDisplayName = 'real@example.test'; $s.indexedStoreDisplayNames = @('real@example.test', 'test-account@example.test') }) "is not the account testbed.json's exchangeVm.accounts records as the hub"
     Test-HasProblem 'a bystander left undeclared is refused' (Get-TestAccountProblems { param($s) $s.bystanderStoreDisplayNames = @() }) 'must name exactly the accounts testbed.json records as bystanders'
     Test-HasProblem 'a store the record does not name is refused' (Get-TestAccountProblems { param($s) $s.expectedStoreDisplayNames = @('test-account@example.test', 'real@example.test', 'Other') }) 'and nothing else'
@@ -2101,12 +2087,12 @@ function Invoke-SelfTest {
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM') -Where 'the synthetic test-account VM'
     $text = (ConvertTo-JsonLiteral -Value (New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $exchangeVm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow) -ExchangeGuest)) + "`n"
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered test-account text'
-    Test-Case 'it renders the test-account profile' 'ExchangeTestAccount' $parsed.machineProfile
-    Test-Case 'a note says the hub is the test account and the real mailbox a bystander' $true ([string]$parsed._exchangeTestAccount).Contains('read-only bystander')
-    Test-Case 'and no read-only note is left on it' $true ($null -eq (Get-ExactProperty $parsed '_exchangeGuest'))
+    Assert-SelfTestEqual 'it renders the test-account profile' 'ExchangeTestAccount' $parsed.machineProfile
+    Assert-SelfTestEqual 'a note says the hub is the test account and the real mailbox a bystander' $true ([string]$parsed._exchangeTestAccount).Contains('read-only bystander')
+    Assert-SelfTestEqual 'and no read-only note is left on it' $true ($null -eq (Get-ExactProperty $parsed '_exchangeGuest'))
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm -ExchangeAccounts $accounts
-    Test-Case 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
+    Assert-SelfTestEqual 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
 
     Write-Host ''
     Write-Host '== the Exchange VM''s addresses, read at render time (Q189 (b)) =='
@@ -2115,34 +2101,34 @@ function Invoke-SelfTest {
         [pscustomobject]@{ address = 'bystander@exchange-vm.invalid'; credentialFile = 'exchange-credentials.json'; role = 'bystander' },
         [pscustomobject]@{ address = 'hub@exchange-vm.invalid'; credentialFile = 'exchange-credentials-ai-test.json'; role = 'hub' })
     $map = Get-ExchangeAddressMap -Accounts $recorded -AddressOf $fakeAddressOf
-    Test-Case 'each role''s address is its own credential file''s' 'Real@example.test|test-account@example.test' (@($map['bystander'], $map['hub']) -join '|')
+    Assert-SelfTestEqual 'each role''s address is its own credential file''s' 'Real@example.test|test-account@example.test' (@($map['bystander'], $map['hub']) -join '|')
     $placeholderProblems = New-Object System.Collections.Generic.List[string]
-    Test-Case 'a placeholder becomes its role''s address' 'test-account@example.test' (Resolve-ExchangeAddressPlaceholders -Value 'hub@exchange-vm.invalid' -Map $map -Problems $placeholderProblems -Where 'x')
-    Test-Case 'in a list too, in its order' 'test-account@example.test|Real@example.test' ((Resolve-ExchangeAddressPlaceholders -Value @('hub@exchange-vm.invalid', 'bystander@exchange-vm.invalid') -Map $map -Problems $placeholderProblems -Where 'x') -join '|')
+    Assert-SelfTestEqual 'a placeholder becomes its role''s address' 'test-account@example.test' (Resolve-ExchangeAddressPlaceholders -Value 'hub@exchange-vm.invalid' -Map $map -Problems $placeholderProblems -Where 'x')
+    Assert-SelfTestEqual 'in a list too, in its order' 'test-account@example.test|Real@example.test' ((Resolve-ExchangeAddressPlaceholders -Value @('hub@exchange-vm.invalid', 'bystander@exchange-vm.invalid') -Map $map -Problems $placeholderProblems -Where 'x') -join '|')
     $single = Resolve-ExchangeAddressPlaceholders -Value @('bystander@exchange-vm.invalid') -Map $map -Problems $placeholderProblems -Where 'x'
-    Test-Case 'a one-entry list stays a list' $true ($single -is [System.Array])
-    Test-Case 'any other value is left alone' 'Synthetic Corpus' (Resolve-ExchangeAddressPlaceholders -Value 'Synthetic Corpus' -Map $map -Problems $placeholderProblems -Where 'x')
-    Test-Case 'and none of that was a problem' 0 $placeholderProblems.Count
+    Assert-SelfTestEqual 'a one-entry list stays a list' $true ($single -is [System.Array])
+    Assert-SelfTestEqual 'any other value is left alone' 'Synthetic Corpus' (Resolve-ExchangeAddressPlaceholders -Value 'Synthetic Corpus' -Map $map -Problems $placeholderProblems -Where 'x')
+    Assert-SelfTestEqual 'and none of that was a problem' 0 $placeholderProblems.Count
     [void](Resolve-ExchangeAddressPlaceholders -Value 'delegate@exchange-vm.invalid' -Map $map -Problems $placeholderProblems -Where 'x')
-    Test-Case 'a placeholder for a role no account has is a problem' 1 $placeholderProblems.Count
-    Test-Case 'the placeholders are found wherever they are' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@(Get-ExchangeAddressPlaceholders ([pscustomobject]@{ a = 'hub@exchange-vm.invalid'; b = @('x', 'bystander@exchange-vm.invalid', 'hub@exchange-vm.invalid'); c = $null })) -join '|')
+    Assert-SelfTestEqual 'a placeholder for a role no account has is a problem' 1 $placeholderProblems.Count
+    Assert-SelfTestEqual 'the placeholders are found wherever they are' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@(Get-ExchangeAddressPlaceholders ([pscustomobject]@{ a = 'hub@exchange-vm.invalid'; b = @('x', 'bystander@exchange-vm.invalid', 'hub@exchange-vm.invalid'); c = $null })) -join '|')
     $accountsOnly = @([pscustomobject]@{ address = 'hub@exchange-vm.invalid'; credentialFile = 'exchange-credentials-ai-test.json'; role = 'hub' })
-    Test-Case 'another guest is not refused for the Exchange VM''s accounts' 0 @(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'tier@vm.invalid' }) $accountsOnly $false).Count
-    Test-Case 'but is for a placeholder in its own settings' 1 @(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'hub@exchange-vm.invalid' }) $accountsOnly $false).Count
-    Test-Case 'and the Exchange VM resolves its accounts'' too' 'hub@exchange-vm.invalid' (@(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'x@vm.invalid' }) $accountsOnly $true) -join '|')
+    Assert-SelfTestEqual 'another guest is not refused for the Exchange VM''s accounts' 0 @(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'tier@vm.invalid' }) $accountsOnly $false).Count
+    Assert-SelfTestEqual 'but is for a placeholder in its own settings' 1 @(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'hub@exchange-vm.invalid' }) $accountsOnly $false).Count
+    Assert-SelfTestEqual 'and the Exchange VM resolves its accounts'' too' 'hub@exchange-vm.invalid' (@(Get-RenderPlaceholders ([pscustomobject]@{ testHubStoreDisplayName = 'x@vm.invalid' }) $accountsOnly $true) -join '|')
     $threw = ''
     try { [void](Get-ExchangeAddressMap -Accounts @($recorded[0], [pscustomobject]@{ address = 'hub@exchange-vm.invalid'; credentialFile = 'exchange-credentials.json'; role = 'hub' }) -AddressOf $fakeAddressOf) } catch { $threw = $_.Exception.Message }
-    Test-Case 'two roles naming one mailbox are refused' $true $threw.Contains('same address')
+    Assert-SelfTestEqual 'two roles naming one mailbox are refused' $true $threw.Contains('same address')
     $threw = ''
     try { [void](Get-ExchangeAddressMap -Accounts @($recorded[0], [pscustomobject]@{ address = 'hub@exchange-vm.invalid'; credentialFile = 'exchange-credentials-gone.json'; role = 'hub' }) -AddressOf $fakeAddressOf) } catch { $threw = $_.Exception.Message }
-    Test-Case 'a credential file that is not there is refused' $true $threw.Contains('exchange-credentials-gone.json')
+    Assert-SelfTestEqual 'a credential file that is not there is refused' $true $threw.Contains('exchange-credentials-gone.json')
     $exchangeRecordNow = Get-ExactProperty $testbed 'exchangeVm'
     if ($null -ne $exchangeRecordNow) {
         $exchangeName = [string]$exchangeRecordNow.Value.vmName
-        Test-Case 'the committed testbed.json names the Exchange VM''s accounts only by placeholder' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($exchangeRecordNow.Value.accounts | ForEach-Object { [string]$_.address }) -join '|')
-        Test-Case 'and its live-test settings too' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@(Get-ExchangeAddressPlaceholders $testbed.liveTestSettings.$exchangeName) -join '|')
+        Assert-SelfTestEqual 'the committed testbed.json names the Exchange VM''s accounts only by placeholder' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($exchangeRecordNow.Value.accounts | ForEach-Object { [string]$_.address }) -join '|')
+        Assert-SelfTestEqual 'and its live-test settings too' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@(Get-ExchangeAddressPlaceholders $testbed.liveTestSettings.$exchangeName) -join '|')
         $otherSections = @($testbed.liveTestSettings.PSObject.Properties | Where-Object { -not $_.Name.StartsWith('_') -and $_.Name -cne $exchangeName })
-        Test-Case 'and no other guest holds one' 0 @($otherSections | ForEach-Object { Get-ExchangeAddressPlaceholders $_.Value }).Count
+        Assert-SelfTestEqual 'and no other guest holds one' 0 @($otherSections | ForEach-Object { Get-ExchangeAddressPlaceholders $_.Value }).Count
     }
 
     Test-HasProblem 'a blank hub is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = ' ' }) 'empty store name'
@@ -2169,7 +2155,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a seed that disagrees with the record is refused' (Get-RuleProblems { param($s) $s.corpus.seed = 7 }) 'where corpusIdConvention records 4242'
     Test-HasProblem 'an item count that disagrees with the record is refused' (Get-RuleProblems { param($s) $s.corpus.itemCount = 999 }) 'where corpusIdConvention records 1000'
     Test-HasProblem 'an anchor that disagrees with the record is refused' (Get-RuleProblems { param($s) $s.corpus.anchorUtc = '2026-08-02T00:00:00Z' }) 'where corpusIdConvention records 2026-08-01'
-    Test-Case 'the date-only spelling of the same anchor is accepted' '' ((Get-RuleProblems { param($s) $s.corpus.anchorUtc = '2026-08-01' }) -join ' | ')
+    Assert-SelfTestEqual 'the date-only spelling of the same anchor is accepted' '' ((Get-RuleProblems { param($s) $s.corpus.anchorUtc = '2026-08-01' }) -join ' | ')
     Test-HasProblem 'an anchor with an offset is refused' (Get-RuleProblems { param($s) $s.corpus.anchorUtc = '2026-08-01T00:00:00+02:00' }) 'corpus.anchorUtc: must be'
     Test-HasProblem 'a quoted seed is refused' (Get-RuleProblems { param($s) $s.corpus.seed = '4242' }) 'corpus.seed: must be an integer'
     Test-HasProblem 'a fractional seed is refused' (Get-RuleProblems { param($s) $s.corpus.seed = 4242.5 }) 'corpus.seed: must be an integer'
@@ -2185,7 +2171,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a sink timeout of zero is refused' (Get-RuleProblems { param($s) $s.mailSink.connectTimeoutMs = 0 }) 'connectTimeoutMs'
     Test-HasProblem 'a field nobody wrote a rule for is refused' (Get-RuleProblems { param($s) $s | Add-Member -NotePropertyName 'delegateNestedFolderProbe' -NotePropertyValue 'x' }) 'delegateNestedFolderProbe: not a field this script has a rule for'
     Test-HasProblem 'one store spelt two ways is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('BYSTANDER@render.invalid', 'Synthetic Corpus') }) "where expectedStoreDisplayNames spells it 'bystander@render.invalid'"
-    Test-Case 'faults are all reported together' $true ((Get-RuleProblems { param($s) $s.machineProfile = 'Production'; $s.mailSink.submitHost = '10.0.0.1'; $s.corpus.itemCount = 0 }).Count -ge 3)
+    Assert-SelfTestEqual 'faults are all reported together' $true ((Get-RuleProblems { param($s) $s.machineProfile = 'Production'; $s.mailSink.submitHost = '10.0.0.1'; $s.corpus.itemCount = 0 }).Count -ge 3)
 
     # The indexed list, the probe values and the addresses.
     Test-HasProblem 'an indexed store the census does not watch is refused' (Get-RuleProblems { param($s) $s.indexedStoreDisplayNames = @('hub@render.invalid', 'nobody@render.invalid', 'Synthetic Corpus') }) 'in neither expectedStoreDisplayNames nor bystanderStoreDisplayNames'
@@ -2217,7 +2203,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a blank one is refused' (Get-RuleProblems { param($s) $s.hubPopulationManifestPath = '' }) 'hubPopulationManifestPath: must be an absolute path'
     Test-HasProblem 'a hub manifest not named after the hub population''s id is refused' (Get-RuleProblems { param($s) $s.hubPopulationManifestPath = 'C:\OutlookAI-Q5\corpus-hub-other.jsonl' }) 'must be named corpus-hub-synthetic.jsonl'
     Test-HasProblem 'nor after the bystander''s, the other population on the same guest' (Get-RuleProblems { param($s) $s.hubPopulationManifestPath = 'C:\OutlookAI-Q5\corpus-bystander-synthetic.jsonl' }) 'must be named corpus-hub-synthetic.jsonl'
-    Test-Case 'the same name in another case is the same file, and accepted' '' ((Get-RuleProblems { param($s) $s.hubPopulationManifestPath = 'C:\OutlookAI-Q5\CORPUS-HUB-SYNTHETIC.jsonl' }) -join ' | ')
+    Assert-SelfTestEqual 'the same name in another case is the same file, and accepted' '' ((Get-RuleProblems { param($s) $s.hubPopulationManifestPath = 'C:\OutlookAI-Q5\CORPUS-HUB-SYNTHETIC.jsonl' }) -join ' | ')
     Test-HasProblem 'the hub manifest and the corpus manifest being one file is refused' (Get-RuleProblems { param($s) $s.corpus.manifestPath = 'C:\OutlookAI-Q5\corpus-hub-synthetic.jsonl' }) 'is the same file as corpus.manifestPath'
     Test-HasProblem 'a guest the record gives no hub population is refused' (Get-RuleProblems -ForVm 'OutlookAI-Nobody' { param($s) }) 'has 0 hub entries for guest'
     Test-HasProblem 'and one it gives two is refused' (Get-RuleProblems -ForVm 'OutlookAI-Twice' { param($s) }) 'has 2 hub entries for guest'
@@ -2225,11 +2211,10 @@ function Invoke-SelfTest {
     # ---------------------------------------------------------------------------------------
     Write-Host ''
     Write-Host '== the line that copies it into the guest =='
-    Test-Case 'is exact' 'pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path C:\x\live-test-settings.json -Destination C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json' (Format-CopyToGuestLine -VMName 'OutlookAI-Indexed' -RenderedPath 'C:\x\live-test-settings.json')
-    Test-Case 'and quotes a path with a space' $true ((Format-CopyToGuestLine -VMName 'OutlookAI-Indexed' -RenderedPath 'C:\a b\s.json').Contains('-Path "C:\a b\s.json"'))
+    Assert-SelfTestEqual 'is exact' 'pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path C:\x\live-test-settings.json -Destination C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json' (Format-CopyToGuestLine -VMName 'OutlookAI-Indexed' -RenderedPath 'C:\x\live-test-settings.json')
+    Assert-SelfTestEqual 'and quotes a path with a space' $true ((Format-CopyToGuestLine -VMName 'OutlookAI-Indexed' -RenderedPath 'C:\a b\s.json').Contains('-Path "C:\a b\s.json"'))
 
     Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a guest can settle these, and nothing above stands in for them:'
     Write-Host '  * that the guest''s TIER profile mounts every declared store, under exactly those names'
@@ -2239,12 +2224,7 @@ function Invoke-SelfTest {
     Write-Host '  * Copy-ToGuest.ps1 landing the file, and the live tier loading it and starting'
     Write-Host '  * SUBST and mapped drives resolving through GetFinalPathNameByHandle - documented, not exercised'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # ConvertTo-SelfTestText, by which the self-test compares, is one of the helpers the scripts share,

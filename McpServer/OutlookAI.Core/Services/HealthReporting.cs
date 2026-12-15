@@ -623,6 +623,128 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// The registration.registerAi block (Q246): what RegisterAI reads each app to hold under
+        /// OutlookAI's name, at most <see cref="McpClientStatusCache.MaxAge"/> old, and the record of the
+        /// last pass in Codex. <b>It never runs RegisterAI</b> (the coordinator's rule of 2026-12-15, under
+        /// the maintainer's): agents call outlook_health often and on a budget of seconds, and a RegisterAI
+        /// run starts Codex's command line. The reading comes from <see cref="McpClientStatusCache"/>, which
+        /// every process of the user shares; when it is older, or there is none, one is started in the
+        /// background and the block says so, and the next call has it. The install folder is the one setup
+        /// recorded, else the one this server runs from when it sits in an install's <c>McpServer</c>
+        /// folder. Never throws.
+        /// </summary>
+        public static RegisterAiHealthView ReadRegisterAi(string? runningFrom)
+        {
+            string? installDir = McpClientRegistrar.InstalledDirectory() ?? InstallDirOf(runningFrom);
+            McpClientStatusSnapshot? snapshot = installDir == null ? null : StatusCacheFor(installDir).Current();
+            return ReadRegisterAi(
+                installDir,
+                installDir == null ? null : RegisterAiTool.PathUnder(installDir),
+                snapshot,
+                McpClientRecord.Read(McpClients.Codex));
+        }
+
+        private static readonly object StatusCacheGate = new object();
+        private static string? _statusCacheDir;
+        private static McpClientStatusCache? _statusCache;
+
+        /// <summary>This process's cache for an install folder: one, so that one reading is taken at a time.</summary>
+        private static McpClientStatusCache StatusCacheFor(string installDir)
+        {
+            lock (StatusCacheGate)
+            {
+                if (_statusCache == null || !string.Equals(_statusCacheDir, installDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    _statusCache = McpClientStatusCache.ForInstall(installDir);
+                    _statusCacheDir = installDir;
+                }
+
+                return _statusCache;
+            }
+        }
+
+        /// <summary>The block from its inputs (pure, T1-pinned).</summary>
+        public static RegisterAiHealthView ReadRegisterAi(string? installDir, string? registerAiPath, McpClientStatusSnapshot? snapshot, McpClientPassReport? codexLastPass)
+        {
+            var view = new RegisterAiHealthView
+            {
+                InstallDir = installDir,
+                CodexLastPass = codexLastPass == null ? null : new RegisterAiPassHealthView
+                {
+                    Pass = McpClientPassReport.Word(codexLastPass.Pass),
+                    Outcome = McpClientPassReport.Word(codexLastPass.Outcome),
+                    Action = codexLastPass.Action,
+                    Detail = codexLastPass.Detail,
+                    Command = codexLastPass.Command,
+                    Utc = codexLastPass.Utc == default(DateTime) ? null : DateTime.SpecifyKind(codexLastPass.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                },
+            };
+
+            if (installDir == null || snapshot == null)
+            {
+                view.Problem = "no installed OutlookAI was found (setup records its folder as InstallDir under HKCU\\"
+                    + Contract.AppKeyPath + "), so RegisterAI was not asked";
+                return view;
+            }
+
+            view.Path = registerAiPath;
+            view.ReadUtc = snapshot.ReadUtc.HasValue ? DateTime.SpecifyKind(snapshot.ReadUtc.Value, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture) : null;
+            view.Refreshing = snapshot.Refreshing ? true : (bool?)null;
+            McpClientStatusReading? reading = snapshot.Fresh ? snapshot.Reading : null;
+            if (reading == null)
+            {
+                view.Problem = (snapshot.ReadUtc.HasValue
+                        ? "the last reading of what each app holds is older than " + McpClientStatusCache.MaxAge.TotalMinutes.ToString("F0", CultureInfo.InvariantCulture) + " minutes"
+                        : "what each app holds has not been read yet")
+                    + (snapshot.Refreshing
+                        ? "; a reading is being taken in the background, and the next outlook_health shows it"
+                        : "; no reading could be started");
+                return view;
+            }
+
+            view.Answered = reading.Answered;
+            view.Problem = reading.Problem;
+            if (reading.Answered)
+            {
+                view.Clients = reading.Readings
+                    .Select(r => new RegisterAiClientHealthView
+                    {
+                        Client = r.Client,
+                        State = r.State,
+                        Command = r.Command,
+                        ResolvesTo = r.ResolvesTo,
+                        ClientPath = r.ClientPath,
+                        Error = r.Error,
+                        Advice = r.AdviceCodes.Count > 0 ? r.AdviceCodes : null,
+                    })
+                    .ToList();
+            }
+
+            return view;
+        }
+
+        /// <summary>
+        /// The install folder a server path sits in: <c>{app}</c> for <c>{app}\McpServer\OutlookAI.McpServer.exe</c>,
+        /// and null for a server anywhere else - a developer build's output, say.
+        /// </summary>
+        public static string? InstallDirOf(string? serverPath)
+        {
+            if (string.IsNullOrWhiteSpace(serverPath))
+                return null;
+            try
+            {
+                string? folder = Path.GetDirectoryName(serverPath);
+                if (folder == null || !string.Equals(Path.GetFileName(folder), "McpServer", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                return Path.GetDirectoryName(folder);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// mcpServers.outlookai.command from ~/.claude.json. <paramref name="readable"/> is
         /// false only when the file exists but could not be read or understood - an absent
         /// file is perfectly readable and simply has no entry.

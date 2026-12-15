@@ -507,12 +507,7 @@ function Get-ForbiddenCommandUse {
 }
 
 function Invoke-SelfTest {
-    function Check([string] $name, $got, $want) {
-        if ("$got" -eq "$want") { $script:stPass++; Write-Host "  PASS  $name" }
-        else { $script:stFail++; Write-Host "  FAIL  $name - got '$got', want '$want'" }
-    }
-    $script:stPass = 0
-    $script:stFail = 0
+    Start-SelfTest
 
     $active = @"
  SESSIONNAME               USERNAME                 ID  STATE   TYPE        DEVICE
@@ -521,87 +516,87 @@ function Invoke-SelfTest {
  31c5ce94259d4006a9e4                            65536  Listen
 "@
     $s = Get-ConsoleSessionState -QueryText $active -ExpectedUser 'vmadmin'
-    Check 'query session: console Active with the autologon user is usable' $s.Usable $true
-    Check 'query session: session id read' $s.SessionId 1
+    Assert-SelfTestEqual 'query session: console Active with the autologon user is usable' $true $s.Usable
+    Assert-SelfTestEqual 'query session: session id read' 1 $s.SessionId
     $conn = @"
  SESSIONNAME               USERNAME                 ID  STATE   TYPE        DEVICE
 >services                                            0  Disc
  console                                             1  Conn
 "@
     $c = Get-ConsoleSessionState -QueryText $conn -ExpectedUser 'vmadmin'
-    Check 'query session: console with no user (autologon not done) is NOT usable' ([bool]($c -and $c.Usable)) $false
+    Assert-SelfTestEqual 'query session: console with no user (autologon not done) is NOT usable' $false ([bool]($c -and $c.Usable))
     $wrongUser = Get-ConsoleSessionState -QueryText $active -ExpectedUser 'someoneelse'
-    Check 'query session: console Active as another user is NOT usable' $wrongUser.Usable $false
+    Assert-SelfTestEqual 'query session: console Active as another user is NOT usable' $false $wrongUser.Usable
     $mine = Get-ConsoleSessionState -QueryText ($active -replace ' console', '>console') -ExpectedUser 'vmadmin'
-    Check 'query session: the caller''s own console row (leading >) is read' $mine.Usable $true
-    Check 'query session: no console row at all -> null' ($null -eq (Get-ConsoleSessionState -QueryText ">services  0  Disc" -ExpectedUser 'vmadmin')) $true
+    Assert-SelfTestEqual 'query session: the caller''s own console row (leading >) is read' $true $mine.Usable
+    Assert-SelfTestEqual 'query session: no console row at all -> null' $true ($null -eq (Get-ConsoleSessionState -QueryText ">services  0  Disc" -ExpectedUser 'vmadmin'))
 
-    Check 'frozen: time sync on, no -Refreeze -> an ordinary restart' (Get-FrozenRestartDecision -TimeSyncEnabled $true -Refreeze $false) 'RESTART'
-    Check 'frozen: time sync off, no -Refreeze -> refused before anything changes' (Get-FrozenRestartDecision -TimeSyncEnabled $false -Refreeze $false) 'REFUSE-FROZEN'
-    Check 'frozen: time sync off, -Refreeze -> restarted with its own time carried across' (Get-FrozenRestartDecision -TimeSyncEnabled $false -Refreeze $true) 'RESTART-REFREEZE'
-    Check 'frozen: -Refreeze on a guest whose time sync is on -> refused' (Get-FrozenRestartDecision -TimeSyncEnabled $true -Refreeze $true) 'REFUSE-NOT-FROZEN'
+    Assert-SelfTestEqual 'frozen: time sync on, no -Refreeze -> an ordinary restart' 'RESTART' (Get-FrozenRestartDecision -TimeSyncEnabled $true -Refreeze $false)
+    Assert-SelfTestEqual 'frozen: time sync off, no -Refreeze -> refused before anything changes' 'REFUSE-FROZEN' (Get-FrozenRestartDecision -TimeSyncEnabled $false -Refreeze $false)
+    Assert-SelfTestEqual 'frozen: time sync off, -Refreeze -> restarted with its own time carried across' 'RESTART-REFREEZE' (Get-FrozenRestartDecision -TimeSyncEnabled $false -Refreeze $true)
+    Assert-SelfTestEqual 'frozen: -Refreeze on a guest whose time sync is on -> refused' 'REFUSE-NOT-FROZEN' (Get-FrozenRestartDecision -TimeSyncEnabled $true -Refreeze $true)
     $gb = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 3, 17, 42, 0), [DateTimeKind]::Utc)
     $hb0 = [DateTime]::SpecifyKind([DateTime]::new(2026, 11, 20, 9, 0, 0), [DateTimeKind]::Utc)
-    Check 'refreeze: the guest''s time runs on by the host''s elapsed time, never jumps to the host''s' ((Get-RefreezeTarget -GuestBeforeUtc $gb -HostBeforeUtc $hb0 -HostNowUtc $hb0.AddSeconds(95)).ToString('o')) ($gb.AddSeconds(95).ToString('o'))
+    Assert-SelfTestEqual 'refreeze: the guest''s time runs on by the host''s elapsed time, never jumps to the host''s' ($gb.AddSeconds(95).ToString('o')) ((Get-RefreezeTarget -GuestBeforeUtc $gb -HostBeforeUtc $hb0 -HostNowUtc $hb0.AddSeconds(95)).ToString('o'))
 
-    Check 'run level: elevated Outlook -> Highest only' ((Get-QuitRunLevels -Elevation 1) -join ',') 'Highest'
-    Check 'run level: non-elevated Outlook -> Limited only' ((Get-QuitRunLevels -Elevation 0) -join ',') 'Limited'
-    Check 'run level: unknown elevation -> Highest then Limited' ((Get-QuitRunLevels -Elevation -1) -join ',') 'Highest,Limited'
+    Assert-SelfTestEqual 'run level: elevated Outlook -> Highest only' 'Highest' ((Get-QuitRunLevels -Elevation 1) -join ',')
+    Assert-SelfTestEqual 'run level: non-elevated Outlook -> Limited only' 'Limited' ((Get-QuitRunLevels -Elevation 0) -join ',')
+    Assert-SelfTestEqual 'run level: unknown elevation -> Highest then Limited' 'Highest,Limited' ((Get-QuitRunLevels -Elevation -1) -join ',')
     # The guest state read hands the guest the shared token read as text (Q154, P10): no class of its own.
     $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $stateFn = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-GuestState' }, $true))
     $stateText = ''
     if ($stateFn.Count -eq 1) { $stateText = $stateFn[0].Extent.Text }
-    Check 'the guest state read compiles no token reader of its own' ($stateFn.Count -eq 1 -and -not $stateText.Contains('Add-Type')) $true
-    Check 'and hands the guest the shared Get-ProcessElevation as text' ($stateText.Contains('${function:Get-ProcessElevation}.ToString()')) $true
+    Assert-SelfTestEqual 'the guest state read compiles no token reader of its own' $true ($stateFn.Count -eq 1 -and -not $stateText.Contains('Add-Type'))
+    Assert-SelfTestEqual 'and hands the guest the shared Get-ProcessElevation as text' $true ($stateText.Contains('${function:Get-ProcessElevation}.ToString()'))
     # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
-    Check 'which, run from that text, reads this process as 0 or 1' (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID)) $true
+    Assert-SelfTestEqual 'which, run from that text, reads this process as 0 or 1' $true (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID))
 
-    Check 'quit code 0 means Quit() was called' (Get-QuitMeaning 0) 'QUIT-CALLED'
-    Check 'quit code 11 is a refusal for an open Inspector' (Get-QuitMeaning 11) 'REFUSED-INSPECTOR-OPEN'
-    Check 'quit code 12 is a refusal for a non-empty Outbox' (Get-QuitMeaning 12) 'REFUSED-OUTBOX-NOT-EMPTY'
-    Check 'quit code 13 is a refusal for an unreadable default Outbox' (Get-QuitMeaning 13) 'REFUSED-OUTBOX-UNREADABLE'
-    Check 'quit code 16 is a refusal for an open dialog' (Get-QuitMeaning 16) 'REFUSED-DIALOG-OPEN'
-    Check 'an unknown quit code is reported as unexpected' (Get-QuitMeaning 99) 'UNEXPECTED(99)'
+    Assert-SelfTestEqual 'quit code 0 means Quit() was called' 'QUIT-CALLED' (Get-QuitMeaning 0)
+    Assert-SelfTestEqual 'quit code 11 is a refusal for an open Inspector' 'REFUSED-INSPECTOR-OPEN' (Get-QuitMeaning 11)
+    Assert-SelfTestEqual 'quit code 12 is a refusal for a non-empty Outbox' 'REFUSED-OUTBOX-NOT-EMPTY' (Get-QuitMeaning 12)
+    Assert-SelfTestEqual 'quit code 13 is a refusal for an unreadable default Outbox' 'REFUSED-OUTBOX-UNREADABLE' (Get-QuitMeaning 13)
+    Assert-SelfTestEqual 'quit code 16 is a refusal for an open dialog' 'REFUSED-DIALOG-OPEN' (Get-QuitMeaning 16)
+    Assert-SelfTestEqual 'an unknown quit code is reported as unexpected' 'UNEXPECTED(99)' (Get-QuitMeaning 99)
 
     foreach ($n in @('OutlookAI.McpServer', 'OutlookAI.RemediationTools', 'testhost')) {
-        Check "COM client list names $n" ($script:ComClientProcessNames -contains $n) $true
+        Assert-SelfTestEqual "COM client list names $n" $true ($script:ComClientProcessNames -contains $n)
     }
 
     # The quit script must parse, must attach rather than create, must release before Quit(),
     # and must contain no kill. Checked on its text, because that text is what runs in the guest.
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($script:QuitScript, [ref] $null, [ref] $errors)
-    Check 'the quit script parses' (@($errors).Count) 0
+    Assert-SelfTestEqual 'the quit script parses' 0 (@($errors).Count)
     $preamble = Get-QuitScriptPreamble $true
     [void][System.Management.Automation.Language.Parser]::ParseInput($preamble + $script:QuitScript, [ref] $null, [ref] $errors)
-    Check 'and so does what is sent: the preamble, then the quit script' (@($errors).Count) 0
-    Check 'the dialog walk reads no token of its own' ($script:DialogsCSharp.Contains('OpenProcessToken') -or $script:QuitScript.Contains('[OaiRestartDialogs]::Elevation')) $false
-    Check 'the preamble defines the shared Get-ProcessElevation from its own text' ($preamble.Contains('function Get-ProcessElevation {' + ${function:Get-ProcessElevation}.ToString() + '}')) $true
+    Assert-SelfTestEqual 'and so does what is sent: the preamble, then the quit script' 0 (@($errors).Count)
+    Assert-SelfTestEqual 'the dialog walk reads no token of its own' $false ($script:DialogsCSharp.Contains('OpenProcessToken') -or $script:QuitScript.Contains('[OaiRestartDialogs]::Elevation'))
+    Assert-SelfTestEqual 'the preamble defines the shared Get-ProcessElevation from its own text' $true ($preamble.Contains('function Get-ProcessElevation {' + ${function:Get-ProcessElevation}.ToString() + '}'))
     # ps51-native-stderr-ok: a script block made from the preamble's text, not a program
     $preambleElevation = & { . ([scriptblock]::Create($preamble)); Get-ProcessElevation -ProcessId $PID }
-    Check 'which, defined from the preamble, reads this process as 0 or 1' (@(0, 1) -contains $preambleElevation) $true
-    Check 'the quit script reads Outlook''s elevation with it' ($script:QuitScript.Contains('$theirs = Get-ProcessElevation -ProcessId ([int]$outlookPid)')) $true
-    Check 'the preamble sets the logon switch and the dialog walk' ($preamble.StartsWith('$CancelLogonPrompt = $true') -and $preamble.Contains('$DialogsSource = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(')) $true
+    Assert-SelfTestEqual 'which, defined from the preamble, reads this process as 0 or 1' $true (@(0, 1) -contains $preambleElevation)
+    Assert-SelfTestEqual 'the quit script reads Outlook''s elevation with it' $true ($script:QuitScript.Contains('$theirs = Get-ProcessElevation -ProcessId ([int]$outlookPid)'))
+    Assert-SelfTestEqual 'the preamble sets the logon switch and the dialog walk' $true ($preamble.StartsWith('$CancelLogonPrompt = $true') -and $preamble.Contains('$DialogsSource = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('))
     $compiled = $true
     try { if (-not ('OaiRestartDialogs' -as [type])) { Add-Type -TypeDefinition ($script:DialogsCSharp + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
-    Check 'the dialog walk compiles with Core''s window calls in this shell' ($compiled -and [bool]('OaiRestartDialogs' -as [type])) $true
-    Check 'the quit script attaches with GetActiveObject' ($script:QuitScript -match 'GetActiveObject\(''Outlook\.Application''\)') $true
+    Assert-SelfTestEqual 'the dialog walk compiles with Core''s window calls in this shell' $true ($compiled -and [bool]('OaiRestartDialogs' -as [type]))
+    Assert-SelfTestEqual 'the quit script attaches with GetActiveObject' $true ($script:QuitScript -match 'GetActiveObject\(''Outlook\.Application''\)')
     $rotAt = $script:QuitScript.IndexOf("GetActiveObject('Outlook.Application')")
     $classAt = $script:QuitScript.IndexOf('[Activator]::CreateInstance(')
-    Check 'the quit script tries the Running Object Table before the class object' (($rotAt -gt 0) -and ($classAt -gt $rotAt)) $true
+    Assert-SelfTestEqual 'the quit script tries the Running Object Table before the class object' $true (($rotAt -gt 0) -and ($classAt -gt $rotAt))
     $quitLines = $script:QuitScript -split "`n"
     $classLine = [Array]::FindIndex($quitLines, [Predicate[string]] { param($l) $l -match '\[Activator\]::CreateInstance\(' })
-    Check 'the class-object attach is preceded by a check that OUTLOOK.EXE is running' (($classLine -gt 0) -and ($quitLines[$classLine - 1] -match 'Get-Process -Name OUTLOOK')) $true
+    Assert-SelfTestEqual 'the class-object attach is preceded by a check that OUTLOOK.EXE is running' $true (($classLine -gt 0) -and ($quitLines[$classLine - 1] -match 'Get-Process -Name OUTLOOK'))
     $guardAt = $script:QuitScript.IndexOf('if ($theirs -ne $mine)')
-    Check 'the class-object attach happens only when Outlook''s elevation equals the task''s' (($guardAt -gt 0) -and ($guardAt -lt $classAt)) $true
-    Check 'the quit script never uses New-Object -ComObject' ($script:QuitScript -match 'New-Object\s+-ComObject') $false
+    Assert-SelfTestEqual 'the class-object attach happens only when Outlook''s elevation equals the task''s' $true (($guardAt -gt 0) -and ($guardAt -lt $classAt))
+    Assert-SelfTestEqual 'the quit script never uses New-Object -ComObject' $false ($script:QuitScript -match 'New-Object\s+-ComObject')
     $releaseAt = $script:QuitScript.IndexOf('Release $ns; $ns = $null')
     $quitAt = $script:QuitScript.IndexOf('$app.Quit()')
-    Check 'the quit script releases the NameSpace before Quit()' (($releaseAt -gt 0) -and ($releaseAt -lt $quitAt)) $true
-    Check 'the quit script issues no kill command' ((Get-ForbiddenCommandUse -ScriptText $script:QuitScript) -join '; ') ''
-    Check 'the quit script calls no .Kill() method' ($script:QuitScript -match '\.Kill\(') $false
-    Check 'this file issues no forced shutdown, Stop-VM, Restart-VM, Stop-Process or taskkill' ((Get-ForbiddenCommandUse -ScriptText ([IO.File]::ReadAllText($PSCommandPath))) -join '; ') ''
+    Assert-SelfTestEqual 'the quit script releases the NameSpace before Quit()' $true (($releaseAt -gt 0) -and ($releaseAt -lt $quitAt))
+    Assert-SelfTestEqual 'the quit script issues no kill command' '' ((Get-ForbiddenCommandUse -ScriptText $script:QuitScript) -join '; ')
+    Assert-SelfTestEqual 'the quit script calls no .Kill() method' $false ($script:QuitScript -match '\.Kill\(')
+    Assert-SelfTestEqual 'this file issues no forced shutdown, Stop-VM, Restart-VM, Stop-Process or taskkill' '' ((Get-ForbiddenCommandUse -ScriptText ([IO.File]::ReadAllText($PSCommandPath))) -join '; ')
 
     # Every command this file calls must exist - a function defined here, or a command this
     # PowerShell knows (Hyper-V's cmdlets are allowed by name: the self-test must also run on a
@@ -621,18 +616,15 @@ function Invoke-SelfTest {
         if (Get-Command -Name $name -ErrorAction SilentlyContinue) { continue }
         $unknown += "$name (line $($cmd.Extent.StartLineNumber))"
     }
-    Check 'every command this file calls exists' (($unknown | Select-Object -Unique) -join ', ') ''
+    Assert-SelfTestEqual 'every command this file calls exists' '' (($unknown | Select-Object -Unique) -join ', ')
     # The detector itself, so a clean result above means something.
-    Check 'detector: a shutdown with /f is caught' (@(Get-ForbiddenCommandUse -ScriptText 'shutdown.exe /r /f /t 0').Count -gt 0) $true
-    Check 'detector: a shutdown with /t 5 (implies /f) is caught' (@(Get-ForbiddenCommandUse -ScriptText 'shutdown /r /t 5').Count -gt 0) $true
-    Check 'detector: Stop-Process is caught' (@(Get-ForbiddenCommandUse -ScriptText 'Stop-Process -Name OUTLOOK').Count -gt 0) $true
-    Check 'detector: taskkill is caught' (@(Get-ForbiddenCommandUse -ScriptText 'taskkill /im outlook.exe').Count -gt 0) $true
-    Check 'detector: shutdown /r /t 0 without /f passes' (@(Get-ForbiddenCommandUse -ScriptText '& shutdown.exe /r /t 0 /d p:4:1 /c $why').Count) 0
+    Assert-SelfTestEqual 'detector: a shutdown with /f is caught' $true (@(Get-ForbiddenCommandUse -ScriptText 'shutdown.exe /r /f /t 0').Count -gt 0)
+    Assert-SelfTestEqual 'detector: a shutdown with /t 5 (implies /f) is caught' $true (@(Get-ForbiddenCommandUse -ScriptText 'shutdown /r /t 5').Count -gt 0)
+    Assert-SelfTestEqual 'detector: Stop-Process is caught' $true (@(Get-ForbiddenCommandUse -ScriptText 'Stop-Process -Name OUTLOOK').Count -gt 0)
+    Assert-SelfTestEqual 'detector: taskkill is caught' $true (@(Get-ForbiddenCommandUse -ScriptText 'taskkill /im outlook.exe').Count -gt 0)
+    Assert-SelfTestEqual 'detector: shutdown /r /t 0 without /f passes' 0 (@(Get-ForbiddenCommandUse -ScriptText '& shutdown.exe /r /t 0 /d p:4:1 /c $why').Count)
 
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:stPass, $script:stFail)
-    if ($script:stFail -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }

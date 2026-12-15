@@ -164,33 +164,19 @@ function Invoke-UninstallPlan($Plan) {
 # SELF-TEST
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
+    Start-SelfTest
 
     Write-Host "Tools/Install-GitHooks.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
     Write-Host ''
     Write-Host '== the hooks themselves =='
     foreach ($name in $HookNames) {
         $text = Get-HookText $name
-        Test-Case "$name starts with a shebang git's sh runs" $true $text.StartsWith("#!/bin/sh`n")
-        Test-Case "$name carries the marker" $true $text.Contains($Marker)
-        Test-Case "$name has no carriage return, which sh would read as part of a word" $false $text.Contains("`r")
-        Test-Case "$name is ASCII" $true (-not ($text -match '[^\x00-\x7F]'))
-        Test-Case "$name runs the installed copy of the check as that hook, passing git's arguments" $true $text.Contains("/$CopyFolder/check-personal-data.ps1`" -Hook $name `"`$@`"")
-        Test-Case "$name runs Windows PowerShell with no profile and no prompt" $true $text.Contains('exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ')
+        Assert-SelfTestEqual "$name starts with a shebang git's sh runs" $true $text.StartsWith("#!/bin/sh`n")
+        Assert-SelfTestEqual "$name carries the marker" $true $text.Contains($Marker)
+        Assert-SelfTestEqual "$name has no carriage return, which sh would read as part of a word" $false $text.Contains("`r")
+        Assert-SelfTestEqual "$name is ASCII" $true (-not ($text -match '[^\x00-\x7F]'))
+        Assert-SelfTestEqual "$name runs the installed copy of the check as that hook, passing git's arguments" $true $text.Contains("/$CopyFolder/check-personal-data.ps1`" -Hook $name `"`$@`"")
+        Assert-SelfTestEqual "$name runs Windows PowerShell with no profile and no prompt" $true $text.Contains('exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ')
     }
 
     $root = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-githooks-selftest-' + [guid]::NewGuid().ToString('N'))
@@ -206,31 +192,31 @@ function Invoke-SelfTest {
         Write-Host ''
         Write-Host '== install, again, and after the check changes =='
         $plan = Get-InstallPlan $hooks $source $false
-        Test-Case 'a fresh install writes three hooks and copies two files' '3 2' "$(@($plan.Actions | Where-Object { $_.Kind -eq 'hook' }).Count) $(@($plan.Actions | Where-Object { $_.Kind -eq 'copy' }).Count)"
+        Assert-SelfTestEqual 'a fresh install writes three hooks and copies two files' '3 2' "$(@($plan.Actions | Where-Object { $_.Kind -eq 'hook' }).Count) $(@($plan.Actions | Where-Object { $_.Kind -eq 'copy' }).Count)"
         Invoke-InstallPlan $plan
-        Test-Case 'the hooks are there' 3 @($HookNames | Where-Object { Test-OurHook (Join-Path $hooks $_) }).Count
-        Test-Case 'and the copies' $true ((Test-SameBytes (Join-Path $source 'Tools\Checks\check-personal-data.ps1') (Join-Path $hooks "$CopyFolder\check-personal-data.ps1")) -and (Test-SameBytes (Join-Path $source 'Tools\Checks\personal-data.json') (Join-Path $hooks "$CopyFolder\personal-data.json")))
+        Assert-SelfTestEqual 'the hooks are there' 3 @($HookNames | Where-Object { Test-OurHook (Join-Path $hooks $_) }).Count
+        Assert-SelfTestEqual 'and the copies' $true ((Test-SameBytes (Join-Path $source 'Tools\Checks\check-personal-data.ps1') (Join-Path $hooks "$CopyFolder\check-personal-data.ps1")) -and (Test-SameBytes (Join-Path $source 'Tools\Checks\personal-data.json') (Join-Path $hooks "$CopyFolder\personal-data.json")))
         $again = Get-InstallPlan $hooks $source $false
-        Test-Case 'a second install has nothing to do' '0 5 0' "$($again.Actions.Count) $($again.Current.Count) $($again.Refusals.Count)"
+        Assert-SelfTestEqual 'a second install has nothing to do' '0 5 0' "$($again.Actions.Count) $($again.Current.Count) $($again.Refusals.Count)"
         [System.IO.File]::WriteAllText((Join-Path $source 'Tools\Checks\check-personal-data.ps1'), "'check v2'")
         $changed = Get-InstallPlan $hooks $source $false
-        Test-Case 'a changed check is copied again, and only it' 'copy check-personal-data.ps1' (@($changed.Actions | ForEach-Object { "$($_.Kind) $($_.Name)" }) -join ' ')
+        Assert-SelfTestEqual 'a changed check is copied again, and only it' 'copy check-personal-data.ps1' (@($changed.Actions | ForEach-Object { "$($_.Kind) $($_.Name)" }) -join ' ')
         Invoke-InstallPlan $changed
 
         Write-Host ''
         Write-Host '== what it refuses =='
-        Test-Case 'core.hooksPath set is refused' 1 @((Get-InstallPlan $hooks $source $true).Refusals).Count
+        Assert-SelfTestEqual 'core.hooksPath set is refused' 1 @((Get-InstallPlan $hooks $source $true).Refusals).Count
         [System.IO.File]::WriteAllText((Join-Path $hooks 'commit-msg'), "#!/bin/sh`necho somebody else's hook`n")
         $foreign = Get-InstallPlan $hooks $source $false
-        Test-Case 'somebody else''s hook is named and left alone' $true (@($foreign.Refusals).Count -eq 1 -and $foreign.Refusals[0].Contains('commit-msg'))
-        Test-Case 'and not in the actions' 0 @($foreign.Actions | Where-Object { $_.Name -eq 'commit-msg' }).Count
+        Assert-SelfTestEqual 'somebody else''s hook is named and left alone' $true (@($foreign.Refusals).Count -eq 1 -and $foreign.Refusals[0].Contains('commit-msg'))
+        Assert-SelfTestEqual 'and not in the actions' 0 @($foreign.Actions | Where-Object { $_.Name -eq 'commit-msg' }).Count
 
         Write-Host ''
         Write-Host '== uninstall =='
         $un = Get-UninstallPlan $hooks
-        Test-Case 'uninstall removes our two hooks and the copies, keeps the other' '3 1' "$($un.Remove.Count) $($un.Kept.Count)"
+        Assert-SelfTestEqual 'uninstall removes our two hooks and the copies, keeps the other' '3 1' "$($un.Remove.Count) $($un.Kept.Count)"
         Invoke-UninstallPlan $un
-        Test-Case 'what is left: the other hook and the sample' 'commit-msg pre-commit.sample' (@(Get-ChildItem -LiteralPath $hooks | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
+        Assert-SelfTestEqual 'what is left: the other hook and the sample' 'commit-msg pre-commit.sample' (@(Get-ChildItem -LiteralPath $hooks | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
     }
     finally {
         if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
@@ -239,13 +225,58 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the files it installs exist in this commit =='
     $repo = Split-Path -Parent $PSScriptRoot
-    foreach ($rel in $CheckFiles) { Test-Case "$($rel.Replace('\', '/')) exists" $true (Test-Path -LiteralPath (Join-Path $repo $rel) -PathType Leaf) }
+    foreach ($rel in $CheckFiles) { Assert-SelfTestEqual "$($rel.Replace('\', '/')) exists" $true (Test-Path -LiteralPath (Join-Path $repo $rel) -PathType Leaf) }
+
+    # The shared assertions this self-test and the others make (Q232 (1)): what they decide is pinned here, in the
+    # first self-test that used them, through the parts that decide and count nothing.
+    Write-Host ''
+    Write-Host '== the shared assertions are strict (Testbed/guest/ScriptHelpers.ps1) =='
+    $list = New-Object 'System.Collections.Generic.List[string]'
+    $list.Add('a')
+    Assert-SelfTestTrue '$null and an empty string differ' ($null -ne (Get-SelfTestMismatch $null ''))
+    Assert-SelfTestTrue 'an empty string and an empty array differ' ($null -ne (Get-SelfTestMismatch '' @()))
+    Assert-SelfTestTrue '$null and an empty array differ' ($null -ne (Get-SelfTestMismatch $null @()))
+    Assert-SelfTestTrue 'a one-item array is not its item' ($null -ne (Get-SelfTestMismatch @('x') 'x'))
+    Assert-SelfTestTrue 'the string [x] is not the array x, though both are written [x]' ($null -ne (Get-SelfTestMismatch '[x]' @('x')))
+    Assert-SelfTestTrue 'the string <null> is not $null' ($null -ne (Get-SelfTestMismatch '<null>' $null))
+    Assert-SelfTestTrue 'an item with a comma in it is not two items' ($null -ne (Get-SelfTestMismatch @('a, b') @('a', 'b')))
+    Assert-SelfTestTrue 'arrays agree item by item, nested ones too' ($null -eq (Get-SelfTestMismatch @(1, @(2, 3)) @(1, @(2, 3))))
+    Assert-SelfTestTrue 'case counts' ($null -ne (Get-SelfTestMismatch 'A' 'a'))
+    Assert-SelfTestTrue 'a soft hyphen counts, which -ceq ignores' ($null -ne (Get-SelfTestMismatch 'ab' "a$([char]0x00AD)b"))
+    Assert-SelfTestTrue 'a zero-width space counts, which -ceq ignores under PowerShell 7' ($null -ne (Get-SelfTestMismatch 'ab' "a$([char]0x200B)b"))
+    Assert-SelfTestTrue 'a scalar is compared by its text: 3 and ''3'' agree' ($null -eq (Get-SelfTestMismatch 3 '3'))
+    Assert-SelfTestTrue 'two hashtables are not compared at all' ([string](Get-SelfTestMismatch @{ a = 1 } @{ a = 1 })).Contains('System.Collections.Hashtable')
+    Assert-SelfTestTrue 'nor a list inside an array' ([string](Get-SelfTestMismatch (, $list) 'a')).Contains('System.Collections.Generic.List')
+    Assert-SelfTestTrue 'a condition that is $true holds' ($null -eq (Get-SelfTestConditionMismatch $true))
+    Assert-SelfTestEqual 'a condition that is $false fails' 'expected True, got False' (Get-SelfTestConditionMismatch $false)
+    Assert-SelfTestTrue 'a string is no condition' ([string](Get-SelfTestConditionMismatch 'yes')).Contains('System.String, which is no bool')
+    Assert-SelfTestTrue 'nor a number' ([string](Get-SelfTestConditionMismatch 1)).Contains('System.Int32, which is no bool')
+    Assert-SelfTestTrue 'nor an array holding $true' ([string](Get-SelfTestConditionMismatch @($true))).Contains('System.Object[], which is no bool')
+    Assert-SelfTestTrue 'nor $null' ([string](Get-SelfTestConditionMismatch $null)).Contains('got nothing, which is no bool')
+    Assert-SelfTestTrue 'a block that refuses with the words asked for holds' ($null -eq (Get-SelfTestRefusalMismatch { throw 'REFUSED: no AppId' } 'AppId'))
+    Assert-SelfTestEqual 'one that refuses with other words fails, and says what it said' 'expected a refusal containing [AppId], got [REFUSED: other]' (Get-SelfTestRefusalMismatch { throw 'REFUSED: other' } 'AppId')
+    Assert-SelfTestEqual 'one that does not refuse fails' 'expected a refusal containing [AppId], got none' (Get-SelfTestRefusalMismatch { 'fine' } 'AppId')
+    Assert-SelfTestTrue 'with no words asked for, any refusal holds' ($null -eq (Get-SelfTestRefusalMismatch { throw 'anything' } ''))
+    $checks = $script:SelfTestChecks
+    $failures = $script:SelfTestFailures
+    Write-Host '  (three sample tallies follow, none of them this self-test''s)'
+    $script:SelfTestChecks = 2
+    $script:SelfTestFailures = @('a sample failure')
+    $failing = @(Complete-SelfTest -Note 'a sample tally with one failure')
+    $script:SelfTestChecks = 2
+    $script:SelfTestFailures = @()
+    $passing = @(Complete-SelfTest -Note 'a sample tally with none')
+    $script:SelfTestChecks = 0
+    $empty = @(Complete-SelfTest -Note 'a sample tally with no assertion')
+    $script:SelfTestChecks = $checks
+    $script:SelfTestFailures = $failures
+    Assert-SelfTestTrue 'Complete-SelfTest returns one [int], 1, for a tally with a failure' ($failing.Count -eq 1 -and $failing[0] -is [int] -and $failing[0] -eq 1)
+    Assert-SelfTestTrue 'and 0 for one without' ($passing.Count -eq 1 -and $passing[0] -is [int] -and $passing[0] -eq 0)
+    Assert-SelfTestTrue 'and 1 for one that asserted nothing' ($empty.Count -eq 1 -and $empty[0] -is [int] -and $empty[0] -eq 1)
 
     Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
     Write-Host 'NOT COVERED HERE: git running the hooks - the build VM has no git. Checked by hand when installed.'
-    if ($script:Failures.Count -gt 0) { return 1 }
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

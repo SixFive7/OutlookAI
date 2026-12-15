@@ -505,109 +505,93 @@ function Format-Finding {
 # SELF-TEST
 # =============================================================================================
 function Invoke-SelfTest {
-    $script:Checks = 0
-    $script:Failures = @()
-
-    # Compared with -ceq. Never -like: a bracket in a -like pattern is a character class.
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-        $script:Checks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = ($Expected -join ' | ') }
-        if ($Actual -is [System.Array]) { $a = ($Actual -join ' | ') }
-        if ($e -ceq $a) { Write-Host "  OK   $What" }
-        else {
-            $script:Failures += "$What : expected [$e], got [$a]"
-            Write-Host "  FAIL $What - expected [$e], got [$a]"
-        }
-    }
+    Start-SelfTest
 
     Write-Host "Tools/Invoke-CodeQL.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). No network, no git, no CodeQL."
     Write-Host ''
     Write-Host '== the pin =='
-    Test-Case 'the version is major.minor.patch' $true ($CodeQLVersion -match '^\d+\.\d+\.\d+$')
-    Test-Case 'the URL is the bundle release of that version' $true ($BundleUrl -ceq "https://github.com/github/codeql-action/releases/download/codeql-bundle-v$CodeQLVersion/codeql-bundle-win64.tar.gz")
-    Test-Case 'the hash is 64 lower-case hex characters' $true ($BundleSha256 -cmatch '^[0-9a-f]{64}$')
-    Test-Case 'the length is pinned too' $true ($BundleBytes -gt 100MB)
-    Test-Case 'the queries are the C# security suite, from the bundle''s own pack' 'codeql/csharp-queries:codeql-suites/csharp-security-extended.qls' $QuerySuite
-    Test-Case 'an empty list is CodeQL''s default alone and adds no argument' '' ((Get-ThreatModelArguments @()) -join ' ')
-    Test-Case 'each -ThreatModel value becomes one --threat-model, in order' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments @('local', '!environment')) -join ' ')
-    Test-Case 'blank values are dropped' '--threat-model stdin' ((Get-ThreatModelArguments @('', ' stdin ')) -join ' ')
-    Test-Case 'a comma list - what -File hands over - is split' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments @('local,!environment')) -join ' ')
-    Test-Case 'a value that could split the command line is refused' $true ([string](Get-ThreatModelProblem @('local env'))).Contains('local env')
-    Test-Case 'the summary names the default' 'default' (Format-ThreatModel @())
-    Test-Case 'and what was added to it' 'default + local, !environment' (Format-ThreatModel @('local', '!environment'))
-    Test-Case 'curl.exe and tar.exe are Windows'' own, by path' $true ($CurlExe.EndsWith('\System32\curl.exe') -and $TarExe.EndsWith('\System32\tar.exe'))
+    Assert-SelfTestEqual 'the version is major.minor.patch' $true ($CodeQLVersion -match '^\d+\.\d+\.\d+$')
+    Assert-SelfTestEqual 'the URL is the bundle release of that version' $true ($BundleUrl -ceq "https://github.com/github/codeql-action/releases/download/codeql-bundle-v$CodeQLVersion/codeql-bundle-win64.tar.gz")
+    Assert-SelfTestEqual 'the hash is 64 lower-case hex characters' $true ($BundleSha256 -cmatch '^[0-9a-f]{64}$')
+    Assert-SelfTestEqual 'the length is pinned too' $true ($BundleBytes -gt 100MB)
+    Assert-SelfTestEqual 'the queries are the C# security suite, from the bundle''s own pack' 'codeql/csharp-queries:codeql-suites/csharp-security-extended.qls' $QuerySuite
+    Assert-SelfTestEqual 'an empty list is CodeQL''s default alone and adds no argument' '' ((Get-ThreatModelArguments @()) -join ' ')
+    Assert-SelfTestEqual 'each -ThreatModel value becomes one --threat-model, in order' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments @('local', '!environment')) -join ' ')
+    Assert-SelfTestEqual 'blank values are dropped' '--threat-model stdin' ((Get-ThreatModelArguments @('', ' stdin ')) -join ' ')
+    Assert-SelfTestEqual 'a comma list - what -File hands over - is split' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments @('local,!environment')) -join ' ')
+    Assert-SelfTestEqual 'a value that could split the command line is refused' $true ([string](Get-ThreatModelProblem @('local env'))).Contains('local env')
+    Assert-SelfTestEqual 'the summary names the default' 'default' (Format-ThreatModel @())
+    Assert-SelfTestEqual 'and what was added to it' 'default + local, !environment' (Format-ThreatModel @('local', '!environment'))
+    Assert-SelfTestEqual 'curl.exe and tar.exe are Windows'' own, by path' $true ($CurlExe.EndsWith('\System32\curl.exe') -and $TarExe.EndsWith('\System32\tar.exe'))
 
     Write-Host ''
     Write-Host '== step 5: the release''s threat model and the MCP tools'' parameters (Q146) =='
-    Test-Case 'the release counts local input as untrusted, except environment variables' 'local,!environment' ($ReleaseThreatModel -join ',')
-    Test-Case 'which is two --threat-model arguments, in order' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments $ReleaseThreatModel) -join ' ')
-    Test-Case 'the summary names it' 'default + local, !environment' (Format-ThreatModel $ReleaseThreatModel)
-    Test-Case '"default" alone is CodeQL''s default, named once' 'default' (Format-ThreatModel @('default'))
-    Test-Case 'the release''s set, as -File hands it over, is the release''s' $true (Test-IsReleaseThreatModel @('local,!environment'))
-    Test-Case 'another set is a measurement' $false (Test-IsReleaseThreatModel @('local'))
-    Test-Case 'so is the release''s set in another order' $false (Test-IsReleaseThreatModel @('!environment', 'local'))
+    Assert-SelfTestEqual 'the release counts local input as untrusted, except environment variables' 'local,!environment' ($ReleaseThreatModel -join ',')
+    Assert-SelfTestEqual 'which is two --threat-model arguments, in order' '--threat-model local --threat-model !environment' ((Get-ThreatModelArguments $ReleaseThreatModel) -join ' ')
+    Assert-SelfTestEqual 'the summary names it' 'default + local, !environment' (Format-ThreatModel $ReleaseThreatModel)
+    Assert-SelfTestEqual '"default" alone is CodeQL''s default, named once' 'default' (Format-ThreatModel @('default'))
+    Assert-SelfTestEqual 'the release''s set, as -File hands it over, is the release''s' $true (Test-IsReleaseThreatModel @('local,!environment'))
+    Assert-SelfTestEqual 'another set is a measurement' $false (Test-IsReleaseThreatModel @('local'))
+    Assert-SelfTestEqual 'so is the release''s set in another order' $false (Test-IsReleaseThreatModel @('!environment', 'local'))
     $aa = @(Get-AnalyzeArguments -DatabaseDir 'C:\r\db' -PacksDir 'C:\r\packs' -SarifPath 'C:\r\results.sarif' -Models $ReleaseThreatModel)
-    Test-Case 'the census query runs with the suite, right after it' "$QuerySuite C:\r\packs\census\McpToolsWithUntrustedParameters.ql" (($aa[3], $aa[4]) -join ' ')
-    Test-Case 'the threat models are passed' $true (($aa -join ' ').Contains('--threat-model local --threat-model !environment'))
-    Test-Case 'the model pack is named' $true ($aa -contains '--model-packs=outlookai/mcp-tool-sources')
-    Test-Case 'and found in the run folder''s copy' $true ($aa -contains '--additional-packs=C:\r\packs')
-    Test-Case 'nothing is downloaded' $true ($aa -contains '--no-download')
-    Test-Case 'a packs folder with a space is quoted' '--additional-packs="C:\my runs\packs"' (@(Get-AnalyzeArguments -DatabaseDir 'C:\db' -PacksDir 'C:\my runs\packs' -SarifPath 'C:\r.sarif' -Models @()) | Where-Object { $_.StartsWith('--additional-packs=') })
+    Assert-SelfTestEqual 'the census query runs with the suite, right after it' "$QuerySuite C:\r\packs\census\McpToolsWithUntrustedParameters.ql" (($aa[3], $aa[4]) -join ' ')
+    Assert-SelfTestEqual 'the threat models are passed' $true (($aa -join ' ').Contains('--threat-model local --threat-model !environment'))
+    Assert-SelfTestEqual 'the model pack is named' $true ($aa -contains '--model-packs=outlookai/mcp-tool-sources')
+    Assert-SelfTestEqual 'and found in the run folder''s copy' $true ($aa -contains '--additional-packs=C:\r\packs')
+    Assert-SelfTestEqual 'nothing is downloaded' $true ($aa -contains '--no-download')
+    Assert-SelfTestEqual 'a packs folder with a space is quoted' '--additional-packs="C:\my runs\packs"' (@(Get-AnalyzeArguments -DatabaseDir 'C:\db' -PacksDir 'C:\my runs\packs' -SarifPath 'C:\r.sarif' -Models @()) | Where-Object { $_.StartsWith('--additional-packs=') })
 
     Write-Host ''
     Write-Host '== steps 3 and 6: the census =='
-    Test-Case '[McpServerTool] declares a tool' 1 (Get-McpToolCount "    [McpServerTool]`n    public static void A() { }")
-    Test-Case 'so does the attribute with arguments' 1 (Get-McpToolCount '    [McpServerTool(Name = "audit_log", ReadOnly = true)]')
-    Test-Case 'and after another attribute' 1 (Get-McpToolCount '    [Description("d"), McpServerTool(Name = "x")]')
-    Test-Case 'and qualified, or spelled with Attribute' 2 (Get-McpToolCount "[ModelContextProtocol.Server.McpServerTool]`r`n[McpServerToolAttribute(Name = `"y`")]")
-    Test-Case 'the tool-type attribute is not a tool' 0 (Get-McpToolCount '[McpServerToolType]')
-    Test-Case 'nor is a comment naming the attribute' 0 (Get-McpToolCount '    /// The wire name of every [McpServerTool] method.')
-    Test-Case 'nor a string' 0 (Get-McpToolCount '        Assert.True(n >= 21, "found only " + n + " [McpServerTool] methods");')
-    Test-Case 'nor a reflection lookup' 0 (Get-McpToolCount '        .Single(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name == "audit_log");')
-    Test-Case 'three tools in a file are three' 3 (Get-McpToolCount "[McpServerTool(Name = `"a`")]`n[McpServerTool(Name = `"b`")]`n  [McpServerTool(Name = `"c`")]")
-    Test-Case 'an empty file declares none' 0 (Get-McpToolCount '')
+    Assert-SelfTestEqual '[McpServerTool] declares a tool' 1 (Get-McpToolCount "    [McpServerTool]`n    public static void A() { }")
+    Assert-SelfTestEqual 'so does the attribute with arguments' 1 (Get-McpToolCount '    [McpServerTool(Name = "audit_log", ReadOnly = true)]')
+    Assert-SelfTestEqual 'and after another attribute' 1 (Get-McpToolCount '    [Description("d"), McpServerTool(Name = "x")]')
+    Assert-SelfTestEqual 'and qualified, or spelled with Attribute' 2 (Get-McpToolCount "[ModelContextProtocol.Server.McpServerTool]`r`n[McpServerToolAttribute(Name = `"y`")]")
+    Assert-SelfTestEqual 'the tool-type attribute is not a tool' 0 (Get-McpToolCount '[McpServerToolType]')
+    Assert-SelfTestEqual 'nor is a comment naming the attribute' 0 (Get-McpToolCount '    /// The wire name of every [McpServerTool] method.')
+    Assert-SelfTestEqual 'nor a string' 0 (Get-McpToolCount '        Assert.True(n >= 21, "found only " + n + " [McpServerTool] methods");')
+    Assert-SelfTestEqual 'nor a reflection lookup' 0 (Get-McpToolCount '        .Single(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name == "audit_log");')
+    Assert-SelfTestEqual 'three tools in a file are three' 3 (Get-McpToolCount "[McpServerTool(Name = `"a`")]`n[McpServerTool(Name = `"b`")]`n  [McpServerTool(Name = `"c`")]")
+    Assert-SelfTestEqual 'an empty file declares none' 0 (Get-McpToolCount '')
     $metricSarif = '{"runs":[{"tool":{"driver":{"name":"CodeQL"}},"results":[],"properties":{"metricResults":[{"ruleId":"cs/summary/lines-of-code","value":113772},{"ruleId":"' + $CensusMetricId + '","value":22}]}}]}'
-    Test-Case 'the census metric is read from the SARIF' 22 (Get-SarifMetric $metricSarif $CensusMetricId)
-    Test-Case 'a metric the run does not report is $null' $true ($null -eq (Get-SarifMetric $metricSarif 'outlookai/no-such-metric'))
-    Test-Case 'so is any metric of a SARIF that has none' $true ($null -eq (Get-SarifMetric '{"runs":[{"results":[]}]}' $CensusMetricId))
-    Test-Case 'a metric is not a finding' 0 @(Get-SarifFindings $metricSarif).Count
-    Test-Case 'every tool covered passes' $true ($null -eq (Get-CensusProblem -SourceTools 22 -CoveredTools 22))
-    Test-Case 'none covered - the attribute went unresolved - fails' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools 0)).Contains('declares 22')
-    Test-Case 'some covered fails too' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools 21)).Contains('parameters of 21 MCP tool')
-    Test-Case 'no census metric fails' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools $null)).Contains('reported no')
-    Test-Case 'a source with no tool fails, though CodeQL agrees' $true ([string](Get-CensusProblem -SourceTools 0 -CoveredTools 0)).Contains('declares no [McpServerTool]')
+    Assert-SelfTestEqual 'the census metric is read from the SARIF' 22 (Get-SarifMetric $metricSarif $CensusMetricId)
+    Assert-SelfTestEqual 'a metric the run does not report is $null' $true ($null -eq (Get-SarifMetric $metricSarif 'outlookai/no-such-metric'))
+    Assert-SelfTestEqual 'so is any metric of a SARIF that has none' $true ($null -eq (Get-SarifMetric '{"runs":[{"results":[]}]}' $CensusMetricId))
+    Assert-SelfTestEqual 'a metric is not a finding' 0 @(Get-SarifFindings $metricSarif).Count
+    Assert-SelfTestEqual 'every tool covered passes' $true ($null -eq (Get-CensusProblem -SourceTools 22 -CoveredTools 22))
+    Assert-SelfTestEqual 'none covered - the attribute went unresolved - fails' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools 0)).Contains('declares 22')
+    Assert-SelfTestEqual 'some covered fails too' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools 21)).Contains('parameters of 21 MCP tool')
+    Assert-SelfTestEqual 'no census metric fails' $true ([string](Get-CensusProblem -SourceTools 22 -CoveredTools $null)).Contains('reported no')
+    Assert-SelfTestEqual 'a source with no tool fails, though CodeQL agrees' $true ([string](Get-CensusProblem -SourceTools 0 -CoveredTools 0)).Contains('declares no [McpServerTool]')
 
     Write-Host ''
     Write-Host '== step 1: the licence condition =='
     $mit = "MIT License`n`nCopyright (c) 2026 Alex Example`n"
-    Test-Case 'MIT on github.com over https holds' $true ($null -eq (Get-LicenceProblem $mit 'https://github.com/SixFive7/OutlookAI.git'))
-    Test-Case 'MIT on github.com over ssh holds' $true ($null -eq (Get-LicenceProblem $mit 'git@github.com:SixFive7/OutlookAI.git'))
-    Test-Case 'no LICENSE is refused' $true ([string](Get-LicenceProblem '' 'https://github.com/SixFive7/OutlookAI.git')).Contains('no LICENSE')
-    Test-Case 'another licence is refused until someone checks it' $true ([string](Get-LicenceProblem 'All rights reserved.' 'https://github.com/SixFive7/OutlookAI.git')).Contains('no longer the MIT licence')
-    Test-Case 'a remote off github.com is refused' $true ([string](Get-LicenceProblem $mit 'https://gitlab.com/x/y.git')).Contains('not a github.com repository')
-    Test-Case 'a look-alike host is refused' $true ([string](Get-LicenceProblem $mit 'https://github.com.evil.example/x/y.git')).Contains('not a github.com repository')
+    Assert-SelfTestEqual 'MIT on github.com over https holds' $true ($null -eq (Get-LicenceProblem $mit 'https://github.com/SixFive7/OutlookAI.git'))
+    Assert-SelfTestEqual 'MIT on github.com over ssh holds' $true ($null -eq (Get-LicenceProblem $mit 'git@github.com:SixFive7/OutlookAI.git'))
+    Assert-SelfTestEqual 'no LICENSE is refused' $true ([string](Get-LicenceProblem '' 'https://github.com/SixFive7/OutlookAI.git')).Contains('no LICENSE')
+    Assert-SelfTestEqual 'another licence is refused until someone checks it' $true ([string](Get-LicenceProblem 'All rights reserved.' 'https://github.com/SixFive7/OutlookAI.git')).Contains('no longer the MIT licence')
+    Assert-SelfTestEqual 'a remote off github.com is refused' $true ([string](Get-LicenceProblem $mit 'https://gitlab.com/x/y.git')).Contains('not a github.com repository')
+    Assert-SelfTestEqual 'a look-alike host is refused' $true ([string](Get-LicenceProblem $mit 'https://github.com.evil.example/x/y.git')).Contains('not a github.com repository')
 
     Write-Host ''
     Write-Host '== step 2: the archive and the unpacked bundle =='
-    Test-Case 'the pinned file passes' $true ($null -eq (Get-ArchiveProblem -Bytes $BundleBytes -Sha256 $BundleSha256.ToUpperInvariant() -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256))
-    Test-Case 'a short download is refused before hashing matters' $true ([string](Get-ArchiveProblem -Bytes 5 -Sha256 $BundleSha256 -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256)).Contains('not the pinned')
-    Test-Case 'a different hash is refused' $true ([string](Get-ArchiveProblem -Bytes $BundleBytes -Sha256 ('0' * 64) -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256)).Contains('GitHub publishes')
+    Assert-SelfTestEqual 'the pinned file passes' $true ($null -eq (Get-ArchiveProblem -Bytes $BundleBytes -Sha256 $BundleSha256.ToUpperInvariant() -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256))
+    Assert-SelfTestEqual 'a short download is refused before hashing matters' $true ([string](Get-ArchiveProblem -Bytes 5 -Sha256 $BundleSha256 -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256)).Contains('not the pinned')
+    Assert-SelfTestEqual 'a different hash is refused' $true ([string](Get-ArchiveProblem -Bytes $BundleBytes -Sha256 ('0' * 64) -ExpectedBytes $BundleBytes -ExpectedSha256 $BundleSha256)).Contains('GitHub publishes')
     $record = '{"version":"' + $CodeQLVersion + '","sha256":"' + $BundleSha256 + '"}'
-    Test-Case 'a recorded, matching bundle is reused' 'reuse' (Get-BundleDecision -RecordJson $record -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
-    Test-Case 'no record is not reused' 'no record of a verified bundle' (Get-BundleDecision -RecordJson '' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
-    Test-Case 'a record of another archive is not reused' $true ([string](Get-BundleDecision -RecordJson '{"sha256":"abc"}' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)).StartsWith('its record names abc')
-    Test-Case 'a CLI reporting another version is not reused' $true ([string](Get-BundleDecision -RecordJson $record -ReportedVersion '2.0.0' -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)).Contains("not $CodeQLVersion")
-    Test-Case 'a record that does not parse is not reused' 'its record does not parse' (Get-BundleDecision -RecordJson '{nope' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
+    Assert-SelfTestEqual 'a recorded, matching bundle is reused' 'reuse' (Get-BundleDecision -RecordJson $record -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
+    Assert-SelfTestEqual 'no record is not reused' 'no record of a verified bundle' (Get-BundleDecision -RecordJson '' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
+    Assert-SelfTestEqual 'a record of another archive is not reused' $true ([string](Get-BundleDecision -RecordJson '{"sha256":"abc"}' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)).StartsWith('its record names abc')
+    Assert-SelfTestEqual 'a CLI reporting another version is not reused' $true ([string](Get-BundleDecision -RecordJson $record -ReportedVersion '2.0.0' -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)).Contains("not $CodeQLVersion")
+    Assert-SelfTestEqual 'a record that does not parse is not reused' 'its record does not parse' (Get-BundleDecision -RecordJson '{nope' -ReportedVersion $CodeQLVersion -ExpectedSha256 $BundleSha256 -ExpectedVersion $CodeQLVersion)
 
     Write-Host ''
     Write-Host '== step 3: where a run may land =='
-    Test-Case 'under .work is accepted' $false (Test-IsUnderWorkTreeButNotWork 'C:\r\.work\codeql\runs\x' 'C:\r')
-    Test-Case 'elsewhere in the working tree is refused' $true (Test-IsUnderWorkTreeButNotWork 'C:\r\Tools\out' 'C:\r')
-    Test-Case 'a folder merely named like .work is refused' $true (Test-IsUnderWorkTreeButNotWork 'C:\r\.workx\out' 'C:\r')
-    Test-Case 'outside the working tree is accepted' $false (Test-IsUnderWorkTreeButNotWork 'D:\scratch\codeql' 'C:\r')
+    Assert-SelfTestEqual 'under .work is accepted' $false (Test-IsUnderWorkTreeButNotWork 'C:\r\.work\codeql\runs\x' 'C:\r')
+    Assert-SelfTestEqual 'elsewhere in the working tree is refused' $true (Test-IsUnderWorkTreeButNotWork 'C:\r\Tools\out' 'C:\r')
+    Assert-SelfTestEqual 'a folder merely named like .work is refused' $true (Test-IsUnderWorkTreeButNotWork 'C:\r\.workx\out' 'C:\r')
+    Assert-SelfTestEqual 'outside the working tree is accepted' $false (Test-IsUnderWorkTreeButNotWork 'D:\scratch\codeql' 'C:\r')
 
     Write-Host ''
     Write-Host '== step 6: findings, triage and the verdict =='
@@ -621,41 +605,41 @@ function Invoke-SelfTest {
  ]}]}
 '@
     $findings = Get-SarifFindings $sarif
-    Test-Case 'two results are two findings' 2 @($findings).Count
-    Test-Case 'the rule is read' 'cs/sql-injection' $findings[0].Rule
-    Test-Case 'the path is repository-relative with forward slashes' 'McpServer/A.cs' $findings[0].Path
-    Test-Case 'the line is read' 12 $findings[0].Line
-    Test-Case 'the line hash is read' 'aaaa:1' $findings[0].LineHash
-    Test-Case 'a level the result omits comes from its rule' 'error' $findings[0].Level
-    Test-Case 'a level the result states wins' 'warning' $findings[1].Level
-    Test-Case 'the security severity comes from the rule' '8.8' $findings[0].SecuritySeverity
-    Test-Case 'the message is one line' 'This query depends on a user-provided value.' $findings[0].Message
-    Test-Case 'a SARIF with no results is no findings' 0 @(Get-SarifFindings '{"runs":[{"tool":{"driver":{"name":"CodeQL"}},"results":[]}]}').Count
+    Assert-SelfTestEqual 'two results are two findings' 2 @($findings).Count
+    Assert-SelfTestEqual 'the rule is read' 'cs/sql-injection' $findings[0].Rule
+    Assert-SelfTestEqual 'the path is repository-relative with forward slashes' 'McpServer/A.cs' $findings[0].Path
+    Assert-SelfTestEqual 'the line is read' 12 $findings[0].Line
+    Assert-SelfTestEqual 'the line hash is read' 'aaaa:1' $findings[0].LineHash
+    Assert-SelfTestEqual 'a level the result omits comes from its rule' 'error' $findings[0].Level
+    Assert-SelfTestEqual 'a level the result states wins' 'warning' $findings[1].Level
+    Assert-SelfTestEqual 'the security severity comes from the rule' '8.8' $findings[0].SecuritySeverity
+    Assert-SelfTestEqual 'the message is one line' 'This query depends on a user-provided value.' $findings[0].Message
+    Assert-SelfTestEqual 'a SARIF with no results is no findings' 0 @(Get-SarifFindings '{"runs":[{"tool":{"driver":{"name":"CodeQL"}},"results":[]}]}').Count
 
     $acc = Read-AcceptedFindings '{"accepted":[{"rule":"cs/path-injection","path":"Services\\B.cs","lineHash":"bbbb:1","reason":"the path is a constant"},{"rule":"cs/x","path":"Gone.cs","lineHash":"cccc:1","reason":"fixed since"}]}'
-    Test-Case 'a complete accepted list is read' $true ($null -eq $acc.Problem -and @($acc.Entries).Count -eq 2)
-    Test-Case 'an entry''s path is normalised to forward slashes' 'Services/B.cs' $acc.Entries[0].Path
-    Test-Case 'an entry without a reason refuses the whole list' $true ([string](Read-AcceptedFindings '{"accepted":[{"rule":"r","path":"p","lineHash":"h"}]}').Problem).Contains("no 'reason'")
-    Test-Case 'an empty list is a list' $true ($null -eq (Read-AcceptedFindings '{"accepted":[]}').Problem)
-    Test-Case 'a file that does not parse is refused' $true ([string](Read-AcceptedFindings '{').Problem).Contains('does not parse')
+    Assert-SelfTestEqual 'a complete accepted list is read' $true ($null -eq $acc.Problem -and @($acc.Entries).Count -eq 2)
+    Assert-SelfTestEqual 'an entry''s path is normalised to forward slashes' 'Services/B.cs' $acc.Entries[0].Path
+    Assert-SelfTestEqual 'an entry without a reason refuses the whole list' $true ([string](Read-AcceptedFindings '{"accepted":[{"rule":"r","path":"p","lineHash":"h"}]}').Problem).Contains("no 'reason'")
+    Assert-SelfTestEqual 'an empty list is a list' $true ($null -eq (Read-AcceptedFindings '{"accepted":[]}').Problem)
+    Assert-SelfTestEqual 'a file that does not parse is refused' $true ([string](Read-AcceptedFindings '{').Problem).Contains('does not parse')
     $v = Get-FindingsVerdict -Findings $findings -Accepted $acc.Entries
-    Test-Case 'the untriaged finding is untriaged' 'cs/sql-injection' (@($v.Untriaged | ForEach-Object { $_.Rule }) -join ',')
-    Test-Case 'the triaged one is accepted' 'cs/path-injection' (@($v.Accepted | ForEach-Object { $_.Rule }) -join ',')
-    Test-Case 'an entry matching nothing is stale' 'cs/x' (@($v.Stale | ForEach-Object { $_.Rule }) -join ',')
+    Assert-SelfTestEqual 'the untriaged finding is untriaged' 'cs/sql-injection' (@($v.Untriaged | ForEach-Object { $_.Rule }) -join ',')
+    Assert-SelfTestEqual 'the triaged one is accepted' 'cs/path-injection' (@($v.Accepted | ForEach-Object { $_.Rule }) -join ',')
+    Assert-SelfTestEqual 'an entry matching nothing is stale' 'cs/x' (@($v.Stale | ForEach-Object { $_.Rule }) -join ',')
     $moved = @([pscustomobject]@{ Rule = 'cs/path-injection'; Path = 'Services/B.cs'; LineHash = 'dddd:1'; Line = 40; Level = 'error'; SecuritySeverity = ''; Message = 'm' })
-    Test-Case 'the same rule and file on a changed line is untriaged again' 1 @((Get-FindingsVerdict -Findings $moved -Accepted $acc.Entries).Untriaged).Count
-    Test-Case 'no findings and no entries is clean' 0 @((Get-FindingsVerdict -Findings @() -Accepted @()).Untriaged).Count
-    Test-Case 'a finding prints as one line' 'cs/sql-injection [error security-severity 8.8] McpServer/A.cs:12 - This query depends on a user-provided value.' (Format-Finding $findings[0])
+    Assert-SelfTestEqual 'the same rule and file on a changed line is untriaged again' 1 @((Get-FindingsVerdict -Findings $moved -Accepted $acc.Entries).Untriaged).Count
+    Assert-SelfTestEqual 'no findings and no entries is clean' 0 @((Get-FindingsVerdict -Findings @() -Accepted @()).Untriaged).Count
+    Assert-SelfTestEqual 'a finding prints as one line' 'cs/sql-injection [error security-severity 8.8] McpServer/A.cs:12 - This query depends on a user-provided value.' (Format-Finding $findings[0])
 
     Write-Host ''
     Write-Host '== the repository: what a run reads exists =='
     $acceptedPath = Join-Path $RepoRoot $AcceptedFile
-    Test-Case "$($AcceptedFile.Replace('\', '/')) exists" $true (Test-Path -LiteralPath $acceptedPath)
+    Assert-SelfTestEqual "$($AcceptedFile.Replace('\', '/')) exists" $true (Test-Path -LiteralPath $acceptedPath)
     if (Test-Path -LiteralPath $acceptedPath) {
         $real = Read-AcceptedFindings ([System.IO.File]::ReadAllText($acceptedPath))
-        Test-Case 'and every entry in it names its rule, file, line hash and reason' '' ([string]$real.Problem)
+        Assert-SelfTestEqual 'and every entry in it names its rule, file, line hash and reason' '' ([string]$real.Problem)
     }
-    Test-Case 'LICENSE meets step 1 against this repository''s origin' $true ($null -eq (Get-LicenceProblem ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'LICENSE'))) 'https://github.com/SixFive7/OutlookAI.git'))
+    Assert-SelfTestEqual 'LICENSE meets step 1 against this repository''s origin' $true ($null -eq (Get-LicenceProblem ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'LICENSE'))) 'https://github.com/SixFive7/OutlookAI.git'))
     $packsRoot = Join-Path $RepoRoot $CodeQLPacksFolder
     $packsLabel = $CodeQLPacksFolder.Replace('\', '/')
     $modelPack = Join-Path $packsRoot 'models\qlpack.yml'
@@ -663,36 +647,29 @@ function Invoke-SelfTest {
     $censusPack = Join-Path $packsRoot 'census\qlpack.yml'
     $censusFile = Join-Path $packsRoot $CensusQuery
     foreach ($f in @($modelPack, $modelFile, $censusPack, $censusFile)) {
-        Test-Case "$($f.Substring($RepoRoot.TrimEnd('\').Length + 1).Replace('\', '/')) exists" $true (Test-Path -LiteralPath $f)
+        Assert-SelfTestEqual "$($f.Substring($RepoRoot.TrimEnd('\').Length + 1).Replace('\', '/')) exists" $true (Test-Path -LiteralPath $f)
     }
     if ((Test-Path -LiteralPath $modelPack) -and (Test-Path -LiteralPath $modelFile) -and (Test-Path -LiteralPath $censusPack) -and (Test-Path -LiteralPath $censusFile)) {
         $modelPackText = [System.IO.File]::ReadAllText($modelPack)
         $censusText = [System.IO.File]::ReadAllText($censusFile)
-        Test-Case "$packsLabel/models is the model pack the run names" $true ($modelPackText -cmatch "(?m)^name:\s*$([regex]::Escape($ModelPackName))\s*$")
-        Test-Case 'and extends codeql/csharp-all with its *.model.yml' $true ($modelPackText -cmatch '(?m)^extensionTargets:' -and $modelPackText.Contains('codeql/csharp-all') -and $modelPackText.Contains('*.model.yml'))
-        Test-Case 'and declares no dependencies, which CodeQL refuses in a model pack' $false ($modelPackText -cmatch '(?m)^dependencies:')
-        Test-Case 'its one row makes every parameter of every [McpServerTool] method a remote source' $true ([System.IO.File]::ReadAllText($modelFile).Contains('["ModelContextProtocol.Server", "McpServerToolAttribute", False, "", "", "Attribute", "Parameter", "remote", "manual"]'))
-        Test-Case "$packsLabel/census depends on the bundle's codeql/csharp-all" $true ([System.IO.File]::ReadAllText($censusPack).Contains('codeql/csharp-all'))
-        Test-Case 'the census query is a metric under the id the verdict reads' $true ($censusText.Contains('@kind metric') -and $censusText.Contains("@id $CensusMetricId"))
-        Test-Case 'and counts the attribute the model names' $true ($censusText.Contains('hasFullyQualifiedName("ModelContextProtocol.Server", "McpServerToolAttribute")'))
+        Assert-SelfTestEqual "$packsLabel/models is the model pack the run names" $true ($modelPackText -cmatch "(?m)^name:\s*$([regex]::Escape($ModelPackName))\s*$")
+        Assert-SelfTestEqual 'and extends codeql/csharp-all with its *.model.yml' $true ($modelPackText -cmatch '(?m)^extensionTargets:' -and $modelPackText.Contains('codeql/csharp-all') -and $modelPackText.Contains('*.model.yml'))
+        Assert-SelfTestEqual 'and declares no dependencies, which CodeQL refuses in a model pack' $false ($modelPackText -cmatch '(?m)^dependencies:')
+        Assert-SelfTestEqual 'its one row makes every parameter of every [McpServerTool] method a remote source' $true ([System.IO.File]::ReadAllText($modelFile).Contains('["ModelContextProtocol.Server", "McpServerToolAttribute", False, "", "", "Attribute", "Parameter", "remote", "manual"]'))
+        Assert-SelfTestEqual "$packsLabel/census depends on the bundle's codeql/csharp-all" $true ([System.IO.File]::ReadAllText($censusPack).Contains('codeql/csharp-all'))
+        Assert-SelfTestEqual 'the census query is a metric under the id the verdict reads' $true ($censusText.Contains('@kind metric') -and $censusText.Contains("@id $CensusMetricId"))
+        Assert-SelfTestEqual 'and counts the attribute the model names' $true ($censusText.Contains('hasFullyQualifiedName("ModelContextProtocol.Server", "McpServerToolAttribute")'))
     }
     $serverTools = 0
     foreach ($cs in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'McpServer') -Recurse -Filter '*.cs' -File)) { $serverTools += Get-McpToolCount ([System.IO.File]::ReadAllText($cs.FullName)) }
-    Test-Case "the server's source declares tools for the census to count ($serverTools)" $true ($serverTools -gt 0)
+    Assert-SelfTestEqual "the server's source declares tools for the census to count ($serverTools)" $true ($serverTools -gt 0)
 
-    Write-Host ''
-    Write-Host "$($script:Checks) assertion(s), $($script:Failures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a run on the workstation settles these:'
     Write-Host '  * that the pinned archive downloads, matches and unpacks, and the CLI in it reports the pinned version'
     Write-Host '  * that the database builds and the suite runs with this bundle'
     Write-Host '  * that CodeQL loads the model pack and its row reaches every tool - each run''s census proves that'
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ''
-        foreach ($f in $script:Failures) { Write-Host "  $f" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # =============================================================================================

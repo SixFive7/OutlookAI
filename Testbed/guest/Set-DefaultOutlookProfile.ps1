@@ -358,23 +358,7 @@ above. Casing does not matter - the name written is always the profile's own spe
 # =============================================================================================
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-
-        $script:SelfTestChecks++
-        $expectedText = ConvertTo-SelfTestText $Expected
-        $actualText = ConvertTo-SelfTestText $Actual
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
+    Start-SelfTest
 
     function New-HiveCandidate {
         param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
@@ -391,13 +375,13 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
 
-    Test-Case 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Test-Case 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
-    Test-Case 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Test-Case 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Test-Case 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Test-Case 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
-    Test-Case 'a used hive is a hive' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile', 'PickLogonProfile') -SubKeyNames @('Profiles', 'Options', 'Setup', 'Resiliency'))
+    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
+    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
+    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
+    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
+    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
+    Assert-SelfTestEqual 'a used hive is a hive' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile', 'PickLogonProfile') -SubKeyNames @('Profiles', 'Options', 'Setup', 'Resiliency'))
 
     Write-Host ''
     Write-Host '== which hive gets chosen =='
@@ -411,48 +395,48 @@ function Invoke-SelfTest {
     $shell17 = New-HiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
 
     $pick = Select-OutlookHive -Candidates @($shell15, $real16, $shell17)
-    Test-Case '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
-    Test-Case 'and only the real one is counted as real' 1 $pick.RealHives.Count
+    Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual 'and only the real one is counted as real' 1 $pick.RealHives.Count
 
     # The order is OfficeVersions.Supported's, NOT "highest number first". A sort-descending probe
     # would answer 17.0 here and disagree with the shipped add-in on the same machine.
     $pick = Select-OutlookHive -Candidates @($real16, $real17)
-    Test-Case '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell16, $real17)
-    Test-Case '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell16, $shell17, $real15)
-    Test-Case '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell15, $shell16, $shell17)
-    Test-Case 'all-footprint refuses' '<null>' $pick.Chosen
-    Test-Case 'and says what that means' $true ($pick.Problem -like '*classic Outlook is not installed*')
-    Test-Case 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
+    Assert-SelfTestEqual 'all-footprint refuses' $null $pick.Chosen
+    Assert-SelfTestEqual 'and says what that means' $true ($pick.Problem -like '*classic Outlook is not installed*')
+    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
 
     $pick = Select-OutlookHive -Candidates @()
-    Test-Case 'no version keys at all refuses' '<null>' $pick.Chosen
+    Assert-SelfTestEqual 'no version keys at all refuses' $null $pick.Chosen
 
     $pick = Select-OutlookHive -Candidates $null
-    Test-Case 'a null candidate list refuses, and does not throw' '<null>' $pick.Chosen
+    Assert-SelfTestEqual 'a null candidate list refuses, and does not throw' $null $pick.Chosen
 
     $pick = Select-OutlookHive -Candidates @($shell16, $real14)
-    Test-Case 'an unsupported major is never chosen for you' '<null>' $pick.Chosen
-    Test-Case 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
+    Assert-SelfTestEqual 'an unsupported major is never chosen for you' $null $pick.Chosen
+    Assert-SelfTestEqual 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
 
     $pick = Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($shell16, $real14) -RequestedVersion '14.0'
-    Test-Case '-OfficeVersion reaches an unsupported major' '14.0' $pick.Chosen.Version
+    Assert-SelfTestEqual '-OfficeVersion reaches an unsupported major' '14.0' $pick.Chosen.Version
 
     $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion naming an absent key refuses' '<null>' $pick.Chosen
-    Test-Case 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
+    Assert-SelfTestEqual '-OfficeVersion naming an absent key refuses' $null $pick.Chosen
+    Assert-SelfTestEqual 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
 
     $pick = Select-OutlookHive -Candidates @($real16, $shell15) -RequestedVersion '15.0'
-    Test-Case '-OfficeVersion does NOT override the shape rule' '<null>' $pick.Chosen
-    Test-Case 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
+    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null $pick.Chosen
+    Assert-SelfTestEqual 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
 
     Write-Host ''
     Write-Host '== the note under the chosen hive =='
@@ -460,25 +444,25 @@ function Invoke-SelfTest {
     # The measured shape: 8.0\Outlook holding one value, First-Run, beside a real 16.0.
     $stray8 = New-HiveCandidate -Version '8.0' -ValueNames @('First-Run')
     $pick = Select-OutlookHive -Candidates @($real16, $stray8)
-    Test-Case 'the 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
+    Assert-SelfTestEqual 'the 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
     $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives
-    Test-Case 'it is still named - one line' 1 $note.Count
-    Test-Case 'but as unsupported, never as the fix' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
-    Test-Case 'and -OfficeVersion is NOT offered for it' $false ($note[0].Contains('-OfficeVersion'))
+    Assert-SelfTestEqual 'it is still named - one line' 1 $note.Count
+    Assert-SelfTestEqual 'but as unsupported, never as the fix' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
+    Assert-SelfTestEqual 'and -OfficeVersion is NOT offered for it' $false ($note[0].Contains('-OfficeVersion'))
     $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real15)
-    Test-Case 'a second SUPPORTED hive still gets the -OfficeVersion hint' $true ($note[0].Contains('other supported Outlook hive(s) here: 15.0 - use -OfficeVersion'))
+    Assert-SelfTestEqual 'a second SUPPORTED hive still gets the -OfficeVersion hint' $true ($note[0].Contains('other supported Outlook hive(s) here: 15.0 - use -OfficeVersion'))
     $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)
-    Test-Case 'the chosen hive alone prints nothing' 0 $note.Count
+    Assert-SelfTestEqual 'the chosen hive alone prints nothing' 0 $note.Count
     $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives $null
-    Test-Case 'a null list prints nothing, and does not throw' 0 $note.Count
+    Assert-SelfTestEqual 'a null list prints nothing, and does not throw' 0 $note.Count
 
     Write-Host ''
     Write-Host '== the prompt setting, as printed =='
 
-    Test-Case 'absent reads as Outlook default' 'absent (Outlook default: always use the default profile)' (Format-PromptSetting $null)
-    Test-Case '0 reads as no prompt' '0 - always use this profile' (Format-PromptSetting 0)
-    Test-Case '1 reads as the COM-breaking one' '1 - PROMPT FOR A PROFILE (COM cannot be driven)' (Format-PromptSetting 1)
-    Test-Case 'anything else is reported, never guessed' '7 - unrecognised' (Format-PromptSetting 7)
+    Assert-SelfTestEqual 'absent reads as Outlook default' 'absent (Outlook default: always use the default profile)' (Format-PromptSetting $null)
+    Assert-SelfTestEqual '0 reads as no prompt' '0 - always use this profile' (Format-PromptSetting 0)
+    Assert-SelfTestEqual '1 reads as the COM-breaking one' '1 - PROMPT FOR A PROFILE (COM cannot be driven)' (Format-PromptSetting 1)
+    Assert-SelfTestEqual 'anything else is reported, never guessed' '7 - unrecognised' (Format-PromptSetting 7)
 
     Write-Host ''
     Write-Host '== the profile listing, as printed =='
@@ -487,68 +471,66 @@ function Invoke-SelfTest {
     $profilesKey = "$script:OfficeRootKeyPath\16.0\Outlook\Profiles"
 
     $listing = Format-ProfileListing -ProfileNames $profiles -CurrentDefault 'CorpusProfile' -ProfilesKeyPath $profilesKey
-    Test-Case 'header, three profiles, no warning' 4 $listing.Count
-    Test-Case 'the header counts them and names the key' "profiles (3), read from ${profilesKey}:" $listing[0]
-    Test-Case 'the default one is marked' '  CorpusProfile   <- DefaultProfile names this one' $listing[2]
-    Test-Case 'the others are not' '  TierProfile' $listing[3]
+    Assert-SelfTestEqual 'header, three profiles, no warning' 4 $listing.Count
+    Assert-SelfTestEqual 'the header counts them and names the key' "profiles (3), read from ${profilesKey}:" $listing[0]
+    Assert-SelfTestEqual 'the default one is marked' '  CorpusProfile   <- DefaultProfile names this one' $listing[2]
+    Assert-SelfTestEqual 'the others are not' '  TierProfile' $listing[3]
 
     $listing = Format-ProfileListing -ProfileNames $profiles -CurrentDefault 'corpusprofile' -ProfilesKeyPath $profilesKey
-    Test-Case 'a case-different default still marks its profile' '  CorpusProfile   <- DefaultProfile names this one' $listing[2]
-    Test-Case 'and raises no missing-profile warning' 4 $listing.Count
+    Assert-SelfTestEqual 'a case-different default still marks its profile' '  CorpusProfile   <- DefaultProfile names this one' $listing[2]
+    Assert-SelfTestEqual 'and raises no missing-profile warning' 4 $listing.Count
 
     $listing = Format-ProfileListing -ProfileNames $profiles -CurrentDefault 'Vanished' -ProfilesKeyPath $profilesKey
-    Test-Case 'a default naming nothing WARNS' $true (($listing -join "`n") -like "*WARNING: DefaultProfile is 'Vanished'*")
-    Test-Case 'and says what that state is' $true (($listing -join "`n") -like '*nothing to log on to*')
+    Assert-SelfTestEqual 'a default naming nothing WARNS' $true (($listing -join "`n") -like "*WARNING: DefaultProfile is 'Vanished'*")
+    Assert-SelfTestEqual 'and says what that state is' $true (($listing -join "`n") -like '*nothing to log on to*')
 
     $listing = Format-ProfileListing -ProfileNames @() -CurrentDefault '' -ProfilesKeyPath $profilesKey
-    Test-Case 'no profiles prints <none>' '  <none>' $listing[1]
-    Test-Case 'and an unset default raises no warning' 2 $listing.Count
+    Assert-SelfTestEqual 'no profiles prints <none>' '  <none>' $listing[1]
+    Assert-SelfTestEqual 'and an unset default raises no warning' 2 $listing.Count
 
     $listing = Format-ProfileListing -ProfileNames $null -CurrentDefault $null -ProfilesKeyPath $profilesKey
-    Test-Case 'nulls print the empty listing, and do not throw' 2 $listing.Count
+    Assert-SelfTestEqual 'nulls print the empty listing, and do not throw' 2 $listing.Count
 
     Write-Host ''
     Write-Host '== the default-profile decision =='
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'CorpusProfile' -ProfileNames $profiles -CurrentDefault 'Outlook' -ProfilesKeyPath $profilesKey
-    Test-Case 'an existing profile is a Change' 'Change' $decision.Decision
-    Test-Case 'and resolves to itself' 'CorpusProfile' $decision.ResolvedName
+    Assert-SelfTestEqual 'an existing profile is a Change' 'Change' $decision.Decision
+    Assert-SelfTestEqual 'and resolves to itself' 'CorpusProfile' $decision.ResolvedName
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'CorpusProfile' -ProfileNames $profiles -CurrentDefault 'CorpusProfile' -ProfilesKeyPath $profilesKey
-    Test-Case 'the profile that is already default is a no-op' 'AlreadyDefault' $decision.Decision
+    Assert-SelfTestEqual 'the profile that is already default is a no-op' 'AlreadyDefault' $decision.Decision
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'corpusprofile' -ProfileNames $profiles -CurrentDefault 'Outlook' -ProfilesKeyPath $profilesKey
-    Test-Case 'a case-different name still finds the profile' 'Change' $decision.Decision
-    Test-Case "and is written in the profile's own spelling" 'CorpusProfile' $decision.ResolvedName
-    Test-Case 'and says so out loud' $true ($decision.Message -like "*the profile's own spelling is 'CorpusProfile'*")
+    Assert-SelfTestEqual 'a case-different name still finds the profile' 'Change' $decision.Decision
+    Assert-SelfTestEqual "and is written in the profile's own spelling" 'CorpusProfile' $decision.ResolvedName
+    Assert-SelfTestEqual 'and says so out loud' $true ($decision.Message -like "*the profile's own spelling is 'CorpusProfile'*")
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'CorpusProfile' -ProfileNames $profiles -CurrentDefault 'corpusprofile' -ProfilesKeyPath $profilesKey
-    Test-Case 'a value differing only in case is rewritten, not called equal' 'Change' $decision.Decision
-    Test-Case 'and says why' $true ($decision.Message -like '*only in case*')
+    Assert-SelfTestEqual 'a value differing only in case is rewritten, not called equal' 'Change' $decision.Decision
+    Assert-SelfTestEqual 'and says why' $true ($decision.Message -like '*only in case*')
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'NoSuchThing' -ProfileNames $profiles -CurrentDefault 'Outlook' -ProfilesKeyPath $profilesKey
-    Test-Case 'a profile that does not exist REFUSES' 'NoSuchProfile' $decision.Decision
-    Test-Case 'and lists what is there' $true ($decision.Message -like '*Outlook, CorpusProfile, TierProfile*')
-    Test-Case 'and names the key it read them from' $true ($decision.Message -like "*$profilesKey*")
+    Assert-SelfTestEqual 'a profile that does not exist REFUSES' 'NoSuchProfile' $decision.Decision
+    Assert-SelfTestEqual 'and lists what is there' $true ($decision.Message -like '*Outlook, CorpusProfile, TierProfile*')
+    Assert-SelfTestEqual 'and names the key it read them from' $true ($decision.Message -like "*$profilesKey*")
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'Anything' -ProfileNames @() -CurrentDefault '' -ProfilesKeyPath $profilesKey
-    Test-Case 'a machine with no profiles REFUSES' 'NoProfiles' $decision.Decision
+    Assert-SelfTestEqual 'a machine with no profiles REFUSES' 'NoProfiles' $decision.Decision
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'Anything' -ProfileNames $null -CurrentDefault $null -ProfilesKeyPath $profilesKey
-    Test-Case 'a null profile list is that same refusal, not a crash' 'NoProfiles' $decision.Decision
+    Assert-SelfTestEqual 'a null profile list is that same refusal, not a crash' 'NoProfiles' $decision.Decision
 
     $decision = Resolve-DefaultProfileChange -RequestedName '   ' -ProfileNames $profiles -CurrentDefault 'Outlook' -ProfilesKeyPath $profilesKey
-    Test-Case 'a whitespace name REFUSES' 'InvalidName' $decision.Decision
+    Assert-SelfTestEqual 'a whitespace name REFUSES' 'InvalidName' $decision.Decision
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'CorpusProfile ' -ProfileNames $profiles -CurrentDefault 'Outlook' -ProfilesKeyPath $profilesKey
-    Test-Case 'a trailing space is not silently trimmed into a match' 'NoSuchProfile' $decision.Decision
+    Assert-SelfTestEqual 'a trailing space is not silently trimmed into a match' 'NoSuchProfile' $decision.Decision
 
     $decision = Resolve-DefaultProfileChange -RequestedName 'CorpusProfile' -ProfileNames $profiles -CurrentDefault '' -ProfilesKeyPath $profilesKey
-    Test-Case 'no DefaultProfile value yet is still a Change' 'Change' $decision.Decision
-    Test-Case 'and the empty value is reported honestly' $true ($decision.Message -like '*<not set>*')
+    Assert-SelfTestEqual 'no DefaultProfile value yet is still a Change' 'Change' $decision.Decision
+    Assert-SelfTestEqual 'and the empty value is reported honestly' $true ($decision.Message -like '*<not set>*')
 
-    Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine can stand in for them:'
     Write-Host '  * reading the Office version keys and the shape of each Outlook subkey out of HKCU'
@@ -557,12 +539,7 @@ function Invoke-SelfTest {
     Write-Host '  * the DefaultProfile and PickLogonProfile writes, and their read-backs'
     Write-Host '  * whether Outlook honours the value at its next logon'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
 
 # The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1

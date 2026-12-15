@@ -44,7 +44,8 @@ public static partial class OutlookTools
         + "Needs Outlook (starts it headless if needed); walks the same tree list_folders does.")]
     public static async Task<CallToolResult> FindFolder(
         [Description("The folder's name, or part of it, or the end of its path ('2026', 'Projects/2026'). Matched "
-            + "case-insensitively; nothing is created or changed.")]
+            + "case-insensitively and as given - a space at either end is part of the name, as Outlook keeps it; "
+            + "nothing is created or changed.")]
         string name,
         [Description("storeId (from list_accounts) to look in one store only. Omit to look in every store. " + StoreIdRule)]
         string? store_id = null,

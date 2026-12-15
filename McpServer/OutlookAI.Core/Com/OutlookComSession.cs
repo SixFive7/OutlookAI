@@ -5531,9 +5531,12 @@ namespace OutlookAI.Core.Com
         /// parent that will not open (<c>ParentFolderNotFound</c>), the move guard's refusals - a parent
         /// that is not a mail folder, Deleted Items or anything under it, the Outbox - and a sibling of
         /// the same name, compared the way Outlook compares (case-insensitively):
-        /// <c>FolderExists:&lt;its entry id&gt;</c>. When <c>Folders.Add</c> itself fails, the parent is
-        /// looked at again: a folder of that name there now is the one this call made, and is described
-        /// as made; none there means nothing was made (<c>CreateFailed:</c> and Outlook's failure).
+        /// <c>FolderExists:&lt;its entry id&gt;</c>; and a parent whose folders could not all be read
+        /// (<c>SiblingsUnreadable:</c>), which is no proof the name is free. When <c>Folders.Add</c> itself
+        /// fails, the parent is looked at again: a folder of that name there now is the one this call made,
+        /// and is described as made; none there means nothing was made (<c>CreateFailed:</c> and Outlook's
+        /// failure); a parent that would not read this time leaves the outcome unknown
+        /// (<c>CreateUnconfirmed:</c>). The decisions are <see cref="AddChildFolder"/>'s.
         /// </summary>
         public ComFolderDetail? TryCreateFolder(string parentFolderEntryId, string name, out string? error)
         {
@@ -5593,29 +5596,19 @@ namespace OutlookAI.Core.Com
                     }
 
                     children = ((dynamic)parentFolder).Folders;
-                    string? existing = FindChildFolderEntryId(children!, name);
-                    if (existing != null)
+                    (object? made, string? madeAnyway, string? addError) = AddChildFolder(children!, name);
+                    if (addError != null)
                     {
-                        capturedError = "FolderExists:" + existing;
+                        capturedError = addError;
                         return null;
                     }
 
-                    try
+                    created = made;
+                    if (created == null)
                     {
-                        created = ((dynamic)children!).Add(name, OlFolderMailType);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Did Folders.Add make it before it failed? The parent had no folder of this
-                        // name a moment ago, so one there now is this call's.
-                        string? madeAnyway = FindChildFolderEntryId(children!, name);
-                        if (madeAnyway == null)
-                        {
-                            capturedError = "CreateFailed:" + DescribeComFailure(ex);
-                            return null;
-                        }
-
-                        created = OpenFolderByEntryId(_namespace!, madeAnyway, null);
+                        // Folders.Add failed and the folder is there all the same, where the parent's folders
+                        // read in full a moment before had none of that name: this call made it.
+                        created = OpenFolderByEntryId(_namespace!, madeAnyway!, null);
                         if (created == null)
                         {
                             capturedError = "CreatedUnreadable:" + madeAnyway;
@@ -5934,13 +5927,30 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>What a look among a folder's children for one name found (<see cref="FindChildFolder"/>).</summary>
+        internal enum ChildFolderLookupKind
+        {
+            /// <summary>Every child was read, and none has the name.</summary>
+            Absent,
+
+            /// <summary>A child has the name; its entry id comes with it when it would read.</summary>
+            Found,
+
+            /// <summary>No child that was read has the name, and the list or a child would not read: there may be one.</summary>
+            Unreadable,
+        }
+
         /// <summary>
-        /// STA-side: the entry id of the child of a folder whose name is <paramref name="name"/>, compared
-        /// case-insensitively the way Outlook refuses a duplicate - or null when there is none. Reads every
-        /// child's name rather than <c>Folders[name]</c>, whose answer for a name holding <c>/</c> is not
-        /// the folder's (Q99).
+        /// STA-side: looks among a folder's children (<paramref name="folderCollection"/>, its <c>Folders</c>) for
+        /// the one named <paramref name="name"/>, compared as Outlook refuses a duplicate - whole and
+        /// case-insensitively, a space or a <c>/</c> at either end included. Reads every child's name rather than
+        /// <c>Folders[name]</c>, whose answer for a name holding <c>/</c> is not the folder's (Q99). A child of that
+        /// name is <see cref="ChildFolderLookupKind.Found"/> whatever else would not read; none among children that
+        /// all read is <see cref="ChildFolderLookupKind.Absent"/>; and none where the count, a child or a child's
+        /// name would not read is <see cref="ChildFolderLookupKind.Unreadable"/>, with what would not: never "no
+        /// folder of this name", which is what such a list used to answer.
         /// </summary>
-        private static string? FindChildFolderEntryId(object folderCollection, string name)
+        internal static (ChildFolderLookupKind Kind, string? EntryId, string? Unreadable) FindChildFolder(object folderCollection, string name)
         {
             dynamic children = folderCollection;
             int count;
@@ -5950,9 +5960,10 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return null;
+                return (ChildFolderLookupKind.Unreadable, null, "the number of its folders: " + DescribeComFailure(ex));
             }
 
+            string? unreadable = null;
             for (int i = 1; i <= count; i++)
             {
                 object? child = null;
@@ -5960,14 +5971,22 @@ namespace OutlookAI.Core.Com
                 {
                     child = children[i];
                     object probe = child!;
-                    string? childName = TryGetString(() => (string?)((dynamic)probe).Name);
+                    string? childName = (string?)((dynamic)probe).Name;
+                    if (childName == null)
+                    {
+                        unreadable ??= "the name of its folder " + i.ToString(CultureInfo.InvariantCulture) + " of " + count.ToString(CultureInfo.InvariantCulture);
+                        continue;
+                    }
+
                     if (string.Equals(childName, name, StringComparison.OrdinalIgnoreCase))
                     {
-                        return TryReadFolderEntryId(probe);
+                        return (ChildFolderLookupKind.Found, TryReadFolderEntryId(probe), null);
                     }
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
+                    unreadable ??= "its folder " + i.ToString(CultureInfo.InvariantCulture) + " of " + count.ToString(CultureInfo.InvariantCulture)
+                        + ": " + DescribeComFailure(ex);
                 }
                 finally
                 {
@@ -5975,7 +5994,58 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            return null;
+            return unreadable == null
+                ? (ChildFolderLookupKind.Absent, null, null)
+                : (ChildFolderLookupKind.Unreadable, null, unreadable);
+        }
+
+        /// <summary>
+        /// STA-side: the part of create_folder decided from the parent's children (<paramref name="children"/>, its
+        /// <c>Folders</c>), pure over the collection it is handed, so T1 drives it with stand-ins. Refused, with
+        /// nothing made, when a child of that name is there (<c>FolderExists:</c> and its entry id, empty when that
+        /// would not read), and when the children could not all be read (<c>SiblingsUnreadable:</c> and what would
+        /// not): such a list is no proof the name is free, and a folder seen after a failed <c>Folders.Add</c> could
+        /// then not be told from one that was there all along - which is how a folder that already existed used to
+        /// be reported as made. Otherwise <c>Folders.Add</c>, and the folder it hands back (the caller releases it).
+        /// When it fails, the children are read again: none of that name is <c>CreateFailed:</c>; one of that name
+        /// is this call's, because the list read in full a moment before had none - its entry id comes back, to be
+        /// opened, or <c>CreatedUnreadable:</c> when that would not read; and a list that would not read this time is
+        /// <c>CreateUnconfirmed:</c>, the outcome unknown.
+        /// </summary>
+        internal static (object? Created, string? MadeAnywayEntryId, string? Error) AddChildFolder(object children, string name)
+        {
+            (ChildFolderLookupKind before, string? existingEntryId, string? unreadable) = FindChildFolder(children, name);
+            if (before == ChildFolderLookupKind.Found)
+            {
+                return (null, null, "FolderExists:" + (existingEntryId ?? string.Empty));
+            }
+
+            if (before == ChildFolderLookupKind.Unreadable)
+            {
+                return (null, null, "SiblingsUnreadable:" + unreadable);
+            }
+
+            try
+            {
+                object? created = ((dynamic)children).Add(name, OlFolderMailType);
+                return (created, null, null);
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                string failure = DescribeComFailure(ex);
+                (ChildFolderLookupKind after, string? madeEntryId, _) = FindChildFolder(children, name);
+                switch (after)
+                {
+                    case ChildFolderLookupKind.Absent:
+                        return (null, null, "CreateFailed:" + failure);
+                    case ChildFolderLookupKind.Found when madeEntryId != null:
+                        return (null, madeEntryId, null);
+                    case ChildFolderLookupKind.Found:
+                        return (null, null, "CreatedUnreadable:");
+                    default:
+                        return (null, null, "CreateUnconfirmed:" + failure);
+                }
+            }
         }
 
         /// <summary>

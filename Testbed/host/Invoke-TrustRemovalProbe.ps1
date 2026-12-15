@@ -132,55 +132,51 @@ function Get-ProbeCommand {
 }
 
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $name, [bool] $ok) { if ($ok) { $script:p++; Write-Host "  PASS  $name" } else { $script:f++; Write-Host "  FAIL  $name" } }
+    Start-SelfTest
 
-    Check 'no VM name is refused' ((Get-VmRefusal '') -ne '')
-    Check 'the build VM is refused' ((Get-VmRefusal 'OutlookAI-Build') -ne '')
-    Check 'the Exchange VM is refused' ((Get-VmRefusal 'OutlookAI-Exchange') -ne '')
-    Check 'an Outlook guest is accepted' ((Get-VmRefusal 'OutlookAI-Unindexed') -eq '')
-    Check 'a clone is accepted' ((Get-VmRefusal 'OutlookAI-Unindexed3') -eq '')
+    Assert-SelfTestTrue 'no VM name is refused' ((Get-VmRefusal '') -ne '')
+    Assert-SelfTestTrue 'the build VM is refused' ((Get-VmRefusal 'OutlookAI-Build') -ne '')
+    Assert-SelfTestTrue 'the Exchange VM is refused' ((Get-VmRefusal 'OutlookAI-Exchange') -ne '')
+    Assert-SelfTestTrue 'an Outlook guest is accepted' ((Get-VmRefusal 'OutlookAI-Unindexed') -eq '')
+    Assert-SelfTestTrue 'a clone is accepted' ((Get-VmRefusal 'OutlookAI-Unindexed3') -eq '')
 
     $testbed = [pscustomobject]@{ frozenClocks = [pscustomobject]@{ 'OutlookAI-Unindexed' = [pscustomobject]@{ checkpoint = 'CP-X-FROZEN' } } }
-    Check 'a guest rests on its frozen checkpoint' ((Get-RestingCheckpoint 'OutlookAI-Unindexed' $testbed) -eq 'CP-X-FROZEN')
-    Check 'a clone rests on its source''s, by the same name' ((Get-RestingCheckpoint 'OutlookAI-Unindexed3' $testbed) -eq 'CP-X-FROZEN')
-    Check 'a guest with no frozen record has none' ((Get-RestingCheckpoint 'OutlookAI-Indexed' $testbed) -eq '')
+    Assert-SelfTestTrue 'a guest rests on its frozen checkpoint' ((Get-RestingCheckpoint 'OutlookAI-Unindexed' $testbed) -eq 'CP-X-FROZEN')
+    Assert-SelfTestTrue 'a clone rests on its source''s, by the same name' ((Get-RestingCheckpoint 'OutlookAI-Unindexed3' $testbed) -eq 'CP-X-FROZEN')
+    Assert-SelfTestTrue 'a guest with no frozen record has none' ((Get-RestingCheckpoint 'OutlookAI-Indexed' $testbed) -eq '')
     $repoJson = Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json'
     if (Test-Path -LiteralPath $repoJson) {
         $real = Get-Content -LiteralPath $repoJson -Raw | ConvertFrom-Json
         foreach ($g in @($TestbedPools['indexed']) + @($TestbedPools['unindexed'])) {
-            Check "testbed.json gives $g a frozen checkpoint" ((Get-RestingCheckpoint $g $real) -like 'CP-*FROZEN*')
+            Assert-SelfTestTrue "testbed.json gives $g a frozen checkpoint" ((Get-RestingCheckpoint $g $real) -like 'CP-*FROZEN*')
         }
     }
 
     $mine = "$LeaseReasonPrefix r"
-    Check 'a run''s lease reason is this probe''s name and the run id' ($mine -ceq 'Invoke-TrustRemovalProbe r')
-    Check 'no lease is free' ((Get-LeaseDecision $null $mine 100) -eq 'free')
-    Check 'an expired lease is free' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 99; reason = 'x' }) $mine 100) -eq 'free')
-    Check 'this run''s lease is ours' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = $mine }) $mine 100) -eq 'ours')
-    Check 'anyone else''s live lease is theirs' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = 'Invoke-LiveTierOnGuest r' }) $mine 100) -eq 'theirs')
+    Assert-SelfTestTrue 'a run''s lease reason is this probe''s name and the run id' ($mine -ceq 'Invoke-TrustRemovalProbe r')
+    Assert-SelfTestTrue 'no lease is free' ((Get-LeaseDecision $null $mine 100) -eq 'free')
+    Assert-SelfTestTrue 'an expired lease is free' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 99; reason = 'x' }) $mine 100) -eq 'free')
+    Assert-SelfTestTrue 'this run''s lease is ours' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = $mine }) $mine 100) -eq 'ours')
+    Assert-SelfTestTrue 'anyone else''s live lease is theirs' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = 'Invoke-LiveTierOnGuest r' }) $mine 100) -eq 'theirs')
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     # The run's code only: what follows the -SelfTest dispatch, below this function.
     $runCode = $own.Substring($own.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
-    Check 'the probe asks with its run''s own reason' ($runCode.Contains('Get-LeaseDecision (Get-TestbedLease -VMName $VMName) "$LeaseReasonPrefix $runId"'))
-    Check 'a live lease whose process has ended is gone, and taken as a free one is' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = 'Invoke-LiveTierOnGuest r'; holderPid = 4242; holderStartUnix = 50; holderHost = $env:COMPUTERNAME; byHand = $false }) $mine 100 -IsAlive { param($r) $false }) -eq 'gone')
-    Check 'the probe asks whether a holder''s process lives, as a queue ticket''s, and releases with its reason' ($runCode.Contains('[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}') -and $runCode.Contains('-VMName $VMName -Release -Reason "$LeaseReasonPrefix $runId"'))
+    Assert-SelfTestTrue 'the probe asks with its run''s own reason' ($runCode.Contains('Get-LeaseDecision (Get-TestbedLease -VMName $VMName) "$LeaseReasonPrefix $runId"'))
+    Assert-SelfTestTrue 'a live lease whose process has ended is gone, and taken as a free one is' ((Get-LeaseDecision ([pscustomobject]@{ expiresUnix = 200; reason = 'Invoke-LiveTierOnGuest r'; holderPid = 4242; holderStartUnix = 50; holderHost = $env:COMPUTERNAME; byHand = $false }) $mine 100 -IsAlive { param($r) $false }) -eq 'gone')
+    Assert-SelfTestTrue 'the probe asks whether a holder''s process lives, as a queue ticket''s, and releases with its reason' ($runCode.Contains('[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}') -and $runCode.Contains('-VMName $VMName -Release -Reason "$LeaseReasonPrefix $runId"'))
     $claimAt = $runCode.IndexOf('$made = New-RunDirectory -Parent $runsRoot -RunId $runId')
-    Check 'it claims its run directory with New-RunDirectory (ScriptHelpers.ps1) and goes by the name it gives, before its log is named after it, never with New-Item -Force' ($claimAt -gt 0 -and $runCode.IndexOf('$runId = $made.RunId') -gt $claimAt -and $claimAt -lt $runCode.IndexOf("`$script:LogPath = Join-Path `$runDir 'run.log'") -and -not $runCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
+    Assert-SelfTestTrue 'it claims its run directory with New-RunDirectory (ScriptHelpers.ps1) and goes by the name it gives, before its log is named after it, never with New-Item -Force' ($claimAt -gt 0 -and $runCode.IndexOf('$runId = $made.RunId') -gt $claimAt -and $claimAt -lt $runCode.IndexOf("`$script:LogPath = Join-Path `$runDir 'run.log'") -and -not $runCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
 
     $c = Get-ProbeCommand -Scenario 'RootStorePrompt' -HoldSeconds 120 -WithInstaller $false -InstallerName ''
-    Check 'the probe runs with -Execute and the hold' ($c -ceq "& '$GuestDir\Measure-TrustRemoval.ps1' -Scenario RootStorePrompt -Execute -LogDir '$GuestDir\results' -HoldSeconds 120")
+    Assert-SelfTestTrue 'the probe runs with -Execute and the hold' ($c -ceq "& '$GuestDir\Measure-TrustRemoval.ps1' -Scenario RootStorePrompt -Execute -LogDir '$GuestDir\results' -HoldSeconds 120")
     $c = Get-ProbeCommand -Scenario 'InstallerCleanup' -HoldSeconds 120 -WithInstaller $true -InstallerName 'OutlookAI-v1.exe'
-    Check 'the installer round names the staged installer and Installer.iss' ($c.EndsWith("-InstallerPath '$GuestDir\OutlookAI-v1.exe' -InstallerScript '$GuestDir\Installer.iss'"))
-    Check 'the task exit is read back' ((Get-TaskExit "x`nRUN-REGISTER-EXIT: 1`n") -eq 1)
-    Check 'and the probe''s call writes the line it is read from' ($runCode.Contains('"RUN-REGISTER-EXIT: $LASTEXITCODE"'))
-    Check 'the guest is restored through TestbedPool.ps1, which saves a running guest first: on the way in, and at rest' (([regex]::Matches($runCode, 'Restore-TestbedCheckpoint -Name \$VMName -Checkpoint \$checkpoint')).Count -eq 2 -and -not $runCode.Contains('Get-VMIntegrationService'))
-    Check 'no exit line is no exit' ($null -eq (Get-TaskExit 'nothing'))
+    Assert-SelfTestTrue 'the installer round names the staged installer and Installer.iss' ($c.EndsWith("-InstallerPath '$GuestDir\OutlookAI-v1.exe' -InstallerScript '$GuestDir\Installer.iss'"))
+    Assert-SelfTestTrue 'the task exit is read back' ((Get-TaskExit "x`nRUN-REGISTER-EXIT: 1`n") -eq 1)
+    Assert-SelfTestTrue 'and the probe''s call writes the line it is read from' ($runCode.Contains('"RUN-REGISTER-EXIT: $LASTEXITCODE"'))
+    Assert-SelfTestTrue 'the guest is restored through TestbedPool.ps1, which saves a running guest first: on the way in, and at rest' (([regex]::Matches($runCode, 'Restore-TestbedCheckpoint -Name \$VMName -Checkpoint \$checkpoint')).Count -eq 2 -and -not $runCode.Contains('Get-VMIntegrationService'))
+    Assert-SelfTestTrue 'no exit line is no exit' ($null -eq (Get-TaskExit 'nothing'))
 
-    Write-Host ''
-    Write-Host "SelfTest: $script:p passed, $script:f failed"
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }

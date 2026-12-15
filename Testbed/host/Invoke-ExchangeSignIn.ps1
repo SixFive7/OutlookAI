@@ -271,81 +271,79 @@ function Get-NotSignedInAdvice {
     return "not signed in - run this script with -Mode Reauth -Account $Role"
 }
 
+# Say, and the shared assertions the self-test makes (Q232 (1)), are among the helpers the scripts share,
+# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+
 if ($SelfTest) {
     Write-Host "Invoke-ExchangeSignIn.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No VM, no credential."
-    $script:fails = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        if ("$Expected" -ceq "$Actual") { Write-Host "  PASS  $Name" } else { $script:fails++; Write-Host "  FAIL  $Name - expected '$Expected', got '$Actual'" }
-    }
+    Start-SelfTest
     $ready = ConvertFrom-StepStatus @('STATE READY', 'AT 2026-10-03T19:54:03', 'window "" (explorer) handle=1', 'FOCUS Edit aid="i0118" class="" password=True process=Microsoft.AAD.BrokerPlugin topHandle=1 foreground=1')
-    Check 'a status file is read' 'READY' $ready.State
-    Check 'its detail lines are kept' 2 $ready.Detail.Count
-    Check 'a password page held on a password field may be typed into' $true (Test-MayType $ready 'Password')
-    Check 'but not as a code page' $false (Test-MayType $ready 'Code')
+    Assert-SelfTestEqual 'a status file is read' 'READY' $ready.State
+    Assert-SelfTestEqual 'its detail lines are kept' 2 $ready.Detail.Count
+    Assert-SelfTestEqual 'a password page held on a password field may be typed into' $true (Test-MayType $ready 'Password')
+    Assert-SelfTestEqual 'but not as a code page' $false (Test-MayType $ready 'Code')
     $plain = ConvertFrom-StepStatus @('STATE READY', 'AT x', 'window "Email Account Setup" (OUTLOOK) handle=2', 'FOCUS Pane aid="1" class="RICHEDIT60W" password=False process=OUTLOOK topHandle=2 foreground=2')
-    Check 'an address box may take the address' $true (Test-MayType $plain 'Address')
-    Check 'and never the password' $false (Test-MayType $plain 'Password')
-    Check 'LOST-FOCUS types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE LOST-FOCUS', 'AT x', 'FOCUS Edit aid="i0118" class="" password=True')) 'Password')
-    Check 'NOT-FOUND types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE NOT-FOUND', 'AT x')) 'Code')
-    Check 'a READY with no focus line types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE READY', 'AT x')) 'Address')
-    Check 'an empty file is no state' 'NONE' (ConvertFrom-StepStatus @()).State
-    Check 'a garbled first line is no state' 'NONE' (ConvertFrom-StepStatus @('READY')).State
+    Assert-SelfTestEqual 'an address box may take the address' $true (Test-MayType $plain 'Address')
+    Assert-SelfTestEqual 'and never the password' $false (Test-MayType $plain 'Password')
+    Assert-SelfTestEqual 'LOST-FOCUS types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE LOST-FOCUS', 'AT x', 'FOCUS Edit aid="i0118" class="" password=True')) 'Password')
+    Assert-SelfTestEqual 'NOT-FOUND types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE NOT-FOUND', 'AT x')) 'Code')
+    Assert-SelfTestEqual 'a READY with no focus line types nothing' $false (Test-MayType (ConvertFrom-StepStatus @('STATE READY', 'AT x')) 'Address')
+    Assert-SelfTestEqual 'an empty file is no state' 'NONE' (ConvertFrom-StepStatus @()).State
+    Assert-SelfTestEqual 'a garbled first line is no state' 'NONE' (ConvertFrom-StepStatus @('READY')).State
     $record = [pscustomobject]@{ exchangeVm = [pscustomobject]@{ vmName = 'OutlookAI-Exchange' } }
-    Check 'the recorded VM is accepted' '' ([string](Get-ExchangeVmProblem 'OutlookAI-Exchange' $record))
-    Check 'another VM is refused' $true ((Get-ExchangeVmProblem 'OutlookAI-Indexed' $record) -like 'REFUSING*')
-    Check 'a case variant is refused' $true ((Get-ExchangeVmProblem 'outlookai-exchange' $record) -like 'REFUSING*')
-    Check 'no record refuses' $true ((Get-ExchangeVmProblem 'OutlookAI-Exchange' ([pscustomobject]@{ vmName = 'x' })) -like 'REFUSING*')
+    Assert-SelfTestEqual 'the recorded VM is accepted' '' ([string](Get-ExchangeVmProblem 'OutlookAI-Exchange' $record))
+    Assert-SelfTestEqual 'another VM is refused' $true ((Get-ExchangeVmProblem 'OutlookAI-Indexed' $record) -like 'REFUSING*')
+    Assert-SelfTestEqual 'a case variant is refused' $true ((Get-ExchangeVmProblem 'outlookai-exchange' $record) -like 'REFUSING*')
+    Assert-SelfTestEqual 'no record refuses' $true ((Get-ExchangeVmProblem 'OutlookAI-Exchange' ([pscustomobject]@{ vmName = 'x' })) -like 'REFUSING*')
     $real = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json') -Raw | ConvertFrom-Json
-    Check 'and testbed.json records the Exchange VM this script is for' '' ([string](Get-ExchangeVmProblem 'OutlookAI-Exchange' $real))
+    Assert-SelfTestEqual 'and testbed.json records the Exchange VM this script is for' '' ([string](Get-ExchangeVmProblem 'OutlookAI-Exchange' $real))
     $fakeAddressOf = { param([string] $File) switch ($File) { 'exchange-credentials.json' { 'first@example.invalid' } 'exchange-credentials-two.json' { 'Second@example.invalid' } default { throw "no $File" } } }
     $two = [pscustomobject]@{ exchangeVm = [pscustomobject]@{ vmName = 'OutlookAI-Exchange'; accounts = @(
                 [pscustomobject]@{ address = 'bystander@exchange-vm.invalid'; credentialFile = 'exchange-credentials.json'; role = 'bystander' },
                 [pscustomobject]@{ address = 'hub@exchange-vm.invalid'; credentialFile = 'exchange-credentials-two.json'; role = 'hub' }) } }
     $known = @(Get-ExchangeAccounts $two $fakeAddressOf)
-    Check 'each account''s address is read from its own credential file' 'first@example.invalid|Second@example.invalid' (@($known | ForEach-Object { $_.Address }) -join '|')
-    Check 'no -Account means the first recorded account' 'first@example.invalid' (Resolve-ExchangeAccount '' $known).Account
-    Check 'a recorded account is accepted by address, in its file''s spelling' 'Second@example.invalid' (Resolve-ExchangeAccount 'second@EXAMPLE.invalid' $known).Account
-    Check 'and by its role' 'Second@example.invalid|hub' ((Resolve-ExchangeAccount 'HUB' $known) | ForEach-Object { "$($_.Account)|$($_.Role)" })
-    Check 'an unrecorded account is refused' $true ((Resolve-ExchangeAccount 'third@example.invalid' $known).Problem -like 'REFUSING*')
-    Check 'and the refusal lists roles, never a recorded address' $false ((Resolve-ExchangeAccount 'third@example.invalid' $known).Problem -like '*first@*')
-    Check 'no accounts on record refuses' $true ((Resolve-ExchangeAccount 'first@example.invalid' @(Get-ExchangeAccounts $record $fakeAddressOf)).Problem -like 'REFUSING*')
+    Assert-SelfTestEqual 'each account''s address is read from its own credential file' 'first@example.invalid|Second@example.invalid' (@($known | ForEach-Object { $_.Address }) -join '|')
+    Assert-SelfTestEqual 'no -Account means the first recorded account' 'first@example.invalid' (Resolve-ExchangeAccount '' $known).Account
+    Assert-SelfTestEqual 'a recorded account is accepted by address, in its file''s spelling' 'Second@example.invalid' (Resolve-ExchangeAccount 'second@EXAMPLE.invalid' $known).Account
+    Assert-SelfTestEqual 'and by its role' 'Second@example.invalid|hub' ((Resolve-ExchangeAccount 'HUB' $known) | ForEach-Object { "$($_.Account)|$($_.Role)" })
+    Assert-SelfTestEqual 'an unrecorded account is refused' $true ((Resolve-ExchangeAccount 'third@example.invalid' $known).Problem -like 'REFUSING*')
+    Assert-SelfTestEqual 'and the refusal lists roles, never a recorded address' $false ((Resolve-ExchangeAccount 'third@example.invalid' $known).Problem -like '*first@*')
+    Assert-SelfTestEqual 'no accounts on record refuses' $true ((Resolve-ExchangeAccount 'first@example.invalid' @(Get-ExchangeAccounts $record $fakeAddressOf)).Problem -like 'REFUSING*')
     $realAccounts = @($real.exchangeVm.accounts)
-    Check 'testbed.json records the bystander first and the hub' 'bystander|hub' (@($realAccounts | ForEach-Object { [string]$_.role }) -join '|')
-    Check 'and names each by a placeholder, never by an address (Q189 (b))' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($realAccounts | ForEach-Object { [string]$_.address }) -join '|')
-    Check 'each with a credential file -AddressOf will read' 2 @($realAccounts | Where-Object { [string]$_.credentialFile -cmatch '^exchange-credentials(-[A-Za-z0-9-]+)?\.json$' }).Count
-    Check 'a page status is read' 'MFA' (Get-PageKind (ConvertFrom-StepStatus @('STATE DONE', 'AT x', 'PAGE MFA', 'window "x"', 'TEXT More information required')))
-    Check 'an unread page' 'UNREAD' (Get-PageKind (ConvertFrom-StepStatus @('STATE TIMEOUT', 'AT x')))
-    Check 'an MFA page stops for the maintainer' 'STOP-MAINTAINER' (Get-AfterPasswordAction 'MFA' $true)
-    Check 'a code page with a TOTP secret is typed' 'TYPE' (Get-AfterPasswordAction 'CODE' $true)
-    Check 'a code page without one stops for the maintainer' 'STOP-MAINTAINER' (Get-AfterPasswordAction 'CODE' $false)
-    Check 'the password page again fails' 'FAIL' (Get-AfterPasswordAction 'PASSWORD' $false)
-    Check 'an error page fails' 'FAIL' (Get-AfterPasswordAction 'ERROR' $true)
-    Check 'the device offer continues' 'CONTINUE' (Get-AfterPasswordAction 'DEVICE' $false)
-    Check 'no page continues' 'CONTINUE' (Get-AfterPasswordAction 'NONE' $false)
-    Check 'Outlook on the web signs in the hub' $true ($null -eq (Get-OwaAccountProblem 'hub' (Resolve-ExchangeAccount 'hub' $known)))
-    Check 'given by its address too' $true ($null -eq (Get-OwaAccountProblem 'second@example.invalid' (Resolve-ExchangeAccount 'second@example.invalid' $known)))
-    Check 'and never the bystander' $true ([string](Get-OwaAccountProblem 'first@example.invalid' (Resolve-ExchangeAccount 'first@example.invalid' $known))).StartsWith('REFUSING')
-    Check 'nor by its role' $true ([string](Get-OwaAccountProblem 'bystander' (Resolve-ExchangeAccount 'bystander' $known))).StartsWith('REFUSING')
-    Check 'nor an account given by nobody' $true ([string](Get-OwaAccountProblem '' (Resolve-ExchangeAccount '' $known))).StartsWith('REFUSING')
+    Assert-SelfTestEqual 'testbed.json records the bystander first and the hub' 'bystander|hub' (@($realAccounts | ForEach-Object { [string]$_.role }) -join '|')
+    Assert-SelfTestEqual 'and names each by a placeholder, never by an address (Q189 (b))' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($realAccounts | ForEach-Object { [string]$_.address }) -join '|')
+    Assert-SelfTestEqual 'each with a credential file -AddressOf will read' 2 @($realAccounts | Where-Object { [string]$_.credentialFile -cmatch '^exchange-credentials(-[A-Za-z0-9-]+)?\.json$' }).Count
+    Assert-SelfTestEqual 'a page status is read' 'MFA' (Get-PageKind (ConvertFrom-StepStatus @('STATE DONE', 'AT x', 'PAGE MFA', 'window "x"', 'TEXT More information required')))
+    Assert-SelfTestEqual 'an unread page' 'UNREAD' (Get-PageKind (ConvertFrom-StepStatus @('STATE TIMEOUT', 'AT x')))
+    Assert-SelfTestEqual 'an MFA page stops for the maintainer' 'STOP-MAINTAINER' (Get-AfterPasswordAction 'MFA' $true)
+    Assert-SelfTestEqual 'a code page with a TOTP secret is typed' 'TYPE' (Get-AfterPasswordAction 'CODE' $true)
+    Assert-SelfTestEqual 'a code page without one stops for the maintainer' 'STOP-MAINTAINER' (Get-AfterPasswordAction 'CODE' $false)
+    Assert-SelfTestEqual 'the password page again fails' 'FAIL' (Get-AfterPasswordAction 'PASSWORD' $false)
+    Assert-SelfTestEqual 'an error page fails' 'FAIL' (Get-AfterPasswordAction 'ERROR' $true)
+    Assert-SelfTestEqual 'the device offer continues' 'CONTINUE' (Get-AfterPasswordAction 'DEVICE' $false)
+    Assert-SelfTestEqual 'no page continues' 'CONTINUE' (Get-AfterPasswordAction 'NONE' $false)
+    Assert-SelfTestEqual 'Outlook on the web signs in the hub' $true ($null -eq (Get-OwaAccountProblem 'hub' (Resolve-ExchangeAccount 'hub' $known)))
+    Assert-SelfTestEqual 'given by its address too' $true ($null -eq (Get-OwaAccountProblem 'second@example.invalid' (Resolve-ExchangeAccount 'second@example.invalid' $known)))
+    Assert-SelfTestEqual 'and never the bystander' $true ([string](Get-OwaAccountProblem 'first@example.invalid' (Resolve-ExchangeAccount 'first@example.invalid' $known))).StartsWith('REFUSING')
+    Assert-SelfTestEqual 'nor by its role' $true ([string](Get-OwaAccountProblem 'bystander' (Resolve-ExchangeAccount 'bystander' $known))).StartsWith('REFUSING')
+    Assert-SelfTestEqual 'nor an account given by nobody' $true ([string](Get-OwaAccountProblem '' (Resolve-ExchangeAccount '' $known))).StartsWith('REFUSING')
     # The two OAlerts entries OutlookAI-Exchange recorded at Outlook's start on 2026-11-18, word for word.
     $oldCopy = [pscustomobject]@{ Utc = '2026-11-18T07:41:14Z'; Text = 'Microsoft Outlook Outlook is using an old copy of your Outlook data file (.ost). Exit Outlook, delete the file, and restart Outlook. A new file will be automatically created the next time you initiate a send/receive. P1: 301737 P2: 16.0.17932.21000 P3: 4q0i4P4:' }
     $compositor = [pscustomobject]@{ Utc = '2026-11-18T07:41:08Z'; Text = 'Compositor Type: 1OUTLOOKP1: %3P2: %4P3: %5P4: %6' }
-    Check 'the old-copy alert is told by its words' $true (Test-OldCopyAlert $oldCopy.Text)
-    Check 'and another alert is not' $false (Test-OldCopyAlert $compositor.Text)
+    Assert-SelfTestEqual 'the old-copy alert is told by its words' $true (Test-OldCopyAlert $oldCopy.Text)
+    Assert-SelfTestEqual 'and another alert is not' $false (Test-OldCopyAlert $compositor.Text)
     $disconnected = @('account bystander@example.invalid: type 0, ExchangeConnectionMode 400, delivery store "bystander@example.invalid" cached=True, profile "Outlook"')
-    Check 'a Verify status names its connection mode' 400 (Get-VerifyConnectionMode $disconnected)
-    Check 'and one that names none, nothing' $true ($null -eq (Get-VerifyConnectionMode @('no Outlook to attach to')))
+    Assert-SelfTestEqual 'a Verify status names its connection mode' 400 (Get-VerifyConnectionMode $disconnected)
+    Assert-SelfTestEqual 'and one that names none, nothing' $true ($null -eq (Get-VerifyConnectionMode @('no Outlook to attach to')))
     $advice = Get-NotSignedInAdvice 'bystander' $disconnected @($compositor, $oldCopy) 'CP-10-SDK11'
-    Check 'disconnected after an old-copy alert is OLD-OST, at the alert''s time' $true ($advice.StartsWith('OLD-OST: ') -and $advice.Contains(' at 2026-11-18T07:41:14Z '))
-    Check 'and names the set-aside, not Reauth' $true ($advice.Contains('-Checkpoint CP-10-SDK11') -and $advice.Contains('Reset-OutlookOfflineStore.ps1') -and -not $advice.Contains('run this script with -Mode Reauth'))
-    Check 'and no address' $false ($advice.Contains('@'))
-    Check 'disconnected with no such alert is the sign-in''s' 'not signed in - run this script with -Mode Reauth -Account bystander' (Get-NotSignedInAdvice 'bystander' $disconnected @($compositor) 'CP-10-SDK11')
-    Check 'an old-copy alert with the account in another mode is the sign-in''s' $true ((Get-NotSignedInAdvice 'hub' @('account hub@example.invalid: type 0, ExchangeConnectionMode 300') @($oldCopy) 'CP-10-SDK11').StartsWith('not signed in'))
-    Check 'and an account Outlook could not be asked about too' $true ((Get-NotSignedInAdvice 'hub' @('no Outlook to attach to') @($oldCopy) '').StartsWith('not signed in'))
-    Write-Host ''
-    if ($script:fails -gt 0) { Write-Host "$script:fails FAILED"; exit 1 }
-    Write-Host 'All passed.'
-    exit 0
+    Assert-SelfTestEqual 'disconnected after an old-copy alert is OLD-OST, at the alert''s time' $true ($advice.StartsWith('OLD-OST: ') -and $advice.Contains(' at 2026-11-18T07:41:14Z '))
+    Assert-SelfTestEqual 'and names the set-aside, not Reauth' $true ($advice.Contains('-Checkpoint CP-10-SDK11') -and $advice.Contains('Reset-OutlookOfflineStore.ps1') -and -not $advice.Contains('run this script with -Mode Reauth'))
+    Assert-SelfTestEqual 'and no address' $false ($advice.Contains('@'))
+    Assert-SelfTestEqual 'disconnected with no such alert is the sign-in''s' 'not signed in - run this script with -Mode Reauth -Account bystander' (Get-NotSignedInAdvice 'bystander' $disconnected @($compositor) 'CP-10-SDK11')
+    Assert-SelfTestEqual 'an old-copy alert with the account in another mode is the sign-in''s' $true ((Get-NotSignedInAdvice 'hub' @('account hub@example.invalid: type 0, ExchangeConnectionMode 300') @($oldCopy) 'CP-10-SDK11').StartsWith('not signed in'))
+    Assert-SelfTestEqual 'and an account Outlook could not be asked about too' $true ((Get-NotSignedInAdvice 'hub' @('no Outlook to attach to') @($oldCopy) '').StartsWith('not signed in'))
+    exit (Complete-SelfTest)
 }
 
 # =============================================================================================
@@ -357,9 +355,6 @@ $testbed = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot
 $problem = Get-ExchangeVmProblem $VMName $testbed
 if ($null -ne $problem) { Write-Host $problem; exit 4 }
 
-# Say is one of the helpers the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154,
-# Q166 (b), decision 215 (a)), which says why.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($Mode -eq 'AddAccount' -and [string]::IsNullOrWhiteSpace($Account)) { Write-Host 'REFUSING: -Mode AddAccount needs -Account <address>: which mailbox to add is never a default.'; exit 4 }
 $owa = ($Mode -eq 'OwaSignIn' -or $Mode -eq 'OwaSignOut')

@@ -50,6 +50,37 @@ its mailbox tests on, and change nothing you install.
 
 ### Added
 
+- ✨ **OutlookAI registers its mail server in the ChatGPT app's Codex when it is installed or updated.**
+  Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai". Setup
+  runs RegisterAI, his own registrar, which adds the server with Codex's own `codex mcp add`, reads
+  the entry back and never edits Codex's file itself. Install and every update register: an absent
+  entry is added, an entry of OutlookAI's that names an older install is pointed at this one, one
+  that names this install's server spelled exactly as setup writes it is left exactly as it is, and
+  an `outlookai` entry OutlookAI did not write is never touched. RegisterAI compares the command as
+  written, so this install's server spelled another way, with forward slashes, say, is written again
+  (measured on 2026-12-15). An OutlookAI installed before this version gets its entry at its next
+  update, without being asked. The uninstaller removes only OutlookAI's own entry. A new ChatGPT tab
+  in OutlookAI Settings shows what Codex holds, with Register, Remove and Check again, and the
+  Claude Code group gains a line with RegisterAI's reading of that app's entry. Remove lasts until
+  the next install or update, which registers again, as BrowserAI's updates do. Register passes no
+  `--replace`, where BrowserAI's page does: Codex builds a fresh entry on every add, which drops the
+  startup and tool timeouts and the tool approval mode a person set on it (measured on 2026-12-15 at
+  codex-cli 0.166.0-alpha.6), and an entry that is already right needs no rewrite; a stale one still
+  loses them. `outlook_health` reports RegisterAI's reading of every app, Claude Code included, in
+  `registration.registerAi`, with the last pass in Codex, which is recorded under
+  `HKCU\Software\OutlookAI\Mcp\Clients\codex`. It never runs RegisterAI itself: agents call it
+  often, on a budget of seconds, so it shows the last reading every process of the user shares when
+  that is at most 10 minutes old, and otherwise starts one in the background, one at a time across
+  the user's processes, for the next call to show. The ChatGPT tab shows that reading too, and takes
+  a new one when there is none, on Check again and after Register or Remove. Registering needs the
+  server and its .NET runtime, so a machine without the runtime registers nothing in Codex until the
+  next install brings it. RegisterAI is never ended: each run gets its own `--timeout` a little
+  under the wait, and one that outlasts the wait finishes on its own. Claude Code keeps the add-in's
+  own registration, with your choice. The registration sets no tool approval mode yet, because
+  RegisterAI 0.3.0 has no option for it, so Codex asks before each tool until you choose to always
+  allow it; and its timeouts stay Codex's defaults, by its documentation 10 s to start and 60 s per
+  tool.
+
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
   and Q231: OutlookAI Settings has one tick box on its Claude Code tab, "Allow the AI to
@@ -286,6 +317,38 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
+  The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.
+  `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
+  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.3.0, 2,765,824 bytes and the SHA-256
+  its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
+  2026-12-15. A build that carries the mail server, which is every release and a testbed build with
+  `-WithServer`, refuses without it, and copies it to `publish\RegisterAI`, so the installer puts it
+  at `{app}\RegisterAI\RegisterAI.exe`. `Tools/Publish-Release.ps1` passes `-RegisterAiPath`
+  through. No build downloads it: BrowserAI's build takes the newest release from GitHub every time,
+  and OutlookAI's downloads nothing beyond the media `Testbed/MEDIA.md` names. Setup's helper
+  `OutlookAI.RuntimeSetup` runs it with `--register-codex install`, `--register-codex update` and
+  `--unregister-codex`, and setup logs the helper's exit code: 0 done or no Codex for this user, 20
+  refused, 21 failed, 22 not attempted.
+
+- ✅ **T1 tests hold the ChatGPT registration to RegisterAI's documents, without RegisterAI or Codex.**
+  The build VM has neither, and no test may touch an app's configuration, so the registrar is tested
+  against a fake RegisterAI that answers with documents of RegisterAI's schema 1, its repository's
+  own golden document among them: the command line of each pass, what every action comes to, when a
+  pass runs nothing, the reading of every app, and the words the record writes against the lists
+  `McpServer/README.md` publishes. Windows PowerShell stands in for RegisterAI to show that a run
+  past its wait is abandoned and finishes on its own, and that a child holding the pipes open does
+  not hold the answer; Windows' own `CommandLineToArgvW` splits the command line the add-in builds
+  back into its arguments. `Installer.iss` is read for the two passes and their exit codes, and
+  `Publish-AddInPayload.ps1` for the pin `Testbed/MEDIA.md` declares. The real RegisterAI 0.3.0 and
+  a copy of codex-cli 0.166.0-alpha.6 were run on 2026-12-15 against scratch homes only, with the
+  command lines setup and Settings build, the client named with `--client-exe` and, once, found
+  through a scratch copy of the Codex desktop app's manifest as on a desktop-only install: added,
+  none, replaced, removed, refused-foreign with exit 3 and client-not-found with exit 5, each read
+  of every app's entry under a second. The compiled installer then ran on a test guest as its user,
+  not elevated: install, silent update and uninstall each recorded its pass, with Codex not found
+  there.
+
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
   store for a word only those mails carry, two at a time: once with no restart, as a control, and once
@@ -351,7 +414,10 @@ its mailbox tests on, and change nothing you install.
   beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
   over onto folder IDs from branch `q99-name-encoding-followup`. Both passed on master's code on
   2026-12-15, the index half on the indexed test machine and the other on both kinds; every folder
-  was found by its own index row, the nested one included (runbook section 8 item 30).
+  was found by its own index row, the nested one included (runbook section 8 item 30). A later run
+  on the indexed machine found no item through the full scan, which there matches terms through
+  Outlook's own index and sees a just-filed item only once Outlook has indexed it, so the test asks
+  the full scan again for up to three minutes and records its engine and its wait.
 
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
@@ -1360,6 +1426,58 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- ♻️ **Claude Code's configuration and RegisterAI's answers are read by one JSON grammar.**
+  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which validates and walks
+  `~/.claude.json` before it splices a byte of it, carried a strict scanner of its own, and the
+  registration in the ChatGPT app (Q246) added `JsonTree`, a reader for RegisterAI's documents with
+  the same string, number and literal rules. `JsonTree` now holds the grammar once, read into values
+  or only walked, and the editor's validator, its member walk, its string reading and its value skip
+  all use it; about 260 lines of the editor's own scanning are gone. The validator accepts and
+  refuses what it did but for one shape: white space between tokens is still whatever
+  `char.IsWhiteSpace` says and its four refusal sentences are the same, and nesting is bounded at
+  200 objects and arrays inside one another, where the editor's scanner, which counted the top
+  object as 0, let an empty 201st through. The walk is now as strict as the validator: in a text
+  that is not JSON, with a `\u` escape that lacks four hexadecimal digits for one,
+  `McpConfigEditor.TryReadServerCommand` finds no command, where the editor's own walk read past
+  the escape. No product path reads such a text, since every caller validates first.
+  `T1/McpConfigEditorTests` holds the editor to all of this but the bound, and
+  `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
+
+- ✅ **Forty-seven scripts' self-tests assert through one strict shared set of helpers (Q232).**
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves with
+  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of `Test-Case`
+  in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on what is equal.
+  Some took `$null` for an empty string, most took a one-item array for its item, and every one that
+  compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
+  for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
+  `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
+  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same when
+  both are `$null`, both are arrays whose items are the same one by one, or both are scalars whose
+  texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that is no
+  array or an XML node is not compared, since its text does not show what it holds. A condition must
+  be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s self-test
+  pins each of these rules. Forty-seven scripts use the set, each converted in commits of its own, in
+  two batches: first the six in `Tools/` and the add-in installer, the seven `Measure-*.ps1` and the
+  sixth guard, `check-wmi-queries.ps1`; then the rest of the guest scripts and the sixteen in
+  `Testbed/host/`. The six that travel to a machine by themselves - `Set-GuestClockHold.ps1`,
+  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`,
+  `Install-MailSink.ps1` and `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM
+  alone and which says so now - carry exact copies of the shared functions they need, which check 4
+  holds identical. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
+  `Get-ExchangeCredential.ps1` went to `Assert-SelfTestThrows`, the last one's wildcard patterns
+  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for a
+  refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
+  `Set-GuestClockFrozen.ps1`'s `Check` took the actual value first, and the first compared ignoring
+  case; their calls now put the expected value first. 198 of the scripts' cases had passed only
+  because the old helpers compared loosely, and now compare with the value the code returns: 134
+  arrays had been compared with their items joined into one text, and 64 results that are nothing with
+  `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test had
+  run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone, since
+  the git hooks run a copy of it by itself. Every converted self-test counts as many assertions as
+  before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests do not use the
+  set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own, and
+  `measurement-gate.ps1`'s, which collects problems rather than making assertions.
 
 - 📝 **The README and the runbook say what became of the October follow-up on folder names.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
@@ -2612,6 +2730,29 @@ its mailbox tests on, and change nothing you install.
   and `StoreWalkPinTests` holds that no C# walks the store list but the walker. The code that reads
   the HRESULT out of a failed call's few words, which the draft tools' "Outlook went away" check
   read too, is one function now, `ComObjects.HResultOf`, beside the one that writes them.
+
+- 🐛 **`create_folder` no longer reports a folder that was already there as one it made.**
+  Before it makes a folder, it reads the parent's folders to refuse a name the parent has. A list that
+  would not read - its count, one folder or one folder's name - counted as "no folder of this name",
+  and when `Folders.Add` then failed, as it does for a name the parent has, the folder found on a
+  second look was reported as made by this call, though it had been there all along. Such a list now
+  refuses the call before anything is made, saying the parent's folders could not all be read; a
+  folder of that name is found and refused even beside a folder that will not read; and when
+  `Folders.Add` fails and the parent will not read on the second look either, the answer is that
+  whether the folder was made is unknown, never that it was or was not. Found while carrying over the
+  October follow-up on folder names (stream 245). T1 `FolderIdToolTests` drives every case through
+  stand-ins for Outlook's folder list, and the live edge-name test asks create_folder again for names
+  its parent has and expects each refused with that folder's ID: on the indexed test machine all four
+  were (runbook section 8 item 30). An unreadable folder list cannot be made on a test machine, so that
+  half is tested in T1 only.
+
+- 🐛 **`find_folder` matches a folder's name as given, so a name with a space at an end is exact.**
+  It trimmed the name it was given, so a folder whose name begins or ends with a space - Outlook keeps
+  such names - was offered as a partial match of its own name, never an exact one (measured on both
+  kinds of test machine on 2026-12-15, runbook section 8 item 30). The name is matched as given now,
+  and a name given with a space at an end no longer matches a folder whose name lacks it. T1
+  `FolderIdToolTests` pins both, and the live edge-name test expects an exact match for each of its
+  six folders, which it got on the indexed test machine.
 
 - 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
   Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the

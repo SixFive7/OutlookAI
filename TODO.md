@@ -98,9 +98,11 @@
   helpers are there too (S7c step 3), each script keeping the Office constants they read, with
   `Select-OutlookHive` and `Resolve-ImportPrfClearance` since. So are P05's other guards,
   `Assert-Elevated`, `Assert-Bitness` and `Assert-OutlookNotRunning`, each script giving its own
-  reason. Left: the self-test helpers (P04) but `ConvertTo-SelfTestText`, shared too. Check 4 reads
-  nested functions now, and the helpers' seven `Test-Case` and thirteen `Check` shapes share their
-  names, so they fold under names of their own or into one harness.
+  reason. Left of P04, the self-test helpers, which Q232 (1) folded into one strict shared set in
+  `ScriptHelpers.ps1`: two self-tests do not use it yet - `Set-OutlookIndexingDisabled.ps1`'s, whose
+  own `Pass` and `Fail` print a different message for each outcome, and `measurement-gate.ps1`'s,
+  which collects problems and which `check-measurement-privacy.ps1` calls - and four guards keep
+  identical copies of a `Pass`, and three of a `Fail`, for their own verdicts.
   S6 folded the server's own repetition, the survey's S01 to S14, but for four shapes it left. The
   two draft results' shared fields (S04, S11) are declared once since question 233 (c), in
   `DraftOutcomeBase`, each with its JSON position so both answers keep their order; the four
