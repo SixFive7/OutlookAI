@@ -375,13 +375,115 @@ public static class OutlookFirstChance
 # PURE DECISIONS. -SelfTest pins them.
 # =============================================================================================
 
-function Invoke-SelfTest {
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    $script:stChecks = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        $script:stChecks++
-        if ([string]$Expected -cne [string]$Actual) { $script:stFailures.Add("$Name - expected '$Expected', got '$Actual'") }
+# The shared assertions (Q232 (1)): copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
+# check 4 holds identical, since this script travels to the guest alone (the travels-alone line below says
+# how). Change ScriptHelpers.ps1 first, then copy the change here.
+function ConvertTo-SelfTestText {
+    param($Value)
+
+    if ($null -eq $Value) { return '<null>' }
+    if ($Value -is [System.Array]) {
+        $parts = @()
+        foreach ($item in $Value) { $parts += (ConvertTo-SelfTestText $item) }
+        return '[' + ($parts -join ', ') + ']'
     }
+    return [string] $Value
+}
+
+function Get-SelfTestUnreadableType {
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [string]) { return $null }
+    if ($Value -is [System.Array]) {
+        foreach ($item in $Value) {
+            $type = Get-SelfTestUnreadableType $item
+            if ($null -ne $type) { return $type }
+        }
+        return $null
+    }
+    if ($Value -is [System.Collections.IEnumerable]) { return $Value.GetType().ToString() }
+    return $null
+}
+
+function Test-SelfTestSame {
+    param($Expected, $Actual)
+
+    if ($null -eq $Expected -or $null -eq $Actual) { return ($null -eq $Expected -and $null -eq $Actual) }
+    $expectedIsArray = $Expected -is [System.Array]
+    $actualIsArray = $Actual -is [System.Array]
+    if ($expectedIsArray -or $actualIsArray) {
+        if (-not ($expectedIsArray -and $actualIsArray) -or $Expected.Length -ne $Actual.Length) { return $false }
+        for ($i = 0; $i -lt $Expected.Length; $i++) {
+            if (-not (Test-SelfTestSame $Expected[$i] $Actual[$i])) { return $false }
+        }
+        return $true
+    }
+    return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
+}
+
+function Get-SelfTestMismatch {
+    param($Expected, $Actual)
+
+    $type = Get-SelfTestUnreadableType $Expected
+    if ($null -ne $type) { return "the expected value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    $type = Get-SelfTestUnreadableType $Actual
+    if ($null -ne $type) { return "the actual value holds a $type, whose text does not show what it holds: compare its items, or its count" }
+    if (Test-SelfTestSame $Expected $Actual) { return $null }
+
+    $expectedText = ConvertTo-SelfTestText $Expected
+    $actualText = ConvertTo-SelfTestText $Actual
+    if ($expectedText -eq '') { $expectedText = "''" }
+    if ($actualText -eq '') { $actualText = "''" }
+    $mismatch = "expected $expectedText, got $actualText"
+    if ([string]::Equals($expectedText, $actualText, [System.StringComparison]::Ordinal)) {
+        $mismatch += ' - written alike, but not the same value: $null, a string and an array never are, and an array is compared item by item'
+    }
+    return $mismatch
+}
+
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
+
+    $script:SelfTestChecks++
+    if ($null -eq $Mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
+}
+
+function Assert-SelfTestEqual {
+    param([string] $What, $Expected, $Actual)
+    Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
+}
+
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
+function Invoke-SelfTest {
+    Start-SelfTest
     Write-Host "Watch-OutlookFirstChance.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: compiles the debugger, attaches to nothing."
     Add-Type -TypeDefinition $DebuggerSource
     $t = [OutlookFirstChance]
@@ -389,47 +491,44 @@ function Invoke-SelfTest {
     $bp = [Convert]::ToUInt32('80000003', 16)
 
     Write-Host '== which exception is dumped =='
-    Check 'an access violation at first chance in the module is the hunted one' $true ($t::IsHunted($av, $true, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
-    Check 'the module is matched without regard to case' $true ($t::IsHunted($av, $true, 'MSO40UIWin32Client.DLL', 'mso40uiwin32client.dll'))
-    Check 'not in another module' $false ($t::IsHunted($av, $true, 'OLMAPI32.DLL', 'mso40uiwin32client.dll'))
-    Check 'not where no module holds the address' $false ($t::IsHunted($av, $true, $null, 'mso40uiwin32client.dll'))
-    Check 'not at second chance - that dump is the second-chance one' $false ($t::IsHunted($av, $false, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
-    Check 'not another exception in the module' $false ($t::IsHunted([Convert]::ToUInt32('E06D7363', 16), $true, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'an access violation at first chance in the module is the hunted one' $true ($t::IsHunted($av, $true, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'the module is matched without regard to case' $true ($t::IsHunted($av, $true, 'MSO40UIWin32Client.DLL', 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'not in another module' $false ($t::IsHunted($av, $true, 'OLMAPI32.DLL', 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'not where no module holds the address' $false ($t::IsHunted($av, $true, $null, 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'not at second chance - that dump is the second-chance one' $false ($t::IsHunted($av, $false, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
+    Assert-SelfTestEqual 'not another exception in the module' $false ($t::IsHunted([Convert]::ToUInt32('E06D7363', 16), $true, 'mso40uiwin32client.dll', 'mso40uiwin32client.dll'))
     $paramAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null).ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Module' }
-    Check 'the default module is mso40uiwin32client.dll, the module both crashes of 2026-11-18 named' 'mso40uiwin32client.dll' $paramAst.DefaultValue.Value
+    Assert-SelfTestEqual 'the default module is mso40uiwin32client.dll, the module both crashes of 2026-11-18 named' 'mso40uiwin32client.dll' $paramAst.DefaultValue.Value
 
     Write-Host '== how each exception is continued =='
     $continue = [Convert]::ToUInt32('00010002', 16)
     $notHandled = [Convert]::ToUInt32('80010001', 16)
-    Check 'the attach''s own breakpoint is continued as handled' $continue ($t::ContinueStatus($bp, $true, $true))
-    Check 'any later breakpoint goes back to Outlook unhandled' $notHandled ($t::ContinueStatus($bp, $true, $false))
-    Check 'an access violation goes back to Outlook unhandled, dumped or not' $notHandled ($t::ContinueStatus($av, $true, $true))
-    Check 'a second-chance exception goes back unhandled - the debugger never rescues Outlook' $notHandled ($t::ContinueStatus($av, $false, $false))
-    Check 'the constants are Windows'' own DBG_CONTINUE and DBG_EXCEPTION_NOT_HANDLED' '65538|2147549185' "$($t::DbgContinue)|$($t::DbgExceptionNotHandled)"
+    Assert-SelfTestEqual 'the attach''s own breakpoint is continued as handled' $continue ($t::ContinueStatus($bp, $true, $true))
+    Assert-SelfTestEqual 'any later breakpoint goes back to Outlook unhandled' $notHandled ($t::ContinueStatus($bp, $true, $false))
+    Assert-SelfTestEqual 'an access violation goes back to Outlook unhandled, dumped or not' $notHandled ($t::ContinueStatus($av, $true, $true))
+    Assert-SelfTestEqual 'a second-chance exception goes back unhandled - the debugger never rescues Outlook' $notHandled ($t::ContinueStatus($av, $false, $false))
+    Assert-SelfTestEqual 'the constants are Windows'' own DBG_CONTINUE and DBG_EXCEPTION_NOT_HANDLED' '65538|2147549185' "$($t::DbgContinue)|$($t::DbgExceptionNotHandled)"
 
     Write-Host '== the dumps =='
-    Check 'a first-chance dump is named for its moment' 'OUTLOOK.EXE.4242.firstchance.dmp' ($t::DumpName(4242, $true))
-    Check 'and a second-chance one' 'OUTLOOK.EXE.4242.secondchance.dmp' ($t::DumpName(4242, $false))
-    Check 'neither reads as a LocalDumps dump to the runner (<program>.<pid>.dmp)' $false ($t::DumpName(4242, $true) -match '^(.+?)\.\d+\.dmp$')
-    Check 'a full dump: full memory, handles, unloaded modules, the memory map, thread times' ('0x{0:X}' -f (0x2 -bor 0x4 -bor 0x20 -bor 0x800 -bor 0x1000)) ('0x{0:X}' -f $t::FullDump)
+    Assert-SelfTestEqual 'a first-chance dump is named for its moment' 'OUTLOOK.EXE.4242.firstchance.dmp' ($t::DumpName(4242, $true))
+    Assert-SelfTestEqual 'and a second-chance one' 'OUTLOOK.EXE.4242.secondchance.dmp' ($t::DumpName(4242, $false))
+    Assert-SelfTestEqual 'neither reads as a LocalDumps dump to the runner (<program>.<pid>.dmp)' $false ($t::DumpName(4242, $true) -match '^(.+?)\.\d+\.dmp$')
+    Assert-SelfTestEqual 'a full dump: full memory, handles, unloaded modules, the memory map, thread times' ('0x{0:X}' -f (0x2 -bor 0x4 -bor 0x20 -bor 0x800 -bor 0x1000)) ('0x{0:X}' -f $t::FullDump)
 
     Write-Host '== the debug event, as Windows lays it out on x64 =='
-    Check 'the event is 176 bytes, the exception record at 16, its address at 32, first chance at 168' '176|16|32|48|168' "$($t::EventSize)|$($t::UnionOffset)|$($t::AddressOffset)|$($t::ParametersOffset)|$($t::FirstChanceOffset)"
-    Check 'this PowerShell is 64-bit, as Outlook is - the layout above is x64''s' 8 ([IntPtr]::Size)
+    Assert-SelfTestEqual 'the event is 176 bytes, the exception record at 16, its address at 32, first chance at 168' '176|16|32|48|168' "$($t::EventSize)|$($t::UnionOffset)|$($t::AddressOffset)|$($t::ParametersOffset)|$($t::FirstChanceOffset)"
+    Assert-SelfTestEqual 'this PowerShell is 64-bit, as Outlook is - the layout above is x64''s' 8 ([IntPtr]::Size)
 
     Write-Host '== what it never does =='
     $code = ($DebuggerSource -split "`n" | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
-    Check 'nothing in it ends a process' $false ($code -match 'TerminateProcess|\.Kill\(|DebugSetProcessKillOnExit\(true\)')
-    Check 'it never writes into Outlook or suspends it' $false ($code -match 'WriteProcessMemory|SuspendThread|SetThreadContext|DebugBreakProcess')
-    Check 'every attach is followed by kill-on-exit OFF' $true ($code -match '(?s)DebugActiveProcess\(p\.Id\).*?DebugSetProcessKillOnExit\(false\)')
-    Check 'it watches its own session only' $true ($code.Contains('inSession != session'))
+    Assert-SelfTestEqual 'nothing in it ends a process' $false ($code -match 'TerminateProcess|\.Kill\(|DebugSetProcessKillOnExit\(true\)')
+    Assert-SelfTestEqual 'it never writes into Outlook or suspends it' $false ($code -match 'WriteProcessMemory|SuspendThread|SetThreadContext|DebugBreakProcess')
+    Assert-SelfTestEqual 'every attach is followed by kill-on-exit OFF' $true ($code -match '(?s)DebugActiveProcess\(p\.Id\).*?DebugSetProcessKillOnExit\(false\)')
+    Assert-SelfTestEqual 'it watches its own session only' $true ($code.Contains('inSession != session'))
     $self = [System.IO.File]::ReadAllText($PSCommandPath)
-    Check 'it refuses the Exchange VM, whose Outlook holds a real mailbox' $true ($self.Contains("-match 'EXCHANGE'"))
+    Assert-SelfTestEqual 'it refuses the Exchange VM, whose Outlook holds a real mailbox' $true ($self.Contains("-match 'EXCHANGE'"))
 
-    if ($script:stFailures.Count -eq 0) { Write-Host "SELF-TEST PASS - $($script:stChecks) check(s)."; return 0 }
-    Write-Host "SELF-TEST FAIL - $($script:stFailures.Count) of $($script:stChecks) check(s):"
-    foreach ($f in $script:stFailures) { Write-Host "  - $f" }
-    return 1
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
