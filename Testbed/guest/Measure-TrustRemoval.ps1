@@ -427,22 +427,21 @@ function Get-CleanupVerdict {
 # =================================================================================================
 
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $name, [bool] $ok) { if ($ok) { $script:p++; Write-Host "  PASS  $name" } else { $script:f++; Write-Host "  FAIL  $name" } }
+    Start-SelfTest
 
     $compiled = $true
     try { Add-NativeTypes } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
-    Check 'the native helper compiles under this PowerShell' $compiled
+    Assert-SelfTestTrue 'the native helper compiles under this PowerShell' $compiled
 
-    Check 'exit 0 reads as 0x00000000' ((Format-ExitCode 0) -eq '0x00000000')
-    Check 'ERROR_CANCELLED as an HRESULT reads as 0x800704C7' ((Format-ExitCode 2147943623) -eq '0x800704C7')
-    Check 'STILL_ACTIVE reads as still running' ((Format-ExitCode 259) -eq 'still running')
+    Assert-SelfTestTrue 'exit 0 reads as 0x00000000' ((Format-ExitCode 0) -eq '0x00000000')
+    Assert-SelfTestTrue 'ERROR_CANCELLED as an HRESULT reads as 0x800704C7' ((Format-ExitCode 2147943623) -eq '0x800704C7')
+    Assert-SelfTestTrue 'STILL_ACTIVE reads as still running' ((Format-ExitCode 259) -eq 'still running')
 
     $t = 'ABCDEF0123456789ABCDEF0123456789ABCDEF01'
-    Check 'the delete is the installer''s -user -delstore Root <thumbprint>' ((Get-CertutilCommandLine -Operation Delete -Argument $t -Certutil 'C:\W\SysWOW64\certutil.exe') -ceq ('"C:\W\SysWOW64\certutil.exe" -user -delstore Root ' + $t))
-    Check 'the check is the installer''s -user -store Root <thumbprint>' ((Get-CertutilCommandLine -Operation Store -Argument $t -Certutil 'c') -ceq ('"c" -user -store Root ' + $t))
-    Check 'the add quotes the file' ((Get-CertutilCommandLine -Operation Add -Argument 'C:\a b\x.cer' -Certutil 'c') -ceq '"c" -user -addstore Root "C:\a b\x.cer"')
-    Check 'certutil is the 32-bit one a 32-bit setup reaches' ($Certutil32 -like '*\SysWOW64\certutil.exe')
+    Assert-SelfTestTrue 'the delete is the installer''s -user -delstore Root <thumbprint>' ((Get-CertutilCommandLine -Operation Delete -Argument $t -Certutil 'C:\W\SysWOW64\certutil.exe') -ceq ('"C:\W\SysWOW64\certutil.exe" -user -delstore Root ' + $t))
+    Assert-SelfTestTrue 'the check is the installer''s -user -store Root <thumbprint>' ((Get-CertutilCommandLine -Operation Store -Argument $t -Certutil 'c') -ceq ('"c" -user -store Root ' + $t))
+    Assert-SelfTestTrue 'the add quotes the file' ((Get-CertutilCommandLine -Operation Add -Argument 'C:\a b\x.cer' -Certutil 'c') -ceq '"c" -user -addstore Root "C:\a b\x.cer"')
+    Assert-SelfTestTrue 'certutil is the 32-bit one a 32-bit setup reaches' ($Certutil32 -like '*\SysWOW64\certutil.exe')
 
     # Bound to Installer.iss when the repository is around this file (the build VM's archive is).
     $iss = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'
@@ -450,36 +449,36 @@ function Invoke-SelfTest {
         $issText = [System.IO.File]::ReadAllText($iss)
         # The user's Root store is the one this probe measures: the installer must still remove from it
         # with exactly this probe's command line, started hidden, and check it the way it measures.
-        Check 'Installer.iss removes from the user''s Root store with this probe''s command line, hidden' ($issText.Contains("Exec('certutil', '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, "))
-        Check 'Installer.iss finds it there by the key this probe watches' ($issText.Contains("UserRootCertificateKey = '" + $RootCertificatesKey + "\{#CompromisedCertThumbprint}';"))
-        Check 'Installer.iss still deletes from the other stores with Scope + -delstore + Store + thumbprint' ($issText.Contains("Scope + '-delstore ' + Store + ' {#CompromisedCertThumbprint}'"))
-        Check 'Installer.iss still gives the user scope as -user' ($issText.Contains("DeleteCompromisedCertificateFromStores('-user ', '{#CompromisedCertUserStores}');"))
-        Check 'Installer.iss still names this Inclusion key' ($issText.Contains("'" + $InclusionKey + "'"))
+        Assert-SelfTestTrue 'Installer.iss removes from the user''s Root store with this probe''s command line, hidden' ($issText.Contains("Exec('certutil', '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, "))
+        Assert-SelfTestTrue 'Installer.iss finds it there by the key this probe watches' ($issText.Contains("UserRootCertificateKey = '" + $RootCertificatesKey + "\{#CompromisedCertThumbprint}';"))
+        Assert-SelfTestTrue 'Installer.iss still deletes from the other stores with Scope + -delstore + Store + thumbprint' ($issText.Contains("Scope + '-delstore ' + Store + ' {#CompromisedCertThumbprint}'"))
+        Assert-SelfTestTrue 'Installer.iss still gives the user scope as -user' ($issText.Contains("DeleteCompromisedCertificateFromStores('-user ', '{#CompromisedCertUserStores}');"))
+        Assert-SelfTestTrue 'Installer.iss still names this Inclusion key' ($issText.Contains("'" + $InclusionKey + "'"))
         $appId = [regex]::Match($issText, '(?m)^AppId=\{\{([0-9A-F-]{36})\}').Groups[1].Value
-        Check 'the uninstall registration this probe reads is Installer.iss''s AppId' ($appId -and $UninstallKey.EndsWith('\{' + $appId + '}_is1'))
+        Assert-SelfTestTrue 'the uninstall registration this probe reads is Installer.iss''s AppId' ($appId -and $UninstallKey.EndsWith('\{' + $appId + '}_is1'))
         $modulus = $null
         try { $modulus = Get-CompromisedModulus $issText } catch { Write-Host "  $($_.Exception.Message)" }
-        Check 'Installer.iss defines the leaked key''s modulus once, canonical, 128 bytes' ($null -ne $modulus -and ([Convert]::FromBase64String($modulus)).Length -eq 128)
+        Assert-SelfTestTrue 'Installer.iss defines the leaked key''s modulus once, canonical, 128 bytes' ($null -ne $modulus -and ([Convert]::FromBase64String($modulus)).Length -eq 128)
     }
     else {
         Write-Host "  (no Installer.iss beside the repository at $iss - the agreement checks did not run)"
     }
 
-    Check 'a modulus defined twice is refused' ($null -eq $(try { Get-CompromisedModulus ("#define CompromisedKeyModulus `"AQAB`"`n#define CompromisedKeyModulus `"AQAB`"") } catch { $null }))
+    Assert-SelfTestTrue 'a modulus defined twice is refused' ($null -eq $(try { Get-CompromisedModulus ("#define CompromisedKeyModulus `"AQAB`"`n#define CompromisedKeyModulus `"AQAB`"") } catch { $null }))
     $fake = [Convert]::ToBase64String([byte[]](@(0xC0) + @(1..127 | ForEach-Object { [byte]($_ % 256) })))
-    Check 'a modulus defined once is read' ((Get-CompromisedModulus ("x`n#define CompromisedKeyModulus `"$fake`"`ny")) -ceq $fake)
+    Assert-SelfTestTrue 'a modulus defined once is read' ((Get-CompromisedModulus ("x`n#define CompromisedKeyModulus `"$fake`"`ny")) -ceq $fake)
     $padded = [Convert]::ToBase64String([byte[]](@(0) + @(0xC0) + @(1..127 | ForEach-Object { [byte]($_ % 256) })))
-    Check 'a modulus with a leading zero byte is refused' ($null -eq $(try { Get-CompromisedModulus "#define CompromisedKeyModulus `"$padded`"" } catch { $null }))
+    Assert-SelfTestTrue 'a modulus with a leading zero byte is refused' ($null -eq $(try { Get-CompromisedModulus "#define CompromisedKeyModulus `"$padded`"" } catch { $null }))
 
     foreach ($s in @('Canonical', 'Wrapped', 'Prefixed')) {
         $xml = New-KeyXml -ModulusBase64 $fake -Spelling $s
         $doc = New-Object System.Xml.XmlDocument
         $doc.LoadXml($xml)
         $mod = $doc.SelectSingleNode("//*[local-name()='Modulus']").InnerText -replace '\s', ''
-        Check "the $s spelling is XML that holds the modulus" ($mod -ceq $fake)
-        Check "the $s spelling holds the modulus once its white space is gone" (($xml -replace '\s', '').Contains($fake))
+        Assert-SelfTestTrue "the $s spelling is XML that holds the modulus" ($mod -ceq $fake)
+        Assert-SelfTestTrue "the $s spelling holds the modulus once its white space is gone" (($xml -replace '\s', '').Contains($fake))
     }
-    Check 'the canonical spelling is what the runtime writes' ((New-KeyXml -ModulusBase64 'AA==' ) -ceq '<RSAKeyValue><Modulus>AA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+    Assert-SelfTestTrue 'the canonical spelling is what the runtime writes' ((New-KeyXml -ModulusBase64 'AA==' ) -ceq '<RSAKeyValue><Modulus>AA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
 
     $before = @{ '1' = $true; '2' = $true }
     $now = @(
@@ -488,48 +487,45 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Hwnd = 4; Pid = 99; Class = '#32770'; Visible = $false },
         [pscustomobject]@{ Hwnd = 5; Pid = 7; Class = '#32770'; Visible = $true })
     $new = @(Select-NewWindows -Now $now -Before $before -OwnPid 7)
-    Check 'only windows that are new and not this process''s are new' ((($new | ForEach-Object { $_.Hwnd }) -join ',') -eq '3,4')
-    Check 'the prompt is the dialog, not the console window' ((Select-Prompt $new).Hwnd -eq 4)
-    Check 'a visible dialog wins over a hidden one' ((Select-Prompt @($now[2], [pscustomobject]@{ Hwnd = 8; Pid = 1; Class = '#32770'; Visible = $true })).Hwnd -eq 8)
-    Check 'no dialog is no prompt' ($null -eq (Select-Prompt @($now[1])))
+    Assert-SelfTestTrue 'only windows that are new and not this process''s are new' ((($new | ForEach-Object { $_.Hwnd }) -join ',') -eq '3,4')
+    Assert-SelfTestTrue 'the prompt is the dialog, not the console window' ((Select-Prompt $new).Hwnd -eq 4)
+    Assert-SelfTestTrue 'a visible dialog wins over a hidden one' ((Select-Prompt @($now[2], [pscustomobject]@{ Hwnd = 8; Pid = 1; Class = '#32770'; Visible = $true })).Hwnd -eq 8)
+    Assert-SelfTestTrue 'no dialog is no prompt' ($null -eq (Select-Prompt @($now[1])))
 
     $kids = @(
         [pscustomobject]@{ Hwnd = 11; Class = 'Static'; Text = 'Do you want to?'; ControlId = 65535 },
         [pscustomobject]@{ Hwnd = 12; Class = 'Button'; Text = '&Yes'; ControlId = 6 },
         [pscustomobject]@{ Hwnd = 13; Class = 'Button'; Text = '&No'; ControlId = 7 })
-    Check 'Yes is found by its text' ((Select-AnswerButton $kids 'Yes').Hwnd -eq 12)
-    Check 'No is found by its text' ((Select-AnswerButton $kids 'No').Hwnd -eq 13)
+    Assert-SelfTestTrue 'Yes is found by its text' ((Select-AnswerButton $kids 'Yes').Hwnd -eq 12)
+    Assert-SelfTestTrue 'No is found by its text' ((Select-AnswerButton $kids 'No').Hwnd -eq 13)
     $untitled = @([pscustomobject]@{ Hwnd = 21; Class = 'Button'; Text = 'Ja'; ControlId = 6 }, [pscustomobject]@{ Hwnd = 22; Class = 'Button'; Text = 'Nee'; ControlId = 7 })
-    Check 'in another language Yes is IDYES' ((Select-AnswerButton $untitled 'Yes').Hwnd -eq 21)
-    Check 'in another language No is IDNO' ((Select-AnswerButton $untitled 'No').Hwnd -eq 22)
-    Check 'a static text is never a button' ($null -eq (Select-AnswerButton @($kids[0]) 'Yes'))
+    Assert-SelfTestTrue 'in another language Yes is IDYES' ((Select-AnswerButton $untitled 'Yes').Hwnd -eq 21)
+    Assert-SelfTestTrue 'in another language No is IDNO' ((Select-AnswerButton $untitled 'No').Hwnd -eq 22)
+    Assert-SelfTestTrue 'a static text is never a button' ($null -eq (Select-AnswerButton @($kids[0]) 'Yes'))
 
     $prompt = [pscustomobject]@{ Hwnd = 1 }
-    Check 'every removal prompting is REMOVAL-PROMPTS' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'add-yes'; Prompts = @($prompt) }, [pscustomobject]@{ Name = 'delete-no'; Prompts = @($prompt) }, [pscustomobject]@{ Name = 'delete-yes'; Prompts = @($prompt) })) -eq 'REMOVAL-PROMPTS')
-    Check 'every removal silent and done is REMOVAL-SILENT' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'delete-no'; Prompts = @(); ExitCode = 0; PresentAfter = $false })) -eq 'REMOVAL-SILENT')
-    Check 'a removal still running with no window says so' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'delete-no'; Prompts = @(); ExitCode = 259; PresentAfter = $true })) -eq 'REMOVAL-BLOCKS-WITH-NO-WINDOW')
-    Check 'no removal case is inconclusive' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'add-yes'; Prompts = @() })) -like 'INCONCLUSIVE*')
+    Assert-SelfTestTrue 'every removal prompting is REMOVAL-PROMPTS' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'add-yes'; Prompts = @($prompt) }, [pscustomobject]@{ Name = 'delete-no'; Prompts = @($prompt) }, [pscustomobject]@{ Name = 'delete-yes'; Prompts = @($prompt) })) -eq 'REMOVAL-PROMPTS')
+    Assert-SelfTestTrue 'every removal silent and done is REMOVAL-SILENT' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'delete-no'; Prompts = @(); ExitCode = 0; PresentAfter = $false })) -eq 'REMOVAL-SILENT')
+    Assert-SelfTestTrue 'a removal still running with no window says so' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'delete-no'; Prompts = @(); ExitCode = 259; PresentAfter = $true })) -eq 'REMOVAL-BLOCKS-WITH-NO-WINDOW')
+    Assert-SelfTestTrue 'no removal case is inconclusive' ((Get-RootPromptVerdict @([pscustomobject]@{ Name = 'add-yes'; Prompts = @() })) -like 'INCONCLUSIVE*')
 
     $planted = @(
         [pscustomobject]@{ Label = 'leaked'; Name = 'a'; ExpectGone = $true },
         [pscustomobject]@{ Label = 'other'; Name = 'b'; ExpectGone = $false })
-    Check 'the leaked entry gone and the rest kept passes' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('b', 'own') -KeptBefore @('own')).Verdict -eq 'PASS')
-    Check 'a leaked entry left fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('a', 'b', 'own') -KeptBefore @('own')).Verdict -eq 'FAIL')
-    Check 'another key''s entry removed fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('own') -KeptBefore @('own')).Verdict -eq 'FAIL')
-    Check 'an entry that was there before, removed, fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('b') -KeptBefore @('own')).Verdict -eq 'FAIL')
+    Assert-SelfTestTrue 'the leaked entry gone and the rest kept passes' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('b', 'own') -KeptBefore @('own')).Verdict -eq 'PASS')
+    Assert-SelfTestTrue 'a leaked entry left fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('a', 'b', 'own') -KeptBefore @('own')).Verdict -eq 'FAIL')
+    Assert-SelfTestTrue 'another key''s entry removed fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('own') -KeptBefore @('own')).Verdict -eq 'FAIL')
+    Assert-SelfTestTrue 'an entry that was there before, removed, fails' ((Get-CleanupVerdict -Planted $planted -NamesAfter @('b') -KeptBefore @('own')).Verdict -eq 'FAIL')
 
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $stops = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Process' }, $true))
-    Check 'nothing here calls Stop-Process' ($stops.Count -eq 0)
+    Assert-SelfTestTrue 'nothing here calls Stop-Process' ($stops.Count -eq 0)
     $text = [System.IO.File]::ReadAllText($PSCommandPath)
-    Check 'nothing here adds to Disallowed' (-not ($text -match ('add' + 'store\s+Disallowed')))
-    Check 'nothing here reads or writes a machine certificate store' (-not $text.Contains('Cert:\Local' + 'Machine'))
-    Check 'every certutil command names the user scope' (@('Store', 'Delete', 'Add' | Where-Object { -not (Get-CertutilCommandLine -Operation $_ -Argument 'x' -Certutil 'c').Contains(' -user ') }).Count -eq 0)
+    Assert-SelfTestTrue 'nothing here adds to Disallowed' (-not ($text -match ('add' + 'store\s+Disallowed')))
+    Assert-SelfTestTrue 'nothing here reads or writes a machine certificate store' (-not $text.Contains('Cert:\Local' + 'Machine'))
+    Assert-SelfTestTrue 'every certutil command names the user scope' (@('Store', 'Delete', 'Add' | Where-Object { -not (Get-CertutilCommandLine -Operation $_ -Argument 'x' -Certutil 'c').Contains(' -user ') }).Count -eq 0)
 
-    Write-Host ''
-    Write-Host "SelfTest: $script:p passed, $script:f failed"
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # Get-NativeWindowsSource is among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which

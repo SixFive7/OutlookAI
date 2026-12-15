@@ -604,10 +604,10 @@ public static partial class OutlookTools
         + "DESTRUCTIVE: 'delete' permanently removes the signature and 'update' changes it - before either, the previous files "
         + "are automatically backed up under %LOCALAPPDATA%\\OutlookAI\\signature-backups and the path is returned as "
         + "backupPath. Deleting also clears every default that named it. REFUSED, with the reason and nothing written: any "
-        + "write while policy disables signatures, a default change or a delete of the signature a policy or deployed "
-        + "setting names, Outlook's local copy of a "
-        + "roaming signature, and a default of an Exchange account whose signatures may roam. Defaults are read back before "
-        + "they are reported. Never starts or touches Outlook; every operation is audit-logged.")]
+        + "write while a policy disables signatures or a policy or deployed setting names a default signature (list_signatures "
+        + "shows it as policy), Outlook's local copy of a roaming signature, and a default of an Exchange account whose "
+        + "signatures may roam. Defaults are read back before they are reported. Never starts or touches Outlook; every "
+        + "operation is audit-logged.")]
     public static async Task<CallToolResult> ManageSignature(
         [Description("'create' | 'update' | 'delete' | 'set_default' | 'clear_default'.")] string action,
         [Description("Signature name (as list_signatures shows it). For clear_default: the signature that is the default now - "
@@ -968,9 +968,9 @@ public static partial class OutlookTools
         string? bcc = null,
         [Description(ImportanceHint)] string? importance = null,
         [Description(ReadReceiptHint)] bool? request_read_receipt = null,
-        [Description("Swap the draft's signature for this one - a name from list_signatures that the sending account can use - "
-            + "or pass \"none\" to REMOVE it. Replaces or removes the draft's signature region only, leaving your text and any "
-            + "quoted original untouched. Omit to keep the current signature.")]
+        [Description("Put this signature in the draft - a name from list_signatures that the sending account can use - in place "
+            + "of the one it has, or ADDED where it has none; or pass \"none\" to REMOVE it. Only the signature region changes: "
+            + "your text and any quoted original stay untouched. Omit to keep the current signature, or the lack of one.")]
         string? signature = null,
         [Description(AttachmentsHint)] string[]? attachments = null,
         [Description("File names to REMOVE from the draft, exactly as reported in the attachments list (e.g. "
@@ -1392,9 +1392,14 @@ public static partial class OutlookTools
         catch (Exception ex) when (ex is COMException || IsLostSession(ex))
         {
             string? failedIn = ComHostRequestContext.LastOperationName;
+            string failure = string.Format(CultureInfo.InvariantCulture, "{0} 0x{1:X8}", ex.GetType().Name, ex.HResult);
             return Error(
                 "ComFailure",
-                string.Format(CultureInfo.InvariantCulture, "{0} 0x{1:X8}", ex.GetType().Name, ex.HResult),
+                // Q234 (b): a draft whose Outlook went away - its session already let go, or the call disconnected - is
+                // told so in the sentence the draft tools give when the same failure reaches them inside the call.
+                ComSessionOperations.MakesADraft(failedIn) && ComGateway.IsDisconnectException(ex)
+                    ? MailService.DescribeOutlookWentAway(failure)
+                    : failure,
                 ComFailureAdvice(failedIn),
                 outcome: failedIn == null ? null : MutationOutcome.ForInterrupted(failedIn));
         }

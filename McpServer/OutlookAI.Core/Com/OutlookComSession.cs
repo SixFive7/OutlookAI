@@ -2818,8 +2818,14 @@ namespace OutlookAI.Core.Com
                                     }
 
                                     string label = DescribeSweptFolder(storeName, folder!, folderKind);
+
+                                    // The folder as its hits print it, as read prints a mail's folder:
+                                    // one read per folder, never one per item.
+                                    string defaultFolderPath = ToStoreRelativeFolderPath(
+                                        TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
                                     SweepOutcome outcome = SweepFolder(
                                         ns, folder!, storeName, storeId, folderKind,
+                                        defaultFolderPath.Length == 0 ? null : defaultFolderPath,
                                         WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
                                         tally,
                                         out int rowsUnreadable,
@@ -3337,7 +3343,7 @@ namespace OutlookAI.Core.Com
             try
             {
                 SweepFolderTree(
-                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath),
+                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath), string.Join("/", folderPath),
                     sinceUtc, perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
@@ -3386,9 +3392,12 @@ namespace OutlookAI.Core.Com
                 string storeName = storeNameHint ?? TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
-                List<string> segments = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId).Segments;
+                (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
+
+                // The hits' folder path only from a walk that reached the store's top: a path cut short
+                // would print as a folder it is not.
                 SweepFolderTree(
-                    ns, opened, storeName, storeId, string.Join("/", segments),
+                    ns, opened, storeName, storeId, string.Join("/", segments), complete ? string.Join("/", segments) : null,
                     WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
@@ -3401,12 +3410,18 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <param name="relativePath">The folder's path for the swept-folder labels, as they always read.</param>
+        /// <param name="hitFolderPath">
+        /// The folder as every tool prints one, for its hits: names from the store's top joined by <c>/</c>,
+        /// empty for the top folder itself, null where a name on the way could not be read.
+        /// </param>
         private void SweepFolderTree(
             dynamic ns,
             object folderObject,
             string storeName,
             string storeId,
             string relativePath,
+            string? hitFolderPath,
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
@@ -3444,7 +3459,8 @@ namespace OutlookAI.Core.Com
             {
                 string label = storeName + "/" + relativePath;
                 SweepOutcome outcome = SweepFolder(
-                    ns, folderObject, storeName, storeId, null, sinceUtc, perFolderCap, includeBodies, items,
+                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
+                    sinceUtc, perFolderCap, includeBodies, items,
                     tally,
                     out int rowsUnreadable,
                     out bool sortApplied,
@@ -3501,9 +3517,13 @@ namespace OutlookAI.Core.Com
                     {
                         child = folderCollection[i];
                         object childFolder = child!;
-                        string childName = TryGetString(() => (string?)((dynamic)childFolder).Name) ?? "?";
+                        string? readName = TryGetString(() => (string?)((dynamic)childFolder).Name);
+                        string childName = readName ?? "?";
+                        string? childHitPath = hitFolderPath == null || readName == null
+                            ? null
+                            : hitFolderPath.Length == 0 ? readName : hitFolderPath + "/" + readName;
                         SweepFolderTree(
-                            ns, childFolder, storeName, storeId, relativePath + "/" + childName,
+                            ns, childFolder, storeName, storeId, relativePath + "/" + childName, childHitPath,
                             sinceUtc, perFolderCap, includeBodies, includeSubfolders,
                             depth + 1, walk,
                             items, sweptFolders, ref skipped, tally);
@@ -9386,7 +9406,10 @@ namespace OutlookAI.Core.Com
                         ComMailBrief brief;
                         try
                         {
-                            brief = SnapshotBrief(ns, member!, null, folderName, false, storeName, storeId, null, reference.EntryId);
+                            // The folder's store-relative path from the walk, as its hits print it.
+                            brief = SnapshotBrief(
+                                ns, member!, null, folderName, false, storeName, storeId, null, reference.EntryId,
+                                reference.Path.Length == 0 ? null : reference.Path);
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
@@ -9749,8 +9772,8 @@ namespace OutlookAI.Core.Com
                 : ComDateValue.FromTableValue(values[dateIndex], dateProperty);
         }
 
-        /// <summary>What a folder's resume state says to do when its turn comes.</summary>
-        private sealed class FolderResumePlan
+        /// <summary>What a folder's resume state says to do when its turn comes. Internal so T1 can drive the scan state.</summary>
+        internal sealed class FolderResumePlan
         {
             internal FolderResumePlan(
                 string tier,
@@ -9758,7 +9781,8 @@ namespace OutlookAI.Core.Com
                 int rowOrdinal,
                 string? watermarkEntryId,
                 HashSet<string> suppress,
-                bool maySort)
+                bool maySort,
+                IReadOnlyList<string>? ties = null)
             {
                 Tier = tier;
                 DateBoundUtc = dateBoundUtc;
@@ -9766,7 +9790,15 @@ namespace OutlookAI.Core.Com
                 WatermarkEntryId = watermarkEntryId;
                 Suppress = suppress;
                 MaySort = maySort;
+                Ties = ties;
             }
+
+            /// <summary>
+            /// The mail the date cursor carries for its second (<see cref="ComScanCursor.TieEntryIds"/>), apart from
+            /// <see cref="Suppress"/>, which also holds the emitted list: a page resumed on the date rung takes these up
+            /// into its own cursor, so that the second's mail returned on every page is carried together (Q229 (a)).
+            /// </summary>
+            internal IReadOnlyList<string>? Ties { get; }
 
             internal string Tier { get; }
 
@@ -9786,7 +9818,11 @@ namespace OutlookAI.Core.Com
             internal bool MaySort { get; }
         }
 
-        private sealed class ExhaustiveScanState
+        /// <summary>
+        /// One exhaustive scan's walk state: the folders it finished, the folder it is in and that folder's resume
+        /// position. Internal so T1 can page it the way the row loop does (Q229 (a): <c>ScanDateCursorTests</c>).
+        /// </summary>
+        internal sealed class ExhaustiveScanState
         {
             private readonly HashSet<string> _completedFolders =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -9799,8 +9835,7 @@ namespace OutlookAI.Core.Com
             private string? _folderPath;
             private string _folderTier = ScanResumeTiers.Date;
             private DateTime? _folderDateBoundUtc;
-            private DateTime? _lastAdmittedUtc;
-            private List<string> _tieEntryIds = new List<string>();
+            private ScanDateCursor _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
             private bool _folderOpen;
 
             internal ExhaustiveScanState(int maxItems, TimeSpan budget, ComScanCursor? resumeFrom)
@@ -9937,8 +9972,8 @@ namespace OutlookAI.Core.Com
                 CursorFolderEntryId = null;
             }
 
-            /// <summary>The filter with a resumed scan's inclusive date bound folded in.</summary>
-            internal string BuildFilter(DateTime resumeAtOrBeforeUtc, bool useCi)
+            /// <summary>The filter with a resumed scan's date bound folded in: the cursor's whole second admitted.</summary>
+            internal string BuildFilter(DateTime resumeCursorUtc, bool useCi)
             {
                 return ExhaustiveDaslFilter.Build(
                     Terms,
@@ -9946,7 +9981,7 @@ namespace OutlookAI.Core.Com
                     BeforeUtc,
                     useCi ? ExhaustiveEngine.CiPhraseMatch : ExhaustiveEngine.Like,
                     SearchIn,
-                    resumeAtOrBeforeUtc);
+                    resumeCursorUtc);
             }
 
             /// <summary>What to do with the folder about to be opened.</summary>
@@ -9974,7 +10009,8 @@ namespace OutlookAI.Core.Com
                     _cursor.RowOrdinal,
                     _cursor.WatermarkEntryId,
                     suppress,
-                    maySort: tier == ScanResumeTiers.Date);
+                    maySort: tier == ScanResumeTiers.Date,
+                    ties: _cursor.TieEntryIds);
             }
 
             /// <summary>Starts recording a folder's own cursor state.</summary>
@@ -9989,8 +10025,16 @@ namespace OutlookAI.Core.Com
                 _suppress = plan.Suppress;
                 _emittedInFolder = new HashSet<string>(plan.Suppress, StringComparer.OrdinalIgnoreCase);
                 _emittedOrder = new List<string>(plan.Suppress);
-                _lastAdmittedUtc = null;
-                _tieEntryIds = new List<string>();
+
+                // Q229 (a): a folder resumed on the date rung, and still sorted, takes its cursor up where the last page
+                // left it - the second it stood in and every mail already returned within it - so that mail this page
+                // returns in the same second is carried together with the earlier pages' share. A page that carried only
+                // its own share admitted the earlier ones again, and a second shared by more mail than a page holds sent
+                // the chain round for good.
+                _dateCursor = tier == ScanResumeTiers.Date && plan.Tier == ScanResumeTiers.Date
+                    ? ScanDateCursor.Resume(plan.DateBoundUtc, plan.Ties, ScanCursorEmittedIdCap)
+                    : new ScanDateCursor(ScanCursorEmittedIdCap);
+
                 // The row count carries over ONLY where the ordinal skip was performed AND
                 // verified. A watermark that did not match means the table was rewound, so
                 // keeping the old count would record a position measured from somewhere the
@@ -10032,20 +10076,19 @@ namespace OutlookAI.Core.Com
 
                 if (receivedUtc.HasValue)
                 {
-                    if (!_lastAdmittedUtc.HasValue || receivedUtc.Value != _lastAdmittedUtc.Value)
+                    // Kept at whole seconds (Q229 (a)): see ScanDateCursor.
+                    _dateCursor.Admit(entryId, receivedUtc.Value);
+                    if (_dateCursor.CapReached)
                     {
-                        _lastAdmittedUtc = receivedUtc.Value;
-                        _tieEntryIds = new List<string>();
+                        DedupCapacityReached = true;
                     }
-
-                    _tieEntryIds.Add(entryId);
                 }
                 else
                 {
                     // An admitted item with no readable date cannot extend a date cursor, and
                     // pretending otherwise would move the bound past mail nobody returned. The
                     // folder falls back to the ordinal rung, which needs no date at all.
-                    _lastAdmittedUtc = null;
+                    _dateCursor.Clear();
                     _folderTier = _folderTier == ScanResumeTiers.Date ? ScanResumeTiers.Ordinal : _folderTier;
                 }
 
@@ -10073,8 +10116,7 @@ namespace OutlookAI.Core.Com
                 _folderPath = path;
                 _folderTier = ScanResumeTiers.Date;
                 _folderDateBoundUtc = null;
-                _lastAdmittedUtc = null;
-                _tieEntryIds = new List<string>();
+                _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
                 _emittedInFolder = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _emittedOrder = new List<string>();
                 RowsConsumedInFolder = 0;
@@ -10104,10 +10146,12 @@ namespace OutlookAI.Core.Com
                 string? watermark = null;
                 List<string>? emitted = null;
 
-                if (_folderOpen && tier == ScanResumeTiers.Date && _lastAdmittedUtc.HasValue)
+                if (_folderOpen && tier == ScanResumeTiers.Date && _dateCursor.SecondUtc.HasValue)
                 {
-                    dateCursor = _lastAdmittedUtc;
-                    ties = _tieEntryIds;
+                    // Q229 (a): the whole second of the last mail returned, and every mail returned within it on this
+                    // page or an earlier one.
+                    dateCursor = _dateCursor.SecondUtc;
+                    ties = new List<string>(_dateCursor.ReturnedInSecond);
                 }
                 else if (_folderOpen && tier == ScanResumeTiers.Ordinal)
                 {
@@ -10124,8 +10168,8 @@ namespace OutlookAI.Core.Com
                 }
                 else if (_folderOpen && tier == ScanResumeTiers.Date)
                 {
-                    // The folder sorted but admitted nothing this page, so no date cursor
-                    // exists yet. Its own date bound (if it had one) still holds.
+                    // The folder sorted but holds no date cursor: it admitted nothing with a
+                    // date this page and took none up. Its own date bound (if it had one) still holds.
                     tier = _folderDateBoundUtc.HasValue ? ScanResumeTiers.Restart : ScanResumeTiers.Date;
                 }
 
@@ -10217,12 +10261,17 @@ namespace OutlookAI.Core.Com
         /// order it came in - so the two are only ever paired at the call sites.
         /// </para>
         /// </summary>
+        /// <param name="folderPath">
+        /// The swept folder as every tool prints one (store-relative names joined by <c>/</c>), for its
+        /// hits; null when not known, and the hits then show the folder's own name.
+        /// </param>
         private SweepOutcome SweepFolder(
             dynamic ns,
             object folderObject,
             string storeName,
             string storeId,
             string? folderKind,
+            string? folderPath,
             DateTime sinceUtc,
             int cap,
             bool includeBodies,
@@ -10316,7 +10365,7 @@ namespace OutlookAI.Core.Com
                         try
                         {
                             brief = SnapshotBrief(
-                                ns, member!, folderKind, folderName, includeBodies, storeName, storeId, tally, sweptFolderEntryId);
+                                ns, member!, folderKind, folderName, includeBodies, storeName, storeId, tally, sweptFolderEntryId, folderPath);
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
@@ -10348,6 +10397,12 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <param name="folderPathHint">
+        /// The containing folder as every tool prints one - store-relative names joined by <c>/</c> - when
+        /// the caller's walk knows it already (a sweep, a scan): one value per folder, never a read per
+        /// item. Without it the snapshot reads the parent's <c>FolderPath</c>, but only where it reads the
+        /// parent anyway (the conversation walk), so a sweep's per-item cost is unchanged.
+        /// </param>
         private ComMailBrief SnapshotBrief(
             dynamic ns,
             object itemObject,
@@ -10357,7 +10412,8 @@ namespace OutlookAI.Core.Com
             string? storeNameHint = null,
             string? storeIdHint = null,
             SweepTally? bodyBudget = null,
-            string? folderEntryIdHint = null)
+            string? folderEntryIdHint = null,
+            string? folderPathHint = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -10426,6 +10482,7 @@ namespace OutlookAI.Core.Com
             string? storeId = storeIdHint;
             string? resolvedFolderName = folderName;
             string? folderEntryId = folderEntryIdHint;
+            string? folderPath = folderPathHint;
             if (storeName == null || resolvedFolderName == null || folderEntryId == null)
             {
                 object? parent = null;
@@ -10437,6 +10494,9 @@ namespace OutlookAI.Core.Com
                     {
                         resolvedFolderName ??= TryGetString(() => (string?)((dynamic)parent).Name);
                         folderEntryId ??= TryReadFolderEntryId(parent);
+                        string? outlookFolderPath = folderPath == null
+                            ? TryGetString(() => (string?)((dynamic)parent).FolderPath)
+                            : null;
                         if (storeName == null)
                         {
                             parentStore = ((dynamic)parent).Store;
@@ -10445,6 +10505,13 @@ namespace OutlookAI.Core.Com
                                 storeName = TryGetString(() => (string?)((dynamic)parentStore).DisplayName);
                                 storeId ??= TryGetString(() => (string?)((dynamic)parentStore).StoreID);
                             }
+                        }
+
+                        // Outlook's own FolderPath, its store and escapes taken off as read does it
+                        // (MailService.DescribeReadFolder): the store's top folder reads as empty.
+                        if (outlookFolderPath != null)
+                        {
+                            folderPath = ToStoreRelativeFolderPath(outlookFolderPath, storeName);
                         }
                     }
                 }
@@ -10491,7 +10558,8 @@ namespace OutlookAI.Core.Com
                 body,
                 messageClass,
                 bodyTruncated,
-                folderEntryId);
+                folderEntryId,
+                string.IsNullOrEmpty(folderPath) ? null : folderPath);
         }
 
         private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
@@ -10705,18 +10773,19 @@ namespace OutlookAI.Core.Com
             return _runner.Run(() =>
             {
                 List<string> result = new List<string>();
+                List<IReadOnlyList<string>> segments = new List<IReadOnlyList<string>>();
                 FolderWalkBounds bounds = new FolderWalkBounds();
                 dynamic? store = FindStoreByDisplayName(storeDisplayName);
                 if (store == null)
                 {
-                    return new ComFolderPathList(result);
+                    return new ComFolderPathList(result, segments: segments);
                 }
 
                 object? root = null;
                 try
                 {
                     root = store.GetRootFolder();
-                    CollectFolderPaths(root!, string.Empty, 1, absoluteWalkCap, result, bounds);
+                    CollectFolderPaths(root!, string.Empty, new List<string>(), 1, absoluteWalkCap, result, segments, bounds);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -10727,7 +10796,7 @@ namespace OutlookAI.Core.Com
                     Release((object?)store);
                 }
 
-                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached);
+                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached, segments);
             });
         }
 
@@ -10850,9 +10919,11 @@ namespace OutlookAI.Core.Com
         private void CollectFolderPaths(
             object folderObject,
             string parentPath,
+            List<string> parentSegments,
             int depth,
             int absoluteWalkCap,
             List<string> result,
+            List<IReadOnlyList<string>> segmentsResult,
             FolderWalkBounds bounds)
         {
             if (depth > FolderWalkDepthGuard)
@@ -10892,9 +10963,13 @@ namespace OutlookAI.Core.Com
                             continue;
                         }
 
+                        // The joined path for reading, and the names themselves beside it: a name may
+                        // hold '/', which the joined path cannot tell from nesting.
                         string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
+                        List<string> segments = new List<string>(parentSegments) { name };
                         result.Add(path);
-                        CollectFolderPaths(child!, path, depth + 1, absoluteWalkCap, result, bounds);
+                        segmentsResult.Add(segments);
+                        CollectFolderPaths(child!, path, segments, depth + 1, absoluteWalkCap, result, segmentsResult, bounds);
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {

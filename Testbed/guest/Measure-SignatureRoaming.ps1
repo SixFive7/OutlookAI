@@ -152,54 +152,50 @@ function Get-RoamingVerdict([string[]] $SignatureDialogNames, [string[]] $Genera
 if (-not $SettingsPath) { $SettingsPath = $StagedSettingsPath }
 
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $Name, [bool] $Ok) { if ($Ok) { $script:p++; Write-Host "  PASS  $Name" } else { $script:f++; Write-Host "  FAIL  $Name" } }
+    Start-SelfTest
 
-    Check 'a test-prefixed signature name prints as it is' ((Get-PrintableName 'OutlookAI-McpTest-Roam1117' 'b@example.invalid') -eq 'OutlookAI-McpTest-Roam1117')
-    Check 'a GUID-shaped folder name prints as it is' ((Get-PrintableName '49499048-0129-47f5-b95e-f9d315b861a6' 'b@example.invalid') -eq '49499048-0129-47f5-b95e-f9d315b861a6')
-    Check 'any other name is hashed' ((Get-PrintableName 'Alex work' 'b@example.invalid') -match '^name#[0-9a-f]{8}$')
-    Check 'to the first 8 hex digits of its SHA-256, case kept, as this script''s own copy made it (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-PrintableName 'Alex work' 'b@example.invalid') -eq 'name#5a04527f' -and (Get-PrintableName 'ALEX WORK' 'b@example.invalid') -ne 'name#5a04527f')
-    Check 'a name carrying the bystander''s address is hashed and says so' ((Get-PrintableName 'Sig (b@example.invalid)' 'b@example.invalid') -match '^name#[0-9a-f]{8} \(carries the bystander')
-    Check 'even a test-prefixed one, when it carries the bystander''s address' ((Get-PrintableName 'OutlookAI-McpTest-X (b@example.invalid)' 'b@example.invalid') -match '^name#')
-    Check 'the roaming copy''s address is read off "<name> (<address>)"' ((Get-RoamingCopyAddress 'Work (a@example.com)') -eq 'a@example.com')
-    Check 'a plain name has none' ($null -eq (Get-RoamingCopyAddress 'Work'))
-    Check 'nor a bracketed word that is no address' ($null -eq (Get-RoamingCopyAddress 'Work (old)'))
+    Assert-SelfTestTrue 'a test-prefixed signature name prints as it is' ((Get-PrintableName 'OutlookAI-McpTest-Roam1117' 'b@example.invalid') -eq 'OutlookAI-McpTest-Roam1117')
+    Assert-SelfTestTrue 'a GUID-shaped folder name prints as it is' ((Get-PrintableName '49499048-0129-47f5-b95e-f9d315b861a6' 'b@example.invalid') -eq '49499048-0129-47f5-b95e-f9d315b861a6')
+    Assert-SelfTestTrue 'any other name is hashed' ((Get-PrintableName 'Alex work' 'b@example.invalid') -match '^name#[0-9a-f]{8}$')
+    Assert-SelfTestTrue 'to the first 8 hex digits of its SHA-256, case kept, as this script''s own copy made it (Get-ShortHash, shared from ScriptHelpers.ps1)' ((Get-PrintableName 'Alex work' 'b@example.invalid') -eq 'name#5a04527f' -and (Get-PrintableName 'ALEX WORK' 'b@example.invalid') -ne 'name#5a04527f')
+    Assert-SelfTestTrue 'a name carrying the bystander''s address is hashed and says so' ((Get-PrintableName 'Sig (b@example.invalid)' 'b@example.invalid') -match '^name#[0-9a-f]{8} \(carries the bystander')
+    Assert-SelfTestTrue 'even a test-prefixed one, when it carries the bystander''s address' ((Get-PrintableName 'OutlookAI-McpTest-X (b@example.invalid)' 'b@example.invalid') -match '^name#')
+    Assert-SelfTestTrue 'the roaming copy''s address is read off "<name> (<address>)"' ((Get-RoamingCopyAddress 'Work (a@example.com)') -eq 'a@example.com')
+    Assert-SelfTestTrue 'a plain name has none' ($null -eq (Get-RoamingCopyAddress 'Work'))
+    Assert-SelfTestTrue 'nor a bracketed word that is no address' ($null -eq (Get-RoamingCopyAddress 'Work (old)'))
     $utf16 = [System.Text.Encoding]::Unicode.GetBytes('Work' + [char]0)
-    Check 'a REG_BINARY UTF-16 name decodes without its NUL' ((ConvertFrom-SignatureValue $utf16) -eq 'Work')
-    Check 'a REG_SZ name passes through' ((ConvertFrom-SignatureValue 'Work') -eq 'Work')
+    Assert-SelfTestTrue 'a REG_BINARY UTF-16 name decodes without its NUL' ((ConvertFrom-SignatureValue $utf16) -eq 'Work')
+    Assert-SelfTestTrue 'a REG_SZ name passes through' ((ConvertFrom-SignatureValue 'Work') -eq 'Work')
     $v = Get-RoamingVerdict @('Signatures and Stationery', 'E-mail Signature', 'Select signature to edit', 'Cancel') @('General') @()
-    Check 'the classic dialog with no copies reads as NOT roaming' (-not $v.Roams)
+    Assert-SelfTestTrue 'the classic dialog with no copies reads as NOT roaming' (-not $v.Roams)
     $v = Get-RoamingVerdict @('Signatures and Stationery', 'Signatures on this device') @() @()
-    Check '"Signatures on this device" reads as roaming' ($v.Roams -and $v.OnDevice)
+    Assert-SelfTestTrue '"Signatures on this device" reads as roaming' ($v.Roams -and $v.OnDevice)
     $v = Get-RoamingVerdict @('Select account') @() @()
-    Check 'an account selector reads as roaming' ($v.Roams -and $v.AccountSelector)
+    Assert-SelfTestTrue 'an account selector reads as roaming' ($v.Roams -and $v.AccountSelector)
     $v = Get-RoamingVerdict @() @() @('a@example.com')
-    Check 'a "(address)" file alone reads as roaming' ($v.Roams -and $v.RoamingCopies -eq 1)
+    Assert-SelfTestTrue 'a "(address)" file alone reads as roaming' ($v.Roams -and $v.RoamingCopies -eq 1)
     $v = Get-RoamingVerdict @() @('Store my Outlook settings in the cloud') @()
-    Check 'the cloud-settings checkbox is reported, apart from the verdict' ($v.CloudSettingOffered -and -not $v.Roams)
+    Assert-SelfTestTrue 'the cloud-settings checkbox is reported, apart from the verdict' ($v.CloudSettingOffered -and -not $v.Roams)
     $e = ConvertFrom-UiaNameEntry "CheckBox`tStore my Outlook settings in the cloud (requires restarting Outlook)"
-    Check 'a names entry reads as its control type and its name' ($e.Type -eq 'CheckBox' -and $e.Name -eq 'Store my Outlook settings in the cloud (requires restarting Outlook)')
-    Check 'an entry with no type or no name reads as nothing' ($null -eq (ConvertFrom-UiaNameEntry 'CheckBox') -and $null -eq (ConvertFrom-UiaNameEntry "`tName"))
+    Assert-SelfTestTrue 'a names entry reads as its control type and its name' ($e.Type -eq 'CheckBox' -and $e.Name -eq 'Store my Outlook settings in the cloud (requires restarting Outlook)')
+    Assert-SelfTestTrue 'an entry with no type or no name reads as nothing' ($null -eq (ConvertFrom-UiaNameEntry 'CheckBox') -and $null -eq (ConvertFrom-UiaNameEntry "`tName"))
 
     # Read-only, read off this file's own syntax tree so this text cannot count as what it forbids.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
     $writers = @($commands | Where-Object { $_ -match '^(Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Remove-Item|Rename-Item|Move-Item|Clear-ItemProperty|Set-Content|Add-Content|Out-File)$' })
     # The one file it writes is its own result, through [IO.File]::WriteAllLines in Write-Result.
-    Check ('no registry, file or item cmdlet that writes: ' + ($writers -join ', ')) ($writers.Count -eq 0)
+    Assert-SelfTestTrue ('no registry, file or item cmdlet that writes: ' + ($writers -join ', ')) ($writers.Count -eq 0)
     $members = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | ForEach-Object { $_.Member.Extent.Text.Trim("'", '"') })
     $mutating = @($members | Where-Object { $_ -match '^(Delete|Save|Move|Send|SetProperty|SetProperties|DeleteProperties|Add|Remove|Copy|Close|Quit|Display|SaveAs|SetValue|Toggle|Select)$' })
     $allowed = @('Add', 'Select')   # Columns.Add on a table, List.Add; SelectionItemPattern.Select on Options' own navigation list
     $bad = @($mutating | Where-Object { $allowed -notcontains $_ })
-    Check ('no late-bound member that changes an item, a store or a setting: ' + ($bad -join ', ')) ($bad.Count -eq 0)
+    Assert-SelfTestTrue ('no late-bound member that changes an item, a store or a setting: ' + ($bad -join ', ')) ($bad.Count -eq 0)
     $invokes = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match '^(OK|Apply|Save|Delete|New)$' }, $true))
-    Check 'no button named OK, Apply, Save, Delete or New is ever looked for' ($invokes.Count -eq 0)
-    Check 'the Signatures dialog and Options are closed with Cancel' ((Get-Content -LiteralPath $PSCommandPath -Raw) -match "Close-WithCancel")
+    Assert-SelfTestTrue 'no button named OK, Apply, Save, Delete or New is ever looked for' ($invokes.Count -eq 0)
+    Assert-SelfTestTrue 'the Signatures dialog and Options are closed with Cancel' ((Get-Content -LiteralPath $PSCommandPath -Raw) -match "Close-WithCancel")
 
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # Write-ReportLine prints a line and keeps it in $ReportLines, and Get-ShortHash is how a name is printed;

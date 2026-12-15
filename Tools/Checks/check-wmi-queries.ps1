@@ -137,44 +137,34 @@ function Compare-WmiBaseline {
     return [pscustomobject]@{ Over = $over; Under = $under }
 }
 
+# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end the
+# script on a program's first stderr line (Q78), and the self-test asserts through the shared assertions
+# (Q232 (1)) - both Testbed/guest/ScriptHelpers.ps1's.
+. (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
+
 function Invoke-SelfTest {
-    $script:stFailures = New-Object System.Collections.Generic.List[string]
-    $script:stChecks = 0
-    function Check([string] $Name, $Expected, $Actual) {
-        $script:stChecks++
-        $e = [string]$Expected
-        $a = [string]$Actual
-        if ($Expected -is [System.Array]) { $e = $Expected -join '|' }
-        if ($Actual -is [System.Array]) { $a = $Actual -join '|' }
-        if ($e -cne $a) { $script:stFailures.Add("$Name - expected '$e', got '$a'") }
-    }
+    Start-SelfTest
     Write-Host "check-wmi-queries.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The rules on sample lines; no repository scan."
 
-    Check 'Get-CimInstance on Win32_Process, filtered or not, is a process query' 'process|process' @((Get-WmiQueryFindings '$p = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = 4"'), (Get-WmiQueryFindings 'gcim Win32_Process'))
-    Check 'and so is Get-WmiObject, and a WQL text' 'process|process' @((Get-WmiQueryFindings 'Get-WmiObject Win32_Process'), (Get-WmiQueryFindings '$q = "SELECT Name FROM Win32_Process WHERE ParentProcessId = 1"'))
-    Check 'and a C# searcher' 'process' (Get-WmiQueryFindings 'using (var s = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process"))')
-    Check 'starting a process through Win32_Process.Create lists none' '' (Get-WmiQueryFindings '$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }')
-    Check 'nor does ([wmiclass]''Win32_Process'').Create, nor a message that names the method' '|' @((Get-WmiQueryFindings '([wmiclass]''Win32_Process'').Create($c)'), (Get-WmiQueryFindings 'Say "janitor: Win32_Process.Create returned 8"'))
-    Check 'and Win32_ProcessStartup is another class' '' (Get-WmiQueryFindings '$hidden = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -ClientOnly')
-    Check 'Win32_OperatingSystem with every property is refused' 'osAll|osAll|osAll' @((Get-WmiQueryFindings '$os = Get-CimInstance Win32_OperatingSystem'), (Get-WmiQueryFindings '(Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime'), (Get-WmiQueryFindings 'Get-CimInstance -Query "SELECT * FROM Win32_OperatingSystem"'))
-    Check 'named properties keep it narrow' '||' @((Get-WmiQueryFindings '$os = Get-CimInstance -ClassName Win32_OperatingSystem -Property FreePhysicalMemory, TotalVisibleMemorySize'), (Get-WmiQueryFindings 'Get-CimInstance -Query "SELECT LastBootUpTime FROM Win32_OperatingSystem"'), (Get-WmiQueryFindings '$x = "the Win32_OperatingSystem class"'))
-    Check 'a comment or help text is no code' '0|0|0|1' @(@(Get-FileFindings -Text "# Get-CimInstance Win32_Process`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "<#`r`n  gcim Win32_Process`r`n#>`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "// new ManagementObjectSearcher(""SELECT * FROM Win32_Process"")`n" -Extension '.cs').Count, @(Get-FileFindings -Text "<#`r`nhelp`r`n#>`r`ngcim Win32_Process`r`n" -Extension '.ps1').Count)
-    Check 'a finding names its line' '3|process' ('{0}|{1}' -f @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Line, @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Rule)
+    Assert-SelfTestEqual 'Get-CimInstance on Win32_Process, filtered or not, is a process query' @('process', 'process') @((Get-WmiQueryFindings '$p = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = 4"'), (Get-WmiQueryFindings 'gcim Win32_Process'))
+    Assert-SelfTestEqual 'and so is Get-WmiObject, and a WQL text' @('process', 'process') @((Get-WmiQueryFindings 'Get-WmiObject Win32_Process'), (Get-WmiQueryFindings '$q = "SELECT Name FROM Win32_Process WHERE ParentProcessId = 1"'))
+    Assert-SelfTestEqual 'and a C# searcher' 'process' (Get-WmiQueryFindings 'using (var s = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process"))')
+    Assert-SelfTestEqual 'starting a process through Win32_Process.Create lists none' $null (Get-WmiQueryFindings '$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }')
+    Assert-SelfTestEqual 'nor does ([wmiclass]''Win32_Process'').Create, nor a message that names the method' @($null, $null) @((Get-WmiQueryFindings '([wmiclass]''Win32_Process'').Create($c)'), (Get-WmiQueryFindings 'Say "janitor: Win32_Process.Create returned 8"'))
+    Assert-SelfTestEqual 'and Win32_ProcessStartup is another class' $null (Get-WmiQueryFindings '$hidden = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -ClientOnly')
+    Assert-SelfTestEqual 'Win32_OperatingSystem with every property is refused' @('osAll', 'osAll', 'osAll') @((Get-WmiQueryFindings '$os = Get-CimInstance Win32_OperatingSystem'), (Get-WmiQueryFindings '(Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime'), (Get-WmiQueryFindings 'Get-CimInstance -Query "SELECT * FROM Win32_OperatingSystem"'))
+    Assert-SelfTestEqual 'named properties keep it narrow' @($null, $null, $null) @((Get-WmiQueryFindings '$os = Get-CimInstance -ClassName Win32_OperatingSystem -Property FreePhysicalMemory, TotalVisibleMemorySize'), (Get-WmiQueryFindings 'Get-CimInstance -Query "SELECT LastBootUpTime FROM Win32_OperatingSystem"'), (Get-WmiQueryFindings '$x = "the Win32_OperatingSystem class"'))
+    Assert-SelfTestEqual 'a comment or help text is no code' @(0, 0, 0, 1) @(@(Get-FileFindings -Text "# Get-CimInstance Win32_Process`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "<#`r`n  gcim Win32_Process`r`n#>`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "// new ManagementObjectSearcher(""SELECT * FROM Win32_Process"")`n" -Extension '.cs').Count, @(Get-FileFindings -Text "<#`r`nhelp`r`n#>`r`ngcim Win32_Process`r`n" -Extension '.ps1').Count)
+    Assert-SelfTestEqual 'a finding names its line' '3|process' ('{0}|{1}' -f @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Line, @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Rule)
     $base = [pscustomobject]@{ allowed = [pscustomobject]@{ 'a.ps1' = [pscustomobject]@{ process = 1; why = 'x' } } }
     $cmp = Compare-WmiBaseline -Counts @{ 'a.ps1|process' = 2; 'b.ps1|osAll' = 1 } -Baseline $base
-    Check 'one beyond the baseline fails, and one the baseline never allowed' 'a.ps1 - process 2, the baseline lets 1 stand|b.ps1 - osAll 1, the baseline lets 0 stand' ($cmp.Over -join '|')
-    Check 'one under it passes, and says the baseline can drop' 'a.ps1 - process 0, under the baseline''s 1: lower it' ((Compare-WmiBaseline -Counts @{} -Baseline $base).Under -join '|')
+    Assert-SelfTestEqual 'one beyond the baseline fails, and one the baseline never allowed' 'a.ps1 - process 2, the baseline lets 1 stand|b.ps1 - osAll 1, the baseline lets 0 stand' ($cmp.Over -join '|')
+    Assert-SelfTestEqual 'one under it passes, and says the baseline can drop' 'a.ps1 - process 0, under the baseline''s 1: lower it' ((Compare-WmiBaseline -Counts @{} -Baseline $base).Under -join '|')
     $baseline = $null
     try { $baseline = [System.IO.File]::ReadAllText((Join-Path $RepoRoot $BaselineFile)) | ConvertFrom-Json } catch { }
-    Check 'the baseline reads, and every entry says why it stands' 'True|True' @(($null -ne $baseline -and $null -ne $baseline.allowed), (@($baseline.allowed.PSObject.Properties | Where-Object { -not [string]$_.Value.why }).Count -eq 0))
+    Assert-SelfTestEqual 'the baseline reads, and every entry says why it stands' @($true, $true) @(($null -ne $baseline -and $null -ne $baseline.allowed), (@($baseline.allowed.PSObject.Properties | Where-Object { -not [string]$_.Value.why }).Count -eq 0))
 
-    if ($script:stFailures.Count -gt 0) {
-        foreach ($f in $script:stFailures) { Write-Host "FAIL: $f" }
-        Write-Host "SelfTest: $($script:stChecks - $script:stFailures.Count) passed, $($script:stFailures.Count) failed."
-        return 1
-    }
-    Write-Host "SelfTest: $($script:stChecks) passed, 0 failed."
-    return 0
+    return (Complete-SelfTest)
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
@@ -182,10 +172,6 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # =============================================================================================
 # THE TREE.
 # =============================================================================================
-
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end the
-# script on a program's first stderr line (Q78) - Testbed/guest/ScriptHelpers.ps1's.
-. (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 Write-Host "Checking that no expensive WMI query has reached $RepoRoot"
 Write-Host ''

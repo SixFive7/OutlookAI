@@ -397,19 +397,51 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string>? comFolderPaths,
             bool comFolderPathsTruncated = false)
         {
+            // Plain '/'-splits on both sides, empty parts kept where they are - segment for segment
+            // the string comparisons this method always made (a prefix of "folder/", a leaf after
+            // the last '/').
+            string? normalized = NormalizeFolder(folder);
+            return ForDelegateStoreSegments(
+                delegateStoreScope,
+                normalized?.Split('/'),
+                includeSubfolders,
+                comFolderPaths?.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList(),
+                comFolderPathsTruncated);
+        }
+
+        /// <summary>
+        /// As <see cref="ForDelegateStore(string, string?, bool, IReadOnlyList{string}?, bool)"/>, for a
+        /// folder and a COM folder tree given as NAMES from the store's top down - what Outlook reports
+        /// for a folder opened by its ID (Q131-Q136) and what the folder walk reads
+        /// (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). A name may hold <c>/</c> and may
+        /// begin or end with a space, so the folder's leaf and its subtree are decided name by name,
+        /// never by splitting or trimming a joined path: the leaf of <c>Parent</c> &gt; <c>a/b</c> is
+        /// <c>a/b</c>, the name the flat delegate namespace files it under, where the joined path's
+        /// last part is <c>b</c> - another folder's name, or none. Carried over from the Q99 follow-up
+        /// (branch <c>q99-name-encoding-followup</c>); unmeasured on Exchange, where delegate mailboxes
+        /// live: it applies to a delegate's folder what the primary-store measurement found, that the
+        /// index's display path holds each name as it is (<c>Docs/live-tier-on-the-vm.md</c> section 8
+        /// items 26 and 30).
+        /// </summary>
+        public static FolderScopeResolution ForDelegateStoreSegments(
+            string delegateStoreScope,
+            IReadOnlyList<string>? folderSegments,
+            bool includeSubfolders,
+            IReadOnlyList<IReadOnlyList<string>>? comFolderSegments,
+            bool comFolderPathsTruncated = false)
+        {
             if (string.IsNullOrWhiteSpace(delegateStoreScope))
             {
                 throw new ArgumentException("Delegate store scope is required.", nameof(delegateStoreScope));
             }
 
             string root = delegateStoreScope.TrimEnd('/');
-            string? normalized = NormalizeFolder(folder);
-            if (normalized == null)
+            if (folderSegments == null || folderSegments.Count == 0)
             {
                 // The whole delegate store: the root scope already covers every flat
                 // folder, so no filter is needed and the flag cannot change the answer.
                 return new FolderScopeResolution(
-                    FolderScopeKind.WholeStore, root, root, null, true, null, null, comFolderPaths == null,
+                    FolderScopeKind.WholeStore, root, root, null, true, null, null, comFolderSegments == null,
                     comFolderPathsTruncated);
             }
 
@@ -420,7 +452,8 @@ namespace OutlookAI.Core.Services
                     nameof(delegateStoreScope));
             }
 
-            string leaf = LeafOf(normalized);
+            string normalized = JoinNames(folderSegments);
+            string leaf = folderSegments[folderSegments.Count - 1];
             if (!includeSubfolders)
             {
                 return new FolderScopeResolution(
@@ -430,12 +463,12 @@ namespace OutlookAI.Core.Services
                     new[] { rootPath + "/" + leaf },
                     true,
                     normalized,
-                    FindCollisions(comFolderPaths, new[] { leaf }),
-                    comFolderPaths == null,
+                    FindCollisions(comFolderSegments, new[] { leaf }),
+                    comFolderSegments == null,
                     comFolderPathsTruncated);
             }
 
-            if (comFolderPaths == null)
+            if (comFolderSegments == null)
             {
                 // No folder tree, so the subtree's leaf names are unknown. Widening to the
                 // delegate store root over-returns; narrowing to the single leaf would
@@ -444,7 +477,7 @@ namespace OutlookAI.Core.Services
                     FolderScopeKind.DelegateWidened, root, root, null, true, normalized, null, true);
             }
 
-            List<string> leaves = SubtreeLeafNames(comFolderPaths, normalized, leaf);
+            List<string> leaves = SubtreeLeafNames(comFolderSegments, folderSegments, leaf);
             if (leaves.Count > DelegateFolderOrSetCap)
             {
                 return new FolderScopeResolution(
@@ -465,7 +498,7 @@ namespace OutlookAI.Core.Services
                 paths,
                 true,
                 normalized,
-                FindCollisions(comFolderPaths, leaves),
+                FindCollisions(comFolderSegments, leaves),
                 false,
                 comFolderPathsTruncated);
         }
@@ -536,19 +569,20 @@ namespace OutlookAI.Core.Services
         /// the index cannot separate them anyway).
         /// </summary>
         private static List<string> SubtreeLeafNames(
-            IReadOnlyList<string> comFolderPaths, string requestedFolder, string requestedLeaf)
+            IReadOnlyList<IReadOnlyList<string>> comFolderSegments,
+            IReadOnlyList<string> requestedFolder,
+            string requestedLeaf)
         {
             List<string> ordered = new List<string> { requestedLeaf };
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { requestedLeaf };
-            string prefix = requestedFolder + "/";
-            foreach (string path in comFolderPaths)
+            foreach (IReadOnlyList<string>? path in comFolderSegments)
             {
-                if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (path == null || !IsBelow(path, requestedFolder))
                 {
                     continue;
                 }
 
-                string leaf = LeafOf(path);
+                string leaf = path[path.Count - 1];
                 if (leaf.Length > 0 && seen.Add(leaf))
                 {
                     ordered.Add(leaf);
@@ -559,26 +593,50 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Whether <paramref name="path"/> lies strictly below <paramref name="folder"/>: longer, and equal
+        /// to it name for name, case-insensitively - the string prefix <c>folder + "/"</c> this used to be,
+        /// without a name holding <c>/</c> matching across a boundary it does not have (the folder
+        /// <c>a/b</c> is not below the folder <c>a</c>).
+        /// </summary>
+        private static bool IsBelow(IReadOnlyList<string> path, IReadOnlyList<string> folder)
+        {
+            if (path.Count <= folder.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < folder.Count; i++)
+            {
+                if (!string.Equals(path[i], folder[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Leaf names in <paramref name="selectedLeaves"/> that more than one COM folder
         /// of the delegate store carries - the flat namespace merges them.
         /// </summary>
         private static IReadOnlyList<string>? FindCollisions(
-            IReadOnlyList<string>? comFolderPaths, IReadOnlyList<string> selectedLeaves)
+            IReadOnlyList<IReadOnlyList<string>>? comFolderSegments, IReadOnlyList<string> selectedLeaves)
         {
-            if (comFolderPaths == null || comFolderPaths.Count == 0)
+            if (comFolderSegments == null || comFolderSegments.Count == 0)
             {
                 return null;
             }
 
             Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (string path in comFolderPaths)
+            foreach (IReadOnlyList<string>? path in comFolderSegments)
             {
-                if (string.IsNullOrEmpty(path))
+                if (path == null || path.Count == 0 || (path.Count == 1 && path[0].Length == 0))
                 {
                     continue;
                 }
 
-                string leaf = LeafOf(path);
+                string leaf = path[path.Count - 1];
                 counts[leaf] = counts.TryGetValue(leaf, out int n) ? n + 1 : 1;
             }
 

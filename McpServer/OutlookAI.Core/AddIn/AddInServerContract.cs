@@ -177,6 +177,78 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string McpGlobalRegistrationValueName = "GlobalRegistrationEnabled";
 
+        /// <summary>
+        /// String under <see cref="AppKeyPath"/>: the install folder, <c>{app}</c>, which
+        /// <c>Installer.iss</c> writes and its uninstaller removes. The add-in finds the installed server
+        /// beside it, and the registration in other apps (Q246) finds RegisterAI there.
+        /// </summary>
+        public const string InstallDirValueName = "InstallDir";
+
+        // ===== HKCU\Software\OutlookAI\Mcp\Clients\<client> =====
+        // Written by McpClientRecord after every registration pass in another app (Q246): setup's at
+        // install, update and uninstall, through OutlookAI.RuntimeSetup, and OutlookAI Settings' Register
+        // and Remove. Read by OutlookAI Settings and by HealthReporting for outlook_health's
+        // registration.codexLastPass. A record for a person: the client's own configuration is what is
+        // registered, and nothing decides anything from this key.
+
+        /// <summary>The key holding one subkey per client, named by RegisterAI's id for it (<c>codex</c>).</summary>
+        public const string McpClientsKeyPath = McpKeyPath + @"\Clients";
+
+        /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
+        public const string McpClientLastPassValueName = "LastPass";
+
+        /// <summary>String: what it came to, one of <c>McpClientPassReport.OutcomeWords</c>.</summary>
+        public const string McpClientLastOutcomeValueName = "LastOutcome";
+
+        /// <summary>String: RegisterAI's own word for what it did, or empty when it was not run or gave no answer.</summary>
+        public const string McpClientLastActionValueName = "LastAction";
+
+        /// <summary>String: the sentence a person reads about it.</summary>
+        public const string McpClientLastDetailValueName = "LastDetail";
+
+        /// <summary>String: the command the entry names afterwards, or that would have been registered.</summary>
+        public const string McpClientLastCommandValueName = "LastCommand";
+
+        /// <summary>String: ISO 8601 ("o") UTC time of the pass.</summary>
+        public const string McpClientLastPassUtcValueName = "LastPassUtc";
+
+        // The last RegisterAI status reading, shared by every process of the user (Q246, the
+        // coordinator's rule of 2026-12-15): outlook_health shows one at most McpClientStatusCache.MaxAge
+        // old and takes a new one in the background, never inside a call; OutlookAI Settings' Check
+        // again and its passes write one too; a pass by setup's helper clears it. On the Clients key:
+
+        /// <summary>String: ISO 8601 ("o") UTC time the reading was taken; absent when there is none.</summary>
+        public const string McpClientsStatusReadUtcValueName = "StatusReadUtc";
+
+        /// <summary>DWORD: 1 when RegisterAI answered, 0 when it could not be asked.</summary>
+        public const string McpClientsStatusAnsweredValueName = "StatusAnswered";
+
+        /// <summary>String: why RegisterAI gave no answer, or empty.</summary>
+        public const string McpClientsStatusProblemValueName = "StatusProblem";
+
+        /// <summary>String: the RegisterAI that was asked.</summary>
+        public const string McpClientsStatusRegisterAiValueName = "StatusRegisterAi";
+
+        // And on each client's subkey, what the reading found for that client:
+
+        /// <summary>String: RegisterAI's state word for the client's entry.</summary>
+        public const string McpClientStatusStateValueName = "StatusState";
+
+        /// <summary>String: the command the entry names, or empty.</summary>
+        public const string McpClientStatusCommandValueName = "StatusCommand";
+
+        /// <summary>String: the file that command resolves to, or empty.</summary>
+        public const string McpClientStatusResolvesToValueName = "StatusResolvesTo";
+
+        /// <summary>String: the client's executable RegisterAI found, or empty.</summary>
+        public const string McpClientStatusClientPathValueName = "StatusClientPath";
+
+        /// <summary>String: RegisterAI's reason, or empty.</summary>
+        public const string McpClientStatusErrorValueName = "StatusError";
+
+        /// <summary>String: RegisterAI's advice codes, ';'-joined, or empty.</summary>
+        public const string McpClientStatusAdviceValueName = "StatusAdvice";
+
         // ===== Claude Code's configuration =====
         // The add-in writes this file (McpConfigEditor's splice discipline); the server only ever
         // reads it, to answer "is this executable the one Claude Code is configured to spawn?".

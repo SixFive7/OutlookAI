@@ -163,8 +163,11 @@ namespace OutlookAI.Core.Services
         public bool ResumeWithinFolder { get; set; }
 
         /// <summary>
-        /// The inclusive received-date bound the next page restricts on, when the folder's
-        /// table sorted. Absent on the other two rungs, which have no date to resume from.
+        /// The received-date bound the next page restricts on, when the folder's table sorted:
+        /// mail received BEFORE it. It is the second after the scan's cursor, so that every mail
+        /// of the cursor's own second is read again - the next page by token tells the ones it
+        /// already returned apart by id (Q229 (a)) - and it is what a hand resume passes as
+        /// <c>before</c>. Absent on the other two rungs, which have no date to resume from.
         /// </summary>
         public DateTime? ResumeCursorUtc { get; set; }
 
@@ -217,7 +220,13 @@ namespace OutlookAI.Core.Services
         /// <summary>The store's ID (Q133), read off the hit's own entry id; absent when that does not carry one.</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>Folder path within the store ('/'-separated; leaf name for live hits) - for reading only.</summary>
+        /// <summary>
+        /// The folder within the store, its names from the store's top down joined by '/' - for reading
+        /// only; <see cref="FolderId"/> is its address. The same form for every tier: index, live
+        /// (gap-sweep), exhaustive and conversation hits, as list_folders and read print a folder. A
+        /// delegate (shared) mailbox's index hit names only the folder itself, which is all that mailbox's
+        /// index records.
+        /// </summary>
         public string? Folder { get; set; }
 
         /// <summary>
@@ -3239,6 +3248,101 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Installed server path the add-in resolved, when it recorded one.</summary>
         public string? AddInResolvedServerPath { get; set; }
+
+        /// <summary>
+        /// What RegisterAI reads each app - Claude Code and Codex, the ChatGPT app's agent - to hold under
+        /// OutlookAI's name, and the last registration pass in Codex (Q246). Read live, with RegisterAI's
+        /// <c>status</c>, which writes nothing.
+        /// </summary>
+        public RegisterAiHealthView? RegisterAi { get; set; }
+    }
+
+    /// <summary>
+    /// outlook_health's registration.registerAi block (Q246): RegisterAI's own reading of every app's
+    /// entry, judged by the install folder, and the record of the last pass in Codex.
+    /// </summary>
+    public sealed class RegisterAiHealthView
+    {
+        /// <summary>The RegisterAI that was asked, <c>{install folder}\RegisterAI\RegisterAI.exe</c>; null when no install folder was found.</summary>
+        public string? Path { get; set; }
+
+        /// <summary>The install folder an entry is judged OutlookAI's by (RegisterAI's <c>--owned-root</c>).</summary>
+        public string? InstallDir { get; set; }
+
+        /// <summary>
+        /// When the reading was taken (ISO 8601 UTC), or null when there is none. The block shows one at
+        /// most ten minutes old (<c>McpClientStatusCache.MaxAge</c>); outlook_health never runs RegisterAI.
+        /// </summary>
+        public string? ReadUtc { get; set; }
+
+        /// <summary>True while a new reading is being taken in the background; the next call shows it.</summary>
+        public bool? Refreshing { get; set; }
+
+        /// <summary>
+        /// Whether RegisterAI answered. False means nothing is known about any app - which is not
+        /// "nothing registered" - and <see cref="Problem"/> says why.
+        /// </summary>
+        public bool Answered { get; set; }
+
+        /// <summary>Why RegisterAI was not asked or gave no answer, or null.</summary>
+        public string? Problem { get; set; }
+
+        /// <summary>One row per app, in RegisterAI's order; null when it did not answer.</summary>
+        public IReadOnlyList<RegisterAiClientHealthView>? Clients { get; set; }
+
+        /// <summary>The last registration pass in Codex - setup's or OutlookAI Settings' - or null when none was recorded.</summary>
+        public RegisterAiPassHealthView? CodexLastPass { get; set; }
+    }
+
+    /// <summary>One app's entry under OutlookAI's name, as RegisterAI reads it.</summary>
+    public sealed class RegisterAiClientHealthView
+    {
+        /// <summary>RegisterAI's id for the app: <c>claude-code</c> or <c>codex</c>.</summary>
+        public string Client { get; set; } = "";
+
+        /// <summary>
+        /// RegisterAI's state word: <c>ours</c> (this install's entry, naming a file that exists),
+        /// <c>ours-stale</c> (this install's entry naming a file that is gone), <c>foreign</c> (an entry
+        /// OutlookAI did not write), <c>absent</c>, <c>unreadable</c> or <c>unknown</c> (the app was not found).
+        /// </summary>
+        public string State { get; set; } = "unknown";
+
+        /// <summary>The command the entry names, as written.</summary>
+        public string? Command { get; set; }
+
+        /// <summary>The file that command resolves to, as the app resolves it.</summary>
+        public string? ResolvesTo { get; set; }
+
+        /// <summary>The app's executable RegisterAI found, or null.</summary>
+        public string? ClientPath { get; set; }
+
+        /// <summary>RegisterAI's reason when the state is not a plain answer, or null.</summary>
+        public string? Error { get; set; }
+
+        /// <summary>RegisterAI's advice codes for the entry, or null when there are none.</summary>
+        public IReadOnlyList<string>? Advice { get; set; }
+    }
+
+    /// <summary>The record of one registration pass in an app (HKCU\Software\OutlookAI\Mcp\Clients\&lt;client&gt;).</summary>
+    public sealed class RegisterAiPassHealthView
+    {
+        /// <summary><c>install</c>, <c>update</c>, <c>uninstall</c>, <c>settings_register</c> or <c>settings_remove</c>.</summary>
+        public string Pass { get; set; } = "";
+
+        /// <summary>One of McpClientPassReport.OutcomeWords, listed in McpServer/README.md.</summary>
+        public string Outcome { get; set; } = "";
+
+        /// <summary>RegisterAI's own word for what it did, or null when it did not run or gave no answer.</summary>
+        public string? Action { get; set; }
+
+        /// <summary>The sentence a person reads, with the line to run by hand when something was not done.</summary>
+        public string Detail { get; set; } = "";
+
+        /// <summary>The command the entry names afterwards, or that would have been registered.</summary>
+        public string? Command { get; set; }
+
+        /// <summary>When the pass ran, ISO 8601 UTC.</summary>
+        public string? Utc { get; set; }
     }
 
     /// <summary>

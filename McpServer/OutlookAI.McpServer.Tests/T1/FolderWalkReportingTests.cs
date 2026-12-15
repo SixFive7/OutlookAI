@@ -319,6 +319,50 @@ public sealed class FolderWalkReportingTests
         Assert.DoesNotContain(outcome.Advice ?? Array.Empty<string>(), a => a.Contains("INCOMPLETE SCOPE", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADelegateFolderWhoseNameHoldsASlash_IsScopedByItsWholeName_FromTheNamesOutlookAndTheWalkGive(bool includeSubfolders)
+    {
+        // Carried over from the Q99 follow-up: Archive > "2024/25" and Archive > 2024 > 25 print the same
+        // joined path. Outlook gives the folder a folder ID opens as its names, and the walk gives every
+        // folder's names beside its joined path, so the flat equality names "2024/25" and never "25".
+        ComFolderPathList paths = new ComFolderPathList(
+            new[] { "Archive", "Archive/2024/25", "Archive/2024/25/Q1", "Archive/2024", "Archive/2024/25" },
+            false,
+            false,
+            new IReadOnlyList<string>[]
+            {
+                new[] { "Archive" },
+                new[] { "Archive", "2024/25" },
+                new[] { "Archive", "2024/25", "Q1" },
+                new[] { "Archive", "2024" },
+                new[] { "Archive", "2024", "25" },
+            });
+        RecordingDelegateIndexClient index = new RecordingDelegateIndexClient(OwnerPrefix + "/1/" + DelegateStore);
+        using MailService service = new MailService(
+            new DirectGateway(FolderSession.Create(new ComFolderTree(Array.Empty<ComFolderInfo>()), paths)), null, index);
+
+        SearchOutcome outcome = service.Search(new SearchRequest
+        {
+            Query = "test",
+            FolderId = TestFolders.FolderIdOfNames(DelegateStore, "Archive", "2024/25"),
+            IncludeSubfolders = includeSubfolders,
+            Top = 25,
+            SnippetChars = 0,
+        });
+
+        Assert.Equal("delegate_folders", outcome.Scope!.Shape);
+        List<string> bounded = index.Statements
+            .Where(s => s.Contains("System.ItemFolderPathDisplay", StringComparison.Ordinal))
+            .ToList();
+        Assert.NotEmpty(bounded);
+        Assert.All(bounded, s => Assert.Contains("/" + DelegateStore + "/2024/25'", s, StringComparison.Ordinal));
+        Assert.All(bounded, s => Assert.DoesNotContain("/" + DelegateStore + "/25'", s, StringComparison.Ordinal));
+        Assert.Equal(includeSubfolders, bounded[0].Contains("/" + DelegateStore + "/Q1'", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheTruncationFlag_ChangesTheReport_NeverTheScope()
     {
@@ -426,7 +470,7 @@ public sealed class FolderWalkReportingTests
     /// The index of the owner's stores, which also holds - the branch this fixture exists for - the
     /// delegate's subtree, and whose reachability probe finds an item in whatever scope it names.
     /// </summary>
-    private sealed class DelegateIndexClient : StubIndexClient
+    private class DelegateIndexClient : StubIndexClient
     {
         private readonly string? _delegateScope;
 
@@ -451,6 +495,28 @@ public sealed class FolderWalkReportingTests
         protected override string ProbedItemUrl(string sql)
         {
             return (IndexRows.ScopeOf(sql) ?? string.Empty) + "/probed-item";
+        }
+    }
+
+    /// <summary>The same index, keeping every statement it was asked, so a test can read the predicates a search built.</summary>
+    private sealed class RecordingDelegateIndexClient : DelegateIndexClient
+    {
+        internal RecordingDelegateIndexClient(string delegateScope)
+            : base(new[] { OwnerPrefix }, delegateScope)
+        {
+        }
+
+        internal List<string> Statements { get; } = new List<string>();
+
+        public override IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(
+            string sql, int maxRows, int? commandTimeoutSeconds = null)
+        {
+            lock (Statements)
+            {
+                Statements.Add(sql);
+            }
+
+            return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
         }
     }
 
