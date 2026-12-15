@@ -53,8 +53,9 @@ namespace OutlookAI.Core.AddIn
     /// <b>Read first, write only where an entry differs.</b> One RegisterAI <c>status</c> run reads both
     /// apps, judged by the install folder alone; then each app gets at most one write, and only where its
     /// entry differs from the settings (<see cref="Plan"/>). A machine already as the settings say costs
-    /// that one read and nothing else - about 0.2 s, measured 2026-12-15 - and a second reconcile right
-    /// after the first writes nothing.
+    /// that one read and nothing else - measured 2026-12-15, about 0.2 s with only Claude Code looked at,
+    /// 0.7 to 0.9 s with Codex found, whose <c>codex mcp list</c> is most of it - and a second reconcile
+    /// right after the first writes nothing.
     /// </para>
     /// <para>
     /// <b>RegisterAI's rules stand.</b> An entry OutlookAI did not write is never touched, whatever the

@@ -25,7 +25,7 @@ namespace OutlookAI.TaskPane
     /// </para>
     /// <para>
     /// <b>Nothing here runs on the UI thread but the painting.</b> A reconcile runs RegisterAI, which reads
-    /// both apps in about 0.2 s and may take up to its own budget per write, so it goes to the thread pool
+    /// both apps in under a second and may take up to its own budget per write, so it goes to the thread pool
     /// and its answer comes back through <see cref="UiThread.Post"/>. A change made while one runs starts
     /// another once it is back, so the last one always wins.
     /// </para>

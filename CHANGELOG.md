@@ -59,7 +59,7 @@ its mailbox tests on, and change nothing you install.
   registered in Claude Code" and "Keep OutlookAI registered in the ChatGPT app", both on by default.
   Setup at every install and update, the add-in at every Outlook start, off Outlook's own thread, and
   Settings when a switch changes run one reconcile: RegisterAI, the maintainer's own registrar, which
-  ships with OutlookAI, reads both apps once, in about 0.2 s, and each app then gets a write only
+  ships with OutlookAI, reads both apps once, in under a second, and each app then gets a write only
   where its entry differs from the settings, so a machine already as they say is not written to.
   RegisterAI makes each change with the app's own command line (`claude mcp add`, `codex mcp add` and
   their `remove`), reads it back, and never edits an app's file itself. An absent entry is added,
@@ -2330,7 +2330,9 @@ its mailbox tests on, and change nothing you install.
   build from before the add-in referenced Core, every start reached `ADDIN-READY`, and the load times
   Outlook recorded differed more between two passes of one build than between the builds: 3.9 and
   4.6 s for the first start after an install and 0.8 to 1.7 s after it, against 4.2 and 5.9 s and 0.7
-  to 1.4 s (runbook section 2.3).
+  to 1.4 s (runbook section 2.3). Since 2026-12-15 RegisterAI writes the entry in Claude Code (Q250,
+  Q252): the add-in's writer and its question went, and `McpRegistrationDecision` and
+  `McpUserConfigTests` with them; `ComposeSurface` defines its park coordinates itself.
 
 - ♻️ **The add-in references OutlookAI.Core and may use one namespace of it (Q164, Q167).**
   Until now the add-in kept its own copies of logic the MCP server has in Core, because it did not
@@ -2788,9 +2790,11 @@ its mailbox tests on, and change nothing you install.
   through the headless tests, which counted 1 to 3 windows in two of eleven runs on 2026-11-18 and
   failed. Both rules now leave out the windows of comctl32's tooltip class, `tooltips_class32`, of
   WinForms' copy of it, which the add-in's pane uses, and of `SysShadow`, through one check in Core,
-  `McpRegistrationDecision.IsTooltipOrItsShadow`, and one read of a window's class,
+  `NativeWindows.IsTooltipOrItsShadow`, and one read of a window's class,
   `NativeWindows.ClassNameOf`, which the live tests' window listing uses too. That listing now also
-  names the tooltips the count skipped. T1 tests pin the classes and the add-in's rule. On
+  names the tooltips the count skipped. T1 tests pin the classes. The add-in's question, and its
+  rule with it, went on 2026-12-15 (Q250, Q252), when the check moved from beside it to
+  `NativeWindows`. On
   `OutlookAI-Indexed` on 2026-12-15, with the add-in built from the change, the draft, signature,
   headless and pane tests passed twice, 53 of 53 each. With the pane test's pointer moved away, as it
   stays, no tooltip came up. With that move taken out for one run, Outlook's tooltip, 94 by 18 pixels
@@ -3711,7 +3715,7 @@ its mailbox tests on, and change nothing you install.
   search options, where it arrives in full.
 
 - 🐛 **Text in OutlookAI Settings is no longer cut off at any display scale.**
-  The explanation under "Make available in all my Claude Code projects" lost its last words, and on
+  The explanation under the Claude Code registration switch lost its last words, and on
   a display scaled above 100% several other lines in the dialog were cut off too. Every wrapped line
   is now measured against the font actually in use and the dialog grows to fit it, so nothing is
   clipped at any display scale, and if it ever grew taller than your screen it scrolls instead of
