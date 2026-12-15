@@ -740,13 +740,16 @@ namespace OutlookAI.Core.Com
         /// <summary>Which rung of the resumption ladder produced this cursor: date, ordinal or restart.</summary>
         public string? Tier { get; }
 
-        /// <summary>Received date of the last item admitted from the cursor folder (tier <c>date</c> only).</summary>
+        /// <summary>
+        /// The whole second of the last item admitted from the cursor folder (tier <c>date</c> only). Whole seconds since
+        /// Q229 (a), 2026-11-30: the resume bound admits this entire second (<see cref="ScanDateCursor"/>).
+        /// </summary>
         public DateTime? DateCursorUtc { get; }
 
         /// <summary>
-        /// Items already admitted at exactly <see cref="DateCursorUtc"/> (tier <c>date</c>).
-        /// The date restriction on resume is inclusive, so without this set every item
-        /// sharing the cursor's instant would come back a second time.
+        /// Every item already returned within the second <see cref="DateCursorUtc"/> names (tier <c>date</c>), by this
+        /// page and by every earlier page whose cursor stood in the same second. The resume restriction admits that whole
+        /// second, so without this set each of them would come back a second time (Q229 (a)).
         /// </summary>
         public IReadOnlyList<string>? TieEntryIds { get; }
 
