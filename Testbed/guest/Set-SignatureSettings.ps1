@@ -50,7 +50,7 @@
          names, which Set-AccountSignature.ps1 takes too: list_signatures, for the folder, the profile and the
          account; manage_signature create for each signature of the plan, its HTML holding its own name, so a mail
          shows which went in; then manage_signature set_default for the hub account's own defaults. All before
-         step 3: manage_signature refuses a default change while a policy names one.
+         step 3: manage_signature refuses every write while a policy or a deployed setting names a default (Q228 (b)).
       3. Writes the plan's two registry values.
       4. Verifies through list_signatures and the registry: VERDICT: SET, exit 0, or VERDICT: NOT-SET with what is
          not as planned, exit 1.
