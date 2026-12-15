@@ -281,16 +281,16 @@ function Invoke-SelfTest {
     Start-SelfTest
 
     Write-Host '== which machines may be frozen =='
-    Assert-SelfTestEqual 'the indexed guest may' '' (Get-NeverFrozenReason 'OutlookAI-Indexed')
-    Assert-SelfTestEqual 'the unindexed guest may' '' (Get-NeverFrozenReason 'OutlookAI-Unindexed')
+    Assert-SelfTestEqual 'the indexed guest may' $null (Get-NeverFrozenReason 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'the unindexed guest may' $null (Get-NeverFrozenReason 'OutlookAI-Unindexed')
     Assert-SelfTestEqual 'the build VM never: its runner needs the host clock' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build')).Contains('within 2 s')
     Assert-SelfTestEqual 'the Exchange VM never: Microsoft 365 sign-in needs real time' $true ([string](Get-NeverFrozenReason 'OutlookAI-Exchange')).Contains('real time')
     Assert-SelfTestEqual 'the retired guest is not an Outlook test guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-TestVM')).Contains('not one of the two')
-    Assert-SelfTestEqual 'a clone of an Outlook guest may be verified' '' (Get-NeverFrozenReason 'OutlookAI-Indexed3')
+    Assert-SelfTestEqual 'a clone of an Outlook guest may be verified' $null (Get-NeverFrozenReason 'OutlookAI-Indexed3')
     Assert-SelfTestEqual 'against its source''s record' 'OutlookAI-Unindexed' (Get-FrozenRecordName 'OutlookAI-Unindexed3')
     Assert-SelfTestEqual 'and a source against its own' 'OutlookAI-Indexed' (Get-FrozenRecordName 'OutlookAI-Indexed')
     Assert-SelfTestEqual 'but never frozen on its own: it would part from that record' $true ([string](Get-NeverFrozenReason 'OutlookAI-Indexed3' -Making)).Contains('clone it again')
-    Assert-SelfTestEqual 'a source may be frozen' '' (Get-NeverFrozenReason 'OutlookAI-Unindexed' -Making)
+    Assert-SelfTestEqual 'a source may be frozen' $null (Get-NeverFrozenReason 'OutlookAI-Unindexed' -Making)
     Assert-SelfTestEqual 'a build VM''s clone is no Outlook guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build2')).Contains('not one of the two')
 
     Write-Host '== instants =='
