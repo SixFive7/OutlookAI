@@ -4238,11 +4238,92 @@ one-off `T2/LiveConfirmedLeftoverTests` (`-Filter 'Category=Live&Requires=Confir
 The item is now where an ordinary delete in Outlook puts it. Purging it from Deleted Items needs an
 EntryID the maintainer has not confirmed - its new one - so it waits for his decision (TODO.md); why the
 returned copy's `Delete()` did not purge is not established - a copy opened afresh by its new EntryID is
-the obvious next try, in the test account first.
+the obvious next try, in the test account first. (Both done on 2026-12-15, Q219 (a): below.)
 
-**The grace runs out again about 02:56 on 2026-12-18** (TODO.md). Past it every write test fails at its
-first item again; until a re-arm, a run narrows itself with `-FilterSuffix '&Writes=Nothing'`. A re-arm
-is the steps above; what follows the last of the two left is the maintainer's to decide.
+**Decision 220 (a): Office's grace re-armed a second time (2026-12-15).** The maintainer's order of
+that day: re-arm again before the grace runs out; make the runner read the licence and show the grace
+left in every summary, and run only the tests that write nothing once it is gone; and when the free
+re-arms are used up, a volume key (SPLA MAK) that he supplies - asked of him, and never obtained any
+other way (220 (c)). Under a lease, local times (UTC+1):
+
+1. 13:36, read over PowerShell Direct with the licence query of `Testbed/MEDIA.md`: `LicenseStatus` 2,
+   reason 0x4004F00C, `GracePeriodRemaining` 3,680 minutes - 2.56 days, to about 02:56 on 2026-12-18 as
+   recorded above - and two re-arms left of each count. Outlook had run since 11:58 on 2026-11-18, the VM
+   saved in between, and both accounts read `ExchangeConnectionMode` 400 after the 27 days saved.
+2. 13:36:52: `OSPPREARM.EXE`, no argument, elevated: exit 0, "Microsoft Office rearm successful." Read
+   again: `LicenseStatus` 2, 43,200 minutes - 30 days, to about 13:37 on 2027-01-14 - and **one re-arm
+   left** of each count.
+3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest,
+   and the one a run that names a checkpoint restores. No restart: Office was in its grace throughout,
+   and a run from the checkpoint restarts Windows and sets both .ost files aside anyway. **Never restore
+   `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
+
+**The last re-arm, about 2027-01-14, and after it a volume key** (TODO.md). The steps are those of
+2026-12-15, then a checkpoint `CP-12-OFFICE-REARMED-3` and the runner's resting checkpoint moved to it.
+The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
+supplies keeps Outlook creating items (220 (c)).
+
+**The runner reads the licence (decision 220 (a), built 2026-12-15).** `host/Invoke-LiveTierOnGuest.ps1`
+reads Office's licence on this VM in PREPARE, after the sign-in preflight and before the suite, with the
+query of `Testbed/MEDIA.md`, asked again for a minute while it returns no row. The summary's `licence` line
+gives the days of grace left, the day the grace ends (UTC) and the re-arms left, and summary.json's
+`officeLicence` the same. Past the grace - `LicenseStatus` 0 or 5, or a grace at 0 minutes - the run keeps
+to the tests that write nothing: its filter gets `&Writes=Nothing`, bracketed first when it holds an OR;
+the verdict no longer asks for the sweep a whole run must prove; and the summary's first line says
+NARROWED BY OFFICE'S LICENCE. A licence it could not read - no row - leaves the filter as it is, and the
+line says NOT READ. Runs 11 to 13 below read it live, in the grace: `licence    in Office's grace: 29.9
+day(s) left, to about 2027-01-14 12:37 UTC; 1 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)`. The
+narrowing past the grace has run only in the runner's `-SelfTest`, on the build VM: the grace has not run
+out since it was built.
+
+**The live runs of 2026-12-15** (`host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange`; results in
+`.work\guest-live-runs\<run>\` of the branch's worktree), all under one lease, which a host-side watcher held
+between the runs and handed to each:
+
+| Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | `85825f7`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
+| 12 | `d26300a`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
+| 13 | `8cd34f5`, the write filter narrowed to `LiveExchangeHubArtifactTests`, which writes nothing (the closing run) | carried forward, after the Q216 measurement of section 4.9 | 1 | 1 | 0 | 13 s | started by the run; no activation wizard |
+
+Run 13 closed the session: both accounts SIGNED-IN at `ExchangeConnectionMode` 700, the test account with no
+tagged item and no test folder, and the bystander with no tagged item - the first run since 2026-10-03 to find it so. Each of
+the three runs was narrowed, so none of them swept by its marker and the ledger holds them as not clean; the
+next whole run sweeps them as earlier runs, and run 13's check found nothing of theirs to take. The VM was
+saved and the lease released at 15:14.
+
+**Q219 (a): the leftover out of the bystander's Deleted Items (2026-12-15).** The maintainer's answer to
+Q219, (a): an agent reads the message's new ID, tries the purge on a test item in the test account first,
+then purges this one. In order:
+
+1. Read, READ-ONLY, at 13:37, before the re-arm's checkpoint and from the offline copy - both accounts in
+   `ExchangeConnectionMode` 400 after the 27 days saved: Sent Items one untagged item; Deleted Items five
+   items, one of them tagged - the pinned subject, a 70-byte long-term EntryID, received 2026-07-26 03:46,
+   7,240 bytes (run 10's read-back gave 7,312). That EntryID's SHA-256, `fea3c0de1d2e...`, is the new pin in
+   `T2/ConfirmedLeftover.cs`; the id itself stays on the guest.
+2. The purge was rebuilt as one path, `LiveOutlookTestMailer.PurgeFromDeletedItems`: the item opened afresh
+   from Deleted Items' own table - never the copy a move hands back - proven by its long-term EntryID AND its
+   exact subject and by its parent, deleted, and read back: no row left with its subject, and the folder one
+   item lighter (`DeletedItemsPurge.ReadsGone`). `T2/LiveConfirmedLeftoverTests` runs it on the bystander,
+   behind the leftover's own gate; `T2/LiveDeletedItemsPurgeTests` on the test account, behind the write
+   guard, and stays in the write run.
+3. Run 11, the trial, in the test account, two drafts of the run. The first was moved to Deleted Items and
+   `Delete()` called on the copy the move handed back, run 10's sequence: **Deleted Items still held its row,
+   under the moved copy's own id** - run 10's failure, reproduced. The second was moved there too and purged
+   by the new path: read back gone, no row with its subject, Deleted Items 2 -> 1. The test's cleanup, the
+   sweep's own path, which takes items from the folder's Items collection, then deleted the first: 1
+   deletion, nothing of the test left. The count tripwire: 0 failures, 0 notes.
+4. Read again, READ-ONLY, after run 11's fresh download, both accounts at 700: Deleted Items seven items, one
+   tagged, its id still hashing to the pin, received and size as in step 1.
+5. Run 12, on the bystander: **purged from Deleted Items; read back gone, no row with its subject, no other
+   tagged row, Deleted Items 7 -> 6**, and the bystander's tagged items in the folders the sweep covers 1 ->
+   0. The count tripwire: 0 failures and one note, `churn: ... 'Deleted Items (self-pruning)' 7 -> 6 (-1)`;
+   every other folder of the bystander unchanged. Exchange keeps the item in the mailbox's hidden
+   Recoverable Items folder for its retention period; nothing of the live tier is left in the bystander.
+
+So on this cached Exchange store, `Delete()` on the object `Move` hands back leaves the item where the move
+put it, under the same id, and the item opened afresh from the folder goes at once. Why Outlook does that is
+not established.
 
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
@@ -4978,6 +5059,42 @@ store has the 28-character S ID; one mailbox in two entries is listed and resolv
 entry, and `outlook_health` calls the online one a second view (decision 207 (b)); a folder without a record
 key is no folder; and the locator matches an item without a `ReceivedTime` on its `CreationTime`, nearest
 first.
+
+**The cold read, and a read with the server cut (Q216 (5), 2026-12-15, stream E2).** Decided on the
+maintainer's behalf on 2026-11-30, (1) then (5): the exception for an Outlook that says it is offline or
+disconnected stays, and a cold read is measured at the next session that restarts Outlook anyway. The probe
+gained `-StartWithNoWindow` - with no Outlook running, it starts one through the class factory, as
+`OutlookAutomation.CreateApplication` does, logs on to the default profile as `OutlookComSession` does, waits
+for the store list to stand still, and times each store's first top-folder read - and `-HostCut <folder>`, a
+read with the server unreachable: between two markers in that folder, the host disconnects the VM's network
+adapter. After runs 11 and 12 of section 4.4a, under the same lease: a graceful restart
+(`host/Restart-Guest.ps1 -Execute`), 240 s of uptime, Defender brought up to date, then the probe in session 1
+at `-RunLevel Limited`, `-Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`, READ-ONLY. (A first
+attempt a minute earlier never started: the guest-side job that runs the probe's task met the guest's script
+policy. No Outlook was started and nothing cut or read, and the second attempt ran on the same restart.)
+
+1. **The start.** The class factory started Outlook with no window - no explorer - in 4.3 s. Both accounts
+   read `ExchangeConnectionMode` 400 at first and 700 once the store list had stood still: all three stores
+   from the first reading, 21 readings a second apart.
+2. **The cold read**, each store's first `GetRootFolder()` and `EntryID` in an Outlook that had opened no
+   folder: store 3, the online automapped entry, **2.2 ms**, and the reads `GetStoreDetails` always makes before
+   it 2.6 ms; store 2 3.0 ms; store 1 42.4 ms, the probe process's first call. Later passes 2.0-2.7 ms.
+3. **The cut.** The host disconnected the adapter and signalled the probe within a second. Outlook did not
+   notice in the two seconds the reads took: the namespace and both accounts still read 700, not offline.
+   Store 3's top folder read in **2.4 ms**, later passes 2.5-3.0 ms, every other store 2.1-3.8 ms. No read
+   waited.
+4. **The reconnect.** The adapter was connected again two seconds after the cut, and the guest reached the
+   server's port 443 a second later. By then Outlook had noticed: both accounts read 400, and the reads took
+   1.1-1.9 ms. The Outlook with no window ended once the probe released it; run 13 of section 4.4a started
+   Outlook again, and its sign-in preflight passed.
+
+**What it means.** On this VM the store list's read of an online entry's top folder costs what a cached
+store's does, cold and with the server cut, and never waits: the 26 s above belong to `GetFolderFromID` of an
+id no folder has. Both reads were local - with the wire cut, no round trip to the server answers in 2.4 ms -
+and this VM's one online entry is the automapped twin of the cached test mailbox, whose folder ids open in the
+cached entry (above). So what an online-only mailbox with no cached twin pays, such as a shared mailbox
+Outlook does not cache, is still not measured; the shared test mailbox of Q109 is where it can be (TODO.md).
+The exception stays as built.
 
 ### 4.10 Waiting runs that ask Hyper-V nothing - every testbed VM, 2026-11-18
 

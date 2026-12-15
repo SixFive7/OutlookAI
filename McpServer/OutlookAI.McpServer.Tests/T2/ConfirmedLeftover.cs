@@ -5,9 +5,9 @@ using System.Text;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The one write the Exchange VM's bystander mailbox ever gets (Q138): the one item carrying the live-tier tag
-/// that the workstation years left in its Sent Items, removed after the maintainer confirmed it by its EntryID
-/// (2026-11-18). Nothing else in that mailbox is ever written - by this or by anything.
+/// The one write the Exchange VM's bystander mailbox ever gets (Q138, Q219): the one item carrying the live-tier tag
+/// that the workstation years left in it, purged after the maintainer confirmed it by its EntryID. Nothing else in
+/// that mailbox is ever written - by this or by anything.
 /// <para>
 /// <b>What selects it: its EntryID AND its subject, both exactly</b> - AGENTS.md, Mailbox Safety rule 2, an
 /// EntryID allowlist AND an ordinal tag match. The EntryID is pinned by its SHA-256, so that this public
@@ -17,12 +17,17 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// judged by <see cref="IsTheItem"/>.
 /// </para>
 /// <para>
-/// <b>How it goes</b> (<see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/>): moved to the store's own
-/// Deleted Items, the copy the move hands back checked again (<see cref="RefusalForMovedCopy"/>), then deleted
-/// there, which takes it out of the owner's sight; Exchange keeps it in the hidden Recoverable Items folder for
-/// its retention period. Only on the Exchange VM's test-account profile, only in its one declared bystander
-/// (<see cref="RefusalFor"/>), and only inside the suite, whose count tripwire censuses the bystander item by
-/// item around it and accepts this item's departure and no other (<see cref="ConfirmedRemovals"/>).
+/// <b>Where it is, and how it goes.</b> The maintainer confirmed it in the bystander's Sent Items on 2026-11-18
+/// (Q138). Run 10 of that day moved it to the same store's Deleted Items and called Delete() on the copy the move
+/// handed back, which did not purge it (Docs/live-tier-on-the-vm.md section 4.4a). In Deleted Items it has another
+/// EntryID, read on 2026-12-15 and pinned on his go of that day (Q219 (a)).
+/// <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/> purges it from there: the item opened afresh from the
+/// folder's own table, proven to be this item in Deleted Items, deleted - which takes it out of the owner's sight;
+/// Exchange keeps it in the hidden Recoverable Items folder for its retention period - and read back gone, with
+/// Deleted Items holding one item fewer (<see cref="DeletedItemsPurge.ReadsGone"/>). The same purge is tried on an
+/// item of the run in the test account's Deleted Items first (T2/LiveDeletedItemsPurgeTests). Only on the Exchange
+/// VM's test-account profile, only in its one declared bystander, only from Deleted Items (<see cref="RefusalFor"/>,
+/// <see cref="Create"/>), and only inside the suite, whose count tripwire censuses the bystander around it.
 /// </para>
 /// </summary>
 public sealed class ConfirmedLeftover
@@ -35,21 +40,27 @@ public sealed class ConfirmedLeftover
         EntryIdSha256 = entryIdSha256;
     }
 
+    /// <summary><c>OlDefaultFolders</c>' Deleted Items: the one folder a confirmed leftover is purged from.</summary>
+    public const int DeletedItemsFolderId = 3;
+
     /// <summary>
-    /// Q138's leftover: in the bystander's Sent Items, sent 2026-07-26 by a live run on the maintainer's
-    /// workstation, found by the Exchange VM's read-only count on 2026-10-03, and confirmed by the maintainer
-    /// on 2026-11-18 by its 70-byte EntryID, whose SHA-256 this is.
+    /// Q138's leftover, sent 2026-07-26 by a live run on the maintainer's workstation, found in the bystander's Sent
+    /// Items by the Exchange VM's read-only count on 2026-10-03, and confirmed there by the maintainer on 2026-11-18
+    /// by its 70-byte EntryID (SHA-256 e9c3c7c43ba9...). Run 10 moved it to Deleted Items that day, where it answers
+    /// with another 70-byte EntryID, read on 2026-12-15 under his answer to Q219 of that day, (a): an agent reads the
+    /// message's new ID, tries the purge on a test item in the test account first, then purges this one. This is that
+    /// id's SHA-256.
     /// </summary>
     public static ConfirmedLeftover Q138 { get; } = Create(
         "Q138",
-        defaultFolderId: 5,
+        defaultFolderId: DeletedItemsFolderId,
         subject: "[OutlookAI-McpTest] d3994a2ad25309442 d39 move seed",
-        entryIdSha256: "e9c3c7c43ba9729ba939b22fb0ab401b9c4ce2af07a8ac828ff2afb3711033fe");
+        entryIdSha256: "fea3c0de1d2e709084c989ee41fbc26db47fc452f88104f2023482f4e13442e7");
 
     /// <summary>The decision that confirmed it.</summary>
     public string Decision { get; }
 
-    /// <summary>The <c>OlDefaultFolders</c> number of the folder it was confirmed in (5, Sent Items).</summary>
+    /// <summary>The <c>OlDefaultFolders</c> number of the folder it was confirmed in: always Deleted Items, 3.</summary>
     public int DefaultFolderId { get; }
 
     /// <summary>Its subject, exactly.</summary>
@@ -60,13 +71,20 @@ public sealed class ConfirmedLeftover
 
     /// <summary>
     /// A pin, refused unless the subject starts with the live-tier tag - an item without it is not test data -
-    /// and the hash is a SHA-256 in lower-case hex.
+    /// the hash is a SHA-256 in lower-case hex, and the folder is Deleted Items: the purge takes an item out of
+    /// that folder alone, and a move into it is the step whose copy run 10 could not purge.
     /// </summary>
     public static ConfirmedLeftover Create(string decision, int defaultFolderId, string subject, string entryIdSha256)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(decision);
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(entryIdSha256);
+        if (defaultFolderId != DeletedItemsFolderId)
+        {
+            throw new ArgumentException("A confirmed leftover is pinned in Deleted Items (" + DeletedItemsFolderId.ToString(CultureInfo.InvariantCulture)
+                + "), the one folder it is purged from; folder " + defaultFolderId.ToString(CultureInfo.InvariantCulture) + " is refused.", nameof(defaultFolderId));
+        }
+
         if (!subject.StartsWith(LiveOutlookTestMailer.SubjectTag, StringComparison.Ordinal))
         {
             throw new ArgumentException("A confirmed leftover's subject must start with " + LiveOutlookTestMailer.SubjectTag
@@ -168,38 +186,6 @@ public sealed class ConfirmedLeftover
         return null;
     }
 
-    /// <summary>
-    /// Whether the copy the move into Deleted Items handed back is still this item - the same subject,
-    /// ordinally, in that store's Deleted Items, under a new EntryID that was read - before it is deleted
-    /// there. Null when it is.
-    /// </summary>
-    public string? RefusalForMovedCopy(string? movedEntryId, string? movedSubject, bool inDeletedItems, string originalEntryId)
-    {
-        ArgumentNullException.ThrowIfNull(originalEntryId);
-        string prefix = "REFUSING to delete the moved copy of " + Decision + "'s confirmed leftover from Deleted Items: ";
-        if (string.IsNullOrWhiteSpace(movedEntryId))
-        {
-            return prefix + "the move handed back no EntryID to delete it by.";
-        }
-
-        if (!string.Equals(movedSubject, Subject, StringComparison.Ordinal))
-        {
-            return prefix + "the moved copy's subject is not the confirmed subject.";
-        }
-
-        if (!inDeletedItems)
-        {
-            return prefix + "the moved copy is not in the store's Deleted Items.";
-        }
-
-        if (string.Equals(movedEntryId.Trim(), originalEntryId.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            return prefix + "its EntryID did not change with the move, so it cannot be told from the original.";
-        }
-
-        return null;
-    }
-
     /// <summary>One line for a log: the decision, the folder, the subject, and the hash's first twelve characters.</summary>
     public string Describe()
     {
@@ -227,30 +213,64 @@ public enum ConfirmedLeftoverOutcome
 /// <param name="OtherTagged">Tagged rows that are not the item - read, never touched.</param>
 public sealed record ConfirmedLeftoverSelection(ConfirmedLeftoverOutcome Outcome, string? EntryId, int OtherTagged);
 
-/// <summary>What <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/> did, content-free.</summary>
-/// <param name="Removed">True when this call moved the item to Deleted Items and deleted it there.</param>
-/// <param name="Gone">True when, read back afterwards, no row of its folder is the item and no row of Deleted Items carries its subject.</param>
-/// <param name="OtherTaggedInFolder">Tagged rows of its folder that are not the item - read, never touched.</param>
-/// <param name="CopiesInDeletedItems">Rows of Deleted Items carrying its subject, read back at the end.</param>
-public sealed record ConfirmedLeftoverRemoval(bool Removed, bool Gone, int OtherTaggedInFolder, int CopiesInDeletedItems)
+/// <summary>
+/// What a purge from a store's Deleted Items did, content-free: <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/>
+/// in the bystander, and <see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/> on an item of the run in the
+/// test account.
+/// </summary>
+/// <param name="Present">True when exactly one row of Deleted Items was the pinned item before the purge.</param>
+/// <param name="Purged">True when this call deleted it there.</param>
+/// <param name="Gone">The read-back verdict, <see cref="ReadsGone"/>.</param>
+/// <param name="OtherTagged">Tagged rows of Deleted Items that are not the item, read back at the end - read, never touched.</param>
+/// <param name="RowsWithSubjectAfter">Rows of Deleted Items carrying the item's subject, read back at the end.</param>
+/// <param name="ItemsBefore">Deleted Items' item count just before the delete; -1 when nothing was purged.</param>
+/// <param name="ItemsAfter">Its item count after the delete; -1 when nothing was purged.</param>
+public sealed record DeletedItemsPurge(bool Present, bool Purged, bool Gone, int OtherTagged, int RowsWithSubjectAfter, int ItemsBefore, int ItemsAfter)
 {
-    /// <summary>One line for the test's output.</summary>
-    public string Describe(ConfirmedLeftover leftover)
+    /// <summary>
+    /// Whether the item reads back gone: no row of Deleted Items is the item or carries its subject - and, after a
+    /// purge, the folder holds exactly one item fewer, so that the delete took that one item out and left no copy of
+    /// it there. Pure.
+    /// </summary>
+    public static bool ReadsGone(bool purged, ConfirmedLeftoverOutcome after, int rowsWithSubjectAfter, int itemsBefore, int itemsAfter)
     {
-        ArgumentNullException.ThrowIfNull(leftover);
-        string what = Removed ? "moved to Deleted Items and deleted there" : "not present - nothing removed";
-        return leftover.Describe() + ": " + what + "; read back: gone=" + Gone + ", other tagged in its folder="
-            + OtherTaggedInFolder.ToString(CultureInfo.InvariantCulture) + ", copies in Deleted Items="
-            + CopiesInDeletedItems.ToString(CultureInfo.InvariantCulture) + ".";
+        bool noRow = after == ConfirmedLeftoverOutcome.NotPresent && rowsWithSubjectAfter == 0;
+        return purged ? noRow && itemsBefore >= 1 && itemsAfter == itemsBefore - 1 : noRow;
+    }
+
+    /// <summary>One line for a test's output.</summary>
+    public string Describe(ConfirmedLeftover pin)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        string what = Purged ? "purged from Deleted Items" : Present ? "found in Deleted Items, not purged" : "not in Deleted Items - nothing purged";
+        string counts = Purged
+            ? ", Deleted Items " + ItemsBefore.ToString(CultureInfo.InvariantCulture) + " -> " + ItemsAfter.ToString(CultureInfo.InvariantCulture) + " item(s)"
+            : string.Empty;
+        return pin.Describe() + ": " + what + "; read back: gone=" + Gone + ", other tagged rows there="
+            + OtherTagged.ToString(CultureInfo.InvariantCulture) + ", rows with its subject="
+            + RowsWithSubjectAfter.ToString(CultureInfo.InvariantCulture) + counts + ".";
     }
 }
+
+/// <summary>
+/// What <see cref="LiveOutlookTestMailer.MoveTaggedItemToDeletedItems"/> did with an item of the run, content-free but for
+/// the ids, which the test compares and never prints.
+/// </summary>
+/// <param name="MovedEntryId">The EntryID of the copy the move handed back.</param>
+/// <param name="EntryIdsInDeletedItems">
+/// The long-term EntryIDs of the rows of Deleted Items carrying the item's subject, read afresh after the move - and
+/// after the Delete() on the moved copy, when that was asked for.
+/// </param>
+public sealed record DeletedItemsMove(string? MovedEntryId, IReadOnlyList<string?> EntryIdsInDeletedItems);
 
 /// <summary>
 /// The confirmed removals this process made, by store and the id the census knows each item by - written by
 /// <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/> alone, once the item reads back gone.
 /// The count tripwire reads it (<see cref="StoreCountTripwire.Evaluate"/>): such an item's departure from its
 /// folder is noted, not failed, and only when the census found it TAGGED; every other departure fails exactly
-/// as before. The artifact sweep's pre-run counts of the read-only stores come down by it too
+/// as before. Deleted Items, where the leftover now is, is a folder the census counts and never fails a departure
+/// from, so there the read-back of the purge itself is the proof (<see cref="DeletedItemsPurge.ReadsGone"/>). The
+/// artifact sweep's pre-run counts of the read-only stores come down by it too
 /// (<see cref="LiveArtifactBaseline.AdjustedFor"/>).
 /// </summary>
 public static class ConfirmedRemovals
