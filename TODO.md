@@ -393,25 +393,20 @@
   promotions; 130-646 ms in stage 1); every later draft in that process, from any session, reads its
   editor directly and shows nothing (152 of 152). On the test guests the window took neither the
   foreground (GetForegroundWindow, every 10 ms) nor a key from a person typing in another program, but
-  their foreground lock time-out never runs out (2147483647 ms): on a machine with Windows' default of
-  200 s, after 200 s without input, whether it takes the foreground is unmeasured.
+  their foreground lock time-out never runs out (2147483647 ms). With Windows' default of 200 s in
+  effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
+  foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
+  Outlook window; four trials arranged like that one, two of them with the person's program in a
+  process of its own, did not repeat it. Q223 went back to the maintainer with the ways below, since
+  the measurement showed a real loss; this item goes when he has answered.
   `ComposeSurface.PromoteForWordEditor` parks the window off-screen before `Activate()`, and
   `Activate()` puts it back where Outlook keeps it. Untried ways to keep that one moment off the
   screen: set `Inspector.Left` and `Top` through the object model before `Activate()` (Outlook may
   place the window where its own properties say rather than where Windows was told), or
   `Inspector.WindowState` minimized; each needs a Q149-style cell measuring the window shown and the
-  editor had.
-
-- [ ] **Decide what Q211 (b)'s measurement changes: with a signature, a draft's text takes the
-  signature's spacing.** Measured 2026-11-18 (`Docs/research/q149-draft-text`, stage 4): text typed in
-  Outlook's own compose window is Word's "Normal" style, 0 pt before and after, a paragraph per line,
-  in a new mail, a reply and a forward. The product's drafts match it in style and spacing without a
-  signature. With one, the text and the blank line after it are "Normal (Web)", 5 pt before and after,
-  because the text goes in at the start of the signature's first paragraph and takes its format. The
-  product also writes the text's lines as soft line breaks in one paragraph. Options: give the
-  inserted text the document's "Normal" style once it is in; insert the text before the signature
-  rather than into it; write a paragraph per line as well; or leave it. The maintainer decides
-  (Q211).
+  editor had. Or no promotion at all: a shown but parked Outlook main window as the pin, under which
+  every draft reads its editor directly (P3, P5, P7: 26 of 26), its cost an Outlook taskbar button
+  while agents draft and a display whose own effect on the focus is unmeasured (P9d, not run).
 
 - [ ] **Let the count tripwire's census read a table date by its column spelling too.**
   `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every

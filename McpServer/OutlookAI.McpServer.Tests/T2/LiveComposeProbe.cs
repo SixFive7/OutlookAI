@@ -534,6 +534,9 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private const uint WmClose = 0x0010;
     private const uint WmDestroy = 0x0002;
     private const uint WmChar = 0x0102;
+    private const uint WmActivate = 0x0006;
+    private const uint WmKillFocus = 0x0008;
+    private const uint WmActivateApp = 0x001C;
     private const uint InputKeyboard = 1;
     private const uint KeyEventKeyUp = 0x0002;
     private const uint KeyEventUnicode = 0x0004;
@@ -545,6 +548,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private readonly object _gate = new();
     private readonly List<(long Ms, bool Holder, string What)> _foreground = new();
     private readonly List<(long Ms, bool Holder, string What)> _sampled = new();
+    private readonly List<(long Ms, IntPtr Window)> _sampledWindows = new();
     private Thread? _sampler;
     private volatile bool _closing;
     private WndProc? _proc;
@@ -557,6 +561,10 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private int _sent;
     private int _skipped;
     private int _failed;
+    private IntPtr _alsoTypeInto;
+    private int _deactivated;
+    private int _lostFocus;
+    private int _appDeactivated;
     private int _sentWhileOutlookForeground;
     private int _sentWhileOutlookFocus;
     private string? _skippedTo;
@@ -584,6 +592,56 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     /// <summary>True when the holder's window exists.</summary>
     public bool Created => _hwnd != IntPtr.Zero;
+
+    /// <summary>The holder's window.</summary>
+    public IntPtr Window => _hwnd;
+
+    /// <summary>
+    /// How long since <paramref name="mark"/> the 10 ms poll found another window than <paramref name="window"/> in the
+    /// foreground - the person's window when it is not the holder's but a program of its own (P9c). The window is taken to
+    /// have had the foreground at the mark when the poll's last answer before it named it.
+    /// </summary>
+    public long SampledAwayFrom(IntPtr window, long mark)
+    {
+        lock (_gate)
+        {
+            bool startsOn = true;
+            foreach ((long ms, IntPtr seen) in _sampledWindows)
+            {
+                if (ms < mark)
+                {
+                    startsOn = seen == window;
+                }
+            }
+
+            long away = 0;
+            long? leftAt = startsOn ? null : mark;
+            foreach ((long ms, IntPtr seen) in _sampledWindows)
+            {
+                if (ms < mark)
+                {
+                    continue;
+                }
+
+                if (seen != window && leftAt == null)
+                {
+                    leftAt = ms;
+                }
+                else if (seen == window && leftAt != null)
+                {
+                    away += ms - leftAt.Value;
+                    leftAt = null;
+                }
+            }
+
+            if (leftAt != null)
+            {
+                away += _since.ElapsedMilliseconds - leftAt.Value;
+            }
+
+            return away;
+        }
+    }
 
     /// <summary>True when the holder's window is the foreground window now.</summary>
     public bool HasForeground => _hwnd != IntPtr.Zero && TestWin32.GetForegroundWindow() == _hwnd;
@@ -698,7 +756,17 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// </summary>
     public void StartTyping(int intervalMs)
     {
+        StartTyping(intervalMs, IntPtr.Zero);
+    }
+
+    /// <summary>
+    /// <see cref="StartTyping(int)"/>, typing also into <paramref name="alsoInto"/> while it has the foreground - the window
+    /// of a program of its own standing in for the person's (P9f), so that program receives the person's last input.
+    /// </summary>
+    public void StartTyping(int intervalMs, IntPtr alsoInto)
+    {
         _ = StopTyping();
+        _alsoTypeInto = alsoInto;
         Interlocked.Exchange(ref _received, 0);
         _sent = 0;
         _skipped = 0;
@@ -825,7 +893,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
         while (_typing)
         {
             IntPtr foreground = TestWin32.GetForegroundWindow();
-            if (foreground == IntPtr.Zero || (foreground != _hwnd && Q149Native.OutlookClassOf(foreground) == null))
+            if (foreground == IntPtr.Zero
+                || (foreground != _hwnd && (_alsoTypeInto == IntPtr.Zero || foreground != _alsoTypeInto) && Q149Native.OutlookClassOf(foreground) == null))
             {
                 _skipped++;
                 _skippedTo ??= foreground == IntPtr.Zero ? "none" : Q149Native.Describe(foreground);
@@ -869,6 +938,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
                     if (_sampled.Count < 4000)
                     {
                         _sampled.Add((at, now == _hwnd, what));
+                        _sampledWindows.Add((at, now));
                     }
                 }
             }
@@ -877,8 +947,29 @@ internal sealed class Q149ForegroundHolder : IDisposable
         }
     }
 
+    /// <summary>
+    /// The holder's own view of losing the foreground (Q223 (b)), counted since it was made: Windows deactivated its window
+    /// (WM_ACTIVATE, WA_INACTIVE), took the keyboard focus from it (WM_KILLFOCUS), and told it another program became the
+    /// active one (WM_ACTIVATEAPP, FALSE). What decides between Windows announcing a foreground change and making it.
+    /// </summary>
+    public (int Deactivated, int LostFocus, int AppDeactivated) Deactivations =>
+        (Volatile.Read(ref _deactivated), Volatile.Read(ref _lostFocus), Volatile.Read(ref _appDeactivated));
+
     private IntPtr Proc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
     {
+        if (message == WmActivate && (wParam.ToInt64() & 0xFFFF) == 0)
+        {
+            Interlocked.Increment(ref _deactivated);
+        }
+        else if (message == WmKillFocus)
+        {
+            Interlocked.Increment(ref _lostFocus);
+        }
+        else if (message == WmActivateApp && wParam == IntPtr.Zero)
+        {
+            Interlocked.Increment(ref _appDeactivated);
+        }
+
         if (message == WmChar && wParam == (IntPtr)TypedKey)
         {
             Interlocked.Increment(ref _received);
@@ -1450,6 +1541,261 @@ internal sealed class Q149WindowWatch : IDisposable
     }
 }
 
+/// <summary>
+/// Q223 (b), decided on the maintainer's behalf on 2026-11-30: Windows' default foreground lock time-out, 200 s, in effect
+/// for one cell, where the test machines have one that never runs out (2147483647 ms). Set for this session only
+/// (<see cref="Q149Native.SetForegroundLockTimeoutMs"/>), once the holder has the foreground - Windows refuses the call
+/// to a process that may not set it - read back, and put back as it was when the cell ends, or earlier through
+/// <see cref="Restore"/>. Its facts go on the cell's lock line: the profile's value, the value in effect before, what was
+/// asked, what Windows read back, and what was put back.
+/// </summary>
+internal sealed class Q149ForegroundLock : IDisposable
+{
+    private readonly Q149ForegroundHolder _holder;
+    private readonly Q149Attempt _record;
+    private readonly Action<Q149Attempt> _write;
+    private readonly long? _original;
+    private bool _restored;
+    private bool _written;
+
+    private Q149ForegroundLock(Q149ForegroundHolder holder, Q149Attempt record, Action<Q149Attempt> write, long? original)
+    {
+        _holder = holder;
+        _record = record;
+        _write = write;
+        _original = original;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="milliseconds"/> in effect, or throws - after putting the old value back - when Windows does not
+    /// read it back: the cell would otherwise measure the test machine's own lock and call it Windows' default.
+    /// </summary>
+    public static Q149ForegroundLock Set(Q149ForegroundHolder holder, uint milliseconds, Q149Attempt record, Action<Q149Attempt> write)
+    {
+        bool holderHad = holder.TakeForeground();
+        long? before = Q149Native.ForegroundLockTimeoutMs();
+        bool set = Q149Native.SetForegroundLockTimeoutMs(milliseconds, out int error);
+        long? readBack = Q149Native.ForegroundLockTimeoutMs();
+        record.Set("lockInTheProfile", Q149Native.ForegroundLockTimeoutInTheProfile()?.ToString())
+            .Set("lockBeforeMs", before)
+            .Set("lockAskedMs", (long)milliseconds)
+            .Set("lockSet", set)
+            .Set("lockSetError", set ? null : error)
+            .Set("lockReadBackMs", readBack)
+            .Set("holderHadForegroundWhenSet", holderHad);
+        Q149ForegroundLock scope = new(holder, record, write, before);
+        if (readBack != milliseconds)
+        {
+            scope.Dispose();
+            throw new InvalidOperationException(string.Format(
+                CultureInfo.InvariantCulture,
+                "Q223 (b): Windows did not take a foreground lock time-out of {0} ms (read back {1}, error {2}), so the cell would measure the test machine's own lock.",
+                milliseconds,
+                readBack?.ToString(CultureInfo.InvariantCulture) ?? "nothing",
+                error));
+        }
+
+        return scope;
+    }
+
+    /// <summary>Puts the test machine's own lock back now; the line is written when the cell ends.</summary>
+    public void Restore()
+    {
+        if (_restored)
+        {
+            return;
+        }
+
+        _restored = true;
+        bool holderHad = _holder.TakeForeground();
+        bool restored = _original != null && Q149Native.SetForegroundLockTimeoutMs((uint)_original.Value, out _);
+        _record.Set("lockRestored", restored)
+            .Set("lockRestoredMs", Q149Native.ForegroundLockTimeoutMs())
+            .Set("holderHadForegroundWhenRestored", holderHad);
+    }
+
+    public void Dispose()
+    {
+        Restore();
+        if (!_written)
+        {
+            _written = true;
+            _write(_record);
+        }
+    }
+}
+
+/// <summary>
+/// Q223 (b)'s positive control: a program of its own - Windows PowerShell showing a small window - that asks Windows to
+/// put its window in the foreground (<c>SetForegroundWindow</c>) each time it is signalled, and says what Windows
+/// answered and whether its window then had the foreground. Started before the foreground holder exists, so it holds no
+/// right a program started by the foreground one gets. It sends no input and touches no mail; its script, signals and
+/// answers are in a folder of its own under the guest's temporary folder, and the guest's checkpoint takes them back.
+/// </summary>
+internal sealed class Q149ForegroundRequester : IDisposable
+{
+    private const string Script = @"param([string]$Dir)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Q223Foreground { [DllImport(""user32.dll"")] public static extern bool SetForegroundWindow(IntPtr window); [DllImport(""user32.dll"")] public static extern IntPtr GetForegroundWindow(); }'
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Q223 requester'
+$form.StartPosition = 'Manual'
+$form.Left = 420
+$form.Top = 40
+$form.Width = 320
+$form.Height = 120
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 50
+$script:deactivated = 0
+$script:activated = 0
+$form.Add_Deactivate({ $script:deactivated++ })
+$form.Add_Activated({ $script:activated++ })
+$timer.Add_Tick({
+    $request = Join-Path $Dir 'request.txt'
+    if (Test-Path -LiteralPath $request) {
+        $kind, $id = (Get-Content -LiteralPath $request -Raw).Trim().Split(' ')
+        Remove-Item -LiteralPath $request
+        if ($kind -eq 'stats') {
+            $mine = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
+            Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $script:deactivated + ' ' + $script:activated + ' ' + $mine)
+        }
+        else {
+            $returned = [Q223Foreground]::SetForegroundWindow($form.Handle)
+            Start-Sleep -Milliseconds 300
+            $got = [Q223Foreground]::GetForegroundWindow() -eq $form.Handle
+            Set-Content -LiteralPath (Join-Path $Dir ('answer-' + $id + '.txt')) -Value ('' + $returned + ' ' + $got)
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $Dir 'quit.txt')) {
+        $timer.Stop()
+        $form.Close()
+    }
+})
+$form.Add_Shown({
+    Set-Content -LiteralPath (Join-Path $Dir 'shown.txt') -Value $form.Handle.ToInt64()
+    $timer.Start()
+})
+[System.Windows.Forms.Application]::Run($form)
+";
+
+    private readonly string _dir;
+    private readonly Process _process;
+
+    private Q149ForegroundRequester(string dir, Process process, IntPtr window)
+    {
+        _dir = dir;
+        _process = process;
+        Window = window;
+    }
+
+    /// <summary>The requester's window.</summary>
+    public IntPtr Window { get; }
+
+    /// <summary>The requester's process, which the test host hands the foreground to (<c>AllowSetForegroundWindow</c>).</summary>
+    public int ProcessId => _process.Id;
+
+    /// <summary>Starts the requester and waits until its window shows; throws when it does not within <paramref name="timeout"/>.</summary>
+    public static Q149ForegroundRequester Start(TimeSpan timeout)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-Q223-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string script = Path.Combine(dir, "requester.ps1");
+        File.WriteAllText(script, Script, new UTF8Encoding(true));
+        ProcessStartInfo start = new("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (string argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-Sta", "-File", script, "-Dir", dir })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("Q223 (b): the requester did not start.");
+        string shown = Path.Combine(dir, "shown.txt");
+        Stopwatch waited = Stopwatch.StartNew();
+        while (!File.Exists(shown))
+        {
+            if (waited.Elapsed > timeout || process.HasExited)
+            {
+                string why = process.HasExited ? "it ended with exit code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) : "no window within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                process.Dispose();
+                throw new InvalidOperationException("Q223 (b): the requester showed no window: " + why + ".");
+            }
+
+            Thread.Sleep(100);
+        }
+
+        Thread.Sleep(200);
+        long handle = long.Parse(File.ReadAllText(shown).Trim(), CultureInfo.InvariantCulture);
+        return new Q149ForegroundRequester(dir, process, new IntPtr(handle));
+    }
+
+    /// <summary>
+    /// Signals the requester to ask for the foreground and waits for its answer: what SetForegroundWindow returned and
+    /// whether its window had the foreground 300 ms later. Null fields and a failure when no answer came in time.
+    /// </summary>
+    public (bool? Returned, bool? Got, string? Failure) Request(int id, TimeSpan timeout)
+    {
+        string[]? parts = Ask("take", id, timeout);
+        return parts == null
+            ? (null, null, "no answer within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s")
+            : parts.Length == 2
+                ? (bool.Parse(parts[0]), bool.Parse(parts[1]), null)
+                : (null, null, "an answer of another shape: " + string.Join(" ", parts));
+    }
+
+    /// <summary>
+    /// The requester's own view, read without changing anything: how often its window was deactivated and activated since
+    /// it started, and whether it has the foreground now. Null when it did not answer in time.
+    /// </summary>
+    public (int Deactivated, int Activated, bool Mine)? Stats(int id, TimeSpan timeout)
+    {
+        string[]? parts = Ask("stats", id, timeout);
+        return parts is { Length: 3 }
+            ? (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), bool.Parse(parts[2]))
+            : null;
+    }
+
+    private string[]? Ask(string kind, int id, TimeSpan timeout)
+    {
+        string temporary = Path.Combine(_dir, "request.tmp");
+        File.WriteAllText(temporary, kind + " " + id.ToString(CultureInfo.InvariantCulture));
+        File.Move(temporary, Path.Combine(_dir, "request.txt"));
+        string answer = Path.Combine(_dir, "answer-" + id.ToString(CultureInfo.InvariantCulture) + ".txt");
+        Stopwatch waited = Stopwatch.StartNew();
+        while (waited.Elapsed < timeout)
+        {
+            if (File.Exists(answer))
+            {
+                Thread.Sleep(50);
+                return File.ReadAllText(answer).Trim().Split(' ');
+            }
+
+            Thread.Sleep(50);
+        }
+
+        return null;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(_dir, "quit.txt"), "quit");
+            if (!_process.WaitForExit(10_000))
+            {
+                // The test's own helper, never Outlook: ended so it does not outlive the cell.
+                _process.Kill();
+            }
+        }
+        catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+        {
+        }
+        finally
+        {
+            _process.Dispose();
+        }
+    }
+}
+
 /// <summary>The Windows calls the measurement makes.</summary>
 internal static class Q149Native
 {
@@ -1688,9 +2034,38 @@ internal static class Q149Native
         return SystemParametersInfo(GetForegroundLockTimeout, 0, ref timeout, 0) ? timeout : null;
     }
 
+    /// <summary>
+    /// Sets the foreground lock time-out for this session only (SPI_SETFOREGROUNDLOCKTIMEOUT, nothing written to the
+    /// user's profile). Windows refuses it to a process that may not set the foreground window, so it is asked while the
+    /// holder has it. True when Windows took the call; <paramref name="error"/> is its last error otherwise.
+    /// </summary>
+    internal static bool SetForegroundLockTimeoutMs(uint milliseconds, out int error)
+    {
+        const uint SetForegroundLockTimeout = 0x2001;
+        bool ok = SystemParametersInfoValue(SetForegroundLockTimeout, 0, new IntPtr(milliseconds), 0);
+        error = ok ? 0 : Marshal.GetLastWin32Error();
+        return ok;
+    }
+
+    /// <summary>The foreground lock time-out the user's profile holds (HKCU\Control Panel\Desktop), which need not be the one in effect.</summary>
+    internal static object? ForegroundLockTimeoutInTheProfile()
+    {
+        using Microsoft.Win32.RegistryKey? desktop = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
+        return desktop?.GetValue("ForegroundLockTimeout");
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint param, ref uint value, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfoValue(uint action, uint param, IntPtr value, uint winIni);
+
+    /// <summary>Lets <paramref name="processId"/> take the foreground once - only the foreground process may grant it.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AllowSetForegroundWindow(int processId);
 
     internal static void Park(IntPtr hwnd)
     {

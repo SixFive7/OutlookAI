@@ -98,6 +98,36 @@ public sealed class LiveDraftOptionsTests
             // Word's spell/grammar spans split the signature's sentence in the saved
             // HTML, so the needle is a contiguous fragment of it, not the whole marker.
             AssertBodyAboveIntactSignature(html, bodyMarker, "testhandtekening", "hub/override");
+
+            // Q222 (a): the text above the signature in the draft's own Normal style, as typed text is.
+            (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature", _output.WriteLine);
+        }
+        finally
+        {
+            CleanupDraft(Hub, outcome.EntryId);
+        }
+
+        AssertNoTaggedArtifactsRemain(Hub, folderIds: null);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void NewDraft_Hub_SignatureWithAFontOfItsOwn_TheTextAboveItIsInTheNormalStyle()
+    {
+        // Q222 (a): a person's signature often sets its own font. Text written right above its first line - a new mail's
+        // body goes in where the signature starts - must still be in the draft's Normal font and size, and the signature's
+        // first line keep its own.
+        using TestSignature sig = TestSignature.Create(Marker, "F", styled: true);
+        string bodyMarker = "Q222FONT" + Marker;
+        DraftOutcome outcome = CreateNewDraft(Hub, "q222-styled-signature", bodyMarker, sig.Name);
+        try
+        {
+            Assert.True(outcome.SignatureApplied, $"the signature must apply (error: {outcome.SignatureError ?? "-"})");
+            (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(
+                look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature in a font of its own", _output.WriteLine, TestSignature.StyledFirstLineFont);
         }
         finally
         {
