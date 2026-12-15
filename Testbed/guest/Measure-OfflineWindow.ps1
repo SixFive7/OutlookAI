@@ -143,43 +143,44 @@ function Test-SectionIsTheHubs($SectionValues, [string] $HubAddress) {
 . "$PSScriptRoot\StagedLiveTestSettings.ps1"
 if (-not $SettingsPath) { $SettingsPath = $StagedSettingsPath }
 
+# Write-ReportLine prints a line and keeps it in $ReportLines; it is one of the helpers the scripts share,
+# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)) -
+# before the self-test, which asserts through the shared assertions (Q232 (1)).
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 function Invoke-SelfTest {
-    $script:p = 0; $script:f = 0
-    function Check([string] $Name, [bool] $Ok) { if ($Ok) { $script:p++; Write-Host "  PASS  $Name" } else { $script:f++; Write-Host "  FAIL  $Name" } }
+    Start-SelfTest
     $n = ConvertFrom-ProfileValueName '00036649'
-    Check '00036649 is PT_LONG 0x6649' ($n.IdHex -eq '0x6649' -and $n.TypeName -eq 'PT_LONG')
-    Check '001f6641 is PT_UNICODE 0x6641' ((ConvertFrom-ProfileValueName '001f6641').TypeName -eq 'PT_UNICODE')
-    Check 'a name that is no tag is not read as one' ($null -eq (ConvertFrom-ProfileValueName 'Account Name'))
-    Check 'a 4-byte value prints as its number' ((Format-ProfileValue '0C000000') -eq '12 (0x0C000000)')
-    Check 'and 36 as 36' ((Format-ProfileValue (ConvertTo-LongHex 36)) -eq '36 (0x24000000)')
-    Check 'a long value prints by length and hash only' ((Format-ProfileValue ('AB' * 40)) -match '^40 bytes, sha256 [0-9a-f]{8}$')
-    Check 'a string value prints by hash only' ((Format-ProfileValue 'STR:mailbox') -match '^a string, sha256 [0-9a-f]{8}$')
+    Assert-SelfTestTrue '00036649 is PT_LONG 0x6649' ($n.IdHex -eq '0x6649' -and $n.TypeName -eq 'PT_LONG')
+    Assert-SelfTestTrue '001f6641 is PT_UNICODE 0x6641' ((ConvertFrom-ProfileValueName '001f6641').TypeName -eq 'PT_UNICODE')
+    Assert-SelfTestTrue 'a name that is no tag is not read as one' ($null -eq (ConvertFrom-ProfileValueName 'Account Name'))
+    Assert-SelfTestTrue 'a 4-byte value prints as its number' ((Format-ProfileValue '0C000000') -eq '12 (0x0C000000)')
+    Assert-SelfTestTrue 'and 36 as 36' ((Format-ProfileValue (ConvertTo-LongHex 36)) -eq '36 (0x24000000)')
+    Assert-SelfTestTrue 'a long value prints by length and hash only' ((Format-ProfileValue ('AB' * 40)) -match '^40 bytes, sha256 [0-9a-f]{8}$')
+    Assert-SelfTestTrue 'a string value prints by hash only' ((Format-ProfileValue 'STR:mailbox') -match '^a string, sha256 [0-9a-f]{8}$')
     $d = @(Compare-ProfileExport @{ 'S|00036649' = '0C000000'; 'S|x' = 'AA' } @{ 'S|00036649' = '24000000'; 'S|x' = 'AA'; 'S|y' = '01' })
-    Check 'the diff finds a changed value and a new one, and nothing else' ($d.Count -eq 2 -and ($d | Where-Object { $_.Key -eq 'S|00036649' }).After -eq '24000000')
-    Check 'eleven windows' ($Windows.Count -eq 11)
-    Check 'position 7 is one year, 12 months' (($Windows | Where-Object { $_.Position -eq 7 }).Months -eq 12)
-    Check 'positions 9 and 10 are 36 and 60 months' (($Windows | Where-Object { $_.Position -eq 9 }).Months -eq 36 -and ($Windows | Where-Object { $_.Position -eq 10 }).Months -eq 60)
-    Check 'the day windows carry months 0' (@($Windows | Where-Object { $_.Days -gt 0 -and $_.Months -ne 0 }).Count -eq 0)
+    Assert-SelfTestTrue 'the diff finds a changed value and a new one, and nothing else' ($d.Count -eq 2 -and ($d | Where-Object { $_.Key -eq 'S|00036649' }).After -eq '24000000')
+    Assert-SelfTestTrue 'eleven windows' ($Windows.Count -eq 11)
+    Assert-SelfTestTrue 'position 7 is one year, 12 months' (($Windows | Where-Object { $_.Position -eq 7 }).Months -eq 12)
+    Assert-SelfTestTrue 'positions 9 and 10 are 36 and 60 months' (($Windows | Where-Object { $_.Position -eq 9 }).Months -eq 36 -and ($Windows | Where-Object { $_.Position -eq 10 }).Months -eq 60)
+    Assert-SelfTestTrue 'the day windows carry months 0' (@($Windows | Where-Object { $_.Days -gt 0 -and $_.Months -ne 0 }).Count -eq 0)
     $hubHex = ConvertTo-Utf16Hex 'hub@example.invalid'
-    Check 'a section with 0x6649 and the hub''s address may be written' (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = $hubHex } 'hub@example.invalid')
-    Check 'one with 0x6649 and another address may not' (-not (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = (ConvertTo-Utf16Hex 'other@example.invalid') } 'hub@example.invalid'))
-    Check 'one with the hub''s address and no 0x6649 may not' (-not (Test-SectionIsTheHubs @{ '001f6641' = $hubHex } 'hub@example.invalid'))
+    Assert-SelfTestTrue 'a section with 0x6649 and the hub''s address may be written' (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = $hubHex } 'hub@example.invalid')
+    Assert-SelfTestTrue 'one with 0x6649 and another address may not' (-not (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = (ConvertTo-Utf16Hex 'other@example.invalid') } 'hub@example.invalid'))
+    Assert-SelfTestTrue 'one with the hub''s address and no 0x6649 may not' (-not (Test-SectionIsTheHubs @{ '001f6641' = $hubHex } 'hub@example.invalid'))
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $writes = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -match '^(Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Remove-Item)$' }, $true))
-    Check 'the one registry write is Set-ItemProperty, once' ($writes.Count -eq 1 -and $writes[0].GetCommandName() -eq 'Set-ItemProperty')
+    Assert-SelfTestTrue 'the one registry write is Set-ItemProperty, once' ($writes.Count -eq 1 -and $writes[0].GetCommandName() -eq 'Set-ItemProperty')
     $fns = @{}
     foreach ($x in $ast.FindAll({ param($y) $y -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $fns[$x.Name] = $x.Extent.Text }
-    Check 'it sits in Write-HubValue' ($fns['Write-HubValue'] -and $fns['Write-HubValue'].Contains('Set-ItemProperty'))
+    Assert-SelfTestTrue 'it sits in Write-HubValue' ($fns['Write-HubValue'] -and $fns['Write-HubValue'].Contains('Set-ItemProperty'))
     $callers = @($ast.FindAll({ param($y) $y -is [System.Management.Automation.Language.CommandAst] -and $y.GetCommandName() -eq 'Write-HubValue' }, $true) | ForEach-Object { $q = $_.Parent; while ($q -and -not ($q -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $q = $q.Parent }; if ($q) { $q.Name } else { '<script>' } } | Sort-Object -Unique)
-    Check ('whose only callers are the two write steps: ' + ($callers -join ', ')) ((@($callers | Sort-Object) -join ',') -eq 'Invoke-WriteMonths,Invoke-WritePair')
-    Check 'each takes its sections from Get-HubSections, which keeps only the hub''s' ($fns['Invoke-WriteMonths'].Contains('Get-HubSections') -and $fns['Invoke-WritePair'].Contains('Get-HubSections') -and $fns['Get-HubSections'].Contains('Test-SectionIsTheHubs'))
-    Check 'and each checks whether Outlook runs before it writes' ($fns['Invoke-WriteMonths'].Contains('Get-Process -Name OUTLOOK') -and $fns['Invoke-WritePair'].Contains('Get-Process -Name OUTLOOK'))
+    Assert-SelfTestTrue ('whose only callers are the two write steps: ' + ($callers -join ', ')) ((@($callers | Sort-Object) -join ',') -eq 'Invoke-WriteMonths,Invoke-WritePair')
+    Assert-SelfTestTrue 'each takes its sections from Get-HubSections, which keeps only the hub''s' ($fns['Invoke-WriteMonths'].Contains('Get-HubSections') -and $fns['Invoke-WritePair'].Contains('Get-HubSections') -and $fns['Get-HubSections'].Contains('Test-SectionIsTheHubs'))
+    Assert-SelfTestTrue 'and each checks whether Outlook runs before it writes' ($fns['Invoke-WriteMonths'].Contains('Get-Process -Name OUTLOOK') -and $fns['Invoke-WritePair'].Contains('Get-Process -Name OUTLOOK'))
     $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default|More Settings)$' }, $true))
-    Check 'no button but Change..., Next, the finish page''s and Close is ever looked for' ($strings.Count -eq 0)
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s and Close is ever looked for' ($strings.Count -eq 0)
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }
@@ -187,9 +188,6 @@ if (-not $Hub) { $Hub = Get-StagedSettingsValue $SettingsPath 'testHubStoreDispl
 if (-not $Hub) { throw "No -Hub, and no staged live-test settings at $SettingsPath name one: give the test account's address, or stage the settings (Invoke-LiveTierOnGuest.ps1 does on every run)." }
 if (-not $Step) { throw '-Step is mandatory.' }
 
-# Write-ReportLine prints a line and keeps it in $ReportLines; it is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)).
-. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 # The guest guard is Assert-TestbedGuestIdentity, one of the helpers the scripts share (Q154, S7c),
 # dot-sourced from ScriptHelpers.ps1: this is what it says this script would have done elsewhere.
 $GuestGuardWhy = @"
