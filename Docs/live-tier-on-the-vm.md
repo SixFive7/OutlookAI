@@ -6737,7 +6737,10 @@ unrecorded or unverified.
     zero test folders. Every write in the hub, through `move_mail` with `create_folder` or, for the
     one name it cannot make, `LiveOutlookTestMailer.FileTaggedItemInNewTestFolder`; the index read
     only through `SELECT` statements. Then `CP-17C` restored and the 30-and-60 settings staged again
-    (`corpus-verify` OK). Raw output: `.work\q99-folders\` of that worktree. Findings:
+    (`corpus-verify` OK). Raw output: `.work\q99-folders\` of the Q99 follow-up's worktree, copied with
+    its `.work\q99-names\` (items 28 to 30) to the worktree `stream-245-unmerged` on 2026-12-15, when
+    the follow-up was carried over; the measurements stand as recorded here once that worktree goes
+    too. Findings:
 
     - **Outlook accepts all five in a folder name** (a PST, Office LTSC 2024): `move_mail` made
       `OutlookAI-McpTest-Folder 50% off`, `... star*`, `... why?`, `... back\slash`,
@@ -6863,7 +6866,7 @@ unrecorded or unverified.
       "parent/x alone" index-only searches answer 0 hits with the zero-row guard, because they run
       seconds after the items were filed and the index had not caught up; neither is asserted. What
       they show is that both paths resolved without a refusal.
-    - Raw output: `.work\q99-names\` of the worktree (`phase-p2.log`, `p2-results\`). Then `CP-17C`
+    - Raw output: `.work\q99-names\` of the same worktree (`phase-p2.log`, `p2-results\`). Then `CP-17C`
       restored and started, the 30-and-60 settings staged (`D45B777E...`, 1,902 bytes, windows 30 and
       60), `corpus-verify --window 30 --window 60` OK, the guest saved and the lease released.
 29. **MEASURED 2026-10-03 (the Q99 follow-up) - an ATTACHMENT's file name in an `/at=` URL.**
@@ -6898,6 +6901,14 @@ unrecorded or unverified.
     From the fix's own commit (item 28's run) it passed in 21 s: all four rows in 10 s, the same
     spellings, the chain whole (saved 75, 88, 68 and 79 bytes), and the embedded item's file name
     again without `[ ] / \ * ?`.
+    *(The test stayed on the unmerged branch until 2026-12-15, when stream 245 carried it to master
+    (the maintainer's Q245): it takes the hub's `store_id` there and saves into a folder of the run's
+    own inside OutlookAI's download folder (Q198 (a)), and T1 `AttachmentNameEncodingTests` pins the
+    parser's half - the `/at=` file name taken as written while the folder segments of the same URL
+    are decoded. Its first run on master's code, on `OutlookAI-Indexed3` from `CP-24C-FROZEN-CLOCK`
+    (run `20261215-143139-indexed-a4064b68a528`, commit `a4064b6`), passed in 34 s: all four rows in
+    10 s, the same spellings, `read` locating the parent by `urlSegments`, the four saved at 87, 100,
+    80 and 91 bytes, and the embedded item's file name again without `[ ] / \ * ?`.)*
 30. **MEASURED 2026-10-03 (the review of item 28's fix) - folder names with a `/` or a space
     at either end, or holding `//`, and what `Folders[name]` answers for a name that is not there.**
     *(Of the fixes below, the TRAILING-SPACE half is merged with Q131-Q136 (2026-11): `WsSqlBuilder` and
@@ -6937,7 +6948,7 @@ unrecorded or unverified.
       does not exist" (the old split dropped the empty part and the trailing space). Only
       ` OutlookAI-McpTest-Folder lead space` came back, because only the path's OUTER spaces were ever
       trimmed and that space sits inside it.
-    Raw output: `.work\q99-names\phase-p3a-2.log` of the worktree. Then `CP-17C` restored and started,
+    Raw output: `.work\q99-names\phase-p3a-2.log` of the same worktree. Then `CP-17C` restored and started,
     the 30-and-60 settings staged (`8F821EE7...`, 1,902 bytes), `corpus-verify` OK, the guest saved and
     the lease released.
 
@@ -6999,7 +7010,7 @@ unrecorded or unverified.
     0 failed**, 4.1 min, every printed path of all five edge names came back, the hub reconciled, zero
     tagged artifacts and zero test folders. Then `CP-17C` restored and started, the 30-and-60 settings
     staged (`102620F3...`, 1,902 bytes), `corpus-verify` OK, the guest saved and the lease released.
-    Raw output: `.work\q99-names\phase-p4.log`, `phase-p5.log`, `phase-p6.log` of the worktree.
+    Raw output: `.work\q99-names\phase-p4.log`, `phase-p5.log`, `phase-p6.log` of the same worktree.
 
     **Re-review, the same evening (N3, N4).** A deep path no longer fails when one child of a folder on it
     cannot be read: that child is skipped, as `list_folders`' walk skips it, and the joined names are then
@@ -7008,6 +7019,41 @@ unrecorded or unverified.
     above (`SCOPE=folder/`). Both are pinned in T1. The live tier gained a five-part path (`plain deep`)
     and that nested case (`nested trailing space`), committed and NOT yet run: guest one was leased by
     another agent when they were ready, and the branch was then parked by Q114 (folder addressing by ID).
+
+    **Carried over onto folder IDs, 2026-12-15 (stream 245, the maintainer's Q245).** N3 belonged to the
+    path resolver and went with it: no folder is reached by a path any more. N4's scope was already
+    master's (`FolderScopeResolver.BuildPrimary`, T1 since `18fda499`), and T1 `FolderIdToolTests` now
+    pins it through a folder's own index row too, with `%2F` at a name's ends. The five names and the
+    nested case run as two tests of `T2/LiveFolderNameEncodingTests` that address each folder by its
+    ID - the index half needs the index, the Outlook half runs on both kinds of guest. The folders are
+    made by `create_folder`, the two names that do not start with the test-folder prefix by
+    `LiveOutlookTestMailer.FileTaggedItemInNewTestFolder`. **Measured on `OutlookAI-Indexed3`** (from
+    `CP-24C-FROZEN-CLOCK`, run `20261215-143139-indexed-a4064b68a528`, commit `a4064b6`; both tests
+    passed with the rest of the folder classes, 22 of 22, the hub reconciled):
+    - Outlook kept all six names, and `create_folder` kept `trail/`, `a//b` and both trailing spaces
+      exactly as asked.
+    - Every item was in the index 6 s after it was filed, spelled as before (`%2FOutlookAI-McpTest-Folder
+      lead`, `trail%2F`, `a%2F%2Fb`, every space kept), its `System.ItemFolderPathDisplay` the names.
+    - Each folder was found by its ID with and without subfolders, through its own index row
+      (`scope.folderFoundVia: index`), the hit's folder its names joined by `/` and `read` locating
+      it by `urlSegments` - the nested trailing-space folder too, whose parent's scope keeps its
+      separator.
+    - The folders' own rows keep the names in their URLs, trailing spaces included, while their own
+      `System.ItemFolderPathDisplay` is cut at a `/` in a name or dropped to the parent
+      (`.../OutlookAI-McpTest-Folder trail` for `trail/`, `.../OutlookAI-McpTest-Folder a/` for
+      `a//b`) - item 26's oddity again, in rows no search returns. A `DIRECTORY` listing of the
+      trailing-space folder `outer ` answered 0 rows, as a `SCOPE` ending with a space does.
+    - `list_folders`, `read`, a full scan's hit and a move out to the parent and back by the
+      `fromFolderId` it printed all gave each folder as its names joined by `/`, with its ID.
+      `find_folder` offered each for its own name: `exact` for the three `/` names, `partial` for the
+      three with an edge space, because it trims the name it is given.
+    **On `OutlookAI-Unindexed`** (from `CP-18B-FROZEN-CLOCK`, run `20261215-145133-unindexed-a4064b68a528`,
+    commit `a4064b6`; the Outlook half passed with the rest of the folder classes that guest runs, 12 of
+    12, the hub reconciled): the same six names kept and every print the same. With no index there, the
+    check of recent mail found each item itself, and its hit (`source: live`) gave the folder as its
+    names joined by `/`, with its ID - where such a hit gave only the folder's own name until the same
+    carry-over.
+    Raw output: `.work\guest-live-runs\` of the worktree `stream-245-unmerged`.
 31. **MEASURED 2026-10-03 (Q114/Q115) - what a FOLDER's id is, what it survives, and what the index
     keeps of it.** The maintainer decided
     that tools address a folder only by a unique id, its name kept for display (Q114), and asked
