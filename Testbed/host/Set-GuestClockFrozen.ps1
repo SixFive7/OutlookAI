@@ -278,29 +278,24 @@ function Get-TimeSyncService([string] $Name) {
 # Self-test
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
-    function Check([string] $name, $got, $want) {
-        if ("$got" -ceq "$want") { $script:stPass++; Write-Host "  PASS  $name" }
-        else { $script:stFail++; Write-Host "  FAIL  $name - got '$got', want '$want'" }
-    }
-    $script:stPass = 0
-    $script:stFail = 0
+    Start-SelfTest
 
     Write-Host '== which machines may be frozen =='
-    Check 'the indexed guest may' (Get-NeverFrozenReason 'OutlookAI-Indexed') ''
-    Check 'the unindexed guest may' (Get-NeverFrozenReason 'OutlookAI-Unindexed') ''
-    Check 'the build VM never: its runner needs the host clock' ([string](Get-NeverFrozenReason 'OutlookAI-Build')).Contains('within 2 s') $true
-    Check 'the Exchange VM never: Microsoft 365 sign-in needs real time' ([string](Get-NeverFrozenReason 'OutlookAI-Exchange')).Contains('real time') $true
-    Check 'the retired guest is not an Outlook test guest' ([string](Get-NeverFrozenReason 'OutlookAI-TestVM')).Contains('not one of the two') $true
-    Check 'a clone of an Outlook guest may be verified' (Get-NeverFrozenReason 'OutlookAI-Indexed3') ''
-    Check 'against its source''s record' (Get-FrozenRecordName 'OutlookAI-Unindexed3') 'OutlookAI-Unindexed'
-    Check 'and a source against its own' (Get-FrozenRecordName 'OutlookAI-Indexed') 'OutlookAI-Indexed'
-    Check 'but never frozen on its own: it would part from that record' ([string](Get-NeverFrozenReason 'OutlookAI-Indexed3' -Making)).Contains('clone it again') $true
-    Check 'a source may be frozen' (Get-NeverFrozenReason 'OutlookAI-Unindexed' -Making) ''
-    Check 'a build VM''s clone is no Outlook guest' ([string](Get-NeverFrozenReason 'OutlookAI-Build2')).Contains('not one of the two') $true
+    Assert-SelfTestEqual 'the indexed guest may' '' (Get-NeverFrozenReason 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'the unindexed guest may' '' (Get-NeverFrozenReason 'OutlookAI-Unindexed')
+    Assert-SelfTestEqual 'the build VM never: its runner needs the host clock' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build')).Contains('within 2 s')
+    Assert-SelfTestEqual 'the Exchange VM never: Microsoft 365 sign-in needs real time' $true ([string](Get-NeverFrozenReason 'OutlookAI-Exchange')).Contains('real time')
+    Assert-SelfTestEqual 'the retired guest is not an Outlook test guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-TestVM')).Contains('not one of the two')
+    Assert-SelfTestEqual 'a clone of an Outlook guest may be verified' '' (Get-NeverFrozenReason 'OutlookAI-Indexed3')
+    Assert-SelfTestEqual 'against its source''s record' 'OutlookAI-Unindexed' (Get-FrozenRecordName 'OutlookAI-Unindexed3')
+    Assert-SelfTestEqual 'and a source against its own' 'OutlookAI-Indexed' (Get-FrozenRecordName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'but never frozen on its own: it would part from that record' $true ([string](Get-NeverFrozenReason 'OutlookAI-Indexed3' -Making)).Contains('clone it again')
+    Assert-SelfTestEqual 'a source may be frozen' '' (Get-NeverFrozenReason 'OutlookAI-Unindexed' -Making)
+    Assert-SelfTestEqual 'a build VM''s clone is no Outlook guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build2')).Contains('not one of the two')
 
     Write-Host '== instants =='
-    Check 'Unix seconds read as UTC' (Format-Utc (ConvertFrom-UnixSeconds 1791049320)) '2026-10-03T17:42:00Z'
-    Check 'and the kind is Utc' ((ConvertFrom-UnixSeconds 0).Kind) 'Utc'
+    Assert-SelfTestEqual 'Unix seconds read as UTC' '2026-10-03T17:42:00Z' (Format-Utc (ConvertFrom-UnixSeconds 1791049320))
+    Assert-SelfTestEqual 'and the kind is Utc' 'Utc' ((ConvertFrom-UnixSeconds 0).Kind)
 
     Write-Host '== the record =='
     $tb = [pscustomobject]@{ frozenClocks = [pscustomobject]@{
@@ -308,48 +303,48 @@ function Invoke-SelfTest {
         }
     }
     $rec = Get-FrozenClockRecord $tb 'OutlookAI-Indexed'
-    Check 'the record is read' ('{0}|{1}|{2}|{3}' -f $rec.Checkpoint, (Format-Utc $rec.FrozenUtc), $rec.SuiteStartWithinMinutes, $rec.ChecksHoldForMinutes) 'CP-X|2026-10-03T17:42:00Z|45|90'
+    Assert-SelfTestEqual 'the record is read' 'CP-X|2026-10-03T17:42:00Z|45|90' ('{0}|{1}|{2}|{3}' -f $rec.Checkpoint, (Format-Utc $rec.FrozenUtc), $rec.SuiteStartWithinMinutes, $rec.ChecksHoldForMinutes)
     $threw = ''
     try { [void](Get-FrozenClockRecord $tb 'OutlookAI-Unindexed') } catch { $threw = $_.Exception.Message }
-    Check 'a guest with no record is refused, naming it' $threw.Contains("no record for 'OutlookAI-Unindexed'") $true
+    Assert-SelfTestEqual 'a guest with no record is refused, naming it' $true $threw.Contains("no record for 'OutlookAI-Unindexed'")
     $threw = ''
     try { [void](Get-FrozenClockRecord ([pscustomobject]@{ corpus = 1 }) 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
-    Check 'a testbed.json with no frozenClocks is refused' $threw.Contains('no frozenClocks section') $true
+    Assert-SelfTestEqual 'a testbed.json with no frozenClocks is refused' $true $threw.Contains('no frozenClocks section')
     $bad = [pscustomobject]@{ frozenClocks = [pscustomobject]@{ 'OutlookAI-Indexed' = [pscustomobject]@{ checkpoint = 'CP-X'; parentCheckpoint = 'CP-W'; frozenUnix = 1791049320; suiteStartWithinMinutes = 90; checksHoldForMinutes = 90 } } }
     $threw = ''
     try { [void](Get-FrozenClockRecord $bad 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
-    Check 'a suite allowance of nothing is refused' $threw.Contains('below checksHoldForMinutes') $true
+    Assert-SelfTestEqual 'a suite allowance of nothing is refused' $true $threw.Contains('below checksHoldForMinutes')
     $noUnix = [pscustomobject]@{ frozenClocks = [pscustomobject]@{ 'OutlookAI-Indexed' = [pscustomobject]@{ checkpoint = 'CP-X'; parentCheckpoint = 'CP-W'; frozenUtc = '2026-10-03T17:42:00Z'; suiteStartWithinMinutes = 45; checksHoldForMinutes = 90 } } }
     $threw = ''
     try { [void](Get-FrozenClockRecord $noUnix 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
-    Check 'the text instant alone is not read - the Unix count is required' $threw.Contains("no 'frozenUnix'") $true
+    Assert-SelfTestEqual 'the text instant alone is not read - the Unix count is required' $true $threw.Contains("no 'frozenUnix'")
 
     Write-Host '== the verdict =='
     $f = $rec.FrozenUtc
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddSeconds(-2)
-    Check 'restored, 2 s before the instant (as measured): FROZEN' $v.Verdict 'FROZEN'
+    Assert-SelfTestEqual 'restored, 2 s before the instant (as measured): FROZEN' 'FROZEN' $v.Verdict
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddMinutes(20)
-    Check '20 min in, staging done: FROZEN' $v.Verdict 'FROZEN'
+    Assert-SelfTestEqual '20 min in, staging done: FROZEN' 'FROZEN' $v.Verdict
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddMinutes(45)
-    Check 'at exactly the allowance: FROZEN' $v.Verdict 'FROZEN'
+    Assert-SelfTestEqual 'at exactly the allowance: FROZEN' 'FROZEN' $v.Verdict
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddMinutes(46)
-    Check 'one minute past it: CLOCK-MOVED' $v.Verdict 'CLOCK-MOVED'
-    Check 'and it says the run was too slow' ([string]$v.Reasons[0]).Contains('a run may spend before its suite') $true
+    Assert-SelfTestEqual 'one minute past it: CLOCK-MOVED' 'CLOCK-MOVED' $v.Verdict
+    Assert-SelfTestEqual 'and it says the run was too slow' $true ([string]$v.Reasons[0]).Contains('a run may spend before its suite')
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddDays(40)
-    Check 'forty days past it - a restart after the restore: CLOCK-MOVED' $v.Verdict 'CLOCK-MOVED'
-    Check 'and it names the restart, not a slow run' ([string]$v.Reasons[0]).Contains('restarted or cold-booted') $true
+    Assert-SelfTestEqual 'forty days past it - a restart after the restore: CLOCK-MOVED' 'CLOCK-MOVED' $v.Verdict
+    Assert-SelfTestEqual 'and it names the restart, not a slow run' $true ([string]$v.Reasons[0]).Contains('restarted or cold-booted')
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddMinutes(-5)
-    Check 'five minutes before the instant: CLOCK-MOVED' $v.Verdict 'CLOCK-MOVED'
-    Check 'and it says BEFORE' ([string]$v.Reasons[0]).Contains('BEFORE the frozen instant') $true
+    Assert-SelfTestEqual 'five minutes before the instant: CLOCK-MOVED' 'CLOCK-MOVED' $v.Verdict
+    Assert-SelfTestEqual 'and it says BEFORE' $true ([string]$v.Reasons[0]).Contains('BEFORE the frozen instant')
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddHours(-50)
-    Check 'fifty hours before it - a restart, as measured on guest two: CLOCK-MOVED, naming the restart' (($v.Verdict -eq 'CLOCK-MOVED') -and ([string]$v.Reasons[0]).Contains('restarted or cold-booted')) $true
+    Assert-SelfTestEqual 'fifty hours before it - a restart, as measured on guest two: CLOCK-MOVED, naming the restart' $true (($v.Verdict -eq 'CLOCK-MOVED') -and ([string]$v.Reasons[0]).Contains('restarted or cold-booted'))
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $true -ParentCheckpointName 'CP-X' -GuestUtc $f
-    Check 'time sync on: NOT-FROZEN, whatever the clock reads' $v.Verdict 'NOT-FROZEN'
+    Assert-SelfTestEqual 'time sync on: NOT-FROZEN, whatever the clock reads' 'NOT-FROZEN' $v.Verdict
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-W' -GuestUtc $f
-    Check 'restored from another checkpoint: NOT-FROZEN' $v.Verdict 'NOT-FROZEN'
-    Check 'and it names both' (([string]$v.Reasons[0]).Contains("'CP-W'") -and ([string]$v.Reasons[0]).Contains("'CP-X'")) $true
+    Assert-SelfTestEqual 'restored from another checkpoint: NOT-FROZEN' 'NOT-FROZEN' $v.Verdict
+    Assert-SelfTestEqual 'and it names both' $true (([string]$v.Reasons[0]).Contains("'CP-W'") -and ([string]$v.Reasons[0]).Contains("'CP-X'"))
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $true -ParentCheckpointName 'CP-W' -GuestUtc $f.AddDays(40)
-    Check 'every fault is reported, not only the first' @($v.Reasons).Count 3
+    Assert-SelfTestEqual 'every fault is reported, not only the first' 3 @($v.Reasons).Count
 
     Write-Host '== the committed records (Testbed/testbed.json) =='
     $tbPath = Join-Path $OwnRepoRoot 'Testbed\testbed.json'
@@ -357,11 +352,11 @@ function Invoke-SelfTest {
         $committed = Get-Content -LiteralPath $tbPath -Raw | ConvertFrom-Json
         foreach ($g in $script:OutlookGuests) {
             $r = Get-FrozenClockRecord $committed $g
-            Check "$g has a frozen checkpoint that is not its parent" (($r.Checkpoint -ne '') -and ($r.Checkpoint -ne $r.ParentCheckpoint)) $true
-            Check "$g's instant is in 2026, before summer time ends on 2026-10-25" (($r.FrozenUtc.Year -eq 2026) -and ($r.FrozenUtc -lt [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 25, 1, 0, 0), [DateTimeKind]::Utc))) $true
+            Assert-SelfTestEqual "$g has a frozen checkpoint that is not its parent" $true (($r.Checkpoint -ne '') -and ($r.Checkpoint -ne $r.ParentCheckpoint))
+            Assert-SelfTestEqual "$g's instant is in 2026, before summer time ends on 2026-10-25" $true (($r.FrozenUtc.Year -eq 2026) -and ($r.FrozenUtc -lt [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 25, 1, 0, 0), [DateTimeKind]::Utc)))
         }
         foreach ($never in $script:NeverFrozen.Keys) {
-            Check "$never has no frozen record" ($committed.frozenClocks.PSObject.Properties.Name -contains $never) $false
+            Assert-SelfTestEqual "$never has no frozen record" $false ($committed.frozenClocks.PSObject.Properties.Name -contains $never)
         }
     }
     else { Write-Host "  SKIP  the committed records - $tbPath is not here" }
@@ -370,14 +365,11 @@ function Invoke-SelfTest {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $names = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
     foreach ($forbidden in @('Stop-VM', 'Restart-VM', 'Remove-VMSnapshot', 'Remove-VMCheckpoint', 'Enable-VMIntegrationService', 'Stop-Process', 'Set-Date')) {
-        Check "it never calls $forbidden" ($names -contains $forbidden) $false
+        Assert-SelfTestEqual "it never calls $forbidden" $false ($names -contains $forbidden)
     }
-    Check 'it turns time sync off and never on' ($names -contains 'Disable-VMIntegrationService') $true
+    Assert-SelfTestEqual 'it turns time sync off and never on' $true ($names -contains 'Disable-VMIntegrationService')
 
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:stPass, $script:stFail)
-    if ($script:stFail -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }
