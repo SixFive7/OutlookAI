@@ -1430,14 +1430,16 @@ its mailbox tests on, and change nothing you install.
   registration in the ChatGPT app (Q246) added `JsonTree`, a reader for RegisterAI's documents with
   the same string, number and literal rules. `JsonTree` now holds the grammar once, read into values
   or only walked, and the editor's validator, its member walk, its string reading and its value skip
-  all use it; about 260 lines of the editor's own scanning are gone. Nothing the validator accepts
-  or refuses changed: white space between tokens is still whatever `char.IsWhiteSpace` says, nesting
-  is still bounded at 200, and its four refusal sentences are the same. The walk is now as strict as
-  the validator: in a text that is not JSON, with a `\u` escape that lacks four hexadecimal digits
-  for one, `McpConfigEditor.TryReadServerCommand` finds no command, where the editor's own walk read
-  past the escape. No product path reads such a text, since every caller validates first.
-  `T1/McpConfigEditorTests` holds the editor to all of it, and `T1/RegisterAiReadingTests` the
-  grammar's two entry points.
+  all use it; about 260 lines of the editor's own scanning are gone. The validator accepts and
+  refuses what it did but for one shape: white space between tokens is still whatever
+  `char.IsWhiteSpace` says and its four refusal sentences are the same, and nesting is bounded at
+  200 objects and arrays inside one another, where the editor's scanner, which counted the top
+  object as 0, let an empty 201st through. The walk is now as strict as the validator: in a text
+  that is not JSON, with a `\u` escape that lacks four hexadecimal digits for one,
+  `McpConfigEditor.TryReadServerCommand` finds no command, where the editor's own walk read past
+  the escape. No product path reads such a text, since every caller validates first.
+  `T1/McpConfigEditorTests` holds the editor to all of this but the bound, and
+  `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
 - 📝 **The README and the runbook say what became of the October follow-up on folder names.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
