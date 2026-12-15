@@ -34,4 +34,18 @@ public sealed class InstallerLicenceFilesTests
         Assert.Contains("Copyright (c) .NET Foundation and Contributors", notices, StringComparison.Ordinal);
         Assert.Contains("Permission is hereby granted, free of charge, to any person obtaining a copy", notices, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The packages' own notices of other people's code are copied from the package cache when the
+    /// installer is built, never kept here, because they hold other people's e-mail addresses
+    /// (Q248 (a)). The list names each copy under package-notices, and the build refuses one it does not.
+    /// </summary>
+    [Fact]
+    public void TheNoticesNameThePackagesOwnNotices_ThatTheBuildCopies()
+    {
+        string notices = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "THIRD-PARTY-NOTICES.txt"));
+
+        Assert.Contains("  package-notices\\", notices, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(RepoPaths.RepoRoot(), "package-notices")), "package-notices is in the repository; the installer's build copies those files from the package cache");
+    }
 }

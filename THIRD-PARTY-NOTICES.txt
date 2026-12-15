@@ -73,6 +73,19 @@ tools put them in the output of every Outlook add-in, to be installed with it,
 and they come under the licence terms of the Visual Studio that built this
 release. They have no notice of their own that this file could reproduce.
 
+The packages' own notices
+-------------------------
+
+25 of these packages also carry a THIRD-PARTY-NOTICES.TXT: Microsoft's
+notice of the code in .NET that comes from others, under their own licences.
+Every build of the installer copies those files, as the packages ship them, from
+the package cache it built with into OutlookAI's folder, under package-notices:
+one copy for all the packages that carry the same file. It refuses a file there
+that this list does not name. This file does not repeat them.
+
+  package-notices\dotnet-dotnet-297acf9.txt                  the 24 packages above at 11.0.0, built from github.com/dotnet/dotnet at 297acf9
+  package-notices\System.Reflection.DispatchProxy-4.7.1.txt  System.Reflection.DispatchProxy 4.7.1
+
 ModelContextProtocol and ModelContextProtocol.Core 2.2.0 - Apache-2.0
 ---------------------------------------------------------------------
 
