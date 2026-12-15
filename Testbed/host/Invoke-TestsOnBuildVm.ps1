@@ -855,6 +855,7 @@ function Invoke-SelfTest {
     $leaseDecisions = [regex]::Matches($mainCode, 'Get-LeaseDecision \$lease "\$LeaseReasonPrefix \$runId" \(\[DateTimeOffset\]::UtcNow\.ToUnixTimeSeconds\(\)\) -IsAlive \$\{function:Test-TestbedTicketAlive\}\) -eq ''theirs''').Count
     Check 'a lease that is not a build run''s holds a member back only while its process lives, on a turn and under the claim alike' 2 $leaseDecisions
     Check 'a run and the janitor release a lease with the reason it was taken with' $true ($mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"') -and $mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId"'))
+    Check 'the start names the VM it takes, for the processor budget (237 (a))' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name'))
     Check 'and the janitor says who holds a lock as a queued run does, in one place' $true ($mainCode.Contains('$who = Get-LockHolder $ownerPath') -and -not $mainCode.Contains('"run $($o.runId) (pid'))
 
     Write-Host ''
@@ -1506,7 +1507,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     catch [System.IO.IOException] { $why.Add("$name is busy with $(Get-LockHolder $script:ownerPath)"); continue }
                     $script:BuildVmId = $ids[$name]
                     # The start itself, under the gate's claim, this member's lock held for that moment only.
-                    $start = Enter-TestbedStart -Look $look -Run $runId
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name
                     if (-not $start.Go) { $held.Dispose(); $gated = $true; $why.Clear(); $why.Add($start.Why); break }
                     $byHand = $null
                     try {
