@@ -7271,6 +7271,9 @@ namespace OutlookAI.Core.Services
             // (Q178 (e)), which for an Outlook with no window is NOT "restart Outlook" or
             // "clears by itself": the user can neither see nor close it.
             OutlookStartObservation startObservation = OutlookStartObserver.Observe();
+
+            // Who started the running Outlook, read once for the start block and the sessions block alike (227 (c)).
+            OutlookProcessNote? startedNote = OutlookStartRecord.ReadNote(OutlookStartRecord.StartedValueName);
             OutlookStartVerdict start = OutlookStartPolicy.Decide(startObservation.ToFacts());
             OutlookStartRecord.NoteWhatWasSeen(startObservation, start);
             OutlookLivenessState liveness = startObservation.Windows.State;
@@ -7571,6 +7574,7 @@ namespace OutlookAI.Core.Services
                     ComposeSurface.OutlookShowsAWindow(),
                     ProcessStamp.IsRunning,
                     comHost.ProcessId,
+                    startedNote,
                     out string? sessionsProblem);
                 if (sessionsProblem != null)
                 {
@@ -7611,7 +7615,7 @@ namespace OutlookAI.Core.Services
                     StoresNotOpened = storesNotOpened,
                     Stores = storeNames,
                     ComHost = comHost,
-                    Start = DescribeStart(startObservation, start),
+                    Start = DescribeStart(startObservation, start, startedNote),
                     Sessions = sessions,
                 },
                 Index = new IndexHealthView
@@ -7634,14 +7638,15 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The start block of <c>outlook_health</c> (Q178 (e)): what one look at Outlook's start saw, with the
         /// start record's notes - from Windows and the registry only, so it answers for a hung Outlook too.
-        /// Internal so T1 can build it from a look of its own.
+        /// <paramref name="startedNote"/> is the note of who started Outlook, which the caller reads once and hands
+        /// to the sessions block as well (227 (c)). Internal so T1 can build it from a look of its own.
         /// </summary>
-        internal static OutlookStartHealthView DescribeStart(OutlookStartObservation observation, OutlookStartVerdict start)
+        internal static OutlookStartHealthView DescribeStart(OutlookStartObservation observation, OutlookStartVerdict start, OutlookProcessNote? startedNote)
         {
             OutlookHangFacts facts = OutlookHangReport.FactsFor(
                 start,
                 observation,
-                OutlookStartRecord.ReadNote(OutlookStartRecord.StartedValueName),
+                startedNote,
                 OutlookStartRecord.ReadNote(OutlookStartRecord.NotRespondingValueName),
                 OutlookStartRecord.ReadNote(OutlookStartRecord.WindowSeenValueName),
                 OutlookStartLog.EffectivePath);
