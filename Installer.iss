@@ -79,8 +79,8 @@ Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 ; decided by the maintainer 2026-12-15), into OutlookAI's folder beside the programs they cover.
 ; LICENSE becomes LICENSE.txt there, so that it opens with a double-click. Both are tracked at the
 ; repository's root beside this script, so the testbed build of the same script finds them too.
-; The release build refuses a payload file that THIRD-PARTY-NOTICES.txt does not name
-; (Testbed/host/Publish-AddInPayload.ps1).
+; Testbed/host/Publish-AddInPayload.ps1, which builds the release's installer and the testbed's,
+; refuses a program file in the payload that THIRD-PARTY-NOTICES.txt does not name.
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 

@@ -293,9 +293,9 @@ published under the MIT License and stay under it.
   whose licence also covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's
   .NET packages under the MIT License, both copyright lines reproduced; and three files from Visual
   Studio's Office tools. Each licence text is the one the commit named in its package's .nuspec
-  published, with its size and SHA-256. The release build reads the payload before it makes the
-  installer and refuses a program file of another maker that the notices do not name, so a package
-  that arrives later cannot ship without its licence; `T1/InstallerLicenceFilesTests` pins the two
+  published, with its size and SHA-256. Every build of the installer, the release's included, reads
+  the payload first and refuses a program file of another maker that the notices do not name, so a
+  package that arrives later cannot ship without its licence; `T1/InstallerLicenceFilesTests` pins the two
   lines of `Installer.iss` that install the files.
 
 - ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
@@ -1099,22 +1099,22 @@ published under the MIT License and stay under it.
 
 - 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
   It replaces the MIT License (Q173 (b), decided by the maintainer 2026-11-18), in the variant
-  BrowserAI carries: the Functional Source License 1.1 (MIT Future License), with the date on which a
-  version also becomes MIT moved from the second anniversary of its release to the fifth. Until then
-  anyone may use, copy, change and pass on OutlookAI for any purpose but a commercial product or
-  service that competes with it; internal use, non-commercial education and research, and
+  BrowserAI carries: the Functional Source License 1.1 (MIT Future License), with the date on which
+  a version also becomes MIT moved from the second anniversary of its release to the fifth. Until
+  then anyone may use, copy, change and pass on OutlookAI for any purpose but a commercial product
+  or service that competes with it; internal use, non-commercial education and research, and
   professional services for someone who uses it are allowed in so many words. It applies from the
-  commit that changed the licence on, and to every release from this one (Q214 (a)): every release up
-  to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever has
-  it. The variant is not the canonical FSL, so where an SPDX name is wanted it is
+  commit that changed the licence on, and to every release from this one (Q214 (a)): every release
+  up to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever
+  has it. The variant is not the canonical FSL, so where an SPDX name is wanted it is
   `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`, never `FSL-1.1-MIT`. `LICENSE` holds the terms, and the
   README's licence section a summary. OutlookAI began as a fork of kirklandsig's OutlookAI, released
   under the MIT License, and a short note at the end of `LICENSE`, outside its terms, records that
-  (Q217). The fork's code carries no notice of its own any more, because so little of it is left:
-  measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the fork's
-  first commit, 330 of them more than a blank line or a lone brace, and all but 72 of those in the
-  project file, the task pane's designer code and the assembly attributes. None is in the part of
-  OutlookAI.Core the add-in uses.
+  (Q217). OutlookAI no longer carries that project's MIT notice, because so little of its code is
+  left: measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the
+  original project's one commit, 330 of them more than a blank line or a lone brace, and all but 72
+  of those in the project file, the task pane's designer code and the assembly attributes. None is
+  in the part of OutlookAI.Core the add-in uses.
 
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
