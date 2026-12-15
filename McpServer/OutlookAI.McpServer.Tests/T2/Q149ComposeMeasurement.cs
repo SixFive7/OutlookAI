@@ -130,6 +130,25 @@ public static class Q149Cells
     /// <summary>P3's drafts - an Outlook that shows a window - while a person types, as in <see cref="P4"/>.</summary>
     public const string P5 = "S1-P5-with-a-window-while-a-person-types";
 
+    // Q223 (b), decided on the maintainer's behalf on 2026-11-30: the same, once Windows' default foreground lock has run out.
+
+    /// <summary>
+    /// P1's drafts with Windows' default foreground lock time-out (200 s) in effect, where the test machines have one that
+    /// never runs out, and more than 200 s without input before them: the lock has run out, and Windows lets any program
+    /// take the foreground. Whether the promotion's window - or any later draft - then takes it, and keeps it.
+    /// </summary>
+    public const string P6 = "S1-P6-after-the-foreground-lock-runs-out";
+
+    /// <summary>P6's control: the same lock, with a person typing throughout each draft, so the lock is engaged.</summary>
+    public const string P6Control = "S1-P6c-the-same-lock-with-recent-input";
+
+    /// <summary>
+    /// P3's drafts - an Outlook that shows a window - under P6's lock and idle time, and the positive control: the displayed
+    /// Explorer's own <c>Activate()</c>, a request Outlook makes for itself as the promotion's is, under the lock run out
+    /// and under the test machine's own.
+    /// </summary>
+    public const string P7 = "S1-P7-with-a-window-after-the-lock-runs-out";
+
     // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
 
     /// <summary>
