@@ -40,6 +40,9 @@ public sealed class RiskyCallScannerTests
         { nameof(RiskyCallControls.SavesAnAttachmentLateBound), "file" },
         { nameof(RiskyCallControls.DeletesThroughAPInvoke), "file" },
         { nameof(RiskyCallControls.OpensToWriteThroughAPInvoke), "file" },
+        { nameof(RiskyCallControls.CreatesAFileWithNoAccessThroughAPInvoke), "file" },
+        { nameof(RiskyCallControls.OpensToDeleteOnCloseThroughAPInvoke), "file" },
+        { nameof(RiskyCallControls.OpensWithAnAccessItWasGivenThroughAPInvoke), "file" },
         { nameof(RiskyCallControls.OpensAFolderOnlyToAskThroughAPInvoke), null },
         { nameof(RiskyCallControls.SetsCommandText), "search" },
         { nameof(RiskyCallControls.BuildsACommandFromText), "search" },
@@ -273,6 +276,18 @@ internal static class RiskyCallControls
 
     internal static SafeFileHandle OpensToWriteThroughAPInvoke(string path) =>
         CreateFileW(path, 0x40000000, 0, IntPtr.Zero, 1, 0x80, IntPtr.Zero);
+
+    // Each of the three below differs from the one after them in one way only, so each condition of the
+    // exemption for a handle opened only to ask is held on its own: no access, but a file created
+    // (CREATE_ALWAYS); no access and OPEN_EXISTING, but deleted on close; and an access not known here.
+    internal static SafeFileHandle CreatesAFileWithNoAccessThroughAPInvoke(string path) =>
+        CreateFileW(path, 0, 7, IntPtr.Zero, 2, 0x02000000, IntPtr.Zero);
+
+    internal static SafeFileHandle OpensToDeleteOnCloseThroughAPInvoke(string path) =>
+        CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000 | 0x04000000, IntPtr.Zero);
+
+    internal static SafeFileHandle OpensWithAnAccessItWasGivenThroughAPInvoke(string path, uint access) =>
+        CreateFileW(path, access, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
 
     internal static SafeFileHandle OpensAFolderOnlyToAskThroughAPInvoke(string path) =>
         CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);

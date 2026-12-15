@@ -18,54 +18,60 @@ What setup puts in OutlookAI's folder, and whose it is
 
 Every file setup installs that OutlookAI did not build, by its place in
 OutlookAI's folder, with the package it comes from and that package's licence.
-The release build refuses an installer that would carry a program file this list
-does not name (Testbed/host/Publish-AddInPayload.ps1). OutlookAI's own files,
-OutlookAI*.dll and OutlookAI*.exe, are under LICENSE.txt.
+Every build of the installer refuses to carry a program file this list does not
+name (Testbed/host/Publish-AddInPayload.ps1). OutlookAI's own files, whose names
+begin with OutlookAI, are under LICENSE.txt. Application Files\OutlookAI_<version>
+is the add-in's deployment folder, named after the release's version with its dots
+written as underscores; the add-in's libraries are there a second time, with
+.deploy added to their names.
 
-  Microsoft.Office.Tools.Common.v4.0.Utilities.dll                       Visual Studio                                                   Microsoft's, from Visual Studio
-  Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll                      Visual Studio                                                   Microsoft's, from Visual Studio
-  setup.exe                                                              Visual Studio                                                   Microsoft's, from Visual Studio
-  System.Reflection.DispatchProxy.dll                                    System.Reflection.DispatchProxy 4.7.1                           MIT
-  McpServer\Microsoft.Extensions.AI.Abstractions.dll                     Microsoft.Extensions.AI.Abstractions 10.8.3                     MIT
-  McpServer\Microsoft.Extensions.Configuration.Binder.dll                Microsoft.Extensions.Configuration.Binder 11.0.0                MIT
-  McpServer\Microsoft.Extensions.Configuration.CommandLine.dll           Microsoft.Extensions.Configuration.CommandLine 11.0.0           MIT
-  McpServer\Microsoft.Extensions.Configuration.dll                       Microsoft.Extensions.Configuration 11.0.0                       MIT
-  McpServer\Microsoft.Extensions.Configuration.EnvironmentVariables.dll  Microsoft.Extensions.Configuration.EnvironmentVariables 11.0.0  MIT
-  McpServer\Microsoft.Extensions.Configuration.FileExtensions.dll        Microsoft.Extensions.Configuration.FileExtensions 11.0.0        MIT
-  McpServer\Microsoft.Extensions.Configuration.Json.dll                  Microsoft.Extensions.Configuration.Json 11.0.0                  MIT
-  McpServer\Microsoft.Extensions.Configuration.UserSecrets.dll           Microsoft.Extensions.Configuration.UserSecrets 11.0.0           MIT
-  McpServer\Microsoft.Extensions.DependencyInjection.dll                 Microsoft.Extensions.DependencyInjection 11.0.0                 MIT
-  McpServer\Microsoft.Extensions.Diagnostics.dll                         Microsoft.Extensions.Diagnostics 11.0.0                         MIT
-  McpServer\Microsoft.Extensions.FileProviders.Physical.dll              Microsoft.Extensions.FileProviders.Physical 11.0.0              MIT
-  McpServer\Microsoft.Extensions.FileSystemGlobbing.dll                  Microsoft.Extensions.FileSystemGlobbing 11.0.0                  MIT
-  McpServer\Microsoft.Extensions.Hosting.dll                             Microsoft.Extensions.Hosting 11.0.0                             MIT
-  McpServer\Microsoft.Extensions.Logging.Configuration.dll               Microsoft.Extensions.Logging.Configuration 11.0.0               MIT
-  McpServer\Microsoft.Extensions.Logging.Console.dll                     Microsoft.Extensions.Logging.Console 11.0.0                     MIT
-  McpServer\Microsoft.Extensions.Logging.Debug.dll                       Microsoft.Extensions.Logging.Debug 11.0.0                       MIT
-  McpServer\Microsoft.Extensions.Logging.dll                             Microsoft.Extensions.Logging 11.0.0                             MIT
-  McpServer\Microsoft.Extensions.Logging.EventLog.dll                    Microsoft.Extensions.Logging.EventLog 11.0.0                    MIT
-  McpServer\Microsoft.Extensions.Logging.EventSource.dll                 Microsoft.Extensions.Logging.EventSource 11.0.0                 MIT
-  McpServer\Microsoft.Extensions.Options.ConfigurationExtensions.dll     Microsoft.Extensions.Options.ConfigurationExtensions 11.0.0     MIT
-  McpServer\ModelContextProtocol.Core.dll                                ModelContextProtocol.Core 2.2.0                                 Apache-2.0
-  McpServer\ModelContextProtocol.dll                                     ModelContextProtocol 2.2.0                                      Apache-2.0
-  McpServer\System.Configuration.ConfigurationManager.dll                System.Configuration.ConfigurationManager 11.0.0                MIT
-  McpServer\System.Data.OleDb.dll                                        System.Data.OleDb 11.0.0                                        MIT
-  McpServer\System.Diagnostics.EventLog.dll                              System.Diagnostics.EventLog 11.0.0                              MIT
-  McpServer\System.Diagnostics.EventLog.Messages.dll                     System.Diagnostics.EventLog 11.0.0                              MIT
-  McpServer\System.Diagnostics.PerformanceCounter.dll                    System.Diagnostics.PerformanceCounter 11.0.0                    MIT
-  McpServer\System.Security.Cryptography.ProtectedData.dll               System.Security.Cryptography.ProtectedData 11.0.0               MIT
-  RuntimeSetup\System.Data.OleDb.dll                                     System.Data.OleDb 11.0.0                                        MIT
-  RuntimeSetup\System.Reflection.DispatchProxy.dll                       System.Reflection.DispatchProxy 4.7.1                           MIT
+  Microsoft.Office.Tools.Common.v4.0.Utilities.dll                                                Visual Studio                                                   Microsoft's, from Visual Studio
+  Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll                                               Visual Studio                                                   Microsoft's, from Visual Studio
+  setup.exe                                                                                       Visual Studio                                                   Microsoft's, from Visual Studio
+  System.Reflection.DispatchProxy.dll                                                             System.Reflection.DispatchProxy 4.7.1                           MIT
+  Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy   Visual Studio                                                   Microsoft's, from Visual Studio
+  Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy  Visual Studio                                                   Microsoft's, from Visual Studio
+  Application Files\OutlookAI_<version>\System.Reflection.DispatchProxy.dll.deploy                System.Reflection.DispatchProxy 4.7.1                           MIT
+  McpServer\Microsoft.Extensions.AI.Abstractions.dll                                              Microsoft.Extensions.AI.Abstractions 10.8.3                     MIT
+  McpServer\Microsoft.Extensions.Configuration.Binder.dll                                         Microsoft.Extensions.Configuration.Binder 11.0.0                MIT
+  McpServer\Microsoft.Extensions.Configuration.CommandLine.dll                                    Microsoft.Extensions.Configuration.CommandLine 11.0.0           MIT
+  McpServer\Microsoft.Extensions.Configuration.dll                                                Microsoft.Extensions.Configuration 11.0.0                       MIT
+  McpServer\Microsoft.Extensions.Configuration.EnvironmentVariables.dll                           Microsoft.Extensions.Configuration.EnvironmentVariables 11.0.0  MIT
+  McpServer\Microsoft.Extensions.Configuration.FileExtensions.dll                                 Microsoft.Extensions.Configuration.FileExtensions 11.0.0        MIT
+  McpServer\Microsoft.Extensions.Configuration.Json.dll                                           Microsoft.Extensions.Configuration.Json 11.0.0                  MIT
+  McpServer\Microsoft.Extensions.Configuration.UserSecrets.dll                                    Microsoft.Extensions.Configuration.UserSecrets 11.0.0           MIT
+  McpServer\Microsoft.Extensions.DependencyInjection.dll                                          Microsoft.Extensions.DependencyInjection 11.0.0                 MIT
+  McpServer\Microsoft.Extensions.Diagnostics.dll                                                  Microsoft.Extensions.Diagnostics 11.0.0                         MIT
+  McpServer\Microsoft.Extensions.FileProviders.Physical.dll                                       Microsoft.Extensions.FileProviders.Physical 11.0.0              MIT
+  McpServer\Microsoft.Extensions.FileSystemGlobbing.dll                                           Microsoft.Extensions.FileSystemGlobbing 11.0.0                  MIT
+  McpServer\Microsoft.Extensions.Hosting.dll                                                      Microsoft.Extensions.Hosting 11.0.0                             MIT
+  McpServer\Microsoft.Extensions.Logging.Configuration.dll                                        Microsoft.Extensions.Logging.Configuration 11.0.0               MIT
+  McpServer\Microsoft.Extensions.Logging.Console.dll                                              Microsoft.Extensions.Logging.Console 11.0.0                     MIT
+  McpServer\Microsoft.Extensions.Logging.Debug.dll                                                Microsoft.Extensions.Logging.Debug 11.0.0                       MIT
+  McpServer\Microsoft.Extensions.Logging.dll                                                      Microsoft.Extensions.Logging 11.0.0                             MIT
+  McpServer\Microsoft.Extensions.Logging.EventLog.dll                                             Microsoft.Extensions.Logging.EventLog 11.0.0                    MIT
+  McpServer\Microsoft.Extensions.Logging.EventSource.dll                                          Microsoft.Extensions.Logging.EventSource 11.0.0                 MIT
+  McpServer\Microsoft.Extensions.Options.ConfigurationExtensions.dll                              Microsoft.Extensions.Options.ConfigurationExtensions 11.0.0     MIT
+  McpServer\ModelContextProtocol.Core.dll                                                         ModelContextProtocol.Core 2.2.0                                 Apache-2.0
+  McpServer\ModelContextProtocol.dll                                                              ModelContextProtocol 2.2.0                                      Apache-2.0
+  McpServer\System.Configuration.ConfigurationManager.dll                                         System.Configuration.ConfigurationManager 11.0.0                MIT
+  McpServer\System.Data.OleDb.dll                                                                 System.Data.OleDb 11.0.0                                        MIT
+  McpServer\System.Diagnostics.EventLog.dll                                                       System.Diagnostics.EventLog 11.0.0                              MIT
+  McpServer\System.Diagnostics.EventLog.Messages.dll                                              System.Diagnostics.EventLog 11.0.0                              MIT
+  McpServer\System.Diagnostics.PerformanceCounter.dll                                             System.Diagnostics.PerformanceCounter 11.0.0                    MIT
+  McpServer\System.Security.Cryptography.ProtectedData.dll                                        System.Security.Cryptography.ProtectedData 11.0.0               MIT
+  RuntimeSetup\System.Data.OleDb.dll                                                              System.Data.OleDb 11.0.0                                        MIT
+  RuntimeSetup\System.Reflection.DispatchProxy.dll                                                System.Reflection.DispatchProxy 4.7.1                           MIT
 
 Setup also carries the installer of the Visual Studio 2010 Tools for Office
 Runtime, vstor_redist.exe, which it runs only on a computer that lacks that
 runtime and never puts in OutlookAI's folder. It is Microsoft's, and installs
 under its own terms.
 
-The three files from Visual Studio are Microsoft's: Visual Studio's Office
-development tools put them in the output of every Outlook add-in, to be installed
-with it, and they come under the licence terms of the Visual Studio that built
-this release. They have no notice of their own that this file could reproduce.
+The files from Visual Studio are Microsoft's: Visual Studio's Office development
+tools put them in the output of every Outlook add-in, to be installed with it,
+and they come under the licence terms of the Visual Studio that built this
+release. They have no notice of their own that this file could reproduce.
 
 ModelContextProtocol and ModelContextProtocol.Core 2.2.0 - Apache-2.0
 ---------------------------------------------------------------------
@@ -308,9 +314,9 @@ the full license text.
 Microsoft's .NET libraries - MIT
 --------------------------------
 
-Every package in the list above but the MCP SDK's and the three files from
-Visual Studio: the Microsoft.Extensions libraries the mail server hosts itself
-with, and System.Configuration.ConfigurationManager, System.Data.OleDb,
+Every package in the list above but the MCP SDK's: the Microsoft.Extensions
+libraries the mail server hosts itself with, and
+System.Configuration.ConfigurationManager, System.Data.OleDb,
 System.Diagnostics.EventLog, System.Diagnostics.PerformanceCounter,
 System.Reflection.DispatchProxy and System.Security.Cryptography.ProtectedData.
 Each carries the copyright "(c) Microsoft Corporation. All rights reserved." and
