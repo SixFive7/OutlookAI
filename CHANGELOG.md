@@ -1729,10 +1729,11 @@ its mailbox tests on, and change nothing you install.
   message, and its date and placement probes pick their rung through one `CorpusProbeLadder`. The
   draft tools' descriptions that two or three tools wrote out word for word are constants, and the
   writing rules each tool checked before its call are one `WritingDraftAsync`. The two draft
-  results declare their 23 common fields once, in `DraftOutcomeBase`, each with its JSON position,
-  so new_draft's and update_draft's answers keep their field order key by key (question 233 (c),
-  T1 `DraftOutcomeOrderTests`); the four signature fields both declare stay in each, because the two
-  place them differently. Left as they are, with their reasons in the TODO list: the draft tools'
+  results declare their 27 common fields once, in `DraftOutcomeBase`, and new_draft's and
+  update_draft's answers keep their key order, which differs between the two: the tool layer's JSON
+  settings give each result its own through a contract modifier, `DraftResultKeyOrder` (question
+  233 (c); T1 `DraftOutcomeOrderTests` writes both with those settings). Left as they are, with
+  their reasons in the TODO list: the draft tools'
   parameter lists. The COM host's supervisor, which declared the same six parameters for its gated
   call and for its call past the gates, has one `InvokeAsync` since S13; its own warm-up and
   liveness probe call it with `throughGates: false`. The corpus tool's thirteen operations, which
