@@ -561,6 +561,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private int _sent;
     private int _skipped;
     private int _failed;
+    private IntPtr _alsoTypeInto;
     private int _deactivated;
     private int _lostFocus;
     private int _appDeactivated;
@@ -755,7 +756,17 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// </summary>
     public void StartTyping(int intervalMs)
     {
+        StartTyping(intervalMs, IntPtr.Zero);
+    }
+
+    /// <summary>
+    /// <see cref="StartTyping(int)"/>, typing also into <paramref name="alsoInto"/> while it has the foreground - the window
+    /// of a program of its own standing in for the person's (P9f), so that program receives the person's last input.
+    /// </summary>
+    public void StartTyping(int intervalMs, IntPtr alsoInto)
+    {
         _ = StopTyping();
+        _alsoTypeInto = alsoInto;
         Interlocked.Exchange(ref _received, 0);
         _sent = 0;
         _skipped = 0;
@@ -882,7 +893,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
         while (_typing)
         {
             IntPtr foreground = TestWin32.GetForegroundWindow();
-            if (foreground == IntPtr.Zero || (foreground != _hwnd && Q149Native.OutlookClassOf(foreground) == null))
+            if (foreground == IntPtr.Zero
+                || (foreground != _hwnd && (_alsoTypeInto == IntPtr.Zero || foreground != _alsoTypeInto) && Q149Native.OutlookClassOf(foreground) == null))
             {
                 _skipped++;
                 _skippedTo ??= foreground == IntPtr.Zero ? "none" : Q149Native.Describe(foreground);

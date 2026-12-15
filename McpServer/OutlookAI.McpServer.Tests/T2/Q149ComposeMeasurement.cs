@@ -180,6 +180,18 @@ public static class Q149Cells
     /// </summary>
     public const string P9d = "S1-P9d-a-direct-draft-and-a-display-after-a-quiet-spell";
 
+    // The quiet spells of P9a and P9b, after an input from long before, kept the foreground (0 of 3); P6's one loss came
+    // 248 s after the holder itself had been typed into. So the person types first, then the quiet spell runs.
+
+    /// <summary>P9a with the person typing into the test's own window for a second before each quiet spell - P6's loss replicated.</summary>
+    public const string P9e = "S1-P9e-the-person-typed-then-a-quiet-spell";
+
+    /// <summary>
+    /// P9e with the person's window in a program of its own, which receives the person's last input - as in use, where the
+    /// program a person types in and OutlookAI are different processes.
+    /// </summary>
+    public const string P9f = "S1-P9f-the-person-in-another-process-typed-then-a-quiet-spell";
+
     // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
 
     /// <summary>

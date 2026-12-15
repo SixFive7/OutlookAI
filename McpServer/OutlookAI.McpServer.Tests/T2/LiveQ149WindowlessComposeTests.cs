@@ -344,7 +344,7 @@ public sealed class LiveQ149WindowlessComposeTests
             return;
         }
 
-        AfterAQuietSpell(Q149Cells.P9a, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false);
+        AfterAQuietSpell(Q149Cells.P9a, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class LiveQ149WindowlessComposeTests
             return;
         }
 
-        AfterAQuietSpell(Q149Cells.P9b, starts: 1, lockMs: null, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false);
+        AfterAQuietSpell(Q149Cells.P9b, starts: 1, lockMs: null, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class LiveQ149WindowlessComposeTests
             return;
         }
 
-        AfterAQuietSpell(Q149Cells.P9c, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: true, quietBeforeThePromotion: true, directDraft: false, display: false);
+        AfterAQuietSpell(Q149Cells.P9c, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: true, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
     }
 
     [Fact]
@@ -383,7 +383,33 @@ public sealed class LiveQ149WindowlessComposeTests
             return;
         }
 
-        AfterAQuietSpell(Q149Cells.P9d, starts: 1, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: false, directDraft: true, display: true);
+        AfterAQuietSpell(Q149Cells.P9d, starts: 1, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: false, directDraft: true, display: true, personTypesFirst: false);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9e_ThePersonTyped_ThenAQuietSpell_ThePromotion()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9e, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: true);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9f_ThePersonInAnotherProcessTyped_ThenAQuietSpell_ThePromotion()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9f, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: true, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: true);
     }
 
     [Fact]
@@ -1324,9 +1350,11 @@ public sealed class LiveQ149WindowlessComposeTests
     /// false), then with <paramref name="directDraft"/> one direct draft after a quiet spell; after the starts, with
     /// <paramref name="display"/>, an Explorer displayed after a quiet spell - as the user opens Outlook. Every line carries
     /// the seconds since the person's window last took the foreground and since the last input; after a loss the cell waits
-    /// 5 s, records where the foreground rests, and gives it back - which starts the next quiet spell.
+    /// 5 s, records where the foreground rests, and gives it back - which starts the next quiet spell. With
+    /// <paramref name="personTypesFirst"/> the person types into their window for a second before each quiet spell, so
+    /// their program has received the last input when the spell ends.
     /// </summary>
-    private void AfterAQuietSpell(string cell, int starts, uint? lockMs, bool personInAnotherProcess, bool quietBeforeThePromotion, bool directDraft, bool display)
+    private void AfterAQuietSpell(string cell, int starts, uint? lockMs, bool personInAnotherProcess, bool quietBeforeThePromotion, bool directDraft, bool display, bool personTypesFirst)
     {
         _fixture.ReleaseService();
         using Q149ForegroundRequester? requester = personInAnotherProcess ? Q149ForegroundRequester.Start(TimeSpan.FromSeconds(60)) : null;
@@ -1368,6 +1396,11 @@ public sealed class LiveQ149WindowlessComposeTests
                         attempt.Set("process", p).Set("draft", d).Set("measured", measured);
                         if (measured)
                         {
+                            if (personTypesFirst)
+                            {
+                                ThePersonTypes(holder, requester, quiet, attempt, ref asks);
+                            }
+
                             WaitUntilQuiet(cell, quiet, attempt);
                         }
 
@@ -1463,6 +1496,27 @@ public sealed class LiveQ149WindowlessComposeTests
             trials,
             committed,
             written.Count));
+    }
+
+    /// <summary>
+    /// The person types into their window for a second (P9e, P9f): it is given the foreground first if it lost it, and
+    /// the keys that went out and those held back - another window had the foreground - go on <paramref name="attempt"/>.
+    /// Their program has then received the last input; the quiet spell that follows starts from it.
+    /// </summary>
+    private static void ThePersonTypes(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, Q149Attempt attempt, ref int asks)
+    {
+        IntPtr person = PersonsWindow(holder, requester);
+        if (TestWin32.GetForegroundWindow() != person)
+        {
+            GiveThePersonTheForeground(holder, requester, quiet, ref asks);
+        }
+
+        holder.StartTyping(TypingIntervalMs, requester?.Window ?? IntPtr.Zero);
+        Thread.Sleep(1000);
+        ((int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo) Keys, int WhileOutlookForeground, int WhileOutlookFocus)? typed = holder.StopTypingCounted();
+        attempt.Set("personTypedKeys", typed?.Keys.Sent)
+            .Set("personTypedKeysHeldBack", typed?.Keys.Skipped)
+            .Set("personTypedKeysHeldBackFor", typed?.Keys.SkippedTo);
     }
 
     /// <summary>The window the person types in: the requester's in a program of its own, or the holder's.</summary>
