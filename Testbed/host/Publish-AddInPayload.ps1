@@ -321,7 +321,7 @@ $RegisterAiSha256  = '4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB54
 $RegisterAiBytes   = 2765824
 $RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.3.0/RegisterAI.exe'
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
-# RegisterAiTool.Under looks for it (T1 InstallerCodexRegistrationTests holds the two together).
+# RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
 $RegisterAiPublishFolder = 'RegisterAI'
 $RegisterAiFileName = 'RegisterAI.exe'
 

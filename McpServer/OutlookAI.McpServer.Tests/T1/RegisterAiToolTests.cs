@@ -10,17 +10,24 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// The process half of <see cref="RegisterAiTool"/> (Q246), with Windows PowerShell standing in for
 /// RegisterAI - the build VM has no RegisterAI, and these tests are about the pipes, the wait and the
-/// exit code, not about any app. The stand-in's script goes in as <c>-EncodedCommand</c>, so no quoting
-/// stands between the test and what runs.
+/// exit code, not about any app. The stand-in is a copy of powershell.exe named RegisterAI.exe in a
+/// folder of its own (<see cref="RegisterAiStandIn"/>), since the tool starts no program by any other
+/// name. Its script goes in as <c>-EncodedCommand</c>, so no quoting stands between the test and what
+/// runs.
 /// <para>
 /// The one rule they hold above all: <b>RegisterAI is never ended here.</b> Ended while it starts a
 /// client, it leaves that client suspended for good (BrowserAI measured 10 of 10 on 2026-11-18), so a
 /// run whose wait runs out is abandoned and goes on to its own end.
 /// </para>
 /// </summary>
-public sealed class RegisterAiToolTests
+public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
 {
-    private static readonly string PowerShell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+    private readonly string _standIn;
+
+    public RegisterAiToolTests(RegisterAiStandIn standIn)
+    {
+        _standIn = standIn.Executable;
+    }
 
     private static string[] Script(string script)
     {
@@ -30,7 +37,7 @@ public sealed class RegisterAiToolTests
     [Fact]
     public void TheDocumentArrivesAsUtf8_WithTheExitCodeAndTheRunsOwnVariables()
     {
-        var tool = new RegisterAiTool(PowerShell, new Dictionary<string, string> { ["Q246_MARKER"] = "scratch-home" });
+        var tool = new RegisterAiTool(_standIn, new Dictionary<string, string> { ["Q246_MARKER"] = "scratch-home" });
         const string script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
             + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":3,\"home\":\"' + $env:Q246_MARKER + '\",\"word\":\"caf' + [char]0xE9 + '\"}'); "
             + "[Console]::Error.Write('said on stderr'); exit 3";
@@ -52,7 +59,7 @@ public sealed class RegisterAiToolTests
         string marker = Path.Combine(Path.GetTempPath(), "q246-abandoned-" + Guid.NewGuid().ToString("N") + ".txt");
         try
         {
-            var tool = new RegisterAiTool(PowerShell);
+            var tool = new RegisterAiTool(_standIn);
             string script = "Start-Sleep -Milliseconds 2500; Set-Content -LiteralPath '" + marker + "' -Value 'ran to its end'";
 
             var clock = Stopwatch.StartNew();
@@ -90,7 +97,7 @@ public sealed class RegisterAiToolTests
     [Fact]
     public void AChildThatHoldsThePipesOpenDoesNotHoldTheAnswer()
     {
-        var tool = new RegisterAiTool(PowerShell);
+        var tool = new RegisterAiTool(_standIn);
         const string script = "$p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 15' -NoNewWindow -PassThru; "
             + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":0,\"child\":' + $p.Id + '}'); [Console]::Out.Flush(); exit 0";
 
@@ -128,5 +135,77 @@ public sealed class RegisterAiToolTests
         Assert.Contains("is not there", relative.Failure, StringComparison.Ordinal);
         Assert.False(new RegisterAiTool("RegisterAI.exe").Exists);
         Assert.Equal(@"C:\Users\<user>\AppData\Local\OutlookAI\Setup\RegisterAI\RegisterAI.exe", RegisterAiTool.PathUnder(RegisterAiDocuments.InstallDir));
+    }
+
+    [Fact]
+    public void AnyOtherProgramIsRefused_EvenByItsFullPath_AndNothingIsStarted()
+    {
+        // powershell.exe is there, by its full path - and is not RegisterAI.exe.
+        string marker = Path.Combine(Path.GetTempPath(), "q246-refused-" + Guid.NewGuid().ToString("N") + ".txt");
+        var tool = new RegisterAiTool(RegisterAiStandIn.PowerShell);
+
+        RegisterAiRun run = tool.Run(Script("Set-Content -LiteralPath '" + marker + "' -Value 'started'"), TimeSpan.FromSeconds(10));
+
+        Assert.False(tool.Exists);
+        Assert.Null(run.ExitCode);
+        Assert.False(run.TimedOut);
+        Assert.Contains("was refused", run.Failure, StringComparison.Ordinal);
+        Assert.False(File.Exists(marker), "a program that is not RegisterAI.exe was started");
+        Assert.False(RegisterAiDocument.TryRead(run, out _, out string problem));
+        Assert.Contains("could not be started", problem, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\<user>\AppData\Local\OutlookAI\Setup\RegisterAI\RegisterAI.exe", true)]
+    [InlineData(@"C:\Tools\registerai.EXE", true)]
+    [InlineData(@"\\server\share\RegisterAI\RegisterAI.exe", true)]
+    [InlineData(@"C:\Windows\System32\cmd.exe", false)]
+    [InlineData(@"C:\Tools\RegisterAI.exe.cmd", false)]
+    [InlineData(@"C:\Tools\RegisterAI.cmd", false)]
+    [InlineData(@"C:\Tools\NotRegisterAI.exe", false)]
+    [InlineData(@"C:\Tools\RegisterAI.exe\", false)]
+    [InlineData("RegisterAI.exe", false)]
+    [InlineData(@".\RegisterAI.exe", false)]
+    [InlineData("", false)]
+    public void OnlyAFileNamedRegisterAiByItsFullPathMayBeStarted(string path, bool mayStart)
+    {
+        Assert.Equal(mayStart, RegisterAiTool.MayStart(path));
+    }
+}
+
+/// <summary>
+/// A copy of Windows PowerShell named RegisterAI.exe, in a temporary folder of its own, for the tests
+/// that start a process through <see cref="RegisterAiTool"/>: it starts nothing by any other name. A copy
+/// of powershell.exe runs as the original does - it finds its engine through the registry, not its own
+/// folder (checked by hand on 2026-12-15) - and the folder goes when the class's tests are done.
+/// </summary>
+public sealed class RegisterAiStandIn : IDisposable
+{
+    /// <summary>The real Windows PowerShell.</summary>
+    public static readonly string PowerShell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+
+    public RegisterAiStandIn()
+    {
+        Folder = Path.Combine(Path.GetTempPath(), "q246-registerai-standin-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Folder);
+        Executable = Path.Combine(Folder, RegisterAiTool.FileName);
+        File.Copy(PowerShell, Executable);
+    }
+
+    /// <summary>The folder it is in.</summary>
+    public string Folder { get; }
+
+    /// <summary>The stand-in, <c>&lt;temp&gt;\q246-registerai-standin-&lt;id&gt;\RegisterAI.exe</c>.</summary>
+    public string Executable { get; }
+
+    public void Dispose()
+    {
+        // A run a test abandoned may still be ending; give it a moment, and leave the folder if it holds on.
+        for (int i = 0; i < 50 && Directory.Exists(Folder); i++)
+        {
+            try { Directory.Delete(Folder, recursive: true); }
+            catch (IOException) { Thread.Sleep(200); }
+            catch (UnauthorizedAccessException) { Thread.Sleep(200); }
+        }
     }
 }

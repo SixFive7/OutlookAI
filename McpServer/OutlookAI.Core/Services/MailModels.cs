@@ -3283,25 +3283,17 @@ namespace OutlookAI.Core.Services
         /// <summary>Executable this process is actually running from.</summary>
         public string? RunningFrom { get; set; }
 
-        /// <summary>Command recorded under mcpServers.outlookai in ~/.claude.json (null when absent).</summary>
+        /// <summary>
+        /// Command recorded under mcpServers.outlookai in Claude Code's user configuration - the file
+        /// RegisterAI reads too: <c>.config.json</c> in Claude Code's configuration folder when it exists,
+        /// else <c>.claude.json</c> (null when absent).
+        /// </summary>
         public string? RegisteredCommand { get; set; }
 
-        /// <summary>Status code from the add-in's last registration reconcile (null when the add-in never ran one).</summary>
-        public string? AddInStatus { get; set; }
-
-        /// <summary>True when the add-in's last reconcile had to repair the registration.</summary>
-        public bool? AddInHealed { get; set; }
-
-        /// <summary>Timestamp (ISO 8601) of the add-in's last registration reconcile.</summary>
-        public string? AddInLastReconcileUtc { get; set; }
-
-        /// <summary>Installed server path the add-in resolved, when it recorded one.</summary>
-        public string? AddInResolvedServerPath { get; set; }
-
         /// <summary>
-        /// What RegisterAI reads each app - Claude Code and Codex, the ChatGPT app's agent - to hold under
-        /// OutlookAI's name, and the last registration pass in Codex (Q246). Read live, with RegisterAI's
-        /// <c>status</c>, which writes nothing.
+        /// What OutlookAI keeps each app - Claude Code and Codex, the ChatGPT app's agent - at, what
+        /// RegisterAI read each to hold under OutlookAI's name, and each app's last check (Q246, Q250,
+        /// Q252). The reading is at most ten minutes old; outlook_health never runs RegisterAI.
         /// </summary>
         public RegisterAiHealthView? RegisterAi { get; set; }
     }
@@ -3339,8 +3331,31 @@ namespace OutlookAI.Core.Services
         /// <summary>One row per app, in RegisterAI's order; null when it did not answer.</summary>
         public IReadOnlyList<RegisterAiClientHealthView>? Clients { get; set; }
 
-        /// <summary>The last registration pass in Codex - setup's or OutlookAI Settings' - or null when none was recorded.</summary>
-        public RegisterAiPassHealthView? CodexLastPass { get; set; }
+        /// <summary>What OutlookAI Settings keep each app at, one row per app. Always there: it is read from the registry, not from RegisterAI.</summary>
+        public IReadOnlyList<RegisterAiSettingHealthView>? Settings { get; set; }
+
+        /// <summary>
+        /// Each app's last check - setup's at install, update or uninstall, the add-in's at an Outlook start,
+        /// or OutlookAI Settings' - one row per app that has one; null when none was recorded.
+        /// </summary>
+        public IReadOnlyList<RegisterAiPassHealthView>? LastPasses { get; set; }
+    }
+
+    /// <summary>What OutlookAI Settings keep one app at (the maintainer's model of 2026-12-15, Q250, Q252).</summary>
+    public sealed class RegisterAiSettingHealthView
+    {
+        /// <summary>RegisterAI's id for the app: <c>claude-code</c> or <c>codex</c>.</summary>
+        public string Client { get; set; } = "";
+
+        /// <summary>Whether OutlookAI keeps itself registered there - on unless a person turned it off.</summary>
+        public bool Registered { get; set; }
+
+        /// <summary>
+        /// Codex only: the approval mode OutlookAI keeps Codex's <c>default_tools_approval_mode</c> line at,
+        /// or <c>unset</c> to keep it out; null when OutlookAI leaves the line as it is. Applied only by a
+        /// RegisterAI that can set it.
+        /// </summary>
+        public string? ToolApproval { get; set; }
     }
 
     /// <summary>One app's entry under OutlookAI's name, as RegisterAI reads it.</summary>
@@ -3370,12 +3385,18 @@ namespace OutlookAI.Core.Services
 
         /// <summary>RegisterAI's advice codes for the entry, or null when there are none.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
+
+        /// <summary>Codex only: the entry's approval line, from a RegisterAI that reads it; null otherwise.</summary>
+        public string? ToolApproval { get; set; }
     }
 
     /// <summary>The record of one registration pass in an app (HKCU\Software\OutlookAI\Mcp\Clients\&lt;client&gt;).</summary>
     public sealed class RegisterAiPassHealthView
     {
-        /// <summary><c>install</c>, <c>update</c>, <c>uninstall</c>, <c>settings_register</c> or <c>settings_remove</c>.</summary>
+        /// <summary>RegisterAI's id for the app the check was about.</summary>
+        public string Client { get; set; } = "";
+
+        /// <summary><c>install</c>, <c>update</c>, <c>launch</c>, <c>settings</c> or <c>uninstall</c>.</summary>
         public string Pass { get; set; } = "";
 
         /// <summary>One of McpClientPassReport.OutcomeWords, listed in McpServer/README.md.</summary>
