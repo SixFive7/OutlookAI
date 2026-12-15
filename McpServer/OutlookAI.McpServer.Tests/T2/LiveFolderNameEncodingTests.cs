@@ -468,27 +468,64 @@ public sealed class LiveFolderNameEncodingTests
         }
     }
 
-    /// <summary>The case's item as a folder-ID search finds it: through a full scan, or the default tiers.</summary>
+    /// <summary>
+    /// The case's item as a folder-ID search finds it: through a full scan, or the default tiers. A full scan of a store
+    /// with Instant Search matches terms through Outlook's own index (<c>ci_phrasematch</c>), which takes a just-filed
+    /// item only once it has indexed it - on the indexed guest under load on 2026-12-15 that was later than the scan, and
+    /// no case came back. So a full scan that finds nothing through that engine is asked again, every
+    /// <see cref="FullScanPollSeconds"/> s for up to <see cref="FullScanWaitSeconds"/> s; the engine and the wait go on
+    /// the record.
+    /// </summary>
     private HitSummary? FindHit(EdgeCase c, bool exhaustive)
     {
-        try
+        Stopwatch waited = Stopwatch.StartNew();
+        int attempts = 0;
+        while (true)
         {
-            return Service.Search(new SearchRequest
+            attempts++;
+            SearchOutcome outcome;
+            try
             {
-                Query = c.Term,
-                FolderId = c.FolderId,
-                IncludeSubfolders = false,
-                Exhaustive = exhaustive,
-                Top = 10,
-                SnippetChars = 0,
-            }).Hits.FirstOrDefault(h => h.Subject == c.Subject);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            c.Notes.Add((exhaustive ? "full scan" : "search") + " THREW " + ex.GetType().Name + ": " + ex.Message);
-            return null;
+                outcome = Service.Search(new SearchRequest
+                {
+                    Query = c.Term,
+                    FolderId = c.FolderId,
+                    IncludeSubfolders = false,
+                    Exhaustive = exhaustive,
+                    Top = 10,
+                    SnippetChars = 0,
+                });
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                c.Notes.Add((exhaustive ? "full scan" : "search") + " THREW " + ex.GetType().Name + ": " + ex.Message);
+                return null;
+            }
+
+            HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == c.Subject);
+            string engine = outcome.Exhaustive?.Engine ?? string.Empty;
+            bool indexBacked = engine.StartsWith("ci_", StringComparison.Ordinal);
+            if (!exhaustive || hit != null || !indexBacked || waited.Elapsed.TotalSeconds >= FullScanWaitSeconds)
+            {
+                if (exhaustive)
+                {
+                    c.Notes.Add("full scan: engine " + engine + ", " + (hit != null ? "found" : "NOT found") + " after "
+                        + attempts.ToString(CultureInfo.InvariantCulture) + " attempt(s), "
+                        + waited.Elapsed.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) + " s");
+                }
+
+                return hit;
+            }
+
+            Thread.Sleep(TimeSpan.FromSeconds(FullScanPollSeconds));
         }
     }
+
+    /// <summary>How long a full scan through Outlook's own index is asked again for a just-filed item: a ceiling.</summary>
+    private const int FullScanWaitSeconds = 180;
+
+    /// <summary>Gap between those asks.</summary>
+    private const int FullScanPollSeconds = 5;
 
     /// <summary>A tool printed the case's folder as its names joined by '/', with the folder's own ID beside it.</summary>
     private static void ExpectPrint(List<string> problems, EdgeCase c, string where, string? printed, string? folderId)

@@ -351,7 +351,10 @@ its mailbox tests on, and change nothing you install.
   beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
   over onto folder IDs from branch `q99-name-encoding-followup`. Both passed on master's code on
   2026-12-15, the index half on the indexed test machine and the other on both kinds; every folder
-  was found by its own index row, the nested one included (runbook section 8 item 30).
+  was found by its own index row, the nested one included (runbook section 8 item 30). A later run
+  on the indexed machine found no item through the full scan, which there matches terms through
+  Outlook's own index and sees a just-filed item only once Outlook has indexed it, so the test asks
+  the full scan again for up to three minutes and records its engine and its wait.
 
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
@@ -2586,7 +2589,9 @@ its mailbox tests on, and change nothing you install.
   whether the folder was made is unknown, never that it was or was not. Found while carrying over the
   October follow-up on folder names (stream 245). T1 `FolderIdToolTests` drives every case through
   stand-ins for Outlook's folder list, and the live edge-name test asks create_folder again for names
-  its parent has and expects each refused with that folder's ID.
+  its parent has and expects each refused with that folder's ID: on the indexed test machine all four
+  were (runbook section 8 item 30). An unreadable folder list cannot be made on a test machine, so that
+  half is tested in T1 only.
 
 - 🐛 **`find_folder` matches a folder's name as given, so a name with a space at an end is exact.**
   It trimmed the name it was given, so a folder whose name begins or ends with a space - Outlook keeps
@@ -2594,7 +2599,7 @@ its mailbox tests on, and change nothing you install.
   kinds of test machine on 2026-12-15, runbook section 8 item 30). The name is matched as given now,
   and a name given with a space at an end no longer matches a folder whose name lacks it. T1
   `FolderIdToolTests` pins both, and the live edge-name test expects an exact match for each of its
-  six folders.
+  six folders, which it got on the indexed test machine.
 
 - 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
   Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
