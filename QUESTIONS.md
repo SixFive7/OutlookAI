@@ -369,6 +369,30 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-15 - the maintainer's answer to Q246: register in the ChatGPT app the way BrowserAI does
+
+**What this is.** The same day he answered the questions of the entry below, the maintainer answered
+the one that entry left open. His answer reached this record as the coordinating chat relayed it,
+and is quoted word for word.
+
+- **Q246 - whether OutlookAI registers itself in the ChatGPT app too, the way it does in Claude
+  Code.** Until then the add-in registered OutlookAI's mail server with Claude Code only, and only
+  where the user chose it in OutlookAI Settings (`README.md`). BrowserAI registers its server in
+  Codex, the ChatGPT app's agent, and in Claude Code through RegisterAI, the maintainer's own
+  registrar: at install, after an update and from its page's buttons, removing only its own entry at
+  uninstall. **His answer, in his words: *"do it the same as browserai"*.** So OutlookAI's setup now
+  ships RegisterAI and runs it for Codex on every install and update, its uninstaller removes
+  OutlookAI's entry, OutlookAI Settings has a ChatGPT tab with Register and Remove, and
+  `outlook_health` reports RegisterAI's reading of every app (`CHANGELOG.md`, Added;
+  `McpServer/README.md`). His answer is also the decision to ship his own RegisterAI, which the
+  Dependencies section of `AGENTS.md` is to record. **What his words leave open, and was put to him
+  with the work:** whether Claude Code moves to RegisterAI as well or keeps the add-in's own
+  registration, which asks the user first; Codex's tool timeouts, which `codex mcp add` cannot set;
+  and whether an update may register again an entry the user removed, as BrowserAI's do. Whether
+  `send` keeps a prompt of its own once every other tool runs without asking is Q247, his since the
+  same day; whether RegisterAI gains an option for Codex's tool approval mode is a question about
+  RegisterAI, put to him through BrowserAI's chat.
+
 ### 2026-12-15 - the maintainer's answers to Q217 to Q220, Q225, Q226, Q231, Q234, Q241 and Q245; Q246 open
 
 **What this is.** On 2026-11-30 the coordinating chat - the coordinator - put to the maintainer the
@@ -475,7 +499,7 @@ point open, the coordinator's reading is recorded too, as the chat's. Q246 is ne
   branches and merge it into master cleanly.
 - **Q246 - whether OutlookAI registers itself in the ChatGPT app too. Open.** New on 2026-12-15. Today
   the add-in registers OutlookAI's mail server with Claude Code only, and only where the user chooses
-  in OutlookAI Settings (`README.md`).
+  in OutlookAI Settings (`README.md`). Answered the same day: the entry above.
 
 ### 2026-11-30 - 18 decisions taken on the maintainer's behalf under his rule; Q242 and Q244 resolved
 

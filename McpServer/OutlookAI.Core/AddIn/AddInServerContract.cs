@@ -177,6 +177,41 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string McpGlobalRegistrationValueName = "GlobalRegistrationEnabled";
 
+        /// <summary>
+        /// String under <see cref="AppKeyPath"/>: the install folder, <c>{app}</c>, which
+        /// <c>Installer.iss</c> writes and its uninstaller removes. The add-in finds the installed server
+        /// beside it, and the registration in other apps (Q246) finds RegisterAI there.
+        /// </summary>
+        public const string InstallDirValueName = "InstallDir";
+
+        // ===== HKCU\Software\OutlookAI\Mcp\Clients\<client> =====
+        // Written by McpClientRecord after every registration pass in another app (Q246): setup's at
+        // install, update and uninstall, through OutlookAI.RuntimeSetup, and OutlookAI Settings' Register
+        // and Remove. Read by OutlookAI Settings and by HealthReporting for outlook_health's
+        // registration.codexLastPass. A record for a person: the client's own configuration is what is
+        // registered, and nothing decides anything from this key.
+
+        /// <summary>The key holding one subkey per client, named by RegisterAI's id for it (<c>codex</c>).</summary>
+        public const string McpClientsKeyPath = McpKeyPath + @"\Clients";
+
+        /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
+        public const string McpClientLastPassValueName = "LastPass";
+
+        /// <summary>String: what it came to, one of <c>McpClientPassReport.OutcomeWords</c>.</summary>
+        public const string McpClientLastOutcomeValueName = "LastOutcome";
+
+        /// <summary>String: RegisterAI's own word for what it did, or empty when it was not run or gave no answer.</summary>
+        public const string McpClientLastActionValueName = "LastAction";
+
+        /// <summary>String: the sentence a person reads about it.</summary>
+        public const string McpClientLastDetailValueName = "LastDetail";
+
+        /// <summary>String: the command the entry names afterwards, or that would have been registered.</summary>
+        public const string McpClientLastCommandValueName = "LastCommand";
+
+        /// <summary>String: ISO 8601 ("o") UTC time of the pass.</summary>
+        public const string McpClientLastPassUtcValueName = "LastPassUtc";
+
         // ===== Claude Code's configuration =====
         // The add-in writes this file (McpConfigEditor's splice discipline); the server only ever
         // reads it, to answer "is this executable the one Claude Code is configured to spawn?".

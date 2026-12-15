@@ -50,6 +50,29 @@ its mailbox tests on, and change nothing you install.
 
 ### Added
 
+- ✨ **OutlookAI registers its mail server in the ChatGPT app's Codex when it is installed or updated.**
+  Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai". Setup
+  runs RegisterAI, his own registrar, which adds the server with Codex's own `codex mcp add`, reads
+  the entry back and never edits Codex's file itself. Install and every update register: an absent
+  entry is added, an entry of OutlookAI's that names an older install is pointed at this one, one
+  that already names this install is left exactly as it is, and an `outlookai` entry OutlookAI did
+  not write is never touched. The uninstaller removes only OutlookAI's own entry. A new ChatGPT tab
+  in OutlookAI Settings shows what Codex holds, with Register, Remove and Check again, and the
+  Claude Code group gains a line with RegisterAI's reading of that app's entry. Remove lasts until
+  the next install or update, which registers again, as BrowserAI's updates do. Register passes no
+  `--replace`, where BrowserAI's page does: Codex builds a fresh entry on every add, which drops the
+  startup and tool timeouts and the tool approval mode a person set on it (measured on 2026-12-15 at
+  codex-cli 0.166.0-alpha.6), and an entry that is already right needs no rewrite. `outlook_health`
+  reports RegisterAI's reading of every app, Claude Code included, in `registration.registerAi`,
+  with the last pass in Codex, which is recorded under `HKCU\Software\OutlookAI\Mcp\Clients\codex`.
+  Registering needs the server and its .NET runtime, so a machine without the runtime registers
+  nothing in Codex until the next install brings it. RegisterAI is never ended: each run gets its
+  own `--timeout` a little under the wait, and one that outlasts the wait finishes on its own.
+  Claude Code keeps the add-in's own registration, with your choice. The registration sets no tool
+  approval mode yet, because RegisterAI 0.3.0 has no option for it, so Codex asks before each tool
+  until you choose to always allow it; and its timeouts stay Codex's defaults, by its documentation
+  10 s to start and 60 s per tool.
+
 - ✨ **The add-in's AI chooses a mail's signature by itself, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)): OutlookAI Settings has one tick box on
   its Claude Code tab, "Allow the AI to automatically choose the correct signature", on unless you
@@ -279,6 +302,34 @@ its mailbox tests on, and change nothing you install.
   last managed to look for a newer one, the same as the writing sidebar has always shown. When a
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
+
+- 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
+  The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.
+  `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
+  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.3.0, 2,765,824 bytes and the SHA-256
+  its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
+  2026-12-15. A build that carries the mail server, which is every release and a testbed build with
+  `-WithServer`, refuses without it, and copies it to `publish\RegisterAI`, so the installer puts it
+  at `{app}\RegisterAI\RegisterAI.exe`. `Tools/Publish-Release.ps1` passes `-RegisterAiPath`
+  through. No build downloads it: BrowserAI's build takes the newest release from GitHub every time,
+  and OutlookAI's downloads nothing beyond the media `Testbed/MEDIA.md` names. Setup's helper
+  `OutlookAI.RuntimeSetup` runs it with `--register-codex install`, `--register-codex update` and
+  `--unregister-codex`, and setup logs the helper's exit code: 0 done or no Codex for this user, 20
+  refused, 21 failed, 22 not attempted.
+
+- ✅ **T1 tests hold the ChatGPT registration to RegisterAI's documents, without RegisterAI or Codex.**
+  The build VM has neither, and no test may touch an app's configuration, so the registrar is tested
+  against a fake RegisterAI that answers with documents of RegisterAI's schema 1, its repository's
+  own golden document among them: the command line of each pass, what every action comes to, when a
+  pass runs nothing, the reading of every app, and the words the record writes against the lists
+  `McpServer/README.md` publishes. Windows PowerShell stands in for RegisterAI to show that a run
+  past its wait is abandoned and finishes on its own, and that a child holding the pipes open does
+  not hold the answer; Windows' own `CommandLineToArgvW` splits the command line the add-in builds
+  back into its arguments. `Installer.iss` is read for the two passes and their exit codes, and
+  `Publish-AddInPayload.ps1` for the pin `Testbed/MEDIA.md` declares. The real RegisterAI 0.3.0 and
+  a copy of codex-cli 0.166.0-alpha.6 were run on 2026-12-15 against scratch homes only, with the
+  installer's exact command lines: added, none, replaced, removed, refused-foreign with exit 3 and
+  client-not-found with exit 5, each read of every app's entry under a second.
 
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
