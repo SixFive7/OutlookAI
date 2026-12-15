@@ -5,9 +5,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The add-in's MCP configuration surgery (Core's <c>AddIn/McpConfigEditor.cs</c>, the copy the
-/// add-in loads). It edits two files the add-in does not own:
-/// Claude Code's <c>~/.claude.json</c> and a project's <c>.mcp.json</c>. A bad splice there
-/// silently destroys settings the user cannot get back, so every branch that decides to
+/// add-in loads). It writes a project's <c>.mcp.json</c>, a file the add-in does not own, and reads
+/// Claude Code's user configuration for <c>outlook_health</c>; until 2026-12-15 it wrote that one too.
+/// A bad splice silently destroys settings the user cannot get back, so every branch that decides to
 /// write — and every branch that decides to refuse — is pinned here.
 ///
 /// Line endings are normalized on both sides of every comparison: the source file's own
@@ -166,8 +166,8 @@ public sealed class McpConfigEditorTests
         Assert.Equal("", McpConfigEditor.PreferredCommand("", Env()));
     }
 
-    // The opt-in toggle, the migration rule and every "may Outlook change this by itself?"
-    // question moved to McpRegistrationDecision — see McpRegistrationDecisionTests.
+    // Whether OutlookAI registers itself in Claude Code at all is no longer this file's: since
+    // 2026-12-15 RegisterAI writes that entry as OutlookAI Settings say - see McpClientReconcilerTests.
 
     // ===== Project scope: creating .mcp.json =====
 
