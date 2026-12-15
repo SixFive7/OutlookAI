@@ -328,7 +328,10 @@ its mailbox tests on, and change nothing you install.
   debugger on Outlook to keep the crash's dump. The loop's summary line counts the replies, updates,
   forwards and direct reads. T1 `HuntPlanTests` pins the variant, its cycle and the switch's
   refusals, and the runner's self-test pins the switch's line in the suite script and its refusals.
-  The coordinator's direction of 2026-12-15.
+  The coordinator's direction of 2026-12-15. Run on both guest kinds that day, three legs of 20
+  minutes each with a debugger on Outlook, it made 6,519 of the product's calls - 4,347 replies and
+  forwards and 2,172 updates - each read directly after, and Outlook did not crash (runbook section
+  4.15). The summary's hunt line names the direct read.
 
 - 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
   The registrar setup runs for the ChatGPT app (Q246) is media like the VSTO runtime.

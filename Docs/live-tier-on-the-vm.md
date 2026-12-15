@@ -6084,6 +6084,32 @@ once; both count on a stopwatch since 2e0f97e. Every run restores the frozen che
 its run. But any run that lasts that long on a frozen guest meets Outlook at the real date, with its test data 46 days
 old, for the rest of the run. Why the kernel resyncs from the virtual clock then is not known.
 
+**The agent's pattern, read directly, did not crash - 2026-12-15** (the coordinator's decision on stream K2's question 5,
+option (b)). Stream R1's suite run `20261215-145819-unindexed-942468461835` had crashed Outlook in the product's forward
+with nothing promoted, as far as it recorded, right after the product's reply and the test's direct read of it. So
+`-HuntVariant AgentLoop -HuntReadAfter` hunted the product's drafts the way an agent makes them: `reply_draft` of one
+source mail, `update_draft` of that reply (its body replaced), then `forward_draft`, display off, in the runner's
+windowed Outlook with its main window on the Inbox. Every draft and every update was re-opened by its EntryID as soon as
+it was made and its editor read directly - the inspector never activated, Word's layout walked, the inspector closed
+discarding - as the live tests have read drafts since 2026-11-20. A debugger was on every OUTLOOK.EXE, the add-in as the
+checkpoint holds it, and each run went three legs of 20 minutes in one Outlook process:
+
+| Run | Guest | The product's replies, updates, forwards | Read directly after | Failed | The crash |
+| --- | --- | --- | --- | --- | --- |
+| `20261215-193614-indexed-89409697c076` | `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) | 1,123, 1,122, 1,121 | 3,366 | 0 | none, no dump |
+| `20261215-204414-unindexed-89409697c076` | `OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`) | 1,053, 1,050, 1,050 | 3,153 | 0 | none, no dump |
+
+That is 6,519 of the product's calls - 4,347 drafts and 2,172 updates - each re-opened and read directly, and no crash.
+The loops that promoted each draft instead crashed within 46 to 290 drafts; none in 4,347 puts the direct pattern under
+about one crash in 1,450 drafts (95 %). In each run every leg made fewer drafts than the one before - 1,637, 1,024 and 705
+calls on the indexed guest, 1,348, 958 and 847 on the unindexed - in the same Outlook process; why was not looked into.
+
+What the loop did not do that R1's crashing test did: put a signature on its drafts - the hub has no default signature
+on these guests (`LiveDraftOptionsTests.NewDraft_Hub_NoConfiguredSignature_BodyOnly_NoBogusInjection` holds it to
+that), so the product inserted none, where the test named its test signature on both drafts - send itself a new source
+mail for each test, and do the suite's other work in that Outlook first. Whether one of those is what that crash needed is
+not settled by this.
+
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
 
