@@ -255,13 +255,18 @@ public sealed class StoreWalkerTests
     }
 
     [Fact]
-    public void AStoreThatWouldNotOpen_IsSaidToHideOnlyTheMailItAloneHolds()
+    public void AStoreThatWouldNotOpen_IsSaidToKeepOnlyItsOwnMailFromBeingOpened()
     {
         // The store that would not open may be the second entry of a mailbox whose first opened - an Exchange
-        // mailbox's online entry beside its cached one - so what is lost is what only it holds, not "its mail".
+        // mailbox's online entry beside its cached one - so what is lost is what only it holds, not "its mail". And
+        // an unscoped search still lists what the index holds of it, so it is not "left out of every answer": what
+        // holds either way is that none of it can be opened, and nothing newer than the index is found.
         string line = Assert.Single(StoreOpenFailures.DescribeUnopened(Listing(unopenedAt: 2), null));
 
-        Assert.EndsWith("Mail only that store holds is left out of every answer until Outlook can open it again.", line, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "Until Outlook can open it again, mail only that store holds cannot be opened, and none of it newer than the search index is found.",
+            line,
+            StringComparison.Ordinal);
         Assert.Equal(
             "(store 2, would not open): " + StoreOpenFailures.Describe("COMException 0x80040111"),
             StoreOpenFailures.Line("(store 2, would not open)", "COMException 0x80040111"));
