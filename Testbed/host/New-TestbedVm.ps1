@@ -327,25 +327,8 @@ function Find-DiscReference {
 }
 
 function Invoke-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
+    Start-SelfTest
 
-    function Test-Case {
-        param([string] $What, $Expected, $Actual)
-
-        $script:SelfTestChecks++
-        $expectedText = "$Expected"
-        if ($null -eq $Expected) { $expectedText = '<null>' }
-        $actualText = "$Actual"
-        if ($null -eq $Actual) { $actualText = '<null>' }
-        if ($expectedText -ceq $actualText) {
-            Write-Host ("  OK   {0}" -f $What)
-        }
-        else {
-            $script:SelfTestFailures += "$What : expected $expectedText, got $actualText"
-            Write-Host ("  FAIL {0} - expected {1}, got {2}" -f $What, $expectedText, $actualText)
-        }
-    }
 
     Write-Host 'New-TestbedVm -CompleteInstall self-test. No VM, no guest, no credential.'
     Write-Host ''
@@ -359,18 +342,18 @@ function Invoke-SelfTest {
     $doneBad = '2026-09-15 19:50:10  DONE WITH 1 FAILURE(S) out of 14 step(s). The guest is NOT fully configured; read the FAILED lines above.'
     $notFound = 'Complete-FirstLogon.ps1 was not found on any drive. The guest locale and power settings are NOT the ones the testbed expects.'
 
-    Test-Case 'no log at all is Absent' 'Absent' (Get-FirstLogonVerdict -Lines $null).State
-    Test-Case 'an empty log is Absent' 'Absent' (Get-FirstLogonVerdict -Lines @()).State
-    Test-Case 'only the opening separator is Running, not a verdict' 'Running' (Get-FirstLogonVerdict -Lines @($rule)).State
-    Test-Case 'a header with no DONE line is Running' 'Running' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok)).State
-    Test-Case 'the 2026-09-15 shape, ending DONE, is Done' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, '', $done)).State
+    Assert-SelfTestEqual 'no log at all is Absent' 'Absent' (Get-FirstLogonVerdict -Lines $null).State
+    Assert-SelfTestEqual 'an empty log is Absent' 'Absent' (Get-FirstLogonVerdict -Lines @()).State
+    Assert-SelfTestEqual 'only the opening separator is Running, not a verdict' 'Running' (Get-FirstLogonVerdict -Lines @($rule)).State
+    Assert-SelfTestEqual 'a header with no DONE line is Running' 'Running' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok)).State
+    Assert-SelfTestEqual 'the 2026-09-15 shape, ending DONE, is Done' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, '', $done)).State
     $verdict = Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, $bad, '', $doneBad)
-    Test-Case 'a run that reported failures is Failed' 'Failed' $verdict.State
-    Test-Case 'and carries its FAILED line' 1 @($verdict.Failed).Count
-    Test-Case 'a re-run that succeeded after a failed one is Done - the last run counts' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $bad, $doneBad, $rule, $header, $rule, $ok, $done)).State
-    Test-Case 'a re-run still going after a finished one is Running, not the old verdict' 'Running' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, $done, $rule, $header, $rule, $ok)).State
-    Test-Case "the answer file's not-found line is NotFound" 'NotFound' (Get-FirstLogonVerdict -Lines @($notFound)).State
-    Test-Case 'a by-hand run after a not-found is judged on that run' 'Done' (Get-FirstLogonVerdict -Lines @($notFound, $rule, $header, $rule, $ok, $done)).State
+    Assert-SelfTestEqual 'a run that reported failures is Failed' 'Failed' $verdict.State
+    Assert-SelfTestEqual 'and carries its FAILED line' 1 @($verdict.Failed).Count
+    Assert-SelfTestEqual 'a re-run that succeeded after a failed one is Done - the last run counts' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $bad, $doneBad, $rule, $header, $rule, $ok, $done)).State
+    Assert-SelfTestEqual 'a re-run still going after a finished one is Running, not the old verdict' 'Running' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, $done, $rule, $header, $rule, $ok)).State
+    Assert-SelfTestEqual "the answer file's not-found line is NotFound" 'NotFound' (Get-FirstLogonVerdict -Lines @($notFound)).State
+    Assert-SelfTestEqual 'a by-hand run after a not-found is judged on that run' 'Done' (Get-FirstLogonVerdict -Lines @($notFound, $rule, $header, $rule, $ok, $done)).State
 
     Write-Host ''
     Write-Host '== those strings are still the ones the two files write =='
@@ -382,23 +365,23 @@ function Invoke-SelfTest {
     $templateText = ''
     if (Test-Path -LiteralPath $firstLogon) { $firstLogonText = [System.IO.File]::ReadAllText($firstLogon) }
     if (Test-Path -LiteralPath $template) { $templateText = [System.IO.File]::ReadAllText($template) }
-    Test-Case 'Complete-FirstLogon.ps1 still writes its header' $true $firstLogonText.Contains('"Complete-FirstLogon.ps1 on {0} as {1}"')
-    Test-Case 'and its success line' $true $firstLogonText.Contains('"DONE. All {0} step(s) succeeded. Log: {1}"')
-    Test-Case 'and its failure line' $true $firstLogonText.Contains('"DONE WITH {0} FAILURE(S) out of {1} step(s).')
-    Test-Case 'and its FAILED lines' $true $firstLogonText.Contains('"  FAILED  {0} :: {1}"')
-    Test-Case 'and its default -LogPath is the file this reads' $true $firstLogonText.Contains("`$LogPath = '$FirstLogonLogPath'")
-    Test-Case "the answer file's fallback still writes the not-found line" $true $templateText.Contains('Complete-FirstLogon.ps1 was not found on any drive.')
+    Assert-SelfTestEqual 'Complete-FirstLogon.ps1 still writes its header' $true $firstLogonText.Contains('"Complete-FirstLogon.ps1 on {0} as {1}"')
+    Assert-SelfTestEqual 'and its success line' $true $firstLogonText.Contains('"DONE. All {0} step(s) succeeded. Log: {1}"')
+    Assert-SelfTestEqual 'and its failure line' $true $firstLogonText.Contains('"DONE WITH {0} FAILURE(S) out of {1} step(s).')
+    Assert-SelfTestEqual 'and its FAILED lines' $true $firstLogonText.Contains('"  FAILED  {0} :: {1}"')
+    Assert-SelfTestEqual 'and its default -LogPath is the file this reads' $true $firstLogonText.Contains("`$LogPath = '$FirstLogonLogPath'")
+    Assert-SelfTestEqual "the answer file's fallback still writes the not-found line" $true $templateText.Contains('Complete-FirstLogon.ps1 was not found on any drive.')
 
     Write-Host ''
     Write-Host '== which file is the answer ISO =='
 
     $answer = 'C:\Source\SixFive7\OutlookAI\.work\testbed-answer\OutlookAI-Indexed\OutlookAI-Indexed-unattend.iso'
-    Test-Case "New-AnswerFile.ps1's own name is the answer ISO" $true (Test-IsAnswerIsoFor -Path $answer -VMName 'OutlookAI-Indexed')
-    Test-Case 'in any case' $true (Test-IsAnswerIsoFor -Path $answer.ToUpperInvariant() -VMName 'outlookai-indexed')
-    Test-Case 'the Windows ISO never is' $false (Test-IsAnswerIsoFor -Path 'C:\Source\SixFive7\OutlookAI\.work\media\Win11_25H2_EnglishInternational_x64_v2.iso' -VMName 'OutlookAI-Indexed')
-    Test-Case "another guest's answer ISO never is" $false (Test-IsAnswerIsoFor -Path $answer.Replace('OutlookAI-Indexed-unattend', 'OutlookAI-Unindexed-unattend') -VMName 'OutlookAI-Indexed')
-    Test-Case 'a name that merely ends the same way is not' $false (Test-IsAnswerIsoFor -Path 'C:\x\Old-OutlookAI-Indexed-unattend.iso' -VMName 'OutlookAI-Indexed')
-    Test-Case 'an empty path is not, and does not throw' $false (Test-IsAnswerIsoFor -Path '' -VMName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual "New-AnswerFile.ps1's own name is the answer ISO" $true (Test-IsAnswerIsoFor -Path $answer -VMName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'in any case' $true (Test-IsAnswerIsoFor -Path $answer.ToUpperInvariant() -VMName 'outlookai-indexed')
+    Assert-SelfTestEqual 'the Windows ISO never is' $false (Test-IsAnswerIsoFor -Path 'C:\Source\SixFive7\OutlookAI\.work\media\Win11_25H2_EnglishInternational_x64_v2.iso' -VMName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual "another guest's answer ISO never is" $false (Test-IsAnswerIsoFor -Path $answer.Replace('OutlookAI-Indexed-unattend', 'OutlookAI-Unindexed-unattend') -VMName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'a name that merely ends the same way is not' $false (Test-IsAnswerIsoFor -Path 'C:\x\Old-OutlookAI-Indexed-unattend.iso' -VMName 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'an empty path is not, and does not throw' $false (Test-IsAnswerIsoFor -Path '' -VMName 'OutlookAI-Indexed')
 
     Write-Host ''
     Write-Host '== what still references it =='
@@ -411,30 +394,29 @@ function Invoke-SelfTest {
         $null
     )
     $hits = @(Find-DiscReference -Path $answer -References $references)
-    Test-Case 'a checkpoint holding it in another case is a reference' $true (@($hits | Where-Object { $_.Where -like '*CP-01-WIN-CLEAN*' }).Count -eq 1)
-    Test-Case 'so is one spelling it with a dot segment' $true (@($hits | Where-Object { $_.Where -like '*CP-05*' }).Count -eq 1)
-    Test-Case 'exactly those two - not the Windows ISO, the empty drive or the null beside them' 2 $hits.Count
-    Test-Case 'nothing references it when nothing holds it' 0 @(Find-DiscReference -Path $answer -References @($references[1], $references[3])).Count
-    Test-Case 'no references at all is none, and does not throw' 0 @(Find-DiscReference -Path $answer -References $null).Count
+    Assert-SelfTestEqual 'a checkpoint holding it in another case is a reference' $true (@($hits | Where-Object { $_.Where -like '*CP-01-WIN-CLEAN*' }).Count -eq 1)
+    Assert-SelfTestEqual 'so is one spelling it with a dot segment' $true (@($hits | Where-Object { $_.Where -like '*CP-05*' }).Count -eq 1)
+    Assert-SelfTestEqual 'exactly those two - not the Windows ISO, the empty drive or the null beside them' 2 $hits.Count
+    Assert-SelfTestEqual 'nothing references it when nothing holds it' 0 @(Find-DiscReference -Path $answer -References @($references[1], $references[3])).Count
+    Assert-SelfTestEqual 'no references at all is none, and does not throw' 0 @(Find-DiscReference -Path $answer -References $null).Count
 
     Write-Host ''
     Write-Host '== where a new VM goes (2026-11-30) =='
     $layout = Get-TestbedVmLayout -ProjectPath 'X:\VMs\OutlookAI' -Name 'OutlookAI-Spare'
-    Test-Case 'a folder of its own in the project folder, named after it' 'X:\VMs\OutlookAI\OutlookAI-Spare' $layout.Folder
-    Test-Case 'its disk in that folder''s "Virtual Hard Disks"' 'X:\VMs\OutlookAI\OutlookAI-Spare\Virtual Hard Disks\OutlookAI-Spare.vhdx' $layout.VhdPath
-    Test-Case 'and its spec beside its folders' 'X:\VMs\OutlookAI\OutlookAI-Spare\OutlookAI-Spare.spec.json' $layout.Spec
+    Assert-SelfTestEqual 'a folder of its own in the project folder, named after it' 'X:\VMs\OutlookAI\OutlookAI-Spare' $layout.Folder
+    Assert-SelfTestEqual 'its disk in that folder''s "Virtual Hard Disks"' 'X:\VMs\OutlookAI\OutlookAI-Spare\Virtual Hard Disks\OutlookAI-Spare.vhdx' $layout.VhdPath
+    Assert-SelfTestEqual 'and its spec beside its folders' 'X:\VMs\OutlookAI\OutlookAI-Spare\OutlookAI-Spare.spec.json' $layout.Spec
     $found = Get-TestbedProjectPath -VmFolders @('X:\VMs\OutlookAI\OutlookAI-Build', 'X:\VMs\OutlookAI\OutlookAI-Indexed\')
-    Test-Case 'the project folder is the one the testbed''s VMs share' 'X:\VMs\OutlookAI|' "$($found.Path)|$($found.Refusal)"
-    Test-Case 'with no testbed VM it cannot be told, and the refusal asks for -ProjectPath' $true ((Get-TestbedProjectPath -VmFolders @()).Refusal.Contains('Give -ProjectPath'))
-    Test-Case 'nor when two of them disagree' $true ((Get-TestbedProjectPath -VmFolders @('X:\VMs\OutlookAI\OutlookAI-Build', 'Y:\Other\OutlookAI-Indexed')).Refusal.Contains('2 folders'))
+    Assert-SelfTestEqual 'the project folder is the one the testbed''s VMs share' 'X:\VMs\OutlookAI|' "$($found.Path)|$($found.Refusal)"
+    Assert-SelfTestEqual 'with no testbed VM it cannot be told, and the refusal asks for -ProjectPath' $true ((Get-TestbedProjectPath -VmFolders @()).Refusal.Contains('Give -ProjectPath'))
+    Assert-SelfTestEqual 'nor when two of them disagree' $true ((Get-TestbedProjectPath -VmFolders @('X:\VMs\OutlookAI\OutlookAI-Build', 'Y:\Other\OutlookAI-Indexed')).Refusal.Contains('2 folders'))
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
     $commandNames = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-    Test-Case 'it never asks the host for its default folders' $false ($commandNames -contains 'Get-VMHost')
+    Assert-SelfTestEqual 'it never asks the host for its default folders' $false ($commandNames -contains 'Get-VMHost')
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
-    Test-Case 'New-VM is given the project folder, and the checkpoints and smart paging go in the VM''s own folder' $true ($own.Contains('Path               = $ProjectPath') -and $own.Contains('-SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder'))
+    Assert-SelfTestEqual 'New-VM is given the project folder, and the checkpoints and smart paging go in the VM''s own folder' $true ($own.Contains('Path               = $ProjectPath') -and $own.Contains('-SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder'))
 
     Write-Host ''
-    Write-Host "$($script:SelfTestChecks) assertion(s), $($script:SelfTestFailures.Count) failure(s)."
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need Hyper-V and a guest, and none of them has run:'
     Write-Host '  * reading the first-logon log over PowerShell Direct, and the wait'
@@ -442,13 +424,12 @@ function Invoke-SelfTest {
     Write-Host '  * Checkpoint-VM, and Get-VMDvdDrive -VMSnapshot reading the new checkpoint back'
     Write-Host '  * gathering every VM''s and every checkpoint''s discs, and the deletion itself'
 
-    if ($script:SelfTestFailures.Count -gt 0) {
-        Write-Host ''
-        foreach ($failure in $script:SelfTestFailures) { Write-Host "  $failure" }
-        return 1
-    }
-    return 0
+    return (Complete-SelfTest)
 }
+
+# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
+# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($PSCmdlet.ParameterSetName -eq 'SelfTest') { exit (Invoke-SelfTest) }
 
