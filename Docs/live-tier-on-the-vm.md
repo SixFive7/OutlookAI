@@ -7228,6 +7228,21 @@ unrecorded or unverified.
     names joined by `/`, with its ID - where such a hit gave only the folder's own name until the same
     carry-over.
     Raw output: `.work\guest-live-runs\` of the worktree `stream-245-unmerged`.
+
+    **The two bugs those runs found, fixed the same day (stream 245b).** `find_folder` trimmed the name
+    it was given, hence the three `partial` matches above; it matches the name as given now. And
+    `create_folder` read an unreadable list of the parent's folders as "no folder of this name", so a
+    failed `Folders.Add` could report a folder that was there all along as made; such a list refuses
+    the call now, before anything is made (T1 `FolderIdToolTests`; an unreadable list cannot be made on
+    a guest). The Outlook half gained both checks. On `OutlookAI-Indexed3` (from `CP-24C-FROZEN-CLOCK`,
+    run `20261215-165423-indexed-7913217da100`, commit `7913217`) `find_folder` offered all six folders
+    as `exact`, and `create_folder` asked again for the four names it makes refused each, naming that
+    folder's ID. The same run found no case through a full scan: on a store with Instant Search the
+    scan matches terms through Outlook's own index (`ci_phrasematch`), which takes a just-filed item only
+    once it has indexed it, and under that day's load it had not - the check of recent mail found every
+    item itself (`source: live`) on that indexed guest. The test now asks the full scan again for up to
+    three minutes, and records the engine and the wait. Raw output: `.work\guest-live-runs\` of the
+    worktree `stream-245b-folder-bugs`.
 31. **MEASURED 2026-10-03 (Q114/Q115) - what a FOLDER's id is, what it survives, and what the index
     keeps of it.** The maintainer decided
     that tools address a folder only by a unique id, its name kept for display (Q114), and asked

@@ -854,6 +854,11 @@ namespace OutlookAI.Core.Services
         /// <c>Projects/2026</c> finds the folder 2026 inside Projects - a name may hold <c>/</c>, and both
         /// readings are offered), or PARTIALLY (its name contains the text); exact first, then path, then
         /// partial, each in walk order; capped at <paramref name="cap"/> with the total kept.
+        /// <para>
+        /// The name is matched AS GIVEN, spaces at its ends included: Outlook keeps a folder name that
+        /// begins or ends with a space (measured, <c>Docs/live-tier-on-the-vm.md</c> section 8 item 30), and
+        /// a trimmed name made such a folder a partial match of its own name, never an exact one.
+        /// </para>
         /// </summary>
         public static FindFolderOutcome MatchFolders(
             ComFolderTree tree, string name, IReadOnlyList<ComStoreDetail>? stores, int cap = FindFolderCandidatesCap)
@@ -863,11 +868,12 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(tree));
             }
 
-            string wanted = (name ?? string.Empty).Trim();
-            if (wanted.Length == 0)
+            if (string.IsNullOrWhiteSpace(name))
             {
                 throw new ArgumentException("name is required.", nameof(name));
             }
+
+            string wanted = name;
 
             List<(int Rank, int Order, ComFolderInfo Folder)> matched = new List<(int, int, ComFolderInfo)>();
             for (int i = 0; i < tree.Folders.Count; i++)
@@ -1105,11 +1111,24 @@ namespace OutlookAI.Core.Services
             const string nothing = " Nothing was created.";
             if (error != null && error.StartsWith("FolderExists:", StringComparison.Ordinal))
             {
-                string existing = OutlookIds.FolderIdFromEntryId(error.Substring("FolderExists:".Length)) ?? "unknown";
+                string? existing = OutlookIds.FolderIdFromEntryId(error.Substring("FolderExists:".Length));
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "The parent folder already has a folder named '" + name + "' (Outlook compares names case-insensitively): "
-                    + "its folderId is " + existing + " - use that one." + nothing);
+                    + (existing != null
+                        ? "its folderId is " + existing + " - use that one."
+                        : "its folderId would not read - find_folder shows it.")
+                    + nothing);
+            }
+
+            if (error != null && error.StartsWith("SiblingsUnreadable:", StringComparison.Ordinal))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unchanged,
+                    "Refused: the parent's folders could not all be read (" + error.Substring("SiblingsUnreadable:".Length)
+                    + "), so whether it already has a folder named '" + name + "' is not known, and a folder made now could "
+                    + "not be told from one that was there." + nothing + " Retry when Outlook is responsive (see "
+                    + "outlook_health), or look with find_folder.");
             }
 
             if (error != null && error.StartsWith("CreateFailed:", StringComparison.Ordinal))
@@ -1118,6 +1137,15 @@ namespace OutlookAI.Core.Services
                     Com.MutationOutcome.Unchanged,
                     "Outlook refused to create the folder (" + error.Substring("CreateFailed:".Length) + "), and the parent "
                     + "was checked afterwards: no folder of that name is there." + nothing);
+            }
+
+            if (error != null && error.StartsWith("CreateUnconfirmed:", StringComparison.Ordinal))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unknown,
+                    "Outlook failed while creating the folder (" + error.Substring("CreateUnconfirmed:".Length) + "), and the "
+                    + "parent's folders could not be read again afterwards, so WHETHER A FOLDER NAMED '" + name + "' WAS "
+                    + "CREATED IS UNKNOWN - look with find_folder before trying again.");
             }
 
             if (error != null && error.StartsWith("CreatedUnreadable:", StringComparison.Ordinal))
