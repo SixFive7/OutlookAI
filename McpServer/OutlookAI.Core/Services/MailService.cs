@@ -7515,6 +7515,12 @@ namespace OutlookAI.Core.Services
                 }
             }
 
+            // The apphost that was actually launched, which is precisely what a registration has to
+            // name in order to spawn this server - and, through RegisterAI (Q246), what each app holds.
+            string? runningFrom = HealthReporting.CurrentProcessPath();
+            McpRegistrationHealthView registration = HealthReporting.ReadMcpRegistration(runningFrom);
+            registration.RegisterAi = HealthReporting.ReadRegisterAi(runningFrom);
+
             return new HealthOutcome
             {
                 Status = problems.Count == 0 ? "ok" : "degraded",
@@ -7557,9 +7563,7 @@ namespace OutlookAI.Core.Services
                 Advice = advice.Count > 0 ? advice : null,
                 Audit = audit,
                 Tuning = HealthReporting.ReadTuningStateFromRegistry(),
-                // The apphost that was actually launched, which is precisely what a
-                // registration has to name in order to spawn this server.
-                Registration = HealthReporting.ReadMcpRegistration(HealthReporting.CurrentProcessPath()),
+                Registration = registration,
             };
         }
 
