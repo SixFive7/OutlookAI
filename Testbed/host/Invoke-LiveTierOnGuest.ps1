@@ -912,12 +912,13 @@ function Read-OfficeLicence {
 }
 
 # The filter past the grace: the run's own, kept to the tests that write nothing. A filter with an OR in it
-# is put in brackets first, as the test platform binds & before |. A filter that already keeps to them, or
-# a licence not past its grace, leaves it as it is. Pure.
+# is put in brackets first, as the test platform binds & before |. A filter that already keeps to them - one
+# with no OR that holds the clause as one of its terms - or a licence not past its grace, leaves it as it is.
+# Pure.
 function Get-OfficeLicenceFilter {
     param([string] $Filter, [object] $Licence)
     if ($null -eq $Licence -or $Licence.State -ne 'expired') { return [pscustomobject]@{ Filter = $Filter; Narrowed = $false; Already = $false } }
-    if ($Filter -match ('(^|[&(])' + [regex]::Escape($WritesNothingClause) + '([&)]|$)')) { return [pscustomobject]@{ Filter = $Filter; Narrowed = $false; Already = $true } }
+    if (-not $Filter.Contains('|') -and $Filter -match ('(^|[&(])' + [regex]::Escape($WritesNothingClause) + '([&)]|$)')) { return [pscustomobject]@{ Filter = $Filter; Narrowed = $false; Already = $true } }
     $kept = $Filter
     if ($kept.Contains('|')) { $kept = "($kept)" }
     return [pscustomobject]@{ Filter = "$kept&$WritesNothingClause"; Narrowed = $true; Already = $false }
@@ -1743,7 +1744,9 @@ STACK      the faulting thread
     Check 'a filter that already keeps to them is left as it is, and the licence did not narrow it' "$FilterExchange&Writes=Nothing|False|True" @($again.Filter, $again.Narrowed, $again.Already)
     Check 'a named filter is kept to them too' 'Category=Live&Requires=ConfirmedLeftover&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&Requires=ConfirmedLeftover' $expired).Filter
     Check 'a filter with an OR goes in brackets first, as & binds before |' '(Category=Live&FullyQualifiedName~A|FullyQualifiedName~B)&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&FullyQualifiedName~A|FullyQualifiedName~B' $expired).Filter
-    Check 'and a Writes=Nothing inside brackets counts as kept' $false (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed
+    Check 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' '(Category=Live&(Writes=Nothing|FullyQualifiedName~A))&Writes=Nothing|True' @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
+    Check 'and one inside brackets with no OR counts as kept' 'False|True' @((Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Narrowed, (Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Already)
+    Check 'Writes!=Nothing is not the clause' $true (Get-OfficeLicenceFilter 'Category=Live&Writes!=Nothing' $expired).Narrowed
     Check 'the summary line says it is past the grace, that the run kept to them, and what is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; 3 re-arm(s) left - re-arm it (TODO.md)" (Format-OfficeLicenceLine $expired $true)
     Check 'or that its filter already did' $true (Format-OfficeLicenceLine $expired $false).Contains('and this run''s filter already kept to the tests that write nothing')
     $none = Read-OfficeLicence "OFFICE-LICENCE-ROW status=5 reason=0xC004F056 graceMinutes=0 appReArms=0 skuReArms=0 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
