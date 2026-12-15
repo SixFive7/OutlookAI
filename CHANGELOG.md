@@ -2693,6 +2693,32 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 📝 **The search tool says that an exhaustive scan can miss mail Windows Search has not indexed yet.**
+  The `exhaustive` argument said the mode "bypasses the index" and recommended it "when the index
+  looks stale or wrong". On a store with Instant Search it does not: its whole-word terms are matched
+  with `ci_phrasematch`, which Outlook answers from Windows Search's index, so mail the indexer has not
+  taken yet - just arrived or filed, or in a store still being indexed - is not found, while the
+  result says `freshness: "live"`. Stream 245 saw it on the indexed guest on 2026-12-15: six drafts
+  filed seconds before were not found by the scan, and the default search found all six through its
+  freshness sweep. The argument now says so and names `exhaustive.instantSearchEnabled`; the
+  `store_id` argument no longer promises that an exhaustive scan reads a store whose index is still
+  building in full; the advice for a very stale index, which sent agents to an exhaustive scan that
+  "bypasses the index entirely", says the scan still matches whole-word terms through that index and
+  that a term ending in `*` is matched by the store itself; and the README, the error of an
+  exhaustive search without a scope, the sentence on the plain-text body and the code say the same.
+  `Docs/completeness-gaps.md` records the gap as F6, and as E4 the one beside it, which
+  is inferred and not observed: old mail moved into a folder is outside both tiers of the default
+  search until Windows Search has indexed it there. Making the scan complete waits for the owner's
+  question 253.
+
+- 🐛 **An exhaustive search of prefix terms alone reports the substring matching it ran.**
+  On a store with Instant Search, a query whose every term ends in `*` builds no `ci_phrasematch`
+  clause, so the store matched it with LIKE, as a substring, on the folder's own contents - yet the
+  result said `exhaustive.engine: "ci_phrasematch"` and `termMatch: "whole_word"`, which claim
+  Windows Search's whole-word matching. Such a query now runs and reports as `like` and `substring`,
+  and its advice gives the reason: every term ends in `*`. A scan without terms reports `like` too,
+  which is what ran, and is no longer told about term matching on a store without Instant Search.
+
 - 🐛 **`create_folder` no longer reports a folder that was already there as one it made.**
   Before it makes a folder, it reads the parent's folders to refuse a name the parent has. A list that
   would not read - its count, one folder or one folder's name - counted as "no folder of this name",
