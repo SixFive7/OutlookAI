@@ -821,6 +821,16 @@ fails **open** on exactly the fault it exists to catch.
 
 ### The preflight check was NOT built, and the query above is kept anyway
 
+**Built for the Exchange VM after all, on 2026-12-15 (decision 220 (a)).** The measurement this
+section asked for came on 2026-11-17: past the grace Outlook there creates no item through its
+object model, so every write test fails at its first item (above, and runbook §4.4a). Since then
+`Testbed/host/Invoke-LiveTierOnGuest.ps1` runs the query above on the Exchange VM before every run,
+retried for a minute while it returns no row; puts the grace left, the day it ends and the re-arms left
+in the summary; and past the grace keeps the run to the tests that write nothing instead of failing
+every write test. It branches on the status before the number, and no row reads as NOT READ, which
+leaves the run's filter as it is - the two rules below. The Outlook guests have no such check: the
+effect was measured on the Exchange VM alone. What follows is the record of 2026-09-15.
+
 **DECIDED 2026-09-15: not building it.** Both justifications it was ever given were measured
 false. It was first written on "past grace, Office drops into reduced functionality" — a term
 that does not apply to this product at all. It was rewritten on "the startup-hang risk is

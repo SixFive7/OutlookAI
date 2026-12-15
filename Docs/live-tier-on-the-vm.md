@@ -4238,11 +4238,92 @@ one-off `T2/LiveConfirmedLeftoverTests` (`-Filter 'Category=Live&Requires=Confir
 The item is now where an ordinary delete in Outlook puts it. Purging it from Deleted Items needs an
 EntryID the maintainer has not confirmed - its new one - so it waits for his decision (TODO.md); why the
 returned copy's `Delete()` did not purge is not established - a copy opened afresh by its new EntryID is
-the obvious next try, in the test account first.
+the obvious next try, in the test account first. (Both done on 2026-12-15, Q219 (a): below.)
 
-**The grace runs out again about 02:56 on 2026-12-18** (TODO.md). Past it every write test fails at its
-first item again; until a re-arm, a run narrows itself with `-FilterSuffix '&Writes=Nothing'`. A re-arm
-is the steps above; what follows the last of the two left is the maintainer's to decide.
+**Decision 220 (a): Office's grace re-armed a second time (2026-12-15).** The maintainer's order of
+that day: re-arm again before the grace runs out; make the runner read the licence and show the grace
+left in every summary, and run only the tests that write nothing once it is gone; and when the free
+re-arms are used up, a volume key (SPLA MAK) that he supplies - asked of him, and never obtained any
+other way (220 (c)). Under a lease, local times (UTC+1):
+
+1. 13:36, read over PowerShell Direct with the licence query of `Testbed/MEDIA.md`: `LicenseStatus` 2,
+   reason 0x4004F00C, `GracePeriodRemaining` 3,680 minutes - 2.56 days, to about 02:56 on 2026-12-18 as
+   recorded above - and two re-arms left of each count. Outlook had run since 11:58 on 2026-11-18, the VM
+   saved in between, and both accounts read `ExchangeConnectionMode` 400 after the 27 days saved.
+2. 13:36:52: `OSPPREARM.EXE`, no argument, elevated: exit 0, "Microsoft Office rearm successful." Read
+   again: `LicenseStatus` 2, 43,200 minutes - 30 days, to about 13:37 on 2027-01-14 - and **one re-arm
+   left** of each count.
+3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest,
+   and the one a run that names a checkpoint restores. No restart: Office was in its grace throughout,
+   and a run from the checkpoint restarts Windows and sets both .ost files aside anyway. **Never restore
+   `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
+
+**The last re-arm, about 2027-01-14, and after it a volume key** (TODO.md). The steps are those of
+2026-12-15, then a checkpoint `CP-12-OFFICE-REARMED-3` and the runner's resting checkpoint moved to it.
+The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
+supplies keeps Outlook creating items (220 (c)).
+
+**The runner reads the licence (decision 220 (a), built 2026-12-15).** `host/Invoke-LiveTierOnGuest.ps1`
+reads Office's licence on this VM in PREPARE, after the sign-in preflight and before the suite, with the
+query of `Testbed/MEDIA.md`, asked again for a minute while it returns no row. The summary's `licence` line
+gives the days of grace left, the day the grace ends (UTC) and the re-arms left, and summary.json's
+`officeLicence` the same. Past the grace - `LicenseStatus` 0 or 5, or a grace at 0 minutes - the run keeps
+to the tests that write nothing: its filter gets `&Writes=Nothing`, bracketed first when it holds an OR;
+the verdict no longer asks for the sweep a whole run must prove; and the summary's first line says
+NARROWED BY OFFICE'S LICENCE. A licence it could not read - no row - leaves the filter as it is, and the
+line says NOT READ. Runs 11 to 13 below read it live, in the grace: `licence    in Office's grace: 29.9
+day(s) left, to about 2027-01-14 12:37 UTC; 1 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)`. The
+narrowing past the grace has run only in the runner's `-SelfTest`, on the build VM: the grace has not run
+out since it was built.
+
+**The live runs of 2026-12-15** (`host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange`; results in
+`.work\guest-live-runs\<run>\` of the branch's worktree), all under one lease, which a host-side watcher held
+between the runs and handed to each:
+
+| Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | `85825f7`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
+| 12 | `d26300a`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
+| 13 | `8cd34f5`, the write filter narrowed to `LiveExchangeHubArtifactTests`, which writes nothing (the closing run) | carried forward, after the Q216 measurement of section 4.9 | 1 | 1 | 0 | 13 s | started by the run; no activation wizard |
+
+Run 13 closed the session: both accounts SIGNED-IN at `ExchangeConnectionMode` 700, the test account with no
+tagged item and no test folder, and the bystander with no tagged item - the first run since 2026-10-03 to find it so. Each of
+the three runs was narrowed, so none of them swept by its marker and the ledger holds them as not clean; the
+next whole run sweeps them as earlier runs, and run 13's check found nothing of theirs to take. The VM was
+saved and the lease released at 15:14.
+
+**Q219 (a): the leftover out of the bystander's Deleted Items (2026-12-15).** The maintainer's answer to
+Q219, (a): an agent reads the message's new ID, tries the purge on a test item in the test account first,
+then purges this one. In order:
+
+1. Read, READ-ONLY, at 13:37, before the re-arm's checkpoint and from the offline copy - both accounts in
+   `ExchangeConnectionMode` 400 after the 27 days saved: Sent Items one untagged item; Deleted Items five
+   items, one of them tagged - the pinned subject, a 70-byte long-term EntryID, received 2026-07-26 03:46,
+   7,240 bytes (run 10's read-back gave 7,312). That EntryID's SHA-256, `fea3c0de1d2e...`, is the new pin in
+   `T2/ConfirmedLeftover.cs`; the id itself stays on the guest.
+2. The purge was rebuilt as one path, `LiveOutlookTestMailer.PurgeFromDeletedItems`: the item opened afresh
+   from Deleted Items' own table - never the copy a move hands back - proven by its long-term EntryID AND its
+   exact subject and by its parent, deleted, and read back: no row left with its subject, and the folder one
+   item lighter (`DeletedItemsPurge.ReadsGone`). `T2/LiveConfirmedLeftoverTests` runs it on the bystander,
+   behind the leftover's own gate; `T2/LiveDeletedItemsPurgeTests` on the test account, behind the write
+   guard, and stays in the write run.
+3. Run 11, the trial, in the test account, two drafts of the run. The first was moved to Deleted Items and
+   `Delete()` called on the copy the move handed back, run 10's sequence: **Deleted Items still held its row,
+   under the moved copy's own id** - run 10's failure, reproduced. The second was moved there too and purged
+   by the new path: read back gone, no row with its subject, Deleted Items 2 -> 1. The test's cleanup, the
+   sweep's own path, which takes items from the folder's Items collection, then deleted the first: 1
+   deletion, nothing of the test left. The count tripwire: 0 failures, 0 notes.
+4. Read again, READ-ONLY, after run 11's fresh download, both accounts at 700: Deleted Items seven items, one
+   tagged, its id still hashing to the pin, received and size as in step 1.
+5. Run 12, on the bystander: **purged from Deleted Items; read back gone, no row with its subject, no other
+   tagged row, Deleted Items 7 -> 6**, and the bystander's tagged items in the folders the sweep covers 1 ->
+   0. The count tripwire: 0 failures and one note, `churn: ... 'Deleted Items (self-pruning)' 7 -> 6 (-1)`;
+   every other folder of the bystander unchanged. Exchange keeps the item in the mailbox's hidden
+   Recoverable Items folder for its retention period; nothing of the live tier is left in the bystander.
+
+So on this cached Exchange store, `Delete()` on the object `Move` hands back leaves the item where the move
+put it, under the same id, and the item opened afresh from the folder goes at once. Why Outlook does that is
+not established.
 
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
@@ -4979,6 +5060,43 @@ entry, and `outlook_health` calls the online one a second view (decision 207 (b)
 key is no folder; and the locator matches an item without a `ReceivedTime` on its `CreationTime`, nearest
 first.
 
+**The cold read, and a read with the server cut (Q216 (5), 2026-12-15, stream E2).** Decided on the
+maintainer's behalf on 2026-11-30, (1) then (5): the exception for an Outlook that says it is offline or
+disconnected stays, and a cold read is measured at the next session that restarts Outlook anyway. The probe
+gained `-StartWithNoWindow` - with no Outlook running, it starts one through the class factory, as
+`OutlookAutomation.CreateApplication` does, logs on to the default profile as `OutlookComSession` does, waits
+for the store list to stand still, and times each store's first top-folder read - and `-HostCut <folder>`, a
+read with the server unreachable: between two markers in that folder, the host disconnects the VM's network
+adapter. After runs 11 and 12 of section 4.4a, under the same lease: a graceful restart
+(`host/Restart-Guest.ps1 -Execute`), 240 s of uptime, Defender brought up to date, then the probe in session 1
+at `-RunLevel Limited`, `-Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`, READ-ONLY. (A first
+attempt a minute earlier never started: the guest-side job that runs the probe's task met the guest's script
+policy. No Outlook was started and nothing cut or read, and the second attempt ran on the same restart.)
+
+1. **The start.** The class factory started Outlook with no window - no explorer - in 4.3 s. Both accounts
+   read `ExchangeConnectionMode` 400 at first and 700 once the store list had stood still: all three stores
+   from the first reading, 21 readings a second apart.
+2. **The cold read**, each store's first `GetRootFolder()` and `EntryID` in an Outlook that had opened no
+   folder: store 3, the online automapped entry, **2.2 ms**, and the reads `GetStoreDetails` always makes before
+   it 2.6 ms; store 2 3.0 ms; store 1 42.4 ms, the probe process's first call. Later passes 2.0-2.7 ms.
+3. **The cut.** The host disconnected the adapter and signalled the probe within a second. Outlook did not
+   notice in the two seconds the reads took: the namespace and both accounts still read 700, not offline.
+   Store 3's top folder read in **2.4 ms**, later passes 2.5-3.0 ms, every other store 2.1-3.8 ms. No read
+   waited.
+4. **The reconnect.** The adapter was connected again two seconds after the cut, and the guest reached the
+   server's port 443 a second later. By then Outlook had noticed: both accounts read 400, and the reads took
+   1.1-1.9 ms. The Outlook with no window ended once the probe released it; run 13 of section 4.4a started
+   Outlook again, and its sign-in preflight passed.
+
+**What it means.** On this VM the store list's read of an online entry's top folder costs what a cached
+store's does, cold and with the server cut, and did not wait in the three reads of each phase: the 26 s
+above belong to `GetFolderFromID` of an
+id no folder has. Both reads were local - with the wire cut, no round trip to the server answers in 2.4 ms -
+and this VM's one online entry is the automapped twin of the cached test mailbox, whose folder ids open in the
+cached entry (above). So what an online-only mailbox with no cached twin pays, such as a shared mailbox
+Outlook does not cache, is still not measured; the shared test mailbox of Q109 is where it can be (TODO.md).
+The exception stays as built.
+
 ### 4.10 Waiting runs that ask Hyper-V nothing - every testbed VM, 2026-11-18
 
 **Why this section exists.** At about 04:10 on 2026-11-18 the maintainer's PC lagged. Another session
@@ -5399,10 +5517,27 @@ used against 3.74 uncapped. Each VM's virtual processors run as threads at prior
 thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
 most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
 (4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
-lease, taken by hand or by a process that still runs; the sizes come from one `Get-VM` a run, the leases from their
+lease, taken by hand or by a process that still runs; the sizes come from one narrow Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their
 files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
 test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
 wait for the next base rebuild or refreeze.
+
+**The memory budget (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf by
+the coordinating chat, 2026-12-15).** Until then a pool's second and third members started only while the
+memory free at that moment covered their startup memory - 6 GB for a build VM, 12 GB for an Outlook guest -
+plus 16 GB; the first members and the Exchange VM were never checked, and runs that looked at once all saw
+the same free memory, so they could pile up. Now the gate's start step decides it for every VM, under its
+claim: the host's available memory (kernel32's `GlobalMemoryStatusEx`) must cover the new VM's realistic
+size, less what it holds already, and what the test VMs in use will still take as they grow to their own,
+with 16 GB kept free. Realistic is what a VM holds once a run has it going: a build VM its static 6 GB, the
+Exchange VM its static 8 GB, an Outlook guest about 6 GB of its dynamic memory - `OutlookAI-Indexed` resumed
+at 2.5 GB on 2026-11-20; on 2026-12-15 `OutlookAI-Unindexed` held 3.9 to 4.7 GB in a short live run and
+`OutlookAI-Indexed3` 5.0 GB in another. What the VMs hold now is one query of `Msvm_SummaryInformation` for
+`Name, NumberOfProcessors, MemoryUsage`, about 16 ms where a `Get-VM` of the same VMs took 3 s, asked at a
+start only; it gives the processor budget its sizes too. The leases' liveness check asks for its one process
+by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 where `Get-Process -Id` took
+21 ms, and the gate asks it for every live lease at every start. Less memory for the VMs themselves (236
+(a) to (c)) waits for the next base rebuild or refreeze.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
@@ -6776,7 +6911,10 @@ unrecorded or unverified.
     zero test folders. Every write in the hub, through `move_mail` with `create_folder` or, for the
     one name it cannot make, `LiveOutlookTestMailer.FileTaggedItemInNewTestFolder`; the index read
     only through `SELECT` statements. Then `CP-17C` restored and the 30-and-60 settings staged again
-    (`corpus-verify` OK). Raw output: `.work\q99-folders\` of that worktree. Findings:
+    (`corpus-verify` OK). Raw output: `.work\q99-folders\` of the Q99 follow-up's worktree, copied with
+    its `.work\q99-names\` (items 28 to 30) to the worktree `stream-245-unmerged` on 2026-12-15, when
+    the follow-up was carried over; the measurements stand as recorded here once that worktree goes
+    too. Findings:
 
     - **Outlook accepts all five in a folder name** (a PST, Office LTSC 2024): `move_mail` made
       `OutlookAI-McpTest-Folder 50% off`, `... star*`, `... why?`, `... back\slash`,
@@ -6902,7 +7040,7 @@ unrecorded or unverified.
       "parent/x alone" index-only searches answer 0 hits with the zero-row guard, because they run
       seconds after the items were filed and the index had not caught up; neither is asserted. What
       they show is that both paths resolved without a refusal.
-    - Raw output: `.work\q99-names\` of the worktree (`phase-p2.log`, `p2-results\`). Then `CP-17C`
+    - Raw output: `.work\q99-names\` of the same worktree (`phase-p2.log`, `p2-results\`). Then `CP-17C`
       restored and started, the 30-and-60 settings staged (`D45B777E...`, 1,902 bytes, windows 30 and
       60), `corpus-verify --window 30 --window 60` OK, the guest saved and the lease released.
 29. **MEASURED 2026-10-03 (the Q99 follow-up) - an ATTACHMENT's file name in an `/at=` URL.**
@@ -6937,6 +7075,14 @@ unrecorded or unverified.
     From the fix's own commit (item 28's run) it passed in 21 s: all four rows in 10 s, the same
     spellings, the chain whole (saved 75, 88, 68 and 79 bytes), and the embedded item's file name
     again without `[ ] / \ * ?`.
+    *(The test stayed on the unmerged branch until 2026-12-15, when stream 245 carried it to master
+    (the maintainer's Q245): it takes the hub's `store_id` there and saves into a folder of the run's
+    own inside OutlookAI's download folder (Q198 (a)), and T1 `AttachmentNameEncodingTests` pins the
+    parser's half - the `/at=` file name taken as written while the folder segments of the same URL
+    are decoded. Its first run on master's code, on `OutlookAI-Indexed3` from `CP-24C-FROZEN-CLOCK`
+    (run `20261215-143139-indexed-a4064b68a528`, commit `a4064b6`), passed in 34 s: all four rows in
+    10 s, the same spellings, `read` locating the parent by `urlSegments`, the four saved at 87, 100,
+    80 and 91 bytes, and the embedded item's file name again without `[ ] / \ * ?`.)*
 30. **MEASURED 2026-10-03 (the review of item 28's fix) - folder names with a `/` or a space
     at either end, or holding `//`, and what `Folders[name]` answers for a name that is not there.**
     *(Of the fixes below, the TRAILING-SPACE half is merged with Q131-Q136 (2026-11): `WsSqlBuilder` and
@@ -6976,7 +7122,7 @@ unrecorded or unverified.
       does not exist" (the old split dropped the empty part and the trailing space). Only
       ` OutlookAI-McpTest-Folder lead space` came back, because only the path's OUTER spaces were ever
       trimmed and that space sits inside it.
-    Raw output: `.work\q99-names\phase-p3a-2.log` of the worktree. Then `CP-17C` restored and started,
+    Raw output: `.work\q99-names\phase-p3a-2.log` of the same worktree. Then `CP-17C` restored and started,
     the 30-and-60 settings staged (`8F821EE7...`, 1,902 bytes), `corpus-verify` OK, the guest saved and
     the lease released.
 
@@ -7038,7 +7184,7 @@ unrecorded or unverified.
     0 failed**, 4.1 min, every printed path of all five edge names came back, the hub reconciled, zero
     tagged artifacts and zero test folders. Then `CP-17C` restored and started, the 30-and-60 settings
     staged (`102620F3...`, 1,902 bytes), `corpus-verify` OK, the guest saved and the lease released.
-    Raw output: `.work\q99-names\phase-p4.log`, `phase-p5.log`, `phase-p6.log` of the worktree.
+    Raw output: `.work\q99-names\phase-p4.log`, `phase-p5.log`, `phase-p6.log` of the same worktree.
 
     **Re-review, the same evening (N3, N4).** A deep path no longer fails when one child of a folder on it
     cannot be read: that child is skipped, as `list_folders`' walk skips it, and the joined names are then
@@ -7047,6 +7193,41 @@ unrecorded or unverified.
     above (`SCOPE=folder/`). Both are pinned in T1. The live tier gained a five-part path (`plain deep`)
     and that nested case (`nested trailing space`), committed and NOT yet run: guest one was leased by
     another agent when they were ready, and the branch was then parked by Q114 (folder addressing by ID).
+
+    **Carried over onto folder IDs, 2026-12-15 (stream 245, the maintainer's Q245).** N3 belonged to the
+    path resolver and went with it: no folder is reached by a path any more. N4's scope was already
+    master's (`FolderScopeResolver.BuildPrimary`, T1 since `18fda499`), and T1 `FolderIdToolTests` now
+    pins it through a folder's own index row too, with `%2F` at a name's ends. The five names and the
+    nested case run as two tests of `T2/LiveFolderNameEncodingTests` that address each folder by its
+    ID - the index half needs the index, the Outlook half runs on both kinds of guest. The folders are
+    made by `create_folder`, the two names that do not start with the test-folder prefix by
+    `LiveOutlookTestMailer.FileTaggedItemInNewTestFolder`. **Measured on `OutlookAI-Indexed3`** (from
+    `CP-24C-FROZEN-CLOCK`, run `20261215-143139-indexed-a4064b68a528`, commit `a4064b6`; both tests
+    passed with the rest of the folder classes, 22 of 22, the hub reconciled):
+    - Outlook kept all six names, and `create_folder` kept `trail/`, `a//b` and both trailing spaces
+      exactly as asked.
+    - Every item was in the index 6 s after it was filed, spelled as before (`%2FOutlookAI-McpTest-Folder
+      lead`, `trail%2F`, `a%2F%2Fb`, every space kept), its `System.ItemFolderPathDisplay` the names.
+    - Each folder was found by its ID with and without subfolders, through its own index row
+      (`scope.folderFoundVia: index`), the hit's folder its names joined by `/` and `read` locating
+      it by `urlSegments` - the nested trailing-space folder too, whose parent's scope keeps its
+      separator.
+    - The folders' own rows keep the names in their URLs, trailing spaces included, while their own
+      `System.ItemFolderPathDisplay` is cut at a `/` in a name or dropped to the parent
+      (`.../OutlookAI-McpTest-Folder trail` for `trail/`, `.../OutlookAI-McpTest-Folder a/` for
+      `a//b`) - item 26's oddity again, in rows no search returns. A `DIRECTORY` listing of the
+      trailing-space folder `outer ` answered 0 rows, as a `SCOPE` ending with a space does.
+    - `list_folders`, `read`, a full scan's hit and a move out to the parent and back by the
+      `fromFolderId` it printed all gave each folder as its names joined by `/`, with its ID.
+      `find_folder` offered each for its own name: `exact` for the three `/` names, `partial` for the
+      three with an edge space, because it trims the name it is given.
+    **On `OutlookAI-Unindexed`** (from `CP-18B-FROZEN-CLOCK`, run `20261215-145133-unindexed-a4064b68a528`,
+    commit `a4064b6`; the Outlook half passed with the rest of the folder classes that guest runs, 12 of
+    12, the hub reconciled): the same six names kept and every print the same. With no index there, the
+    check of recent mail found each item itself, and its hit (`source: live`) gave the folder as its
+    names joined by `/`, with its ID - where such a hit gave only the folder's own name until the same
+    carry-over.
+    Raw output: `.work\guest-live-runs\` of the worktree `stream-245-unmerged`.
 31. **MEASURED 2026-10-03 (Q114/Q115) - what a FOLDER's id is, what it survives, and what the index
     keeps of it.** The maintainer decided
     that tools address a folder only by a unique id, its name kept for display (Q114), and asked

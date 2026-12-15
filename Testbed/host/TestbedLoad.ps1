@@ -79,6 +79,14 @@ $TestbedLoadLimitPercent = 70       # a run starts only while the host is less b
 # processors run above every program of the maintainer's (runbook section 4.13), so the testbed bounds how
 # many it runs at once instead.
 $TestbedVmProcessorShare = 0.375
+# THE MEMORY BUDGET (236 (d), decided 2026-11-30; how it counts decided by the coordinating chat on the
+# maintainer's behalf, 2026-12-15): before a VM starts, the memory the host has available must cover the
+# new VM and what the test VMs in use will still take as they grow to their realistic sizes, with 16 GB
+# (TestbedPool.ps1's $TestbedHostReserveBytes) kept free for the maintainer. Realistic is what a VM holds
+# once a run has it going: a build VM its static 6 GB, the Exchange VM its static 8 GB, an Outlook guest
+# about 6 GB of its dynamic memory - it resumes at about 2.5 GB, and held 3.9 to 5.0 GB in the live runs
+# measured on 2026-12-15 - where today's check counted an Outlook guest at its 12 GB startup memory.
+$TestbedVmRealisticBytes = [ordered]@{ build = 6GB; indexed = 6GB; unindexed = 6GB; exchange = 8GB }
 $TestbedLoadWindowSeconds = 30      # over the last this many seconds
 $TestbedStartSettleSeconds = 120    # a VM taken counts at its full size for this long
 # The claim that makes reading the recent starts and writing one a single step: TestbedLeasePath.ps1's,
@@ -175,6 +183,38 @@ function Get-TestbedBudgetVerdict {
     if ($held + $CandidateProcessors -le $Budget) { return '' }
     $list = (@($vms | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join ', ')
     return ("the test VMs in use hold {0} of the {1} logical processors they may have together, 3/8 of this host's {2} ({3}), and {4} needs {5} more" -f $held, $Budget, $HostProcessors, $list, $Candidate, $CandidateProcessors)
+}
+
+# 236 (d): a testbed VM's realistic size, in bytes - its pool's, the Exchange VM's, or for a name no pool
+# lists the largest.
+function Get-TestbedVmRealisticBytes {
+    param([string] $Name)
+    if ([string]::Equals($Name, $TestbedExchangeVmName, [System.StringComparison]::OrdinalIgnoreCase)) { return [long]$TestbedVmRealisticBytes['exchange'] }
+    $pool = Get-TestbedPoolOf $Name
+    if ($pool -and $TestbedVmRealisticBytes.Contains($pool)) { return [long]$TestbedVmRealisticBytes[$pool] }
+    $largest = 0L
+    foreach ($v in @($TestbedVmRealisticBytes.Values)) { if ([long]$v -gt $largest) { $largest = [long]$v } }
+    return $largest
+}
+
+# THE MEMORY BUDGET'S DECISION (236 (d)): '' when $Candidate's $CandidateBytes - what it needs beyond what it
+# holds now - fit in $AvailableBytes beside what the test VMs in use will still take, each its RealisticBytes
+# less the HoldsBytes it holds now, with $ReserveBytes kept free; or what the run waits for. A VM that holds
+# more than its realistic size takes nothing back. Pure.
+function Get-TestbedMemoryVerdict {
+    param([long] $AvailableBytes, [object[]] $InUse, [string] $Candidate, [long] $CandidateBytes, [long] $ReserveBytes = $TestbedHostReserveBytes)
+    $growth = 0L
+    $growing = @()
+    foreach ($v in @($InUse | Where-Object { $null -ne $_ })) {
+        $more = [long]$v.RealisticBytes - [long]$v.HoldsBytes
+        if ($more -gt 0) { $growth += $more; $growing += [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0} {1:N1} GB more', $v.Name, ($more / 1GB)) }
+    }
+    if (Test-HostHasRoom -NeedBytes ($growth + $CandidateBytes) -AvailableBytes $AvailableBytes -ReserveBytes $ReserveBytes) { return '' }
+    $grow = ''
+    # Invariant, so that 24.0 reads as 24.0 on a machine whose culture writes 24,0.
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    if ($growing.Count -gt 0) { $grow = [string]::Format($inv, ', and the test VMs in use will take {0:N1} GB more as they grow to their realistic sizes ({1})', ($growth / 1GB), ($growing -join ', ')) }
+    return [string]::Format($inv, 'the host has {0:N1} GB available{1}; {2} needs {3:N1} GB, and {4:N0} GB stay free for the maintainer', ($AvailableBytes / 1GB), $grow, $Candidate, ($CandidateBytes / 1GB), ($ReserveBytes / 1GB))
 }
 
 # A percentage as these lines print it: whole, rounded DOWN, so that 69.6 never reads as the 70 it is under.
@@ -447,33 +487,52 @@ function Test-TestbedGate {
     return [pscustomobject]@{ Go = (-not $why); Why = $why; Paused = $false; BusyPercent = $m.Percent; Seconds = $m.Seconds; Note = '' }
 }
 
-# Each testbed VM's virtual processors, by name, from ONE Get-VM of them all the first time a process asks -
-# they do not change while it waits - or $null, with $TestbedSizesReadError set, when Hyper-V does not
-# answer.
-$TestbedVmProcessors = $null
+# Each testbed VM's virtual processors and the memory it holds now - 0 when it does not run - by name, as
+# Processors and HoldsBytes: ONE narrow query of Msvm_SummaryInformation, about 16 ms where a Get-VM of them
+# all took 3 s (measured 2026-12-15), asked at a start only, never while a run waits; their Hyper-V ids from
+# Get-TestbedVms once a process. $null, with $TestbedSizesReadError set, when Hyper-V does not answer.
+$TestbedVmIdsByName = $null
 $TestbedSizesReadError = ''
-function Get-TestbedVmProcessors {
-    if ($null -eq $script:TestbedVmProcessors) {
-        try {
-            $map = @{}
-            foreach ($vm in @(Get-VM -Name @(Get-TestbedVmNames) -ErrorAction SilentlyContinue)) { $map[[string]$vm.Name] = [int]$vm.ProcessorCount }
-            if ($map.Count -eq 0) { throw 'Hyper-V lists none of the testbed VMs' }
-            $script:TestbedVmProcessors = $map
+function Get-TestbedVmSizes {
+    try {
+        if ($null -eq $script:TestbedVmIdsByName) {
+            $ids = @{}
+            foreach ($row in @(Get-TestbedVms -Name @(Get-TestbedVmNames))) { $ids[[string]$row.Name] = [string]$row.Id }
+            if ($ids.Count -eq 0) { throw 'Hyper-V lists none of the testbed VMs' }
+            $script:TestbedVmIdsByName = $ids
         }
-        catch { $script:TestbedSizesReadError = $_.Exception.Message; return $null }
+        $byId = @{}
+        foreach ($name in @($script:TestbedVmIdsByName.Keys)) {
+            $id = [string]$script:TestbedVmIdsByName[$name]
+            Assert-TestbedVmId $id
+            $byId[$id] = $name
+        }
+        $where = (@($byId.Keys | ForEach-Object { "Name='$_'" }) -join ' OR ')
+        $rows = @(Get-CimInstance -CimSession (Get-TestbedCimSession) -Namespace 'root\virtualization\v2' -Query "SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE $where" -ErrorAction Stop)
+        $sizes = @{}
+        foreach ($r in $rows) {
+            $name = $byId[[string]$r.Name]
+            if (-not $name) { continue }
+            $holds = 0L
+            if ($null -ne $r.MemoryUsage) { $holds = [long]$r.MemoryUsage * 1MB }
+            $sizes[$name] = [pscustomobject]@{ Processors = [int]$r.NumberOfProcessors; HoldsBytes = $holds }
+        }
+        if ($sizes.Count -eq 0) { throw 'Hyper-V summarised none of the testbed VMs' }
+        return $sizes
     }
-    return $script:TestbedVmProcessors
+    catch { $script:TestbedSizesReadError = $_.Exception.Message; return $null }
 }
 
-# The test VMs in use (237 (a)): each testbed VM but $Except that holds a live lease - taken by hand, or
-# by a process that still runs (Testbed/guest/ScriptHelpers.ps1's Get-LeaseHolderState) - as a Name and
-# its Processors from $Processors; a VM whose count is not known counts as the largest that is. A run
+# The test VMs in use (237 (a), 236 (d)): each testbed VM but $Except that holds a live lease - taken by hand,
+# or by a process that still runs (Testbed/guest/ScriptHelpers.ps1's Get-LeaseHolderState) - as a Name, its
+# Processors and HoldsBytes from $Sizes (Get-TestbedVmSizes) and its RealisticBytes; a VM $Sizes does not
+# know counts at the largest processor count it does, holding nothing. A run
 # leases its VM before it starts it and until it has saved it again, and the idle-saver saves a VM that
 # runs with no lease, so the leases are what is in use - read from files, asking Hyper-V nothing.
 function Get-TestbedVmsInUse {
-    param([hashtable] $Processors, [string] $Except = '')
+    param([hashtable] $Sizes, [string] $Except = '')
     $largest = 1
-    foreach ($n in @($Processors.Values)) { if ([int]$n -gt $largest) { $largest = [int]$n } }
+    foreach ($s in @($Sizes.Values)) { if ([int]$s.Processors -gt $largest) { $largest = [int]$s.Processors } }
     $inUse = @()
     foreach ($name in @(Get-TestbedVmNames)) {
         if ($Except -and [string]::Equals($name, $Except, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -481,8 +540,9 @@ function Get-TestbedVmsInUse {
         if ($null -eq $lease) { continue }
         if ((Get-LeaseHolderState -Lease $lease -ComputerName $env:COMPUTERNAME -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'gone') { continue }
         $count = $largest
-        if ($Processors.ContainsKey($name)) { $count = [int]$Processors[$name] }
-        $inUse += [pscustomobject]@{ Name = $name; Processors = $count }
+        $holds = 0L
+        if ($Sizes.ContainsKey($name)) { $count = [int]$Sizes[$name].Processors; $holds = [long]$Sizes[$name].HoldsBytes }
+        $inUse += [pscustomobject]@{ Name = $name; Processors = $count; RealisticBytes = (Get-TestbedVmRealisticBytes $name); HoldsBytes = $holds }
     }
     return $inUse
 }
@@ -491,7 +551,9 @@ function Get-TestbedVmsInUse {
 # VM's lock already held, for this moment only. Under the gate's claim: the switch read again, and the
 # VMs other runs took in the last 120 s added to the load $Look measured, and - for the VM it names,
 # $VmName - THE PROCESSOR BUDGET: the test VMs in use and that VM within 3/8 of the host's logical
-# processors (237 (a)); a budget that cannot be read, Hyper-V not answering, is not applied. When the run may start, the
+# processors (237 (a)) - and THE MEMORY BUDGET: that VM's realistic size, beside what the VMs in use will
+# still take, within the host's available memory less 16 GB (236 (d)); both from one narrow Hyper-V query
+# (Get-TestbedVmSizes), and neither applied when Hyper-V does not answer. When the run may start, the
 # claim stays held in .Claim, so that no other run decides before this one's start is written
 # (Register-TestbedStart); Exit-TestbedStart lets it go, on every path. It never waits on the load or
 # the switch: it answers, and a run told to wait lets go of what it holds and waits holding nothing.
@@ -514,13 +576,21 @@ function Enter-TestbedStart {
         if ($null -ne $Look) { $busy = $Look.BusyPercent }
         $why = Get-TestbedGateVerdict -Pause (Get-TestbedPause) -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent -SettleSeconds $SettleSeconds
         if (-not $why -and $VmName) {
-            $counts = Get-TestbedVmProcessors
-            if ($null -ne $counts) {
-                $inUse = @(Get-TestbedVmsInUse -Processors $counts -Except $VmName)
+            $sizes = Get-TestbedVmSizes
+            if ($null -ne $sizes) {
+                $inUse = @(Get-TestbedVmsInUse -Sizes $sizes -Except $VmName)
                 $mine = 0
-                if ($counts.ContainsKey($VmName)) { $mine = [int]$counts[$VmName] }
-                if ($mine -lt 1) { foreach ($n in @($counts.Values)) { if ([int]$n -gt $mine) { $mine = [int]$n } } }
+                $mineHolds = 0L
+                if ($sizes.ContainsKey($VmName)) { $mine = [int]$sizes[$VmName].Processors; $mineHolds = [long]$sizes[$VmName].HoldsBytes }
+                if ($mine -lt 1) { foreach ($s in @($sizes.Values)) { if ([int]$s.Processors -gt $mine) { $mine = [int]$s.Processors } } }
                 $why = Get-TestbedBudgetVerdict -InUse $inUse -Candidate $VmName -CandidateProcessors $mine -Budget (Get-TestbedProcessorBudget ([Environment]::ProcessorCount)) -HostProcessors ([Environment]::ProcessorCount)
+                if (-not $why) {
+                    $available = Get-HostAvailableBytes
+                    if ($available -ge 0) {
+                        $need = [long][Math]::Max(0L, (Get-TestbedVmRealisticBytes $VmName) - $mineHolds)
+                        $why = Get-TestbedMemoryVerdict -AvailableBytes $available -InUse $inUse -Candidate $VmName -CandidateBytes $need
+                    }
+                }
             }
         }
         $keep = -not $why

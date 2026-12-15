@@ -309,27 +309,22 @@
   the same (`QUESTIONS.md` decision log, 2026-11-18). The item above holds the default signature's
   half (Q160).
 
-- [ ] **Re-arm Office on the Exchange VM again before its grace runs out on 2026-12-18 - two re-arms
-  left (decision 206 (a), 2026-11-18).** Its Office LTSC 2024 volume edition is never activated, and past
-  the 30-day grace Outlook there creates no item through its object model, so every write test fails at
-  its first draft (runbook §4.4a). On 2026-11-18 one re-arm with `OSPPREARM.EXE` gave it 30 days, to about
-  02:56 on 2026-12-18, and took the count from three to two; checkpoint `CP-09-OFFICE-REARMED` holds
-  that state, and a restore of an older checkpoint brings the expired grace back. Before then: lease the VM, run
-  `OSPPREARM.EXE` over PowerShell Direct, restart Outlook with
-  `host/Restart-Guest.ps1 -Execute` (Testbed/README.md §4e), record the new count, and take a checkpoint.
-  What follows the last re-arm is still the maintainer's to decide: 206 (b), Microsoft 365 Apps activated
-  by the test account's own licence, was decided as the fallback for a re-arm that did not work, and he
-  has offered a volume key if neither did.
-
-- [ ] **Decide how the Q138 leftover leaves the Exchange VM bystander's Deleted Items (2026-11-18).** The
-  tested one-off moved the confirmed item out of the bystander's Sent Items on 2026-11-18, but the delete
-  in Deleted Items did not purge it (runbook §4.4a, run 10): it sits there under a new EntryID, which the
-  maintainer has not confirmed, and the rule is an EntryID allowlist AND an ordinal tag match.
-  Directions: (1) he confirms the new EntryID (read on the host, kept out of the repository), and the
-  same helper, with a second pin and the copy opened afresh, purges it - tried in the test account first;
-  (2) leave it, for him to empty or for the tenant's retention to take; (3) purge it by its exact subject
-  and its move-stable received time and size, without a confirmed EntryID - weaker than the rule.
-  Recommended: (1).
+- [ ] **Re-arm Office on the Exchange VM for the last time before its grace runs out about
+  2027-01-14, and ask the maintainer for a volume key before about 2027-02-13 (decision 220,
+  2026-12-15).** Its Office LTSC 2024 volume edition is never activated, and past the 30-day grace
+  Outlook there creates no item through its object model, so every write test fails at its first item
+  (runbook §4.4a). On 2026-12-15 the second re-arm gave it 30 days, to about 13:37 on 2027-01-14, and
+  left one; checkpoint `CP-11-OFFICE-REARMED-2` holds that state, and a restore of an older checkpoint
+  brings an expired grace back. The last re-arm, a few days before 2027-01-14: take a lease on
+  `OutlookAI-Exchange` (`host/Set-TestbedLease.ps1`); over PowerShell Direct, elevated, run
+  `& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'`, reading the licence query of
+  `Testbed/MEDIA.md` before and after (`RemainingAppReArmCount` 1 -> 0); if the grace had already run
+  out, restart Outlook with `host/Restart-Guest.ps1 -Execute`; take checkpoint `CP-12-OFFICE-REARMED-3`,
+  append it to `exchangeVm.checkpoints` in `Testbed/testbed.json` and make it the Exchange VM's resting
+  checkpoint in `host/Invoke-LiveTierOnGuest.ps1`, whose self-test holds the two equal; then save the
+  VM and release the lease. The grace that re-arm gives runs out about 2027-02-13, and after it nothing
+  free is left: decision 220 (c) is a volume key (SPLA MAK) that the maintainer supplies - ask him for
+  it in time, and never obtain one any other way (AGENTS.md, Q206).
 
 - [ ] **Decide what to do about the test account's automapping into the Exchange VM's mailbox.** Since
   the test account joined the profile, Outlook shows a THIRD store, named by the test account's display
@@ -452,24 +447,19 @@
   Recommended: (3), then (2) if `/` comes back raw - a parser change for a spelling nobody has seen
   would be a guess.
 
-- [ ] **Measure what reading an online-only Exchange store's top folder costs cold, and while its server is unreachable (stream K, 2026-11-18).**
-  Every store's top folder is read now, once per store-list refresh, so an Exchange store Outlook does
-  not cache gets the 28-character S ID like the rest (the store-ID follow-up's option (b),
-  `QUESTIONS.md` decision log, 2026-11-18). Measured on the Exchange VM: 2.2-3.0 ms for the automapped
-  online entry - but warm, because that Outlook has a window and its folder pane holds every top folder
-  open. Not measured: the first read in an Outlook the MCP server started headless, where nothing holds
-  the folder open, and a read while the server cannot be reached. The one wait seen was 26 s, for
-  `GetFolderFromID` of an ID no folder has, while Outlook was reconnecting after the VM resumed and
-  still reported itself connected; the online entry's top folder read in 2.3 ms in that same window. So
-  the read is skipped only while Outlook says it is offline or disconnected
-  (`OutlookComSession.ReadsTopFolder`), and a server lost without Outlook noticing is not covered -
-  while `outlook_health` reads the stores inside its 5 s budget. Directions: (1) measure both,
-  read-only, on the Exchange VM: a first read after a graceful restart with Outlook started headless,
-  and a read with the VM's network adapter disconnected on the host and connected again after; (2) leave
-  it - the rule covers what Outlook knows; (3) read no online-only store's top folder, as before
-  2026-11-18, so such a store keeps its T ID; (4) read an online store's top folder only when a tool
-  asks for its ID, not on every refresh. Recommended: (1), at the next Exchange VM session that restarts
-  Outlook anyway - the network half only if the cold read waits.
+- [ ] **Measure the top-folder read of an online-only Exchange mailbox that has no cached twin, once the
+  shared test mailbox of Q109 exists (Q216 (5), 2026-12-15).** Every store's top folder is read once per
+  store-list refresh, so an Exchange store Outlook does not cache gets the 28-character S ID like the rest.
+  On 2026-12-15 the Exchange VM measured that read for its one online entry: 2.2 ms cold, in an Outlook
+  started with no window, and 2.4 ms with the VM's network adapter cut before Outlook noticed - no wait
+  (runbook §4.9). Both reads were local, and that online entry is the automapped twin of the cached test
+  mailbox, whose folder ids open in the cached entry; an online-only mailbox with no cached twin, such as a
+  shared mailbox Outlook does not cache, is not measured. Once the shared test mailbox exists: the same
+  probe on it, `Testbed/guest/Measure-FolderIdResolution.ps1 -Section Roots -StartWithNoWindow -HostCut
+  <folder>`, after a graceful restart; the host disconnects the adapter when the probe writes
+  `roots-done.txt` and writes `server-cut.txt`, and connects it again at `unreachable-done.txt` before
+  writing `server-back.txt` (runbook §4.9). Until then the exception stays as built
+  (`OutlookComSession.ReadsTopFolder`).
 
 - [ ] **Put a release candidate's MCP server in front of one session on the workstation, without installing it.**
   The manual pre-release checks (`Docs/release-manual-checks.md`, Q74 D2) exercise the Exchange-only

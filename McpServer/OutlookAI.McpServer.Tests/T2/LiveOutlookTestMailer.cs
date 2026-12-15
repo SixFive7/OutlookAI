@@ -503,40 +503,38 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// THE ONE WRITE A BYSTANDER EVER GETS (Q138): removes the leftover the maintainer confirmed by its EntryID
-    /// from <paramref name="store"/>, the Exchange VM's bystander, and nothing else. It does not ask
+    /// THE ONE WRITE A BYSTANDER EVER GETS (Q138, Q219): purges the leftover the maintainer confirmed by its EntryID from
+    /// <paramref name="store"/>'s Deleted Items - the Exchange VM's bystander - and nothing else. It does not ask
     /// <see cref="LiveStoreWriteGuard"/>, which refuses every bystander and must go on doing so; its gate is
     /// <see cref="ConfirmedLeftover.RefusalFor"/> - the Exchange VM's test-account profile, the one declared
     /// bystander, never the hub - and its selection is the item's EntryID AND its subject, both exactly
-    /// (<see cref="ConfirmedLeftover.IsTheItem"/>).
+    /// (<see cref="ConfirmedLeftover.IsTheItem"/>). The purge itself is <see cref="PurgeFromDeletedItems"/>, the one
+    /// the test account's trial runs too (<see cref="PurgeTaggedItemFromDeletedItems"/>). Only once the item reads back
+    /// gone is the removal recorded (<see cref="ConfirmedRemovals"/>), under the id the census knows it by.
     /// <para>
-    /// In order: the tagged rows of the confirmed folder are read (a server-side tag restriction narrows them),
-    /// each row's item opened for its LONG-TERM EntryID, and each judged by that EntryID and its subject;
-    /// exactly one must be the item, or nothing is written; its parent is proven to be that folder; it is
-    /// MOVED to the same store's Deleted Items, which hands back the copy and its new EntryID; that copy is
-    /// judged again (<see cref="ConfirmedLeftover.RefusalForMovedCopy"/>) and deleted there, which takes it out
-    /// of Deleted Items for good. Then both folders are read again: no row of the folder may be the item and no
-    /// row of Deleted Items may carry its subject. Only then is the removal recorded
-    /// (<see cref="ConfirmedRemovals"/>), which is what lets the count tripwire accept this one departure.
+    /// <b>Why a purge from Deleted Items, measured 2026-11-18.</b> Run 10 moved the item there from Sent Items, where
+    /// it was confirmed, and called Delete() on the copy the move handed back: that returned without error and did not
+    /// purge it - Deleted Items still held a row with its subject. The sweep of a run's own items purges from Deleted
+    /// Items every day, with items it takes from the folder itself; the purge does the same, opening the item afresh
+    /// from the folder's table.
     /// </para>
     /// <para>
-    /// <b>Two EntryIDs, measured 2026-11-18.</b> For a cached Exchange store a folder table's EntryID column
-    /// hands out a 24-byte SHORT-TERM id, valid for the running Outlook's session, while the item itself
-    /// answers with its 70-byte long-term one - the form the maintainer confirmed. So the pin is checked
-    /// against the long-term id the opened item gives, and the removal is recorded under the table's id,
-    /// which is the one the count tripwire's census knows the item by. The first run of this helper, reading
-    /// only the table's id, matched nothing and removed nothing.
+    /// <b>Two EntryIDs, measured 2026-11-18.</b> For a cached Exchange store a folder table's EntryID column hands
+    /// out a 24-byte SHORT-TERM id, valid for the running Outlook's session, while the item itself answers with its
+    /// 70-byte long-term one - the form the maintainer confirmed. So the pin is checked against the long-term id the
+    /// opened item gives, and the removal is recorded under the table's id, the one the count tripwire's census knows
+    /// the item by.
     /// </para>
     /// <para>
-    /// Run it again and it reads, finds nothing and writes nothing. Content-free: nothing of any other item is
-    /// printed or returned - counts only.
+    /// Run it again and it reads, finds nothing and writes nothing. Content-free: nothing of any other item is printed
+    /// or returned - counts only.
     /// </para>
     /// </summary>
     /// <param name="settings">This run's settings: the profile, the bystander and the hub.</param>
-    /// <param name="store">The store to remove it from - the one declared bystander.</param>
+    /// <param name="store">The store to purge it from - the one declared bystander.</param>
     /// <param name="leftover">The confirmed item: <see cref="ConfirmedLeftover.Q138"/>.</param>
     /// <returns>What was done and what was read back.</returns>
-    public static ConfirmedLeftoverRemoval RemoveConfirmedLeftover(LiveTestSettings settings, string store, ConfirmedLeftover leftover)
+    public static DeletedItemsPurge RemoveConfirmedLeftover(LiveTestSettings settings, string store, ConfirmedLeftover leftover)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(leftover);
@@ -552,12 +550,7 @@ public static class LiveOutlookTestMailer
             dynamic? ns = null;
             dynamic? stores = null;
             dynamic? storeObject = null;
-            object? folder = null;
             object? deletedItems = null;
-            dynamic? item = null;
-            dynamic? itemParent = null;
-            dynamic? moved = null;
-            object? movedParent = null;
             try
             {
                 ns = app.GetNamespace("MAPI");
@@ -565,88 +558,230 @@ public static class LiveOutlookTestMailer
                 storeObject = FindStore(stores, store)
                     ?? throw new InvalidOperationException("The bystander store is not in the running profile; nothing was removed.");
                 string storeId = (string)storeObject.StoreID;
-                if (ResolveWithoutCreating((object)ns, (object)storeObject, leftover.DefaultFolderId, out folder, out _)
-                    != OutlookComSession.DefaultFolderResolution.Resolved)
-                {
-                    throw new InvalidOperationException("The confirmed leftover's folder could not be opened; nothing was removed.");
-                }
-
-                if (ResolveWithoutCreating((object)ns, (object)storeObject, 3, out deletedItems, out _)
+                if (ResolveWithoutCreating((object)ns, (object)storeObject, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
                 {
                     throw new InvalidOperationException("The bystander's Deleted Items could not be opened; nothing was removed.");
                 }
 
-                string folderId = (string)((dynamic)folder!).EntryID;
-                string deletedItemsId = (string)((dynamic)deletedItems!).EntryID;
-
-                List<TaggedRow> rows = ReadTaggedRowsWithLongTermIds((object)ns, storeId, folder!);
-                ConfirmedLeftoverSelection selection = leftover.Select(rows.Select(r => (r.LongTermEntryId, r.Subject)));
-                if (selection.Outcome == ConfirmedLeftoverOutcome.Ambiguous)
-                {
-                    throw new InvalidOperationException(
-                        "More than one row of the folder reads as the confirmed leftover, which one EntryID cannot be; nothing was removed.");
-                }
-
-                if (selection.Outcome == ConfirmedLeftoverOutcome.NotPresent)
-                {
-                    int copiesNow = CountRowsWithSubject(deletedItems!, leftover.Subject);
-                    return new ConfirmedLeftoverRemoval(Removed: false, Gone: copiesNow == 0, selection.OtherTagged, copiesNow);
-                }
-
-                string entryId = selection.EntryId!;
-                string tableEntryId = rows.First(r => SameEntryId(r.LongTermEntryId, entryId)).TableEntryId!;
-                item = ns.GetItemFromID(tableEntryId, storeId);
-                string? openedEntryId = TryRead<string>(() => (string?)item.EntryID);
-                string? openedSubject = TryRead<string>(() => (string?)item.Subject);
-                if (!leftover.IsTheItem(openedEntryId, openedSubject))
-                {
-                    throw new InvalidOperationException(
-                        "The item opened by the confirmed EntryID is not the confirmed leftover (its EntryID or subject differs); nothing was removed.");
-                }
-
-                itemParent = item.Parent;
-                string? parentId = TryRead<string>(() => (string?)itemParent.EntryID);
-                if (!SameEntryId(parentId, folderId))
-                {
-                    throw new InvalidOperationException("The confirmed leftover is not in the folder it was confirmed in; nothing was removed.");
-                }
-
-                moved = item.Move((object)deletedItems!);
-                string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
-                string? movedSubject = TryRead<string>(() => (string?)moved.Subject);
-                movedParent = TryRead<object>(() => (object?)moved.Parent);
-                string? movedParentId = movedParent == null ? null : TryRead<string>(() => (string?)((dynamic)movedParent).EntryID);
-                string? movedRefusal = leftover.RefusalForMovedCopy(
-                    movedEntryId, movedSubject, SameEntryId(movedParentId, deletedItemsId), entryId);
-                if (movedRefusal != null)
-                {
-                    throw new InvalidOperationException(movedRefusal + " The item was moved to Deleted Items and is still there.");
-                }
-
-                moved.Delete();
-
-                ConfirmedLeftoverSelection after = leftover.Select(
-                    ReadTaggedRowsWithLongTermIds((object)ns, storeId, folder!).Select(r => (r.LongTermEntryId, r.Subject)));
-                int copies = CountRowsWithSubject(deletedItems!, leftover.Subject);
-                bool gone = after.Outcome == ConfirmedLeftoverOutcome.NotPresent && copies == 0;
-                if (gone)
+                (DeletedItemsPurge purge, string? tableEntryId) = PurgeFromDeletedItems((object)ns, storeId, deletedItems!, leftover);
+                if (purge.Purged && purge.Gone && tableEntryId != null)
                 {
                     // Under the id the census knows it by: the table's, in this Outlook session.
                     ConfirmedRemovals.Record(new ConfirmedRemoval(store, tableEntryId));
                 }
 
-                return new ConfirmedLeftoverRemoval(Removed: true, gone, after.OtherTagged, copies);
+                return purge;
             }
             finally
             {
-                Release(movedParent);
+                Release(deletedItems);
+                Release(storeObject);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// THE PURGE (Q219 (a)): the item <paramref name="pin"/> names - its long-term EntryID AND its exact subject - taken
+    /// out of <paramref name="deletedItems"/> for good, and nothing else. It has no gate of its own: each of its two callers
+    /// has its own, the confirmed leftover's (<see cref="RemoveConfirmedLeftover"/>) and the write guard's for the test
+    /// account (<see cref="PurgeTaggedItemFromDeletedItems"/>).
+    /// <para>
+    /// In order: the folder's tagged rows are read (the tag restriction narrows them), each row's item opened for its
+    /// long-term EntryID, and each judged by it and its subject; exactly one must be the item, or nothing is written.
+    /// The folder's items are counted. The item is opened AFRESH from its row - never a copy a move handed back, whose
+    /// Delete() did not purge it in run 10 - judged again, its parent proven to be this folder, and deleted. Then the
+    /// rows and the count are read again (<see cref="DeletedItemsPurge.ReadsGone"/>).
+    /// </para>
+    /// </summary>
+    /// <returns>What it did, and the table's id for the item, or null when it purged nothing.</returns>
+    private static (DeletedItemsPurge Purge, string? TableEntryId) PurgeFromDeletedItems(object session, string storeId, object deletedItems, ConfirmedLeftover pin)
+    {
+        dynamic? item = null;
+        dynamic? parent = null;
+        try
+        {
+            string folderId = (string)((dynamic)deletedItems).EntryID;
+            List<TaggedRow> rows = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
+            ConfirmedLeftoverSelection selection = pin.Select(rows.Select(r => (r.LongTermEntryId, r.Subject)));
+            if (selection.Outcome == ConfirmedLeftoverOutcome.Ambiguous)
+            {
+                throw new InvalidOperationException(
+                    "More than one row of Deleted Items reads as the pinned item, which one EntryID cannot be; nothing was purged.");
+            }
+
+            if (selection.Outcome == ConfirmedLeftoverOutcome.NotPresent)
+            {
+                int rowsNow = rows.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
+                bool goneAlready = DeletedItemsPurge.ReadsGone(false, selection.Outcome, rowsNow, -1, -1);
+                return (new DeletedItemsPurge(Present: false, Purged: false, goneAlready, selection.OtherTagged, rowsNow, -1, -1), null);
+            }
+
+            string tableEntryId = rows.First(r => SameEntryId(r.LongTermEntryId, selection.EntryId)).TableEntryId!;
+            int itemsBefore = CountItems(deletedItems);
+            item = ((dynamic)session).GetItemFromID(tableEntryId, storeId);
+            string? openedEntryId = TryRead<string>(() => (string?)item.EntryID);
+            string? openedSubject = TryRead<string>(() => (string?)item.Subject);
+            if (!pin.IsTheItem(openedEntryId, openedSubject))
+            {
+                throw new InvalidOperationException(
+                    "The item opened from its row is not the pinned item (its EntryID or subject differs); nothing was purged.");
+            }
+
+            parent = item.Parent;
+            string? parentId = TryRead<string>(() => (string?)parent.EntryID);
+            if (!SameEntryId(parentId, folderId))
+            {
+                throw new InvalidOperationException("The pinned item is not in Deleted Items; nothing was purged.");
+            }
+
+            item.Delete();
+            Release(parent);
+            parent = null;
+            Release(item);
+            item = null;
+
+            List<TaggedRow> rowsAfter = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
+            ConfirmedLeftoverSelection after = pin.Select(rowsAfter.Select(r => (r.LongTermEntryId, r.Subject)));
+            int rowsWithSubject = rowsAfter.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
+            int itemsAfter = CountItems(deletedItems);
+            bool gone = DeletedItemsPurge.ReadsGone(true, after.Outcome, rowsWithSubject, itemsBefore, itemsAfter);
+            return (new DeletedItemsPurge(Present: true, Purged: true, gone, after.OtherTagged, rowsWithSubject, itemsBefore, itemsAfter), tableEntryId);
+        }
+        finally
+        {
+            Release(parent);
+            Release(item);
+        }
+    }
+
+    /// <summary>
+    /// THE PURGE TRIAL, its first half (Q219 (a)): moves one item of this run to its store's Deleted Items, as run 10
+    /// moved the bystander's leftover there, and reads back the moved copy's EntryID and the long-term EntryIDs of the
+    /// rows of Deleted Items that carry its subject. With <paramref name="deleteReturnedCopy"/> it first calls Delete() on
+    /// the copy the move handed back, as run 10 did - which did not purge the leftover - so that the trial says whether
+    /// the test account does the same. Refuses unless the store is granted moves and deletes (the hub) and the item
+    /// carries the tag and <paramref name="uniqueMarker"/> (S3).
+    /// </summary>
+    public static DeletedItemsMove MoveTaggedItemToDeletedItems(string storeDisplayName, string entryIdHex, string uniqueMarker, bool deleteReturnedCopy)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(MoveTaggedItemToDeletedItems));
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(MoveTaggedItemToDeletedItems));
+        if (string.IsNullOrWhiteSpace(entryIdHex))
+        {
+            throw new ArgumentException("EntryID required.", nameof(entryIdHex));
+        }
+
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe move filter (S3).", nameof(uniqueMarker));
+        }
+
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            object? deletedItems = null;
+            dynamic? item = null;
+            dynamic? moved = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the move to Deleted Items.");
+                string storeId = (string)store.StoreID;
+                if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
+                    != OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    throw new InvalidOperationException("The store's Deleted Items could not be opened; nothing was moved.");
+                }
+
+                item = ns.GetItemFromID(entryIdHex, storeId);
+                string? subject = TryRead<string>(() => (string?)item.Subject);
+                if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        "Refusing to move: the item's subject does not carry both the test tag and this run's marker (S3).");
+                }
+
+                moved = item.Move((object)deletedItems!);
+                string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
+                if (deleteReturnedCopy)
+                {
+                    moved.Delete();
+                }
+
+                List<string?> idsThere = ReadTaggedRowsWithLongTermIds((object)ns, storeId, deletedItems!)
+                    .Where(r => string.Equals(r.Subject, subject, StringComparison.Ordinal))
+                    .Select(r => r.LongTermEntryId)
+                    .ToList();
+                return new DeletedItemsMove(movedEntryId, idsThere);
+            }
+            finally
+            {
                 Release(moved);
-                Release(itemParent);
                 Release(item);
                 Release(deletedItems);
-                Release(folder);
-                Release(storeObject);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// THE PURGE TRIAL, its second half (Q219 (a)): the purge the confirmed leftover takes
+    /// (<see cref="PurgeFromDeletedItems"/>), on an item of this run in the store's Deleted Items, pinned as the leftover
+    /// is - its long-term EntryID AND its exact subject. Refuses unless the store is granted deletes (the hub) and the
+    /// pin's subject carries the tag and <paramref name="uniqueMarker"/> (S3). Records no removal: the store is the hub.
+    /// </summary>
+    public static DeletedItemsPurge PurgeTaggedItemFromDeletedItems(string storeDisplayName, string uniqueMarker, ConfirmedLeftover pin)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(PurgeTaggedItemFromDeletedItems));
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe purge filter (S3).", nameof(uniqueMarker));
+        }
+
+        if (!CarriesSubjectTag(pin.Subject) || !pin.Subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Refusing to purge: the pin's subject does not carry both the test tag and this run's marker (S3).");
+        }
+
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            object? deletedItems = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the purge from Deleted Items.");
+                string storeId = (string)store.StoreID;
+                if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
+                    != OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    throw new InvalidOperationException("The store's Deleted Items could not be opened; nothing was purged.");
+                }
+
+                return PurgeFromDeletedItems((object)ns, storeId, deletedItems!, pin).Purge;
+            }
+            finally
+            {
+                Release(deletedItems);
+                Release(store);
                 Release(stores);
                 Release(ns);
                 Release(app);
@@ -762,10 +897,19 @@ public static class LiveOutlookTestMailer
     /// <summary>One tagged row: the table's id, the item's long-term id, and the subject.</summary>
     private sealed record TaggedRow(string? TableEntryId, string? LongTermEntryId, string? Subject);
 
-    /// <summary>How many of a folder's tagged rows carry exactly <paramref name="subject"/>. Read-only.</summary>
-    private static int CountRowsWithSubject(object folder, string subject)
+    /// <summary>How many items a folder holds, all of them. Read-only.</summary>
+    private static int CountItems(object folder)
     {
-        return ReadTaggedRows(folder).Count(r => string.Equals(r.Subject, subject, StringComparison.Ordinal));
+        dynamic? items = null;
+        try
+        {
+            items = ((dynamic)folder).Items;
+            return (int)items.Count;
+        }
+        finally
+        {
+            Release(items);
+        }
     }
 
     /// <summary>Two EntryIDs read from Outlook, compared as the hex they are.</summary>
@@ -1236,6 +1380,203 @@ public static class LiveOutlookTestMailer
                 Release(app);
             }
         });
+    }
+
+    /// <summary><c>OlAttachmentType.olByValue</c>.</summary>
+    private const int OlByValue = 1;
+
+    /// <summary><c>OlAttachmentType.olEmbeddeditem</c>.</summary>
+    private const int OlEmbeddedItem = 5;
+
+    /// <summary>
+    /// As <see cref="SaveTaggedDraftWithAttachments"/>, with each attachment's NAME chosen by the caller, for
+    /// the attachment-name encoding proof (<c>T2/LiveAttachmentNameEncodingTests</c>, carried over from the
+    /// Q99 follow-up). Three routes, because Outlook leaves only these open: the FILE's own name (which may
+    /// hold <c>%</c> but none of <c>/ \ * ?</c> - no file on disk can), a <c>DisplayName</c> set on the
+    /// attachment (anything at all), and an embedded ITEM, which Outlook names after the item's subject.
+    /// Writing PR_ATTACH_LONG_FILENAME through the PropertyAccessor is not one of them: measured
+    /// 2026-10-03, Outlook refuses it with "does not support this operation" (runbook section 8 item 29).
+    /// Every attachment is read back after the one save, so what Outlook KEPT is the record, and a route
+    /// Outlook refuses is reported per attachment rather than thrown - that is a measurement too.
+    /// <para>
+    /// Same rules as its sibling, each refused before Outlook is asked anything
+    /// (<see cref="RefuseNamedAttachmentDraft"/>): a draft, in the store's own Drafts, asserted as a
+    /// <see cref="StoreWriteKind.Draft"/> write, its subject carrying <see cref="SubjectTag"/> and, where the
+    /// run records its items, this run's marker. An embedded item must be this run's own item in the same
+    /// store - its subject carrying both <see cref="SubjectTag"/> and <paramref name="uniqueMarker"/>, the S3
+    /// double match - or nothing is saved; the copy rides inside the draft and goes with it, and the item
+    /// itself stays where it was, for the caller's cleanup and the tagged sweep.
+    /// </para>
+    /// </summary>
+    public static NamedAttachmentDraft SaveTaggedDraftWithNamedAttachments(
+        string storeDisplayName,
+        string subject,
+        string body,
+        IReadOnlyList<NamedAttachment> attachments,
+        string? uniqueMarker = null)
+    {
+        string? refusal = RefuseNamedAttachmentDraft(subject, attachments, uniqueMarker);
+        if (refusal != null)
+        {
+            throw new ArgumentException(refusal, nameof(attachments));
+        }
+
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveTaggedDraftWithNamedAttachments));
+        RefuseUnmarkedSubject(subject, nameof(SaveTaggedDraftWithNamedAttachments));
+
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? drafts = null;
+            dynamic? items = null;
+            dynamic? mail = null;
+            dynamic? collection = null;
+            List<string?> setErrors = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the named-attachment draft.");
+                string storeId = (string)store.StoreID;
+
+                // The store's own Drafts: a plain CreateItem draft lands in the DEFAULT store's (Phase-4 footgun).
+                drafts = store.GetDefaultFolder(16);
+                items = drafts.Items;
+                mail = items.Add(0); // olMailItem
+                mail.Subject = subject;
+                mail.Body = body;
+
+                collection = mail.Attachments;
+                foreach (NamedAttachment requested in attachments)
+                {
+                    dynamic? attachment = null;
+                    dynamic? source = null;
+                    try
+                    {
+                        if (requested.EmbeddedEntryId != null)
+                        {
+                            source = ns.GetItemFromID(requested.EmbeddedEntryId, storeId);
+                            string? sourceSubject = (string?)source.Subject;
+                            if (!CarriesSubjectTag(sourceSubject) || !sourceSubject.Contains(uniqueMarker!, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException(
+                                    "Refusing to embed an item that is not this run's own tagged item (S3); nothing was saved.");
+                            }
+
+                            attachment = collection.Add(source, OlEmbeddedItem);
+                        }
+                        else
+                        {
+                            attachment = collection.Add(requested.Path!, OlByValue);
+                            if (requested.DisplayName != null)
+                            {
+                                attachment.DisplayName = requested.DisplayName;
+                            }
+                        }
+
+                        setErrors.Add(null);
+                    }
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException)
+                    {
+                        setErrors.Add(ex.GetType().Name + ": " + ex.Message);
+                    }
+                    finally
+                    {
+                        Release(source);
+                        Release(attachment);
+                    }
+                }
+
+                mail.Save();
+                string entryId = (string)mail.EntryID;
+
+                // Read back what Outlook kept, in attachment order.
+                List<NamedAttachmentReading> readings = new();
+                int count = (int)collection.Count;
+                for (int i = 0; i < attachments.Count; i++)
+                {
+                    string? fileName = null;
+                    string? displayName = null;
+                    if (i + 1 <= count)
+                    {
+                        dynamic? attachment = null;
+                        try
+                        {
+                            attachment = collection[i + 1];
+                            fileName = (string?)attachment.FileName;
+                            displayName = (string?)attachment.DisplayName;
+                        }
+                        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                        {
+                            setErrors[i] ??= "read back: " + ex.GetType().Name;
+                        }
+                        finally
+                        {
+                            Release(attachment);
+                        }
+                    }
+
+                    readings.Add(new NamedAttachmentReading(attachments[i].Describe(), fileName, displayName, setErrors[i]));
+                }
+
+                return new NamedAttachmentDraft(entryId, readings);
+            }
+            finally
+            {
+                Release(collection);
+                Release(mail);
+                Release(items);
+                Release(drafts);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Why <see cref="SaveTaggedDraftWithNamedAttachments"/> refuses a request, or null when it may run. Pure,
+    /// so T1 drives every branch (<c>T1/AttachmentNameEncodingTests</c>): the subject must carry
+    /// <see cref="SubjectTag"/>; every attachment is a file or an embedded item, exactly one of the two, and only
+    /// a file takes a display name; and embedding an item needs this run's marker, strong enough for the S3
+    /// match, to prove the item is this run's own.
+    /// </summary>
+    internal static string? RefuseNamedAttachmentDraft(string? subject, IReadOnlyList<NamedAttachment>? attachments, string? uniqueMarker)
+    {
+        if (!CarriesSubjectTag(subject))
+        {
+            return "Test draft subject must carry the " + SubjectTag + " tag (S3).";
+        }
+
+        if (attachments == null || attachments.Count == 0)
+        {
+            return "A named-attachment draft needs at least one attachment.";
+        }
+
+        foreach (NamedAttachment attachment in attachments)
+        {
+            if ((attachment.Path == null) == (attachment.EmbeddedEntryId == null))
+            {
+                return "Each attachment is a file or an embedded item - exactly one of the two.";
+            }
+
+            if (attachment.EmbeddedEntryId != null && attachment.DisplayName != null)
+            {
+                return "An embedded item is named after its subject; only a file takes a display name.";
+            }
+        }
+
+        if (attachments.Any(a => a.EmbeddedEntryId != null) && (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12))
+        {
+            return "Embedding an item needs this run's marker, to prove the item is this run's (S3).";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -4214,6 +4555,33 @@ public sealed record OutlookOwnSignatureReading(
 /// </summary>
 public sealed record TestFolderFiling(
     bool FolderCreated, string? FolderName, string? FolderEntryId, string? NewItemEntryId, string? Error);
+
+/// <summary>
+/// One attachment for <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/>: a FILE
+/// (<paramref name="Path"/>, whose name on disk becomes the attachment's file name), optionally shown under
+/// <paramref name="DisplayName"/>; or an embedded ITEM (<paramref name="EmbeddedEntryId"/>, this run's own
+/// tagged item in the same store), which Outlook names after its subject.
+/// </summary>
+public sealed record NamedAttachment(string? Path, string? DisplayName = null, string? EmbeddedEntryId = null)
+{
+    /// <summary>What was asked for, for the test's record.</summary>
+    public string Describe()
+    {
+        if (EmbeddedEntryId != null)
+        {
+            return "embedded item";
+        }
+
+        string file = "file '" + System.IO.Path.GetFileName(Path) + "'";
+        return DisplayName == null ? file : file + " shown as '" + DisplayName + "'";
+    }
+}
+
+/// <summary>What one named attachment holds after the draft's save, read back from Outlook.</summary>
+public sealed record NamedAttachmentReading(string Requested, string? StoredFileName, string? StoredDisplayName, string? Error);
+
+/// <summary>The draft <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/> saved, and what each attachment holds.</summary>
+public sealed record NamedAttachmentDraft(string EntryId, IReadOnlyList<NamedAttachmentReading> Attachments);
 
 /// <summary>
 /// What <see cref="LiveOutlookTestMailer.ReadStoreIdentity"/> read off a store (Q114): its
