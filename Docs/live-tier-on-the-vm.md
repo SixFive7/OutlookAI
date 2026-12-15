@@ -6183,15 +6183,15 @@ read directly after, as in the block above, with a debugger on every OUTLOOK.EXE
   `OUTLOOK.EXE.6656.*`), WER's report in its `wer\<guest>\` and the debugger's log in its
   `results\<guest>\first-chance.log`.
 * **The stack**, the same in both but for the depth of the tree walk: Outlook's main thread, its message loop
-  dispatching an incoming COM call - `combase!CStdStubBuffer_Invoke`, `rpcrt4!NdrStubCall3`, then nine frames of
-  `combase`'s own code - into `OUTLOOK.EXE+0x208600`; six more Outlook frames, `mso98win32client.dll` and `mso.dll`, and
-  `mso40uiwin32client` destroying a window (`NtUserDestroyWindow`), whose kernel callback re-entered
-  `mso40uiwin32client`'s window procedure (`+0x1D66D0`); that walked its tree of UI elements (`+0x66510`), six levels deep
-  in one run and one in the other, to the bad pointer. `+0x208600` is Outlook's `Release`: it fills slot 2 of 131 of the
-  132 vtables in the image whose slot 6 is `+0x207C60`, the `IDispatch::Invoke` 4.6 found - read from both dumps'
-  memory. So Outlook crashed as another process let go of one of its objects, whose last release tore down an Office
-  window. The third catch above died on the same path beneath an object-model call; here no `oleaut32`, no `Invoke` and
-  no Word (`WWLIB.DLL`) are on the stack.
+  dispatching an incoming COM call - `combase!CStdStubBuffer_Invoke`, `rpcrt4!NdrStubCall3` and two more `rpcrt4`
+  frames, then nine of `combase`'s own code - into `OUTLOOK.EXE+0x208600`; six more Outlook frames,
+  `mso98win32client.dll` and `mso.dll`, and `mso40uiwin32client` destroying a window (`NtUserDestroyWindow`), whose
+  kernel callback re-entered `mso40uiwin32client`'s window procedure (`+0x1D66D0`); that walked its tree of UI elements
+  (`+0x66510`), six levels deep in one run and one in the other, to the bad pointer. `+0x208600` is Outlook's
+  `Release`: it fills slot 2 of 131 of the 132 vtables in the image whose slot 6 is `+0x207C60`, the `IDispatch::Invoke`
+  4.6 found - read from both dumps' memory. So Outlook crashed as another process let go of one of its objects, whose
+  last release tore down an Office window. The third catch above died on the same path beneath an object-model call;
+  here no `oleaut32`, no `Invoke` and no Word (`WWLIB.DLL`) are on the stack.
 * **The release was the update's own, as far as the code and the times show.** Had Outlook already gone when the update
   began, the update would have failed with another message: its open by EntryID, its checks after it and its inspector
   each turn a failure into their own ("could not be opened", "already been sent", "would not open the draft's editor").
