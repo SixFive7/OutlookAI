@@ -1440,6 +1440,11 @@ one-off (capability `ConfirmedLeftover`); it runs only when named:
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -Filter 'Category=Live&Requires=ConfirmedLeftover'
 ```
 
+On 2026-12-15 it purged the item, after the trial had reproduced run 10's failure in the test account and
+cured it there: read back gone, Deleted Items one item lighter, the bystander with no tagged item left and
+every other folder of it unchanged (runbook §4.4a, runs 11 and 12). Run again, it finds nothing and writes
+nothing.
+
 **The read-only run (Q108 to Q111), for a settings file that declares `ExchangeGuest`.** Before
 2026-10-08 the VM's one mailbox was also its hub, and it ran only tests that write nothing. That
 profile is unchanged and stays read-only for good, so no settings file of that shape - whose hub is

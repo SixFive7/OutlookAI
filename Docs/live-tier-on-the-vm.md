@@ -4228,7 +4228,7 @@ one-off `T2/LiveConfirmedLeftoverTests` (`-Filter 'Category=Live&Requires=Confir
 The item is now where an ordinary delete in Outlook puts it. Purging it from Deleted Items needs an
 EntryID the maintainer has not confirmed - its new one - so it waits for his decision (TODO.md); why the
 returned copy's `Delete()` did not purge is not established - a copy opened afresh by its new EntryID is
-the obvious next try, in the test account first.
+the obvious next try, in the test account first. (Both done on 2026-12-15, Q219 (a): below.)
 
 **Decision 220 (a): Office's grace re-armed a second time (2026-12-15).** The maintainer's order of
 that day: re-arm again before the grace runs out; make the runner read the licence and show the grace
@@ -4252,6 +4252,61 @@ other way (220 (c)). Under a lease, local times (UTC+1):
 2026-12-15, then a checkpoint `CP-12-OFFICE-REARMED-3` and the runner's resting checkpoint moved to it.
 The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
 supplies keeps Outlook creating items (220 (c)).
+
+**The runner reads the licence (decision 220 (a), built 2026-12-15).** `host/Invoke-LiveTierOnGuest.ps1`
+reads Office's licence on this VM in PREPARE, after the sign-in preflight and before the suite, with the
+query of `Testbed/MEDIA.md`, asked again for a minute while it returns no row. The summary's `licence` line
+gives the days of grace left, the day the grace ends (UTC) and the re-arms left, and summary.json's
+`officeLicence` the same. Past the grace - `LicenseStatus` 0 or 5, or a grace at 0 minutes - the run keeps
+to the tests that write nothing: its filter gets `&Writes=Nothing`, bracketed first when it holds an OR;
+the verdict no longer asks for the sweep a whole run must prove; and the summary's first line says
+NARROWED BY OFFICE'S LICENCE. A licence it could not read - no row - leaves the filter as it is, and the
+line says NOT READ. Runs 11 to 13 below read it live, in the grace: `licence    in Office's grace: 29.9
+day(s) left, to about 2027-01-14 12:37 UTC; 1 re-arm(s) left (LicenseStatus 2, reason 0x4004F00C)`. The
+narrowing past the grace has run only in the runner's `-SelfTest`, on the build VM: the grace has not run
+out since it was built.
+
+**The live runs of 2026-12-15** (`host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange`; results in
+`.work\guest-live-runs\<run>\` of the branch's worktree), all under one lease, which a host-side watcher held
+between the runs and handed to each:
+
+| Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | `85825f7`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
+| 12 | `d26300a`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
+
+**Q219 (a): the leftover out of the bystander's Deleted Items (2026-12-15).** The maintainer's answer to
+Q219, (a): an agent reads the message's new ID, tries the purge on a test item in the test account first,
+then purges this one. In order:
+
+1. Read, READ-ONLY, at 13:37, before the re-arm's checkpoint and from the offline copy - both accounts in
+   `ExchangeConnectionMode` 400 after the 27 days saved: Sent Items one untagged item; Deleted Items five
+   items, one of them tagged - the pinned subject, a 70-byte long-term EntryID, received 2026-07-26 03:46,
+   7,240 bytes (run 10's read-back gave 7,312). That EntryID's SHA-256, `fea3c0de1d2e...`, is the new pin in
+   `T2/ConfirmedLeftover.cs`; the id itself stays on the guest.
+2. The purge was rebuilt as one path, `LiveOutlookTestMailer.PurgeFromDeletedItems`: the item opened afresh
+   from Deleted Items' own table - never the copy a move hands back - proven by its long-term EntryID AND its
+   exact subject and by its parent, deleted, and read back: no row left with its subject, and the folder one
+   item lighter (`DeletedItemsPurge.ReadsGone`). `T2/LiveConfirmedLeftoverTests` runs it on the bystander,
+   behind the leftover's own gate; `T2/LiveDeletedItemsPurgeTests` on the test account, behind the write
+   guard, and stays in the write run.
+3. Run 11, the trial, in the test account, two drafts of the run. The first was moved to Deleted Items and
+   `Delete()` called on the copy the move handed back, run 10's sequence: **Deleted Items still held its row,
+   under the moved copy's own id** - run 10's failure, reproduced. The second was moved there too and purged
+   by the new path: read back gone, no row with its subject, Deleted Items 2 -> 1. The test's cleanup, the
+   sweep's own path, which takes items from the folder's Items collection, then deleted the first: 1
+   deletion, nothing of the test left. The count tripwire: 0 failures, 0 notes.
+4. Read again, READ-ONLY, after run 11's fresh download, both accounts at 700: Deleted Items seven items, one
+   tagged, its id still hashing to the pin, received and size as in step 1.
+5. Run 12, on the bystander: **purged from Deleted Items; read back gone, no row with its subject, no other
+   tagged row, Deleted Items 7 -> 6**, and the bystander's tagged items in the folders the sweep covers 1 ->
+   0. The count tripwire: 0 failures and one note, `churn: ... 'Deleted Items (self-pruning)' 7 -> 6 (-1)`;
+   every other folder of the bystander unchanged. Exchange keeps the item in the mailbox's hidden
+   Recoverable Items folder for its retention period; nothing of the live tier is left in the bystander.
+
+So on this cached Exchange store, `Delete()` on the object `Move` hands back leaves the item where the move
+put it, under the same id, and the item opened afresh from the folder goes at once. Why Outlook does that is
+not established.
 
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
