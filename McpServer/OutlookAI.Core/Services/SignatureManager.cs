@@ -313,9 +313,9 @@ namespace OutlookAI.Core.Services
     /// every default, in every profile, that named it.
     /// </para>
     /// <para>
-    /// <b>Refused, with the reason (Q152, Q156):</b> any write while policy disables signatures; a
-    /// default for a scope a policy or deployed setting fixes for every account; deleting a signature
-    /// a policy forces; local writes to Outlook's copy of a signature kept in a mailbox (roaming); and
+    /// <b>Refused, with the reason (Q152, Q156, Q228 (b)):</b> any write while policy disables
+    /// signatures, or while a policy or a deployed setting names a default signature
+    /// (<see cref="SignaturePolicy.LocksSignatures"/>); local writes to Outlook's copy of a signature kept in a mailbox (roaming); and
     /// a default for an Exchange account while this Outlook may roam signatures - the mailbox's
     /// signature data is never written, not even indirectly. Pure filesystem + registry - no COM,
     /// never starts Outlook.
@@ -399,6 +399,19 @@ namespace OutlookAI.Core.Services
                     + "either. Nothing was written. Ask your administrator if you need a signature.");
             }
 
+            // And while an administrator's setting names a default signature, nothing is written either - no signature
+            // created, changed or deleted, no default set or cleared (Q228 (b)): Outlook's own Signatures dialog lets a
+            // user do none of it under such a setting (SignaturePolicy.LocksSignatures).
+            if (policy.LocksSignatures)
+            {
+                throw new SignatureRefusedException("default_set_by_policy",
+                    policy.DescribeNamedDefaults() + ", and while an administrator's setting names a default signature, "
+                    + "OutlookAI creates, changes or deletes no signature and sets or clears no default: Outlook's own "
+                    + "Signatures dialog lets a user do none of it under such a setting (Q156, Q228 (b)). One message may "
+                    + "still get another signature, or none, through the draft tools' signature parameter. Nothing was "
+                    + "written. Ask your administrator if a signature or a default has to change.");
+            }
+
             ValidateShape(action, request);
             IReadOnlyList<string> existing = ExistingFileSet(root, name);
             string? scopeAccount = SignatureRoaming.AccountSuffixOf(name);
@@ -435,11 +448,6 @@ namespace OutlookAI.Core.Services
                         throw ManagedInMailboxRefusal(name, scopeAccount!, roaming);
                     }
 
-                    if (action == "delete")
-                    {
-                        RefuseDeletingAForcedSignature(name, policy);
-                    }
-
                     break;
                 case "set_default":
                     if (existing.Count == 0)
@@ -456,7 +464,7 @@ namespace OutlookAI.Core.Services
             if (request.DefaultForAccount != null || request.DefaultForProfile != null || request.DefaultForScope != null
                 || action == "set_default" || action == "clear_default")
             {
-                target = ResolveDefaultTarget(store, request, action, name, policy, roaming, scopeAccount);
+                target = ResolveDefaultTarget(store, request, action, name, roaming, scopeAccount);
             }
 
             ContentPlan? plan = action == "create" || action == "update"
@@ -698,21 +706,6 @@ namespace OutlookAI.Core.Services
                 + "or in Outlook on the web. Nothing was written.");
         }
 
-        private static void RefuseDeletingAForcedSignature(string name, SignaturePolicy policy)
-        {
-            foreach (bool reply in new[] { false, true })
-            {
-                if (policy.LocksSignatureFor(reply, name))
-                {
-                    throw new SignatureRefusedException("signature_forced_by_policy",
-                        "'" + name + "' is the signature " + SignaturePolicy.Describe(policy.SourceFor(reply)) + " names for "
-                        + (reply ? "replies and forwards" : "new messages") + "; deleting it would leave the setting naming a signature "
-                        + "that is not there, and Outlook's own Signatures dialog lets no signature be deleted under it. Nothing was "
-                        + "written. Ask your administrator to change the setting first.");
-                }
-            }
-        }
-
         // ------------------------------------------------------------------ defaults: deciding
 
         private sealed class DefaultTarget
@@ -734,7 +727,6 @@ namespace OutlookAI.Core.Services
             ManageSignatureRequest request,
             string action,
             string name,
-            SignaturePolicy policy,
             SignatureRoaming roaming,
             string? scopeAccount)
         {
@@ -753,18 +745,6 @@ namespace OutlookAI.Core.Services
             }
 
             SignatureDefaultsRow row = SelectDefaultTarget(rows, recordedProfile, account!);
-
-            foreach (bool reply in ScopesOf(scope!))
-            {
-                if (policy.TakesDefault(reply))
-                {
-                    throw new SignatureRefusedException("default_set_by_policy",
-                        SignaturePolicy.Describe(policy.SourceFor(reply)) + " names the default signature for "
-                        + (reply ? "replies and forwards" : "new messages") + ", '" + policy.DefaultFor(reply) + "', and OutlookAI does "
-                        + "not change an account's default while such a setting names one: Outlook's own Signatures dialog does not let "
-                        + "a user change it either (Q156). Nothing was written.");
-                }
-            }
 
             if (row.AccountKind == MailAccountKind.Exchange && roaming.MayRoamFor(row.Account))
             {

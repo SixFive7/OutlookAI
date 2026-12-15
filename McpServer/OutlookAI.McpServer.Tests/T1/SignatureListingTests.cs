@@ -78,13 +78,14 @@ public sealed class SignatureListingTests : IDisposable
             Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate")), "Outlook", null, null);
         // The account's own default is what a draft gets, whatever the policy names (measured 2026-11-18, Q200 (a)): an
         // account with none gets none. Neither account's default may be changed through OutlookAI while the policy names
-        // one (Q156); the policy itself is listed.
+        // one (Q156), nor any signature (Q228 (b)); the policy itself is listed.
         SignatureAccountView pop = forced.Profiles[0].Accounts[0];
         Assert.Equal("Own", pop.EffectiveNewMessage);
         Assert.Equal("Own", pop.NewMessage);
         Assert.Equal("account", pop.DefaultsFrom);
         Assert.False(pop.DefaultsEditable);
-        Assert.Contains("Group Policy names a default signature", pop.DefaultsLocked, StringComparison.Ordinal);
+        Assert.Equal("Group Policy names the default signature 'Corporate' for new messages, and while such a setting names one "
+            + "OutlookAI changes no signature and no default, as Outlook's own Signatures dialog does not (Q156, Q228 (b))", pop.DefaultsLocked);
         SignatureAccountView exchange = forced.Profiles[0].Accounts[1];
         Assert.Null(exchange.EffectiveNewMessage);
         Assert.Null(exchange.NewMessage);
@@ -98,8 +99,8 @@ public sealed class SignatureListingTests : IDisposable
             Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed")), "Outlook", null, null);
         Assert.Equal("Own", deployed.Profiles[0].Accounts[0].EffectiveNewMessage);
         Assert.False(deployed.Profiles[0].Accounts[0].DefaultsEditable);
-        Assert.Contains("a deployed Outlook setting (Common\\MailSettings) names a default signature", deployed.Profiles[0].Accounts[0].DefaultsLocked,
-            StringComparison.Ordinal);
+        Assert.StartsWith("a deployed Outlook setting (Common\\MailSettings) names the default signature 'Deployed' for new messages, ",
+            deployed.Profiles[0].Accounts[0].DefaultsLocked, StringComparison.Ordinal);
         Assert.Null(deployed.Profiles[0].Accounts[1].EffectiveNewMessage);
         Assert.Equal("Deployed", deployed.Policy!.NewMessage);
         Assert.Equal("preference", deployed.Policy.NewMessageFrom);
