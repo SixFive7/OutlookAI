@@ -300,50 +300,105 @@ public static class OaiProcessToken {
     return [OaiProcessToken]::Elevation($ProcessId)
 }
 
+# The shared assertions (Q232 (1)): copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
+# check 4 holds identical, since this script travels to the guest alone (the travels-alone line above says
+# how). Change ScriptHelpers.ps1 first, then copy the change here.
+function Get-SelfTestConditionMismatch {
+    param($Condition)
+
+    if ($Condition -is [bool]) {
+        if ($Condition) { return $null }
+        return 'expected True, got False'
+    }
+    $kind = 'nothing'
+    if ($null -ne $Condition) { $kind = 'a ' + $Condition.GetType().ToString() }
+    return "expected True, got $kind, which is no bool: a condition is a comparison or a test that gives one"
+}
+
+function Start-SelfTest {
+    $script:SelfTestChecks = 0
+    $script:SelfTestFailures = @()
+}
+
+function Write-SelfTestResult {
+    param([string] $What, $Mismatch)
+
+    $script:SelfTestChecks++
+    if ($null -eq $Mismatch) {
+        Write-Host ('  OK   {0}' -f $What)
+        return
+    }
+    $script:SelfTestFailures += "$What : $Mismatch"
+    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
+}
+
+function Assert-SelfTestTrue {
+    param([string] $What, $Condition)
+    Write-SelfTestResult $What (Get-SelfTestConditionMismatch $Condition)
+}
+
+function Complete-SelfTest {
+    param([string] $Note)
+
+    $failures = @()
+    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
+    $checks = 0
+    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
+    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
+    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
+
+    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
+    if ($Note) { $line += '; ' + $Note }
+    Write-Host ''
+    Write-Host ($line + '.')
+    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
+    if ($failures.Count -gt 0) { return 1 }
+    return 0
+}
+
 function Invoke-SelfTest {
-    function Check([string] $name, [bool] $ok) { if ($ok) { $script:p++; Write-Host "  PASS  $name" } else { $script:f++; Write-Host "  FAIL  $name" } }
-    $script:p = 0; $script:f = 0
+    Start-SelfTest
     # The token read the verdict below rests on, against a real token: this process's own reads elevated
     # or not, never "unreadable", and process 0, the idle process, which OpenProcess refuses, reads -1.
     $own = Get-ProcessElevation -ProcessId $PID
-    Check "the token read: this process's own token reads 0 or 1 ($own), not -1" (@(0, 1) -contains $own)
-    Check 'and a process it cannot open reads -1, unreadable' ((Get-ProcessElevation -ProcessId 0) -eq -1)
+    Assert-SelfTestTrue "the token read: this process's own token reads 0 or 1 ($own), not -1" (@(0, 1) -contains $own)
+    Assert-SelfTestTrue 'and a process it cannot open reads -1, unreadable' ((Get-ProcessElevation -ProcessId 0) -eq -1)
     $text = New-StarterScript -Exe 'C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE' -ProfileName "Corp'o Profile" -Minutes 7 -ResultPath 'C:\x\result.txt'
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref] $null, [ref] $errors)
-    Check 'the starter script parses' (@($errors).Count -eq 0)
-    Check 'the profile name reaches Start-Process quoted, apostrophe escaped' ($text -match [regex]::Escape("'""Corp''o Profile""'"))
-    Check 'the starter waits for the Explorer window class' ($text -match 'rctrl_renwnd32')
-    Check 'the starter writes its result last, in a finally' ($text -match 'finally \{ Set-Content -LiteralPath')
-    Check 'the starter never quits or kills Outlook' (-not ($text -match '(?i)(\.Quit\(|Stop-Process|taskkill|\.Kill\()'))
-    Check 'the starter makes no COM call' (-not ($text -match '(?i)(GetActiveObject|New-Object\s+-ComObject)'))
-    Check 'the starter looks for Office''s activation wizard by its exact title' ($text -match [regex]::Escape("Titled([uint32]`$o.Id, 'Microsoft Office Activation Wizard')") -and $text -match [regex]::Escape('if (t.ToString() != title) return true;'))
-    Check 'it presses the wizard''s Close button - never Change Product Key or a link' ($text -match [regex]::Escape("NameProperty, 'Close')") -and -not ($text -match '(?i)(Change Product Key|Learn more|Hyperlink)'))
-    Check 'WM_CLOSE goes only to the wizard''s own window, and only when the button did not close it' (@([regex]::Matches($text, 'PostClose\(')).Count -eq 2 -and $text -match [regex]::Escape('if ([OaiUnelevatedWin]::Shown($h)) {') -and $text -match [regex]::Escape('[void][OaiUnelevatedWin]::PostClose($h)'))
-    Check 'every dismissal, and a wizard that stayed up, is a line of the result' ($text -match 'ACTIVATION-WIZARD-DISMISSED' -and $text -match 'ACTIVATION-WIZARD-STUCK')
-    Check 'a wizard raised again is dismissed at most five times' (@([regex]::Matches($text, [regex]::Escape('$wizards -lt 5'))).Count -eq 2)
-    Check 'the starter times its waits on a stopwatch, never on the wall clock' ($text -match [regex]::Escape('$clock.Elapsed.TotalMinutes -lt 7') -and $text -match [regex]::Escape('$closing.Elapsed.TotalSeconds -lt 10') -and -not ($text -match [regex]::Escape('(Get-Date) -')) -and -not ($text -match [regex]::Escape('(Get-Date).Add')))
-    Check 'when the time runs out it reports Outlook''s processor time, its last minute and its visible windows' ($text -match 'OUTLOOK-AT-TIMEOUT pid' -and $text -match 'OUTLOOK-AT-TIMEOUT no OUTLOOK.EXE' -and $text -match [regex]::Escape("OUTLOOK-WINDOW ' + `$w") -and $text -match [regex]::Escape('$o.TotalProcessorTime.TotalSeconds') -and $text -match [regex]::Escape('[OaiUnelevatedWin]::Visible([uint32]$o.Id)'))
+    Assert-SelfTestTrue 'the starter script parses' (@($errors).Count -eq 0)
+    Assert-SelfTestTrue 'the profile name reaches Start-Process quoted, apostrophe escaped' ($text -match [regex]::Escape("'""Corp''o Profile""'"))
+    Assert-SelfTestTrue 'the starter waits for the Explorer window class' ($text -match 'rctrl_renwnd32')
+    Assert-SelfTestTrue 'the starter writes its result last, in a finally' ($text -match 'finally \{ Set-Content -LiteralPath')
+    Assert-SelfTestTrue 'the starter never quits or kills Outlook' (-not ($text -match '(?i)(\.Quit\(|Stop-Process|taskkill|\.Kill\()'))
+    Assert-SelfTestTrue 'the starter makes no COM call' (-not ($text -match '(?i)(GetActiveObject|New-Object\s+-ComObject)'))
+    Assert-SelfTestTrue 'the starter looks for Office''s activation wizard by its exact title' ($text -match [regex]::Escape("Titled([uint32]`$o.Id, 'Microsoft Office Activation Wizard')") -and $text -match [regex]::Escape('if (t.ToString() != title) return true;'))
+    Assert-SelfTestTrue 'it presses the wizard''s Close button - never Change Product Key or a link' ($text -match [regex]::Escape("NameProperty, 'Close')") -and -not ($text -match '(?i)(Change Product Key|Learn more|Hyperlink)'))
+    Assert-SelfTestTrue 'WM_CLOSE goes only to the wizard''s own window, and only when the button did not close it' (@([regex]::Matches($text, 'PostClose\(')).Count -eq 2 -and $text -match [regex]::Escape('if ([OaiUnelevatedWin]::Shown($h)) {') -and $text -match [regex]::Escape('[void][OaiUnelevatedWin]::PostClose($h)'))
+    Assert-SelfTestTrue 'every dismissal, and a wizard that stayed up, is a line of the result' ($text -match 'ACTIVATION-WIZARD-DISMISSED' -and $text -match 'ACTIVATION-WIZARD-STUCK')
+    Assert-SelfTestTrue 'a wizard raised again is dismissed at most five times' (@([regex]::Matches($text, [regex]::Escape('$wizards -lt 5'))).Count -eq 2)
+    Assert-SelfTestTrue 'the starter times its waits on a stopwatch, never on the wall clock' ($text -match [regex]::Escape('$clock.Elapsed.TotalMinutes -lt 7') -and $text -match [regex]::Escape('$closing.Elapsed.TotalSeconds -lt 10') -and -not ($text -match [regex]::Escape('(Get-Date) -')) -and -not ($text -match [regex]::Escape('(Get-Date).Add')))
+    Assert-SelfTestTrue 'when the time runs out it reports Outlook''s processor time, its last minute and its visible windows' ($text -match 'OUTLOOK-AT-TIMEOUT pid' -and $text -match 'OUTLOOK-AT-TIMEOUT no OUTLOOK.EXE' -and $text -match [regex]::Escape("OUTLOOK-WINDOW ' + `$w") -and $text -match [regex]::Escape('$o.TotalProcessorTime.TotalSeconds') -and $text -match [regex]::Escape('[OaiUnelevatedWin]::Visible([uint32]$o.Id)'))
     $tally = Get-ActivationWizardTally @('started OUTLOOK.EXE', 'ACTIVATION-WIZARD-DISMISSED 270 s: class NUIDialog, by its Close button', 'EXPLORER-UP 277 s: Inbox')
-    Check 'the tally counts one dismissal and nothing stuck' ($tally.Dismissed -eq 1 -and $tally.Stuck -eq 0)
+    Assert-SelfTestTrue 'the tally counts one dismissal and nothing stuck' ($tally.Dismissed -eq 1 -and $tally.Stuck -eq 0)
     $tally = Get-ActivationWizardTally @('ACTIVATION-WIZARD-STUCK 40 s: class X - neither', 'NO-EXPLORER within 10 min')
-    Check 'and a wizard that stayed up as stuck' ($tally.Dismissed -eq 0 -and $tally.Stuck -eq 1)
-    Check 'and no wizard at all as nothing' ((Get-ActivationWizardTally @('EXPLORER-UP 3 s: Inbox')).Dismissed -eq 0 -and (Get-ActivationWizardTally @()).Stuck -eq 0)
-    Check 'a guest up 79 s waits 161 s more for a 240 s minimum' ((Get-UptimeWait 79 240) -eq 161)
-    Check 'a guest up longer than the minimum does not wait' ((Get-UptimeWait 480 240) -eq 0)
-    Check 'no minimum, no wait - the default, for every guest but the Exchange VM' ((Get-UptimeWait 5 0) -eq 0)
-    Check 'the task definition is Interactive and LIMITED' ((Get-TaskDefinitionText) -match 'LogonType=Interactive RunLevel=Limited')
-    Check 'the starter carries Core''s window calls after its own' ($text.Contains('public static partial class NativeWindows') -and $text.IndexOf('public static class OaiUnelevatedWin') -lt $text.IndexOf('public static partial class NativeWindows'))
+    Assert-SelfTestTrue 'and a wizard that stayed up as stuck' ($tally.Dismissed -eq 0 -and $tally.Stuck -eq 1)
+    Assert-SelfTestTrue 'and no wizard at all as nothing' ((Get-ActivationWizardTally @('EXPLORER-UP 3 s: Inbox')).Dismissed -eq 0 -and (Get-ActivationWizardTally @()).Stuck -eq 0)
+    Assert-SelfTestTrue 'a guest up 79 s waits 161 s more for a 240 s minimum' ((Get-UptimeWait 79 240) -eq 161)
+    Assert-SelfTestTrue 'a guest up longer than the minimum does not wait' ((Get-UptimeWait 480 240) -eq 0)
+    Assert-SelfTestTrue 'no minimum, no wait - the default, for every guest but the Exchange VM' ((Get-UptimeWait 5 0) -eq 0)
+    Assert-SelfTestTrue 'the task definition is Interactive and LIMITED' ((Get-TaskDefinitionText) -match 'LogonType=Interactive RunLevel=Limited')
+    Assert-SelfTestTrue 'the starter carries Core''s window calls after its own' ($text.Contains('public static partial class NativeWindows') -and $text.IndexOf('public static class OaiUnelevatedWin') -lt $text.IndexOf('public static partial class NativeWindows'))
     $compiled = $true
     try { if (-not ('OaiUnelevatedWin' -as [type])) { Add-Type -TypeDefinition ($script:UnelevatedWinSource + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
-    Check 'and the two compile together in this shell' ($compiled -and [bool]('OaiUnelevatedWin' -as [type]))
+    Assert-SelfTestTrue 'and the two compile together in this shell' ($compiled -and [bool]('OaiUnelevatedWin' -as [type]))
     # Read off the PARSED file, so the text of this check cannot count as a use of what it forbids.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $levels = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-ScheduledTaskPrincipal' }, $true) | ForEach-Object {
             $els = @($_.CommandElements | ForEach-Object { $_.Extent.Text })
             $i = [Array]::IndexOf($els, '-RunLevel'); if ($i -ge 0 -and $i + 1 -lt $els.Count) { $els[$i + 1] } else { '<none>' } })
-    Check 'this file builds exactly one task principal' ($levels.Count -eq 1)
-    Check 'and it is RunLevel Limited - never Highest' ((@($levels) -join ',') -eq 'Limited')
+    Assert-SelfTestTrue 'this file builds exactly one task principal' ($levels.Count -eq 1)
+    Assert-SelfTestTrue 'and it is RunLevel Limited - never Highest' ((@($levels) -join ',') -eq 'Limited')
     $ast2 = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $defined = @{}
     foreach ($fd in $ast2.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true }
@@ -354,15 +409,12 @@ function Invoke-SelfTest {
         if (Get-Command -Name $name -ErrorAction SilentlyContinue) { continue }
         $unknown += "$name (line $($cmd.Extent.StartLineNumber))"
     }
-    Check ('every command this file calls exists' + $(if ($unknown.Count) { ': MISSING ' + ($unknown -join ', ') } else { '' })) ($unknown.Count -eq 0)
+    Assert-SelfTestTrue ('every command this file calls exists' + $(if ($unknown.Count) { ': MISSING ' + ($unknown -join ', ') } else { '' })) ($unknown.Count -eq 0)
     $wallClockWaits = @($ast2.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Expression.Extent.Text -eq '(Get-Date)' -and @('AddMinutes', 'AddSeconds') -contains $n.Member.Extent.Text }, $true))
-    Check 'no wait in this file runs on the wall clock' ($wallClockWaits.Count -eq 0)
+    Assert-SelfTestTrue 'no wait in this file runs on the wall clock' ($wallClockWaits.Count -eq 0)
     $maxDefault = @($ast2.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -eq 'MaxMinutes' }, $true) | ForEach-Object { $_.DefaultValue.Extent.Text })
-    Check 'Outlook gets 20 minutes to show its window by default' ((@($maxDefault) -join ',') -eq '20')
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:p, $script:f)
-    if ($script:f -gt 0) { exit 1 }
-    exit 0
+    Assert-SelfTestTrue 'Outlook gets 20 minutes to show its window by default' ((@($maxDefault) -join ',') -eq '20')
+    exit (Complete-SelfTest)
 }
 
 if ($SelfTest) { Invoke-SelfTest }

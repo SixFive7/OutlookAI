@@ -1444,30 +1444,40 @@ its mailbox tests on, and change nothing you install.
   `T1/McpConfigEditorTests` holds the editor to all of this but the bound, and
   `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
-- ✅ **Fifteen scripts' self-tests assert through one strict shared set of helpers (Q232).**
-  Q232 (1), decided on the maintainer's behalf on 2026-11-30. About forty scripts test themselves with
-  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
-  `Test-Case` in 7 shapes and 29 of `Check` in 14 on 2026-12-15. They did not agree on what is equal.
+- ✅ **Forty-seven scripts' self-tests assert through one strict shared set of helpers (Q232).**
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves with
+  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of `Test-Case`
+  in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on what is equal.
   Some took `$null` for an empty string, most took a one-item array for its item, and every one that
   compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
   for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
   `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
-  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same
-  when both are `$null`, both are arrays whose items are the same one by one, or both are scalars
-  whose texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that
-  is no array or an XML node is not compared, since its text does not show what it holds. A condition
-  must be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s
-  self-test pins each of these rules. Fifteen scripts use the set, each converted in commits of its
-  own: the six in `Tools/` and the add-in installer, whose `Test-Case` had one shape, the seven
-  `Measure-*.ps1` with their `Check`, and the sixth guard, `check-wmi-queries.ps1`, which came with a
-  `Check` of its own; `Switch-AddInBuild.ps1`'s refusal checks went to `Assert-SelfTestThrows`.
-  Nineteen of their cases had passed only because the old helpers compared loosely, and now compare
-  with the value the code returns: fifteen arrays had been compared with their items joined into one
-  text, and four results that are nothing had been compared with an empty string. Two measurement
-  scripts and the WMI guard loaded the shared file after their self-test had run, and load it before
-  now. Every converted self-test counts as many assertions as before, but `Install-GitHooks.ps1`'s,
-  which counts its 27 pins too. The rest is the next batch: 11 copies of `Test-Case` and 21 of `Check`,
-  16 of them in `Testbed/host/`.
+  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same when
+  both are `$null`, both are arrays whose items are the same one by one, or both are scalars whose
+  texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that is no
+  array or an XML node is not compared, since its text does not show what it holds. A condition must
+  be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s self-test
+  pins each of these rules. Forty-seven scripts use the set, each converted in commits of its own, in
+  two batches: first the six in `Tools/` and the add-in installer, the seven `Measure-*.ps1` and the
+  sixth guard, `check-wmi-queries.ps1`; then the rest of the guest scripts and the sixteen in
+  `Testbed/host/`. The six that travel to a machine by themselves - `Set-GuestClockHold.ps1`,
+  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`,
+  `Install-MailSink.ps1` and `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM
+  alone and which says so now - carry exact copies of the shared functions they need, which check 4
+  holds identical. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
+  `Get-ExchangeCredential.ps1` went to `Assert-SelfTestThrows`, the last one's wildcard patterns
+  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for a
+  refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
+  `Set-GuestClockFrozen.ps1`'s `Check` took the actual value first, and the first compared ignoring
+  case; their calls now put the expected value first. 198 of the scripts' cases had passed only
+  because the old helpers compared loosely, and now compare with the value the code returns: 134
+  arrays had been compared with their items joined into one text, and 64 results that are nothing with
+  `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test had
+  run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone, since
+  the git hooks run a copy of it by itself. Every converted self-test counts as many assertions as
+  before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests do not use the
+  set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own, and
+  `measurement-gate.ps1`'s, which collects problems rather than making assertions.
 
 - 📝 **The README and the runbook say what became of the October follow-up on folder names.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
