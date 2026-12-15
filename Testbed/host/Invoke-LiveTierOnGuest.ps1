@@ -1392,6 +1392,8 @@ function Invoke-SelfTest {
     Check 'an unfinished run still fails on what failed' 'FAIL' (Get-LiveVerdict 'INFRA' 'the guest went away' $trx $null -1 $null $false).Verdict
     Check 'exit codes' '0|1|2|3|4' @($ExitCodes['PASS'], $ExitCodes['FAIL'], $ExitCodes['BUILD'], $ExitCodes['INFRA'], $ExitCodes['REFUSED'])
 
+    Check 'the start names the guest it takes, for the processor budget (237 (a))' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name'))
+
     Write-Host '== the clock held (240 (a), guest\Set-GuestClockHold.ps1) =='
     $held = Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 0"
     Check 'periodic time adjustment on at the normal rate, and exit 0: held' 'True' $held.Held
@@ -2064,7 +2066,7 @@ try {
                             if (-not (Test-HostHasRoom -NeedBytes $need -AvailableBytes $available)) { $why += ("{0} waits for memory: the host has {1:N1} GB available, under its {2:N0} GB and the {3:N0} GB kept free" -f $guest.Name, ($available / 1GB), ($need / 1GB), ($TestbedHostReserveBytes / 1GB)); continue }
                         }
                     }
-                    $start = Enter-TestbedStart -Look $look -Run $runId
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name
                     if (-not $start.Go) { $gated = $true; $why = @($start.Why); break }
                     try {
                         $holder = Request-GuestLease $guest.Name 60

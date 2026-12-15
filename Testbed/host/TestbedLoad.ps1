@@ -67,9 +67,18 @@
 # The pools and the waits (TestbedPool.ps1): a run that waits at the gate sleeps as a queued run does,
 # on the testbed's files (Wait-TestbedChange), never on a timer of its own.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
+# Get-LeaseHolderState: whether a lease's holder still has it, which the processor budget asks of every
+# testbed VM's lease (THE PROCESSOR BUDGET, below).
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # The decision's numbers. Set-TestbedPause.ps1 -SelfTest pins them.
 $TestbedLoadLimitPercent = 70       # a run starts only while the host is less busy than this
+# THE PROCESSOR BUDGET (237 (a), decided 2026-11-30): the test VMs in use may hold at most this share of
+# the host's logical processors together - 12 of the testbed host's 32 - on top of the load limit. Under
+# Windows 11's root scheduler Hyper-V's own caps and weights are not enforced, and a VM's virtual
+# processors run above every program of the maintainer's (runbook section 4.13), so the testbed bounds how
+# many it runs at once instead.
+$TestbedVmProcessorShare = 0.375
 $TestbedLoadWindowSeconds = 30      # over the last this many seconds
 $TestbedStartSettleSeconds = 120    # a VM taken counts at its full size for this long
 # The claim that makes reading the recent starts and writing one a single step: TestbedLeasePath.ps1's,
@@ -145,6 +154,27 @@ function Get-VmSharePercent {
     if ($HostProcessors -lt 1) { return 0.0 }
     if ($VmProcessors -lt 1) { $VmProcessors = 1 }
     return [Math]::Min(100.0, 100.0 * $VmProcessors / $HostProcessors)
+}
+
+# 237 (a): how many of the host's logical processors the test VMs in use may hold together - the share,
+# rounded down: 12 of 32 - and at least one.
+function Get-TestbedProcessorBudget {
+    param([int] $HostProcessors, [double] $Share = $TestbedVmProcessorShare)
+    return [int][Math]::Max(1, [Math]::Floor($HostProcessors * $Share))
+}
+
+# THE PROCESSOR BUDGET'S DECISION (237 (a)): '' when $Candidate's $CandidateProcessors fit beside the test
+# VMs in use - each a Name and its Processors - within $Budget, or what the run waits for. A VM may always
+# start while no test VM is in use, so that one larger than the budget is never shut out for good.
+function Get-TestbedBudgetVerdict {
+    param([object[]] $InUse, [string] $Candidate, [int] $CandidateProcessors, [int] $Budget, [int] $HostProcessors)
+    $vms = @($InUse | Where-Object { $null -ne $_ })
+    if ($vms.Count -eq 0) { return '' }
+    $held = 0
+    foreach ($v in $vms) { $held += [int]$v.Processors }
+    if ($held + $CandidateProcessors -le $Budget) { return '' }
+    $list = (@($vms | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join ', ')
+    return ("the test VMs in use hold {0} of the {1} logical processors they may have together, 3/8 of this host's {2} ({3}), and {4} needs {5} more" -f $held, $Budget, $HostProcessors, $list, $Candidate, $CandidateProcessors)
 }
 
 # A percentage as these lines print it: whole, rounded DOWN, so that 69.6 never reads as the 70 it is under.
@@ -417,9 +447,51 @@ function Test-TestbedGate {
     return [pscustomobject]@{ Go = (-not $why); Why = $why; Paused = $false; BusyPercent = $m.Percent; Seconds = $m.Seconds; Note = '' }
 }
 
+# Each testbed VM's virtual processors, by name, from ONE Get-VM of them all the first time a process asks -
+# they do not change while it waits - or $null, with $TestbedSizesReadError set, when Hyper-V does not
+# answer.
+$TestbedVmProcessors = $null
+$TestbedSizesReadError = ''
+function Get-TestbedVmProcessors {
+    if ($null -eq $script:TestbedVmProcessors) {
+        try {
+            $map = @{}
+            foreach ($vm in @(Get-VM -Name @(Get-TestbedVmNames) -ErrorAction SilentlyContinue)) { $map[[string]$vm.Name] = [int]$vm.ProcessorCount }
+            if ($map.Count -eq 0) { throw 'Hyper-V lists none of the testbed VMs' }
+            $script:TestbedVmProcessors = $map
+        }
+        catch { $script:TestbedSizesReadError = $_.Exception.Message; return $null }
+    }
+    return $script:TestbedVmProcessors
+}
+
+# The test VMs in use (237 (a)): each testbed VM but $Except that holds a live lease - taken by hand, or
+# by a process that still runs (Testbed/guest/ScriptHelpers.ps1's Get-LeaseHolderState) - as a Name and
+# its Processors from $Processors; a VM whose count is not known counts as the largest that is. A run
+# leases its VM before it starts it and until it has saved it again, and the idle-saver saves a VM that
+# runs with no lease, so the leases are what is in use - read from files, asking Hyper-V nothing.
+function Get-TestbedVmsInUse {
+    param([hashtable] $Processors, [string] $Except = '')
+    $largest = 1
+    foreach ($n in @($Processors.Values)) { if ([int]$n -gt $largest) { $largest = [int]$n } }
+    $inUse = @()
+    foreach ($name in @(Get-TestbedVmNames)) {
+        if ($Except -and [string]::Equals($name, $Except, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $lease = Get-TestbedLease -VMName $name
+        if ($null -eq $lease) { continue }
+        if ((Get-LeaseHolderState -Lease $lease -ComputerName $env:COMPUTERNAME -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'gone') { continue }
+        $count = $largest
+        if ($Processors.ContainsKey($name)) { $count = [int]$Processors[$name] }
+        $inUse += [pscustomobject]@{ Name = $name; Processors = $count }
+    }
+    return $inUse
+}
+
 # THE STEP THAT STARTS A RUN, taken just before it takes its VM's lease - in the build runner with that
 # VM's lock already held, for this moment only. Under the gate's claim: the switch read again, and the
-# VMs other runs took in the last 120 s added to the load $Look measured. When the run may start, the
+# VMs other runs took in the last 120 s added to the load $Look measured, and - for the VM it names,
+# $VmName - THE PROCESSOR BUDGET: the test VMs in use and that VM within 3/8 of the host's logical
+# processors (237 (a)); a budget that cannot be read, Hyper-V not answering, is not applied. When the run may start, the
 # claim stays held in .Claim, so that no other run decides before this one's start is written
 # (Register-TestbedStart); Exit-TestbedStart lets it go, on every path. It never waits on the load or
 # the switch: it answers, and a run told to wait lets go of what it holds and waits holding nothing.
@@ -427,6 +499,7 @@ function Enter-TestbedStart {
     param(
         [object] $Look,
         [string] $Run,
+        [string] $VmName = '',
         [int] $LimitPercent = $TestbedLoadLimitPercent,
         [int] $WindowSeconds = $TestbedLoadWindowSeconds,
         [int] $SettleSeconds = $TestbedStartSettleSeconds
@@ -440,6 +513,16 @@ function Enter-TestbedStart {
         $busy = $null
         if ($null -ne $Look) { $busy = $Look.BusyPercent }
         $why = Get-TestbedGateVerdict -Pause (Get-TestbedPause) -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent -SettleSeconds $SettleSeconds
+        if (-not $why -and $VmName) {
+            $counts = Get-TestbedVmProcessors
+            if ($null -ne $counts) {
+                $inUse = @(Get-TestbedVmsInUse -Processors $counts -Except $VmName)
+                $mine = 0
+                if ($counts.ContainsKey($VmName)) { $mine = [int]$counts[$VmName] }
+                if ($mine -lt 1) { foreach ($n in @($counts.Values)) { if ([int]$n -gt $mine) { $mine = [int]$n } } }
+                $why = Get-TestbedBudgetVerdict -InUse $inUse -Candidate $VmName -CandidateProcessors $mine -Budget (Get-TestbedProcessorBudget ([Environment]::ProcessorCount)) -HostProcessors ([Environment]::ProcessorCount)
+            }
+        }
         $keep = -not $why
         $held = $null
         if ($keep) { $held = $claim }

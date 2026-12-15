@@ -361,7 +361,9 @@ Decided by the maintainer 2026-11-18 (Q195 (e)), after every VM running at once 
 processors at 82 to 100 % busy and slowed his own work. Both runners and `New-TestbedClone.ps1 -Execute`
 wait - holding no VM's lock or lease, and saying what they wait for and since when - while the host's
 processors were 70 % busy or more over the last 30 seconds, the VMs other runs took in the last two
-minutes counted at their size, and while the pause switch is on. The switch is his, for when he needs
+minutes counted at their size, while the test VMs in use would hold more than 3/8 of the host's logical
+processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - and while the pause switch is
+on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:
 
     pwsh -File Testbed/host/Set-TestbedPause.ps1 -On -Reason 'gaming'
