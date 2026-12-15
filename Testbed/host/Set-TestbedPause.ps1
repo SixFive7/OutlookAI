@@ -138,6 +138,42 @@ function Invoke-SelfTest {
     Check 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 41 % busy over the last 30 s, 12 % more for 1 VM(s) other runs took in the last 120 s, under the 70 % limit" $open
 
     Write-Host ''
+    Write-Host '== the processor budget (237 (a)) =='
+    Check 'the test VMs in use may hold 3/8 of the host''s logical processors: 12 of 32' 12 (Get-TestbedProcessorBudget 32)
+    Check 'rounded down, and at least one' '1|1' @((Get-TestbedProcessorBudget 3), (Get-TestbedProcessorBudget 1))
+    $two = @([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; Processors = 6 })
+    Check 'a build VM beside a build VM and an Outlook guest - 14 - waits' 'the test VMs in use hold 10 of the 12 logical processors they may have together, 3/8 of this host''s 32 (OutlookAI-Build 4, OutlookAI-Indexed 6), and OutlookAI-Build2 needs 4 more' (Get-TestbedBudgetVerdict -InUse $two -Candidate 'OutlookAI-Build2' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
+    Check 'three build VMs - 12 - start' '' (Get-TestbedBudgetVerdict -InUse @($two[0], [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }) -Candidate 'OutlookAI-Build3' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
+    Check 'and two Outlook guests' '' (Get-TestbedBudgetVerdict -InUse @($two[1]) -Candidate 'OutlookAI-Unindexed' -CandidateProcessors 6 -Budget 12 -HostProcessors 32)
+    Check 'a VM larger than the budget still starts when no test VM is in use' '' (Get-TestbedBudgetVerdict -InUse @() -Candidate 'OutlookAI-Big' -CandidateProcessors 16 -Budget 12 -HostProcessors 32)
+    Check 'every testbed VM is counted: the pools'' members and the Exchange VM' 'OutlookAI-Build|OutlookAI-Build2|OutlookAI-Build3|OutlookAI-Indexed|OutlookAI-Indexed3|OutlookAI-Unindexed|OutlookAI-Unindexed3|OutlookAI-Exchange' (@(Get-TestbedVmNames) -join '|')
+    $leaseScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-budget-selftest-' + [guid]::NewGuid().ToString('N'))
+    $script:TestbedLeaseDirectoryOverride = $leaseScratch
+    try {
+        $ownStart = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds()
+        $liveUntil = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1200
+        $leases = [ordered]@{
+            'OutlookAI-Build'     = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'a run that runs' }
+            'OutlookAI-Indexed'   = @{ expiresUnix = $liveUntil; holderPid = 4242; holderHost = $env:COMPUTERNAME; byHand = $true; reason = 'taken by hand' }
+            'OutlookAI-Unindexed' = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart - 3600; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'a run whose process is gone' }
+            'OutlookAI-Build2'    = @{ expiresUnix = $liveUntil - 2400; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'expired' }
+            'OutlookAI-Build3'    = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'the VM about to start' }
+            'OutlookAI-Exchange'  = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'a VM whose size is not known' }
+            'OutlookAI-QSmoke'    = @{ expiresUnix = $liveUntil; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'no testbed VM' }
+        }
+        foreach ($vm in $leases.Keys) { [System.IO.File]::WriteAllText((Join-Path (Get-TestbedLeaseDirectory) "$vm.lease.json"), ([pscustomobject]$leases[$vm] | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) }
+        $inUse = @(Get-TestbedVmsInUse -Processors @{ 'OutlookAI-Build' = 4; 'OutlookAI-Indexed' = 6 } -Except 'OutlookAI-Build3')
+        Check 'in use: a lease whose run runs, one taken by hand, and one whose VM''s size is not known, at the largest - not a lease whose process is gone, one expired, the VM about to start, or a VM not the testbed''s' 'OutlookAI-Build 4|OutlookAI-Indexed 6|OutlookAI-Exchange 6' (@($inUse | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join '|')
+    }
+    finally {
+        $script:TestbedLeaseDirectoryOverride = ''
+        Remove-Item -LiteralPath $leaseScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $loadCode = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
+    $startAt = $loadCode.IndexOf('function Enter-TestbedStart')
+    Check 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
+
+    Write-Host ''
     Write-Host '== the switch, the starts and the waiting runs, on a scratch directory =='
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-gate-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedGateDirectoryOverride = $scratch
@@ -297,7 +333,7 @@ function Write-Running {
     $vms = @()
     try { $vms = @(Get-VM -ErrorAction Stop | Where-Object { ([string]$_.State) -eq 'Running' }) }
     catch { Write-Host "Running       not known - Hyper-V did not answer: $($_.Exception.Message)"; return }
-    $testbed = @(Get-TestbedPoolMembers) + @('OutlookAI-Exchange')
+    $testbed = @(Get-TestbedVmNames)
     $ours = @($vms | Where-Object { $testbed -contains $_.Name })
     if ($ours.Count -eq 0) { Write-Host 'Running       no testbed VM'; return }
     Write-Host "Running       $($ours.Count) testbed VM(s), each to finish its run:"

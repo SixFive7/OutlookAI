@@ -103,25 +103,76 @@ public sealed class SignatureEnvironmentTests
         Assert.True(policy.ReplyForwardForced);
     }
 
-    [Fact]
-    public void LocksSignature_IsTheSignatureASettingNames_InAnyCase_PolicyOrDeployed()
+    [Theory]
+    [InlineData(SignaturePolicySource.CloudPolicy, true, false)]
+    [InlineData(SignaturePolicySource.GroupPolicy, false, true)]
+    [InlineData(SignaturePolicySource.Preference, true, true)]   // a deployed default: the dialog shuts under it too (Q156 (d))
+    [InlineData(SignaturePolicySource.Preference, false, true)]
+    public void LocksSignatures_WhenAnySettingNamesADefault_ForEitherScope(SignaturePolicySource source, bool namesNew, bool namesReply)
     {
-        // Q156 (d), measured 2026-11-18: Outlook's Signatures dialog lets no signature be deleted under either setting.
-        SignaturePolicy policy = new(false, null, "Corporate", SignaturePolicySource.GroupPolicy, "Corporate reply", SignaturePolicySource.CloudPolicy);
-        Assert.True(policy.LocksSignatureFor(false, "corporate"));
-        Assert.False(policy.LocksSignatureFor(true, "Corporate"));
-        Assert.True(policy.LocksSignature("Corporate reply"));
-        Assert.False(policy.LocksSignature("Personal"));
+        // Q228 (b): Outlook's Signatures dialog lets a user change nothing under such a setting (measured 2026-11-18,
+        // both scopes named), so neither does manage_signature; one scope named is taken to shut it the same way.
+        SignaturePolicy policy = SignaturePolicy.Read(
+            new FakeSignatureSettings().Policy(source, newMessage: namesNew ? "Corporate" : null, reply: namesReply ? "Corporate reply" : null), "16.0");
 
-        SignaturePolicy deployed = new(false, null, "Deployed", SignaturePolicySource.Preference, "Deployed reply", SignaturePolicySource.Preference);
-        Assert.True(deployed.LocksSignature("Deployed"));
-        Assert.True(deployed.LocksSignatureFor(true, "deployed REPLY"));
-        Assert.False(deployed.LocksSignature("Personal"));
-        Assert.False(SignaturePolicy.None.LocksSignature("Anything"));
+        Assert.True(policy.LocksSignatures);
+        Assert.False(SignaturePolicy.None.LocksSignatures);
+        Assert.False(SignaturePolicy.Read(new FakeSignatureSettings().Policy(source, disable: false), "16.0").LocksSignatures);
+    }
+
+    [Theory]
+    [MemberData(nameof(ValuesThatNameNothing))]
+    public void Policy_AValueThatIsEmptyBlankOrNotAString_NamesNoDefault(object value)
+    {
+        // A false positive would make manage_signature read-only (Q228 (b)).
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().DefaultValuesEverywhere(value), "16.0");
+
+        Assert.Null(policy.NewMessage);
+        Assert.Null(policy.ReplyForward);
+        Assert.False(policy.LocksSignatures);
+        Assert.Null(policy.DescribeNamedDefaults());
+    }
+
+    /// <summary>Registry values that name no signature: empty, blank, a NUL, a number and a binary of NULs.</summary>
+    public static TheoryData<object> ValuesThatNameNothing() => new()
+    {
+        string.Empty,
+        "   ",
+        "\0",
+        7,
+        new byte[] { 0, 0 },
+    };
+
+    [Fact]
+    public void Policy_AValueBelowAnEmptyOne_IsTheOneThatCounts()
+    {
+        // An empty Cloud Policy value names nothing, so the Group Policy value under it is the one read.
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
+            .Set(SignatureRegistryHive.CurrentUser, SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy, "16.0"), SignaturePolicy.NewSignatureValueName, " ")
+            .Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate"), "16.0");
+
+        Assert.Equal("Corporate", policy.NewMessage);
+        Assert.Equal(SignaturePolicySource.GroupPolicy, policy.NewMessageSource);
+        Assert.True(policy.LocksSignatures);
     }
 
     [Fact]
-    public void EffectiveDefault_IsTheAccountsOwn_WhateverASettingNames_AndEverySettingLocksIt()
+    public void DescribeNamedDefaults_SaysWhatEachSettingNames()
+    {
+        Assert.Equal("Group Policy names the default signature 'Corporate' for new messages and 'Corporate reply' for replies and forwards",
+            new SignaturePolicy(false, null, "Corporate", SignaturePolicySource.GroupPolicy, "Corporate reply", SignaturePolicySource.GroupPolicy)
+                .DescribeNamedDefaults());
+        Assert.Equal("Cloud Policy names the default signature 'Corporate' for new messages, and a deployed Outlook setting "
+            + "(Common\\MailSettings) 'Deployed reply' for replies and forwards",
+            new SignaturePolicy(false, null, "Corporate", SignaturePolicySource.CloudPolicy, "Deployed reply", SignaturePolicySource.Preference)
+                .DescribeNamedDefaults());
+        Assert.Equal("a deployed Outlook setting (Common\\MailSettings) names the default signature 'Deployed reply' for replies and forwards",
+            new SignaturePolicy(false, null, null, null, "Deployed reply", SignaturePolicySource.Preference).DescribeNamedDefaults());
+        Assert.Null(SignaturePolicy.None.DescribeNamedDefaults());
+    }
+
+    [Fact]
+    public void EffectiveDefault_IsTheAccountsOwn_WhateverASettingNames()
     {
         // Q200 (a), Q201, measured 2026-11-18 (runbook 4.14): Outlook put an account's own default in, and nothing where the
         // account had none - never the policy's or the deployed one's.
@@ -133,9 +184,6 @@ public sealed class SignatureEnvironmentTests
         Assert.Null(policy.EffectiveDefault(false, null));
         Assert.Equal("Own reply", policy.EffectiveDefault(true, "Own reply"));
         Assert.Null(policy.EffectiveDefault(true, null));
-        Assert.True(policy.TakesDefault(false), "a deployed default locks the account's own, as Outlook's dialog does (Q156 (d))");
-        Assert.True(policy.TakesDefault(true), "a policy does (Q156)");
-        Assert.False(SignaturePolicy.None.TakesDefault(false) || SignaturePolicy.None.TakesDefault(true), "no setting locks nothing");
     }
 
     [Fact]

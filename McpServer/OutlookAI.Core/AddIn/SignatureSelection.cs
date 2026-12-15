@@ -312,9 +312,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The signatures an account can use, its effective defaults, and the policy limits - what the
-        /// add-in's language pick will choose from (Q158/Q162 (b)), and what a draft result suggests
-        /// from. Pure.
+        /// The signatures an account can use, its effective defaults, and whether policy disables
+        /// signatures - what the add-in's own choice chooses from (Q158, Q162 (b)), and what a draft
+        /// result suggests from. A setting that names a default limits nothing here: it shuts what is
+        /// stored, not one message's signature (Q231). Pure.
         /// </summary>
         public static SignatureCandidates Candidates(
             SignatureEnvironment environment, SignatureSendingAccount? sendingAccount, string? runningProfile)
@@ -338,8 +339,7 @@ namespace OutlookAI.Core.AddIn
                 usable,
                 newMessage.Name,
                 reply.Name,
-                environment.Policy.SignaturesDisabled,
-                environment.Policy.TakesDefault(false) || environment.Policy.TakesDefault(true));
+                environment.Policy.SignaturesDisabled);
         }
 
         // ------------------------------------------------------------------ the parts
@@ -520,9 +520,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// What one account can choose from (data only) - the input the add-in's language pick will
-    /// use (Q158/Q162 (b)): the signatures it may use, with their excerpts for the language, its
-    /// effective defaults, and whether policy leaves any choice at all.
+    /// What one account can choose from (data only) - the input of the add-in's own choice (Q158,
+    /// Q162 (b)): the signatures it may use, with their excerpts for the language, its effective
+    /// defaults, and whether policy leaves any choice at all.
     /// </summary>
     public sealed class SignatureCandidates
     {
@@ -532,15 +532,13 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<SignatureInfo> usable,
             string? newMessageDefault,
             string? replyForwardDefault,
-            bool signaturesDisabled,
-            bool defaultsForced)
+            bool signaturesDisabled)
         {
             Profile = profile;
             Usable = usable;
             NewMessageDefault = newMessageDefault;
             ReplyForwardDefault = replyForwardDefault;
             SignaturesDisabled = signaturesDisabled;
-            DefaultsForced = defaultsForced;
         }
 
         /// <summary>The profile the defaults come from.</summary>
@@ -557,13 +555,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>True when policy disables signatures: nothing may be inserted.</summary>
         public bool SignaturesDisabled { get; }
-
-        /// <summary>
-        /// True when a policy or a deployed setting names a default, so OutlookAI does not change the account's own
-        /// (Q156), as Outlook's own Signatures dialog does not (<see cref="SignaturePolicy.TakesDefault"/>). One message may
-        /// still have another signature, as Outlook's own compose window allows (measured 2026-11-18, Q200 (a)).
-        /// </summary>
-        public bool DefaultsForced { get; }
     }
 
     /// <summary>A manage_signature refusal made for a reason outside the request's own shape: policy, roaming.</summary>
@@ -577,9 +568,11 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Machine-readable reason: <c>signatures_disabled_by_policy</c>, <c>default_set_by_policy</c>,
-        /// <c>managed_in_mailbox</c>, <c>account_may_roam</c>, <c>signature_forced_by_policy</c>,
-        /// <c>signature_of_another_account</c>.
+        /// Machine-readable reason: <c>signatures_disabled_by_policy</c>; <c>default_set_by_policy</c>, which since
+        /// Q228 (b) refuses every manage_signature write while a policy or a deployed setting names a default (until
+        /// then a default change only, and <c>signature_forced_by_policy</c> deleting the signature it named);
+        /// <c>managed_in_mailbox</c>; <c>account_may_roam</c>; <c>signature_of_another_account</c>; and
+        /// <c>signature_not_usable</c>, a draft's signature the sending account cannot use.
         /// </summary>
         public string Reason { get; }
     }

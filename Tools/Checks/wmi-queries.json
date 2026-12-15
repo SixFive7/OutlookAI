@@ -1,0 +1,39 @@
+{
+  "_what": "THE BASELINE of Tools/Checks/check-wmi-queries.ps1 (238 (a), decided 2026-11-30): per file and rule, the expensive WMI queries the tree may still hold, and not one more, each with why it stands. 'process' is a Win32_Process query, 'osAll' Win32_OperatingSystem read with every property. Every one below was there when the guard came, 2026-12-15, and none runs on the testbed host while runs wait: they run inside a test VM, or once at install. A new one fails the guard; one removed passes it, and the guard says the number here can drop.",
+  "allowed": {
+    "Installer.iss": {
+      "process": 1,
+      "why": "Once, at install, on the user's own machine: StopRunningMcpServers finds the running mail servers by their path before any file is replaced (Docs/magic-numbers.md)."
+    },
+    "Testbed/guest/Build-Corpus.ps1": {
+      "process": 1,
+      "why": "runs inside a test VM, never on the host, where the queries cost: the command line of the oldest Outlook process, once per corpus build."
+    },
+    "Testbed/guest/Complete-FirstLogon.ps1": {
+      "osAll": 1,
+      "why": "runs inside a test VM, never on the host, where the queries cost: the Windows caption, once, at a new guest's first logon."
+    },
+    "Testbed/guest/Install-MailSink.ps1": {
+      "process": 1,
+      "osAll": 1,
+      "why": "runs inside a test VM, never on the host, where the queries cost: the mail sink's process and the boot time, when the sink is installed or checked."
+    },
+    "Testbed/guest/Invoke-BuildVmRun.ps1": {
+      "process": 1,
+      "osAll": 2,
+      "why": "runs inside a test VM, never on the host, where the queries cost: the build VM's process tree at a step's time limit, the machine's facts once a run, and its memory every 5 s while a run lasts."
+    },
+    "Testbed/guest/Measure-PinWindows.ps1": {
+      "process": 3,
+      "why": "runs inside a test VM, never on the host, where the queries cost: Outlook's and the COM host's parent processes and command lines, in a measurement run by hand (Q118)."
+    },
+    "Testbed/guest/Start-OutlookUnelevated.ps1": {
+      "osAll": 1,
+      "why": "runs inside a test VM, never on the host, where the queries cost: the guest's uptime, once, before Outlook is started."
+    },
+    "Testbed/host/Restart-Guest.ps1": {
+      "osAll": 3,
+      "why": "Inside Invoke-InGuest blocks, so it runs inside a test VM, never on the host, where the queries cost: the guest's boot time and facts around a restart by hand."
+    }
+  }
+}
