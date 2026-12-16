@@ -1576,6 +1576,31 @@ its mailbox tests on, and change nothing you install.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- ✅ **The draft tests open a draft themselves only after the product's last call on it.**
+  Hunts on 2026-12-16 crashed Outlook in 8 of 8 runs when a draft carried a signature and the test
+  opened it a second time, directly, between OutlookAI's calls, each time in the product's own
+  `update_draft`; the agent's pattern without that open made 14,519 calls with no crash (runbook
+  section 4.15). The suite did the same: `LiveSignatureTests` read its reply's layout through Word
+  between the reply, the forward and three updates of that reply, where a suite run crashed Outlook
+  on 2026-12-15. Now a check between the product's calls on a draft reads it through the product -
+  the stored HTML through the read tool's `include_html`, in
+  `LiveDraftChecks.RequireHtmlBodyThroughTheProduct` - and the test's own reads of mail facts, Word's
+  layout and form facts wait until the product is done with the draft. `LiveSignatureTests`' reply
+  test reads the threading, the reply's Normal style and the forward's layout once, at its end, so
+  it no longer reads the reply's layout right after the reply or its Normal style right after the
+  swap; Q209 (a) with a signature is held by the forward's layout, and without one by
+  `LiveDraftTests`. `LiveHeadlessComposeParityTests` reads the new draft's HTML through the product
+  and its form facts after the update, so they are checked on the updated draft.
+  `LiveUpdateDiscardTests`' body and inline-image tests read through the product until the last
+  update; `LiveDraftTests` and `LiveDraftOptionsTests` make all of a test's derived drafts before
+  opening any of them, and read through the product first; the Q149 parity measurement takes its
+  stylesheet from a twin the product does not update. Three opens between the product's calls stay,
+  each part of what its test measures, none on a window: the inline-image test's write of the old
+  linked picture, which no tool can make, and on drafts without a signature the send-hash test's
+  reads before its edit and the send-token test's edit between the token and the send. The Q149
+  measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
+  decision of 2026-12-16 (stream K2, question 8 (b)).
+
 - 🔧 **The testbed's add-in check no longer looks for a Claude Code registration question.**
   `Testbed/guest/Install-OutlookAIAddIn.ps1` read the add-in's `Mcp\Status` for a pending question
   and counted it as a problem; the add-in asks none since Q250 and Q252. Its second start-up marker,
