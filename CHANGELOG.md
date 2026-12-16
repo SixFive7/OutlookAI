@@ -448,9 +448,11 @@ its mailbox tests on, and change nothing you install.
   the test signature; whether each came back signed is taken from the product's answer alone, with
   no read of the draft between its calls; each draft is recorded by its EntryID before its delete,
   for the teardown and the ledger after a crash; and each start reads whether OutlookAI's add-in is
-  connected in that Outlook. T1 `HuntPlanTests` pins the switches, their refusals and the windows'
-  line, and the runner's self-test pins their lines in the suite script, their refusals and the
-  order the run hands them over in.
+  connected in that Outlook. A cold-start leg ends with Outlook's window up again: a window-less
+  Outlook ends by itself once its last client lets go, and the next round's fixture met one ending
+  and refused to start, in the second of three rounds of the first signed run. T1 `HuntPlanTests`
+  pins the switches, their refusals and the windows' line, and the runner's self-test pins their
+  lines in the suite script, their refusals and the order the run hands them over in.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

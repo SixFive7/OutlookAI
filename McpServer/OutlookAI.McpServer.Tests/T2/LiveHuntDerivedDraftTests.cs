@@ -720,6 +720,12 @@ public sealed class LiveHuntDerivedDraftTests
     /// add-in is connected in that Outlook, which can turn an add-in off after a slow start.
     /// </para>
     /// <para>
+    /// A leg whose Outlook is still running ends with Outlook's window up again, as it began. A window-less Outlook ends
+    /// by itself once its last client lets go, here when the test host ends, and the next round's fixture can meet it
+    /// ending: round 2 of run 20261216-094457-unindexed-552bd8b7214c refused to start, "Outlook exited while OutlookAI was
+    /// waiting for it to finish starting". A windowed Outlook stays.
+    /// </para>
+    /// <para>
     /// No draft here depends on the date: each is a reply or a forward of the one mail the leg sent itself, deleted as
     /// soon as it is made. The frozen guests' clocks jump to the real date about 54 minutes after their restore (Q240),
     /// so every start records the guest's time, and a start whose clock moved more than a minute beyond its stopwatch
@@ -876,6 +882,14 @@ public sealed class LiveHuntDerivedDraftTests
         }
 
         Run.Write(end);
+        if (alive)
+        {
+            // The product lets go first, as before each stop; the window-less Outlook is stopped through the shared
+            // graceful stop and Outlook started the way a user starts it, which outlives this test host.
+            _fixture.ReleaseService();
+            LiveComposeProbe.EnsureWindowedOutlook(Run.Settings, Run.Log);
+        }
+
         Assert.True(alive, "hunt: OUTLOOK.EXE " + lastPid.ToString(CultureInfo.InvariantCulture) + " ended in cold start " + starts.ToString(CultureInfo.InvariantCulture)
             + ", after " + made.ToString(CultureInfo.InvariantCulture) + " of the product's drafts in all - the crash the hunt is for; its dumps are the run's");
         Assert.True(failedInARow < HuntPlan.MostFailuresInARow, "hunt: " + failedInARow.ToString(CultureInfo.InvariantCulture) + " cold starts in a row failed with Outlook still running - the attempt lines say how");
