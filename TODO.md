@@ -162,10 +162,12 @@
   value for an Exchange account, has no C# twin either: nothing in C# reads an account's type.
   The attach to an Outlook already running is one copy, `Connect-RunningOutlook` in the shared file,
   which `Measure-FolderIdResolution.ps1`, `Measure-SignatureRoaming.ps1`, `Reset-HubPopulation.ps1`
-  and `OutlookDialogUia.ps1`'s helper use. The other attaches stay as they are for now (2026-11-20):
-  through the Running Object Table alone in `Connect-ExchangeAccount.ps1` (three),
-  `Install-OutlookAIAddIn.ps1`, `Measure-ExchangeIndexIds.ps1` and `Measure-OfflineWindow.ps1`'s
-  dialog helper; and through the class factory, which starts an Outlook when none is running, in
+  and `Connect-ExchangeAccount.ps1` use, and the processes that open Outlook's Signatures and Add
+  Account dialogs, handed it as text by `Get-RunningOutlookAttachText`. The other attaches stay as
+  they are for now (2026-11-20): through the Running Object Table alone, which misses an Outlook
+  just started until its window has lost the focus, in `Install-OutlookAIAddIn.ps1`,
+  `Measure-ExchangeIndexIds.ps1` and `Measure-OfflineWindow.ps1`'s dialog helper; and through the
+  class factory, which starts an Outlook when none is running, in
   `Add-IdentityAccount.ps1` (two), `Install-OutlookAIAddIn.ps1`, `Measure-SweepCost.ps1`,
   `New-PopAccountPrf.ps1`, `OutlookMapiInterop.ps1`'s `Invoke-WithOutlookSession`,
   `Rename-OutlookStore.ps1` and `Set-OutlookProgrammaticAccess.ps1`. `Restart-Guest.ps1`'s quit script
