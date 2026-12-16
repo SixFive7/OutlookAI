@@ -1188,16 +1188,7 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
-        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
-        {
-            throw new ArgumentException("Fragment too weak for a meaningful sweep.", nameof(subjectFragment));
-        }
-
-        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
-        {
-            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
-        }
-
+        RequireTagFragment(subjectFragment, "sweep");
         int[] folders = folderIds ?? SweepFolderIds;
         return RunSta(() =>
         {
@@ -1321,16 +1312,7 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
-        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
-        {
-            throw new ArgumentException("Fragment too weak for a meaningful census.", nameof(subjectFragment));
-        }
-
-        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
-        {
-            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
-        }
-
+        RequireTagFragment(subjectFragment, "census");
         int[] folders = folderIds ?? SweepFolderIds;
         return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
         {
@@ -1453,6 +1435,296 @@ public static class LiveOutlookTestMailer
 
         static string Utc(DateTime? value) =>
             value == null ? "(none)" : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
+    /// quote and the wildcard a DASL LIKE restriction would read as its own.
+    /// </summary>
+    private static void RequireTagFragment(string subjectFragment, string purpose)
+    {
+        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
+        {
+            throw new ArgumentException("Fragment too weak for a meaningful " + purpose + ".", nameof(subjectFragment));
+        }
+
+        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
+        }
+    }
+
+    /// <summary>The default folders the whole-store census and an item's whereabouts name by number: the sweep's own and Junk Email.</summary>
+    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3, 23 };
+
+    /// <summary>
+    /// THE WHOLE STORE, LOOKED AT (stream K2, question 7 (a), point 6): every folder of
+    /// <paramref name="storeDisplayName"/> from its root, sweep folder or not, and how many of its items carry
+    /// <paramref name="subjectFragment"/> by an ordinal look at every subject. Three crashes on one guest on 2026-12-16
+    /// left the census of the sweep folders without the run's source just after the teardown had deleted it by its
+    /// EntryID; a tagged item in a folder the sweep does not cover is one the sweep misses. A line names each folder that
+    /// holds a tagged item - a default folder by its number, any other by its depth and default item type - and the last
+    /// line counts the store: folders, items, tagged items and those outside <see cref="SweepFolderIds"/>. Read-only,
+    /// counts only: no subject is kept past its look or written (S4).
+    /// </summary>
+    public static (IReadOnlyList<string> Lines, int Tagged, int TaggedOutsideTheSweep) CensusTaggedArtifactsInWholeStore(string storeDisplayName, string subjectFragment)
+    {
+        RequireTagFragment(subjectFragment, "census");
+        return RunSta<(IReadOnlyList<string>, int, int)>(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? root = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the whole-store census.");
+                Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
+                root = store.GetRootFolder();
+                WholeStoreTally tally = new();
+                List<string> lines = new();
+                CensusOfSubtree(root, 0, named, subjectFragment, tally, lines);
+                lines.Add("the whole store: " + tally.Folders.ToString(CultureInfo.InvariantCulture) + " folder(s), "
+                    + tally.Items.ToString(CultureInfo.InvariantCulture) + " item(s), " + tally.Tagged.ToString(CultureInfo.InvariantCulture)
+                    + " tagged by an ordinal look at each subject, " + tally.TaggedOutsideTheSweep.ToString(CultureInfo.InvariantCulture)
+                    + " of them outside the sweep's folders"
+                    + (tally.Unreadable > 0 ? "; " + tally.Unreadable.ToString(CultureInfo.InvariantCulture) + " folder(s) would not open" : string.Empty));
+                return (lines, tally.Tagged, tally.TaggedOutsideTheSweep);
+            }
+            finally
+            {
+                Release(root);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>The running count of <see cref="CensusTaggedArtifactsInWholeStore"/>.</summary>
+    private sealed class WholeStoreTally
+    {
+        public int Folders { get; set; }
+
+        public int Items { get; set; }
+
+        public int Tagged { get; set; }
+
+        public int TaggedOutsideTheSweep { get; set; }
+
+        public int Unreadable { get; set; }
+    }
+
+    /// <summary>One folder of the whole-store census, and every folder beneath it to a depth of 32.</summary>
+    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, string subjectFragment, WholeStoreTally tally, List<string> lines)
+    {
+        if (depth > 32)
+        {
+            return;
+        }
+
+        dynamic? table = null;
+        dynamic? columns = null;
+        dynamic? children = null;
+        try
+        {
+            tally.Folders++;
+            string? entryId = null;
+            int itemType = -1;
+            try
+            {
+                entryId = (string?)folder.EntryID;
+                itemType = (int)folder.DefaultItemType;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+            }
+
+            int total = 0;
+            int tagged = 0;
+            try
+            {
+                table = folder.GetTable();
+                columns = table.Columns;
+                columns.RemoveAll();
+                object? added = null;
+                try
+                {
+                    added = columns.Add("Subject");
+                }
+                finally
+                {
+                    Release(added);
+                }
+
+                while (!(bool)table.EndOfTable)
+                {
+                    dynamic? row = null;
+                    try
+                    {
+                        row = table.GetNextRow();
+                        total++;
+                        object?[] values = (object?[])row.GetValues();
+                        if (values.Length >= 1 && values[0] is string subject && subject.Contains(subjectFragment, StringComparison.Ordinal))
+                        {
+                            tagged++;
+                        }
+                    }
+                    finally
+                    {
+                        Release(row);
+                    }
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                tally.Unreadable++;
+            }
+
+            tally.Items += total;
+            tally.Tagged += tagged;
+            int number = 0;
+            bool isNamed = entryId != null && named.TryGetValue(entryId, out number);
+            bool swept = isNamed && Array.IndexOf(SweepFolderIds, number) >= 0;
+            if (!swept)
+            {
+                tally.TaggedOutsideTheSweep += tagged;
+            }
+
+            if (tagged > 0)
+            {
+                string where = isNamed
+                    ? "folder " + number.ToString(CultureInfo.InvariantCulture)
+                    : "a folder at depth " + depth.ToString(CultureInfo.InvariantCulture) + " holding item type " + itemType.ToString(CultureInfo.InvariantCulture);
+                lines.Add(where + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
+                    + " tagged" + (swept ? string.Empty : " - OUTSIDE THE SWEEP'S FOLDERS"));
+            }
+
+            children = folder.Folders;
+            int count = (int)children.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic? child = null;
+                try
+                {
+                    child = children[i];
+                    CensusOfSubtree(child, depth + 1, named, subjectFragment, tally, lines);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    tally.Unreadable++;
+                }
+                finally
+                {
+                    Release(child);
+                }
+            }
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            tally.Unreadable++;
+        }
+        finally
+        {
+            Release(children);
+            Release(columns);
+            Release(table);
+        }
+    }
+
+    /// <summary>
+    /// The EntryIDs of <paramref name="store"/>'s default folders that <see cref="NamedDefaultFolderIds"/> lists, each to
+    /// its number - resolved without creating any (Q84).
+    /// </summary>
+    private static Dictionary<string, int> DefaultFolderNumbers(object session, dynamic store)
+    {
+        Dictionary<string, int> named = new(StringComparer.OrdinalIgnoreCase);
+        foreach (int folderId in NamedDefaultFolderIds)
+        {
+            object? folder = null;
+            try
+            {
+                if (ResolveWithoutCreating(session, (object)store, folderId, out folder, out _) == OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    named[(string)((dynamic)folder!).EntryID] = folderId;
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+            }
+            finally
+            {
+                Release(folder);
+            }
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where the item with
+    /// <paramref name="entryIdHex"/> is in <paramref name="storeDisplayName"/> - not found, in one of its default folders
+    /// by number, or in another folder - and whether its subject carries <paramref name="uniqueMarker"/>. No subject is
+    /// written (S4).
+    /// </summary>
+    public static string WhereIsItem(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? item = null;
+            dynamic? parent = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the item's whereabouts.");
+                try
+                {
+                    item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
+                }
+                catch (COMException ex)
+                {
+                    return "not found (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
+                }
+
+                string? subject = null;
+                try
+                {
+                    subject = (string?)item.Subject;
+                }
+                catch (COMException)
+                {
+                }
+
+                bool ours = subject != null && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase);
+                parent = item.Parent;
+                string? parentId = (string?)parent.EntryID;
+                Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
+                string where = parentId != null && named.TryGetValue(parentId, out int number)
+                    ? "in folder " + number.ToString(CultureInfo.InvariantCulture)
+                    : "in a folder that is none of the default folders the census names";
+                return where + ", " + (ours ? "carrying this run's marker" : "NOT carrying this run's marker");
+            }
+            finally
+            {
+                Release(parent);
+                Release(item);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
     }
 
     /// <summary>

@@ -123,15 +123,32 @@ public sealed class LiveQ149Fixture : IDisposable
 
         // Outlook in whatever state the last cell left it - the helpers below attach to it, or start it.
         int startsBefore = _starts?.Starts ?? 0;
+
+        // After a crash, where each item this run recorded is before its delete and after it (stream K2, point 6): three
+        // crashes on one guest deleted the run's source by its EntryID, and the census right after found it in no
+        // sweep folder. Read-only, by EntryID; no subject is written.
+        if (startsBefore > 0)
+        {
+            Whereabouts("before the delete by EntryID");
+        }
+
         int deleted = Q149Drafts.DeleteCreated(Run);
         Console.WriteLine("q149: deleted " + deleted + " of the " + Run.Created.Count + " item(s) this run recorded, by EntryID"
             + " (Outlook started " + startsBefore + " time(s) in the collection before it, " + (_starts?.Starts ?? 0) + " after)");
+        if (startsBefore > 0)
+        {
+            Whereabouts("after the delete by EntryID");
+        }
 
         // The census before the sweep (stream K2; the coordinator's design of 2026-12-16): what the hub's sweep folders
         // hold, tagged by an ordinal look at every subject and by the sweep's own restriction, and when the newest was
         // made - counts and times only. After a crash it says whether the sweep sees every tagged item the store holds,
         // and which of a hunt's drafts the store still has. It reads, never deletes, and never stops the sweep.
         Census("before the sweep");
+        if (startsBefore > 0)
+        {
+            WholeStore("before the sweep");
+        }
 
         // The tested sweep, over the count tripwire's own watched set: purge only where the allowlist permits a
         // delete, count everywhere, and fail on anything left. Its lines are what the guest runner reads to call
@@ -142,13 +159,15 @@ public sealed class LiveQ149Fixture : IDisposable
         // baseline of 2026-12-16 found the source by its EntryID and deleted it, and the census right after found it
         // nowhere, nor anything else of the leg (runbook 4.15). When Outlook was started during the collection, the census
         // is taken again a minute and three minutes after the sweep, and the tested sweep runs again on anything it finds -
-        // so the run says whether a sweep right after a crash saw everything, and still leaves nothing.
+        // so the run says whether a sweep right after a crash saw everything, and still leaves nothing. Each time the hub's
+        // whole store is counted too, every folder from its root, for a tagged item where no sweep looks.
         if ((_starts?.Starts ?? 0) > 0)
         {
             foreach ((int seconds, string label) in new[] { (60, "a minute after the sweep"), (120, "three minutes after the sweep") })
             {
                 Thread.Sleep(TimeSpan.FromSeconds(seconds));
                 int found = Census(label);
+                WholeStore(label);
                 if (found > 0)
                 {
                     Console.WriteLine("q149: THE SWEEP MISSED " + found + " tagged item(s) the store holds " + label + " - sweeping again");
@@ -175,6 +194,56 @@ public sealed class LiveQ149Fixture : IDisposable
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
         {
             Console.WriteLine("q149: census " + label + " not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
+            return 0;
+        }
+    }
+
+    /// <summary>Where each item this run recorded is now (<see cref="LiveOutlookTestMailer.WhereIsItem"/>), a line each.</summary>
+    private void Whereabouts(string label)
+    {
+        int k = 0;
+        foreach (string entryId in Run.Created)
+        {
+            k++;
+            string where;
+            try
+            {
+                where = LiveOutlookTestMailer.WhereIsItem(Run.Hub, entryId, Run.Marker);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+            {
+                where = "not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")";
+            }
+
+            Console.WriteLine("q149: " + label + ", item " + k + " of the " + Run.Created.Count + " this run recorded: " + where);
+        }
+    }
+
+    /// <summary>
+    /// The census of the hub's whole store (<see cref="LiveOutlookTestMailer.CensusTaggedArtifactsInWholeStore"/>), a line a
+    /// folder that holds a tagged item and one for the store; says how many tagged items lie outside the sweep's folders,
+    /// where no sweep looks. It reads, never deletes.
+    /// </summary>
+    private int WholeStore(string label)
+    {
+        try
+        {
+            (IReadOnlyList<string> lines, _, int outside) = LiveOutlookTestMailer.CensusTaggedArtifactsInWholeStore(Run.Hub, LiveArtifactSweep.TagText);
+            foreach (string line in lines)
+            {
+                Console.WriteLine("q149: whole-store census " + label + ", " + line);
+            }
+
+            if (outside > 0)
+            {
+                Console.WriteLine("q149: " + outside + " TAGGED ITEM(S) OUTSIDE THE SWEEP'S FOLDERS " + label + " - no sweep looks there");
+            }
+
+            return outside;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Console.WriteLine("q149: whole-store census " + label + " not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
             return 0;
         }
     }

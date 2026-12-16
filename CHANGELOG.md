@@ -362,7 +362,10 @@ its mailbox tests on, and change nothing you install.
   the sweep's own restriction, and when the newest of them was made - counts and times only. When
   Outlook was started during the collection, as after a crash, it takes the census again a minute
   and three minutes after the sweep and sweeps again on anything it finds. The hunt's lines name the
-  test host's threads by id, so the caller thread a crash dump gives can be named.
+  test host's threads by id, so the caller thread a crash dump gives can be named. After a crash the
+  teardown also says where each item the run recorded is before its delete by EntryID and after it,
+  and counts the hub's whole store, every folder from its root, for a tagged item outside the
+  sweep's folders.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
