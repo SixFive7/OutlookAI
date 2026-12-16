@@ -359,7 +359,10 @@ its mailbox tests on, and change nothing you install.
   `-HuntSignatureWithoutPicture` makes the test signature without its picture. The compose
   collection's fixture now writes a census of the hub's sweep folders before its sweep: for each
   folder, how many items it holds, how many carry the tag by an ordinal look at every subject and by
-  the sweep's own restriction, and when the newest of them was made - counts and times only.
+  the sweep's own restriction, and when the newest of them was made - counts and times only. When
+  Outlook was started during the collection, as after a crash, it takes the census again a minute
+  and three minutes after the sweep and sweeps again on anything it finds. The hunt's lines name the
+  test host's threads by id, so the caller thread a crash dump gives can be named.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

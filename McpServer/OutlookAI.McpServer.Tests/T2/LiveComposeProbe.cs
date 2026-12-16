@@ -2140,6 +2140,66 @@ internal static class Q149Native
     [DllImport("kernel32.dll")]
     internal static extern uint GetCurrentThreadId();
 
+    /// <summary>
+    /// This process's threads that carry a description - .NET gives a managed thread's name to its native thread - as
+    /// "name=id", sorted: what names the caller thread a crash dump's incoming release gives (its LOCALTHIS, runbook 4.15).
+    /// A thread that cannot be opened or has no description is left out.
+    /// </summary>
+    internal static string NamedThreadsOfThisProcess()
+    {
+        List<string> named = new();
+        using Process self = Process.GetCurrentProcess();
+        foreach (ProcessThread thread in self.Threads)
+        {
+            using (thread)
+            {
+                IntPtr handle = OpenThread(ThreadQueryLimitedInformation, false, (uint)thread.Id);
+                if (handle == IntPtr.Zero)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (GetThreadDescription(handle, out IntPtr text) >= 0 && text != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            string? name = Marshal.PtrToStringUni(text);
+                            if (!string.IsNullOrEmpty(name))
+                            {
+                                named.Add(name + "=" + thread.Id.ToString(CultureInfo.InvariantCulture));
+                            }
+                        }
+                        finally
+                        {
+                            _ = LocalFree(text);
+                        }
+                    }
+                }
+                finally
+                {
+                    _ = CloseHandle(handle);
+                }
+            }
+        }
+
+        named.Sort(StringComparer.Ordinal);
+        return string.Join(", ", named);
+    }
+
+    /// <summary>THREAD_QUERY_LIMITED_INFORMATION: enough to read a thread's description.</summary>
+    private const uint ThreadQueryLimitedInformation = 0x0800;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenThread(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint threadId);
+
+    [DllImport("kernel32.dll")]
+    private static extern int GetThreadDescription(IntPtr thread, out IntPtr description);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
     [DllImport("user32.dll")]
     internal static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 

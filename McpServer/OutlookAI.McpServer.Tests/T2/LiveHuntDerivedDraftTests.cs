@@ -195,6 +195,11 @@ public sealed class LiveHuntDerivedDraftTests
         start.Set("mainWindow", DescribeMainWindow(client)).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
         Readings(start, client, pid);
 
+        // Which thread of this process is which, by id: a crash dump names the thread whose release Outlook was running
+        // (runbook 4.15), and these lines - here, at a failure that says Outlook is going, and in the summary - name it.
+        start.Set("probeClientThread", client.Run((app, ns) => Q149Native.GetCurrentThreadId()))
+            .Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
+
         // The guest's time as the leg's stopwatch starts, so each attempt's second maps to the times the store gives its
         // items - what the census before the sweep compares the newest item it finds with (LiveQ149Fixture).
         start.Set("legStartedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
@@ -336,6 +341,10 @@ public sealed class LiveHuntDerivedDraftTests
                 failure = Describe(ex);
                 going = HuntPlan.SaysOutlookIsGoing(failure) || LiveOutlookRestart.IsSessionGone(ex) || ex is OutlookUnavailableException;
                 attempt.Set("failure", Q149Com.Failure(ex)).Set("failureSaysOutlookIsGoing", going);
+                if (going)
+                {
+                    attempt.Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
+                }
             }
 
             attempt.Set("ms", one.ElapsedMilliseconds).Set("made", made).Set("atSecond", (long)leg.Elapsed.TotalSeconds);
@@ -477,7 +486,8 @@ public sealed class LiveHuntDerivedDraftTests
         end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid)
             .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter)
             .Set("namesSignature", signature != null).Set("updatesBodyOnly", plan.UpdatesBodyOnly).Set("signatureWithoutPicture", plan.SignatureWithoutPicture)
-            .Set("endedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+            .Set("endedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))
+            .Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
         if (signature != null)
         {
             end.Set("signedDrafts", signedDrafts).Set("signedUpdates", signedUpdates).Set("signatureReads", signatureReads).Set("unsigned", unsigned);

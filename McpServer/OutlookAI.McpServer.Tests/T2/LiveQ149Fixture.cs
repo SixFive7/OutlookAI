@@ -122,28 +122,65 @@ public sealed class LiveQ149Fixture : IDisposable
         _output = null;
 
         // Outlook in whatever state the last cell left it - the helpers below attach to it, or start it.
+        int startsBefore = _starts?.Starts ?? 0;
         int deleted = Q149Drafts.DeleteCreated(Run);
-        Console.WriteLine("q149: deleted " + deleted + " of the " + Run.Created.Count + " item(s) this run recorded, by EntryID");
+        Console.WriteLine("q149: deleted " + deleted + " of the " + Run.Created.Count + " item(s) this run recorded, by EntryID"
+            + " (Outlook started " + startsBefore + " time(s) in the collection before it, " + (_starts?.Starts ?? 0) + " after)");
 
         // The census before the sweep (stream K2; the coordinator's design of 2026-12-16): what the hub's sweep folders
         // hold, tagged by an ordinal look at every subject and by the sweep's own restriction, and when the newest was
         // made - counts and times only. After a crash it says whether the sweep sees every tagged item the store holds,
         // and which of a hunt's drafts the store still has. It reads, never deletes, and never stops the sweep.
-        try
-        {
-            foreach (string line in LiveOutlookTestMailer.CensusTaggedArtifacts(Run.Hub, LiveArtifactSweep.TagText))
-            {
-                Console.WriteLine("q149: census before the sweep, " + line);
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
-        {
-            Console.WriteLine("q149: census before the sweep not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
-        }
+        Census("before the sweep");
 
         // The tested sweep, over the count tripwire's own watched set: purge only where the allowlist permits a
         // delete, count everywhere, and fail on anything left. Its lines are what the guest runner reads to call
         // zero artifacts PROVEN for this narrowed run.
+        Sweep();
+
+        // AFTER A CRASH, LOOKED AT AGAIN. The store can change from one Outlook to the next after a crash: the unindexed
+        // baseline of 2026-12-16 found the source by its EntryID and deleted it, and the census right after found it
+        // nowhere, nor anything else of the leg (runbook 4.15). When Outlook was started during the collection, the census
+        // is taken again a minute and three minutes after the sweep, and the tested sweep runs again on anything it finds -
+        // so the run says whether a sweep right after a crash saw everything, and still leaves nothing.
+        if ((_starts?.Starts ?? 0) > 0)
+        {
+            foreach ((int seconds, string label) in new[] { (60, "a minute after the sweep"), (120, "three minutes after the sweep") })
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(seconds));
+                int found = Census(label);
+                if (found > 0)
+                {
+                    Console.WriteLine("q149: THE SWEEP MISSED " + found + " tagged item(s) the store holds " + label + " - sweeping again");
+                    Sweep();
+                }
+            }
+        }
+    }
+
+    /// <summary>One census of the hub's sweep folders, written a line a folder; says how many tagged items it found in all.</summary>
+    private int Census(string label)
+    {
+        try
+        {
+            int tagged = 0;
+            foreach ((string text, int found) in LiveOutlookTestMailer.CensusTaggedArtifacts(Run.Hub, LiveArtifactSweep.TagText))
+            {
+                Console.WriteLine("q149: census " + label + ", " + text);
+                tagged += found;
+            }
+
+            return tagged;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Console.WriteLine("q149: census " + label + " not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
+            return 0;
+        }
+    }
+
+    private void Sweep()
+    {
         ArtifactSweepPolicy.Run(
             Settings,
             store => LiveOutlookTestMailer.CountTaggedArtifacts(store, LiveArtifactSweep.TagText),
