@@ -449,6 +449,9 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
+        // In the ledger before the delete (question 9 (a)): if Outlook crashes before the delete lands, the sweep at the run's
+        // end still looks the item up by this EntryID.
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(DeleteItemByEntryId));
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -680,6 +683,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe move filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -712,6 +716,7 @@ public static class LiveOutlookTestMailer
 
                 moved = item.Move((object)deletedItems!);
                 string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
+                LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
                 if (deleteReturnedCopy)
                 {
                     moved.Delete();
@@ -939,6 +944,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
         RunSta<object?>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1011,6 +1017,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
         RunSta<object?>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1770,6 +1777,246 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// The marker a draft saved without one is recorded in the ledger with: this run's, when its subject carries it - every
+    /// fixture's marker ends in it (<see cref="LiveRunMarker.ForFixture"/>) - else none, and the ledger does not take it.
+    /// </summary>
+    private static string? LedgerMarkerOf(string subject)
+    {
+        return subject.Contains(LiveRunMarker.Current, StringComparison.Ordinal) ? LiveRunMarker.Current : null;
+    }
+
+    /// <summary>How many ledger entries one STA call takes, so that a hunt's thousands of drafts stay inside its budget.</summary>
+    internal const int LedgerChunk = 400;
+
+    /// <summary>
+    /// THE LEDGER PURGE (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): looks each of
+    /// <paramref name="entries"/> up by its EntryID in <paramref name="storeDisplayName"/> and, where
+    /// <paramref name="mayDelete"/>, removes each one that opens and whose subject carries the tag and a marker it was
+    /// recorded with (<see cref="LedgerPurgePlan"/>): one in Deleted Items is deleted there, for good; one anywhere else is
+    /// moved to Deleted Items, opened again by the EntryID the move gave - a fresh object, never the copy the move handed
+    /// back, whose Delete() purged nothing on the Exchange VM on 2026-11-18 - judged again and deleted. Then each is looked
+    /// up again, by both ids. It reaches an item no folder's table lists, which is what it is for: after a crash on
+    /// 2026-12-16 the store kept the run's source by its EntryID while no table showed it (runbook 4.15). Counts only, no
+    /// EntryID and no subject (S4); a purge that fails is counted and the item left where it is.
+    /// </summary>
+    public static LedgerSweepTally SweepLedgerEntries(string storeDisplayName, IReadOnlyList<LedgerEntry> entries, bool mayDelete, string stage)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (mayDelete)
+        {
+            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
+            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));
+        }
+
+        LedgerSweepTally tally = new(storeDisplayName, mayDelete, stage);
+        for (int start = 0; start < entries.Count; start += LedgerChunk)
+        {
+            List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
+            RunSta<object?>(() =>
+            {
+                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, tally);
+                return null;
+            });
+        }
+
+        return tally;
+    }
+
+    /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
+    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, LedgerSweepTally tally)
+    {
+        dynamic app = CreateOutlookApplication();
+        dynamic? ns = null;
+        dynamic? stores = null;
+        dynamic? store = null;
+        object? deletedItems = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            stores = ns.Stores;
+            store = FindStore(stores, storeDisplayName)
+                ?? throw new InvalidOperationException("Store not found for the ledger sweep.");
+            string storeId = (string)store.StoreID;
+            string? deletedItemsId = null;
+            if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
+                == OutlookComSession.DefaultFolderResolution.Resolved)
+            {
+                deletedItemsId = TryRead<string>(() => (string?)((dynamic)deletedItems!).EntryID);
+            }
+
+            tally.ExchangeStore = exchangeStore;
+            foreach (LedgerEntry entry in chunk)
+            {
+                tally.LookedUp++;
+                (LedgerItemReading reading, string? subject) = ReadLedgerItem((object)ns, storeId, entry.EntryId, deletedItemsId);
+                if (reading == LedgerItemReading.NotFound)
+                {
+                    continue;
+                }
+
+                tally.Found++;
+                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete);
+                string? movedEntryId = null;
+                if (action == LedgerAction.Refuse)
+                {
+                    tally.Refused++;
+                }
+                else if (action is LedgerAction.Delete or LedgerAction.MoveThenDelete)
+                {
+                    if (deletedItems == null)
+                    {
+                        // Deleted Items could not be had without asking Outlook to make it: nothing is purged.
+                        tally.Errors++;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            PurgeLedgerItem((object)ns, storeId, entry, action, deletedItems, ref movedEntryId);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+                        {
+                            tally.Errors++;
+                        }
+                    }
+                }
+
+                bool still = OpensByEntryId((object)ns, storeId, entry.EntryId)
+                    || (!string.IsNullOrWhiteSpace(movedEntryId) && OpensByEntryId((object)ns, storeId, movedEntryId!));
+                if (still)
+                {
+                    tally.Still++;
+                }
+                else
+                {
+                    tally.Removed++;
+                }
+            }
+        }
+        finally
+        {
+            Release(deletedItems);
+            Release(store);
+            Release(stores);
+            Release(ns);
+            Release(app);
+        }
+    }
+
+    /// <summary>Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; and its subject. Read-only.</summary>
+    private static (LedgerItemReading Reading, string? Subject) ReadLedgerItem(object session, string storeId, string entryId, string? deletedItemsId)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? parent = null;
+        try
+        {
+            try
+            {
+                item = ns.GetItemFromID(entryId, storeId);
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return (LedgerItemReading.NotFound, null);
+            }
+
+            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? parentId;
+            try
+            {
+                parent = item.Parent;
+                parentId = (string?)parent.EntryID;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                parentId = null;
+            }
+
+            return (SameEntryId(parentId, deletedItemsId) ? LedgerItemReading.InDeletedItems : LedgerItemReading.Elsewhere, subject);
+        }
+        finally
+        {
+            Release(parent);
+            Release(item);
+        }
+    }
+
+    /// <summary>
+    /// One ledger item purged: opened afresh by its EntryID and judged again - what the decision read is not what is
+    /// deleted - then deleted where it is in Deleted Items, or moved there, opened afresh by the EntryID the move gave,
+    /// judged again and deleted. <paramref name="movedEntryId"/> is set as soon as the move gave one, so that the look-up
+    /// after it covers the moved copy even when a later step failed. Throws when the item no longer carries the tag and a
+    /// recorded marker; nothing is deleted then.
+    /// </summary>
+    private static void PurgeLedgerItem(object session, string storeId, LedgerEntry entry, LedgerAction action, object deletedItems, ref string? movedEntryId)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? moved = null;
+        dynamic? again = null;
+        try
+        {
+            item = ns.GetItemFromID(entry.EntryId, storeId);
+            string? subject = TryRead<string>(() => (string?)item.Subject);
+            if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(subject, entry.Markers))
+            {
+                throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with (S3).");
+            }
+
+            if (action == LedgerAction.Delete)
+            {
+                item.Delete();
+                return;
+            }
+
+            moved = item.Move(deletedItems);
+            movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
+            Release(moved);
+            moved = null;
+            Release(item);
+            item = null;
+            if (string.IsNullOrWhiteSpace(movedEntryId))
+            {
+                return;
+            }
+
+            again = ns.GetItemFromID(movedEntryId, storeId);
+            string? movedSubject = TryRead<string>(() => (string?)again.Subject);
+            if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(movedSubject, entry.Markers))
+            {
+                throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with (S3).");
+            }
+
+            again.Delete();
+        }
+        finally
+        {
+            Release(again);
+            Release(moved);
+            Release(item);
+        }
+    }
+
+    /// <summary>Whether an item opens by <paramref name="entryId"/> in the store. Read-only.</summary>
+    private static bool OpensByEntryId(object session, string storeId, string entryId)
+    {
+        dynamic? item = null;
+        try
+        {
+            item = ((dynamic)session).GetItemFromID(entryId, storeId);
+            return true;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return false;
+        }
+        finally
+        {
+            Release(item);
+        }
+    }
+
+    /// <summary>
     /// Read-only: counts folders anywhere in the store whose Name contains
     /// <see cref="TestFolderNamePrefix"/> (ordinal) - the D39 post-suite
     /// zero-test-folders assert.
@@ -1834,7 +2081,9 @@ public static class LiveOutlookTestMailer
                 }
 
                 mail.Save();
-                return (string)mail.EntryID;
+                string entryId = (string)mail.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, entryId, LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithAttachments));
+                return entryId;
             }
             finally
             {
@@ -1960,6 +2209,7 @@ public static class LiveOutlookTestMailer
 
                 mail.Save();
                 string entryId = (string)mail.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, entryId, uniqueMarker ?? LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithNamedAttachments));
 
                 // Read back what Outlook kept, in attachment order.
                 List<NamedAttachmentReading> readings = new();
@@ -2086,6 +2336,7 @@ public static class LiveOutlookTestMailer
 
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(FileTaggedItemInNewTestFolder));
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(FileTaggedItemInNewTestFolder));
+        LiveArtifactLedger.Record(storeDisplayName, itemEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));
 
         return RunSta(() =>
         {
@@ -2159,7 +2410,9 @@ public static class LiveOutlookTestMailer
                 string actualName = (string)created.Name;
                 string folderEntryId = (string)created.EntryID;
                 moved = item.Move(created);
-                return new TestFolderFiling(true, actualName, folderEntryId, (string)moved.EntryID, null);
+                string movedEntryId = (string)moved.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));
+                return new TestFolderFiling(true, actualName, folderEntryId, movedEntryId, null);
             }
             finally
             {
@@ -4241,6 +4494,8 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadSignatureEngine));
+
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -4568,6 +4823,8 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
+
         return RunSta<(string, IReadOnlyList<string>)>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -4679,6 +4936,8 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadDraftLookThrough));
+
         return RunSta<IReadOnlyList<WordParagraphLook>>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -4743,6 +5002,7 @@ public static class LiveOutlookTestMailer
     public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadOpenDraft));
         return RunSta<OpenDraftReading?>(() => WithOpenDraft(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
             IntPtr window = IntPtr.Zero;
@@ -4785,6 +5045,7 @@ public static class LiveOutlookTestMailer
     public static bool CloseOpenDraftDiscarding(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(CloseOpenDraftDiscarding));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
             ((dynamic)inspector).Close(1); // olDiscard

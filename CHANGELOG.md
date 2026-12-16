@@ -324,6 +324,32 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
+  After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
+  while no folder's table listed it, so the census and the sweep, which read tables, passed with a
+  tagged item still in the store (runbook section 4.15). Every item a live test makes, changes,
+  reads or deletes by its EntryID through the mailer's helpers or the compose collection's run is now
+  recorded in a ledger in memory, with its store and marker, after the helper's write guard and
+  marker check. At the end of the run's last collection, after the folders' sweep, the ledger's
+  sweep looks each item up by its EntryID in every store the sweep may delete from and removes one
+  that still opens when its subject carries the tag and a marker it was recorded with, both matched
+  ordinally: in Deleted Items it is deleted, anywhere else it is moved there, opened again by the
+  EntryID the move gave, judged again and deleted. A store no test may delete from is never opened.
+  Each OUTLOOK.EXE is watched through a process handle, and when one ends other than through the
+  suite's own stop, in any collection, the run's items are swept at that collection's end, Outlook
+  is restarted through the tested helper and they are swept again. On a commit that has the ledger
+  the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an
+  unexpected end or a crash the runner counted, only when the sweep in the restarted Outlook ran; an
+  item still open, an Outlook not restarted, or a whole run with no ledger sweep fails the run.
+  Items nobody had an EntryID for, such as a self-send's copies or a draft whose create call died
+  with Outlook, are found by the folders' sweep alone, and on an Exchange store an id that no longer
+  opens does not prove the item is gone, which the sweep's line says there. The compose collection's
+  own sweep, and its looks one and three minutes after it, are folded into this one. T1
+  `LiveArtifactLedgerTests` pins the ledger, the purge's decision, the lines the runner reads, the
+  watch on Outlook and, from the sources, that every helper records after its guard, and the
+  runner's self-test pins the proof rule. The coordinator's decision of 2026-12-16 (stream K2,
+  question 9 (a)).
+
 - ✅ **A hunting run can make the product's drafts the way an agent does, and read each one directly.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant AgentLoop` makes the
   product's drafts in cycles of `reply_draft`, `update_draft` of that reply and `forward_draft`,
@@ -3241,6 +3267,17 @@ its mailbox tests on, and change nothing you install.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
+  A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
+  the ANSI code page, and dotnet test's output appended to them with `*>>`, in UTF-16 without a byte
+  order mark. The runner read the file as UTF-8, so every line of the suite had a NUL between each
+  two letters and matched nothing, and every hunt's summary said NOT PROVEN although its sweep had
+  run. A file without a byte order mark now loses its NUL bytes before it is read, which keeps every
+  ASCII character of both encodings; a whole run's file, UTF-16 with its mark, is read as before.
+  Re-read that way, each of stream K2's 18 hunt runs shows the sweep run, nothing left and a census
+  of zero. The runner's self-test pins the decoding on a sample in both encodings. Stream K2,
+  question 9 (a), decided by the coordinator on 2026-12-16.
 
 - ✅ **A frozen test machine's clock no longer jumps to today's date part-way through a long run.**
   Windows on the Outlook test machines, whose clocks are frozen (Q130), compares its clock with the VM's
