@@ -1,3 +1,4 @@
+using System.Globalization;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -124,12 +125,17 @@ public sealed class LiveQ149Fixture : IDisposable
         // Outlook in whatever state the last cell left it - the helpers below attach to it, or start it.
         int startsBefore = _starts?.Starts ?? 0;
 
-        // After a crash, where each item this run recorded is before its delete and after it (stream K2, point 6): three
-        // crashes on one guest deleted the run's source by its EntryID, and the census right after found it in no
-        // sweep folder. Read-only, by EntryID; no subject is written.
+        // After a crash, where each item this run recorded is before its delete and after it, and where each draft the
+        // hunt's loop made is (stream K2, point 6): four crashes on one guest deleted the run's source by its EntryID and
+        // the census right after found it in no folder's table, though on 2026-12-16 the source opened by its EntryID in
+        // Deleted Items. The census comes first, to say whether the tables listed the source before its delete. The
+        // restarted Outlook never opened the loop's drafts, so one that opens is in the store, not in Outlook's memory.
+        // Read-only, by EntryID; no subject and no EntryID is written.
         if (startsBefore > 0)
         {
+            Census("before the delete by EntryID");
             Whereabouts("before the delete by EntryID");
+            LoopDraftWhereabouts("before the delete by EntryID");
         }
 
         int deleted = Q149Drafts.DeleteCreated(Run);
@@ -158,22 +164,81 @@ public sealed class LiveQ149Fixture : IDisposable
         // AFTER A CRASH, LOOKED AT AGAIN. The store can change from one Outlook to the next after a crash: the unindexed
         // baseline of 2026-12-16 found the source by its EntryID and deleted it, and the census right after found it
         // nowhere, nor anything else of the leg (runbook 4.15). When Outlook was started during the collection, the census
-        // is taken again a minute and three minutes after the sweep, and the tested sweep runs again on anything it finds -
-        // so the run says whether a sweep right after a crash saw everything, and still leaves nothing. Each time the hub's
-        // whole store is counted too, every folder from its root, for a tagged item where no sweep looks.
+        // is taken again a minute and three minutes after the sweep, and once more in a new Outlook, and the tested sweep
+        // runs again on anything it finds - so the run says whether a sweep right after a crash saw everything, and still
+        // leaves nothing. Each time the hub's whole store is counted too, every folder from its root, for a tagged item
+        // where no sweep looks, and the run's items and the loop's drafts are looked up by their EntryIDs: after the
+        // sweep, one the store still has is one no table showed it.
         if ((_starts?.Starts ?? 0) > 0)
         {
+            Unlisted("right after the sweep", 0);
             foreach ((int seconds, string label) in new[] { (60, "a minute after the sweep"), (120, "three minutes after the sweep") })
             {
                 Thread.Sleep(TimeSpan.FromSeconds(seconds));
-                int found = Census(label);
-                WholeStore(label);
-                if (found > 0)
-                {
-                    Console.WriteLine("q149: THE SWEEP MISSED " + found + " tagged item(s) the store holds " + label + " - sweeping again");
-                    Sweep();
-                }
+                LookAgain(label);
             }
+
+            // Whether a new Outlook - a clean close of the store and a fresh open - brings an unlisted item into its
+            // folder's table, where the sweep can see it.
+            if (RestartOutlook())
+            {
+                LookAgain("after Outlook restarted");
+            }
+        }
+    }
+
+    /// <summary>One look after the sweep: the census, the whole store, the lookups by EntryID, and the sweep again on anything the census finds.</summary>
+    private void LookAgain(string label)
+    {
+        int found = Census(label);
+        WholeStore(label);
+        Unlisted(label, found);
+        if (found > 0)
+        {
+            Console.WriteLine("q149: THE SWEEP MISSED " + found + " tagged item(s) the store holds " + label + " - sweeping again");
+            Sweep();
+        }
+    }
+
+    /// <summary>
+    /// The run's items and the loop's drafts looked up by their EntryIDs, against the <paramref name="listed"/> tagged items
+    /// the census found in the sweep's folders: past the sweep, an item the store still has and no table lists is one no
+    /// sweep can see, and a line in capitals says how many.
+    /// </summary>
+    private void Unlisted(string label, int listed)
+    {
+        int found = Whereabouts(label) + LoopDraftWhereabouts(label);
+        if (found > listed)
+        {
+            Console.WriteLine("q149: " + found + " ITEM(S) OF THIS RUN OPEN BY THEIR ENTRYID " + label + ", WHERE THE CENSUS LISTS " + listed
+                + " TAGGED - no sweep sees an item no folder's table lists");
+        }
+    }
+
+    /// <summary>
+    /// Ends Outlook and starts it again with its window through the tested helper (<see cref="LiveOutlookRestart.Restart"/>,
+    /// AGENTS.md's rule 7: the S7 counts first, nothing killed), once the product's session is let go. Says whether a new
+    /// Outlook runs; a stop that stood aside or failed is a line, and the teardown goes on without the last look.
+    /// </summary>
+    private bool RestartOutlook()
+    {
+        ReleaseService();
+        try
+        {
+            OutlookRestart? restart = LiveOutlookRestart.Restart(
+                Settings, "the compose collection's teardown, which looks at the hub again in a new Outlook after a crash", Console.WriteLine);
+            if (restart == null)
+            {
+                Console.WriteLine("q149: Outlook not restarted for the last look - the stop stood aside");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Console.WriteLine("q149: Outlook not restarted for the last look (" + ex.GetType().Name + ": " + ex.Message + ")");
+            return false;
         }
     }
 
@@ -198,10 +263,14 @@ public sealed class LiveQ149Fixture : IDisposable
         }
     }
 
-    /// <summary>Where each item this run recorded is now (<see cref="LiveOutlookTestMailer.WhereIsItem"/>), a line each.</summary>
-    private void Whereabouts(string label)
+    /// <summary>
+    /// Where each item this run recorded is now (<see cref="LiveOutlookTestMailer.WhereIsItem"/>), a line each; says how
+    /// many the store still has.
+    /// </summary>
+    private int Whereabouts(string label)
     {
         int k = 0;
+        int found = 0;
         foreach (string entryId in Run.Created)
         {
             k++;
@@ -209,6 +278,7 @@ public sealed class LiveQ149Fixture : IDisposable
             try
             {
                 where = LiveOutlookTestMailer.WhereIsItem(Run.Hub, entryId, Run.Marker);
+                found += IsFound(where) ? 1 : 0;
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
             {
@@ -217,6 +287,113 @@ public sealed class LiveQ149Fixture : IDisposable
 
             Console.WriteLine("q149: " + label + ", item " + k + " of the " + Run.Created.Count + " this run recorded: " + where);
         }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Where the drafts the hunt's loop made are now, looked up by their EntryIDs in one session
+    /// (<see cref="LiveOutlookTestMailer.WhereAreItems"/>, <see cref="Q149Run.LoopDrafts"/>): one line, each place with how
+    /// many are there and which, by the order made (<see cref="DescribeWhereabouts"/>). Says how many the store still has.
+    /// </summary>
+    private int LoopDraftWhereabouts(string label)
+    {
+        IReadOnlyList<string> made = Run.LoopDrafts;
+        if (made.Count == 0)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<string> looked = made.Count > MostLoopDraftsLookedUp ? made.Skip(made.Count - MostLoopDraftsLookedUp).ToList() : made;
+        string which = looked.Count == made.Count
+            ? "the " + made.Count + " draft(s) the loop made"
+            : "the last " + looked.Count + " of the " + made.Count + " draft(s) the loop made, counted from the first of those";
+        try
+        {
+            IReadOnlyList<string> where = LiveOutlookTestMailer.WhereAreItems(Run.Hub, looked, Run.Marker);
+            Console.WriteLine("q149: " + label + ", " + which + ", by EntryID: " + DescribeWhereabouts(where));
+            return where.Count(IsFound);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Console.WriteLine("q149: " + label + ", " + which + " not looked up (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
+            return 0;
+        }
+    }
+
+    /// <summary>The most of the loop's drafts one look takes up by EntryID - the last ones made; a leg that crashed made at most 271 so far.</summary>
+    internal const int MostLoopDraftsLookedUp = 2000;
+
+    /// <summary>The most ranges <see cref="DescribeWhereabouts"/> writes for one place; the rest are counted.</summary>
+    internal const int MostRanges = 12;
+
+    /// <summary>Whether a place <see cref="LiveOutlookTestMailer.WhereAreItems"/> gave says the store has the item.</summary>
+    internal static bool IsFound(string where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        return where.StartsWith("in ", StringComparison.Ordinal) || where.StartsWith("found", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The places <see cref="LiveOutlookTestMailer.WhereAreItems"/> gave, in the order the items were made, as one phrase:
+    /// each place once, in the order it first appears, with how many items are there and which, by their places in that
+    /// order - "15 in folder 3, carrying this run's marker (made 1-15); 7 not found (0x8004010F) (made 16-22)". Counts and
+    /// places only, no EntryID.
+    /// </summary>
+    internal static string DescribeWhereabouts(IReadOnlyList<string> where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        if (where.Count == 0)
+        {
+            return "none";
+        }
+
+        List<(string Place, List<int> Positions)> places = new();
+        for (int n = 0; n < where.Count; n++)
+        {
+            int k = places.FindIndex(p => string.Equals(p.Place, where[n], StringComparison.Ordinal));
+            if (k < 0)
+            {
+                places.Add((where[n], new List<int>()));
+                k = places.Count - 1;
+            }
+
+            places[k].Positions.Add(n + 1);
+        }
+
+        return string.Join("; ", places.Select(p => p.Positions.Count.ToString(CultureInfo.InvariantCulture) + " " + p.Place + " (made " + Ranges(p.Positions) + ")"));
+    }
+
+    /// <summary>Ascending positions as ranges, "1-15, 17, 19-22"; past <see cref="MostRanges"/> ranges the rest are counted.</summary>
+    internal static string Ranges(IReadOnlyList<int> positions)
+    {
+        ArgumentNullException.ThrowIfNull(positions);
+        List<string> ranges = new();
+        int more = 0;
+        int i = 0;
+        while (i < positions.Count)
+        {
+            int j = i;
+            while (j + 1 < positions.Count && positions[j + 1] == positions[j] + 1)
+            {
+                j++;
+            }
+
+            if (ranges.Count < MostRanges)
+            {
+                ranges.Add(i == j
+                    ? positions[i].ToString(CultureInfo.InvariantCulture)
+                    : positions[i].ToString(CultureInfo.InvariantCulture) + "-" + positions[j].ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                more++;
+            }
+
+            i = j + 1;
+        }
+
+        return string.Join(", ", ranges) + (more > 0 ? ", and " + more.ToString(CultureInfo.InvariantCulture) + " more range(s)" : string.Empty);
     }
 
     /// <summary>

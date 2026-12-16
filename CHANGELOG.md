@@ -365,7 +365,11 @@ its mailbox tests on, and change nothing you install.
   test host's threads by id, so the caller thread a crash dump gives can be named. After a crash the
   teardown also says where each item the run recorded is before its delete by EntryID and after it,
   and counts the hub's whole store, every folder from its root, for a tagged item outside the
-  sweep's folders.
+  sweep's folders. It takes the census before that delete too, looks up by its EntryID every draft
+  the loop made - held in memory and written nowhere - and says in one line where they are by the
+  order made, and it looks again right after the sweep, a minute and three minutes after it, and
+  once more in an Outlook restarted through the tested helper; a line in capitals says how many of
+  the run's items still open by their EntryID where the census lists fewer.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
