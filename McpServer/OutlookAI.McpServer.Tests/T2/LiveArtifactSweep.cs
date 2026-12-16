@@ -208,6 +208,15 @@ public static class LiveArtifactSweep
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
         ArgumentNullException.ThrowIfNull(output);
+        if (LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile))
+        {
+            // The machine a Writes=Nothing test is for: no test may write there, so nothing of the run is in a store to
+            // sweep, and its Outlook is not restarted. On this return alone the static walk of the Writes=Nothing tests
+            // does not follow this method from the tripwire (T1 ReadOnlyProductApi.GatedTestCalls, pinned in
+            // ReadOnlyLiveTestTests): nothing may come before it but the argument checks.
+            return;
+        }
+
         IReadOnlyList<OutlookEnd> ends = LiveOutlookCrashWatch.TakeUnexpectedEnds();
         if (ends.Count == 0 && !sweepRegardless)
         {

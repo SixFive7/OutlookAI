@@ -177,6 +177,14 @@ public enum LedgerAction
 
     /// <summary>Moved to Deleted Items, opened again by the EntryID the move gave, judged again and deleted there.</summary>
     MoveThenDelete = 4,
+
+    /// <summary>
+    /// Left where it is and counted: it opened outside Deleted Items in a store the write allowlist grants deletes but no
+    /// move - the identity tests' store - so it cannot be moved to Deleted Items and taken by the EntryID the move gives.
+    /// A delete there would move it under an id nothing could follow, and the item would be called removed while it sat in
+    /// Deleted Items; left, it still opens, and the sweep's refusal says so.
+    /// </summary>
+    LeaveForWantOfAMove = 5,
 }
 
 /// <summary>
@@ -191,7 +199,8 @@ public static class LedgerPurgePlan
     /// <param name="subject">Its subject as Outlook read it.</param>
     /// <param name="markers">The markers it was recorded with.</param>
     /// <param name="mayDelete">Whether the sweep may delete from its store (<see cref="ArtifactSweepStep.MayDelete"/>).</param>
-    public static LedgerAction Decide(LedgerItemReading reading, string? subject, IReadOnlyList<string> markers, bool mayDelete)
+    /// <param name="mayMove">Whether the write allowlist grants a move in its store too; the identity tests' store is granted deletes alone.</param>
+    public static LedgerAction Decide(LedgerItemReading reading, string? subject, IReadOnlyList<string> markers, bool mayDelete, bool mayMove = true)
     {
         ArgumentNullException.ThrowIfNull(markers);
         if (reading == LedgerItemReading.NotFound)
@@ -209,7 +218,12 @@ public static class LedgerPurgePlan
             return LedgerAction.Refuse;
         }
 
-        return reading == LedgerItemReading.InDeletedItems ? LedgerAction.Delete : LedgerAction.MoveThenDelete;
+        if (reading == LedgerItemReading.InDeletedItems)
+        {
+            return LedgerAction.Delete;
+        }
+
+        return mayMove ? LedgerAction.MoveThenDelete : LedgerAction.LeaveForWantOfAMove;
     }
 
     /// <summary>
@@ -285,6 +299,9 @@ public sealed class LedgerSweepTally
     /// <summary>The purges that failed with an error, the item left where it was.</summary>
     public int Errors { get; set; }
 
+    /// <summary>The items left where they were because they opened outside Deleted Items in a store granted no move (<see cref="LedgerAction.LeaveForWantOfAMove"/>).</summary>
+    public int NotMoved { get; set; }
+
     /// <summary>
     /// The line the run's log gets for this store: "ledger sweep[store] stage: N looked up by EntryID, F found, M removed,
     /// R refused, K still in the store", K in capitals when it is not 0, with why a counted store was not swept and what a
@@ -298,6 +315,11 @@ public sealed class LedgerSweepTally
         if (Errors > 0)
         {
             line += " (" + Number(Errors) + " purge(s) failed with an error)";
+        }
+
+        if (NotMoved > 0)
+        {
+            line += " (" + Number(NotMoved) + " left where they were, outside Deleted Items in a store granted no move)";
         }
 
         if (!MayDelete)
@@ -323,7 +345,8 @@ public sealed class LedgerSweepTally
 
         return "LEDGER SWEEP: " + Number(Still) + " item(s) this run recorded still open by their EntryID in '" + Store + "' " + Stage
             + " (" + Number(Refused) + " refused for want of the tag and a marker they were recorded with, " + Number(Errors)
-            + " purge(s) failed" + (MayDelete ? string.Empty : ", and the store is one no test may delete from") + "). The live tier "
+            + " purge(s) failed" + (NotMoved > 0 ? ", " + Number(NotMoved) + " left outside Deleted Items in a store granted no move" : string.Empty)
+            + (MayDelete ? string.Empty : ", and the store is one no test may delete from") + "). The live tier "
             + "must end with none anywhere (mailbox-safety rule 4) - check the store by hand before running again.";
     }
 
