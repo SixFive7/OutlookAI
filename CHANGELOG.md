@@ -3408,12 +3408,12 @@ its mailbox tests on, and change nothing you install.
   Outlook for its Add Account dialog, asked the table alone too, in its own process and in the
   hidden one that gives the command. Both now attach through the shared helper; the hidden process
   is handed its text, as the Signatures dialog's helper process already was, and
-  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. A hidden
-  process that ends without opening the dialog is now reported with its exit code, 3 when it found
-  no Outlook, where the step said the command had been given. The `-SelfTest` pins the step and the
-  text. No run has taken that step since, because it signs in to the tenant and adds an account.
-  Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the AddAccount step on the
-  coordinator's word the same day.
+  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. When that
+  hidden process ends with an exit code other than 0 before the dialog opens, the step now reports
+  the code, 3 when it found no Outlook, where it said the command had been given. The `-SelfTest`
+  pins the step and the text. No run has taken that step since, because it signs in to the tenant
+  and adds an account. Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the
+  AddAccount step on the coordinator's word the same day.
 
 - ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
   A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
