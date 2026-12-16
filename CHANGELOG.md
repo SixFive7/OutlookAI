@@ -353,7 +353,37 @@ its mailbox tests on, and change nothing you install.
   6,519 calls with no crash. The dumps show Outlook releasing one of its objects at another
   process's request, and that release tearing down an Office window (runbook section 4.15). The
   loop now counts the `DraftRefusedException` such an update fails with as the step's failure, so a
-  crash there keeps the leg's failure line and summary.
+  crash there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
+  question 7 (a) adds two switches: `-HuntUpdateBodyOnly` has the update change only the body and
+  name no signature, as `update_draft`'s description tells an agent to, and
+  `-HuntSignatureWithoutPicture` makes the test signature without its picture. The compose
+  collection's fixture now writes a census of the hub's sweep folders before its sweep: for each
+  folder, how many items it holds, how many carry the tag by an ordinal look at every subject and by
+  the sweep's own restriction, and when the newest of them was made - counts and times only. When
+  Outlook was started during the collection, as after a crash, it takes the census again a minute
+  and three minutes after the sweep and sweeps again on anything it finds. The hunt's lines name the
+  test host's threads by id, so the caller thread a crash dump gives can be named. After a crash the
+  teardown also says where each item the run recorded is before its delete by EntryID and after it,
+  and counts the hub's whole store, every folder from its root, for a tagged item outside the
+  sweep's folders. It takes the census before that delete too, looks up by its EntryID every draft
+  the loop made - held in memory and written nowhere - and says in one line where they are by the
+  order made, and it looks again right after the sweep, a minute and three minutes after it, and
+  once more in an Outlook restarted through the tested helper; a line in capitals says how many of
+  the run's items still open by their EntryID where the census lists fewer. Run on 2026-12-16
+  against one product, master `ff3c2bfa`, on the two guest copies that had stayed clean without a
+  signature, all eight runs that read each draft after each call crashed Outlook, with the update
+  changing only the body too and with the signature without its picture; without the signature that
+  loop made 1,931 calls with no crash, and 14,519 calls made the way an agent makes them, a
+  signature on the reply and the forward, the update changing only the body and nothing read,
+  crashed nothing, 4,267 of them with each draft displayed and its window closed before the next
+  call. An update while the draft's window is still open, the tools' default flow, was not run. All
+  ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at a
+  client's request and that release crashing it; the six that can name the client name the product's
+  own thread, at a time that fits the update's release of its inspector (runbook section 4.15).
+  After a crash the hub had lost the leg's newest drafts for good; in the three legs that crashed
+  within 31 s and were looked up by EntryID, the source opened while no folder's table listed it, so
+  the sweep reported zero with a tagged item in the store, and in the two that then restarted
+  Outlook, the new Outlook listed it and the sweep took it.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

@@ -36,6 +36,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// With <see cref="HuntPlan.NamesSignature"/> every one of the product's drafts names the leg's test signature, made
 /// for the leg and deleted after it (rule 6; the fixture's snapshots prove the rest of the folder and every signature
 /// setting untouched), and each attempt line says whether the product applied it and whether the direct read found it.
+/// With <see cref="HuntPlan.UpdatesBodyOnly"/> AgentLoop's update changes only the body and names no signature, as
+/// update_draft's description tells an agent to, so the signature is inserted by the reply and the forward alone; with
+/// <see cref="HuntPlan.SignatureWithoutPicture"/> the test signature has no picture (runbook 4.15, question 7 (a)).
 /// Every <see cref="ReadingsEvery"/> drafts, and at the leg's start and end, a line reads the hub's Deleted Items,
 /// Outlook's memory and handles and its open inspectors, for the slowdown from leg to leg.
 /// With <see cref="HuntPlan.ShowsEach"/> every draft comes after a compose window shown and closed - a reply or forward
@@ -92,7 +95,9 @@ public sealed class LiveHuntDerivedDraftTests
             ?.WithReleaseAfterClose(Environment.GetEnvironmentVariable(HuntPlan.ReleaseAfterCloseVariable), out why)
             ?.WithDisplay(Environment.GetEnvironmentVariable(HuntPlan.DisplayVariable), out why)
             ?.WithReadAfter(Environment.GetEnvironmentVariable(HuntPlan.ReadAfterVariable), out why)
-            ?.WithSignature(Environment.GetEnvironmentVariable(HuntPlan.SignatureVariable), out why);
+            ?.WithSignature(Environment.GetEnvironmentVariable(HuntPlan.SignatureVariable), out why)
+            ?.WithUpdateBodyOnly(Environment.GetEnvironmentVariable(HuntPlan.UpdateBodyOnlyVariable), out why)
+            ?.WithSignatureWithoutPicture(Environment.GetEnvironmentVariable(HuntPlan.SignatureWithoutPictureVariable), out why);
         if (plan == null)
         {
             _output.WriteLine("NOT RUN: " + why + ".");
@@ -127,7 +132,7 @@ public sealed class LiveHuntDerivedDraftTests
         // The leg's test signature, when the plan names one: through the tested helper, under the prefix rule 6 allows
         // and nothing else, deleted when the leg ends however it ends. The fixture's snapshots, taken before the
         // collection, prove the rest of the Signatures folder and every signature setting untouched after it.
-        using TestSignature? signature = plan.NamesSignature ? TestSignature.Create(Run.Marker) : null;
+        using TestSignature? signature = plan.NamesSignature ? TestSignature.Create(Run.Marker, withPicture: !plan.SignatureWithoutPicture) : null;
 
         if (plan.Windowless)
         {
@@ -179,7 +184,9 @@ public sealed class LiveHuntDerivedDraftTests
             .Set("displaysEach", plan.DisplaysEach)
             .Set("readsAfter", plan.ReadsAfter)
             .Set("agentCycle", plan.AgentCycle)
-            .Set("namesSignature", signature != null);
+            .Set("namesSignature", signature != null)
+            .Set("updatesBodyOnly", plan.UpdatesBodyOnly)
+            .Set("signatureWithoutPicture", plan.SignatureWithoutPicture);
         if (plan.ShowsCalendar)
         {
             start.Set("moved", MoveMainWindowToTheCalendar(client));
@@ -187,10 +194,20 @@ public sealed class LiveHuntDerivedDraftTests
 
         start.Set("mainWindow", DescribeMainWindow(client)).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
         Readings(start, client, pid);
+
+        // Which thread of this process is which, by id: a crash dump names the thread whose release Outlook was running
+        // (runbook 4.15), and these lines - here, at a failure that says Outlook is going, and in the summary - name it.
+        start.Set("probeClientThread", client.Run((app, ns) => Q149Native.GetCurrentThreadId()))
+            .Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
+
+        // The guest's time as the leg's stopwatch starts, so each attempt's second maps to the times the store gives its
+        // items - what the census before the sweep compares the newest item it finds with (LiveQ149Fixture).
+        start.Set("legStartedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
         Run.Write(start);
 
         // The drafts' own allowlist, under the run's marker: the fixture's holds the source alone, so its teardown does
-        // not look up every draft this leg already deleted - the tag sweep after it finds any that were left.
+        // not delete by EntryID every draft this leg already deleted - the tag sweep after it finds any that were left.
+        // After a crash it looks them up, read-only, through Run.LoopDrafts.
         Q149Run drafts = new(Run.Settings, Run.Marker, _output.WriteLine);
         drafts.Allow(sourceEntryId);
         Stopwatch leg = Stopwatch.StartNew();
@@ -208,6 +225,9 @@ public sealed class LiveHuntDerivedDraftTests
         int signedUpdates = 0;
         int signatureReads = 0;
         int unsigned = 0;
+        int bodyOnlyUpdates = 0;
+        int signatureKept = 0;
+        int signatureLost = 0;
         bool unsignedInTheFirstCycle = false;
         bool alive = true;
 
@@ -259,12 +279,23 @@ public sealed class LiveHuntDerivedDraftTests
                         // Whatever the update does, its own outcome decides what is deleted after it.
                         updatedFrom = agentReply;
                         agentReply = null;
-                        UpdateDraftOutcome updated = ProductUpdate(updatedFrom, i, plan.DisplaysEach, signature?.Name);
+
+                        // Body only: no signature named, so the product keeps the one the reply carries - what the
+                        // tool's description tells an agent to do.
+                        UpdateDraftOutcome updated = ProductUpdate(updatedFrom, i, plan.DisplaysEach, plan.UpdatesBodyOnly ? null : signature?.Name);
                         entryId = string.IsNullOrEmpty(updated.EntryId) ? updatedFrom : updated.EntryId;
                         signatureApplied = updated.SignatureApplied;
                         signatureError = updated.SignatureApplied == true ? null : updated.SignatureReason;
                         madeOne = true;
                         attempt.Set("entryIdKept", string.Equals(entryId, updatedFrom, StringComparison.OrdinalIgnoreCase));
+                        if (plan.UpdatesBodyOnly)
+                        {
+                            bodyOnlyUpdates++;
+                            attempt.Set("updateNamedSignature", false)
+                                .Set("changed", updated.Changed == null ? null : string.Join(",", updated.Changed))
+                                .Set("signatureRemoved", updated.SignatureRemoved);
+                        }
+
                         updates++;
                         made++;
                         failedInARow = 0;
@@ -311,10 +342,19 @@ public sealed class LiveHuntDerivedDraftTests
                 failure = Describe(ex);
                 going = HuntPlan.SaysOutlookIsGoing(failure) || LiveOutlookRestart.IsSessionGone(ex) || ex is OutlookUnavailableException;
                 attempt.Set("failure", Q149Com.Failure(ex)).Set("failureSaysOutlookIsGoing", going);
+                if (going)
+                {
+                    attempt.Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
+                }
             }
 
             attempt.Set("ms", one.ElapsedMilliseconds).Set("made", made).Set("atSecond", (long)leg.Elapsed.TotalSeconds);
-            if (signature != null && madeOne)
+
+            // In memory only: after a crash the fixture's teardown looks each of the leg's drafts up by its EntryID, to say
+            // which the store still has whatever its folders' tables list (LiveQ149Fixture, question 7 (a), point 6).
+            Run.RecordLoopDraft(entryId);
+            bool bodyOnly = kind == "update" && plan.UpdatesBodyOnly;
+            if (signature != null && madeOne && !bodyOnly)
             {
                 // What the product said of the signature the step named: applied, or why not.
                 attempt.Set("signatureApplied", signatureApplied);
@@ -383,6 +423,12 @@ public sealed class LiveHuntDerivedDraftTests
                         bool found = look.Exists(p => p.Text.Contains(signature.BodyMarker, StringComparison.Ordinal));
                         signatureReads += found ? 1 : 0;
                         attempt.Set("signatureRead", found);
+                        if (bodyOnly && madeOne)
+                        {
+                            // A body-only update names no signature: whether the one the reply had is still there.
+                            signatureKept += found ? 1 : 0;
+                            signatureLost += found ? 0 : 1;
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
@@ -444,10 +490,21 @@ public sealed class LiveHuntDerivedDraftTests
 
         end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid)
             .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter)
-            .Set("namesSignature", signature != null);
+            .Set("namesSignature", signature != null).Set("updatesBodyOnly", plan.UpdatesBodyOnly).Set("signatureWithoutPicture", plan.SignatureWithoutPicture)
+            .Set("endedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))
+            .Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
         if (signature != null)
         {
             end.Set("signedDrafts", signedDrafts).Set("signedUpdates", signedUpdates).Set("signatureReads", signatureReads).Set("unsigned", unsigned);
+        }
+
+        if (plan.UpdatesBodyOnly)
+        {
+            end.Set("bodyOnlyUpdates", bodyOnlyUpdates);
+            if (plan.ReadsAfter)
+            {
+                end.Set("signatureKeptByUpdates", signatureKept).Set("signatureLostByUpdates", signatureLost);
+            }
         }
 
         if (alive)
@@ -465,6 +522,10 @@ public sealed class LiveHuntDerivedDraftTests
             "hunt: " + unsigned.ToString(CultureInfo.InvariantCulture) + " of the product's " + made.ToString(CultureInfo.InvariantCulture)
                 + " drafts and updates came back without the signature they named" + (unsignedInTheFirstCycle ? ", in the first cycle too, so the leg stopped there" : string.Empty)
                 + " - the attempt lines say which, and why");
+        Assert.True(
+            signatureLost == 0,
+            "hunt: " + signatureLost.ToString(CultureInfo.InvariantCulture) + " of the " + bodyOnlyUpdates.ToString(CultureInfo.InvariantCulture)
+                + " body-only updates left the draft without the signature its reply had, as the direct read found it - the attempt lines say which");
     }
 
     /// <summary>
