@@ -439,23 +439,29 @@ if ($Step -eq 'OpenAddAccount') {
     finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 
     # The modal command, from a hidden process of its own: it returns when the dialog closes. That process attaches the
-    # same way, through Connect-RunningOutlook from the ScriptHelpers.ps1 beside this script, its path put in for the
-    # placeholder: a process started with -EncodedCommand has no $PSScriptRoot.
-    $helper = @'
-. '<script-helpers>'
+    # same way, so it is handed the shared attach as text, as the Signatures dialog's helper is (OutlookDialogUia.ps1).
+    # It exits 3 when it finds no Outlook to give the command to; otherwise it ends when the dialog closes, or at once
+    # when the command fails.
+    $helper = (Get-RunningOutlookAttachText) + @'
 $attach = Connect-RunningOutlook
 if ($null -eq $attach.App) { exit 3 }
 try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($attach.App) }
 '@
-    $helper = $helper.Replace('<script-helpers>', (Join-Path $PSScriptRoot 'ScriptHelpers.ps1').Replace("'", "''"))
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
     $process = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
+    # Opened now, the process's handle keeps its exit code readable once it has ended.
+    $null = $process.Handle
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ((Get-Date) -lt $deadline) {
         $open = @(Find-PageWindow 'Address' | Where-Object { [string]::Equals($_.Name, 'Email Account Setup', [StringComparison]::OrdinalIgnoreCase) })
         if ($open.Count -gt 0) {
             Write-Status 'DONE' @(("OPENED '{0}' through ExecuteMso('AddAccount'), Outlook attached through {5}, helper pid {1}: window ""{2}"" ({3}) handle={4}" -f $label, $process.Id, (Short $open[0].Name), $open[0].Process, $open[0].Handle, $attach.Via))
             exit 0
+        }
+        if ($process.HasExited -and $process.ExitCode -ne 0) {
+            $why = if ($process.ExitCode -eq 3) { 'it found no running Outlook to give the command to' } else { 'the command failed' }
+            Write-Status 'NOT-FOUND' @("the helper process (pid $($process.Id)) ended with exit code $($process.ExitCode) before any 'Email Account Setup' window appeared: $why")
+            exit 3
         }
         Start-Sleep -Seconds 1
     }

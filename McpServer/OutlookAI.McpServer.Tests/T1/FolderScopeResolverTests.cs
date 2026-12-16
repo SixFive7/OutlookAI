@@ -438,9 +438,9 @@ public sealed class FolderScopeResolverTests
     {
         // The guard is judged on the index tier's own rows, so it also speaks when the freshness sweep
         // found mail in the folder (gap G5, SearchCoverageClaimTests): the sentence may not open with
-        // "No results", as it did until 2026-12-16. And on a store with Instant Search an exhaustive scan
-        // matches its terms through the same index (completeness gap F6), where the folder has no rows,
-        // so only a scan without terms can tell an empty folder from one the index does not cover.
+        // "No results", as it did until 2026-12-16. And the scan it asks for goes without query terms: one
+        // with them that finds nothing says only that no mail matched - and on a store with Instant Search
+        // it matches them through the same index (completeness gap F6) - so it leaves both causes open.
         string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
 
         Assert.DoesNotContain("No results", advice, StringComparison.OrdinalIgnoreCase);
