@@ -1,3 +1,4 @@
+using System.Globalization;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
@@ -26,6 +27,13 @@ public sealed class LiveFolderScopeTests
 {
     private readonly LiveMoveArchiveFixture _fixture;
     private readonly ITestOutputHelper _output;
+
+    /// <summary>
+    /// How long the index may take to list the item <see cref="AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult"/>
+    /// seeds into the hub's Inbox. On the Exchange VM it listed the Inbox copy of a mail the hub sent itself 15.6 s after
+    /// the send (LiveFreshModeTests, run 20261216-112655-exchange).
+    /// </summary>
+    private static readonly TimeSpan IndexListsTheSeedBudget = TimeSpan.FromSeconds(180);
 
     public LiveFolderScopeTests(LiveMoveArchiveFixture fixture, ITestOutputHelper output)
     {
@@ -318,6 +326,7 @@ public sealed class LiveFolderScopeTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "MailAccount")]
     public void AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult()
     {
         // Q131-Q136: a folder is named by its ID, so "a path that resolves to nothing" cannot be asked
@@ -347,21 +356,92 @@ public sealed class LiveFolderScopeTests
         _output.WriteLine("an unknown folder ID and a folder name are both refused, each with the pointer to find_folder");
 
         // A REAL folder that simply holds no match must stay quiet - the guard must not
-        // cry wolf on every empty result.
-        SearchOutcome realFolder = Service.Search(new SearchRequest
+        // cry wolf on every empty result. "Holds no match" is not "holds nothing": a folder with no
+        // row in the index at all is what the guard is there to name, whether it is new to the index
+        // or has never held mail (FolderScopeResolver.DescribeUnresolvedFolder says both). The
+        // guests' hubs keep mail in their Inbox; the Exchange VM's test account keeps none
+        // (Testbed/README.md section 4e), and on an index rebuilt over fresh data files its Inbox has
+        // no row (run 20261216-112655-exchange). So when the index lists no row there, the Inbox is
+        // given one first - a tagged item of this test's own - and the index has to list it.
+        string storeId = LiveIds.StoreId(Service, Hub);
+        string inboxId = LiveIds.FolderId(Service, Hub, "Inbox");
+        string? entryId = null;
+        try
         {
-            Query = "sfxabsent" + Marker,
-            StoreId = LiveIds.StoreId(Service, Hub),
-            FolderId = LiveIds.FolderId(Service, Hub, "Inbox"),
-            Top = 5,
-            SnippetChars = 0,
-            IndexOnly = true,
-        });
-        Assert.Empty(realFolder.Hits);
-        Assert.DoesNotContain(
-            realFolder.Advice ?? Array.Empty<string>(),
-            a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
-        _output.WriteLine("an empty-but-valid folder produces no resolution advice");
+            if (IndexListsMailIn(storeId, inboxId))
+            {
+                _output.WriteLine("the hub's Inbox: the index lists its mail already, so nothing was seeded");
+            }
+            else
+            {
+                string seedTerm = "sfxinboxrow" + Marker;
+                string seedSubject = _fixture.TaggedSubject("inbox row " + seedTerm);
+                DraftOutcome draft = Service.NewDraft(
+                    LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
+                    body: "Folder-scope probe: one row for the hub's Inbox, " + seedTerm + ".", display: false);
+                entryId = draft.EntryId;
+                LiveArtifactLedger.Record(Hub, entryId, Marker, nameof(AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult));
+
+                MoveMailOutcome moved = Service.MoveMail(new[] { entryId }, inboxId);
+                MoveItemView movedItem = Assert.Single(moved.Items);
+                Assert.True(movedItem.Ok, movedItem.Error);
+                entryId = movedItem.NewEntryId!;
+                LiveArtifactLedger.Record(Hub, entryId, Marker, nameof(AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult));
+
+                // The INDEX must list it - asked index-only, so the freshness sweep cannot be what
+                // found it: an item only the sweep returns leaves the folder without a row.
+                LiveWaitBudget wait = LiveWaitBudget.Of(IndexListsTheSeedBudget);
+                bool listed = false;
+                while (!listed && wait.HasTimeLeft)
+                {
+                    listed = Service.Search(new SearchRequest
+                    {
+                        Query = seedTerm,
+                        StoreId = storeId,
+                        FolderId = inboxId,
+                        Top = 5,
+                        SnippetChars = 0,
+                        IndexOnly = true,
+                    }).Hits.Any(h => h.Subject == seedSubject && h.Source == "index");
+                    if (!listed)
+                    {
+                        Thread.Sleep(2000);
+                    }
+                }
+
+                Assert.True(
+                    listed,
+                    "the index did not list the item seeded into the hub's Inbox within "
+                    + IndexListsTheSeedBudget.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)
+                    + " s, so whether the guard stays quiet on a folder that has rows could not be judged");
+                _output.WriteLine("the hub's Inbox: the index listed no row in it, so one tagged item was seeded there; the index listed it after "
+                    + wait.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+            }
+
+            SearchOutcome realFolder = Service.Search(new SearchRequest
+            {
+                Query = "sfxabsent" + Marker,
+                StoreId = storeId,
+                FolderId = inboxId,
+                Top = 5,
+                SnippetChars = 0,
+                IndexOnly = true,
+            });
+            Assert.Empty(realFolder.Hits);
+            Assert.DoesNotContain(
+                realFolder.Advice ?? Array.Empty<string>(),
+                a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
+            _output.WriteLine("a valid folder that has rows but no match produces no resolution advice");
+        }
+        finally
+        {
+            CleanUp(entryId);
+        }
+
+        if (entryId != null)
+        {
+            AssertHubClean();
+        }
     }
 
     [Fact]
@@ -414,6 +494,23 @@ public sealed class LiveFolderScopeTests
             Top = MailService.SearchTopCap,
             SnippetChars = 0,
         });
+    }
+
+    /// <summary>
+    /// Whether the index lists any mail in <paramref name="folderId"/>: an index-only search with no term, which returns the
+    /// folder's own rows and nothing the freshness sweep found.
+    /// </summary>
+    private bool IndexListsMailIn(string storeId, string folderId)
+    {
+        Service.ClearSweepCache();
+        return Service.Search(new SearchRequest
+        {
+            StoreId = storeId,
+            FolderId = folderId,
+            Top = 1,
+            SnippetChars = 0,
+            IndexOnly = true,
+        }).Hits.Any(h => h.Source == "index");
     }
 
     /// <summary>Flattened folder tree of one store (list_folders, all pages).</summary>
