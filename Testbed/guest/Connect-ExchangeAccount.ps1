@@ -102,8 +102,8 @@ $ErrorActionPreference = 'Stop'
 # THE GUARD, FIRST: this drives a mail account's setup, so only on a testbed guest.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
-# Connect-RunningOutlook, for the Verify step, is one of the helpers the scripts share, dot-sourced from
-# ScriptHelpers.ps1, which travels with the guest scripts (Q154).
+# Connect-RunningOutlook, for the OpenAddAccount and Verify steps, is one of the helpers the scripts share,
+# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154).
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 Add-Type -AssemblyName UIAutomationClient
@@ -422,9 +422,12 @@ if ($Step -eq 'OpenAddAccount') {
         Write-Status 'DONE' @(('ALREADY-OPEN window "{0}" ({1}) handle={2}' -f (Short $open[0].Name), $open[0].Process, $open[0].Handle))
         exit 0
     }
-    $app = $null
-    try { $app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { $app = $null }
-    if ($null -eq $app) { Write-Status 'NOT-FOUND' @('no running Outlook to ask for Add Account (start it NOT elevated first)'); exit 3 }
+    # The Outlook running in this session, as the Verify step attaches to it (ScriptHelpers.ps1's Connect-RunningOutlook):
+    # the Running Object Table and then the class factory, starting none. Office enters the table only once its window
+    # has lost the focus, so the table alone misses an Outlook just started and still in front.
+    $attach = Connect-RunningOutlook
+    $app = $attach.App
+    if ($null -eq $app) { Write-Status 'NOT-FOUND' @("no running Outlook to ask for Add Account (start it NOT elevated first): $($attach.Why)"); exit 3 }
     $label = ''
     try {
         $explorer = $app.ActiveExplorer()
@@ -435,18 +438,23 @@ if ($Step -eq 'OpenAddAccount') {
     catch { Write-Status 'NOT-FOUND' @("Outlook does not offer the AddAccount command: $($_.Exception.Message)"); exit 3 }
     finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 
-    # The modal command, from a hidden process of its own: it returns when the dialog closes.
+    # The modal command, from a hidden process of its own: it returns when the dialog closes. That process attaches the
+    # same way, through Connect-RunningOutlook from the ScriptHelpers.ps1 beside this script, its path put in for the
+    # placeholder: a process started with -EncodedCommand has no $PSScriptRoot.
     $helper = @'
-$app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
-try { $app.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
+. '<script-helpers>'
+$attach = Connect-RunningOutlook
+if ($null -eq $attach.App) { exit 3 }
+try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($attach.App) }
 '@
+    $helper = $helper.Replace('<script-helpers>', (Join-Path $PSScriptRoot 'ScriptHelpers.ps1').Replace("'", "''"))
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
     $process = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ((Get-Date) -lt $deadline) {
         $open = @(Find-PageWindow 'Address' | Where-Object { [string]::Equals($_.Name, 'Email Account Setup', [StringComparison]::OrdinalIgnoreCase) })
         if ($open.Count -gt 0) {
-            Write-Status 'DONE' @(("OPENED '{0}' through ExecuteMso('AddAccount'), helper pid {1}: window ""{2}"" ({3}) handle={4}" -f $label, $process.Id, (Short $open[0].Name), $open[0].Process, $open[0].Handle))
+            Write-Status 'DONE' @(("OPENED '{0}' through ExecuteMso('AddAccount'), Outlook attached through {5}, helper pid {1}: window ""{2}"" ({3}) handle={4}" -f $label, $process.Id, (Short $open[0].Name), $open[0].Process, $open[0].Handle, $attach.Via))
             exit 0
         }
         Start-Sleep -Seconds 1

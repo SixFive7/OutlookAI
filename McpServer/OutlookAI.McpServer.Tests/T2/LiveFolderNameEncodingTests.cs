@@ -877,8 +877,8 @@ public sealed class LiveFolderNameEncodingTests
             return new ProductProbe(folder, includeSubfolders, false, null, null, null, false, "THREW " + ex.GetType().Name + ": " + ex.Message);
         }
 
-        bool unresolved = (outcome.Advice ?? Array.Empty<string>())
-            .Any(a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
+        // The guard's flag or its sentence, the sentence found as the product's own words (question 11 (b)).
+        bool unresolved = outcome.Index?.FolderNotIndexed == true || ZeroRowGuard.Spoke(outcome);
         string? foundVia = outcome.Scope?.FolderFoundVia;
         HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == subject);
         if (hit == null)
@@ -993,7 +993,7 @@ public sealed class LiveFolderNameEncodingTests
                     ? "FOUND, hit folder='" + HitFolder + "' source=" + Source + " locatedVia=" + LocatedVia
                     : "not found"))
                 + (FolderFoundVia != null ? " [folder found via " + FolderFoundVia + "]" : string.Empty)
-                + (Unresolved ? " [advice: the folder has NO rows in the index]" : string.Empty);
+                + (Unresolved ? " [the zero-row guard spoke: the index has no rows for the folder]" : string.Empty);
         }
     }
 
