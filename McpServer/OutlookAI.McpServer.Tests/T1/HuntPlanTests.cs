@@ -296,6 +296,33 @@ public sealed class HuntPlanTests
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheReply_IsOpenedThroughOpenInOutlook_WhenAskedByOne(string? value, bool opens)
+    {
+        // The coordinator's arm of 2026-12-16: the reply made with display off, shown by the product's open_in_outlook,
+        // and that window kept open through the update.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out _)!.WithOpenInOutlook(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(opens, plan!.OpensReplyInOutlook);
+        Assert.True(plan.KeepsReplyOpen);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void OpenInOutlook_IsRefusedWithoutTheReplyKeptOpen_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen(null, out _)!.WithOpenInOutlook("1", out string? notKept));
+        Assert.Contains(HuntPlan.KeepReplyOpenVariable, notKept, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out _)!.WithOpenInOutlook("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheFramesLine_NamesEachFrameByHandleAndWhetherShown_AndNoTitle()
     {
@@ -434,6 +461,7 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntUpdateBodyOnlyVariable = '" + HuntPlan.UpdateBodyOnlyVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntSignatureWithoutPictureVariable = '" + HuntPlan.SignatureWithoutPictureVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntKeepReplyOpenVariable = '" + HuntPlan.KeepReplyOpenVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntOpenInOutlookVariable = '" + HuntPlan.OpenInOutlookVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 

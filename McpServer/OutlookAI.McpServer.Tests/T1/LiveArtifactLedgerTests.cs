@@ -158,14 +158,40 @@ public sealed class LiveArtifactLedgerTests
     [Fact]
     public void AnEndThroughTheSuitesStop_IsNotReported()
     {
+        // An exit code other than 0, so that the mark alone keeps the end out.
         OutlookEndWatch watch = new();
         FakeProcess outlook = new();
         Assert.True(watch.Watch(4242, outlook.Probe));
 
-        outlook.End(0);
+        outlook.End(1);
         watch.EndedOnPurpose(new[] { 4242 });
 
         Assert.Empty(watch.TakeUnexpectedEnds());
+    }
+
+    [Fact]
+    public void ACleanExit_IsNotReported_AndAnUnreadCodeIs()
+    {
+        // 2026-12-16: an Outlook started through COM that closed when its last client let go, and a second OUTLOOK.EXE
+        // that handed its command to the running one, each with exit code 0, failed a clean tier and the reproducer.
+        OutlookEndWatch watch = new();
+        FakeProcess clean = new();
+        FakeProcess cleanUnderAReusedId = new();
+        FakeProcess unread = new();
+        watch.Watch(10, clean.Probe);
+        watch.Watch(11, cleanUnderAReusedId.Probe);
+        watch.Watch(12, unread.Probe);
+
+        clean.End(0);
+        cleanUnderAReusedId.End(0);
+        Assert.True(watch.Watch(11, new FakeProcess().Probe));
+        unread.EndUnread();
+
+        Assert.Equal(new[] { new OutlookEnd(12, null) }, watch.TakeUnexpectedEnds());
+        Assert.False(OutlookEndWatch.IsUnexpected(0));
+        Assert.True(OutlookEndWatch.IsUnexpected(0xFF));
+        Assert.True(OutlookEndWatch.IsUnexpected(unchecked((int)0xC0000005)));
+        Assert.True(OutlookEndWatch.IsUnexpected(null));
     }
 
     [Fact]
@@ -292,6 +318,13 @@ public sealed class LiveArtifactLedgerTests
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
 
+        // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
+        int empty = sweep.IndexOf("if (entries.Count == 0)", StringComparison.Ordinal);
+        Assert.True(
+            empty >= 0 && empty < sweep.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal)
+                && sweep.IndexOf("return new LedgerSweepTally(storeDisplayName, mayDelete, stage);", StringComparison.Ordinal) < sweep.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal),
+            "the ledger purge asks the guard for a move and a delete in a store where nothing was recorded");
+
         string purge = SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void PurgeLedgerItem(", "    ", "LiveOutlookTestMailer.cs"));
         int deletes = Regex.Matches(purge, @"\.Delete\(\);").Count;
         int judged = Regex.Matches(purge, @"LedgerPurgePlan\.CarriesTagAndARecordedMarker\(").Count;
@@ -404,6 +437,13 @@ public sealed class LiveArtifactLedgerTests
         {
             _exited = true;
             _code = code;
+        }
+
+        /// <summary>Ended, its exit code not read.</summary>
+        public void EndUnread()
+        {
+            _exited = true;
+            _code = null;
         }
     }
 }

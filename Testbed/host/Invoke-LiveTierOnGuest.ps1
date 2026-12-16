@@ -276,6 +276,11 @@
     tools' default flow, where an agent's update comes while the draft it just made is still on screen. Without it the
     loop closes each window before its next call, as a person who closed it would (runbook section 4.15).
 
+.PARAMETER HuntOpenInOutlook
+    With -HuntKeepReplyOpen: the cycle's reply is made with display off and shown by the product's own open_in_outlook -
+    a window opened by the item's EntryID, by a call of its own - and that window stays open through the cycle's
+    update_draft. The update and the forward keep display on.
+
 .PARAMETER HuntReleaseAfterClose
     With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
     the typed-text tests release theirs and as the product's own compose does. Without it the loop releases the
@@ -366,6 +371,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntUpdateBodyOnly,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignatureWithoutPicture,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntKeepReplyOpen,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntOpenInOutlook,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntReleaseAfterClose,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntDisplayEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
@@ -451,6 +457,7 @@ $HuntSignatureVariable = 'OUTLOOKAI_HUNT_SIGNATURE'
 $HuntUpdateBodyOnlyVariable = 'OUTLOOKAI_HUNT_UPDATE_BODY_ONLY'
 $HuntSignatureWithoutPictureVariable = 'OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE'
 $HuntKeepReplyOpenVariable = 'OUTLOOKAI_HUNT_KEEP_REPLY_OPEN'
+$HuntOpenInOutlookVariable = 'OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK'
 $HuntReleaseAfterCloseVariable = 'OUTLOOKAI_HUNT_RELEASE_AFTER_CLOSE'
 $HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
 # -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
@@ -562,7 +569,7 @@ function Merge-CrashCount {
 # Outlook test guest only - never the Exchange VM, whose Outlook holds a real mailbox that a full dump would hold too -
 # and its rounds and minutes are bounded, inside the run's own time limit. Pure.
 function Get-HuntRefusal {
-    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false)
+    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
     if (-not $Hunt) {
         if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
         if ($WithoutAddIn) { return "-HuntWithoutAddIn is a hunting run's: give -HuntFirstChance with it." }
@@ -577,6 +584,7 @@ function Get-HuntRefusal {
         if ($UpdateBodyOnly) { return "-HuntUpdateBodyOnly is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntSignature with it." }
         if ($SignatureWithoutPicture) { return "-HuntSignatureWithoutPicture is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntSignature with it." }
         if ($KeepReplyOpen) { return "-HuntKeepReplyOpen is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntDisplayEach with it." }
+        if ($OpenInOutlook) { return "-HuntOpenInOutlook is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop, -HuntDisplayEach and -HuntKeepReplyOpen with it." }
         return ''
     }
     if ($DisplayEach -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntDisplayEach displays the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
@@ -589,6 +597,7 @@ function Get-HuntRefusal {
     if ($SignatureWithoutPicture -and -not $Signature) { return '-HuntSignatureWithoutPicture makes the test signature without its picture: give -HuntSignature with it.' }
     if ($KeepReplyOpen -and $Variant -ne 'AgentLoop') { return "-HuntKeepReplyOpen keeps the reply's window open through AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
     if ($KeepReplyOpen -and -not $DisplayEach) { return '-HuntKeepReplyOpen keeps open the window -HuntDisplayEach opens: give -HuntDisplayEach with it.' }
+    if ($OpenInOutlook -and -not $KeepReplyOpen) { return '-HuntOpenInOutlook opens the reply in the window -HuntKeepReplyOpen keeps through its update: give -HuntKeepReplyOpen with it.' }
     if ($Ablate -and (Test-HuntLoopVariant $Variant)) { return "-HuntAblate leaves a step out of the typed-text tests: give -HuntVariant Legs or LegsOtherFolder, not $Variant." }
     if ($TypeEach -and -not $ShowEach) { return '-HuntTypeEach types into the window -HuntShowEach shows: give both.' }
     if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
@@ -659,7 +668,7 @@ function Test-HuntLoopVariant {
 # file is named for its round and leg. The rounds end at -HuntRounds, at -HuntMinutes, or at the first dump the
 # debugger wrote. Pure.
 function Get-HuntSuiteScript {
-    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false)
+    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
     $legLines = (@($Filters.Keys) | ForEach-Object { "`$legs += ,@('$_', '$($Filters[$_])')" }) -join "`r`n"
     $variantLines = ''
     $testVariant = Get-HuntTestVariant $Variant
@@ -673,6 +682,7 @@ function Get-HuntSuiteScript {
     if ($UpdateBodyOnly) { $variantLines += "`$env:$HuntUpdateBodyOnlyVariable = '1'`r`n" }
     if ($SignatureWithoutPicture) { $variantLines += "`$env:$HuntSignatureWithoutPictureVariable = '1'`r`n" }
     if ($KeepReplyOpen) { $variantLines += "`$env:$HuntKeepReplyOpenVariable = '1'`r`n" }
+    if ($OpenInOutlook) { $variantLines += "`$env:$HuntOpenInOutlookVariable = '1'`r`n" }
     return @"
 $variantLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$OptIn'
 `$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'
@@ -1697,7 +1707,8 @@ function Invoke-SelfTest {
         'sweep[tier@vm.invalid]: taggedArtifacts=0',
         'ledger after the folders were swept: 52 item(s) of this run recorded by EntryID in 1 store(s); 0 record(s) not taken - no store, or no marker of 12 characters or more',
         '[xUnit.net 00:08:10.68]     ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
-        '    ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store'
+        '    ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        '[tripwire] post-run census in 1331 ms (identified 11 folder(s)/308 item(s)); 0 failure(s), 1 note(s); retry: none needed.'
     )) -join "`r`n")
     Assert-SelfTestEqual 'a clean ledger sweep is read' @('True', '0', '52', '0', 'False', '0', '0') @($ledgerClean.LedgerSwept, $ledgerClean.LedgerLeft, $ledgerClean.LedgerLookedUp, $ledgerClean.LedgerFound, $ledgerClean.LedgerAfterRestart, @($ledgerClean.OutlookEnds).Count, @($ledgerClean.NotRestarted).Count)
     $ledgerCrash = Read-ConsoleFacts ((@(
@@ -1937,6 +1948,13 @@ STACK      the faulting thread
     [void][System.Management.Automation.Language.Parser]::ParseInput($keepHunt, [ref]$null, [ref]$err6)
     Assert-SelfTestEqual '-HuntKeepReplyOpen tells the loop to keep the reply''s window open through its update, beside the display' '0|keep|display|' "$(@($err6).Count)|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_DISPLAY = '1'`r`n")) { 'display' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
     Assert-SelfTestEqual '-HuntKeepReplyOpen is a hunting run''s, on AgentLoop beside -HuntDisplayEach' 'hunt|loop|display|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -KeepReplyOpen $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -DisplayEach $true -KeepReplyOpen $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -KeepReplyOpen $true) -match 'give -HuntDisplayEach with it') { 'display' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true)"
+    $openHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 3 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true
+    $err7 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($openHunt, [ref]$null, [ref]$err7)
+    Assert-SelfTestEqual '-HuntOpenInOutlook tells the loop to open the reply through open_in_outlook, beside keeping it open' '0|open|keep|' "$(@($err7).Count)|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK = '1'`r`n")) { 'open' })|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK')) { 'leaked' })"
+    Assert-SelfTestEqual '-HuntOpenInOutlook is a hunting run''s, beside -HuntKeepReplyOpen' 'hunt|keep|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -OpenInOutlook $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -OpenInOutlook $true) -match 'give -HuntKeepReplyOpen with it') { 'keep' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true)"
+    Assert-SelfTestEqual 'the run hands -HuntOpenInOutlook to the refusal last, and to the suite script by name' @($true, $true) @($runCode.Contains('([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)' + "`n" + 'if ($huntRefusal)'), $runCode.Contains('-KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)'))
+    Assert-SelfTestEqual 'a hunt with -WithAddIn names the tested commit''s add-in, not the checkpoint''s' $true ($runCode.Contains('$huntAddIn = "the tested commit''s, $($sha.Substring(0, 12)), installed over the checkpoint''s (ADDIN-READY)"'))
     $traceStart = Get-ClrTraceStartScript 'C:\r' 'S'
     $traceStop = Get-ClrTraceStopScript 'C:\r' 'S'
     $err1 = $null; $err2 = $null
@@ -2175,7 +2193,7 @@ if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen)))
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen)
+$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
 if ($huntRefusal) { Stop-Refused $huntRefusal }
 # A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
 # the leg's suffix.
@@ -2743,6 +2761,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 $o = Invoke-Guest 'addin-marker' "Set-Content -LiteralPath '$GuestRoot\src\.tested-addin' -Value '$sha' -Encoding ascii; 'ADDIN-MARKED'" 120 -Session0
                 if ($o -notmatch 'ADDIN-MARKED') { throw 'the tested add-in could not be marked for the tests - guest\addin-marker.log' }
                 Say "add-in     the tested commit's, installed over the checkpoint's: ADDIN-READY"
+                $huntAddIn = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
             }
             if ($SignatureSettings) {
                 # Q200 (a), Q201: the setting, its test signatures and the hub's own defaults, made elevated while
@@ -2794,7 +2813,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
     }
     if ($HuntFirstChance) {
-        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen)
+        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)
         Say "hunt: a debugger on every OUTLOOK.EXE, dumping the first first-chance access violation in $HuntModule; variant $HuntVariant, at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes minute(s)$(if (Test-HuntLoopVariant $HuntVariant) { ", $HuntLegMinutes a leg" })"
     }
     else {
@@ -3018,7 +3037,7 @@ $lines.Add("outlook    crashes during the run: $crashText; crash dumps: $dumpTex
 if ($HuntFirstChance) {
     $roundsText = 'not read'
     if ($huntRoundsRun -ge 0) { $roundsText = [string]$huntRoundsRun }
-    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntUpdateBodyOnly) { ", AgentLoop's update changing only the body and naming no signature" })$(if ($HuntSignatureWithoutPicture) { ', the test signature without its picture' })$(if ($HuntKeepReplyOpen) { ", the reply's window left open through its update" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
+    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntUpdateBodyOnly) { ", AgentLoop's update changing only the body and naming no signature" })$(if ($HuntSignatureWithoutPicture) { ', the test signature without its picture' })$(if ($HuntKeepReplyOpen) { ", the reply's window left open through its update" })$(if ($HuntOpenInOutlook) { ", the reply made with display off and that window opened by the product's open_in_outlook" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
     if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
 }
 $lines.Add((Format-OutlookStartLine $outlookStart))
