@@ -286,6 +286,17 @@ public sealed class LiveOutlookRestartTests
         Assert.DoesNotContain("explorer.Close();", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheScanAcrossARestartRestartsOutlookOnlyThroughTheSharedHelper()
+    {
+        string source = SourceText.LiveSource("LiveScanAcrossRestartTests.cs");
+
+        Assert.Contains("LiveOutlookRestart.Restart(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("PostClose(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Quit();", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Process.Start(", source, StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static string[] StopBody()

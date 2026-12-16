@@ -447,6 +447,15 @@ function Connect-RunningOutlook {
     catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE ran in this session ($((Get-Process -Id $PID).SessionId)), and its class factory started none: $($_.Exception.Message)" } }
 }
 
+# Test-OutlookInThisSession and Connect-RunningOutlook as text, for a helper process of its own that gives Outlook a
+# command which opens a modal dialog: such a process is started with -EncodedCommand, so it has no file to dot-source
+# them from, and the command returns only when the dialog closes, so the script itself cannot give it. The helper's
+# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog and Connect-ExchangeAccount.ps1's
+# Add Account dialog are opened this way (Q154; the first built this text itself until 2026-12-16).
+function Get-RunningOutlookAttachText {
+    return "function Test-OutlookInThisSession {`n" + ${function:Test-OutlookInThisSession} + "`n}`nfunction Connect-RunningOutlook {`n" + ${function:Connect-RunningOutlook} + "`n}`n"
+}
+
 # ---- Core's window calls, for the scripts that look at windows (Q171 (c), the survey's P10).
 
 # The text of OutlookAI.Core's NativeWindows.cs - EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
