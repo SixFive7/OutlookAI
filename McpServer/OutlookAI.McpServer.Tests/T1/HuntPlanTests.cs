@@ -267,6 +267,59 @@ public sealed class HuntPlanTests
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheRepliesWindow_StaysOpenThroughItsUpdate_WhenAskedByOne(string? value, bool keeps)
+    {
+        // The coordinator's decision of 2026-12-16 on question 8 (a): the tools' default flow, display on, where the
+        // agent's update_draft comes while the reply's window is still open.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(keeps, plan!.KeepsReplyOpen);
+        Assert.True(plan.DisplaysEach);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void KeepReplyOpen_IsRefusedWithoutAnUpdate_WithoutTheDisplay_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out string? noUpdate));
+        Assert.Contains("makes no update", noUpdate, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithKeepReplyOpen("1", out string? noDisplay));
+        Assert.Contains(HuntPlan.DisplayVariable, noDisplay, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("on", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheFramesLine_NamesEachFrameByHandleAndWhetherShown_AndNoTitle()
+    {
+        Q149Native.TopWindow shown = new(new IntPtr(0x1A2B3C), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow hidden = new(new IntPtr(0x4D5E6F), "rctrl_renwnd32", false, false);
+
+        Assert.Equal("0x1A2B3C shown, 0x4D5E6F hidden", LiveHuntDerivedDraftTests.DescribeFrames(new[] { shown, hidden }));
+        Assert.Equal("none", LiveHuntDerivedDraftTests.DescribeFrames(Array.Empty<Q149Native.TopWindow>()));
+    }
+
+    [Fact]
+    public void AnUpdate_ReplacedTheWindow_OnlyWhenTheShownFramesAfterItAreNotTheOnesBefore()
+    {
+        Q149Native.TopWindow first = new(new IntPtr(0x100), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow second = new(new IntPtr(0x200), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow hiddenThird = new(new IntPtr(0x300), "rctrl_renwnd32", false, false);
+
+        Assert.False(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first }));
+        Assert.False(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first, hiddenThird }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { second }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first, second }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, Array.Empty<Q149Native.TopWindow>()));
+    }
+
     [Fact]
     public void ColdStarts_MakesTheProductsDraftsInOutlooksItStartsWithNoWindow_AndNothingElse()
     {
@@ -380,6 +433,7 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntSignatureVariable = '" + HuntPlan.SignatureVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntUpdateBodyOnlyVariable = '" + HuntPlan.UpdateBodyOnlyVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntSignatureWithoutPictureVariable = '" + HuntPlan.SignatureWithoutPictureVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntKeepReplyOpenVariable = '" + HuntPlan.KeepReplyOpenVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 

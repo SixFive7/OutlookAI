@@ -97,7 +97,8 @@ public sealed class LiveHuntDerivedDraftTests
             ?.WithReadAfter(Environment.GetEnvironmentVariable(HuntPlan.ReadAfterVariable), out why)
             ?.WithSignature(Environment.GetEnvironmentVariable(HuntPlan.SignatureVariable), out why)
             ?.WithUpdateBodyOnly(Environment.GetEnvironmentVariable(HuntPlan.UpdateBodyOnlyVariable), out why)
-            ?.WithSignatureWithoutPicture(Environment.GetEnvironmentVariable(HuntPlan.SignatureWithoutPictureVariable), out why);
+            ?.WithSignatureWithoutPicture(Environment.GetEnvironmentVariable(HuntPlan.SignatureWithoutPictureVariable), out why)
+            ?.WithKeepReplyOpen(Environment.GetEnvironmentVariable(HuntPlan.KeepReplyOpenVariable), out why);
         if (plan == null)
         {
             _output.WriteLine("NOT RUN: " + why + ".");
@@ -186,13 +187,19 @@ public sealed class LiveHuntDerivedDraftTests
             .Set("agentCycle", plan.AgentCycle)
             .Set("namesSignature", signature != null)
             .Set("updatesBodyOnly", plan.UpdatesBodyOnly)
-            .Set("signatureWithoutPicture", plan.SignatureWithoutPicture);
+            .Set("signatureWithoutPicture", plan.SignatureWithoutPicture)
+            .Set("keepsReplyOpen", plan.KeepsReplyOpen);
         if (plan.ShowsCalendar)
         {
             start.Set("moved", MoveMainWindowToTheCalendar(client));
         }
 
         start.Set("mainWindow", DescribeMainWindow(client)).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
+
+        // KeepsReplyOpen: the frames Outlook has before the first draft - its Explorer's - so that the frames beside them
+        // are the compose windows (Explorer and Inspector share the class rctrl_renwnd32).
+        HashSet<IntPtr> explorers = LiveComposeProbe.FrameSnapshot();
+        start.Set("explorerFrames", DescribeFrames(Q149Native.OutlookTopWindows().Where(w => explorers.Contains(w.Handle))));
         Readings(start, client, pid);
 
         // Which thread of this process is which, by id: a crash dump names the thread whose release Outlook was running
@@ -229,6 +236,11 @@ public sealed class LiveHuntDerivedDraftTests
         int signatureKept = 0;
         int signatureLost = 0;
         bool unsignedInTheFirstCycle = false;
+        int updatesWithWindowOpen = 0;
+        int windowsReplacedByUpdates = 0;
+        int windowsClosedAfterUpdates = 0;
+        int updatesLeavingTwoWindows = 0;
+        bool windowMissingInTheFirstCycle = false;
         bool alive = true;
 
         // AgentLoop keeps each cycle's reply for the update after it, and deletes it once updated.
@@ -280,9 +292,34 @@ public sealed class LiveHuntDerivedDraftTests
                         updatedFrom = agentReply;
                         agentReply = null;
 
+                        // KeepsReplyOpen: the reply's window, which the product displayed, is still open as the update
+                        // comes - the tools' default flow. The compose frames by handle before the update and after it say
+                        // whether the update kept that window, replaced it or left a second; numbers only, never a title.
+                        IReadOnlyList<Q149Native.TopWindow>? framesBefore = null;
+                        if (plan.KeepsReplyOpen)
+                        {
+                            framesBefore = ComposeFrames(explorers);
+                            attempt.Set("framesBefore", DescribeFrames(framesBefore));
+                            if (framesBefore.Any(w => w.Visible))
+                            {
+                                updatesWithWindowOpen++;
+                            }
+                            else
+                            {
+                                windowMissingInTheFirstCycle = windowMissingInTheFirstCycle || i <= FirstCycle;
+                            }
+                        }
+
                         // Body only: no signature named, so the product keeps the one the reply carries - what the
                         // tool's description tells an agent to do.
                         UpdateDraftOutcome updated = ProductUpdate(updatedFrom, i, plan.DisplaysEach, plan.UpdatesBodyOnly ? null : signature?.Name);
+                        if (framesBefore != null)
+                        {
+                            IReadOnlyList<Q149Native.TopWindow> framesAfter = ComposeFrames(explorers);
+                            attempt.Set("framesAfter", DescribeFrames(framesAfter));
+                            windowsReplacedByUpdates += FramesReplaced(framesBefore, framesAfter) ? 1 : 0;
+                        }
+
                         entryId = string.IsNullOrEmpty(updated.EntryId) ? updatedFrom : updated.EntryId;
                         signatureApplied = updated.SignatureApplied;
                         signatureError = updated.SignatureApplied == true ? null : updated.SignatureReason;
@@ -371,12 +408,29 @@ public sealed class LiveHuntDerivedDraftTests
                 }
             }
 
-            if (entryId != null && plan.DisplaysEach)
+            if (entryId != null && plan.KeepsReplyOpen && kind == "reply")
+            {
+                // Left open for the cycle's update, which an agent's next call is; closed after it.
+                attempt.Set("windowKeptOpen", true);
+            }
+            else if (plan.DisplaysEach && (entryId != null || (plan.KeepsReplyOpen && kind == "update" && updatedFrom != null)))
             {
                 // As the person the product opened it for: the compose window closed, discarding nothing the product saved.
+                // After an update with the reply's window kept open, every window on the draft: one when the update kept or
+                // replaced the reply's window, two when it left a second beside it.
                 try
                 {
-                    attempt.Set("displayedClosed", CloseDisplayed(client, entryId));
+                    if (plan.KeepsReplyOpen && kind == "update")
+                    {
+                        int closed = CloseEveryDisplayed(client, entryId ?? updatedFrom!, updatedFrom);
+                        windowsClosedAfterUpdates += closed;
+                        updatesLeavingTwoWindows += closed > 1 ? 1 : 0;
+                        attempt.Set("displayedClosedCount", closed);
+                    }
+                    else
+                    {
+                        attempt.Set("displayedClosed", CloseDisplayed(client, entryId!));
+                    }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
                 {
@@ -470,7 +524,7 @@ public sealed class LiveHuntDerivedDraftTests
             }
 
             Run.Write(attempt);
-            if (HuntPlan.StopsAfter(alive, failedInARow) || unsignedInTheFirstCycle)
+            if (HuntPlan.StopsAfter(alive, failedInARow) || unsignedInTheFirstCycle || windowMissingInTheFirstCycle)
             {
                 break;
             }
@@ -485,12 +539,25 @@ public sealed class LiveHuntDerivedDraftTests
         if (agentReply != null && alive)
         {
             // The leg ended between a cycle's reply and its update: its minutes were up, or the reply's signature was missing.
+            if (plan.KeepsReplyOpen)
+            {
+                try
+                {
+                    end.Set("displayedClosedAtTheEnd", CloseEveryDisplayed(client, agentReply, null));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+                {
+                    end.Set("displayedCloseFailure", Q149Com.Failure(ex));
+                }
+            }
+
             Delete(agentReply, end);
         }
 
         end.Set("made", made).Set("failed", failed).Set("outlookEnded", !alive).Set("seconds", (long)leg.Elapsed.TotalSeconds).Set("pid", pid)
             .Set("replies", replies).Set("updates", updates).Set("forwards", forwards).Set("readsAfter", readsAfter)
             .Set("namesSignature", signature != null).Set("updatesBodyOnly", plan.UpdatesBodyOnly).Set("signatureWithoutPicture", plan.SignatureWithoutPicture)
+            .Set("keepsReplyOpen", plan.KeepsReplyOpen)
             .Set("endedUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))
             .Set("testHostThreads", Q149Native.NamedThreadsOfThisProcess());
         if (signature != null)
@@ -505,6 +572,12 @@ public sealed class LiveHuntDerivedDraftTests
             {
                 end.Set("signatureKeptByUpdates", signatureKept).Set("signatureLostByUpdates", signatureLost);
             }
+        }
+
+        if (plan.KeepsReplyOpen)
+        {
+            end.Set("updatesWithWindowOpen", updatesWithWindowOpen).Set("windowsReplacedByUpdates", windowsReplacedByUpdates)
+                .Set("windowsClosedAfterUpdates", windowsClosedAfterUpdates).Set("updatesLeavingTwoWindows", updatesLeavingTwoWindows);
         }
 
         if (alive)
@@ -522,6 +595,9 @@ public sealed class LiveHuntDerivedDraftTests
             "hunt: " + unsigned.ToString(CultureInfo.InvariantCulture) + " of the product's " + made.ToString(CultureInfo.InvariantCulture)
                 + " drafts and updates came back without the signature they named" + (unsignedInTheFirstCycle ? ", in the first cycle too, so the leg stopped there" : string.Empty)
                 + " - the attempt lines say which, and why");
+        Assert.False(
+            windowMissingInTheFirstCycle,
+            "hunt: an update of the first cycle came with no window open on its reply, so the leg stopped there - the arm did not keep it open; the attempt's framesBefore says what Outlook had");
         Assert.True(
             signatureLost == 0,
             "hunt: " + signatureLost.ToString(CultureInfo.InvariantCulture) + " of the " + bodyOnlyUpdates.ToString(CultureInfo.InvariantCulture)
@@ -717,6 +793,78 @@ public sealed class LiveHuntDerivedDraftTests
             promotedFirsts == firstDrafts,
             "hunt: the product promoted " + promotedFirsts.ToString(CultureInfo.InvariantCulture) + " of the " + firstDrafts.ToString(CultureInfo.InvariantCulture)
                 + " first drafts its cold starts made - an Outlook it did not promote in is not the exposure this measures; the attempt lines say which");
+    }
+
+    /// <summary>
+    /// KeepsReplyOpen: closes every compose window Outlook has open on <paramref name="entryId"/> or
+    /// <paramref name="otherEntryId"/>, discarding nothing the product saved, and says how many it closed.
+    /// </summary>
+    private static int CloseEveryDisplayed(Q149OutlookClient client, string entryId, string? otherEntryId)
+    {
+        return client.Run((app, ns) =>
+        {
+            int closed = 0;
+            dynamic? inspectors = null;
+            try
+            {
+                inspectors = app.Inspectors;
+                for (int n = (int)inspectors.Count; n >= 1; n--)
+                {
+                    dynamic? inspector = null;
+                    dynamic? current = null;
+                    try
+                    {
+                        inspector = inspectors.Item(n);
+                        current = inspector.CurrentItem;
+                        string? shown = (string?)current.EntryID;
+                        if (string.Equals(shown, entryId, StringComparison.Ordinal) || (otherEntryId != null && string.Equals(shown, otherEntryId, StringComparison.Ordinal)))
+                        {
+                            inspector.Close(LiveComposeProbe.OlDiscard);
+                            closed++;
+                        }
+                    }
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                    {
+                        // An inspector closing as it was read: not one on this draft.
+                    }
+                    finally
+                    {
+                        Q149Com.Release(current);
+                        Q149Com.Release(inspector);
+                    }
+                }
+
+                return closed;
+            }
+            finally
+            {
+                Q149Com.Release(inspectors);
+            }
+        });
+    }
+
+    /// <summary>KeepsReplyOpen: OUTLOOK.EXE's frames (class rctrl_renwnd32) beside the Explorer's the leg began with - its compose windows, shown or hidden.</summary>
+    private static IReadOnlyList<Q149Native.TopWindow> ComposeFrames(HashSet<IntPtr> explorers)
+    {
+        return Q149Native.OutlookTopWindows()
+            .Where(w => string.Equals(w.ClassName, "rctrl_renwnd32", StringComparison.Ordinal) && !explorers.Contains(w.Handle))
+            .ToList();
+    }
+
+    /// <summary>Frames by handle and whether shown - "0x1A2B3C shown, 0x4D5E6F hidden" - numbers only, never a title; "none" for none.</summary>
+    internal static string DescribeFrames(IEnumerable<Q149Native.TopWindow> frames)
+    {
+        List<string> parts = frames
+            .Select(w => "0x" + w.Handle.ToInt64().ToString("X", CultureInfo.InvariantCulture) + (w.Visible ? " shown" : " hidden"))
+            .ToList();
+        return parts.Count == 0 ? "none" : string.Join(", ", parts);
+    }
+
+    /// <summary>Whether the shown frames after the update are not the ones before it: the update closed the window it found and opened another, or opened one beside it.</summary>
+    internal static bool FramesReplaced(IEnumerable<Q149Native.TopWindow> before, IEnumerable<Q149Native.TopWindow> after)
+    {
+        HashSet<IntPtr> shownBefore = before.Where(w => w.Visible).Select(w => w.Handle).ToHashSet();
+        return !shownBefore.SetEquals(after.Where(w => w.Visible).Select(w => w.Handle));
     }
 
     /// <summary>

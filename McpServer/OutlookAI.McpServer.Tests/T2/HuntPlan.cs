@@ -107,6 +107,15 @@ public sealed class HuntPlan
     public const string SignatureWithoutPictureVariable = "OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE";
 
     /// <summary>
+    /// The variable that, set to 1 beside <see cref="DisplayVariable"/> on AgentLoop, keeps the compose window the product
+    /// opened on the cycle's reply open through the cycle's update_draft of that reply, and closes every window on the draft
+    /// after the update: the tools' default flow, where an agent's update comes while the draft it just made is still on
+    /// screen - update_draft's description expects "the draft is already open". Unset, the loop closes each window before
+    /// its next call, as a person who closed it would; 4,267 calls that way crashed nothing (runbook 4.15).
+    /// </summary>
+    public const string KeepReplyOpenVariable = "OUTLOOKAI_HUNT_KEEP_REPLY_OPEN";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -476,6 +485,45 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = DisplayVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the reply's window stays open through the cycle's update (<see cref="KeepReplyOpenVariable"/>).</summary>
+    public bool KeepsReplyOpen { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="KeepsReplyOpen"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null
+    /// with the reason otherwise, for a variant that makes no update - only AgentLoop does - or for a plan that displays
+    /// no draft. Give it after <see cref="WithDisplay"/>.
+    /// </summary>
+    public HuntPlan? WithKeepReplyOpen(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                KeepsReplyOpen = false;
+                return this;
+            case "1":
+                if (!AgentCycle)
+                {
+                    why = KeepReplyOpenVariable + " keeps the reply's window open through AgentLoop's update_draft: " + Variant + " makes no update";
+                    return null;
+                }
+
+                if (!DisplaysEach)
+                {
+                    why = KeepReplyOpenVariable + " keeps open the window the product displays: give " + DisplayVariable + " with it";
+                    return null;
+                }
+
+                KeepsReplyOpen = true;
+                return this;
+            default:
+                why = KeepReplyOpenVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }
