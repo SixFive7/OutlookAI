@@ -3359,14 +3359,15 @@ its mailbox tests on, and change nothing you install.
   search of a real folder, the hub's Inbox, for a word no mail holds, and checks that the answer
   gives no advice that the folder has no rows in the index. That advice is right for a folder the
   index lists nothing in, and on the Exchange machine the hub's Inbox was empty: run 20261216-112655
-  failed there, its one failure in 136 tests, after `LiveTableSortProbe` had found no row in that
-  Inbox. The test now asks the index first. Where it lists no mail in the Inbox, the test writes one
-  tagged draft, moves it there, waits up to 180 s for the index to list it, and only then searches;
-  the item goes into the run's ledger and is removed, and the test logs which way it went. In the
-  Exchange machine's full tier, run 20261216-131207, it seeded the Inbox, the index listed the item
-  after 2.1 s, and the test passed; on the indexed guest, run 20261216-131803, the index listed the
-  hub's mail there already and nothing was seeded. The product's advice is unchanged. Stream K2, the
-  coordinator's follow-up of 2026-12-16.
+  failed there, its one failure in 136 tests, and `LiveTableSortProbe` read no row in that Inbox
+  eight minutes later in the same run. The test now asks the index first. Where it lists no mail in
+  the Inbox, the test writes one tagged draft, moves it there, waits up to 180 s for the index to
+  list it, and only then searches; the item goes into the run's ledger and is removed, and the test
+  logs which way it went. In the Exchange machine's full tier, run 20261216-131207, the index listed
+  no row in that Inbox either; the test seeded it, the index listed the item after 2.1 s, and the
+  test passed. On the indexed guest, run 20261216-131803, the index listed the hub's mail there
+  already and nothing was seeded. The product's advice is unchanged. Stream K2, the coordinator's
+  follow-up of 2026-12-16.
 
 - ✅ **The Exchange machine's preflight finds a running Outlook that has not registered itself yet.**
   Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
