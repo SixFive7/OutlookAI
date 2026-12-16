@@ -146,7 +146,7 @@ public sealed class HuntPlanTests
     }
 
     [Fact]
-    public void Signature_IsRefusedWhereTheProductMakesNoDraft_ForColdStarts_OrForAnythingButOneOrZero()
+    public void Signature_IsRefusedWhereTheProductMakesNoDraft_OrForAnythingButOneOrZero()
     {
         Assert.True(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
         Assert.True(HuntPlan.Parse("PersonTyping", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
@@ -154,8 +154,6 @@ public sealed class HuntPlanTests
         Assert.Contains("makes none", noFormPage, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("BareCreators", "10", null, out _)!.WithSignature("1", out string? bare));
         Assert.Contains("makes none", bare, StringComparison.Ordinal);
-        Assert.Null(HuntPlan.Parse("ColdStarts", "10", null, out _)!.WithSignature("1", out string? cold));
-        Assert.Contains("ColdStarts", cold, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("yes", out string? odd));
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
@@ -365,6 +363,23 @@ public sealed class HuntPlanTests
         Assert.Contains("own promotion", promote, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("ColdStarts", "90", null, out _)!.WithDisplay("1", out string? display));
         Assert.Contains("no window", display, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ColdStarts_NamesTheSignatureOnTheProductsDrafts_WhenAskedByOne()
+    {
+        // The coordinator's decision of 2026-12-16: the 100 cold starts of 2026-11-20 made their drafts with no signature,
+        // the hub having no default, where a person's account usually has one, which the product inserts the same way.
+        HuntPlan? plan = HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature("1", out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.True(plan!.ColdStarts);
+        Assert.True(plan.NamesSignature);
+        Assert.True(plan.WithSignatureWithoutPicture("1", out _)!.SignatureWithoutPicture);
+        Assert.False(HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature(null, out _)!.NamesSignature);
+        Assert.Null(HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("1", out string? update));
+        Assert.Contains("AgentLoop", update, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -87,6 +87,9 @@ public sealed class HuntPlan
     /// update_draft, which with the signature the draft already carries replaces that region - as an agent passes one.
     /// The suite run that crashed Outlook on 2026-12-15 crashed in the test of a reply and a forward with a signature
     /// (runbook 4.15); the hub has no default signature on the test guests, so without this the loop's drafts carry none.
+    /// ColdStarts names it on each start's reply, which the product promotes, and its forward: a person's account
+    /// usually has a default signature, which the product inserts through the same code (the coordinator's decision of
+    /// 2026-12-16).
     /// </summary>
     public const string SignatureVariable = "OUTLOOKAI_HUNT_SIGNATURE";
 
@@ -332,8 +335,8 @@ public sealed class HuntPlan
 
     /// <summary>
     /// This plan with <see cref="NamesSignature"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with
-    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature - or for ColdStarts,
-    /// which measures the product's own promotion with nothing else around it.
+    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature. ColdStarts takes
+    /// it: the signature goes through the product's own calls, and nothing of the test's comes between them.
     /// </summary>
     public HuntPlan? WithSignature(string? value, out string? why)
     {
@@ -349,12 +352,6 @@ public sealed class HuntPlan
                 if (Maker != HuntMaker.Product)
                 {
                     why = SignatureVariable + " names a signature on the product's drafts: " + Variant + " makes none";
-                    return null;
-                }
-
-                if (ColdStarts)
-                {
-                    why = SignatureVariable + " names a signature on the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
                     return null;
                 }
 

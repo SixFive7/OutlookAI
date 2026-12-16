@@ -388,9 +388,9 @@ its mailbox tests on, and change nothing you install.
   both runs that night, on both guest kinds: in the 53rd and the 272nd of the product's calls, each
   an `update_draft`, after every call before them was signed and read; without it the loop had made
   6,519 calls with no crash. The dumps show Outlook releasing one of its objects at another
-  process's request, and that release tearing down an Office window (runbook section 4.15). The
-  loop now counts the `DraftRefusedException` such an update fails with as the step's failure, so a
-  crash there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
+  process's request, and that release tearing down an Office window (runbook section 4.15). The loop
+  now counts the `DraftRefusedException` such an update fails with as the step's failure, so a crash
+  there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
   question 7 (a) adds two switches: `-HuntUpdateBodyOnly` has the update change only the body and
   name no signature, as `update_draft`'s description tells an agent to, and
   `-HuntSignatureWithoutPicture` makes the test signature without its picture. The compose
@@ -413,28 +413,39 @@ its mailbox tests on, and change nothing you install.
   loop made 1,931 calls with no crash, and 14,519 calls made the way an agent makes them, a
   signature on the reply and the forward, the update changing only the body and nothing read,
   crashed nothing, 4,267 of them with each draft displayed and its window closed before the next
-  call. An update while the draft's window is still open, the tools' default flow, was not run. All
-  ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at a
-  client's request and that release crashing it; the six that can name the client name the product's
-  own thread, at a time that fits the update's release of its inspector (runbook section 4.15).
-  After a crash the hub had lost the leg's newest drafts for good; in the three legs that crashed
-  within 31 s and were looked up by EntryID, the source opened while no folder's table listed it, so
-  the sweep reported zero with a tagged item in the store, and in the two that then restarted
-  Outlook, the new Outlook listed it and the sweep took it. The coordinator's decision of 2026-12-16
-  on question 8 (a) adds `-HuntKeepReplyOpen`: beside `-HuntDisplayEach` on AgentLoop, the reply's
-  window, which the product displayed, stays open through the cycle's `update_draft` of that reply,
-  the tools' default flow, and every window on the draft is closed after the update. The loop's
-  lines give Outlook's compose windows by handle, never by title, before and after each update, so a
-  run shows whether the update kept the reply's window, replaced it or opened a second beside it,
-  and a first cycle whose update found no window open stops the leg. `-HuntOpenInOutlook`, beside
-  `-HuntKeepReplyOpen`, has the product make the reply with display off and show it through its own
-  `open_in_outlook`, a window opened by the item's EntryID by a call of its own, and keeps that window
-  open through the update. Each leg's first and last lines say which add-in Outlook runs: the commit
-  a run with `-WithAddIn` installed, and whether Outlook has OutlookAI's add-in connected, since
-  Outlook can turn an add-in off after a slow start; the run's summary names the tested commit's
-  add-in where it said the checkpoint's before. T1 `HuntPlanTests` pins both switches, their
-  refusals and the windows' line, and the runner's self-test pins their lines in the suite script,
-  their refusals and the order the run hands them over in.
+  call. All ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at
+  a client's request and that release crashing it; the six that can name the client name the
+  product's own thread, at a time that fits the update's release of its inspector (runbook section
+  4.15). After a crash the hub had lost the leg's newest drafts for good; in the three legs that
+  crashed within 31 s and were looked up by EntryID, the source opened while no folder's table
+  listed it, so the sweep reported zero with a tagged item in the store, and in the two that then
+  restarted Outlook, the new Outlook listed it and the sweep took it. The coordinator's decision of
+  2026-12-16 on question 8 (a) adds `-HuntKeepReplyOpen`: beside `-HuntDisplayEach` on AgentLoop,
+  the reply's window, which the product displayed, stays open through the cycle's `update_draft` of
+  that reply, the tools' default flow, and every window on the draft is closed after the update. The
+  loop's lines give Outlook's compose windows by handle, never by title, before and after each
+  update, so a run shows whether the update kept the reply's window, replaced it or opened a second
+  beside it, and a first cycle whose update found no window open stops the leg.
+  `-HuntOpenInOutlook`, beside `-HuntKeepReplyOpen`, has the product make the reply with display off
+  and show it through its own `open_in_outlook`, a window opened by the item's EntryID by a call of
+  its own, and keeps that window open through the update. Each leg's first and last lines say which
+  add-in Outlook runs: the commit a run with `-WithAddIn` installed, and whether Outlook has
+  OutlookAI's add-in connected, since Outlook can turn an add-in off after a slow start; the run's
+  summary names the tested commit's add-in where it said the checkpoint's before. Run for an hour on
+  each of `OutlookAI-Indexed` and `OutlookAI-Unindexed3` on 2026-12-16, the window kept open through
+  the update crashed nothing: 3,871 calls with the reply's own window and the checkpoint's add-in at
+  `8b41d84e`, and 4,988 with the window `open_in_outlook` opened and the tested commit's add-in
+  connected at `4e52af3e`; every update found the window open and replaced it with a new one, and
+  none left two. The coordinator's decision of 2026-12-16 lets `-HuntSignature` run with ColdStarts:
+  the 100 cold starts of 2026-11-20 made their drafts with no signature, as the hub has no default
+  signature, and a person's account usually has a default signature, which the product inserts
+  through the same code. Each start's reply, the draft the product promotes, and its forward name
+  the test signature; whether each came back signed is taken from the product's answer alone, with
+  no read of the draft between its calls; each draft is recorded by its EntryID before its delete,
+  for the teardown and the ledger after a crash; and each start reads whether OutlookAI's add-in is
+  connected in that Outlook. T1 `HuntPlanTests` pins the switches, their refusals and the windows'
+  line, and the runner's self-test pins their lines in the suite script, their refusals and the
+  order the run hands them over in.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
