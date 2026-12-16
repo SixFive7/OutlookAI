@@ -77,7 +77,7 @@ public sealed class LivePaneTests
     }
 
     /// <summary>The file a run with -WithAddIn writes into the suite's source folder once the tested add-in is ready.</summary>
-    private const string TestedAddInMark = ".tested-addin";
+    internal const string TestedAddInMark = ".tested-addin";
 
     private void DriveThePane()
     {

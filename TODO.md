@@ -211,6 +211,22 @@
   back: the runner now fetches and reads every dump. Directions: (1) wait for one; (2) run the compose
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
 
+- [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
+  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet). One hour of the agent's
+  pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
+  inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
+  bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
+  each leg's sweep emptied Deleted Items. Every arm grew that way: 12.3 to 12.6 handles a call
+  without a display, 13.3 to 13.5 with the update inserting the signature again, 16.2 to 17.0 with
+  each draft displayed, 14.8 to 15.7 with the reply's window kept open through the update, whether
+  the product displayed it or `open_in_outlook` opened it, about 18.5 with each draft read directly
+  after, and 14.8 in the control with the read and no signature (2,523 to 31,028 over 1,931 calls on
+  `OutlookAI-Unindexed3`). Not looked into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
+  to find the call that keeps them; (2) the same pattern with OutlookAI's add-in off
+  (`-HuntWithoutAddIn`), to see whether the add-in keeps them or the server's calls do; (3) the
+  handles by type at a leg's start and end, read by the test's own process through Windows'
+  `NtQuerySystemInformation`. Recommended: (1) and (2), one hunting run each.
+
 - [ ] **Find out why `LiveMoveArchiveTests.MoveChain` could not resolve the hub's new Archive folder
   on a guest that was not restarted** (seen once, 2026-10-03, `OutlookAI-Indexed`; `QUESTIONS.md`
   decision log, the indexed guest's first live runs, item 6). `archive_mail` created the hub's

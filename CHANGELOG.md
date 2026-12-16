@@ -324,6 +324,48 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
+  After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
+  while no folder's table listed it, so the census and the sweep, which read tables, passed with a
+  tagged item still in the store (runbook section 4.15). Every item a live test makes, changes,
+  reads or deletes by its EntryID through the mailer's helpers or the compose collection's run is
+  now recorded in a ledger in memory, with its store and marker, after the helper's write guard and
+  marker check. At the end of the run's last collection, after the folders' sweep, the ledger's
+  sweep looks each item up by its EntryID in every store the sweep may delete from and removes one
+  that still opens when its subject carries the tag and a marker it was recorded with, both matched
+  ordinally: in Deleted Items it is deleted, anywhere else it is moved there, opened again by the
+  EntryID the move gave, judged again and deleted. A store no test may delete from is never opened,
+  and a store where nothing was recorded asks the write guard for nothing: the identity tests'
+  store, granted drafts and deletes alone, refused the move asked of it and failed the proof of a
+  clean full tier on the indexed guest. In that store a move is never asked for, and an item found
+  outside its Deleted Items is left where it is and counted, so the proof fails and names it; a
+  delete there would move it under an id nothing could follow. On a machine whose profile refuses
+  every write, the end of a collection sweeps and restarts nothing, which is what lets the static
+  walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
+  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
+  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
+  items are swept at that collection's end, Outlook is restarted through the tested helper and they
+  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
+  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
+  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
+  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
+  runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
+  not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
+  such as a self-send's copies or a draft whose create call died with Outlook, are found by the
+  folders' sweep alone, and on an Exchange store an id that no longer opens does not prove the item
+  is gone, which the sweep's line says there. The compose collection's own sweep, and its looks one
+  and three minutes after it, are folded into this one. T1 `LiveArtifactLedgerTests` pins the
+  ledger, the purge's decision, the lines the runner reads, the watch on Outlook and, from the
+  sources, that every helper records after its guard, and the runner's self-test pins the proof
+  rule. The coordinator's decision of 2026-12-16 (stream K2, question 9 (a)). Proven the same day at
+  `e63f9129`: the reproducer on `OutlookAI-Unindexed3` crashed Outlook after 193 calls, the ledger
+  looked the run's 130 items up by EntryID after the crash and again in the restarted Outlook and
+  found none still open, and the run read PROVEN; full tiers passed on `OutlookAI-Indexed`, 179 of
+  179, and `OutlookAI-Unindexed3`, 130 of 130, both PROVEN, with no Outlook end reported and nothing
+  refused in the identity tests' store; and the build VM passed the whole non-live suite, 5,338
+  tests, and every self-test.
+
 - ✅ **A hunting run can make the product's drafts the way an agent does, and read each one directly.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant AgentLoop` makes the
   product's drafts in cycles of `reply_draft`, `update_draft` of that reply and `forward_draft`,
@@ -351,9 +393,9 @@ its mailbox tests on, and change nothing you install.
   both runs that night, on both guest kinds: in the 53rd and the 272nd of the product's calls, each
   an `update_draft`, after every call before them was signed and read; without it the loop had made
   6,519 calls with no crash. The dumps show Outlook releasing one of its objects at another
-  process's request, and that release tearing down an Office window (runbook section 4.15). The
-  loop now counts the `DraftRefusedException` such an update fails with as the step's failure, so a
-  crash there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
+  process's request, and that release tearing down an Office window (runbook section 4.15). The loop
+  now counts the `DraftRefusedException` such an update fails with as the step's failure, so a crash
+  there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
   question 7 (a) adds two switches: `-HuntUpdateBodyOnly` has the update change only the body and
   name no signature, as `update_draft`'s description tells an agent to, and
   `-HuntSignatureWithoutPicture` makes the test signature without its picture. The compose
@@ -376,14 +418,45 @@ its mailbox tests on, and change nothing you install.
   loop made 1,931 calls with no crash, and 14,519 calls made the way an agent makes them, a
   signature on the reply and the forward, the update changing only the body and nothing read,
   crashed nothing, 4,267 of them with each draft displayed and its window closed before the next
-  call. An update while the draft's window is still open, the tools' default flow, was not run. All
-  ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at a
-  client's request and that release crashing it; the six that can name the client name the product's
-  own thread, at a time that fits the update's release of its inspector (runbook section 4.15).
-  After a crash the hub had lost the leg's newest drafts for good; in the three legs that crashed
-  within 31 s and were looked up by EntryID, the source opened while no folder's table listed it, so
-  the sweep reported zero with a tagged item in the store, and in the two that then restarted
-  Outlook, the new Outlook listed it and the sweep took it.
+  call. All ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at
+  a client's request and that release crashing it; the six that can name the client name the
+  product's own thread, at a time that fits the update's release of its inspector (runbook section
+  4.15). After a crash the hub had lost the leg's newest drafts for good; in the three legs that
+  crashed within 31 s and were looked up by EntryID, the source opened while no folder's table
+  listed it, so the sweep reported zero with a tagged item in the store, and in the two that then
+  restarted Outlook, the new Outlook listed it and the sweep took it. The coordinator's decision of
+  2026-12-16 on question 8 (a) adds `-HuntKeepReplyOpen`: beside `-HuntDisplayEach` on AgentLoop,
+  the reply's window, which the product displayed, stays open through the cycle's `update_draft` of
+  that reply, the tools' default flow, and every window on the draft is closed after the update. The
+  loop's lines give Outlook's compose windows by handle, never by title, before and after each
+  update, so a run shows whether the update kept the reply's window, replaced it or opened a second
+  beside it, and a first cycle whose update found no window open stops the leg.
+  `-HuntOpenInOutlook`, beside `-HuntKeepReplyOpen`, has the product make the reply with display off
+  and show it through its own `open_in_outlook`, a window opened by the item's EntryID by a call of
+  its own, and keeps that window open through the update. Each leg's first and last lines say which
+  add-in Outlook runs: the commit a run with `-WithAddIn` installed, and whether Outlook has
+  OutlookAI's add-in connected, since Outlook can turn an add-in off after a slow start; the run's
+  summary names the tested commit's add-in where it said the checkpoint's before. Run for an hour on
+  each of `OutlookAI-Indexed` and `OutlookAI-Unindexed3` on 2026-12-16, the window kept open through
+  the update crashed nothing: 3,871 calls with the reply's own window and the checkpoint's add-in at
+  `8b41d84e`, and 4,988 with the window `open_in_outlook` opened and the tested commit's add-in
+  connected at `4e52af3e`; every update found the window open and replaced it with a new one, and
+  none left two. The coordinator's decision of 2026-12-16 lets `-HuntSignature` run with ColdStarts:
+  the 100 cold starts of 2026-11-20 made their drafts with no signature, as the hub has no default
+  signature, and a person's account usually has a default signature, which the product inserts
+  through the same code. Each start's reply, the draft the product promotes, and its forward name
+  the test signature; whether each came back signed is taken from the product's answer alone, with
+  no read of the draft between its calls; each draft is recorded by its EntryID before its delete,
+  for the teardown and the ledger after a crash; and each start reads whether OutlookAI's add-in is
+  connected in that Outlook. A cold-start leg ends with Outlook's window up again: a window-less
+  Outlook ends by itself once its last client lets go, and the next round's fixture met one ending
+  and refused to start, in the second of three rounds of the first signed run. Run on 2026-12-16
+  with the tested commit's add-in, the signed cold starts crashed nothing: 251 starts, 122 on
+  `OutlookAI-Indexed` and 129 on `OutlookAI-Unindexed3`, each reply promoted, all 502 drafts signed
+  and the add-in connected in every Outlook, with no access violation on any of their 274
+  OUTLOOK.EXE processes. T1 `HuntPlanTests` pins the switches, their refusals and the windows' line,
+  and the runner's self-test pins their lines in the suite script, their refusals and the order the
+  run hands them over in.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
@@ -1541,6 +1614,31 @@ its mailbox tests on, and change nothing you install.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- ✅ **The draft tests open a draft themselves only after the product's last call on it.**
+  Hunts on 2026-12-16 crashed Outlook in 8 of 8 runs when a draft carried a signature and the test
+  opened it a second time, directly, between OutlookAI's calls, each time in the product's own
+  `update_draft`; the agent's pattern without that open made 14,519 calls with no crash (runbook
+  section 4.15). The suite did the same: `LiveSignatureTests` read its reply's layout through Word
+  between the reply, the forward and three updates of that reply, where a suite run crashed Outlook
+  on 2026-12-15. Now a check between the product's calls on a draft reads it through the product -
+  the stored HTML through the read tool's `include_html`, in
+  `LiveDraftChecks.RequireHtmlBodyThroughTheProduct` - and the test's own reads of mail facts, Word's
+  layout and form facts wait until the product is done with the draft. `LiveSignatureTests`' reply
+  test reads the threading, the reply's Normal style and the forward's layout once, at its end, so
+  it no longer reads the reply's layout right after the reply or its Normal style right after the
+  swap; Q209 (a) with a signature is held by the forward's layout, and without one by
+  `LiveDraftTests`. `LiveHeadlessComposeParityTests` reads the new draft's HTML through the product
+  and its form facts after the update, so they are checked on the updated draft.
+  `LiveUpdateDiscardTests`' body and inline-image tests read through the product until the last
+  update; `LiveDraftTests` and `LiveDraftOptionsTests` make all of a test's derived drafts before
+  opening any of them, and read through the product first; the Q149 parity measurement takes its
+  stylesheet from a twin the product does not update. Three opens between the product's calls stay,
+  each part of what its test measures, none on a window: the inline-image test's write of the old
+  linked picture, which no tool can make, and on drafts without a signature the send-hash test's
+  reads before its edit and the send-token test's edit between the token and the send. The Q149
+  measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
+  decision of 2026-12-16 (stream K2, question 8 (b)).
 
 - 🔧 **The testbed's add-in check no longer looks for a Claude Code registration question.**
   `Testbed/guest/Install-OutlookAIAddIn.ps1` read the add-in's `Mcp\Status` for a pending question
@@ -3233,6 +3331,17 @@ its mailbox tests on, and change nothing you install.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
+  A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
+  the ANSI code page, and dotnet test's output appended to them with `*>>`, in UTF-16 without a byte
+  order mark. The runner read the file as UTF-8, so every line of the suite had a NUL between each
+  two letters and matched nothing, and every hunt's summary said NOT PROVEN although its sweep had
+  run. A file without a byte order mark now loses its NUL bytes before it is read, which keeps every
+  ASCII character of both encodings; a whole run's file, UTF-16 with its mark, is read as before.
+  Re-read that way, each of stream K2's 18 hunt runs shows the sweep run, nothing left and a census
+  of zero. The runner's self-test pins the decoding on a sample in both encodings. Stream K2,
+  question 9 (a), decided by the coordinator on 2026-12-16.
 
 - ✅ **A frozen test machine's clock no longer jumps to today's date part-way through a long run.**
   Windows on the Outlook test machines, whose clocks are frozen (Q130), compares its clock with the VM's

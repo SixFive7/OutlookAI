@@ -87,6 +87,9 @@ public sealed class HuntPlan
     /// update_draft, which with the signature the draft already carries replaces that region - as an agent passes one.
     /// The suite run that crashed Outlook on 2026-12-15 crashed in the test of a reply and a forward with a signature
     /// (runbook 4.15); the hub has no default signature on the test guests, so without this the loop's drafts carry none.
+    /// ColdStarts names it on each start's reply, which the product promotes, and its forward: a person's account
+    /// usually has a default signature, which the product inserts through the same code (the coordinator's decision of
+    /// 2026-12-16).
     /// </summary>
     public const string SignatureVariable = "OUTLOOKAI_HUNT_SIGNATURE";
 
@@ -105,6 +108,24 @@ public sealed class HuntPlan
     /// embeds none (<c>ComposeDocument.EmbedLinkedPictures</c>).
     /// </summary>
     public const string SignatureWithoutPictureVariable = "OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="DisplayVariable"/> on AgentLoop, keeps the compose window the product
+    /// opened on the cycle's reply open through the cycle's update_draft of that reply, and closes every window on the draft
+    /// after the update: the tools' default flow, where an agent's update comes while the draft it just made is still on
+    /// screen - update_draft's description expects "the draft is already open". Unset, the loop closes each window before
+    /// its next call, as a person who closed it would; 4,267 calls that way crashed nothing (runbook 4.15).
+    /// </summary>
+    public const string KeepReplyOpenVariable = "OUTLOOKAI_HUNT_KEEP_REPLY_OPEN";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="KeepReplyOpenVariable"/>, has the product make the cycle's reply with
+    /// display off and then show it through its own open_in_outlook - the other way an agent puts a draft in front of the
+    /// person: a window opened by the item's EntryID (<c>MailItem.Display</c>), by a call of its own - and keeps that window
+    /// open through the cycle's update_draft, as <see cref="KeepReplyOpenVariable"/> keeps the one the reply displayed.
+    /// The update and the forward keep display on.
+    /// </summary>
+    public const string OpenInOutlookVariable = "OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK";
 
     /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
@@ -314,8 +335,8 @@ public sealed class HuntPlan
 
     /// <summary>
     /// This plan with <see cref="NamesSignature"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with
-    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature - or for ColdStarts,
-    /// which measures the product's own promotion with nothing else around it.
+    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature. ColdStarts takes
+    /// it: the signature goes through the product's own calls, and nothing of the test's comes between them.
     /// </summary>
     public HuntPlan? WithSignature(string? value, out string? why)
     {
@@ -331,12 +352,6 @@ public sealed class HuntPlan
                 if (Maker != HuntMaker.Product)
                 {
                     why = SignatureVariable + " names a signature on the product's drafts: " + Variant + " makes none";
-                    return null;
-                }
-
-                if (ColdStarts)
-                {
-                    why = SignatureVariable + " names a signature on the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
                     return null;
                 }
 
@@ -476,6 +491,78 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = DisplayVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the reply's window stays open through the cycle's update (<see cref="KeepReplyOpenVariable"/>).</summary>
+    public bool KeepsReplyOpen { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="KeepsReplyOpen"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null
+    /// with the reason otherwise, for a variant that makes no update - only AgentLoop does - or for a plan that displays
+    /// no draft. Give it after <see cref="WithDisplay"/>.
+    /// </summary>
+    public HuntPlan? WithKeepReplyOpen(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                KeepsReplyOpen = false;
+                return this;
+            case "1":
+                if (!AgentCycle)
+                {
+                    why = KeepReplyOpenVariable + " keeps the reply's window open through AgentLoop's update_draft: " + Variant + " makes no update";
+                    return null;
+                }
+
+                if (!DisplaysEach)
+                {
+                    why = KeepReplyOpenVariable + " keeps open the window the product displays: give " + DisplayVariable + " with it";
+                    return null;
+                }
+
+                KeepsReplyOpen = true;
+                return this;
+            default:
+                why = KeepReplyOpenVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the cycle's reply is made with display off and shown by the product's open_in_outlook (<see cref="OpenInOutlookVariable"/>).</summary>
+    public bool OpensReplyInOutlook { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="OpensReplyInOutlook"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no;
+    /// null with the reason otherwise, or for a plan that keeps no reply's window open through its update. Give it after
+    /// <see cref="WithKeepReplyOpen"/>.
+    /// </summary>
+    public HuntPlan? WithOpenInOutlook(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                OpensReplyInOutlook = false;
+                return this;
+            case "1":
+                if (!KeepsReplyOpen)
+                {
+                    why = OpenInOutlookVariable + " opens the reply in the window kept open through its update: give " + KeepReplyOpenVariable + " with it";
+                    return null;
+                }
+
+                OpensReplyInOutlook = true;
+                return this;
+            default:
+                why = OpenInOutlookVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }

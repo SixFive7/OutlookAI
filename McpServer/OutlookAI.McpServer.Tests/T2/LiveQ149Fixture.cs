@@ -13,10 +13,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the hunt make test signatures: D38, Q147), the product's MailService for the cells that compare against it, and
 /// the gate that keeps the whole measurement out of any run that did not select it alone.
 /// <para>
-/// Its teardown deletes what the run created by EntryID, runs the tested artifact sweep over every watched
-/// store (so a narrowed run still PROVES zero tagged artifacts - the runner reads its lines), checks the
-/// user's signatures are bit-identical and every signature setting as it was, says so in one line, and hands
-/// the collection to the count tripwire.
+/// Its teardown deletes what the run created by EntryID, checks the user's signatures are bit-identical and
+/// every signature setting as it was, says so in one line, and hands the collection to the count tripwire,
+/// whose end of the collection sweeps every watched store and every item the run recorded by its EntryID - so
+/// a narrowed run still PROVES zero tagged artifacts, and the runner reads its lines.
 /// </para>
 /// </summary>
 public sealed class LiveQ149Fixture : IDisposable
@@ -148,98 +148,20 @@ public sealed class LiveQ149Fixture : IDisposable
 
         // The census before the sweep (stream K2; the coordinator's design of 2026-12-16): what the hub's sweep folders
         // hold, tagged by an ordinal look at every subject and by the sweep's own restriction, and when the newest was
-        // made - counts and times only. After a crash it says whether the sweep sees every tagged item the store holds,
-        // and which of a hunt's drafts the store still has. It reads, never deletes, and never stops the sweep.
+        // made - counts and times only. After a crash it says whether the folders list every tagged item the store holds.
+        // It reads, never deletes.
         Census("before the sweep");
         if (startsBefore > 0)
         {
             WholeStore("before the sweep");
         }
 
-        // The tested sweep, over the count tripwire's own watched set: purge only where the allowlist permits a
-        // delete, count everywhere, and fail on anything left. Its lines are what the guest runner reads to call
-        // zero artifacts PROVEN for this narrowed run.
-        Sweep();
-
-        // AFTER A CRASH, LOOKED AT AGAIN. The store can change from one Outlook to the next after a crash: the unindexed
-        // baseline of 2026-12-16 found the source by its EntryID and deleted it, and the census right after found it
-        // nowhere, nor anything else of the leg (runbook 4.15). When Outlook was started during the collection, the census
-        // is taken again a minute and three minutes after the sweep, and once more in a new Outlook, and the tested sweep
-        // runs again on anything it finds - so the run says whether a sweep right after a crash saw everything, and still
-        // leaves nothing. Each time the hub's whole store is counted too, every folder from its root, for a tagged item
-        // where no sweep looks, and the run's items and the loop's drafts are looked up by their EntryIDs: after the
-        // sweep, one the store still has is one no table showed it.
-        if ((_starts?.Starts ?? 0) > 0)
-        {
-            Unlisted("right after the sweep", 0);
-            foreach ((int seconds, string label) in new[] { (60, "a minute after the sweep"), (120, "three minutes after the sweep") })
-            {
-                Thread.Sleep(TimeSpan.FromSeconds(seconds));
-                LookAgain(label);
-            }
-
-            // Whether a new Outlook - a clean close of the store and a fresh open - brings an unlisted item into its
-            // folder's table, where the sweep can see it.
-            if (RestartOutlook())
-            {
-                LookAgain("after Outlook restarted");
-            }
-        }
-    }
-
-    /// <summary>One look after the sweep: the census, the whole store, the lookups by EntryID, and the sweep again on anything the census finds.</summary>
-    private void LookAgain(string label)
-    {
-        int found = Census(label);
-        WholeStore(label);
-        Unlisted(label, found);
-        if (found > 0)
-        {
-            Console.WriteLine("q149: THE SWEEP MISSED " + found + " tagged item(s) the store holds " + label + " - sweeping again");
-            Sweep();
-        }
-    }
-
-    /// <summary>
-    /// The run's items and the loop's drafts looked up by their EntryIDs, against the <paramref name="listed"/> tagged items
-    /// the census found in the sweep's folders: past the sweep, an item the store still has and no table lists is one no
-    /// sweep can see, and a line in capitals says how many.
-    /// </summary>
-    private void Unlisted(string label, int listed)
-    {
-        int found = Whereabouts(label) + LoopDraftWhereabouts(label);
-        if (found > listed)
-        {
-            Console.WriteLine("q149: " + found + " ITEM(S) OF THIS RUN OPEN BY THEIR ENTRYID " + label + ", WHERE THE CENSUS LISTS " + listed
-                + " TAGGED - no sweep sees an item no folder's table lists");
-        }
-    }
-
-    /// <summary>
-    /// Ends Outlook and starts it again with its window through the tested helper (<see cref="LiveOutlookRestart.Restart"/>,
-    /// AGENTS.md's rule 7: the S7 counts first, nothing killed), once the product's session is let go. Says whether a new
-    /// Outlook runs; a stop that stood aside or failed is a line, and the teardown goes on without the last look.
-    /// </summary>
-    private bool RestartOutlook()
-    {
-        ReleaseService();
-        try
-        {
-            OutlookRestart? restart = LiveOutlookRestart.Restart(
-                Settings, "the compose collection's teardown, which looks at the hub again in a new Outlook after a crash", Console.WriteLine);
-            if (restart == null)
-            {
-                Console.WriteLine("q149: Outlook not restarted for the last look - the stop stood aside");
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
-        {
-            Console.WriteLine("q149: Outlook not restarted for the last look (" + ex.GetType().Name + ": " + ex.Message + ")");
-            return false;
-        }
+        // The sweep itself is the count tripwire's, at the end of the collection (stream K2, question 9 (a)): the tested
+        // folders' sweep over every watched store, then every item this run recorded looked up by its EntryID and removed
+        // - the run's own items and every draft the hunt's loop made are in the ledger - and, when an OUTLOOK.EXE ended
+        // other than through the suite's stop, Outlook restarted and both swept again (LiveArtifactSweep.AtCollectionEnd).
+        // Its lines are what the guest runner reads to call zero artifacts PROVEN for this narrowed run. It runs once this
+        // fixture has let go of the product's session.
     }
 
     /// <summary>One census of the hub's sweep folders, written a line a folder; says how many tagged items it found in all.</summary>
@@ -423,15 +345,6 @@ public sealed class LiveQ149Fixture : IDisposable
             Console.WriteLine("q149: whole-store census " + label + " not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
             return 0;
         }
-    }
-
-    private void Sweep()
-    {
-        ArtifactSweepPolicy.Run(
-            Settings,
-            store => LiveOutlookTestMailer.CountTaggedArtifacts(store, LiveArtifactSweep.TagText),
-            store => LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, LiveArtifactSweep.TagText),
-            Console.WriteLine);
     }
 }
 

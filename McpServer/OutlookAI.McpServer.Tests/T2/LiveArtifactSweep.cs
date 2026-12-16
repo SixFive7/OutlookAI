@@ -1,4 +1,5 @@
 using System.Globalization;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -71,15 +72,229 @@ public static class LiveArtifactSweep
     /// a recorded run's marker only, and a store nothing may write to may keep the tagged items it held before the run
     /// (<see cref="LiveArtifactBaseline"/>). The one copy of the two suites' test bodies (Q154).
     /// </para>
+    /// <para>
+    /// <b>Then the ledger</b> (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): every item this
+    /// process recorded by its EntryID (<see cref="LiveArtifactLedger"/>) is looked up in each store the plan may delete
+    /// from, and removed when it still opens (<see cref="SweepLedger"/>). The folders' sweep reads tables, and after the
+    /// crash of 2026-12-16 a tagged item opened by its EntryID while no table listed it. Every refusal of either half is
+    /// thrown together, once both have run.
+    /// </para>
     /// </summary>
-    public static void ProveNoTaggedArtifactRemains(LiveTestSettings settings, Action<string> output)
+    /// <param name="settings">The run's settings.</param>
+    /// <param name="output">Where every line goes.</param>
+    /// <param name="stage">When the ledger's half runs, for its lines: <see cref="LedgerSweepTally.AfterTheFolders"/> unless the run's end says otherwise.</param>
+    public static void ProveNoTaggedArtifactRemains(LiveTestSettings settings, Action<string> output, string stage = LedgerSweepTally.AfterTheFolders)
     {
-        ArtifactSweepPolicy.Run(
-            settings,
-            store => CountTagged(settings, store),
-            store => PurgeUntilStableZero(settings, store),
-            output,
-            LiveArtifactBaseline.Current);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(output);
+        List<string> refusals = new();
+        try
+        {
+            ArtifactSweepPolicy.Run(
+                settings,
+                store => CountTagged(settings, store),
+                store => PurgeUntilStableZero(settings, store),
+                output,
+                LiveArtifactBaseline.Current);
+        }
+        catch (InvalidOperationException ex)
+        {
+            refusals.Add(ex.Message);
+        }
+
+        refusals.AddRange(SweepLedger(settings, stage, output));
+        if (refusals.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
+        }
+    }
+
+    /// <summary>The words a line starts with when an OUTLOOK.EXE ended other than through the suite's stop; the guest runner reads them.</summary>
+    public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";
+
+    /// <summary>The words a line starts with when Outlook could not be restarted for the second sweep; the guest runner fails the run on them.</summary>
+    public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";
+
+    /// <summary>
+    /// THE LEDGER'S HALF OF THE SWEEP (stream K2, question 9 (a)): for each store the plan may delete from, the items the
+    /// ledger recorded there are looked up by their EntryIDs and removed when they still open
+    /// (<see cref="LiveOutlookTestMailer.SweepLedgerEntries"/>), one line a store. A store no test may delete from is never
+    /// opened - the write guard stands before every record of a write, so it should hold none, and a line counts any it
+    /// does. Items recorded in a store the plan does not visit at all are a refusal: nothing would look them up. Returns
+    /// the refusals; throws nothing of its own.
+    /// </summary>
+    public static IReadOnlyList<string> SweepLedger(LiveTestSettings settings, string stage, Action<string> output)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(stage);
+        ArgumentNullException.ThrowIfNull(output);
+        ArtifactLedger ledger = LiveArtifactLedger.Current;
+        IReadOnlyList<LedgerEntry> all = ledger.Snapshot();
+        output("ledger " + stage + ": " + all.Count.ToString(CultureInfo.InvariantCulture) + " item(s) of this run recorded by EntryID in "
+            + all.Select(e => e.Store).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(CultureInfo.InvariantCulture) + " store(s); "
+            + ledger.Skipped.ToString(CultureInfo.InvariantCulture) + " record(s) not taken - no store, or no marker of "
+            + ArtifactLedger.MinimumMarkerLength.ToString(CultureInfo.InvariantCulture) + " characters or more");
+
+        List<string> refusals = new();
+        HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
+        foreach (ArtifactSweepStep step in ArtifactSweepPolicy.Assess(settings).Steps)
+        {
+            visited.Add(step.Store);
+            IReadOnlyList<LedgerEntry> entries = ledger.For(step.Store);
+            if (!step.MayDelete)
+            {
+                if (entries.Count > 0)
+                {
+                    output("ledger " + stage + ": " + entries.Count.ToString(CultureInfo.InvariantCulture)
+                        + " item(s) recorded in a store no test may delete from - not looked up, as no sweep opens such a store");
+                }
+
+                continue;
+            }
+
+            LedgerSweepTally tally;
+            try
+            {
+                tally = LiveOutlookTestMailer.SweepLedgerEntries(step.Store, entries, mayDelete: true, stage);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex))
+            {
+                string failed = "LEDGER SWEEP: the " + entries.Count.ToString(CultureInfo.InvariantCulture) + " item(s) this run recorded in '"
+                    + step.Store + "' were not looked up " + stage + " (" + ex.GetType().Name + ": " + ex.Message
+                    + ") - zero artifacts is not proven";
+                output(failed);
+                refusals.Add(failed);
+                continue;
+            }
+
+            output(tally.Line());
+            string? refusal = tally.Refusal();
+            if (refusal != null)
+            {
+                output(refusal);
+                refusals.Add(refusal);
+            }
+        }
+
+        int unvisited = all.Count(e => !visited.Contains(e.Store));
+        if (unvisited > 0)
+        {
+            string refusal = "LEDGER SWEEP: " + unvisited.ToString(CultureInfo.InvariantCulture)
+                + " item(s) this run recorded are in a store the sweep does not visit, so nothing looked them up " + stage
+                + " - zero artifacts is not proven";
+            output(refusal);
+            refusals.Add(refusal);
+        }
+
+        return refusals;
+    }
+
+    /// <summary>
+    /// THE END OF A COLLECTION (stream K2, question 9 (a)), from <see cref="LiveStoreCountTripwire.CollectionFinished"/>,
+    /// after the fixture let go of what it held. When an OUTLOOK.EXE ended other than through the suite's stop
+    /// (<see cref="LiveOutlookCrashWatch"/>) - in any collection, the last or not - the run's items are swept in whatever
+    /// Outlook answers now, Outlook is restarted through the tested helper (<see cref="LiveOutlookRestart.Restart"/>:
+    /// AGENTS.md's rule 7, nothing killed) and swept again: after the crashes of 2026-12-16 only a new Outlook listed
+    /// every item again, and an item nobody had an EntryID for is found by the folders' sweep alone. With no such end the
+    /// sweep runs only when <paramref name="sweepRegardless"/> - at the run's last collection, so that every run, a
+    /// narrowed one too, ends with both halves of the proof. Throws every refusal together at the end.
+    /// </summary>
+    /// <param name="settings">The run's settings.</param>
+    /// <param name="collectionName">The collection that ended, for the lines.</param>
+    /// <param name="sweepRegardless">Whether to sweep when no Outlook ended unexpectedly: true at the run's last collection.</param>
+    /// <param name="output">Where every line goes; the guest runner reads them from the console.</param>
+    public static void AtCollectionEnd(LiveTestSettings settings, string collectionName, bool sweepRegardless, Action<string> output)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
+        ArgumentNullException.ThrowIfNull(output);
+        if (LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile))
+        {
+            // The machine a Writes=Nothing test is for: no test may write there, so nothing of the run is in a store to
+            // sweep, and its Outlook is not restarted. On this return alone the static walk of the Writes=Nothing tests
+            // does not follow this method from the tripwire (T1 ReadOnlyProductApi.GatedTestCalls, pinned in
+            // ReadOnlyLiveTestTests): nothing may come before it but the argument checks.
+            return;
+        }
+
+        IReadOnlyList<OutlookEnd> ends = LiveOutlookCrashWatch.TakeUnexpectedEnds();
+        if (ends.Count == 0 && !sweepRegardless)
+        {
+            return;
+        }
+
+        List<string> refusals = new();
+        if (ends.Count == 0)
+        {
+            Collect(refusals, () => ProveNoTaggedArtifactRemains(settings, output, LedgerSweepTally.AfterTheFolders));
+        }
+        else
+        {
+            output(EndedLine(collectionName, ends));
+            Collect(refusals, () => ProveNoTaggedArtifactRemains(settings, output, LedgerSweepTally.AfterAnUnexpectedEnd));
+            string? notRestarted = Restart(settings, collectionName, output);
+            if (notRestarted != null)
+            {
+                output(notRestarted);
+                refusals.Add(notRestarted);
+            }
+            else
+            {
+                Collect(refusals, () => ProveNoTaggedArtifactRemains(settings, output, LedgerSweepTally.AfterRestart));
+                IReadOnlyList<OutlookEnd> again = LiveOutlookCrashWatch.TakeUnexpectedEnds();
+                if (again.Count > 0)
+                {
+                    string ended = OutlookEndedUnexpectedly + " AGAIN while the run's items were swept after the restart, in the collection '"
+                        + collectionName + "': " + string.Join(", ", again.Select(e => e.Describe())) + " - zero artifacts is not proven";
+                    output(ended);
+                    refusals.Add(ended);
+                }
+            }
+        }
+
+        if (refusals.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
+        }
+    }
+
+    /// <summary>"OUTLOOK ENDED UNEXPECTEDLY in the collection 'X': pid 6068 with exit code 0xC0000005 - ...", for the run's log. Pure.</summary>
+    internal static string EndedLine(string collectionName, IReadOnlyList<OutlookEnd> ends)
+    {
+        ArgumentNullException.ThrowIfNull(ends);
+        return OutlookEndedUnexpectedly + " in the collection '" + collectionName + "': " + string.Join(", ", ends.Select(e => e.Describe()))
+            + " - the run's items are swept now, and again once Outlook has been restarted";
+    }
+
+    /// <summary>Restarts Outlook for the second sweep; null when a new Outlook runs, else the line that says why not.</summary>
+    private static string? Restart(LiveTestSettings settings, string collectionName, Action<string> output)
+    {
+        string scenario = "the sweep at the end of the collection '" + collectionName + "', which sweeps again in a new Outlook after one ended unexpectedly";
+        try
+        {
+            return LiveOutlookRestart.Restart(settings, scenario, output) == null
+                ? OutlookNotRestarted + " after it ended unexpectedly in the collection '" + collectionName
+                    + "': the stop stood aside for a person at the keyboard - zero artifacts is not proven"
+                : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            return OutlookNotRestarted + " after it ended unexpectedly in the collection '" + collectionName + "' (" + ex.GetType().Name + ": "
+                + ex.Message + ") - zero artifacts is not proven";
+        }
+    }
+
+    /// <summary>Runs one sweep and keeps its refusal, so that the next step still runs.</summary>
+    private static void Collect(List<string> refusals, Action sweep)
+    {
+        try
+        {
+            sweep();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex))
+        {
+            refusals.Add(ex.Message);
+        }
     }
 
     /// <summary>Counts the tagged items in one store. Read-only.</summary>
