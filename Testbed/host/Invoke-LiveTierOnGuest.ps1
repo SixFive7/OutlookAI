@@ -98,7 +98,12 @@
         its tests did; so does `dotnet test` exiting non-zero over a TRX file in which every test
         passed (a fixture or the census failed). On a full run - no -Filter or -FilterSuffix - a
         sweep or census that never reported fails it too: zero artifacts was not proven. A narrowed
-        run that selects neither says NOT PROVEN in its summary.
+        run that selects neither says NOT PROVEN in its summary. Since stream K2's question 9 (a)
+        (2026-12-16), on a commit that has the artifact ledger, PROVEN takes the ledger's sweep too:
+        every item the run recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that
+        ended unexpectedly or crashed, the sweep again in a restarted Outlook. An item of the run
+        still open by its EntryID, an Outlook not restarted for that second sweep, or a full run with
+        no ledger sweep fails the run.
       * The summary names tests, stores and counts, never a subject or a body.
       * The VM rule: a live lease while the guest is in use; saved and released at the end.
 
@@ -1084,6 +1089,23 @@ function Get-PriorRunMarkers {
     return @($open | Select-Object -First $Max)
 }
 
+# console.txt as text (stream K2, question 9 (a)). A whole run's file is one '*>' of dotnet test's output:
+# UTF-16LE with its BOM, read as that. A hunt's is two encodings at once - lines Add-Content writes in the ANSI
+# code page, and dotnet test's output appended with '*>>' in UTF-16LE without a BOM - and read as UTF-8 it had
+# a NUL between every two letters of the suite's lines, so no regex below matched one: every hunt's summary
+# said NOT PROVEN although its sweep had run and left nothing. A file without a BOM therefore loses every NUL
+# byte and is read as UTF-8, which leaves every ASCII character of either encoding as it was - the only
+# characters the readers match. Pure.
+function ConvertFrom-ConsoleBytes {
+    param([byte[]] $Bytes)
+    if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return [System.Text.Encoding]::Unicode.GetString($Bytes, 2, $Bytes.Length - 2) }
+    if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) { return [System.Text.Encoding]::UTF8.GetString($Bytes, 3, $Bytes.Length - 3) }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $kept = $latin1.GetString($Bytes).Replace([string][char]0, '')
+    return [System.Text.Encoding]::UTF8.GetString($latin1.GetBytes($kept))
+}
+
 # What the suite's console says about its own safety proofs. xUnit writes each output line twice -
 # once under its "[xUnit.net 00:00:01.23]" prefix, once plain - so lines are compared without it:
 #   ProvedNothing - the distinct "PROVED NOTHING:" lines (a check with nothing to check here);
@@ -1092,7 +1114,19 @@ function Get-PriorRunMarkers {
 #   ArtifactsLeft - the most any store's final count said ("sweep[<store>]: taggedArtifacts=N",
 #                   ArtifactSweepPlan.Announce), or $null when no store reported;
 #   Tripwire      - the failures the last "[tripwire] post-run census in ..." line reported, or $null
-#                   when the census never reported.
+#                   when the census never reported;
+# and the artifact ledger's (stream K2, question 9 (a); LiveArtifactSweep and LedgerSweepTally):
+#   LedgerSwept   - whether a ledger sweep reported a store ("ledger sweep[<store>] <stage>: N looked up
+#                   by EntryID, F found, M removed, R refused, K still in the store");
+#   LedgerLeft    - the most items any such line said were still open by their EntryID, or $null;
+#   LedgerLookedUp, LedgerFound, LedgerRemoved - the most looked up in one line, and the found and removed
+#                   of every distinct line added up;
+#   LedgerAfterRestart - whether a ledger sweep ran at the stage "after Outlook restarted";
+#   LedgerRefusals - the distinct "LEDGER SWEEP:" lines: items still open, not looked up, or in a store
+#                   no sweep visits;
+#   OutlookEnds   - the distinct "OUTLOOK ENDED UNEXPECTEDLY" lines, and EndedAgain whether one said
+#                   "AGAIN" - an Outlook that ended during the sweep after the restart;
+#   NotRestarted  - the distinct "OUTLOOK NOT RESTARTED" lines.
 function Read-ConsoleFacts {
     param([string] $Text)
     $proved = New-Object System.Collections.Generic.List[string]
@@ -1100,9 +1134,31 @@ function Read-ConsoleFacts {
     $sweepRan = $false
     $left = $null
     $tripwire = $null
+    $ledgerSwept = $false
+    $ledgerLeft = $null
+    $ledgerLookedUp = 0
+    $ledgerFound = 0
+    $ledgerRemoved = 0
+    $afterRestart = $false
+    $ledgerSeen = New-Object System.Collections.Generic.HashSet[string]
+    $ledgerRefusals = New-Object System.Collections.Generic.List[string]
+    $ends = New-Object System.Collections.Generic.List[string]
+    $notRestarted = New-Object System.Collections.Generic.List[string]
     foreach ($raw in ([string]$Text -split "`r?`n")) {
         $line = ($raw -replace '^\s*\[xUnit\.net [^\]]*\]\s*', '').Trim()
         if ($line.StartsWith('PROVED NOTHING:', [System.StringComparison]::Ordinal) -and $seen.Add($line)) { $proved.Add($line) }
+        $g = [regex]::Match($line, '^ledger sweep\[[^\]]*\] (.+?): (\d+) looked up by EntryID, (\d+) found, (\d+) removed, (\d+) refused, (\d+) (?:still in the store|STILL IN THE STORE)')
+        if ($g.Success) {
+            $ledgerSwept = $true
+            $k = [int]$g.Groups[6].Value
+            if ($null -eq $ledgerLeft -or $k -gt $ledgerLeft) { $ledgerLeft = $k }
+            if ([int]$g.Groups[2].Value -gt $ledgerLookedUp) { $ledgerLookedUp = [int]$g.Groups[2].Value }
+            if ($g.Groups[1].Value -ceq 'after Outlook restarted') { $afterRestart = $true }
+            if ($ledgerSeen.Add($line)) { $ledgerFound += [int]$g.Groups[3].Value; $ledgerRemoved += [int]$g.Groups[4].Value }
+        }
+        if ($line.StartsWith('LEDGER SWEEP:', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $ledgerRefusals.Add($line) }
+        if ($line.StartsWith('OUTLOOK ENDED UNEXPECTEDLY', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $ends.Add($line) }
+        if ($line.StartsWith('OUTLOOK NOT RESTARTED', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $notRestarted.Add($line) }
         if ($line.StartsWith('artifact sweep: ', [System.StringComparison]::Ordinal)) { $sweepRan = $true }
         $m = [regex]::Match($line, '^sweep\[[^\]]*\]: taggedArtifacts=(\d+)')
         if ($m.Success) {
@@ -1112,7 +1168,46 @@ function Read-ConsoleFacts {
         $t = [regex]::Match($line, '^\[tripwire\] post-run census in .*?; (\d+) failure\(s\)')
         if ($t.Success) { $tripwire = [int]$t.Groups[1].Value }
     }
-    return [pscustomobject]@{ ProvedNothing = $proved.ToArray(); SweepRan = $sweepRan; ArtifactsLeft = $left; Tripwire = $tripwire }
+    $endedAgain = @($ends | Where-Object { $_.StartsWith('OUTLOOK ENDED UNEXPECTEDLY AGAIN', [System.StringComparison]::Ordinal) }).Count -gt 0
+    return [pscustomobject]@{
+        ProvedNothing = $proved.ToArray(); SweepRan = $sweepRan; ArtifactsLeft = $left; Tripwire = $tripwire
+        LedgerSwept = $ledgerSwept; LedgerLeft = $ledgerLeft; LedgerLookedUp = $ledgerLookedUp; LedgerFound = $ledgerFound; LedgerRemoved = $ledgerRemoved
+        LedgerAfterRestart = $afterRestart; LedgerRefusals = $ledgerRefusals.ToArray(); OutlookEnds = $ends.ToArray(); EndedAgain = $endedAgain
+        NotRestarted = $notRestarted.ToArray()
+    }
+}
+
+# How many items a console fact holds: 0 for $null - a fact an older reader did not have, which @() would count as
+# one item - and the count of anything else. Pure.
+function Get-FactCount {
+    param($Value)
+    if ($null -eq $Value) { return 0 }
+    return @($Value).Count
+}
+
+# Whether zero tagged artifacts is PROVEN, and the summary's words for it (stream K2, question 9 (a)). Pure.
+# The folders' sweep must have run with nothing left in any store. On a commit that has the artifact ledger
+# ($HasLedger), so must the ledger's: every item the run recorded by its EntryID looked up and none still open,
+# no refusal of it, and after an OUTLOOK.EXE that ended unexpectedly - or a crash the runner counted, which the
+# suite's watch may not have seen - the sweep again in a restarted Outlook, with nothing ending during it.
+function Get-ArtifactProof {
+    param([object] $Console, [int] $Crashes, [bool] $HasLedger)
+    function New-Proof([bool] $Proven, [string] $Text) { return [pscustomobject]@{ Proven = $Proven; Text = $Text } }
+    if ($null -eq $Console) { return (New-Proof $false 'NOT PROVEN - the console was not read') }
+    if (-not $Console.SweepRan) { return (New-Proof $false 'NOT PROVEN - no artifact sweep ran in this selection') }
+    if ($null -eq $Console.ArtifactsLeft) { return (New-Proof $false 'NOT PROVEN - the artifact sweep reported no store') }
+    if ($Console.ArtifactsLeft -gt 0) { return (New-Proof $false "NOT PROVEN - most left in a store after a sweep: $($Console.ArtifactsLeft)") }
+    if (-not $HasLedger) { return (New-Proof $true 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') }
+    if (-not $Console.LedgerSwept) { return (New-Proof $false 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') }
+    if ($null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep found as many as $($Console.LedgerLeft) item(s) of this run still open by their EntryID") }
+    if ((Get-FactCount $Console.LedgerRefusals) -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep refused: $(@($Console.LedgerRefusals)[0])") }
+    if ((Get-FactCount $Console.NotRestarted) -gt 0) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly and was not restarted for the second sweep') }
+    if ($Console.EndedAgain) { return (New-Proof $false 'NOT PROVEN - Outlook ended again while the sweep after the restart ran') }
+    $ended = ((Get-FactCount $Console.OutlookEnds) -gt 0 -or $Crashes -gt 0)
+    if ($ended -and -not $Console.LedgerAfterRestart) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook') }
+    $text = "PROVEN - 0 left in every store after the folders' sweep, and no item of this run still open by its EntryID (as many as $($Console.LedgerLookedUp) looked up in one sweep; $($Console.LedgerFound) found and $($Console.LedgerRemoved) removed by the ledger)"
+    if ($ended) { $text += ', swept again after Outlook restarted' }
+    return (New-Proof $true $text)
 }
 
 # The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite
@@ -1148,7 +1243,8 @@ function Get-LiveVerdict {
         [object] $Console,      # Read-ConsoleFacts's result, or $null
         [int]    $Crashes,      # OUTLOOK.EXE crash events during the run; -1 when they could not be read
         [object] $SuiteExit,    # dotnet test's exit code, or $null when unknown
-        [bool]   $Narrowed      # -Filter or -FilterSuffix was given
+        [bool]   $Narrowed,     # -Filter or -FilterSuffix was given
+        [bool]   $HasLedger = $false  # the commit under test has the artifact ledger (stream K2, question 9 (a))
     )
     if ($Stage -eq 'BUILD') { return [pscustomobject]@{ Verdict = 'BUILD'; Why = $StageWhy } }
     if ($Stage -eq 'INFRA') {
@@ -1165,9 +1261,15 @@ function Get-LiveVerdict {
     if ($Crashes -gt 0) { $why += "OUTLOOK.EXE crashed $Crashes time(s) during the run" }
     if ($null -ne $Console -and $null -ne $Console.ArtifactsLeft -and $Console.ArtifactsLeft -gt 0) { $why += "an artifact sweep reported $($Console.ArtifactsLeft) tagged artifact(s) left in a store" }
     if ($null -ne $Console -and $null -ne $Console.Tripwire -and $Console.Tripwire -gt 0) { $why += "the count tripwire's post-run census reported $($Console.Tripwire) failure(s)" }
+    if ($null -ne $Console -and $null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { $why += "the ledger sweep found $($Console.LedgerLeft) item(s) of this run still open by their EntryID" }
+    if ($null -ne $Console -and (Get-FactCount $Console.LedgerRefusals) -gt 0) { $why += "the ledger sweep refused: $(@($Console.LedgerRefusals)[0])" }
+    if ($null -ne $Console -and (Get-FactCount $Console.NotRestarted) -gt 0) { $why += 'Outlook ended unexpectedly and was not restarted for the second sweep' }
+    if ($null -ne $Console -and $Console.EndedAgain) { $why += 'Outlook ended again while the sweep after the restart ran' }
+    if ($null -ne $Console -and (Get-FactCount $Console.OutlookEnds) -gt 0 -and -not $Console.LedgerAfterRestart) { $why += 'Outlook ended unexpectedly and no sweep ran in a restarted Outlook' }
     if (-not $Narrowed) {
         if ($null -eq $Console -or -not $Console.SweepRan) { $why += 'no artifact sweep ran - zero tagged artifacts was not proven' }
         if ($null -eq $Console -or $null -eq $Console.Tripwire) { $why += "the count tripwire's post-run census never reported" }
+        if ($HasLedger -and ($null -eq $Console -or -not $Console.LedgerSwept)) { $why += 'no ledger sweep ran - no item of this run was looked up by its EntryID' }
     }
     if ($notPassed -eq 0 -and $null -ne $SuiteExit -and [int]$SuiteExit -ne 0) { $why += "dotnet test exited $SuiteExit although every test in the TRX file passed - a fixture, the census or the run itself failed (console.txt)" }
     if ($why.Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = ($why -join '; ') } }
@@ -1190,12 +1292,18 @@ function New-LiveRunSummary {
         [System.Collections.IDictionary] $Checkpoints,
         [System.Collections.IDictionary] $Timings,
         [string] $Results,
-        [System.Collections.IDictionary] $CrashDumps
+        [System.Collections.IDictionary] $CrashDumps,
+        [bool]   $HasLedger = $false
     )
     $suite = $null; $failed = @(); $skipped = @()
     if ($null -ne $Trx) { $suite = $Trx.Counts; $failed = @($Trx.Failed); $skipped = @($Trx.Skipped) }
     $proved = @(); $sweepRan = $false; $left = $null; $tripwire = $null
-    if ($null -ne $Console) { $proved = @($Console.ProvedNothing); $sweepRan = $Console.SweepRan; $left = $Console.ArtifactsLeft; $tripwire = $Console.Tripwire }
+    $ledger = [ordered]@{ inCommit = $HasLedger; swept = $false; leftOpenByEntryId = $null; lookedUpInOneSweep = 0; found = 0; removed = 0; sweptAfterRestart = $false; refusals = @(); outlookEndedUnexpectedly = @(); notRestarted = @() }
+    if ($null -ne $Console) {
+        $proved = @($Console.ProvedNothing); $sweepRan = $Console.SweepRan; $left = $Console.ArtifactsLeft; $tripwire = $Console.Tripwire
+        $ledger = [ordered]@{ inCommit = $HasLedger; swept = [bool]$Console.LedgerSwept; leftOpenByEntryId = $Console.LedgerLeft; lookedUpInOneSweep = $Console.LedgerLookedUp; found = $Console.LedgerFound; removed = $Console.LedgerRemoved; sweptAfterRestart = [bool]$Console.LedgerAfterRestart; refusals = @($Console.LedgerRefusals); outlookEndedUnexpectedly = @($Console.OutlookEnds); notRestarted = @($Console.NotRestarted) }
+    }
+    $proof = Get-ArtifactProof $Console $Crashes $HasLedger
     $crashValue = $null
     if ($Crashes -ge 0) { $crashValue = $Crashes }
     return [ordered]@{
@@ -1212,7 +1320,7 @@ function New-LiveRunSummary {
         failed         = $failed
         skipped        = $skipped
         provedNothing  = [ordered]@{ count = $proved.Count; lines = $proved }
-        artifacts      = [ordered]@{ sweepRan = $sweepRan; leftInAStore = $left; proven = ($sweepRan -and $null -ne $left -and $left -eq 0) }
+        artifacts      = [ordered]@{ sweepRan = $sweepRan; leftInAStore = $left; proven = $proof.Proven; proof = $proof.Text; ledger = $ledger }
         tripwire       = [ordered]@{ reported = ($null -ne $tripwire); failures = $tripwire }
         outlookCrashes = $crashValue
         crashDumps     = $CrashDumps
@@ -1567,6 +1675,82 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no sweep is unknown, not zero' @('False', 'True') @($silent.SweepRan, ($null -eq $silent.ArtifactsLeft))
     Assert-SelfTestEqual 'no census is unknown, not zero' $true ($null -eq $silent.Tripwire)
 
+    Write-Host '== console.txt in two encodings at once (stream K2, question 9 (a)) =='
+    $ansi = [System.Text.Encoding]::ASCII
+    $utf16 = [System.Text.Encoding]::Unicode
+    $huntLines = 'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone' + "`r`n" + 'sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n"
+    [byte[]] $mixed = $ansi.GetBytes("HUNT-OFFICE Platform = x64`r`n") + $utf16.GetBytes($huntLines) + $ansi.GetBytes("HUNT-ROUND 1`r`nHUNT-ROUNDS 1`r`n")
+    Assert-SelfTestEqual 'read as UTF-8, as before, the suite''s lines of a hunt''s console match nothing' $false (Read-ConsoleFacts ([System.Text.Encoding]::UTF8.GetString($mixed))).SweepRan
+    $mixedText = ConvertFrom-ConsoleBytes $mixed
+    $mixedFacts = Read-ConsoleFacts $mixedText
+    Assert-SelfTestEqual 'decoded, the sweep and its count are read' @('True', '0') @($mixedFacts.SweepRan, $mixedFacts.ArtifactsLeft)
+    Assert-SelfTestEqual 'and the ANSI lines around them still are' @('1', 'True') @([regex]::Matches($mixedText, '(?m)^HUNT-ROUNDS (\d+)')[0].Groups[1].Value, $mixedText.Contains('HUNT-OFFICE Platform = x64'))
+    [byte[]] $whole = [byte[]](0xFF, 0xFE) + $utf16.GetBytes('sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n" + 'caf' + [char]0xE9 + "`r`n")
+    Assert-SelfTestEqual 'a whole run''s file, UTF-16 with its BOM, is read as that, every character kept' @('0', 'True') @((Read-ConsoleFacts (ConvertFrom-ConsoleBytes $whole)).ArtifactsLeft, (ConvertFrom-ConsoleBytes $whole).Contains('caf' + [char]0xE9))
+    Assert-SelfTestEqual 'a UTF-8 file with its BOM is read as that' 'sweep[a]: taggedArtifacts=3' (ConvertFrom-ConsoleBytes ([byte[]](0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::UTF8.GetBytes('sweep[a]: taggedArtifacts=3')))
+    Assert-SelfTestEqual 'nothing is empty' '' (ConvertFrom-ConsoleBytes ([byte[]]@()))
+    Assert-SelfTestEqual 'the run reads its console through the decoder, for the facts, the rounds and the Office lines' $true ($runCode.Contains('$consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText') -and $runCode.Contains("[regex]::Matches(`$consoleText, '(?m)^HUNT-ROUNDS") -and $runCode.Contains('$huntOffice = Read-HuntOffice $consoleText'))
+
+    Write-Host '== the artifact ledger''s lines (stream K2, question 9 (a)) =='
+    $ledgerClean = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        'ledger after the folders were swept: 52 item(s) of this run recorded by EntryID in 1 store(s); 0 record(s) not taken - no store, or no marker of 12 characters or more',
+        '[xUnit.net 00:08:10.68]     ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        '    ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store'
+    )) -join "`r`n")
+    Assert-SelfTestEqual 'a clean ledger sweep is read' @('True', '0', '52', '0', 'False', '0', '0') @($ledgerClean.LedgerSwept, $ledgerClean.LedgerLeft, $ledgerClean.LedgerLookedUp, $ledgerClean.LedgerFound, $ledgerClean.LedgerAfterRestart, @($ledgerClean.OutlookEnds).Count, @($ledgerClean.NotRestarted).Count)
+    $ledgerCrash = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'ComposeSurface': pid 6068 with exit code 0xC0000005 - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook ended unexpectedly: 301 looked up by EntryID, 1 found, 1 removed, 0 refused, 0 still in the store',
+        'ledger sweep[tier@vm.invalid] after Outlook restarted: 301 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store'
+    )) -join "`n")
+    Assert-SelfTestEqual 'an unexpected end, the item the tables missed removed, and the sweep after the restart are read' @('1', '1', '1', 'True', '301', 'False') @(@($ledgerCrash.OutlookEnds).Count, $ledgerCrash.LedgerFound, $ledgerCrash.LedgerRemoved, $ledgerCrash.LedgerAfterRestart, $ledgerCrash.LedgerLookedUp, $ledgerCrash.EndedAgain)
+    $ledgerLeftOpen = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        'ledger sweep[tier@vm.invalid] after the folders were swept: 9 looked up by EntryID, 2 found, 0 removed, 2 refused, 2 STILL IN THE STORE',
+        "LEDGER SWEEP: 2 item(s) this run recorded still open by their EntryID in 'tier@vm.invalid' after the folders were swept (2 refused for want of the tag and a marker they were recorded with, 0 purge(s) failed). The live tier must end with none anywhere (mailbox-safety rule 4) - check the store by hand before running again."
+    )) -join "`n")
+    Assert-SelfTestEqual 'an item still open by its EntryID is read, in capitals, and its refusal' @('2', '1') @($ledgerLeftOpen.LedgerLeft, @($ledgerLeftOpen.LedgerRefusals).Count)
+    $ledgerNoRestart = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'Phase2': pid 77 (its exit code not read) - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook ended unexpectedly: 3 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        "OUTLOOK NOT RESTARTED after it ended unexpectedly in the collection 'Phase2': the stop stood aside for a person at the keyboard - zero artifacts is not proven"
+    )) -join "`n")
+    Assert-SelfTestEqual 'an Outlook not restarted is read' @('1', 'False') @(@($ledgerNoRestart.NotRestarted).Count, $ledgerNoRestart.LedgerAfterRestart)
+    $ledgerEndless = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'Phase2': pid 77 with exit code 0xC0000005 - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook restarted: 3 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        "OUTLOOK ENDED UNEXPECTEDLY AGAIN while the run's items were swept after the restart, in the collection 'Phase2': pid 81 with exit code 0xC0000005 - zero artifacts is not proven"
+    )) -join "`n")
+    Assert-SelfTestEqual 'an Outlook that ended during the sweep after the restart is read' 'True' $ledgerEndless.EndedAgain
+    $sweepCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactSweep.cs'))
+    $ledgerCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactLedger.cs'))
+    Assert-SelfTestEqual 'the lines read here are the ones the suite writes' $true ($sweepCs.Contains('public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";') -and $sweepCs.Contains('public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";') -and $sweepCs.Contains('OutlookEndedUnexpectedly + " AGAIN while') -and $sweepCs.Contains('"LEDGER SWEEP: ') -and $ledgerCs.Contains('public const string AfterRestart = "after Outlook restarted";') -and $ledgerCs.Contains('public const string StillThere = "STILL IN THE STORE";') -and $ledgerCs.Contains('" looked up by EntryID, " + Number(Found) + " found, " + Number(Removed) + " removed, "') -and $ledgerCs.Contains('+ Number(Refused) + " refused, " + Number(Still) + " " + (Still > 0 ? StillThere : "still in the store")') -and $ledgerCs.Contains('string line = "ledger sweep[" + Store + "] " + Stage + ": "') -and $ledgerCs.Contains('return "LEDGER SWEEP: "'))
+
+    Write-Host '== PROVEN (stream K2, question 9 (a)) =='
+    Assert-SelfTestEqual 'a commit without the ledger is proven by the folders'' sweep alone, as before' @('True', 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $false).Proven, (Get-ArtifactProof $clean 0 $false).Text)
+    Assert-SelfTestEqual 'with the ledger in the commit and no ledger sweep: not proven' @('False', 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $true).Proven, (Get-ArtifactProof $clean 0 $true).Text)
+    Assert-SelfTestEqual 'a clean ledger sweep proves it' @('True', 'PROVEN - 0 left in every store after the folders'' sweep, and no item of this run still open by its EntryID (as many as 52 looked up in one sweep; 0 found and 0 removed by the ledger)') @((Get-ArtifactProof $ledgerClean 0 $true).Proven, (Get-ArtifactProof $ledgerClean 0 $true).Text)
+    Assert-SelfTestEqual 'an unexpected end with the sweep after the restart proves it, and says so' @('True', 'True') @((Get-ArtifactProof $ledgerCrash 1 $true).Proven, (Get-ArtifactProof $ledgerCrash 1 $true).Text.EndsWith(', swept again after Outlook restarted'))
+    Assert-SelfTestEqual 'an item still open: not proven' 'False' (Get-ArtifactProof $ledgerLeftOpen 0 $true).Proven
+    Assert-SelfTestEqual 'Outlook not restarted: not proven' @('False', 'NOT PROVEN - Outlook ended unexpectedly and was not restarted for the second sweep') @((Get-ArtifactProof $ledgerNoRestart 0 $true).Proven, (Get-ArtifactProof $ledgerNoRestart 0 $true).Text)
+    Assert-SelfTestEqual 'an Outlook that ended again: not proven' 'False' (Get-ArtifactProof $ledgerEndless 0 $true).Proven
+    Assert-SelfTestEqual 'a crash the runner counted with no sweep after a restart: not proven, though the suite saw no end' @('False', 'NOT PROVEN - Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook') @((Get-ArtifactProof $ledgerClean 1 $true).Proven, (Get-ArtifactProof $ledgerClean 1 $true).Text)
+    Assert-SelfTestEqual 'unreadable crash events decide nothing' 'True' (Get-ArtifactProof $ledgerClean -1 $true).Proven
+    Assert-SelfTestEqual 'a tagged item left by the folders'' sweep: not proven' 'False' (Get-ArtifactProof $dirty 0 $true).Proven
+    Assert-SelfTestEqual 'no console: not proven' 'False' (Get-ArtifactProof $null 0 $true).Proven
+    Assert-SelfTestEqual 'a fact an older reader did not have counts none, where @() would count one' @(0, 0, 2) @((Get-FactCount $null), (Get-FactCount @()), (Get-FactCount @('a', 'b')))
+    Assert-SelfTestEqual 'the run asks git whether the commit under test has the ledger' $true ($runCode.Contains('& git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs"') -and $runCode.Contains('$hasLedger = ($LASTEXITCODE -eq 0)'))
+    Assert-SelfTestEqual 'and the verdict, the green checkpoint, the summary, summary.json and the Exchange marker ledger are told' $true ($runCode.Contains('$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger') -and $runCode.Contains('(Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq ''PASS''') -and $runCode.Contains('$artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text') -and $runCode.Contains('-CrashDumps $crashDumpState -HasLedger $hasLedger') -and $runCode.Contains('$ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven'))
+
     Write-Host '== the verdict =='
     Assert-SelfTestEqual 'green tests and clean proofs are PASS' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false).Verdict
     Assert-SelfTestEqual 'a failed test is FAIL' 'FAIL' (Get-LiveVerdict '' '' $trx $clean 0 1 $false).Verdict
@@ -1577,6 +1761,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a non-zero dotnet exit over a green TRX is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 1 $false).Verdict
     Assert-SelfTestEqual 'an unknown dotnet exit decides nothing' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 $null $false).Verdict
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL' 'FAIL' (Get-LiveVerdict '' '' $empty $clean 0 0 $true).Verdict
+    Assert-SelfTestEqual 'an item of the run still open by its EntryID fails even a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerLeftOpen 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'an Outlook not restarted for the second sweep fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerNoRestart 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'an Outlook that ended again fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerEndless 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'a full run of a commit with the ledger and no ledger sweep is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 0 $false $true).Verdict
+    Assert-SelfTestEqual 'and of a commit without it is judged as before' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false $false).Verdict
+    Assert-SelfTestEqual 'a full run with a clean ledger sweep is PASS' 'PASS' (Get-LiveVerdict '' '' $green $ledgerClean 0 0 $false $true).Verdict
+    Assert-SelfTestEqual 'and with an unexpected end swept again after the restart too' 'PASS' (Get-LiveVerdict '' '' $green $ledgerCrash 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'no TRX after the suite ran is FAIL' 'FAIL' (Get-LiveVerdict '' '' $null $clean 0 0 $false).Verdict
     Assert-SelfTestEqual 'unreadable crash events do not fail a green run' 'PASS' (Get-LiveVerdict '' '' $green $clean -1 0 $false).Verdict
     Assert-SelfTestEqual 'a stage that broke is BUILD' 'BUILD' (Get-LiveVerdict 'BUILD' 'the payload did not build' $null $null -1 $null $false).Verdict
@@ -1612,6 +1803,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one skipped test is still an array' $true ($json -match '"skipped":\s*\[')
     Assert-SelfTestEqual 'the PROVED NOTHING lines are an array' $true ($json -match '"lines":\s*\[')
     Assert-SelfTestEqual 'the verdict, exit code and proofs round-trip' @('FAIL', '1', 'True', 'True') @($back.verdict, $back.exitCode, $back.artifacts.proven, $back.tripwire.reported)
+    $withLedger = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $ledgerCrash 1 0 $true $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Unindexed3' -Filter 'f' -Narrowed $true -Trx $green -Console $ledgerCrash -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -HasLedger $true) | ConvertTo-Json -Depth 8
+    $ledgerBack = ($withLedger | ConvertFrom-Json).artifacts
+    Assert-SelfTestEqual 'summary.json says what the ledger proved (stream K2, question 9 (a))' @('True', 'True', 'True', '1', '1', '0') @($ledgerBack.proven, $ledgerBack.ledger.inCommit, $ledgerBack.ledger.sweptAfterRestart, $ledgerBack.ledger.removed, @($ledgerBack.ledger.outlookEndedUnexpectedly).Count, $ledgerBack.ledger.leftOpenByEntryId)
+    Assert-SelfTestEqual 'and its lists are arrays at every length' $true ($withLedger -match '"outlookEndedUnexpectedly":\s*\[' -and $withLedger -match '"notRestarted":\s*\[' -and $withLedger -match '"refusals":\s*\[')
     Assert-SelfTestEqual 'durations read as minutes and seconds' @('59 s', '1 m 00 s', '40 m 59 s') @((Format-Seconds 59.4), (Format-Seconds 60), (Format-Seconds 2459.9))
     $withDump = New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $clean 1 0 $false) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $green -Console $clean -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -CrashDumps ([ordered]@{ armed = $true; files = @([ordered]@{ name = 'OUTLOOK.EXE.4242.dmp'; fetched = $true }) })
     $dumpJson = $withDump | ConvertTo-Json -Depth 8
@@ -2012,6 +2207,10 @@ if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK inst
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve '$Ref' to a commit in $repo - $sha" }
 $subject = (@(Invoke-NativeCommand { & git -C $repo log -1 --format=%s $sha 2>&1 }) | Out-String).Trim()
+# Stream K2, question 9 (a): whether the commit under test has the artifact ledger, whose sweep by EntryID PROVEN then
+# takes, and a whole run must show (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged as before.
+Invoke-NativeCommand { & git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs" 2>&1 } | Out-Null
+$hasLedger = ($LASTEXITCODE -eq 0)
 $dirtyCount = 0
 if ($Ref -eq 'HEAD') { $dirtyCount = @(Invoke-NativeCommand { & git -C $repo status --porcelain 2>&1 } | Where-Object { $_ }).Count }
 if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\guest-live-runs' }
@@ -2646,11 +2845,12 @@ exit `$LASTEXITCODE
     }
     elseif ($trxFile) { $trx = ConvertFrom-TrxText ([System.IO.File]::ReadAllText($trxFile.FullName)) }
     $consoleFile = Get-ChildItem -LiteralPath $resultsDir -Filter 'console.txt' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($consoleFile) { $consoleFacts = Read-ConsoleFacts ([System.IO.File]::ReadAllText($consoleFile.FullName)) }
+    $consoleText = $null
+    if ($consoleFile) { $consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText }
     if ($HuntFirstChance -and $consoleFile) {
-        $hr = @([regex]::Matches([System.IO.File]::ReadAllText($consoleFile.FullName), '(?m)^HUNT-ROUNDS (\d+)'))
+        $hr = @([regex]::Matches($consoleText, '(?m)^HUNT-ROUNDS (\d+)'))
         if ($hr.Count -gt 0) { $huntRoundsRun = [int]$hr[$hr.Count - 1].Groups[1].Value }
-        $huntOffice = Read-HuntOffice ([System.IO.File]::ReadAllText($consoleFile.FullName))
+        $huntOffice = Read-HuntOffice $consoleText
     }
     if ($HuntFirstChance) {
         $firstChanceLog = Get-ChildItem -LiteralPath $resultsDir -Filter 'first-chance.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -2670,14 +2870,15 @@ exit `$LASTEXITCODE
     if ($facts.Exchange) {
         # Clean when a sweep ran and left nothing this run is answerable for - its own items and the
         # priors it was handed are then gone, and the ledger stops handing them on.
-        $ledgerOutcome = ($null -ne $consoleFacts -and $consoleFacts.SweepRan -and $null -ne $consoleFacts.ArtifactsLeft -and $consoleFacts.ArtifactsLeft -eq 0)
+        # Since stream K2's question 9 (a), on a commit with the artifact ledger, its sweep by EntryID must have left nothing too.
+        $ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
     }
     if ($suiteSeconds -ge ($RunTimeoutMinutes * 60 - 60)) { $stage = 'INFRA'; $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes" }
 
     # ---- GREEN CHECKPOINT, when asked and earned.
-    if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed).Verdict -eq 'PASS') {
+    if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
         $freeGb = [math]::Round((Get-PSDrive -Name E -ErrorAction SilentlyContinue).Free / 1GB, 1)
         if ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
         else {
@@ -2757,9 +2958,9 @@ finally {
 }
 
 # ---- REPORT.
-$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed
+$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger
 $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
-$summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState
+$summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
 $summary['signatureSettings'] = $signatureSettingsState
@@ -2793,8 +2994,7 @@ if ($null -ne $trx) {
 }
 else { $lines.Add('suite      no TRX file') }
 if ($null -ne $consoleFacts) {
-    $artifactText = 'NOT PROVEN - no artifact sweep ran in this selection'
-    if ($consoleFacts.SweepRan) { $artifactText = "most left in a store after a sweep: $($consoleFacts.ArtifactsLeft)" }
+    $artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text
     $censusText = 'NOT REPORTED'
     if ($null -ne $consoleFacts.Tripwire) { $censusText = "$($consoleFacts.Tripwire) failure(s)" }
     $lines.Add("safety     artifacts: $artifactText; tripwire census: $censusText; PROVED NOTHING: $(@($consoleFacts.ProvedNothing).Count)")
