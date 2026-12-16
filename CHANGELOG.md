@@ -372,16 +372,18 @@ its mailbox tests on, and change nothing you install.
   the run's items still open by their EntryID where the census lists fewer. Run on 2026-12-16
   against one product, master `ff3c2bfa`, on the two guest copies that had stayed clean without a
   signature, all eight runs that read each draft after each call crashed Outlook, with the update
-  changing only the body too and with the signature without its picture, while 14,519 calls made the
-  way an agent makes them, a signature on the reply and the forward, the update changing only the
-  body and nothing read, crashed nothing, 4,267 of them with each draft displayed. All ten dumps,
-  these eight and the two of 2026-12-15, show Outlook releasing an inspector at a client's request
-  and that release crashing it; the six that can name the client name the product's own thread, at a
-  time that fits the update's release of its inspector (runbook section 4.15). After a crash the hub
-  had lost the leg's newest drafts for good; in the three legs that crashed within 31 s and were
-  looked up by EntryID, the source opened while no folder's table listed it, so the sweep reported
-  zero with a tagged item in the store, and in the two that then restarted Outlook, the new Outlook
-  listed it and the sweep took it.
+  changing only the body too and with the signature without its picture; without the signature that
+  loop made 1,931 calls with no crash, and 14,519 calls made the way an agent makes them, a
+  signature on the reply and the forward, the update changing only the body and nothing read,
+  crashed nothing, 4,267 of them with each draft displayed and its window closed before the next
+  call. An update while the draft's window is still open, the tools' default flow, was not run. All
+  ten dumps, these eight and the two of 2026-12-15, show Outlook releasing an inspector at a
+  client's request and that release crashing it; the six that can name the client name the product's
+  own thread, at a time that fits the update's release of its inspector (runbook section 4.15).
+  After a crash the hub had lost the leg's newest drafts for good; in the three legs that crashed
+  within 31 s and were looked up by EntryID, the source opened while no folder's table listed it, so
+  the sweep reported zero with a tagged item in the store, and in the two that then restarted
+  Outlook, the new Outlook listed it and the sweep took it.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
