@@ -156,6 +156,12 @@ public static class LiveOutlookRestart
         ArgumentException.ThrowIfNullOrWhiteSpace(scenario);
         ArgumentNullException.ThrowIfNull(log);
 
+        // Stream K2, question 9 (a): the OUTLOOK.EXE processes a rung below ends are noted as ended on purpose, so that the
+        // end of the collection does not take them for a crash (LiveOutlookCrashWatch). One that ended by itself - before
+        // the first rung, or while the S7 counts were read - is not noted: nothing here says it did not crash.
+        // Stopped(), at the end of this method, notes them.
+        IReadOnlyList<int> running = OutlookProcessIds();
+
         // An Outlook already on its way out is given a moment to finish, so nothing below attaches to - or, in a
         // race, starts a new Outlook on top of - an instance that is ending by itself. One that does end is settled
         // like any rung's, so the caller's next start does not land on its heels: in the Q149 smoke of 2026-11-18 a
@@ -232,7 +238,7 @@ public static class LiveOutlookRestart
 
             if (Ended(RungBudget, "WM_CLOSE to its " + visible.Count.ToString(CultureInfo.InvariantCulture) + " visible window(s)", log))
             {
-                return true;
+                return Stopped();
             }
         }
 
@@ -243,7 +249,7 @@ public static class LiveOutlookRestart
             int closed = CloseHiddenExplorers(log);
             if (closed > 0 && Ended(RungBudget, "its " + closed.ToString(CultureInfo.InvariantCulture) + " hidden Explorer(s) were closed", log))
             {
-                return true;
+                return Stopped();
             }
 
             // 3. A window-less Outlook a client still holds: one Explorer shown and closed like a user's.
@@ -260,7 +266,7 @@ public static class LiveOutlookRestart
                     WindowProbe.PostClose(shown);
                     if (Ended(RungBudget, "WM_CLOSE to the one Explorer shown on the hub", log))
                     {
-                        return true;
+                        return Stopped();
                     }
                 }
             }
@@ -276,7 +282,14 @@ public static class LiveOutlookRestart
                 + "shown for it and Application.Quit() - it was NOT killed, and nothing that needs it ended can go on.");
         }
 
-        return true;
+        return Stopped();
+
+        // At the end, so that the method's own returns come first in its text, as T1 LiveOutlookRestartTests reads them.
+        bool Stopped()
+        {
+            LiveOutlookCrashWatch.EndedOnPurpose(running.Except(OutlookProcessIds()));
+            return true;
+        }
     }
 
     /// <summary>
@@ -339,6 +352,10 @@ public static class LiveOutlookRestart
         // The window is up before the stores are; one store read through a short-lived client proves the object model answers.
         _ = ReadSafetyCounts();
         coldStart?.Ready();
+
+        // Stream K2, question 9 (a): the new OUTLOOK.EXE is watched from here on, so that an end other than through Stop is
+        // seen - after the cold start's last milestone, so that the watch costs that measurement nothing.
+        LiveOutlookCrashWatch.Observe();
         Thread.Sleep(3000);
     }
 

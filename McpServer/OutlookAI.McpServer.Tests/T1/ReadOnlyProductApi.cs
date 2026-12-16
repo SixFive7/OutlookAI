@@ -159,6 +159,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.ListFolders"] = "the list_folders tool: reads a folder tree",
         ["OutlookAI.Core.Services.MailService.FindFolder"] = "the find_folder tool: walks folder trees by reading them and returns candidates; it never acts (Q136 (ii))",
         ["OutlookAI.Core.Services.MailService.Health"] = "the outlook_health tool: reads state; its audit check opens the log for append and writes nothing",
+        ["OutlookAI.Core.Com.OutlookProcesses.InThisSession"] =
+            "lists this Windows session's OUTLOOK.EXE processes (Process.GetProcessesByName and each one's session id); the "
+            + "live tier's watch on Outlook holds them to read their exit codes (stream K2, question 9 (a)) and touches no mail",
     };
 
     /// <summary>
@@ -235,6 +238,21 @@ internal static class ReadOnlyProductApi
         ["McpStdioClient.DescribeAuditLogContact"] =
             "compares the tool name with 'discard_draft' to REFUSE, before sending, a call the server would answer by "
             + "writing its real audit log (Q86); the client never sends it",
+    };
+
+    /// <summary>
+    /// Calls inside the test assembly the walk does not follow, keyed by the analyzer's own description of the caller and
+    /// of the callee (<c>Type.Member|Type.Member</c>): each callee returns first, before it can reach any write, on a
+    /// machine whose profile refuses every write - the machine a <c>Writes=Nothing</c> test is for. Each reason names the
+    /// gate, and <c>ReadOnlyLiveTestTests.EveryGatedTestCall_PointsAtRealCode_AndItsGateComesFirst</c> holds it there.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> GatedTestCalls = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["LiveStoreCountTripwire.CollectionFinished|LiveArtifactSweep.AtCollectionEnd"] =
+            "the end of every collection (stream K2, question 9 (a)): the run's items swept by tag and by the EntryIDs the "
+            + "ledger recorded, and after an unexpected end of Outlook a restart and a second sweep. It returns before all of "
+            + "that when LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile) - where no test wrote and no Outlook is "
+            + "restarted",
     };
 
     /// <summary>The key a product member is listed under: its type's full name, a dot, its name.</summary>

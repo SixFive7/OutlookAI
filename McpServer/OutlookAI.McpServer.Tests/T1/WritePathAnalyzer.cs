@@ -150,6 +150,13 @@ internal static class WritePathAnalyzer
                     return;
                 }
 
+                // A reviewed call whose callee returns first on a machine that refuses every write: not followed from
+                // that caller alone (ReadOnlyProductApi.GatedTestCalls).
+                if (ReadOnlyProductApi.GatedTestCalls.ContainsKey(Describe(caller) + "|" + Describe(target)))
+                {
+                    return;
+                }
+
                 Enqueue(target, caller);
                 foreach (MethodBase implementation in ImplementationsOf(target))
                 {

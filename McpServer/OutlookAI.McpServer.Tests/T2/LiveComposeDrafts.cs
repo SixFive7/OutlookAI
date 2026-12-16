@@ -44,12 +44,16 @@ public sealed class Q149Run
         return LiveOutlookTestMailer.TaggedSubject(Marker, "q149 " + label);
     }
 
-    /// <summary>Records an EntryID as one this run created, so it may later be changed or deleted.</summary>
+    /// <summary>
+    /// Records an EntryID as one this run created, so it may later be changed or deleted - and in the ledger
+    /// (<see cref="LiveArtifactLedger"/>), whose sweep looks it up by that EntryID at the run's end.
+    /// </summary>
     public void Allow(string? entryId)
     {
         if (!string.IsNullOrWhiteSpace(entryId))
         {
             _created[entryId!] = 0;
+            LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.Allow");
         }
     }
 
@@ -57,7 +61,9 @@ public sealed class Q149Run
     /// The EntryIDs of the drafts the hunt's loop made, each once, in the order it made them - held in memory for the
     /// teardown's look after a crash at which of them the store still has (stream K2, question 7 (a), point 6), and
     /// written nowhere. Not an allowlist: nothing changes or deletes an item because it is here, and the loop deletes
-    /// each draft by its EntryID, the tag and the marker as soon as it is done with it.
+    /// each draft by its EntryID, the tag and the marker as soon as it is done with it. Each is in the ledger too
+    /// (<see cref="RecordLoopDraft"/>), whose sweep at the run's end removes one the store still holds by its EntryID, the
+    /// tag and this run's marker (question 9 (a)).
     /// </summary>
     public IReadOnlyList<string> LoopDrafts
     {
@@ -85,6 +91,8 @@ public sealed class Q149Run
                 _loopDrafts.Add(entryId!);
             }
         }
+
+        LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.RecordLoopDraft");
     }
 
     /// <summary>Writes one attempt line, to the test output and the console capture both.</summary>
