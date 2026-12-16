@@ -6071,6 +6071,34 @@ before the leg ended, at 17:13:13. That start was the slowest of the run: 34 s u
 reply. No draft of the loop depends on the date: each is a reply or a forward of the one mail the leg sent itself,
 deleted as soon as it is made.
 
+**With the signature on both drafts and the tested add-in loaded, it crashed nothing in 251 cold starts - 2026-12-16**
+(the coordinator's decision). The 100 starts above made their drafts with `signature: null`, the hub's effective
+default, and the hub has no default signature on these guests, so they carried none; a person's account usually has
+one, and the product inserts it through the same code as a named one - `DecideSignature`, then `ReviseHeldDocument` and
+`ComposeDocument.ApplySignature` - except that a default is left out where Outlook injected one itself or its file is
+missing (read in the code, not measured with a real default). So `-HuntVariant ColdStarts -HuntSignature -WithAddIn
+-HuntFirstChance` named the run's test signature, with its picture, on each start's reply and forward, took whether
+each came back signed from the product's answer alone, nothing of the test's opening the draft between its calls, and
+read after the drafts whether OutlookAI's add-in was connected. Runs `20261216-094456-indexed-552bd8b7214c` (three legs
+of 20 minutes), `20261216-094457-unindexed-552bd8b7214c` (the same; its second leg refused to start, below) and
+`20261216-103911-unindexed-dd58d584cd6e` (two legs of 10 minutes) made 251 starts: 122 on `OutlookAI-Indexed`, 129 on
+`OutlookAI-Unindexed3`, each a new OUTLOOK.EXE with `-Embedding` and no visible window. The product promoted every
+reply, 251 of 251, and made every forward after it through the direct route; all 502 drafts came back signed, none
+failed, and the commit under test's add-in was connected in all 251 Outlooks. The debugger, on all 274 OUTLOOK.EXE
+processes of the three runs, saw no access violation and wrote no dump; 271 exited with 0 and the last of each run was
+detached when it ended. Outlook threw 526 .NET exceptions, about two a process, the add-in's. Outlook answered in a
+median 1.85 to 1.88 s a leg, the promoted reply took a median 20.3 s, and the forward 0.43 to 0.45 s. Every run's
+artifacts were PROVEN. None in 251 puts the rate under about 1.2 in 100 starts (95 %), and with the 100 unsigned starts
+above, none in 351, under about 0.85 in 100. At the worst rate of the loops that promoted every draft, one crash in 47,
+251 starts with none would have a chance of about 1 in 220; at their best, one in 291, about 2 in 5.
+
+The second leg of `20261216-094457-unindexed-552bd8b7214c` refused to start: its count tripwire attached to the first
+leg's last window-less Outlook while that Outlook ended by itself, once the first leg's test host had let go, and the
+product said "Outlook exited while OutlookAI was waiting for it to finish starting". Since `dd58d584` a cold-start leg
+whose Outlook still runs ends with Outlook's window up again, through the shared graceful stop, and a windowed Outlook
+outlives the test host: the second leg of `20261216-103911-unindexed-dd58d584cd6e` found it, with its one visible
+window, and started.
+
 **A frozen clock jumped in every hunt that ran past 35 minutes.** The guest's clock left its frozen instant for the
 real date in the middle of all seven: `OutlookAI-Unindexed` and `OutlookAI-Unindexed3` (both `CP-18B-FROZEN-CLOCK`)
 about 36 minutes into the suite, at the same guest time, and `OutlookAI-Indexed` and `OutlookAI-Indexed3`

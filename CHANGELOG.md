@@ -450,9 +450,13 @@ its mailbox tests on, and change nothing you install.
   for the teardown and the ledger after a crash; and each start reads whether OutlookAI's add-in is
   connected in that Outlook. A cold-start leg ends with Outlook's window up again: a window-less
   Outlook ends by itself once its last client lets go, and the next round's fixture met one ending
-  and refused to start, in the second of three rounds of the first signed run. T1 `HuntPlanTests`
-  pins the switches, their refusals and the windows' line, and the runner's self-test pins their
-  lines in the suite script, their refusals and the order the run hands them over in.
+  and refused to start, in the second of three rounds of the first signed run. Run on 2026-12-16
+  with the tested commit's add-in, the signed cold starts crashed nothing: 251 starts, 122 on
+  `OutlookAI-Indexed` and 129 on `OutlookAI-Unindexed3`, each reply promoted, all 502 drafts signed
+  and the add-in connected in every Outlook, with no access violation on any of their 274
+  OUTLOOK.EXE processes. T1 `HuntPlanTests` pins the switches, their refusals and the windows' line,
+  and the runner's self-test pins their lines in the suite script, their refusals and the order the
+  run hands them over in.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
