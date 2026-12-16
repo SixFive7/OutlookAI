@@ -337,7 +337,11 @@ its mailbox tests on, and change nothing you install.
   EntryID the move gave, judged again and deleted. A store no test may delete from is never opened,
   and a store where nothing was recorded asks the write guard for nothing: the identity tests' store,
   granted drafts and deletes alone, refused the move asked of it and failed the proof of a clean
-  full tier on the indexed guest, with nothing recorded there. Each OUTLOOK.EXE is watched through a
+  full tier on the indexed guest. In that store a move is never asked for, and an item found outside
+  its Deleted Items is left where it is and counted, so the proof fails and names it; a delete there
+  would move it under an id nothing could follow. On a machine whose profile refuses every write,
+  the end of a collection sweeps and restarts nothing, which is what lets the static walk of the
+  read-only tests pass the tripwire's call to it as a reviewed exemption. Each OUTLOOK.EXE is watched through a
   process handle, and when one ends other than through the suite's own stop with an exit code other
   than 0, or one that cannot be read, in any collection, the run's items are swept at that
   collection's end, Outlook is restarted through the tested helper and they are swept again. An exit

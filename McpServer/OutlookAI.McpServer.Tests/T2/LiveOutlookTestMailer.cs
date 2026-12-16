@@ -1810,9 +1810,16 @@ public static class LiveOutlookTestMailer
             return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
         }
 
+        // A move is asked of the guard only where the allowlist grants one: the identity tests' store is granted drafts and
+        // deletes alone, and an item found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove).
+        bool mayMove = mayDelete && LiveStoreWriteGuard.Allowlist.IsAllowed(storeDisplayName, StoreWriteKind.Move);
         if (mayDelete)
         {
-            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
+            if (mayMove)
+            {
+                LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
+            }
+
             LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));
         }
 
@@ -1822,7 +1829,7 @@ public static class LiveOutlookTestMailer
             List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
             RunSta<object?>(() =>
             {
-                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, tally);
+                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, mayMove, tally);
                 return null;
             });
         }
@@ -1831,7 +1838,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
-    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, LedgerSweepTally tally)
+    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, bool mayMove, LedgerSweepTally tally)
     {
         dynamic app = CreateOutlookApplication();
         dynamic? ns = null;
@@ -1863,11 +1870,15 @@ public static class LiveOutlookTestMailer
                 }
 
                 tally.Found++;
-                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete);
+                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete, mayMove);
                 string? movedEntryId = null;
                 if (action == LedgerAction.Refuse)
                 {
                     tally.Refused++;
+                }
+                else if (action == LedgerAction.LeaveForWantOfAMove)
+                {
+                    tally.NotMoved++;
                 }
                 else if (action is LedgerAction.Delete or LedgerAction.MoveThenDelete)
                 {

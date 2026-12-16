@@ -159,12 +159,8 @@ public static class LiveOutlookRestart
         // Stream K2, question 9 (a): the OUTLOOK.EXE processes a rung below ends are noted as ended on purpose, so that the
         // end of the collection does not take them for a crash (LiveOutlookCrashWatch). One that ended by itself - before
         // the first rung, or while the S7 counts were read - is not noted: nothing here says it did not crash.
+        // Stopped(), at the end of this method, notes them.
         IReadOnlyList<int> running = OutlookProcessIds();
-        bool Stopped()
-        {
-            LiveOutlookCrashWatch.EndedOnPurpose(running.Except(OutlookProcessIds()));
-            return true;
-        }
 
         // An Outlook already on its way out is given a moment to finish, so nothing below attaches to - or, in a
         // race, starts a new Outlook on top of - an instance that is ending by itself. One that does end is settled
@@ -287,6 +283,13 @@ public static class LiveOutlookRestart
         }
 
         return Stopped();
+
+        // At the end, so that the method's own returns come first in its text, as T1 LiveOutlookRestartTests reads them.
+        bool Stopped()
+        {
+            LiveOutlookCrashWatch.EndedOnPurpose(running.Except(OutlookProcessIds()));
+            return true;
+        }
     }
 
     /// <summary>

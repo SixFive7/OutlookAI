@@ -79,6 +79,28 @@ public sealed class LiveArtifactLedgerTests
     }
 
     [Theory]
+    [InlineData(LedgerItemReading.NotFound, LedgerAction.NothingToDo)]
+    [InlineData(LedgerItemReading.InDeletedItems, LedgerAction.Delete)]
+    [InlineData(LedgerItemReading.Elsewhere, LedgerAction.LeaveForWantOfAMove)]
+    public void Decide_InAStoreGrantedDeletesButNoMove_DeletesOnlyInDeletedItems(LedgerItemReading reading, LedgerAction expected)
+    {
+        // The identity tests' store (2026-12-16): drafts and deletes, never a move.
+        Assert.Equal(expected, LedgerPurgePlan.Decide(reading, Tagged, new[] { Marker }, mayDelete: true, mayMove: false));
+        Assert.Equal(LedgerAction.Refuse, LedgerPurgePlan.Decide(reading == LedgerItemReading.NotFound ? LedgerItemReading.Elsewhere : reading, "untagged " + Marker, new[] { Marker }, mayDelete: true, mayMove: false));
+    }
+
+    [Fact]
+    public void TheLine_CountsWhatWasLeftForWantOfAMove_AndTheRefusalSaysSo()
+    {
+        LedgerSweepTally tally = new("identity@vm.invalid", mayDelete: true, LedgerSweepTally.AfterTheFolders) { LookedUp = 2, Found = 1, Still = 1, NotMoved = 1 };
+
+        Assert.Equal(
+            "ledger sweep[identity@vm.invalid] after the folders were swept: 2 looked up by EntryID, 1 found, 0 removed, 0 refused, 1 STILL IN THE STORE (1 left where they were, outside Deleted Items in a store granted no move)",
+            tally.Line());
+        Assert.Contains(", 1 left outside Deleted Items in a store granted no move). ", tally.Refusal(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("no tag at all " + Marker)]
     [InlineData("OutlookAI-McpTest without its brackets " + Marker)]
     [InlineData("[outlookai-mcptest] in another letter case " + Marker)]
@@ -317,6 +339,12 @@ public sealed class LiveArtifactLedgerTests
         string sweep = SourceText.CodeOnly(MailerBody(lines, "SweepLedgerEntries"));
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
+
+        // A move is asked of the guard only where the allowlist grants one.
+        Assert.True(
+            sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) >= 0
+                && sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) < sweep.IndexOf("StoreWriteKind.Move, nameof(SweepLedgerEntries)", StringComparison.Ordinal),
+            "the ledger purge asks the guard for a move in a store the allowlist grants none");
 
         // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
         int empty = sweep.IndexOf("if (entries.Count == 0)", StringComparison.Ordinal);
