@@ -102,6 +102,9 @@ $ErrorActionPreference = 'Stop'
 # THE GUARD, FIRST: this drives a mail account's setup, so only on a testbed guest.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
+# Connect-RunningOutlook, for the Verify step, is one of the helpers the scripts share, dot-sourced from
+# ScriptHelpers.ps1, which travels with the guest scripts (Q154).
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -576,8 +579,13 @@ if ($Step -eq 'Verify') {
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $seen = 'no Outlook to attach to'
     while ((Get-Date) -lt $deadline) {
-        $app = $null
-        try { $app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { $app = $null }
+        # The Outlook running in this session, through the Running Object Table and then its class factory, starting
+        # none (ScriptHelpers.ps1's Connect-RunningOutlook). Office enters the table only once its window has lost the
+        # focus, and this step asked the table alone until run 20261216-122146-exchange met MK_E_UNAVAILABLE for two
+        # minutes from an Outlook the runner had just started, up and answering behind another window.
+        $attach = Connect-RunningOutlook
+        $app = $attach.App
+        if ($null -eq $app -and $attach.Running) { $seen = "no Outlook to attach to: $($attach.Why)" }
         if ($null -ne $app) {
             try {
                 $ns = $app.Session
@@ -589,7 +597,7 @@ if ($Step -eq 'Verify') {
                     $cached = $false
                     $storeName = ''
                     if ($null -ne $store) { $cached = [bool]$store.IsCachedExchange; $storeName = [string]$store.DisplayName }
-                    $seen = ('account {0}: type {1}, ExchangeConnectionMode {2}, delivery store "{3}" cached={4}, profile "{5}"' -f $Account, [int]$a.AccountType, $mode, $storeName, $cached, $ns.CurrentProfileName)
+                    $seen = ('account {0}: type {1}, ExchangeConnectionMode {2}, delivery store "{3}" cached={4}, profile "{5}", attached through the {6}' -f $Account, [int]$a.AccountType, $mode, $storeName, $cached, $ns.CurrentProfileName, $(if ($attach.Via -eq 'ClassFactory') { 'class factory' } else { 'Running Object Table' }))
                     if ([int]$a.AccountType -eq 0 -and $cached -and @(500, 600, 700) -contains $mode) {
                         Write-Status 'SIGNED-IN' @($seen)
                         exit 0

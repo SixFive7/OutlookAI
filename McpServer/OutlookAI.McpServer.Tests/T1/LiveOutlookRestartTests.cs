@@ -235,6 +235,22 @@ public sealed class LiveOutlookRestartTests
         Assert.DoesNotContain("ArgumentList", start, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OutlookStartsInItsOwnFolder_NeverInTheTestHostsWhichTheNextSwapRenames()
+    {
+        // Run 20261216-112226 (Exchange VM): an Outlook a test had started ran in the test assembly's folder, under the
+        // guest's src, and was still running when the next run's swap came to rename src.
+        Assert.Equal(
+            @"C:\Program Files\Microsoft Office\root\Office16",
+            LiveOutlookRestart.StartFolder(@"C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE"));
+        Assert.Throws<InvalidOperationException>(() => LiveOutlookRestart.StartFolder(@"Office16\OUTLOOK.EXE"));
+
+        string start = SourceText.CodeOnly(SourceText.MemberBody(
+            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart.cs"));
+        Assert.Contains("WorkingDirectory = StartFolder(exe)", start, StringComparison.Ordinal);
+        Assert.DoesNotContain("CurrentDirectory", start, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Outlook", "\"Outlook\"")]
     [InlineData("Test Profile", "\"Test Profile\"")]
