@@ -3340,15 +3340,19 @@ its mailbox tests on, and change nothing you install.
   folder to start in, so Outlook ran in the test host's current folder: the test assembly's folder,
   under src, where vstest starts the test host. The Exchange machine keeps the Outlook a run leaves
   into its next run, and the swap lets it stand, but Windows renames no folder that holds a
-  process's current folder. The restart now starts Outlook in OUTLOOK.EXE's own folder, and a T1
-  test pins it. The compiler server, suspected first, was not it: a look at the machine between runs
-  found it in the SDK's own folder and no process with a current folder under the guest's root, and
-  it reads the references it caches into memory, holding none of the tree's files open. All the
-  same, no build on a guest starts it any more: `UseSharedCompilation=false` stands beside
-  `MSBUILDDISABLENODEREUSE` in the SDK's check, which builds the suite at staging, and in the
-  scripts of an ordinary run and a hunt, so no server outlives a build by its ten idle minutes into
-  the next run; the runner's self-test pins all three. Stream K2, the coordinator's follow-up of
-  2026-12-16.
+  process's current folder. Run 20261216-123844 reproduced it at the commit before: afterwards
+  OUTLOOK.EXE and Office's ai.exe were both running in that folder. The restart now starts Outlook
+  in OUTLOOK.EXE's own folder, and a T1 test pins it. After run 20261216-125736 the restarted
+  Outlook ran in Office's folder, and the full tier carried forward from it, run 20261216-131207,
+  swapped its tests in with that Outlook still running and passed 136 of 136. The compiler server,
+  suspected first, was not it: a look between runs found it in the SDK's own folder and no process
+  with a current folder under the guest's root, and it reads the references it caches into memory,
+  holding none of the tree's files open. All the same, no build on a guest starts it any more:
+  `UseSharedCompilation=false` stands beside `MSBUILDDISABLENODEREUSE` in the SDK's check, which
+  builds the suite at staging, and in the scripts of an ordinary run and a hunt, and the runner's
+  self-test pins all three. Before, a look found the server still running six minutes after a run's
+  staging build; a minute after run 20261216-133525's, none was. Stream K2, the coordinator's
+  follow-up of 2026-12-16.
 
 - ✅ **The folder-scope live test passes on the Exchange machine when the hub's Inbox is empty.**
   `LiveFolderScopeTests.AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult` ends with a
@@ -3358,9 +3362,11 @@ its mailbox tests on, and change nothing you install.
   failed there, its one failure in 136 tests, after `LiveTableSortProbe` had found no row in that
   Inbox. The test now asks the index first. Where it lists no mail in the Inbox, the test writes one
   tagged draft, moves it there, waits up to 180 s for the index to list it, and only then searches;
-  the item goes into the run's ledger and is removed, and the test logs which way it went. On the
-  guests, whose hubs keep mail in their Inbox, nothing changes, and the product's advice is
-  unchanged. Stream K2, the coordinator's follow-up of 2026-12-16.
+  the item goes into the run's ledger and is removed, and the test logs which way it went. In the
+  Exchange machine's full tier, run 20261216-131207, it seeded the Inbox, the index listed the item
+  after 2.1 s, and the test passed; on the indexed guest, run 20261216-131803, the index listed the
+  hub's mail there already and nothing was seeded. The product's advice is unchanged. Stream K2, the
+  coordinator's follow-up of 2026-12-16.
 
 - ✅ **The Exchange machine's preflight finds a running Outlook that has not registered itself yet.**
   Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
@@ -3372,7 +3378,10 @@ its mailbox tests on, and change nothing you install.
   `Connect-RunningOutlook` from `ScriptHelpers.ps1`, which the guest scripts share: the table first,
   then Outlook's class factory while an OUTLOOK.EXE runs in the session, starting none. Its account
   line says which way it attached, and the sign-in script's `-SelfTest` pins the step to the shared
-  helper. Stream K2, met while proving the coordinator's follow-up of 2026-12-16.
+  helper. Run 20261216-133525 met the same start, an Outlook the runner had just started, and
+  attached to it through the class factory for both accounts; run 20261216-131207 did so for one, to
+  the Outlook a test had left running. Stream K2, met while proving the coordinator's follow-up of
+  2026-12-16.
 
 - ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
   A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
