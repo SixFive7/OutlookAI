@@ -6236,8 +6236,9 @@ without a signature clean, `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) and `Outl
 minutes. Two switches are new. `-HuntUpdateBodyOnly` has the loop's update change the body and name no signature, as
 `update_draft`'s description tells an agent, so the product keeps the signature the reply carries.
 `-HuntSignatureWithoutPicture` makes the test signature without its PNG. The baseline ran at `84aa862c`, the arms at
-`13c229da`, the diagnostics at `5b322a43` and `0647721c`; each of the four adds to the test alone - a census, thread
-names, a released column, lookups by EntryID and, after a crash, a restart of Outlook through the tested helper.
+`13c229da`, the diagnostics at `5b322a43` and `0647721c` and the control without a signature at `27cb8a28`; each of
+the first four adds to the test alone - a census, thread names, a released column, lookups by EntryID and, after a
+crash, a restart of Outlook through the tested helper - and the fifth to this runbook alone.
 
 | Arm | Beside `-HuntVariant AgentLoop` | Guest | Run | The product's calls | Outlook |
 | --- | --- | --- | --- | --- | --- |
@@ -6254,6 +6255,7 @@ names, a released column, lookups by EntryID and, after a crash, a restart of Ou
 | | | `OutlookAI-Unindexed3` | `20261216-044357-unindexed-0647721c5012` | 160 | crashed in the 161st, an `update_draft`, 112 s in |
 | | | `OutlookAI-Unindexed3` | `20261216-050234-unindexed-0647721c5012` | 28 | crashed in the 29th, an `update_draft`, 21 s in |
 | Diagnostic, the baseline's arm | `-HuntReadAfter -HuntSignature` | `OutlookAI-Indexed` | `20261216-045913-indexed-0647721c5012` | 31 | crashed in the 32nd, an `update_draft`, 31 s in |
+| Without a signature, the read after each call | `-HuntReadAfter` | `OutlookAI-Unindexed3` | `20261216-053340-unindexed-27cb8a289b92` | 1,931 in 1 leg | no crash |
 
 * **The copy was not the cause, and today's product crashes the same way.** The baseline crashed both copies that had
   stayed clean without a signature, sooner than the runs above: after 82 and 58 calls, each signed, read and its
@@ -6263,66 +6265,72 @@ names, a released column, lookups by EntryID and, after a crash, a restart of Ou
 * **What an agent does crashed nothing in 10,252 calls.** A reply and a forward each naming the test signature, between
   them an update of the reply's body alone, and nothing read after any call: 6,836 signed drafts, every signature
   applied, and 3,416 updates, none failed, no first-chance access violation and no .NET exception in Outlook, one
-  Outlook process on each guest for the whole hour. The four runs with the read made 52, 271, 82 and 58 calls before the
-  one that crashed, 467 calls with those four. Had a call of the agent's pattern that chance, 4 in 467, an hour with no
-  crash would have a chance of about 5 in 10^39; at 95 % its rate is below one crash in 3,400 calls.
+  Outlook process on each guest for the whole hour. The ten runs with the read and a signature, the two of 2026-12-15 on
+  the older code among them, made 52, 271, 82, 58, 43, 37, 22, 160, 31 and 28 calls before the one that crashed: 10
+  crashes in 794 calls. Had a call of the agent's pattern that chance, 10,252 calls with no crash would have a chance of
+  about 4 in 10^57; at 95 % its rate is below one crash in 3,400 calls.
 * **With each draft displayed, as the tools' default is, it crashed nothing either: 4,267 calls**, 2,124 on
   `OutlookAI-Unindexed3` and 2,143 on `OutlookAI-Indexed` - 2,844 signed drafts, every signature applied, and 1,423
   updates of the body alone, none failed. The loop closed each window, discarding nothing, before its next call, as a
-  person who closed it would. `update_draft` on a draft whose window is still open, which its description allows, was
-  not run.
+  person who closed it would. So the tools' default flow was not run: with `display` left on, the reply's window is
+  still open when the agent's `update_draft` comes, and `update_draft`'s description expects that. Read from the code,
+  the update takes the same route on an open draft - the draft opened by its EntryID, one `GetInspector`, the editor
+  read directly, `Close(olSave)` - so it meets either the open window's inspector or a second one beside it; which, and
+  what that does, was not measured.
 * **The read is what it takes; the signature's picture and its second insertion are not needed.** With the read after
-  each call and the update changing the body alone, Outlook crashed in the 44th call, again an update, after 15
-  replies, 14 updates and 14 forwards, each signed, read and its signature found, and each update keeping it; the three
+  each call and the update changing the body alone, Outlook crashed in the 44th call, again an update, after 15 replies,
+  14 updates and 14 forwards, each signed, read and its signature found, and each update keeping it; the three
   diagnostics with that arm crashed the same way, in the 23rd, 161st and 29th. Without the signature's picture it
   crashed in the 38th, again an update. With no read and the update naming the signature, so that each of the 5,067
-  calls inserted it through Word and each update replaced the region the reply had, Outlook did not crash. The runs
-  without a signature read every draft and made 6,519 calls with no crash, at `89409697`, before `ff3c2bfa`; the
-  Normal style of Q222 (a) is given only to text written above a signature, so it is not on their path, and the other
-  changes between the two were not checked for it. So it takes the signature, without its picture, and the test's read
-  together.
-* **The release that crashes Outlook is the update's own.** In all ten dumps the incoming call is `IRundown`'s
-  method 5, `RemRelease`, read from the call's message on the heap: one interface pointer, whose IPID names Outlook's
-  process and its main thread, with 5 public and no private references - the client's whole marshaled reference. The
-  object it finally released has the vtable at `OUTLOOK.EXE+0x1D47F30`, 52 slots, and at +0x80 a pointer to the IID of
+  calls inserted it through Word and each update replaced the region the reply had, Outlook did not crash. Without a
+  signature, the loop with the read made 1,931 calls in its 20 minutes on `OutlookAI-Unindexed3` at `27cb8a28`, the same
+  product, each read directly after, with no crash, where with a signature it had crashed that guest in all six runs,
+  after 22 to 160 calls; at one crash in 79 calls, 1,931 with none would have a chance of about 2 in 10^11. The runs of
+  2026-12-15 without a signature had made 6,519 such calls with no crash, on the older code. So it takes the signature,
+  without its picture, and the test's read together.
+* **The release that crashes Outlook is the update's own.** In all ten dumps the incoming call is `IRundown`'s method 5,
+  `RemRelease`, read from the call's message on the heap: one interface pointer, whose IPID names Outlook's process and
+  its main thread, with 5 public and no private references - the client's whole marshaled reference. The object it
+  finally released has the vtable at `OUTLOOK.EXE+0x1D47F30`, 52 slots, and at +0x80 a pointer to the IID of
   `_Inspector`, `00063005-0000-0000-C000-000000000046`. The message's `LOCALTHIS` gives the calling thread. The four
-  dumps from before `13c229da` cannot name it, because those runs did not record the test host's threads. The six
-  since can: threads 6020, 5684, 9512, 6832, 7752 and 1468, each an `OutlookAI.ComGateway.Sta` that appeared during the
-  leg, stood in the failure line's list and was gone at the summary - in every leg such a thread appears with the leg's
-  first product call and runs every one of them. The test's read ran on `Q149.Probe.Sta`, 1412, 5244, 5884, 6444,
-  5736 and 5068; no release of the read's objects comes from the product's thread. The times agree: in the eight runs
-  whose failure line survived - the two above lost theirs - the access violation came 0.05 to 0.58 s after the failed
-  update began, if each failed as soon after Outlook's exit as the baselines' did, where an update took 0.27 to 0.45 s
-  at the median - at the update's end, where
-  `ReviseHeldDocument` closes its inspector with `olSave` and releases it. So the read does not crash Outlook itself: it
-  leaves something behind that the update's own release of its inspector meets. What, is not known. The read differs
-  from the product's own revision, which opens an inspector on the same draft just as directly, in three ways: it runs
-  on another thread of the test host, it closes discarding, and it walks Word's layout. None of the three was tried
-  alone.
+  dumps from before `13c229da` cannot name it, because those runs did not record the test host's threads. The six since
+  can: threads 6020, 5684, 9512, 6832, 7752 and 1468, each an `OutlookAI.ComGateway.Sta` that appeared during the leg,
+  stood in the failure line's list and was gone at the summary - in every leg such a thread appears with the leg's first
+  product call and runs every one of them. The test's read ran on `Q149.Probe.Sta`, 1412, 5244, 5884, 6444, 5736 and
+  5068; no release of the read's objects comes from the product's thread. The times agree: in the eight runs whose
+  failure line survived - the two above lost theirs - the access violation came 0.05 to 0.58 s after the failed update
+  began, if each failed as soon after Outlook's exit as the baselines' did, where an update took 0.27 to 0.45 s at the
+  median - at the update's end, where `ReviseHeldDocument` closes its inspector with `olSave` and releases it. So the
+  read does not crash Outlook itself: it leaves something behind that the update's own release of its inspector meets.
+  What, is not known. The read differs from the product's own revision, which opens an inspector on the same draft just
+  as directly, in three ways: it runs on another thread of the test host, it closes discarding, and it walks Word's
+  layout. None of the three was tried alone.
 * **After a crash the hub had lost the leg's newest drafts for good, and kept one item it no longer listed.** At
   `0647721c` the teardown looked up the source and every draft the leg had made by EntryID - before the source's delete,
   right after the sweep, a minute and three minutes after it, and in an Outlook restarted through `LiveOutlookRestart` -
   beside a census of the sweep's folders and of the whole store each time. The leg that crashed 112 s in kept the 57
   drafts it had made by its 59th second, each listed where it was, and lost the 50 made after: none of them opened by
-  its EntryID.
-  The two legs that crashed within 31 s, one on each guest, lost every draft they had made, 21 and 19, none opening. So
-  a shortfall like the 9 of 37 and 119 of 183 above is drafts the store no longer holds, as the baseline's census on
-  `OutlookAI-Indexed` showed too, where the leg's last 14 s were gone. In both short legs, though, the source -
-  delivered seconds before the leg began - opened by its EntryID in the Inbox while the Inbox's table did not list it,
-  from the first look after the crash. Deleted by its EntryID, it opened in Deleted Items, and no table in the hub's
-  whole store listed it right after the sweep, a minute later or three minutes later: the sweep reported zero tagged
-  artifacts while one was in the store. In the restarted Outlook, Deleted Items listed it, the census found it and the
-  sweep took it. The diagnostic at `5b322a43`, 17 s into its leg, and the three crashes before it on
-  `OutlookAI-Unindexed3`, 25 to 40 s in, left the source in no table either. The proof of zero artifacts reads the
-  tables, so after a crash it can pass while a tagged item is in the store. Not measured on the Exchange VM, where the
-  hub is a cached store.
+  its EntryID. The two legs that crashed within 31 s, one on each guest, lost every draft they had made, 21 and 19, none
+  opening. The two runs above looked nothing up by EntryID, so for their 9 of 37 and 119 of 183 this rests on the same
+  shape: drafts the store no longer holds, as the baseline's census on `OutlookAI-Indexed` showed too, where the leg's
+  last 14 s were gone. In both short legs, though, the source - delivered seconds before the leg began - opened by its
+  EntryID in the Inbox while the Inbox's table did not list it, from the first look after the crash. Deleted by its
+  EntryID, it opened in Deleted Items, and no table in the hub's whole store listed it right after the sweep, a minute
+  later or three minutes later: the sweep reported zero tagged artifacts while one was in the store. In the restarted
+  Outlook, Deleted Items listed it, the census found it and the sweep took it. The diagnostic at `5b322a43`, 17 s into
+  its leg, left the source in no table of the whole store either, and the three crashes before it on
+  `OutlookAI-Unindexed3`, 25 to 40 s in, in none of the sweep folders' tables, the only ones their census read. The
+  proof of zero artifacts reads the tables, so after a crash it can pass while a tagged item is in the store. Only the
+  compose collection's teardown looks the run's items up by EntryID and restarts Outlook, and only when Outlook started
+  during the collection; no other fixture does. Not measured on the Exchange VM, where the hub is a cached store.
 * **Handles.** Without the read, Outlook gained 12.3 to 12.6 handles a call in every leg of the agent's pattern, 13.3 to
   13.5 with the update inserting the signature again, and 16.2 to 17.0 with each draft displayed, with no inspector open
   at any reading and no plateau: 2,729 to 63,583 on `OutlookAI-Indexed` over 4,865 calls and 2,503 to 70,270 on
   `OutlookAI-Unindexed3` over 5,387, while their private bytes rose from 98 to 216 MB and from 97 to 213 MB. The runs
-  above, with the read, gained about 18.5 a call. The slowdown went on from leg to leg although each sweep emptied
-  Deleted Items: on `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the
-  end of the third. Not looked into.
+  above, with the read, gained about 18.5 a call, and the control with the read and no signature 14.8, 2,523 to 31,028
+  over 1,931 calls. The slowdown went on from leg to leg although each sweep emptied Deleted Items: on
+  `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the end of the third.
+  Not looked into.
 
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
