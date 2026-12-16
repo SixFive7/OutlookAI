@@ -258,7 +258,9 @@
     region. Each attempt line says whether the product applied it and whether the direct read found it; a signature
     missing in a leg's first cycle stops that leg. The suite run that crashed Outlook on 2026-12-15 crashed in the test
     of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
-    guests, so without this the loop's drafts carry none.
+    guests, so without this the loop's drafts carry none. With ColdStarts it names the signature on each start's reply,
+    the draft the product promotes, and on its forward, and takes whether each was signed from the product's answer
+    alone: a person's account usually has a default signature, which the product inserts through the same code.
 
 .PARAMETER HuntUpdateBodyOnly
     With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
@@ -591,7 +593,7 @@ function Get-HuntRefusal {
     if ($PromoteAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntPromoteAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
     if ($ReadAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntReadAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
     if ($ReadAfter -and $PromoteAfter) { return '-HuntReadAfter reads each draft directly and -HuntPromoteAfter promotes it: give one.' }
-    if ($Signature -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntSignature names the test signature on the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
+    if ($Signature -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'ColdStarts', 'AgentLoop')) { return "-HuntSignature names the test signature on the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
     if ($UpdateBodyOnly -and $Variant -ne 'AgentLoop') { return "-HuntUpdateBodyOnly changes AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
     if ($UpdateBodyOnly -and -not $Signature) { return '-HuntUpdateBodyOnly leaves the test signature out of the update: give -HuntSignature with it.' }
     if ($SignatureWithoutPicture -and -not $Signature) { return '-HuntSignatureWithoutPicture makes the test signature without its picture: give -HuntSignature with it.' }
@@ -1937,7 +1939,7 @@ STACK      the faulting thread
     $err4 = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($sigHunt, [ref]$null, [ref]$err4)
     Assert-SelfTestEqual '-HuntSignature tells the loop to name the test signature on its drafts, beside the direct read' '0|signature|read' "$(@($err4).Count)|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })"
-    Assert-SelfTestEqual '-HuntSignature is a hunting run''s, on a loop of the product''s drafts other than ColdStarts' 'hunt|noformpage|cold|' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'noformpage' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'cold' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true $true)"
+    Assert-SelfTestEqual '-HuntSignature is a hunting run''s, on a loop of the product''s drafts, ColdStarts among them' 'hunt|noformpage||' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'noformpage' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $false $false $false $false $true)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true $true)"
     $agentHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true
     $err5 = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($agentHunt, [ref]$null, [ref]$err5)

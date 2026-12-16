@@ -6277,6 +6277,26 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   the update takes the same route on an open draft - the draft opened by its EntryID, one `GetInspector`, the editor
   read directly, `Close(olSave)` - so it meets either the open window's inspector or a second one beside it; which, and
   what that does, was not measured.
+* **With the reply's window left open through its update, the tools' default flow, it crashed nothing: 3,871 calls**,
+  1,925 on `OutlookAI-Indexed` and 1,946 on `OutlookAI-Unindexed3`, at `8b41d84e` with `-HuntKeepReplyOpen` - 1,293
+  replies and 1,289 forwards, each signed, and 1,289 updates of the body alone, none failed, no first-chance access
+  violation, and every leg's sweep ending at zero. Every update found the reply's window open and replaced it: the
+  window it found was hidden after it and another one shown, and the close after it found one window on the draft,
+  never two. Outlook kept up to 33 such hidden compose frames beside its Explorer. The add-in was the one each guest's
+  checkpoint holds, not the tested commit's. Outlook gained 14.8 to 15.7 handles a call, from 2,719 to 32,021 and from
+  2,510 to 32,303.
+* **With the window opened by `open_in_outlook` instead, and the tested commit's add-in loaded, it crashed nothing
+  either: 4,988 calls**, 2,493 on `OutlookAI-Indexed` and 2,495 on `OutlookAI-Unindexed3`, at `4e52af3e` with
+  `-HuntOpenInOutlook -WithAddIn` - 1,665 replies, each made with display off and then shown by the product's own
+  `open_in_outlook`, a window opened by the item's EntryID by a call of its own; 1,663 updates of the body alone with
+  that window open; and 1,660 forwards. Every reply and forward was signed, no call failed, there was no first-chance
+  access violation and no .NET exception in Outlook, and every leg's sweep ended at zero, the ledger's by EntryID
+  included. Every update found
+  the window open and replaced it, as with the reply's own window. OutlookAI's add-in, the commit under test's, was
+  connected at the start and the end of every leg. Outlook gained 15.0 to 15.6 handles a call, from 2,703 to 40,703 and
+  from 2,485 to 40,640. Together with the run above, 8,859 calls with the window kept open through the update crashed
+  nothing; at the rate of the runs with the read and a signature, one crash in 79 calls, that would have a chance of
+  about 2 in 10^49, and at 95 % its rate is below one crash in 2,950 calls.
 * **The read is what it takes; the signature's picture and its second insertion are not needed.** With the read after
   each call and the update changing the body alone, Outlook crashed in the 44th call, again an update, after 15 replies,
   14 updates and 14 forwards, each signed, read and its signature found, and each update keeping it; the three

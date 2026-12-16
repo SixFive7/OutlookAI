@@ -125,16 +125,16 @@ public sealed class LiveHuntDerivedDraftTests
         }
 
         string sourceEntryId = Q149Drafts.SeedSelfSentSource(Run, "hunt-source", out _);
-        if (plan.ColdStarts)
-        {
-            HuntColdStarts(plan, sourceEntryId);
-            return;
-        }
 
         // The leg's test signature, when the plan names one: through the tested helper, under the prefix rule 6 allows
         // and nothing else, deleted when the leg ends however it ends. The fixture's snapshots, taken before the
         // collection, prove the rest of the Signatures folder and every signature setting untouched after it.
         using TestSignature? signature = plan.NamesSignature ? TestSignature.Create(Run.Marker, withPicture: !plan.SignatureWithoutPicture) : null;
+        if (plan.ColdStarts)
+        {
+            HuntColdStarts(plan, sourceEntryId, signature);
+            return;
+        }
 
         if (plan.Windowless)
         {
@@ -195,9 +195,7 @@ public sealed class LiveHuntDerivedDraftTests
         // Which add-in this Outlook runs: the commit a run with -WithAddIn installed, by the mark it leaves, and whether
         // Outlook has OutlookAI's add-in connected - it can turn an add-in off after a slow start, under the debugger say,
         // and then a leg with no crash says nothing of the add-in.
-        string testedAddInMark = Path.Combine(RepoPaths.RepoRoot(), LivePaneTests.TestedAddInMark);
-        start.Set("testedAddIn", File.Exists(testedAddInMark) ? File.ReadAllText(testedAddInMark).Trim() : null)
-            .Set("addIn", AddInState(client));
+        start.Set("testedAddIn", TestedAddIn()).Set("addIn", AddInState(client));
         if (plan.ShowsCalendar)
         {
             start.Set("moved", MoveMainWindowToTheCalendar(client));
@@ -391,8 +389,7 @@ public sealed class LiveHuntDerivedDraftTests
                     }
                 }
             }
-            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or AggregateException or ArgumentException or OutlookUnavailableException
-                || ex is DraftRefusedException || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+            catch (Exception ex) when (IsStepFailure(ex))
             {
                 // open_in_outlook reports a failure as an OperationOutcomeException, an InvalidOperationException: named.
                 if (openedInOutlook == false)
@@ -400,9 +397,6 @@ public sealed class LiveHuntDerivedDraftTests
                     attempt.Set("openedInOutlook", false);
                 }
 
-                // update_draft reports a failure as a DraftRefusedException, which derives from Exception alone. Before
-                // this filter named it, Outlook ending inside an update ended the leg with no failure line, no summary
-                // and no readings - 1f26a278's two signature runs.
                 failed++;
                 failedInARow++;
                 failure = Describe(ex);
@@ -717,13 +711,22 @@ public sealed class LiveHuntDerivedDraftTests
     /// a promotion, where every loop's crash struck. One attempt line a start. It ends at a crash, at
     /// <see cref="HuntPlan.MostColdStarts"/> starts, or at the leg's minutes.
     /// <para>
+    /// With <paramref name="signature"/>, both drafts name it, as a person's account with a default signature has the
+    /// product insert one through the same code (the coordinator's decision of 2026-12-16). Whether each came back
+    /// signed is what the product says of it, never a read of the draft: a test's own open between the product's
+    /// calls is what set the crash off in question 7 (a). A draft unsigned in the first start stops the leg, and any
+    /// unsigned draft fails it. Each draft is recorded by its EntryID before its delete, so a crash between the two
+    /// leaves it to the teardown's look and the ledger's sweep. After its drafts each start reads whether OutlookAI's
+    /// add-in is connected in that Outlook, which can turn an add-in off after a slow start.
+    /// </para>
+    /// <para>
     /// No draft here depends on the date: each is a reply or a forward of the one mail the leg sent itself, deleted as
     /// soon as it is made. The frozen guests' clocks jump to the real date about 54 minutes after their restore (Q240),
     /// so every start records the guest's time, and a start whose clock moved more than a minute beyond its stopwatch
     /// since the last says so, with both times.
     /// </para>
     /// </summary>
-    private void HuntColdStarts(HuntPlan plan, string sourceEntryId)
+    private void HuntColdStarts(HuntPlan plan, string sourceEntryId, TestSignature? signature)
     {
         Stopwatch leg = Stopwatch.StartNew();
         TimeSpan budget = TimeSpan.FromMinutes(plan.LegMinutes);
@@ -733,6 +736,11 @@ public sealed class LiveHuntDerivedDraftTests
         int promotedFirsts = 0;
         int failed = 0;
         int failedInARow = 0;
+        int signedDrafts = 0;
+        int unsigned = 0;
+        bool unsignedInTheFirstStart = false;
+        int addInReadStarts = 0;
+        int addInConnectedStarts = 0;
         int clockJumps = 0;
         long firstJumpAtSecond = -1;
         bool alive = true;
@@ -783,17 +791,36 @@ public sealed class LiveHuntDerivedDraftTests
                     Stopwatch one = Stopwatch.StartNew();
                     try
                     {
-                        DraftOutcome outcome = ProductDraftOutcome(sourceEntryId, forward, (starts * 10) + d);
+                        DraftOutcome outcome = ProductDraftOutcome(sourceEntryId, forward, (starts * 10) + d, signature: signature?.Name);
                         made++;
+
+                        // In memory and in the ledger, before the delete: a crash between the two leaves the draft to the
+                        // teardown's look by its EntryID and to the ledger's sweep (question 9 (a)).
+                        Run.RecordLoopDraft(outcome.EntryId);
                         bool promoted = outcome.ComposeSurfacePromoted == true;
                         firstDrafts += d == 1 ? 1 : 0;
                         promotedFirsts += d == 1 && promoted ? 1 : 0;
                         attempt.Set(key + "Kind", forward ? "forward" : "reply").Set(key + "Promoted", promoted).Set(key + "Placement", outcome.BodyPlacement)
                             .Set(key + "Ms", one.ElapsedMilliseconds);
+                        if (signature != null)
+                        {
+                            // What the product said of the signature it was told to insert: applied, or why not.
+                            attempt.Set(key + "SignatureApplied", outcome.SignatureApplied);
+                            if (outcome.SignatureApplied == true)
+                            {
+                                signedDrafts++;
+                            }
+                            else
+                            {
+                                unsigned++;
+                                unsignedInTheFirstStart = unsignedInTheFirstStart || starts == 1;
+                                attempt.Set(key + "SignatureError", outcome.SignatureError ?? outcome.SignatureReason ?? "none given");
+                            }
+                        }
+
                         Delete(outcome.EntryId, attempt);
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or AggregateException or ArgumentException or OutlookUnavailableException
-                        || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex))
+                    catch (Exception ex) when (IsStepFailure(ex))
                     {
                         failed++;
                         failure = Describe(ex);
@@ -805,6 +832,15 @@ public sealed class LiveHuntDerivedDraftTests
 
                 // Asked before anything lets go: a window-less Outlook ends by itself once its last client has.
                 alive = pid < 0 || (failure == null ? Alive(pid) : StaysAlive(pid, going ? GoingWait : FailureWait));
+                if (alive && failure == null)
+                {
+                    // Which add-in this Outlook runs, after its drafts, so that nothing comes between the product's calls.
+                    string addIn = AddInState(client);
+                    addInReadStarts++;
+                    addInConnectedStarts += addIn == "connected" ? 1 : 0;
+                    attempt.Set("addIn", addIn);
+                }
+
                 attempt.Set("outlookAlive", alive).Set("made", made).Set("visibleWindows", WindowProbe.VisibleOutlookWindows().Count);
             }
             finally
@@ -822,7 +858,7 @@ public sealed class LiveHuntDerivedDraftTests
             }
 
             failedInARow = failure == null ? 0 : failedInARow + 1;
-            if (HuntPlan.StopsAfter(alive, failedInARow))
+            if (HuntPlan.StopsAfter(alive, failedInARow) || unsignedInTheFirstStart)
             {
                 break;
             }
@@ -831,7 +867,14 @@ public sealed class LiveHuntDerivedDraftTests
         Q149Attempt end = new(plan.Cell + "-summary", 0);
         end.Set("coldStarts", starts).Set("made", made).Set("firstDrafts", firstDrafts).Set("promotedFirsts", promotedFirsts).Set("failed", failed).Set("outlookEnded", !alive)
             .Set("clockJumps", clockJumps).Set("firstClockJumpAtSecond", firstJumpAtSecond < 0 ? null : firstJumpAtSecond)
-            .Set("seconds", (long)leg.Elapsed.TotalSeconds);
+            .Set("seconds", (long)leg.Elapsed.TotalSeconds)
+            .Set("namesSignature", signature != null).Set("signatureWithoutPicture", plan.SignatureWithoutPicture)
+            .Set("testedAddIn", TestedAddIn()).Set("addInReadStarts", addInReadStarts).Set("addInConnectedStarts", addInConnectedStarts);
+        if (signature != null)
+        {
+            end.Set("signedDrafts", signedDrafts).Set("unsigned", unsigned);
+        }
+
         Run.Write(end);
         Assert.True(alive, "hunt: OUTLOOK.EXE " + lastPid.ToString(CultureInfo.InvariantCulture) + " ended in cold start " + starts.ToString(CultureInfo.InvariantCulture)
             + ", after " + made.ToString(CultureInfo.InvariantCulture) + " of the product's drafts in all - the crash the hunt is for; its dumps are the run's");
@@ -840,6 +883,34 @@ public sealed class LiveHuntDerivedDraftTests
             promotedFirsts == firstDrafts,
             "hunt: the product promoted " + promotedFirsts.ToString(CultureInfo.InvariantCulture) + " of the " + firstDrafts.ToString(CultureInfo.InvariantCulture)
                 + " first drafts its cold starts made - an Outlook it did not promote in is not the exposure this measures; the attempt lines say which");
+        Assert.True(
+            unsigned == 0,
+            "hunt: " + unsigned.ToString(CultureInfo.InvariantCulture) + " of the product's " + made.ToString(CultureInfo.InvariantCulture)
+                + " drafts in its cold starts came back without the signature they named" + (unsignedInTheFirstStart ? ", in the first start too, so the leg stopped there" : string.Empty)
+                + " - the attempt lines say which, and why");
+    }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/> is how one of a loop's steps fails - the product's own failures, Outlook's COM failures
+    /// and a session gone - so that the step is counted and the leg goes on, or ends at a crash with its failure line and
+    /// summary. update_draft and discard_draft report a failure as a DraftRefusedException, which derives from Exception
+    /// alone: before the filter named it, Outlook ending inside an update ended the leg with no failure line, no summary
+    /// and no readings - 1f26a278's two signature runs.
+    /// </summary>
+    private static bool IsStepFailure(Exception ex)
+    {
+        return ex is InvalidOperationException or TimeoutException or AggregateException or ArgumentException or OutlookUnavailableException or DraftRefusedException
+            || OutlookComSession.IsComCallFailure(ex) || LiveOutlookRestart.IsSessionGone(ex);
+    }
+
+    /// <summary>
+    /// The commit whose add-in a run with -WithAddIn installed over the checkpoint's, by the mark it leaves in the staged
+    /// tree (<see cref="LivePaneTests.TestedAddInMark"/>); null where there is none, and Outlook runs the checkpoint's.
+    /// </summary>
+    private static string? TestedAddIn()
+    {
+        string mark = Path.Combine(RepoPaths.RepoRoot(), LivePaneTests.TestedAddInMark);
+        return File.Exists(mark) ? File.ReadAllText(mark).Trim() : null;
     }
 
     /// <summary>
