@@ -545,14 +545,24 @@ namespace OutlookAI.Core.Services
                 + "folder through Outlook.";
         }
 
-        /// <summary>Advice text for the non-silent zero-row guard (v3.MD constraint C7).</summary>
+        /// <summary>
+        /// Advice text for the non-silent zero-row guard (v3.MD constraint C7): the index has no row for the
+        /// folder although it has rows elsewhere in the store. An empty folder and a folder the index does not
+        /// cover yet both explain that, so the sentence names both and ranks neither (question 11 (b), decided
+        /// 2026-12-16). It does not say the search found nothing: the guard is judged on the index tier's own
+        /// rows, so the freshness sweep may have found mail in the folder (gap G5), which is why the first cause
+        /// is "no mail other than what this answer lists". And the remedy drops the query terms, because on a
+        /// store with Instant Search exhaustive:true matches terms through this same index
+        /// (Docs/completeness-gaps.md F6), where the folder has no rows.
+        /// </summary>
         public static string DescribeUnresolvedFolder(string? folder, string store)
         {
-            return "No results, and the folder '" + folder + "' has NO rows in the index for store '" + store
-                + "' although the store itself has indexed mail - so the index may not cover this folder yet rather "
-                + "than the folder being empty: a folder created, renamed or moved a moment ago is re-filed within "
-                + "seconds, and one that has never held indexed mail has no rows at all. Retry shortly, or search "
-                + "with exhaustive:true to scan the folder through Outlook directly.";
+            return "The index has no rows for the folder '" + folder + "' in store '" + store
+                + "', although it has rows elsewhere in that store. The folder may hold no mail other than what this "
+                + "answer lists, or the index may not cover it yet: a folder created, renamed or moved a moment ago is "
+                + "re-filed within seconds, and one that has never held indexed mail has no rows at all. To tell the two "
+                + "apart, search with exhaustive:true and no query terms to scan the folder through Outlook directly, "
+                + "or retry shortly.";
         }
 
         private static IEnumerable<string> Quote(IReadOnlyList<string> names)

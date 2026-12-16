@@ -197,7 +197,7 @@ public sealed class SearchCoverageClaimTests
 
         Assert.NotEmpty(outcome.Hits);
         Assert.True(outcome.Index!.FolderNotIndexed);
-        Assert.Contains(outcome.Advice!, a => a.Contains(UnindexedFolder, StringComparison.Ordinal));
+        Assert.True(ZeroRowGuard.Spoke(outcome), "the flag is set, but the advice lacks the guard's sentence");
     }
 
     [Fact]
@@ -211,9 +211,7 @@ public sealed class SearchCoverageClaimTests
         SearchOutcome outcome = service.Search(FolderRequest());
 
         Assert.Null(outcome.Index!.FolderNotIndexed);
-        Assert.DoesNotContain(
-            outcome.Advice ?? Array.Empty<string>(),
-            a => a.Contains("did not resolve", StringComparison.OrdinalIgnoreCase));
+        Assert.False(ZeroRowGuard.Spoke(outcome), "the folder has rows in the index, yet the advice holds the guard's sentence");
     }
 
     [Fact]
