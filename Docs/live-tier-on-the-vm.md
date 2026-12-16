@@ -6343,6 +6343,22 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   proof of zero artifacts reads the tables, so after a crash it can pass while a tagged item is in the store. Only the
   compose collection's teardown looks the run's items up by EntryID and restarts Outlook, and only when Outlook started
   during the collection; no other fixture does. Not measured on the Exchange VM, where the hub is a cached store.
+* **Since `e63f9129` every collection looks the run's items up by EntryID, and restarts Outlook after any unexpected
+  end** (question 9 (a), decided by the coordinator on 2026-12-16; `T2/LiveArtifactLedger.cs`). Each helper that makes,
+  changes, reads or deletes an item by its EntryID records it in a ledger in memory, after its write guard. At the end of
+  the run's last collection, after the folders' sweep, the ledger's sweep looks each item up by its EntryID and removes
+  one that still opens when its subject carries the tag and a marker it was recorded with. Every OUTLOOK.EXE is held by a
+  process handle; one that ends other than through the suite's stop, with an exit code other than 0 or one not read, has
+  the run's items swept at that collection's end, Outlook restarted through the tested helper and swept again, and the
+  guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `e63f9129` the reproducer -
+  the agent's loop with the read and a signature, on `OutlookAI-Unindexed3` - crashed Outlook after 193 calls, with exit
+  code 0xFF, the debugger's. This time every table listed what the store held - the source in the Inbox and its sent
+  copy, 126 drafts in Deleted Items and one in Drafts - and the two newest drafts were gone, as before. The folders'
+  sweep took the 129 tagged items. The ledger looked the run's 130 items up by EntryID after the
+  crash and again in the restarted Outlook, found none still open, and the run read PROVEN. Full tiers passed on
+  `OutlookAI-Indexed`, 179 of 179, and on `OutlookAI-Unindexed3`, 130 of 130, both PROVEN, with up to 117 and 80 items
+  looked up in one sweep and none found, no Outlook end reported and nothing refused in the identity tests' store. The
+  build VM passed the whole non-live suite, 5,338 tests, and every self-test.
 * **Handles.** Without the read, Outlook gained 12.3 to 12.6 handles a call in every leg of the agent's pattern, 13.3 to
   13.5 with the update inserting the signature again, and 16.2 to 17.0 with each draft displayed, with no inspector open
   at any reading and no plateau: 2,729 to 63,583 on `OutlookAI-Indexed` over 4,865 calls and 2,503 to 70,270 on

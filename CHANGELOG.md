@@ -328,38 +328,43 @@ its mailbox tests on, and change nothing you install.
   After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
   while no folder's table listed it, so the census and the sweep, which read tables, passed with a
   tagged item still in the store (runbook section 4.15). Every item a live test makes, changes,
-  reads or deletes by its EntryID through the mailer's helpers or the compose collection's run is now
-  recorded in a ledger in memory, with its store and marker, after the helper's write guard and
+  reads or deletes by its EntryID through the mailer's helpers or the compose collection's run is
+  now recorded in a ledger in memory, with its store and marker, after the helper's write guard and
   marker check. At the end of the run's last collection, after the folders' sweep, the ledger's
   sweep looks each item up by its EntryID in every store the sweep may delete from and removes one
   that still opens when its subject carries the tag and a marker it was recorded with, both matched
   ordinally: in Deleted Items it is deleted, anywhere else it is moved there, opened again by the
   EntryID the move gave, judged again and deleted. A store no test may delete from is never opened,
-  and a store where nothing was recorded asks the write guard for nothing: the identity tests' store,
-  granted drafts and deletes alone, refused the move asked of it and failed the proof of a clean
-  full tier on the indexed guest. In that store a move is never asked for, and an item found outside
-  its Deleted Items is left where it is and counted, so the proof fails and names it; a delete there
-  would move it under an id nothing could follow. On a machine whose profile refuses every write,
-  the end of a collection sweeps and restarts nothing, which is what lets the static walk of the
-  read-only tests pass the tripwire's call to it as a reviewed exemption. Each OUTLOOK.EXE is watched through a
-  process handle, and when one ends other than through the suite's own stop with an exit code other
-  than 0, or one that cannot be read, in any collection, the run's items are swept at that
-  collection's end, Outlook is restarted through the tested helper and they are swept again. An exit
-  code of 0 is a clean close: an Outlook started through COM that closed when its last client let go,
-  or a second OUTLOOK.EXE that handed its command to the running one, both of which the first runs
-  reported as unexpected; a crash ends with its exception code, or 0xFF when the hunt's debugger ends
-  it. On a commit that has the ledger
-  the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an
-  unexpected end or a crash the runner counted, only when the sweep in the restarted Outlook ran; an
-  item still open, an Outlook not restarted, or a whole run with no ledger sweep fails the run.
-  Items nobody had an EntryID for, such as a self-send's copies or a draft whose create call died
-  with Outlook, are found by the folders' sweep alone, and on an Exchange store an id that no longer
-  opens does not prove the item is gone, which the sweep's line says there. The compose collection's
-  own sweep, and its looks one and three minutes after it, are folded into this one. T1
-  `LiveArtifactLedgerTests` pins the ledger, the purge's decision, the lines the runner reads, the
-  watch on Outlook and, from the sources, that every helper records after its guard, and the
-  runner's self-test pins the proof rule. The coordinator's decision of 2026-12-16 (stream K2,
-  question 9 (a)).
+  and a store where nothing was recorded asks the write guard for nothing: the identity tests'
+  store, granted drafts and deletes alone, refused the move asked of it and failed the proof of a
+  clean full tier on the indexed guest. In that store a move is never asked for, and an item found
+  outside its Deleted Items is left where it is and counted, so the proof fails and names it; a
+  delete there would move it under an id nothing could follow. On a machine whose profile refuses
+  every write, the end of a collection sweeps and restarts nothing, which is what lets the static
+  walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
+  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
+  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
+  items are swept at that collection's end, Outlook is restarted through the tested helper and they
+  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
+  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
+  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
+  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
+  runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
+  not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
+  such as a self-send's copies or a draft whose create call died with Outlook, are found by the
+  folders' sweep alone, and on an Exchange store an id that no longer opens does not prove the item
+  is gone, which the sweep's line says there. The compose collection's own sweep, and its looks one
+  and three minutes after it, are folded into this one. T1 `LiveArtifactLedgerTests` pins the
+  ledger, the purge's decision, the lines the runner reads, the watch on Outlook and, from the
+  sources, that every helper records after its guard, and the runner's self-test pins the proof
+  rule. The coordinator's decision of 2026-12-16 (stream K2, question 9 (a)). Proven the same day at
+  `e63f9129`: the reproducer on `OutlookAI-Unindexed3` crashed Outlook after 193 calls, the ledger
+  looked the run's 130 items up by EntryID after the crash and again in the restarted Outlook and
+  found none still open, and the run read PROVEN; full tiers passed on `OutlookAI-Indexed`, 179 of
+  179, and `OutlookAI-Unindexed3`, 130 of 130, both PROVEN, with no Outlook end reported and nothing
+  refused in the identity tests' store; and the build VM passed the whole non-live suite, 5,338
+  tests, and every self-test.
 
 - ✅ **A hunting run can make the product's drafts the way an agent does, and read each one directly.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1 -HuntFirstChance -HuntVariant AgentLoop` makes the

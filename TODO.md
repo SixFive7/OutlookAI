@@ -218,9 +218,10 @@
   bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
   each leg's sweep emptied Deleted Items. Every arm grew that way: 12.3 to 12.6 handles a call
   without a display, 13.3 to 13.5 with the update inserting the signature again, 16.2 to 17.0 with
-  each draft displayed, about 18.5 with each draft read directly after, and 14.8 in the control with
-  the read and no signature (2,523 to 31,028 over 1,931 calls on `OutlookAI-Unindexed3`). Not looked
-  into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
+  each draft displayed, 14.8 to 15.7 with the reply's window kept open through the update, whether
+  the product displayed it or `open_in_outlook` opened it, about 18.5 with each draft read directly
+  after, and 14.8 in the control with the read and no signature (2,523 to 31,028 over 1,931 calls on
+  `OutlookAI-Unindexed3`). Not looked into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
   to find the call that keeps them; (2) the same pattern with OutlookAI's add-in off
   (`-HuntWithoutAddIn`), to see whether the add-in keeps them or the server's calls do; (3) the
   handles by type at a leg's start and end, read by the test's own process through Windows'
