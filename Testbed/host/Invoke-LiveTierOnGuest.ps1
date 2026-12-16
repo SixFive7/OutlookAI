@@ -255,6 +255,16 @@
     of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
     guests, so without this the loop's drafts carry none.
 
+.PARAMETER HuntUpdateBodyOnly
+    With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
+    signature, so the reply and the forward insert the test signature and the update keeps the one the reply has - what
+    update_draft's description tells an agent to do. Without it the update names the signature too, and the product
+    inserts it again; both crashes of 2026-12-15 with a signature struck at such an update (runbook section 4.15).
+
+.PARAMETER HuntSignatureWithoutPicture
+    With -HuntSignature: the leg's test signature is made without its picture - the same text and name, no 1x1 PNG and
+    no img - so Word inserts no picture and the product embeds none.
+
 .PARAMETER HuntReleaseAfterClose
     With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
     the typed-text tests release theirs and as the product's own compose does. Without it the loop releases the
@@ -342,6 +352,8 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntPromoteAfter,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntReadAfter,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignature,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntUpdateBodyOnly,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignatureWithoutPicture,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntReleaseAfterClose,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntDisplayEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
@@ -424,6 +436,8 @@ $HuntAblateVariable = 'OUTLOOKAI_HUNT_ABLATE'
 $HuntPromoteAfterVariable = 'OUTLOOKAI_HUNT_PROMOTE_AFTER'
 $HuntReadAfterVariable = 'OUTLOOKAI_HUNT_READ_AFTER'
 $HuntSignatureVariable = 'OUTLOOKAI_HUNT_SIGNATURE'
+$HuntUpdateBodyOnlyVariable = 'OUTLOOKAI_HUNT_UPDATE_BODY_ONLY'
+$HuntSignatureWithoutPictureVariable = 'OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE'
 $HuntReleaseAfterCloseVariable = 'OUTLOOKAI_HUNT_RELEASE_AFTER_CLOSE'
 $HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
 # -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
@@ -535,7 +549,7 @@ function Merge-CrashCount {
 # Outlook test guest only - never the Exchange VM, whose Outlook holds a real mailbox that a full dump would hold too -
 # and its rounds and minutes are bounded, inside the run's own time limit. Pure.
 function Get-HuntRefusal {
-    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false)
+    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false)
     if (-not $Hunt) {
         if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
         if ($WithoutAddIn) { return "-HuntWithoutAddIn is a hunting run's: give -HuntFirstChance with it." }
@@ -547,6 +561,8 @@ function Get-HuntRefusal {
         if ($DisplayEach) { return "-HuntDisplayEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
         if ($ReadAfter) { return "-HuntReadAfter is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
         if ($Signature) { return "-HuntSignature is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
+        if ($UpdateBodyOnly) { return "-HuntUpdateBodyOnly is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntSignature with it." }
+        if ($SignatureWithoutPicture) { return "-HuntSignatureWithoutPicture is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntSignature with it." }
         return ''
     }
     if ($DisplayEach -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntDisplayEach displays the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
@@ -554,6 +570,9 @@ function Get-HuntRefusal {
     if ($ReadAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntReadAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
     if ($ReadAfter -and $PromoteAfter) { return '-HuntReadAfter reads each draft directly and -HuntPromoteAfter promotes it: give one.' }
     if ($Signature -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntSignature names the test signature on the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
+    if ($UpdateBodyOnly -and $Variant -ne 'AgentLoop') { return "-HuntUpdateBodyOnly changes AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
+    if ($UpdateBodyOnly -and -not $Signature) { return '-HuntUpdateBodyOnly leaves the test signature out of the update: give -HuntSignature with it.' }
+    if ($SignatureWithoutPicture -and -not $Signature) { return '-HuntSignatureWithoutPicture makes the test signature without its picture: give -HuntSignature with it.' }
     if ($Ablate -and (Test-HuntLoopVariant $Variant)) { return "-HuntAblate leaves a step out of the typed-text tests: give -HuntVariant Legs or LegsOtherFolder, not $Variant." }
     if ($TypeEach -and -not $ShowEach) { return '-HuntTypeEach types into the window -HuntShowEach shows: give both.' }
     if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
@@ -624,7 +643,7 @@ function Test-HuntLoopVariant {
 # file is named for its round and leg. The rounds end at -HuntRounds, at -HuntMinutes, or at the first dump the
 # debugger wrote. Pure.
 function Get-HuntSuiteScript {
-    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false)
+    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false)
     $legLines = (@($Filters.Keys) | ForEach-Object { "`$legs += ,@('$_', '$($Filters[$_])')" }) -join "`r`n"
     $variantLines = ''
     $testVariant = Get-HuntTestVariant $Variant
@@ -635,6 +654,8 @@ function Get-HuntSuiteScript {
     if ($DisplayEach) { $variantLines += "`$env:$HuntDisplayVariable = '1'`r`n" }
     if ($ReadAfter) { $variantLines += "`$env:$HuntReadAfterVariable = '1'`r`n" }
     if ($Signature) { $variantLines += "`$env:$HuntSignatureVariable = '1'`r`n" }
+    if ($UpdateBodyOnly) { $variantLines += "`$env:$HuntUpdateBodyOnlyVariable = '1'`r`n" }
+    if ($SignatureWithoutPicture) { $variantLines += "`$env:$HuntSignatureWithoutPictureVariable = '1'`r`n" }
     return @"
 $variantLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$OptIn'
 `$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'
@@ -1699,6 +1720,11 @@ STACK      the faulting thread
     [void][System.Management.Automation.Language.Parser]::ParseInput($sigHunt, [ref]$null, [ref]$err4)
     Assert-SelfTestEqual '-HuntSignature tells the loop to name the test signature on its drafts, beside the direct read' '0|signature|read' "$(@($err4).Count)|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })"
     Assert-SelfTestEqual '-HuntSignature is a hunting run''s, on a loop of the product''s drafts other than ColdStarts' 'hunt|noformpage|cold|' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'noformpage' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'cold' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true $true)"
+    $agentHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true
+    $err5 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($agentHunt, [ref]$null, [ref]$err5)
+    Assert-SelfTestEqual '-HuntUpdateBodyOnly and -HuntSignatureWithoutPicture tell the loop to leave the signature out of the update and the picture out of the signature, with no read' '0|body|picture|signature|' "$(@($err5).Count)|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_UPDATE_BODY_ONLY = '1'`r`n")) { 'body' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE = '1'`r`n")) { 'picture' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($agentHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
+    Assert-SelfTestEqual '-HuntUpdateBodyOnly is a hunting run''s, on AgentLoop beside -HuntSignature; -HuntSignatureWithoutPicture is a hunting run''s beside -HuntSignature' 'hunt|loop|signature|picture|hunt|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -UpdateBodyOnly $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -Signature $true -UpdateBodyOnly $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -UpdateBodyOnly $true) -match 'give -HuntSignature with it') { 'signature' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -SignatureWithoutPicture $true) -match 'give -HuntSignature with it') { 'picture' })|$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -SignatureWithoutPicture $true) -match 'a hunting run') { 'hunt' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true)"
     $traceStart = Get-ClrTraceStartScript 'C:\r' 'S'
     $traceStop = Get-ClrTraceStopScript 'C:\r' 'S'
     $err1 = $null; $err2 = $null
@@ -1937,7 +1963,7 @@ if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen)))
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature)
+$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture)
 if ($huntRefusal) { Stop-Refused $huntRefusal }
 # A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
 # the leg's suffix.
@@ -2552,7 +2578,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
     }
     if ($HuntFirstChance) {
-        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature)
+        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture)
         Say "hunt: a debugger on every OUTLOOK.EXE, dumping the first first-chance access violation in $HuntModule; variant $HuntVariant, at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes minute(s)$(if (Test-HuntLoopVariant $HuntVariant) { ", $HuntLegMinutes a leg" })"
     }
     else {
@@ -2775,7 +2801,7 @@ $lines.Add("outlook    crashes during the run: $crashText; crash dumps: $dumpTex
 if ($HuntFirstChance) {
     $roundsText = 'not read'
     if ($huntRoundsRun -ge 0) { $roundsText = [string]$huntRoundsRun }
-    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
+    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntUpdateBodyOnly) { ", AgentLoop's update changing only the body and naming no signature" })$(if ($HuntSignatureWithoutPicture) { ', the test signature without its picture' })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
     if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
 }
 $lines.Add((Format-OutlookStartLine $outlookStart))

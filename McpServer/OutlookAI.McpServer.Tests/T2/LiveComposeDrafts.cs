@@ -14,6 +14,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class Q149Run
 {
     private readonly ConcurrentDictionary<string, byte> _created = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _loopDraftsLock = new();
+    private readonly List<string> _loopDrafts = new();
+    private readonly HashSet<string> _loopDraftSet = new(StringComparer.OrdinalIgnoreCase);
     private readonly Action<string> _write;
 
     public Q149Run(LiveTestSettings settings, string marker, Action<string> write)
@@ -47,6 +50,40 @@ public sealed class Q149Run
         if (!string.IsNullOrWhiteSpace(entryId))
         {
             _created[entryId!] = 0;
+        }
+    }
+
+    /// <summary>
+    /// The EntryIDs of the drafts the hunt's loop made, each once, in the order it made them - held in memory for the
+    /// teardown's look after a crash at which of them the store still has (stream K2, question 7 (a), point 6), and
+    /// written nowhere. Not an allowlist: nothing changes or deletes an item because it is here, and the loop deletes
+    /// each draft by its EntryID, the tag and the marker as soon as it is done with it.
+    /// </summary>
+    public IReadOnlyList<string> LoopDrafts
+    {
+        get
+        {
+            lock (_loopDraftsLock)
+            {
+                return _loopDrafts.ToList();
+            }
+        }
+    }
+
+    /// <summary>Records a draft the hunt's loop made (<see cref="LoopDrafts"/>); an update that kept its draft's EntryID adds nothing.</summary>
+    public void RecordLoopDraft(string? entryId)
+    {
+        if (string.IsNullOrWhiteSpace(entryId))
+        {
+            return;
+        }
+
+        lock (_loopDraftsLock)
+        {
+            if (_loopDraftSet.Add(entryId!))
+            {
+                _loopDrafts.Add(entryId!);
+            }
         }
     }
 
