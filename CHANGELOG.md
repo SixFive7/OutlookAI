@@ -353,7 +353,13 @@ its mailbox tests on, and change nothing you install.
   6,519 calls with no crash. The dumps show Outlook releasing one of its objects at another
   process's request, and that release tearing down an Office window (runbook section 4.15). The
   loop now counts the `DraftRefusedException` such an update fails with as the step's failure, so a
-  crash there keeps the leg's failure line and summary.
+  crash there keeps the leg's failure line and summary. The coordinator's design of 2026-12-16 for
+  question 7 (a) adds two switches: `-HuntUpdateBodyOnly` has the update change only the body and
+  name no signature, as `update_draft`'s description tells an agent to, and
+  `-HuntSignatureWithoutPicture` makes the test signature without its picture. The compose
+  collection's fixture now writes a census of the hub's sweep folders before its sweep: for each
+  folder, how many items it holds, how many carry the tag by an ordinal look at every subject and by
+  the sweep's own restriction, and when the newest of them was made - counts and times only.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

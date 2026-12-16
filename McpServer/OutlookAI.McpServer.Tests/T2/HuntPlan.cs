@@ -91,6 +91,22 @@ public sealed class HuntPlan
     public const string SignatureVariable = "OUTLOOKAI_HUNT_SIGNATURE";
 
     /// <summary>
+    /// The variable that, set to 1 beside <see cref="SignatureVariable"/>, has AgentLoop's update_draft change only the
+    /// draft's body and name no signature, so the reply and the forward carry the test signature and the update keeps the
+    /// one the reply has - what update_draft's own description tells an agent to do ("Omit to keep the current
+    /// signature"). Unset, the update names the signature too, and the product inserts it again (runbook 4.15: both
+    /// crashes of 2026-12-15 with a signature struck at such an update).
+    /// </summary>
+    public const string UpdateBodyOnlyVariable = "OUTLOOKAI_HUNT_UPDATE_BODY_ONLY";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="SignatureVariable"/>, makes the leg's test signature without its
+    /// picture: the same text and name prefix, no 1x1 PNG and no <c>img</c>, so Word inserts no picture and the product
+    /// embeds none (<c>ComposeDocument.EmbedLinkedPictures</c>).
+    /// </summary>
+    public const string SignatureWithoutPictureVariable = "OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -328,6 +344,74 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = SignatureVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether AgentLoop's update_draft changes only the body and names no signature (<see cref="UpdateBodyOnlyVariable"/>).</summary>
+    public bool UpdatesBodyOnly { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="UpdatesBodyOnly"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null
+    /// with the reason otherwise, for a plan whose drafts carry no signature to leave out, or for a variant that makes no
+    /// update - only AgentLoop does.
+    /// </summary>
+    public HuntPlan? WithUpdateBodyOnly(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                UpdatesBodyOnly = false;
+                return this;
+            case "1":
+                if (!AgentCycle)
+                {
+                    why = UpdateBodyOnlyVariable + " leaves the signature out of AgentLoop's update_draft: " + Variant + " makes no update";
+                    return null;
+                }
+
+                if (!NamesSignature)
+                {
+                    why = UpdateBodyOnlyVariable + " leaves the test signature out of the update: give " + SignatureVariable + " with it";
+                    return null;
+                }
+
+                UpdatesBodyOnly = true;
+                return this;
+            default:
+                why = UpdateBodyOnlyVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the leg's test signature is made without its picture (<see cref="SignatureWithoutPictureVariable"/>).</summary>
+    public bool SignatureWithoutPicture { get; private set; }
+
+    /// <summary>This plan with <see cref="SignatureWithoutPicture"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with the reason otherwise, or for a plan that names no signature.</summary>
+    public HuntPlan? WithSignatureWithoutPicture(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                SignatureWithoutPicture = false;
+                return this;
+            case "1":
+                if (!NamesSignature)
+                {
+                    why = SignatureWithoutPictureVariable + " makes the test signature without its picture: give " + SignatureVariable + " with it";
+                    return null;
+                }
+
+                SignatureWithoutPicture = true;
+                return this;
+            default:
+                why = SignatureWithoutPictureVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }

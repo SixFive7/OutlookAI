@@ -125,6 +125,22 @@ public sealed class LiveQ149Fixture : IDisposable
         int deleted = Q149Drafts.DeleteCreated(Run);
         Console.WriteLine("q149: deleted " + deleted + " of the " + Run.Created.Count + " item(s) this run recorded, by EntryID");
 
+        // The census before the sweep (stream K2; the coordinator's design of 2026-12-16): what the hub's sweep folders
+        // hold, tagged by an ordinal look at every subject and by the sweep's own restriction, and when the newest was
+        // made - counts and times only. After a crash it says whether the sweep sees every tagged item the store holds,
+        // and which of a hunt's drafts the store still has. It reads, never deletes, and never stops the sweep.
+        try
+        {
+            foreach (string line in LiveOutlookTestMailer.CensusTaggedArtifacts(Run.Hub, LiveArtifactSweep.TagText))
+            {
+                Console.WriteLine("q149: census before the sweep, " + line);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Console.WriteLine("q149: census before the sweep not read (" + ex.GetType().Name + ": " + (ex.InnerException?.GetType().Name ?? "no inner exception") + ")");
+        }
+
         // The tested sweep, over the count tripwire's own watched set: purge only where the allowlist permits a
         // delete, count everywhere, and fail on anything left. Its lines are what the guest runner reads to call
         // zero artifacts PROVEN for this narrowed run.

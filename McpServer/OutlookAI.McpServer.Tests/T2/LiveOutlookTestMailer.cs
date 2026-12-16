@@ -1303,6 +1303,146 @@ public static class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>PR_CREATION_TIME by its tag: a Table gives a date it is asked for this way in UTC, never in the machine's zone.</summary>
+    private const string CreationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30070040";
+
+    /// <summary>PR_LAST_MODIFICATION_TIME by its tag, in UTC the same way.</summary>
+    private const string LastModificationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30080040";
+
+    /// <summary>
+    /// THE CENSUS BEFORE THE SWEEP (stream K2; the coordinator's design of 2026-12-16, point 6): for each sweep folder
+    /// of <paramref name="storeDisplayName"/>, how many items it holds, how many of them carry
+    /// <paramref name="subjectFragment"/> by an ordinal look at every subject, how many the sweep's own LIKE restriction
+    /// finds (<see cref="CountMatchingInFolder"/>), and when the oldest and newest tagged item were made and the newest
+    /// last changed, in UTC. Two hunts that crashed Outlook on 2026-12-15 left the sweep fewer tagged items than their
+    /// legs had made: a restriction finding fewer than the ordinal look would be a sweep that misses saved items, and
+    /// the times say which of a leg's drafts the store still held. Read-only, one line a folder, counts and times only:
+    /// no subject is kept past its look or written (S4).
+    /// </summary>
+    public static IReadOnlyList<string> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
+    {
+        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
+        {
+            throw new ArgumentException("Fragment too weak for a meaningful census.", nameof(subjectFragment));
+        }
+
+        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
+        }
+
+        int[] folders = folderIds ?? SweepFolderIds;
+        return RunSta<IReadOnlyList<string>>(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            List<string> lines = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the census.");
+                foreach (int folderId in folders)
+                {
+                    lines.Add(CensusOfFolder((object)ns, store, folderId, subjectFragment));
+                }
+
+                return lines;
+            }
+            finally
+            {
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>One folder's census line (<see cref="CensusTaggedArtifacts"/>): looked up without creating it, as the sweep does.</summary>
+    private static string CensusOfFolder(object session, dynamic store, int folderId, string subjectFragment)
+    {
+        string name = "folder " + folderId.ToString(CultureInfo.InvariantCulture);
+        dynamic? folder = null;
+        dynamic? table = null;
+        dynamic? columns = null;
+        try
+        {
+            OutlookComSession.DefaultFolderResolution resolution = ResolveWithoutCreating(session, (object)store, folderId, out object? resolved, out _);
+            if (resolution == OutlookComSession.DefaultFolderResolution.Absent)
+            {
+                return name + ": not in the store";
+            }
+
+            if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
+            {
+                return name + ": would not open";
+            }
+
+            folder = resolved!;
+            table = folder.GetTable();
+            columns = table.Columns;
+            columns.RemoveAll();
+            columns.Add("Subject");
+            columns.Add(CreationTimeUtcColumn);
+            columns.Add(LastModificationTimeUtcColumn);
+            int total = 0;
+            int tagged = 0;
+            DateTime? oldest = null;
+            DateTime? newest = null;
+            DateTime? lastChanged = null;
+            while (!(bool)table.EndOfTable)
+            {
+                dynamic? row = null;
+                try
+                {
+                    row = table.GetNextRow();
+                    total++;
+                    object?[] values = (object?[])row.GetValues();
+                    if (values.Length < 3 || values[0] is not string subject || !subject.Contains(subjectFragment, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    tagged++;
+                    if (values[1] is DateTime made)
+                    {
+                        oldest = oldest == null || made < oldest ? made : oldest;
+                        newest = newest == null || made > newest ? made : newest;
+                    }
+
+                    if (values[2] is DateTime changed)
+                    {
+                        lastChanged = lastChanged == null || changed > lastChanged ? changed : lastChanged;
+                    }
+                }
+                finally
+                {
+                    Release(row);
+                }
+            }
+
+            int restricted = CountMatchingInFolder(session, store, folderId, subjectFragment);
+            string times = tagged == 0
+                ? string.Empty
+                : "; tagged made " + Utc(oldest) + " to " + Utc(newest) + ", the newest change " + Utc(lastChanged);
+            return name + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
+                + " tagged by an ordinal look at each subject, " + restricted.ToString(CultureInfo.InvariantCulture) + " by the sweep's restriction" + times;
+        }
+        finally
+        {
+            Release(columns);
+            Release(table);
+            Release(folder);
+        }
+
+        static string Utc(DateTime? value) =>
+            value == null ? "(none)" : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>
     /// Read-only: counts folders anywhere in the store whose Name contains
     /// <see cref="TestFolderNamePrefix"/> (ordinal) - the D39 post-suite
