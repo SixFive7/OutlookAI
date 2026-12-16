@@ -458,6 +458,9 @@ function Invoke-Dotnet {
     }
 
     $env:MSBUILDDISABLENODEREUSE = '1'
+    # Nor the compiler server (VBCSCompiler), which outlived the build by ten idle minutes: on the Exchange VM a run
+    # carried forward meets what the last one left, and its swap renames this tree.
+    $env:UseSharedCompilation = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
 

@@ -343,6 +343,13 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'disconnected with no such alert is the sign-in''s' 'not signed in - run this script with -Mode Reauth -Account bystander' (Get-NotSignedInAdvice 'bystander' $disconnected @($compositor) 'CP-10-SDK11')
     Assert-SelfTestEqual 'an old-copy alert with the account in another mode is the sign-in''s' $true ((Get-NotSignedInAdvice 'hub' @('account hub@example.invalid: type 0, ExchangeConnectionMode 300') @($oldCopy) 'CP-10-SDK11').StartsWith('not signed in'))
     Assert-SelfTestEqual 'and an account Outlook could not be asked about too' $true ((Get-NotSignedInAdvice 'hub' @('no Outlook to attach to') @($oldCopy) '').StartsWith('not signed in'))
+    # The Verify step attaches as the scripts share it, so an Outlook not yet in the Running Object Table is reached
+    # through its class factory: run 20261216-122146-exchange met MK_E_UNAVAILABLE for two minutes from a running one.
+    $connectText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\Connect-ExchangeAccount.ps1'))
+    $verifyAt = $connectText.IndexOf("if (`$Step -eq 'Verify') {")
+    $verifyEnd = $connectText.IndexOf("if (`$Step -eq 'Choose') {")
+    $verifyText = if ($verifyAt -ge 0 -and $verifyEnd -gt $verifyAt) { $connectText.Substring($verifyAt, $verifyEnd - $verifyAt) } else { '' }
+    Assert-SelfTestEqual 'the guest''s Verify step attaches through the shared Connect-RunningOutlook, and never asks the Running Object Table alone' @($true, $false, $true) @($verifyText.Contains('$attach = Connect-RunningOutlook'), $verifyText.Contains('GetActiveObject'), $connectText.Contains(". (Join-Path `$PSScriptRoot 'ScriptHelpers.ps1')"))
     exit (Complete-SelfTest)
 }
 

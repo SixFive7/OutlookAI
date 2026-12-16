@@ -3332,6 +3332,48 @@ its mailbox tests on, and change nothing you install.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **A live test that restarts Outlook no longer stops the Exchange machine's next run at staging.**
+  Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
+  run's tests in place could not rename the last run's copy of the source ("Access to the path
+  'C:\OutlookAI-Q5\src' is denied"). The run before it had restarted Outlook twice through
+  `LiveOutlookRestart.StartWindowed`, which started OUTLOOK.EXE through the shell and named no
+  folder to start in, so Outlook ran in the test host's current folder: the test assembly's folder,
+  under src, where vstest starts the test host. The Exchange machine keeps the Outlook a run leaves
+  into its next run, and the swap lets it stand, but Windows renames no folder that holds a
+  process's current folder. The restart now starts Outlook in OUTLOOK.EXE's own folder, and a T1
+  test pins it. The compiler server, suspected first, was not it: a look at the machine between runs
+  found it in the SDK's own folder and no process with a current folder under the guest's root, and
+  it reads the references it caches into memory, holding none of the tree's files open. All the
+  same, no build on a guest starts it any more: `UseSharedCompilation=false` stands beside
+  `MSBUILDDISABLENODEREUSE` in the SDK's check, which builds the suite at staging, and in the
+  scripts of an ordinary run and a hunt, so no server outlives a build by its ten idle minutes into
+  the next run; the runner's self-test pins all three. Stream K2, the coordinator's follow-up of
+  2026-12-16.
+
+- ✅ **The folder-scope live test passes on the Exchange machine when the hub's Inbox is empty.**
+  `LiveFolderScopeTests.AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult` ends with a
+  search of a real folder, the hub's Inbox, for a word no mail holds, and checks that the answer
+  gives no advice that the folder has no rows in the index. That advice is right for a folder the
+  index lists nothing in, and on the Exchange machine the hub's Inbox was empty: run 20261216-112655
+  failed there, its one failure in 136 tests, after `LiveTableSortProbe` had found no row in that
+  Inbox. The test now asks the index first. Where it lists no mail in the Inbox, the test writes one
+  tagged draft, moves it there, waits up to 180 s for the index to list it, and only then searches;
+  the item goes into the run's ledger and is removed, and the test logs which way it went. On the
+  guests, whose hubs keep mail in their Inbox, nothing changes, and the product's advice is
+  unchanged. Stream K2, the coordinator's follow-up of 2026-12-16.
+
+- ✅ **The Exchange machine's preflight finds a running Outlook that has not registered itself yet.**
+  Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
+  in `Testbed/guest/Connect-ExchangeAccount.ps1`, found no Outlook to attach to, while the Outlook
+  the runner had just started was up and answering. The step asked the Running Object Table alone,
+  and Office enters that table only once its window has lost the focus (Microsoft KB 238610). A look
+  at the machine found no Outlook in the table and another window in front, and `GetActiveObject`
+  gave MK_E_UNAVAILABLE (0x800401E3) three times. The step now attaches through
+  `Connect-RunningOutlook` from `ScriptHelpers.ps1`, which the guest scripts share: the table first,
+  then Outlook's class factory while an OUTLOOK.EXE runs in the session, starting none. Its account
+  line says which way it attached, and the sign-in script's `-SelfTest` pins the step to the shared
+  helper. Stream K2, met while proving the coordinator's follow-up of 2026-12-16.
+
 - ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
   A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
   the ANSI code page, and dotnet test's output appended to them with `*>>`, in UTF-16 without a byte
