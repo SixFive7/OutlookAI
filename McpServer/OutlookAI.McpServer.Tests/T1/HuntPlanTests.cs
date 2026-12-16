@@ -160,6 +160,57 @@ public sealed class HuntPlanTests
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void AgentLoopsUpdate_ChangesOnlyTheBody_WhenAskedByOne(string? value, bool bodyOnly)
+    {
+        // The coordinator's design of 2026-12-16 for question 7 (a): the agent's pattern as update_draft's description
+        // prescribes it - the signature on the reply and the forward, the update changing only the body - with no read.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(bodyOnly, plan!.UpdatesBodyOnly);
+        Assert.True(plan.NamesSignature);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void UpdateBodyOnly_IsRefusedWithoutAnUpdate_WithoutASignature_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("1", out string? noUpdate));
+        Assert.Contains("makes no update", noUpdate, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithUpdateBodyOnly("1", out string? noSignature));
+        Assert.Contains(HuntPlan.SignatureVariable, noSignature, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheTestSignature_IsMadeWithoutItsPicture_WhenAskedByOne(string? value, bool withoutPicture)
+    {
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithSignature("1", out _)!.WithSignatureWithoutPicture(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(withoutPicture, plan!.SignatureWithoutPicture);
+    }
+
+    [Fact]
+    public void SignatureWithoutPicture_IsRefusedWithoutASignature_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignatureWithoutPicture("1", out string? noSignature));
+        Assert.Contains(HuntPlan.SignatureVariable, noSignature, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("1", out _)!.WithSignatureWithoutPicture("2", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void PromoteAfter_IsRefusedWhereTheLoopSavesNothing_OrForAnythingButOneOrZero()
     {
@@ -327,6 +378,8 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntDisplayVariable = '" + HuntPlan.DisplayVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntReadAfterVariable = '" + HuntPlan.ReadAfterVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntSignatureVariable = '" + HuntPlan.SignatureVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntUpdateBodyOnlyVariable = '" + HuntPlan.UpdateBodyOnlyVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntSignatureWithoutPictureVariable = '" + HuntPlan.SignatureWithoutPictureVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 
