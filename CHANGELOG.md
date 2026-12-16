@@ -383,7 +383,15 @@ its mailbox tests on, and change nothing you install.
   After a crash the hub had lost the leg's newest drafts for good; in the three legs that crashed
   within 31 s and were looked up by EntryID, the source opened while no folder's table listed it, so
   the sweep reported zero with a tagged item in the store, and in the two that then restarted
-  Outlook, the new Outlook listed it and the sweep took it.
+  Outlook, the new Outlook listed it and the sweep took it. The coordinator's decision of 2026-12-16
+  on question 8 (a) adds `-HuntKeepReplyOpen`: beside `-HuntDisplayEach` on AgentLoop, the reply's
+  window, which the product displayed, stays open through the cycle's `update_draft` of that reply,
+  the tools' default flow, and every window on the draft is closed after the update. The loop's
+  lines give Outlook's compose windows by handle, never by title, before and after each update, so a
+  run shows whether the update kept the reply's window, replaced it or opened a second beside it,
+  and a first cycle whose update found no window open stops the leg. T1 `HuntPlanTests` pins the
+  switch, its refusals and the windows' line, and the runner's self-test pins its line in the suite
+  script and its refusals.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
