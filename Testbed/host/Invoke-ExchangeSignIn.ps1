@@ -350,13 +350,17 @@ if ($SelfTest) {
     $verifyEnd = $connectText.IndexOf("if (`$Step -eq 'Choose') {")
     $verifyText = if ($verifyAt -ge 0 -and $verifyEnd -gt $verifyAt) { $connectText.Substring($verifyAt, $verifyEnd - $verifyAt) } else { '' }
     Assert-SelfTestEqual 'the guest''s Verify step attaches through the shared Connect-RunningOutlook, and never asks the Running Object Table alone' @($true, $false, $true) @($verifyText.Contains('$attach = Connect-RunningOutlook'), $verifyText.Contains('GetActiveObject'), $connectText.Contains(". (Join-Path `$PSScriptRoot 'ScriptHelpers.ps1')"))
-    # And so does its OpenAddAccount step, twice: itself, and the hidden process that issues the modal command, which
-    # dot-sources the ScriptHelpers.ps1 beside the script (stream K2, the coordinator's follow-up of 2026-12-16).
+    # And so does its OpenAddAccount step, twice: itself, and the hidden process that issues the modal command, which is
+    # handed the shared attach as text (stream K2, the coordinator's follow-up of 2026-12-16).
     $addAt = $connectText.IndexOf("if (`$Step -eq 'OpenAddAccount') {")
     $addEnd = $connectText.IndexOf("if (`$Step -eq 'Page') {")
     $addText = if ($addAt -ge 0 -and $addEnd -gt $addAt) { $connectText.Substring($addAt, $addEnd - $addAt) } else { '' }
     $addAttaches = [regex]::Matches($addText, [regex]::Escape('$attach = Connect-RunningOutlook')).Count
-    Assert-SelfTestEqual 'the guest''s OpenAddAccount step attaches through the shared Connect-RunningOutlook, in its process and in its helper''s, and never asks the Running Object Table alone' @(2, $true, $false) @($addAttaches, $addText.Contains("Join-Path `$PSScriptRoot 'ScriptHelpers.ps1'"), $addText.Contains('GetActiveObject'))
+    Assert-SelfTestEqual 'the guest''s OpenAddAccount step attaches through the shared Connect-RunningOutlook, in its process and in its helper''s, and never asks the Running Object Table alone' @(2, $true, $false) @($addAttaches, $addText.Contains('$helper = (Get-RunningOutlookAttachText) + '), $addText.Contains('GetActiveObject'))
+    $attachErrors = $null
+    $attachAst = [System.Management.Automation.Language.Parser]::ParseInput((Get-RunningOutlookAttachText), [ref] $null, [ref] $attachErrors)
+    $attachNames = @($attachAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { $_.Name })
+    Assert-SelfTestEqual 'and the text a helper process is handed parses, and defines Connect-RunningOutlook and the session check it needs' @('Test-OutlookInThisSession', 'Connect-RunningOutlook', 0) ($attachNames + @(@($attachErrors).Count))
     exit (Complete-SelfTest)
 }
 

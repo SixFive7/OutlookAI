@@ -551,9 +551,9 @@ namespace OutlookAI.Core.Services
         /// cover yet both explain that, so the sentence names both and ranks neither (question 11 (b), decided
         /// 2026-12-16). It does not say the search found nothing: the guard is judged on the index tier's own
         /// rows, so the freshness sweep may have found mail in the folder (gap G5), which is why the first cause
-        /// is "no mail other than what this answer lists". And the remedy drops the query terms, because on a
-        /// store with Instant Search exhaustive:true matches terms through this same index
-        /// (Docs/completeness-gaps.md F6), where the folder has no rows.
+        /// is "no mail other than what this answer lists". And the remedy drops the query terms: a scan with them
+        /// that finds nothing says only that no mail matched, and on a store with Instant Search it matches them
+        /// through this same index as well (Docs/completeness-gaps.md F6).
         /// </summary>
         public static string DescribeUnresolvedFolder(string? folder, string store)
         {

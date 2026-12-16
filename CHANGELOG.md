@@ -2952,13 +2952,16 @@ its mailbox tests on, and change nothing you install.
   the coordinator decided on 2026-12-16 (stream K2, question 11 (b)), the sentence now opens with
   what the probes found, names both causes and ranks neither: the folder may hold no mail other than
   what the answer lists, or the index may not cover it yet. It says how to tell the two apart:
-  search with exhaustive:true and no query terms, or retry shortly. The terms go because on a store
-  with Instant Search an exhaustive search matches them through the same index, where the folder has
-  no rows (completeness gap F6). `index.folderNotIndexed` is unchanged. The T1 tests of the sentence
-  pin the new words; the live folder-scope and folder-name tests and two T1 coverage tests no longer
-  match words at all, but the product's own sentence for the answer's scope, through `ZeroRowGuard`
-  in the tests' support. One of those coverage tests checked for "did not resolve", words the
-  sentence had already lost, so it could not fail.
+  search with exhaustive:true and no query terms, or retry shortly. The terms go because a scan with
+  them that finds nothing says only that no mail matched, and on a store with Instant Search it
+  matches them through the same index as well (completeness gap F6). On the indexed test guest, run
+  20261216-144147-indexed-cf3e0b732c61, the sentence came for a new folder whose one mail the
+  freshness sweep had found, and an exhaustive search without terms found that mail too.
+  `index.folderNotIndexed` is unchanged. The T1 tests of the sentence pin the new words; the live
+  folder-scope and folder-name tests and two T1 coverage tests no longer match words at all, but the
+  product's own sentence for the answer's scope, through `ZeroRowGuard` in the tests' support. One
+  of those coverage tests checked for "did not resolve", words the sentence had already lost, so it
+  could not fail.
 
 - 🐛 **Text an agent drafts above a signature has no extra space around it, like text you type.**
   Outlook's compose window gives typed text Word's Normal style, with no space before or after it
@@ -3403,10 +3406,13 @@ its mailbox tests on, and change nothing you install.
   attached to it through the class factory for both accounts; run 20261216-131207 did so for one, to
   the Outlook a test had left running. The same script's AddAccount step, which asks the running
   Outlook for its Add Account dialog, asked the table alone too, in its own process and in the
-  hidden one that gives the command; both now attach through the shared helper, the hidden process
-  loading `ScriptHelpers.ps1` from beside the script, and the `-SelfTest` pins that step as well. No
-  run has taken that step since, because it signs in to the tenant and adds an account. Stream K2,
-  met while proving the coordinator's follow-up of 2026-12-16; the AddAccount step on the
+  hidden one that gives the command. Both now attach through the shared helper; the hidden process
+  is handed its text, as the Signatures dialog's helper process already was, and
+  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. A hidden
+  process that ends without opening the dialog is now reported with its exit code, 3 when it found
+  no Outlook, where the step said the command had been given. The `-SelfTest` pins the step and the
+  text. No run has taken that step since, because it signs in to the tenant and adds an account.
+  Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the AddAccount step on the
   coordinator's word the same day.
 
 - ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
