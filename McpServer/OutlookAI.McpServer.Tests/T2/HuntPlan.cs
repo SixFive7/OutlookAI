@@ -116,6 +116,15 @@ public sealed class HuntPlan
     public const string KeepReplyOpenVariable = "OUTLOOKAI_HUNT_KEEP_REPLY_OPEN";
 
     /// <summary>
+    /// The variable that, set to 1 beside <see cref="KeepReplyOpenVariable"/>, has the product make the cycle's reply with
+    /// display off and then show it through its own open_in_outlook - the other way an agent puts a draft in front of the
+    /// person: a window opened by the item's EntryID (<c>MailItem.Display</c>), by a call of its own - and keeps that window
+    /// open through the cycle's update_draft, as <see cref="KeepReplyOpenVariable"/> keeps the one the reply displayed.
+    /// The update and the forward keep display on.
+    /// </summary>
+    public const string OpenInOutlookVariable = "OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -524,6 +533,39 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = KeepReplyOpenVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the cycle's reply is made with display off and shown by the product's open_in_outlook (<see cref="OpenInOutlookVariable"/>).</summary>
+    public bool OpensReplyInOutlook { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="OpensReplyInOutlook"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no;
+    /// null with the reason otherwise, or for a plan that keeps no reply's window open through its update. Give it after
+    /// <see cref="WithKeepReplyOpen"/>.
+    /// </summary>
+    public HuntPlan? WithOpenInOutlook(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                OpensReplyInOutlook = false;
+                return this;
+            case "1":
+                if (!KeepsReplyOpen)
+                {
+                    why = OpenInOutlookVariable + " opens the reply in the window kept open through its update: give " + KeepReplyOpenVariable + " with it";
+                    return null;
+                }
+
+                OpensReplyInOutlook = true;
+                return this;
+            default:
+                why = OpenInOutlookVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }

@@ -334,10 +334,17 @@ its mailbox tests on, and change nothing you install.
   sweep looks each item up by its EntryID in every store the sweep may delete from and removes one
   that still opens when its subject carries the tag and a marker it was recorded with, both matched
   ordinally: in Deleted Items it is deleted, anywhere else it is moved there, opened again by the
-  EntryID the move gave, judged again and deleted. A store no test may delete from is never opened.
-  Each OUTLOOK.EXE is watched through a process handle, and when one ends other than through the
-  suite's own stop, in any collection, the run's items are swept at that collection's end, Outlook
-  is restarted through the tested helper and they are swept again. On a commit that has the ledger
+  EntryID the move gave, judged again and deleted. A store no test may delete from is never opened,
+  and a store where nothing was recorded asks the write guard for nothing: the identity tests' store,
+  granted drafts and deletes alone, refused the move asked of it and failed the proof of a clean
+  full tier on the indexed guest, with nothing recorded there. Each OUTLOOK.EXE is watched through a
+  process handle, and when one ends other than through the suite's own stop with an exit code other
+  than 0, or one that cannot be read, in any collection, the run's items are swept at that
+  collection's end, Outlook is restarted through the tested helper and they are swept again. An exit
+  code of 0 is a clean close: an Outlook started through COM that closed when its last client let go,
+  or a second OUTLOOK.EXE that handed its command to the running one, both of which the first runs
+  reported as unexpected; a crash ends with its exception code, or 0xFF when the hunt's debugger ends
+  it. On a commit that has the ledger
   the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an
   unexpected end or a crash the runner counted, only when the sweep in the restarted Outlook ran; an
   item still open, an Outlook not restarted, or a whole run with no ledger sweep fails the run.
@@ -415,9 +422,15 @@ its mailbox tests on, and change nothing you install.
   the tools' default flow, and every window on the draft is closed after the update. The loop's
   lines give Outlook's compose windows by handle, never by title, before and after each update, so a
   run shows whether the update kept the reply's window, replaced it or opened a second beside it,
-  and a first cycle whose update found no window open stops the leg. T1 `HuntPlanTests` pins the
-  switch, its refusals and the windows' line, and the runner's self-test pins its line in the suite
-  script and its refusals.
+  and a first cycle whose update found no window open stops the leg. `-HuntOpenInOutlook`, beside
+  `-HuntKeepReplyOpen`, has the product make the reply with display off and show it through its own
+  `open_in_outlook`, a window opened by the item's EntryID by a call of its own, and keeps that window
+  open through the update. Each leg's first and last lines say which add-in Outlook runs: the commit
+  a run with `-WithAddIn` installed, and whether Outlook has OutlookAI's add-in connected, since
+  Outlook can turn an add-in off after a slow start; the run's summary names the tested commit's
+  add-in where it said the checkpoint's before. T1 `HuntPlanTests` pins both switches, their
+  refusals and the windows' line, and the runner's self-test pins their lines in the suite script,
+  their refusals and the order the run hands them over in.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed

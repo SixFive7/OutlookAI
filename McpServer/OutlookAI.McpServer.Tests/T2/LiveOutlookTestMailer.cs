@@ -1802,6 +1802,14 @@ public static class LiveOutlookTestMailer
     public static LedgerSweepTally SweepLedgerEntries(string storeDisplayName, IReadOnlyList<LedgerEntry> entries, bool mayDelete, string stage)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        if (entries.Count == 0)
+        {
+            // Nothing recorded in the store: nothing is looked up, nothing written, so no write is asked of the guard. A
+            // store granted drafts and deletes alone - the identity tests' - refused the move asked here before this,
+            // and failed every run's proof with nothing recorded in it (2026-12-16, 98cd72b5).
+            return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
+        }
+
         if (mayDelete)
         {
             LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
