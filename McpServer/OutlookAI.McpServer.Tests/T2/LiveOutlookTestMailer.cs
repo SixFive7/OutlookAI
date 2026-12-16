@@ -1668,63 +1668,105 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where the item with
-    /// <paramref name="entryIdHex"/> is in <paramref name="storeDisplayName"/> - not found, in one of its default folders
-    /// by number, or in another folder - and whether its subject carries <paramref name="uniqueMarker"/>. No subject is
-    /// written (S4).
+    /// <paramref name="entryIdHex"/> is in <paramref name="storeDisplayName"/> (<see cref="WhereAreItems"/>).
     /// </summary>
     public static string WhereIsItem(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
-        return RunSta(() =>
+        return WhereAreItems(storeDisplayName, new[] { entryIdHex }, uniqueMarker)[0];
+    }
+
+    /// <summary>
+    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where each item with an EntryID
+    /// in <paramref name="entryIdsHex"/> is in <paramref name="storeDisplayName"/> - not found, in one of its default
+    /// folders by number, or in another folder - and whether its subject carries <paramref name="uniqueMarker"/>, in the
+    /// order given, through one session. An item is opened by its EntryID, so it is found wherever the store holds it,
+    /// whether or not its folder's table lists it - which the census and the sweep both read. No subject is written (S4).
+    /// </summary>
+    public static IReadOnlyList<string> WhereAreItems(string storeDisplayName, IReadOnlyList<string> entryIdsHex, string uniqueMarker)
+    {
+        ArgumentNullException.ThrowIfNull(entryIdsHex);
+        return RunSta<IReadOnlyList<string>>(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
             dynamic? stores = null;
             dynamic? store = null;
-            dynamic? item = null;
-            dynamic? parent = null;
             try
             {
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
                 store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the item's whereabouts.");
-                try
-                {
-                    item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
-                }
-                catch (COMException ex)
-                {
-                    return "not found (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
-                }
-
-                string? subject = null;
-                try
-                {
-                    subject = (string?)item.Subject;
-                }
-                catch (COMException)
-                {
-                }
-
-                bool ours = subject != null && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase);
-                parent = item.Parent;
-                string? parentId = (string?)parent.EntryID;
+                    ?? throw new InvalidOperationException("Store not found for the items' whereabouts.");
+                string storeId = (string)store.StoreID;
                 Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
-                string where = parentId != null && named.TryGetValue(parentId, out int number)
-                    ? "in folder " + number.ToString(CultureInfo.InvariantCulture)
-                    : "in a folder that is none of the default folders the census names";
-                return where + ", " + (ours ? "carrying this run's marker" : "NOT carrying this run's marker");
+                List<string> where = new(entryIdsHex.Count);
+                foreach (string entryIdHex in entryIdsHex)
+                {
+                    where.Add(WhereIs((object)ns, storeId, named, entryIdHex, uniqueMarker));
+                }
+
+                return where;
             }
             finally
             {
-                Release(parent);
-                Release(item);
                 Release(store);
                 Release(stores);
                 Release(ns);
                 Release(app);
             }
         });
+    }
+
+    /// <summary><see cref="WhereAreItems"/> for one item: opened by its EntryID, its folder named by number, the item released.</summary>
+    private static string WhereIs(object session, string storeId, Dictionary<string, int> named, string entryIdHex, string uniqueMarker)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? parent = null;
+        try
+        {
+            try
+            {
+                item = ns.GetItemFromID(entryIdHex, storeId);
+            }
+            catch (COMException ex)
+            {
+                return "not found (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
+            }
+
+            string? subject = null;
+            try
+            {
+                subject = (string?)item.Subject;
+            }
+            catch (COMException)
+            {
+            }
+
+            string marker = subject != null && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase)
+                ? "carrying this run's marker"
+                : "NOT carrying this run's marker";
+            string? parentId;
+            try
+            {
+                parent = item.Parent;
+                parentId = (string?)parent.EntryID;
+            }
+            catch (COMException ex)
+            {
+                return "found, its folder not read (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + "), " + marker;
+            }
+
+            string where = parentId != null && named.TryGetValue(parentId, out int number)
+                ? "in folder " + number.ToString(CultureInfo.InvariantCulture)
+                : "in a folder that is none of the default folders the census names";
+            return where + ", " + marker;
+        }
+        finally
+        {
+            Release(parent);
+            Release(item);
+        }
     }
 
     /// <summary>

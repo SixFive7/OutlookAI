@@ -206,7 +206,8 @@ public sealed class LiveHuntDerivedDraftTests
         Run.Write(start);
 
         // The drafts' own allowlist, under the run's marker: the fixture's holds the source alone, so its teardown does
-        // not look up every draft this leg already deleted - the tag sweep after it finds any that were left.
+        // not delete by EntryID every draft this leg already deleted - the tag sweep after it finds any that were left.
+        // After a crash it looks them up, read-only, through Run.LoopDrafts.
         Q149Run drafts = new(Run.Settings, Run.Marker, _output.WriteLine);
         drafts.Allow(sourceEntryId);
         Stopwatch leg = Stopwatch.StartNew();
@@ -348,6 +349,10 @@ public sealed class LiveHuntDerivedDraftTests
             }
 
             attempt.Set("ms", one.ElapsedMilliseconds).Set("made", made).Set("atSecond", (long)leg.Elapsed.TotalSeconds);
+
+            // In memory only: after a crash the fixture's teardown looks each of the leg's drafts up by its EntryID, to say
+            // which the store still has whatever its folders' tables list (LiveQ149Fixture, question 7 (a), point 6).
+            Run.RecordLoopDraft(entryId);
             bool bodyOnly = kind == "update" && plan.UpdatesBodyOnly;
             if (signature != null && madeOne && !bodyOnly)
             {
