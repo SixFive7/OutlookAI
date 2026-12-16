@@ -315,8 +315,13 @@ public static class LiveOutlookRestart
         // among them, and an Outlook left running then holds that pipe open after the suite has finished: the guest
         // task never reads end-of-file and never writes exit.txt, and the run waits out its whole time limit. Measured
         // on the Exchange VM on 2026-11-18: the suite done at 09:51:32 UTC, the run idle for 50 minutes after it.
+        // AND IN OUTLOOK'S OWN FOLDER. A start through the shell that names no folder runs in the test host's current
+        // one, which vstest makes the test assembly's folder - under the guest's src. The Exchange VM keeps the Outlook a
+        // run leaves running into its next run, and Windows renames no folder with a process's current folder in it: run
+        // 20261216-112226's swap could not rename src ("Access to the path 'C:\OutlookAI-Q5\src' is denied"), after a
+        // run whose one test had restarted Outlook twice through here.
         string exe = OutlookExePath(scenario);
-        ProcessStartInfo start = new(exe) { UseShellExecute = true };
+        ProcessStartInfo start = new(exe) { UseShellExecute = true, WorkingDirectory = StartFolder(exe) };
         string? profile = DefaultProfileName();
         if (!string.IsNullOrWhiteSpace(profile))
         {
@@ -488,6 +493,23 @@ public static class LiveOutlookRestart
         return File.Exists(Default)
             ? Default
             : throw new InvalidOperationException(scenario + ": OUTLOOK.EXE was not found under App Paths or at its default location.");
+    }
+
+    /// <summary>
+    /// The folder <see cref="StartWindowed"/> starts Outlook in: the one OUTLOOK.EXE is in. Never the test host's current
+    /// folder, which is the test assembly's and lies under the folder the next run's swap renames. A path that is not
+    /// fully qualified is refused, since it would be read against that very folder. Pure.
+    /// </summary>
+    internal static string StartFolder(string exe)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(exe);
+        if (!Path.IsPathFullyQualified(exe))
+        {
+            throw new InvalidOperationException("OUTLOOK.EXE's path is not fully qualified, so it names no folder of its own: " + exe);
+        }
+
+        return Path.GetDirectoryName(exe)
+            ?? throw new InvalidOperationException("OUTLOOK.EXE's path names no folder: " + exe);
     }
 
     /// <summary>
