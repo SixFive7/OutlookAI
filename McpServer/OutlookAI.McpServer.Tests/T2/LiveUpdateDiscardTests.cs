@@ -64,7 +64,10 @@ public sealed class LiveUpdateDiscardTests
             display: false, signature: sig.Name);
         try
         {
-            string before = RequireHtmlBody(draft.EntryId);
+            // Through the product's read: the draft is updated below, and between the product's calls the test opens it
+            // only through the product (stream K2, question 8 (b) - a second open of a signed draft between OutlookAI's
+            // calls set off the Outlook crash in OutlookAI's own update_draft).
+            string before = ProductHtml(draft.EntryId);
             Assert.Contains(original, before, StringComparison.Ordinal);
             _output.WriteLine(
                 $"C1 create diag: bodyPlacement={draft.BodyPlacement} signatureApplied={draft.SignatureApplied} "
@@ -89,6 +92,11 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("text", updated.BodyFormat);
             Assert.Equal("wordEditor", updated.BodyPlacement);
 
+            // The plain-text read - what an agent sees next turn - and the attachment list are the product's last calls on
+            // the draft; the test reads the stored HTML itself only after them (question 8 (b)).
+            ReadOutcome readBack = Service.Read(updated.EntryId, maxBodyChars: 2000);
+            IReadOnlyList<AttachmentView> attachmentsAfter = Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!;
+
             string after = RequireHtmlBody(updated.EntryId);
 
             // Diagnostics first, so a failure says WHICH way it broke: old text still
@@ -100,8 +108,7 @@ public sealed class LiveUpdateDiscardTests
                 + $"htmlLen {before.Length}->{after.Length} "
                 + $"sameEntryId={string.Equals(updated.EntryId, draft.EntryId, StringComparison.OrdinalIgnoreCase)}");
 
-            // The plain-text read must agree - this is what an agent sees next turn.
-            ReadOutcome readBack = Service.Read(updated.EntryId, maxBodyChars: 2000);
+            // The plain-text read must agree.
             Assert.DoesNotContain(original, readBack.Body!, StringComparison.Ordinal);
             Assert.Contains(revised, readBack.Body!, StringComparison.Ordinal);
 
@@ -125,7 +132,6 @@ public sealed class LiveUpdateDiscardTests
             // is a broken image, and an attachment no <img> points at is dead weight.
             Assert.Equal(cidBefore, RequireCidImage(after, "revised draft"));
             Assert.DoesNotContain("v:rect", after, StringComparison.OrdinalIgnoreCase);
-            IReadOnlyList<AttachmentView> attachmentsAfter = Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!;
             Assert.NotEmpty(attachmentsAfter);
             Assert.Null(updated.InlineImagesDropped);
             Assert.Null(updated.InlineImagesAdvice);
@@ -160,7 +166,11 @@ public sealed class LiveUpdateDiscardTests
             display: false, signature: sig.Name);
         try
         {
-            string current = RequireHtmlBody(draft.EntryId);
+            // Every read of the draft until the product's last call on it goes through the product's read (stream K2,
+            // question 8 (b): a second open of a signed draft between OutlookAI's calls set off the Outlook crash in
+            // OutlookAI's own update_draft). The one open of the test's own between them is the write below, which no
+            // product call can make: it opens no inspector, and the draft has to be the product's for update_draft.
+            string current = ProductHtml(draft.EntryId);
             RequireCidImage(current, "created draft");
 
             // Rewrite the stored HTML into the PRE-D47 shape: the same picture, but
@@ -175,7 +185,7 @@ public sealed class LiveUpdateDiscardTests
             LiveOutlookTestMailer.SetDraftHtmlBody(
                 Hub, draft.EntryId, Marker, current.Substring(0, cidAt) + "src=\"" + linkTarget + current.Substring(cidEnd));
 
-            string legacy = RequireHtmlBody(draft.EntryId);
+            string legacy = ProductHtml(draft.EntryId);
             Assert.Contains("src=\"file:///", legacy, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, CountImages(legacy));
 
@@ -184,7 +194,7 @@ public sealed class LiveUpdateDiscardTests
             UpdateDraftOutcome lost = Service.UpdateDraft(
                 draft.EntryId, body: "D47LOST" + Marker, display: false);
 
-            string afterLoss = RequireHtmlBody(lost.EntryId);
+            string afterLoss = ProductHtml(lost.EntryId);
             _output.WriteLine(
                 $"D47 legacy: images {CountImages(legacy)}->{CountImages(afterLoss)} "
                 + $"reported={lost.InlineImagesDropped?.ToString() ?? "null"}");
@@ -198,7 +208,7 @@ public sealed class LiveUpdateDiscardTests
             UpdateDraftOutcome restored = Service.UpdateDraft(
                 lost.EntryId, body: "D47RESTORED" + Marker, signature: sig.Name, display: false);
 
-            string afterRemedy = RequireHtmlBody(restored.EntryId);
+            string afterRemedy = ProductHtml(restored.EntryId);
             string cid = RequireCidImage(afterRemedy, "draft after the signature was re-applied");
             Assert.Null(restored.InlineImagesDropped);
 
@@ -738,6 +748,9 @@ public sealed class LiveUpdateDiscardTests
 
     private string RequireHtmlBody(string entryId) =>
         LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
+
+    /// <summary>The draft's stored HTML through the product's read, for a check between the product's calls on it (question 8 (b)).</summary>
+    private string ProductHtml(string entryId) => LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, entryId);
 
     private ComDraftInfo RequireMailInfo(string entryId) =>
         LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));

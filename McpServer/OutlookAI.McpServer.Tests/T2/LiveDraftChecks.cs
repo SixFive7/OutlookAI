@@ -1,4 +1,5 @@
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T2;
@@ -9,7 +10,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// opens or closes. The one copy of what <c>LiveDraftTests</c>, <c>LiveDraftOptionsTests</c>,
 /// <c>LiveHtmlDraftTests</c>, <c>LiveUpdateDiscardTests</c>, <c>LiveSignatureTests</c>,
 /// <c>LiveHeadlessComposeParityTests</c> and <c>LiveShowMeTests</c> each kept; a suite whose check needs its
-/// fixture's session binds it in one line. Everything here reads; nothing writes.
+/// fixture's session binds it in one line. Everything here reads; nothing writes. A check between the product's
+/// calls on a draft reads its HTML through the product (<see cref="RequireHtmlBodyThroughTheProduct"/>).
 /// </summary>
 internal static class LiveDraftChecks
 {
@@ -27,6 +29,22 @@ internal static class LiveDraftChecks
         string? html = session.TryGetHtmlBody(entryId, storeId, out string? error);
         Assert.True(!string.IsNullOrEmpty(html), $"draft HTML unavailable: {error ?? "empty"}");
         return html!;
+    }
+
+    /// <summary>
+    /// The draft's HTML body through the product's own read tool (<c>include_html</c>), whole, or the test fails: the
+    /// same stored <c>HTMLBody</c> <see cref="RequireHtmlBody"/> reads, for a check between the product's calls on the
+    /// draft. There the test reads only through the product, as an agent would, and opens the draft through its own
+    /// session only after the product's last call on it (stream K2, question 8 (b), decided by the coordinator on
+    /// 2026-12-16): a second open of a signed draft between OutlookAI's calls set off the Outlook crash in 8 of 8 hunts,
+    /// in OutlookAI's own update_draft (runbook 4.15).
+    /// </summary>
+    public static string RequireHtmlBodyThroughTheProduct(MailService service, string entryId)
+    {
+        ReadOutcome read = service.Read(entryId, maxBodyChars: 0, includeHtml: true, maxHtmlChars: MailService.BodyCharsCap);
+        Assert.True(read.BodyHtmlTruncated != true, $"the product's read cut the draft HTML at {MailService.BodyCharsCap} of {read.BodyHtmlTotalChars} characters");
+        Assert.True(!string.IsNullOrEmpty(read.BodyHtml), "draft HTML unavailable through the product's read: empty");
+        return read.BodyHtml!;
     }
 
     /// <summary>Where <paramref name="needle"/> first stands in the draft HTML, or the test fails naming <paramref name="what"/>.</summary>
