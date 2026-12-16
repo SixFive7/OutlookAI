@@ -413,17 +413,38 @@ public sealed class FolderScopeResolverTests
     }
 
     [Fact]
-    public void UnresolvedFolderAdvice_NamesTheIndexsGap_NotAnEmptyFolder()
+    public void UnresolvedFolderAdvice_NamesBothCauses_AndRanksNeither()
     {
         // Since Q131-Q136 the folder is named by its ID and is known to exist, so the guard no longer
-        // blames a path: it says the index has no rows for the folder although the store has some.
+        // blames a path. Its two probes find that the index has no rows for the folder although it has
+        // rows elsewhere in the store, and an empty folder explains that as well as a folder the index
+        // does not cover yet: the sentence names both and ranks neither (question 11 (b), 2026-12-16).
         string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
 
-        Assert.Contains("has NO rows in the index", advice, StringComparison.Ordinal);
-        Assert.Contains("rather than the folder being empty", advice, StringComparison.Ordinal);
-        // The honest explanations are named - a folder created, renamed or moved a moment ago is re-filed
-        // within seconds - and the remedy that does not need the index.
+        Assert.Contains("'Inbox/Typo'", advice, StringComparison.Ordinal);
+        Assert.Contains("'Sam Delegate'", advice, StringComparison.Ordinal);
+        Assert.Contains("may hold no mail", advice, StringComparison.Ordinal);
+        Assert.Contains("may not cover it yet", advice, StringComparison.Ordinal);
+        Assert.DoesNotContain("rather than", advice, StringComparison.Ordinal);
+        // What keeps the index behind (a folder created, renamed or moved a moment ago is re-filed within
+        // seconds), and the two ways to tell the causes apart.
         Assert.Contains("a moment ago", advice, StringComparison.Ordinal);
         Assert.Contains("exhaustive:true", advice, StringComparison.Ordinal);
+        Assert.Contains("retry shortly", advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnresolvedFolderAdvice_ClaimsNoEmptyAnswer_AndSendsTheScanWithoutTerms()
+    {
+        // The guard is judged on the index tier's own rows, so it also speaks when the freshness sweep
+        // found mail in the folder (gap G5, SearchCoverageClaimTests): the sentence may not open with
+        // "No results", as it did until 2026-12-16. And the scan it asks for goes without query terms: one
+        // with them that finds nothing says only that no mail matched - and on a store with Instant Search
+        // it matches them through the same index (completeness gap F6) - so it leaves both causes open.
+        string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
+
+        Assert.DoesNotContain("No results", advice, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("other than what this answer lists", advice, StringComparison.Ordinal);
+        Assert.Contains("exhaustive:true and no query terms", advice, StringComparison.Ordinal);
     }
 }

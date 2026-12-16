@@ -297,11 +297,11 @@ public sealed class LiveFolderScopeTests
             // whether the index can address the folder. This assertion used to demand the guard
             // stay quiet whenever the merged answer was not empty, the contract G5 replaced; no
             // indexed hub ran it until OutlookAI-Indexed (2026-10-03), where the folder was new to
-            // the index and the guard said so. So: its flag and its sentence agree; an index row
-            // for the item means it stays quiet; and a hub that is not indexed has no folder bound
-            // to fail at all.
-            bool guardSpoke = (outcome.Advice ?? Array.Empty<string>())
-                .Any(a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
+            // the index and the guard said so. So: its flag and its sentence agree - the sentence found
+            // as the product's own words for this scope, never by a phrase of it (ZeroRowGuard,
+            // question 11 (b)); an index row for the item means it stays quiet; and a hub that is not
+            // indexed has no folder bound to fail at all.
+            bool guardSpoke = ZeroRowGuard.Spoke(outcome);
             bool indexServedIt = outcome.Hits.Any(h => h.Subject == seedSubject && h.Source == "index");
             Assert.Equal(outcome.Index?.FolderNotIndexed == true, guardSpoke);
             Assert.False(indexServedIt && guardSpoke, "the index served the item, yet the guard says the folder matched nothing in it");
@@ -312,6 +312,10 @@ public sealed class LiveFolderScopeTests
 
             _output.WriteLine($"apostrophe folder searched without throwing: hits={outcome.Hits.Count}, "
                 + $"served by the index={indexServedIt}, zero-row guard={(guardSpoke ? "spoke (the folder is new to the index)" : "quiet")}");
+            if (guardSpoke)
+            {
+                _output.WriteLine("the zero-row guard's sentence: " + ZeroRowGuard.Sentence(outcome));
+            }
 
             // Exhaustive too - a different escaping path (DASL, not WS-SQL).
             Assert.Contains(Exhaustive(folder, includeSubfolders: false).Hits, h => h.Subject == seedSubject);
@@ -357,8 +361,8 @@ public sealed class LiveFolderScopeTests
 
         // A REAL folder that simply holds no match must stay quiet - the guard must not
         // cry wolf on every empty result. "Holds no match" is not "holds nothing": a folder with no
-        // row in the index at all is what the guard is there to name, whether it is new to the index
-        // or has never held mail (FolderScopeResolver.DescribeUnresolvedFolder says both). The
+        // row in the index at all is what the guard is there to name, whether the index does not
+        // cover it yet or it holds no mail (FolderScopeResolver.DescribeUnresolvedFolder names both). The
         // guests' hubs keep mail in their Inbox; the Exchange VM's test account keeps none
         // (Testbed/README.md section 4e), and on an index rebuilt over fresh data files its Inbox has
         // no row (run 20261216-112655-exchange). So when the index lists no row there, the Inbox is
@@ -428,9 +432,8 @@ public sealed class LiveFolderScopeTests
                 IndexOnly = true,
             });
             Assert.Empty(realFolder.Hits);
-            Assert.DoesNotContain(
-                realFolder.Advice ?? Array.Empty<string>(),
-                a => a.Contains("has NO rows in the index", StringComparison.Ordinal));
+            Assert.Null(realFolder.Index?.FolderNotIndexed);
+            Assert.False(ZeroRowGuard.Spoke(realFolder), "the Inbox has rows in the index, yet the advice holds the zero-row guard's sentence");
             _output.WriteLine("a valid folder that has rows but no match produces no resolution advice");
         }
         finally

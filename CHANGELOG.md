@@ -527,7 +527,10 @@ its mailbox tests on, and change nothing you install.
   tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
   bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
   sweep, so a run of it alone proves that the run left no tagged item in any store; in the bystander
-  mailbox that sweep only counts.
+  mailbox that sweep only counts. A T1 test,
+  `TheScanAcrossARestartRestartsOutlookOnlyThroughTheSharedHelper`, holds it to the shared restart,
+  `LiveOutlookRestart.Restart`, with no close, quit or start of Outlook of its own; that test was
+  lost when this one was brought onto master, and is back since 2026-12-16.
 
 - ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
   Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe,
@@ -2940,6 +2943,26 @@ its mailbox tests on, and change nothing you install.
 
 ### Fixed
 
+- 🐛 **A search's advice on a folder the index has no rows for says it may be empty or not indexed yet.**
+  When a searched folder has no rows in the index, although the store has rows elsewhere, the search
+  says so in its advice. That sentence opened with "No results" and said the index may not cover the
+  folder yet "rather than the folder being empty", and neither was checked. The guard is judged on
+  the index tier's own rows, so it also speaks when the freshness sweep has found mail in the
+  folder; and an empty folder leaves no rows just as a folder the index has not filed yet does. As
+  the coordinator decided on 2026-12-16 (stream K2, question 11 (b)), the sentence now opens with
+  what the probes found, names both causes and ranks neither: the folder may hold no mail other than
+  what the answer lists, or the index may not cover it yet. It says how to tell the two apart:
+  search with exhaustive:true and no query terms, or retry shortly. The terms go because a scan with
+  them that finds nothing says only that no mail matched, and on a store with Instant Search it
+  matches them through the same index as well (completeness gap F6). On the indexed test guest, run
+  20261216-144147-indexed-cf3e0b732c61, the sentence came for a new folder whose one mail the
+  freshness sweep had found, and an exhaustive search without terms found that mail too.
+  `index.folderNotIndexed` is unchanged. The T1 tests of the sentence pin the new words; the live
+  folder-scope and folder-name tests and two T1 coverage tests no longer match words at all, but the
+  product's own sentence for the answer's scope, through `ZeroRowGuard` in the tests' support. One
+  of those coverage tests checked for "did not resolve", words the sentence had already lost, so it
+  could not fail.
+
 - 🐛 **Text an agent drafts above a signature has no extra space around it, like text you type.**
   Outlook's compose window gives typed text Word's Normal style, with no space before or after it
   (Q211 (b), measured 2026-11-18). OutlookAI's drafts matched that without a signature, but with one
@@ -3369,7 +3392,7 @@ its mailbox tests on, and change nothing you install.
   already and nothing was seeded. The product's advice is unchanged. Stream K2, the coordinator's
   follow-up of 2026-12-16.
 
-- ✅ **The Exchange machine's preflight finds a running Outlook that has not registered itself yet.**
+- ✅ **The Exchange machine's sign-in script finds a running Outlook that has not registered itself yet.**
   Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
   in `Testbed/guest/Connect-ExchangeAccount.ps1`, found no Outlook to attach to, while the Outlook
   the runner had just started was up and answering. The step asked the Running Object Table alone,
@@ -3381,8 +3404,16 @@ its mailbox tests on, and change nothing you install.
   line says which way it attached, and the sign-in script's `-SelfTest` pins the step to the shared
   helper. Run 20261216-133525 met the same start, an Outlook the runner had just started, and
   attached to it through the class factory for both accounts; run 20261216-131207 did so for one, to
-  the Outlook a test had left running. Stream K2, met while proving the coordinator's follow-up of
-  2026-12-16.
+  the Outlook a test had left running. The same script's AddAccount step, which asks the running
+  Outlook for its Add Account dialog, asked the table alone too, in its own process and in the
+  hidden one that gives the command. Both now attach through the shared helper; the hidden process
+  is handed its text, as the Signatures dialog's helper process already was, and
+  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. When that
+  hidden process ends with an exit code other than 0 before the dialog opens, the step now reports
+  the code, 3 when it found no Outlook, where it said the command had been given. The `-SelfTest`
+  pins the step and the text. No run has taken that step since, because it signs in to the tenant
+  and adds an account. Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the
+  AddAccount step on the coordinator's word the same day.
 
 - ✅ **A hunting run's summary says PROVEN when its sweep ran and left nothing.**
   A hunt's console.txt holds two encodings at once: the lines the hunt writes with Add-Content, in
