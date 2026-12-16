@@ -1316,10 +1316,10 @@ public static class LiveOutlookTestMailer
     /// finds (<see cref="CountMatchingInFolder"/>), and when the oldest and newest tagged item were made and the newest
     /// last changed, in UTC. Two hunts that crashed Outlook on 2026-12-15 left the sweep fewer tagged items than their
     /// legs had made: a restriction finding fewer than the ordinal look would be a sweep that misses saved items, and
-    /// the times say which of a leg's drafts the store still held. Read-only, one line a folder, counts and times only:
-    /// no subject is kept past its look or written (S4).
+    /// the times say which of a leg's drafts the store still held. Read-only, one line a folder with the larger of its two
+    /// tagged counts, counts and times only: no subject is kept past its look or written (S4).
     /// </summary>
-    public static IReadOnlyList<string> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
+    public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
         {
@@ -1332,13 +1332,13 @@ public static class LiveOutlookTestMailer
         }
 
         int[] folders = folderIds ?? SweepFolderIds;
-        return RunSta<IReadOnlyList<string>>(() =>
+        return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
             dynamic? stores = null;
             dynamic? store = null;
-            List<string> lines = new();
+            List<(string Text, int Tagged)> lines = new();
             try
             {
                 ns = app.GetNamespace("MAPI");
@@ -1363,7 +1363,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>One folder's census line (<see cref="CensusTaggedArtifacts"/>): looked up without creating it, as the sweep does.</summary>
-    private static string CensusOfFolder(object session, dynamic store, int folderId, string subjectFragment)
+    private static (string Text, int Tagged) CensusOfFolder(object session, dynamic store, int folderId, string subjectFragment)
     {
         string name = "folder " + folderId.ToString(CultureInfo.InvariantCulture);
         dynamic? folder = null;
@@ -1374,21 +1374,32 @@ public static class LiveOutlookTestMailer
             OutlookComSession.DefaultFolderResolution resolution = ResolveWithoutCreating(session, (object)store, folderId, out object? resolved, out _);
             if (resolution == OutlookComSession.DefaultFolderResolution.Absent)
             {
-                return name + ": not in the store";
+                return (name + ": not in the store", 0);
             }
 
             if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
             {
-                return name + ": would not open";
+                return (name + ": would not open", 0);
             }
 
             folder = resolved!;
             table = folder.GetTable();
             columns = table.Columns;
             columns.RemoveAll();
-            columns.Add("Subject");
-            columns.Add(CreationTimeUtcColumn);
-            columns.Add(LastModificationTimeUtcColumn);
+            foreach (string column in new[] { "Subject", CreationTimeUtcColumn, LastModificationTimeUtcColumn })
+            {
+                // Each Column Add returns is a COM object of its own, released at once.
+                object? added = null;
+                try
+                {
+                    added = columns.Add(column);
+                }
+                finally
+                {
+                    Release(added);
+                }
+            }
+
             int total = 0;
             int tagged = 0;
             DateTime? oldest = null;
@@ -1429,8 +1440,9 @@ public static class LiveOutlookTestMailer
             string times = tagged == 0
                 ? string.Empty
                 : "; tagged made " + Utc(oldest) + " to " + Utc(newest) + ", the newest change " + Utc(lastChanged);
-            return name + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
-                + " tagged by an ordinal look at each subject, " + restricted.ToString(CultureInfo.InvariantCulture) + " by the sweep's restriction" + times;
+            return (name + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
+                + " tagged by an ordinal look at each subject, " + restricted.ToString(CultureInfo.InvariantCulture) + " by the sweep's restriction" + times,
+                Math.Max(tagged, restricted));
         }
         finally
         {
