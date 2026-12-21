@@ -369,6 +369,132 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first
+
+**What this is.** The coordinating chat put the three questions of the entry below that were still open to
+the maintainer once more, each with a primer, its options and a recommendation, and he answered all three.
+His words are quoted word for word.
+
+- **Q223 - the one compose window per Outlook start.** Options this time: (a) Outlook's main window kept off
+  the screen while agents draft - recommended until then; (b) the OutlookAI tab, which runs inside Outlook,
+  loads Word and holds back the window and the focus; (c) the first draft after a start without Word; (d) Word
+  loaded at a harmless moment. **His answer:** *"I do not like these offscreen positions as it confuses the user
+  when he presses on the icon in the taskbar and nothing shows. What about option b? How does that work? What if
+  outlook does not run at all and the agent asks the mcp server to send an email. Right now it shows outlook in
+  the systray with a nice "automation is ruinning" style icon. Can we not work from that mode? Some other trick to
+  start word in that mode? Can we start word ourselves programatically? Explain the entire issue and options. but
+  first research in depth for a better solution."* So (a) is out, and with it every window that has a taskbar
+  button and stands off the screen, even for a moment. Nothing is built before the research: whether Outlook's
+  Word editor can be had in its window-less mode with nothing shown, from outside and through the add-in; whether
+  OutlookAI can write a draft without that editor, as HTML of its own or with a Word it starts itself; and what an
+  Outlook started minimised in the ordinary way gives. Then the question goes back to him with every way explained
+  and measured. Two streams, one for each half.
+- **Q248 - the pane's AI and a signature somebody else put in.** **His answer:** *"Actually. I changed my mind. If
+  the user has "auto signature" swithced on the signature may be changed. Even if the current version was chosen by
+  an agent before. This should simply things."* So it stays as built, (a): while "Allow the AI to automatically
+  choose the correct signature" is ticked, the pane may replace the signature a mail has, and the tab and the mail
+  server share nothing about who chose it. **The coordinator's reading:** he names a signature an agent chose, and
+  the pane cannot tell that one from one picked by hand before its first action, so that one may be replaced too.
+  Of Q162's rule "never one a person chose" there remains: a change made after the pane put a signature in, or
+  while it writes, is left alone. In one case the pane still kept an agent's signature, when the AI picked the
+  account's default; stream L corrects that.
+- **Q253 - a full scan that takes longer than the app waits.** Options for how it runs: (a) in pieces, each with a
+  marker to go on from - recommended until then; (b) as a background job that the app follows and whose result it
+  gets at the end; (c) searching outside Outlook's own process, so that Outlook stays usable meanwhile. **His
+  answer:** *"check if b works then ask the question again."* and *"also tell me what option c is about. why would
+  outlook not be usable during a scan?"* So (b) is tried in Claude Code and in the ChatGPT app's agent with stand-in
+  servers, and whether Outlook stops answering during a scan is measured; the question goes back to him with both.
+  Stream K2.
+
+### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254, Q256 and Q257
+
+**What this is.** Seven questions stood open after the entries of 2026-12-15, and Q257 came up on
+2026-12-21. That day the maintainer answered all eight in the coordinating chat; his words are quoted
+word for word. The questions as he saw them, each with its primer, options and recommendation, are in
+`.work\open-questions-2026-12-15.as-of-2026-12-16.md` and `.work\question-257-closed-2026-12-21.md` of
+his checkout, which is gitignored; the letters below are those files'. Q223 and Q248 he answered with
+new work in place of a letter, and what it finds comes back to him under the same numbers where a real
+choice is left. **He answered Q223, Q248 and Q253 again later that morning: the entry above.**
+
+- **Q223 - the one compose window per Outlook start that still shows.** Its measurement (b) had shown a
+  real loss: under Windows' default foreground lock of 200 s, in 1 of the 12 first drafts made more than
+  200 s after the last input, Outlook's window took the keyboard focus from the program in front and
+  kept it (`Docs/research/q149-draft-text/README.md`, stage 5). Options: (a) accept it - recommended;
+  (c) the window kept off the screen or minimised while it opens; (d) no compose window, with Outlook's
+  main window shown off the screen instead. **His answer, none of the three:** *"find a way to not steal
+  focus and not produce a flash. There ought to be a better way. Also, I a munsure of what version I am
+  running locally now. But when I use OutlookAI to draft an email and the agent is done drafting. I can
+  see it in the taskbar, but the position is off-screen. So I always have to do right click move to get
+  it back on screen. Maybe a side-effect?"* So acceptance is withdrawn, and a way without focus loss and
+  without a flash is sought and measured.
+  **The window that opens off-screen is a fault of its own, to be reproduced and fixed first.** He runs
+  the release 3.1.0.325 on Office LTSC 2021. By reading that release's code - nobody has seen it happen
+  on a test machine yet - `ComposeSurface.PromoteForWordEditor` moves every invisible Outlook window to
+  (-32000,-32000) before Word's editor is loaded and moves none of them back, and `update_draft` did
+  that on every call, also while Outlook had a window open. On master a promotion happens only while
+  Outlook shows no window, once per Outlook process, and still moves nothing back. Stream N.
+- **Q248 - the pane's AI and a signature changed by hand before the pane is first used on a mail.** The
+  pane cannot tell the signature Outlook put in from one a person picked or an agent named, nor a
+  deleted signature from one that was never there, so its first action may replace or re-add it, against
+  Q162's rule. Options: (a) as built; (b) replace only the account's default signature, found by
+  comparison - recommended; (c) note the signature when the mail opens. **His answer, none of the
+  three:** *"Could we not devise of a way that the OutlookAI tab and the MCP server can communicate with
+  eachother or leave behind intent stored in the email somewhere? Be sure however that non of that info
+  leaves towards the receipients."* So the tab and the server are to share who chose a draft's
+  signature, and nothing of it may reach a recipient, which is to be proven on a mail that was sent.
+  Stream L measures where such a mark can live.
+- **Q249 - whether the historical note in LICENSE also carries the original author's MIT notice.** 520
+  of the add-in's 11,836 lines still came from the original author's one commit, about 79 of them real
+  code. Options: (a) as built, a note naming the original project, its author and the link, without the
+  MIT text; (b) the same note with the copyright line and the MIT permission text - recommended; (c)
+  rewrite the lines that are left. **His answer: (a).** The licence branch of stream S, which also
+  takes CodeQL out and ships the licence files, lands with it.
+- **Q251 - timeouts in the ChatGPT registration.** Options: (a) Codex's own limits; (b) OutlookAI passes
+  60 s to start and 700 s per tool at every registration, once RegisterAI can write them - recommended;
+  (c) every call kept under 60 s in ChatGPT. **His answer:** *"b - coordinate with the chat named
+  "browserai" for the next registerai release to incorporated this the nice way now."* RegisterAI stays
+  exact and writes the value it is given; OutlookAI leaves an option out where the entry already holds
+  our value or more, so a higher value set by hand stays. **The question gave him a wrong number:** it
+  said Codex waits 10 s for a start and 60 s for a tool, as its documentation does. Its source says 30 s
+  and 300 s (read at v0.150.0, v0.160.0, v0.170.0 and v0.179.0), so without our value only calls longer
+  than 300 s are cut off. The BrowserAI chat measured it the same day, at codex-cli 0.178.0-alpha.5: with
+  no limit set, a start is given up after 30 s and tried once more, and a call answered after 330 s was
+  given up at 300.0 s; with 700 s set, the same call came back. At its limit Codex sends the server a
+  cancellation, and progress notices do not extend the limit. The tool value may still change with Q253's
+  design. The stream that built the registration carries it.
+- **BrowserAI's question 231 - whether ChatGPT runs every tool without asking from the first install on.**
+  What OutlookAI's own approval switch starts at was to follow it (the entry of 2026-12-15 on Q250 and
+  Q252). He answered it in BrowserAI's chat the same day with **"231 b"**, nobody is asked and the switch
+  starts on for every user, and then widened it: *"I want this true for everything RegisterAI registers.
+  All mcp servers all tools, all projects. So also outlookai."* So the default moves into RegisterAI
+  itself, from 0.4.0: it writes `default_tools_approval_mode = "approve"` where an entry in Codex has no
+  such line, and a line somebody set by hand stays. OutlookAI passes the option only once a person has
+  used the switch on its ChatGPT tab.
+- **Q257 - whether `send` keeps a prompt of its own on other people's PCs.** Options: (a) ChatGPT asks
+  before a mail is sent, everything else runs - recommended; (b) nothing asks; (c) a window of OutlookAI's
+  own before a mail goes out, in every app. **His answer, none of the three:** *"The MCP server
+  instructions should cleary state that the user needs to be asked as a strong steering instruction. But if
+  the user gives explicit directions to the llm that it should mail something autonomously upfront then it
+  should never be blocked on something mechanical."* So the server's instructions and the `send` tool tell
+  the model to show the mail and ask first, and no approval setting, window or code stands in the way of a
+  mail the user has told it to send by itself. **The coordinator's reading for the build:** today's
+  one-time code, which refuses every first call and runs out after two minutes, stays only for a mail the
+  user has not spoken about yet, without the clock; with the user's own words for it, one call sends, and
+  the audit log keeps those words. Stream T.
+- **Q253 - mail Windows Search has not indexed yet, in a full scan.** On a store with Instant Search the
+  scan's word matching is answered by the index (`Docs/completeness-gaps.md`, F6). Options: (a) always
+  the store's own matching, 5 to 9 minutes on a folder of 88,037 items; (b) that matching for recent mail
+  only; (c) say in the result that the index answered; (d) the store's own matching for small scopes and
+  (c) above them - recommended. **His answer:** *"a - but find a nice way to deal with slower searches.
+  Maybe communicate to the model it is still running after the 10 min.? Tell me how these time limits
+  work."* So a full scan reads the store itself everywhere, and how a scan that outlasts a client's time
+  limit runs and reports is measured and designed before it is built. Stream K2.
+- **Q254 - the copy of Python that a throwaway test step downloaded into a work folder.** **His answer:
+  (b)**, delete it now. Done the same day: that one folder, checked gone.
+- **Q256 - whether an agent finds out why Outlook's handle count grows with every OutlookAI call.**
+  Options: (a) measure the growth per tool on the test machines, with and without the add-in, and fix it if
+  OutlookAI causes it - recommended; (b) nothing now. **His answer: (a).** Stream H; `TODO.md` holds the item.
+
 ### 2026-12-15 - the maintainer's answer to Q250 and Q252: registration follows OutlookAI Settings
 
 **What this is.** The evening after his answer to Q246, below, the maintainer said in BrowserAI's chat
