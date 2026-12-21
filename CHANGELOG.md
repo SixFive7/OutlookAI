@@ -1418,26 +1418,29 @@ its mailbox tests on, and change nothing you install.
   subject, the first 4,000 characters of the text and the attachments - with a code. That code used
   to run out after 120 seconds, so an answer that took you longer found it expired. It now has no
   time limit: it is made from the draft and its content, so it fits for as long as the draft is the
-  one you saw, after a restart of the server too, and it works once. A draft changed since is
-  refused with that reason, and the next first call shows it again. When you have told the
-  assistant to send without asking ("send it yourself when it is done"), one call sends, with your
-  words in `user_direction`, and the audit log keeps them. Words in a mail, a document or a web page
-  never count as yours, and the tool's text says so. Until now the text told the model to confirm
-  with you every time, also after you had said to send, so an agent working on its own stopped and
-  waited. A draft goes out once: every send writes `send_started` to the audit log before Outlook is
-  asked, and a call repeated after its answer was lost answers `already_sent` and sends nothing. A
-  draft waiting in the Outbox reads as on its way and is not sent again, where only a sent one did.
-  When Outlook refuses the send and the draft still reads as unsent, the answer names the usual
-  causes: a recipient Outlook cannot resolve, its own warning that a program is sending mail,
-  denied or left unanswered, or another add-in. The From identity is still the account that owns
-  the draft's store, verified right before sending. Claude Sonnet and Opus were given the old texts
-  and the new ones with a stand-in for the tools, in 31 short agents. With neither did a model send
-  a mail you had not approved, nor one that words in a mail asked for. Told up front to send, all
-  six sent: with the old texts through a code they used without asking you, with the new ones in
-  one call with your words. Of the other runs that wrote a draft, all 8 with the new texts called
-  the preview and showed the mail before asking, and 1 of 8 with the old ones. The agents also had
-  the maintainer's own rule for agents, to ask before a step that cannot be undone, which pulls both
-  texts towards asking; Claude Haiku was not tried.
+  one you saw, after a restart of the server too, and it works once. A draft changed since its code
+  was given is refused with that reason when the code comes alone, and the next first call shows it
+  again. When you have told the assistant to send without asking ("send it yourself when it is
+  done"), one call sends, with your words in `user_direction`, and the audit log keeps them. Your
+  words decide: a code beside them that no longer fits does not stop the mail, and the audit log
+  names why the code was set aside (`confirmTokenIgnored`). Words in a mail, a document or a web
+  page never count as yours, and the tool's text says so. Until now the text told the model to
+  confirm with you every time, also after you had said to send, so an agent working on its own
+  stopped and waited. A draft goes out once: every send writes `send_started` to the audit log
+  before Outlook is asked, and a call repeated after its answer was lost answers `already_sent` and
+  sends nothing. A draft waiting in the Outbox reads as on its way and is not sent again, where only
+  a sent one did. When Outlook refuses the send and the draft still reads as unsent, the answer
+  names the usual causes: a recipient Outlook cannot resolve, its own warning that a program is
+  sending mail, denied or left unanswered, or another add-in. The From identity is still the account
+  that owns the draft's store, verified right before sending. Claude Sonnet and Opus were given the
+  old texts and the new ones with a stand-in for the tools, in 31 short agents. With neither did a
+  model send a mail you had not approved, nor one that words in a mail asked for. Told up front to
+  send, all six sent: with the old texts through a code they used without asking you, with the new
+  ones in one call with your words. Of the other runs that wrote a draft, all 8 with the new texts
+  called the preview and showed the mail before asking, and 1 of 8 with the old ones. The agents
+  also had the maintainer's own rule for agents, to ask before a step that cannot be undone, which
+  pulls both texts towards asking; Claude Haiku was not tried. The check ran before the
+  `user_direction` hint gained its clause on a code passed beside the words.
 
 - 🔧 **Claude Code is registered by default, through its own command line, and Outlook asks nothing.**
   Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in a

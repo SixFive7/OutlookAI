@@ -2913,6 +2913,12 @@ namespace OutlookAI.Core.Services
         /// <summary>The user's words this send went out on, as the audit log keeps them (present only when given).</summary>
         public string? UserDirection { get; set; }
 
+        /// <summary>
+        /// Why a confirm_token passed beside the user's words was set aside - "draft_changed" or
+        /// "wrong_confirm_token" - when the words sent the mail anyway (Q257; present only then).
+        /// </summary>
+        public string? ConfirmTokenIgnored { get; set; }
+
         /// <summary>When an earlier call sent this draft, UTC (status "already_sent", when the audit log recorded it).</summary>
         public DateTime? SentAtUtc { get; set; }
     }
