@@ -5,7 +5,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Phase-5 T2/T3 live tier (high-friction send): the MailService
+/// Shared state for the Phase-5 T2/T3 live tier (the send tool): the MailService
 /// under test, an INDEPENDENT verify session (arrival sweeps, folder identities,
 /// modification of this run's own drafts), and one unique run marker for the S3
 /// double-match rule. ALL send-flow tests target the test hub only (S2/D20:

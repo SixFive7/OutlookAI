@@ -995,8 +995,9 @@ public sealed class AtomicityClaimsTests
     }
 
     /// <summary>
-    /// Drives the real two-step send flow against a stand-in: the first call issues the
-    /// token, the second consumes it and reaches the failure the test is about.
+    /// Drives the real send flow against a stand-in, the way that asks the user first: the
+    /// first call gives the confirm code, the second sends with it and reaches the failure
+    /// the test is about.
     /// </summary>
     private static void SendWithToken(string sendError)
     {
