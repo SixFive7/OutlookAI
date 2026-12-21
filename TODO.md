@@ -459,6 +459,55 @@
   departed item is off by the UTC offset. Pass the spelling (`CensusColumnMap` knows the index, the
   names list the spelling) when the census is next touched.
 
+- [ ] **update_draft with `display` on, on a draft whose window is open, ends an Outlook started with no
+  window, and still answers `displayed: true`** (found 2026-12-21 beside stream N3's part 1, on Office
+  LTSC 2024 only; runbook section 4.17). To revise the draft the tool closes that window, Outlook's last
+  visible one, and Outlook ends; the window the tool then shows again lives 196 to 543 ms and goes with
+  the process. A person's close of that window ends Outlook too, and that is decided: OutlookAI honours
+  the Quit Office LTSC 2024 raises then, so that File > Exit works (D117,
+  `Docs/overnight-review-2026-10-03.md`). Escape in the draft's window is such a close: once,
+  `20261221-074546-indexed-3a5e5877314f` line 43, the key sent by the test. The tool's own close is not
+  a person's. Seen in 5 of 5 such calls, each line a `Q149-ATTEMPT` record of the step "update_draft
+  shown" whose `tool` says `displayed=True` and whose `frames` hold no draft:
+  release 3.1.0.325 on `OutlookAI-Indexed3`, `20261221-071557-indexed-bd26ef531148` line 276 and
+  `20261221-074546-indexed-3a5e5877314f` line 151, a new Outlook already running 2.5 s later; the
+  commit before the fix on `OutlookAI-Indexed`, `20261221-072729-indexed-762cb367cca5` line 41; the fix
+  on `OutlookAI-Indexed`, `20261221-092758-indexed-163bead03bbe` line 221 and
+  `20261221-120611-indexed-1afeb5d7ce3e` line 41. With the commit's own server no Outlook ran 2.5 s
+  later, and the next call met one starting (the next item). The lines are of each run's
+  `results\<guest>\console.txt`, in UTF-16, kept in `.work\stream-n3-draft-windows\guest-live-runs\<run>\`
+  of the maintainer's checkout. Whether the revision itself was saved was not read back; the draft
+  still resolved by its id at the next call. Two ways to fix it: revise the open window in place,
+  without closing it; or see that Outlook ended, and say so instead of `displayed: true`.
+
+- [ ] **update_draft answers "Outlook is starting up" as an unknown outcome, where new_draft answers it
+  as `OutlookStarting`** (found 2026-12-21 beside stream N3's part 1). The COM host's liveness gate
+  refuses a call before anything is sent to Outlook (`ComHostSupervisor.GateOutlookLiveness`, read in
+  the code), and the tool layer answers its `ComHostStartingException` as `OutlookStarting`, outcome
+  `unchanged`, with `retryAfterSeconds`: new_draft did, in `20261221-070755-indexed-abd837eb31bb` line
+  224, on `OutlookAI-Indexed`. In update_draft the catch-all at about
+  `McpServer/OutlookAI.Core/Services/MailService.cs:5622` wraps it first, so the agent reads
+  `OperationFailed`, outcome `unknown`, "WHETHER IT WAS APPLIED IS UNKNOWN ... RE-ISSUE THIS EXACT
+  CALL", with the starting message in its last sentence: `20261221-072729-indexed-762cb367cca5` lines
+  43 and 103, `20261221-074546-indexed-3a5e5877314f` line 206 and `20261221-092758-indexed-163bead03bbe`
+  lines 223 and 284, all with the commit's own server; the consoles are kept as the item above says.
+  The advice works: asked again once, the call went through (`20261221-120611-indexed-1afeb5d7ce3e` line
+  43). But an agent that waits on `OutlookStarting` does not see it. The same catch-all wraps the gate's other refusals, `OutlookNotRespondingException` and
+  `ComHostUnresponsiveException` (read in the code, not seen). Direction: let them through before the
+  catch-all, settling an intent the call began and leaving one it resumed pending.
+  `ComHostStartingException` and `ComHostUnresponsiveException` are declared in `OutlookAI.ComHost`,
+  which Core does not reference, so they, or a base of theirs, move into Core first, where
+  `OutlookNotRespondingException` already is. The measurement's own retry on the exception's words,
+  `StartingFor` in `T2/LiveWindowPlaceMeasurementTests.cs`, then goes.
+
+- [ ] **A first look that fails in `OpenedWindows` can move a window the person placed half off a
+  screen** (found 2026-12-21 in stream N3's part 1, by reading the code). When Windows will not say
+  which of Outlook's frames show, `BringBackStranded` returns an empty set rather than "unknown", so
+  `Open` and `Raise` take every frame shown after the call for one the call opened, and move it within
+  reach when its title bar is not; a frame that was already shown is meant to move only when it stands
+  on no monitor. Return null for "unknown", and judge every frame then as one already shown, as
+  `SelectMoves` does when it is given null.
+
 - [ ] **Measure which store-hash input - and which name - a cached Exchange store is filed under
   (Q113 (b)), then remove the one open exception.** Every store that is not Exchange is now matched to
   the search index by its own name AND hash, never by a guess (Q113 (a), `McpServer/README.md`

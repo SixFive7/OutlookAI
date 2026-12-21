@@ -213,9 +213,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// <see cref="PromoteForWordEditor(object, out string)"/>, also saying whether Outlook had no window a
         /// person could see when the promotion began - the case the promotion exists for, and the one the
-        /// audit line's <c>composeSurface</c> reports as <c>wordEditorPromoted</c>. Since 2026-10-04 every
-        /// compose promotes, windowed or not, because an edit on a re-opened draft commits only through an
-        /// activated inspector; this is what still tells the two apart.
+        /// audit line's <c>composeSurface</c> reports as <c>wordEditorPromoted</c>. Since 2026-11-18 (Q208 B) a
+        /// compose promotes only where Outlook shows no window, or after a direct read of its editor was refused,
+        /// which can happen while Outlook shows one; this is what tells the two apart.
         /// <para>
         /// A refusal keeps its cause: <paramref name="error"/> is <see cref="ComErrorTokens.NoWordEditor"/>
         /// or <see cref="ComErrorTokens.ActivateFailed"/> with the failure's type and HRESULT after the colon
