@@ -210,10 +210,10 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 
 | In [OutlookAI Settings](#outlook-tuning-and-settings) | What it does |
 |---|---|
-| **Keep OutlookAI registered in Claude Code** (Claude Code tab, on by default) | keeps `outlookai` in your Claude Code user configuration, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out |
-| **Keep OutlookAI registered in the ChatGPT app** (ChatGPT tab, on by default) | the same for Codex |
-| **Let Codex run OutlookAI's tools without asking each time** (ChatGPT tab) | shaded, as installed, leaves Codex's approval line as it is; ticked keeps it at `approve`; cleared keeps it out - applied once OutlookAI carries a RegisterAI that can set it (below) |
-| **Add to a specific project…** (button, Claude Code tab) | `.mcp.json` in the folder you pick: that one project, and, since that file is normally committed, your teammates too |
+| **Keep OutlookAI registered in Claude Code** (AI apps tab, on by default) | keeps `outlookai` in your Claude Code user configuration, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out |
+| **Keep OutlookAI registered in the ChatGPT app** (AI apps tab, on by default) | the same for Codex |
+| **Let the AI apps run OutlookAI's tools without asking each time** (AI apps tab, ticked by default) | one box for every app (below) |
+| **Add to a specific project…** (button, AI apps tab) | `.mcp.json` in the folder you pick: that one project, and, since that file is normally committed, your teammates too |
 
 - A check reads both apps once - under a second; Codex's own command line is most of it - and writes only where an entry differs: a machine already as your settings say is not written to.
 - An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path. An entry of OutlookAI's that names another file - an older install's - is pointed at this one. The `${LOCALAPPDATA}/...` entry earlier versions wrote in Claude Code counts as OutlookAI's and current, and is left as it is.
@@ -224,11 +224,13 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 - A session already open in Claude Code, or a conversation open in Codex, does not see a change; a new one does.
 - A machine without the server's .NET runtime registers nothing until the runtime is there.
 
-Two Codex settings wait for RegisterAI: Codex's approval line and its timeouts. RegisterAI 0.3.0, which this OutlookAI carries, can set neither, so OutlookAI leaves both as they are. Until the line says `approve`, Codex asks before each OutlookAI tool, and the timeouts stay at Codex's defaults - by its documentation 10 seconds to start and 60 seconds per tool. A search across a large mailbox can take longer than 60 seconds; at that default Codex would stop waiting for it, which was not measured at the Codex version of December 2026. What the approval switch starts at waits on the maintainer's answer for BrowserAI, and the timeouts on his answer to Q251.
+**The ChatGPT app runs every OutlookAI tool without asking, sending mail included**, from the first install on: the maintainer's decision of 2026-12-21, for every tool RegisterAI registers in every app it can set it in. OutlookAI's own instructions still tell the AI to show you a mail and ask you before it sends it. To have the apps ask before each tool, clear **Let the AI apps run OutlookAI's tools without asking each time** on the AI apps tab: OutlookAI then takes that approval away again, at once and at every update and Outlook start. While nobody has used the box, a line you set in Codex yourself - `prompt`, say - stays as it is. RegisterAI 0.4.0, which this OutlookAI carries, sets this in Codex; Claude Code asks as its own permission settings say until a later RegisterAI sets it there too. A rule you set in Codex for one tool, such as asking before `send`, stays until a later OutlookAI moves its mail server, when RegisterAI writes the entry anew without it.
+
+**Codex waits up to 700 seconds for one OutlookAI tool call and 60 seconds for the server to start**, where Codex's own limits are 300 and 30 seconds: OutlookAI writes both at every registration, and leaves a higher value you set yourself. A search across a large mailbox can take several minutes; at 300 seconds Codex would give up on it.
 
 **Where the state is reported** — two places:
 
-- the **Mail server in Claude Code** section and the **ChatGPT** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: RegisterAI's reading of each app and its last check, with **Apply now** and **Check again** to check now
+- the **AI apps** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: RegisterAI's reading of each app, whether it asks before OutlookAI's tools, and its last check, with **Apply now** and **Check again** to check now
 - the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom` and `registeredCommand` from Claude Code's user configuration, and `registerAi`: what OutlookAI Settings keep each app at, what RegisterAI reads each app to hold, and each app's last check. Its reading is at most ten minutes old and taken in the background, so the tool never waits for it. The status compares the registered command with the executable the server is actually running from, so drift is visible at once; `outlook_health` only ever reports.
 
 **Updates and running server processes.** Claude Code spawns one server process per agent session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A session whose server was stopped simply spawns a fresh one on its next mail call; nothing is persisted in the server process, so nothing is lost.

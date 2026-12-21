@@ -53,7 +53,7 @@ internal enum RegisterAiMembers
     /// <summary>RegisterAI's build fae2a21, which names itself 0.3.1-alpha.0.2: <c>codex</c> alone.</summary>
     CodexOnly,
 
-    /// <summary>RegisterAI 0.4.0, as the chat that builds it confirmed it on 2026-12-21: <c>toolApproval</c> and <c>codex</c>.</summary>
+    /// <summary>RegisterAI 0.4.0, released 2026-12-21, and its candidates from 42367f5 on: <c>toolApproval</c> and <c>codex</c>.</summary>
     Both,
 }
 
