@@ -369,11 +369,11 @@ spelling".** See the decision log below.
 
 ## Decision log
 
-### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first
+### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first, and Claude Code asks no more either
 
 **What this is.** The coordinating chat put the three questions of the entry below that were still open to
 the maintainer once more, each with a primer, its options and a recommendation, and he answered all three.
-His words are quoted word for word.
+The fourth, BrowserAI's question 232, he answered in that chat. His words are quoted word for word.
 
 - **Q223 - the one compose window per Outlook start.** Options this time: (a) Outlook's main window kept off
   the screen while agents draft - recommended until then; (b) the OutlookAI tab, which runs inside Outlook,
@@ -405,6 +405,17 @@ His words are quoted word for word.
   outlook not be usable during a scan?"* So (b) is tried in Claude Code and in the ChatGPT app's agent with stand-in
   servers, and whether Outlook stops answering during a scan is measured; the question goes back to him with both.
   Stream K2.
+- **BrowserAI's question 232 - whether Claude Code, too, runs the tools of a registered server without asking.**
+  Claude Code has no command for that; it keeps it as a line in its own settings file. Options: (a) ChatGPT never
+  asks and Claude Code stays as it is - recommended; (b) neither ever asks, for every server RegisterAI registers:
+  it writes that line by default, in a release after 0.4.0, against its promise never to edit a program's settings
+  file; (c) the same, only for people who switch it on. **His answer:** *"232b - again, for every tool from every
+  mcp on every harness for every llm registerd by RegisterAI. Coordinate with outlookai to get this always works
+  everywhere without asking setup across the board."* So OutlookAI's own switch becomes one for every app, on unless
+  a person turns it off, and RegisterAI's rule in `AGENTS.md`, that it changes an app only through that app's own
+  command line, gets this one exception. Agreed with the BrowserAI chat: from 0.4.0 one option of RegisterAI's says
+  it for every app a call covers, and switching it off takes away an approval but never a stricter line that a person
+  wrote. `send`'s own first refusal is Q257's subject, below.
 
 ### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254, Q256 and Q257
 
