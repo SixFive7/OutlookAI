@@ -501,7 +501,11 @@ it. Conditions, all of them:
 - **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar` and
   `McpClientReconciler`, through `RegisterAiTool`, which starts no file but `RegisterAI.exe`) - by setup's helper,
   by the add-in at every Outlook start and by OutlookAI Settings;
-- **it changes an app's configuration only through that app's own command line**.
+- **it changes an app's configuration only through that app's own command line**, with one exception, decided by the
+  maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the person's own
+  Claude Code settings that lets Claude Code use OutlookAI's tools without asking, for which Claude Code has no
+  command. RegisterAI writes it from the release after 0.4.0 on, and takes it out again when OutlookAI is
+  unregistered or a person turns the switch off.
 It does not generalise to his other programs, nor to "the maintainer's own is fine".
 
 ## The add-in on the maintainer's workstation (Q81)
