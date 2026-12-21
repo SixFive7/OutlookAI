@@ -40,6 +40,12 @@ public sealed class McpClientStatusCacheTests
         {
             Reading = null;
         }
+
+        public string? ReadNotTaken(string client) => null;
+
+        public void WriteNotTaken(string client, string? entry)
+        {
+        }
     }
 
     private sealed class Rig
@@ -203,5 +209,9 @@ public sealed class McpClientStatusCacheTests
         public void Write(McpClientStatusReading reading, DateTime readUtc) => throw new IOException("the key is locked");
 
         public void Forget() => throw new IOException("the key is locked");
+
+        public string? ReadNotTaken(string client) => throw new IOException("the key is locked");
+
+        public void WriteNotTaken(string client, string? entry) => throw new IOException("the key is locked");
     }
 }

@@ -40,20 +40,24 @@ public sealed class McpClientRegistrarTests
             McpClientRegistrar.UnregisterArguments(client, Docs.InstallDir));
     }
 
-    /// <summary>RegisterAI refuses Codex's options for Claude Code, so only Codex's line carries them, before the "--".</summary>
-    [Fact]
-    public void CodexsOptionsGoOnCodexsLineAlone_BeforeTheCommand()
+    /// <summary>
+    /// The options go before the "--" on any app's line: RegisterAI 0.4.0 takes <c>--tool-approval</c> for every
+    /// client, and which options an app is given is <see cref="RegisterAiOptions.Arguments"/>'s.
+    /// </summary>
+    [Theory]
+    [InlineData("claude-code")]
+    [InlineData("codex")]
+    public void TheOptionsGoBeforeTheCommand_OnAnyAppsLine(string client)
     {
-        var options = new[] { RegisterAiCodexOptions.ToolApprovalOption, "approve" };
+        var options = new[] { RegisterAiOptions.ToolApprovalOption, RegisterAiOptions.Unset };
 
-        List<string> codex = McpClientRegistrar.RegisterArguments(McpClients.Codex, Docs.InstallDir, options);
-        List<string> claude = McpClientRegistrar.RegisterArguments(McpClients.ClaudeCode, Docs.InstallDir, options);
+        List<string> line = McpClientRegistrar.RegisterArguments(client, Docs.InstallDir, options);
 
-        int separator = codex.IndexOf("--");
-        Assert.Equal(RegisterAiCodexOptions.ToolApprovalOption, codex[separator - 2]);
-        Assert.Equal("approve", codex[separator - 1]);
-        Assert.Equal(Docs.Server, codex[separator + 1]);
-        Assert.DoesNotContain(RegisterAiCodexOptions.ToolApprovalOption, claude);
+        int separator = line.IndexOf("--");
+        Assert.Equal(RegisterAiOptions.ToolApprovalOption, line[separator - 2]);
+        Assert.Equal(RegisterAiOptions.Unset, line[separator - 1]);
+        Assert.Equal(Docs.Server, line[separator + 1]);
+        Assert.Equal(McpClientRegistrar.RegisterArguments(client, Docs.InstallDir), McpClientRegistrar.RegisterArguments(client, Docs.InstallDir, Array.Empty<string>()));
     }
 
     /// <summary>
@@ -130,11 +134,11 @@ public sealed class McpClientRegistrarTests
         Assert.Contains("it now points at '" + Docs.Server + "'", report.Detail, StringComparison.Ordinal);
     }
 
-    /// <summary>RegisterAI 0.4.0's word for a write of Codex's settings alone, which 0.3.0's reader would have called a failure.</summary>
+    /// <summary>RegisterAI 0.4.0's word for a write of an entry's settings alone, which 0.3.0's reader would have called a failure.</summary>
     [Fact]
-    public void AWriteOfCodexsSettingsAloneIsItsOwnOutcome()
+    public void AWriteOfTheSettingsAloneIsItsOwnOutcome()
     {
-        RegisterAiResult result = Result(Docs.Change("register", "updated", Docs.Entry("ours", Docs.Server, Docs.CodexKeys(null)), Docs.Entry("ours", Docs.Server, Docs.CodexKeys("approve")), version: "0.4.0"), "codex");
+        RegisterAiResult result = Result(Docs.Change("register", "updated", Docs.Entry("ours", Docs.Server, "none", Docs.CodexKeys(60, 700)), Docs.Entry("ours", Docs.Server, "approve", Docs.CodexKeys(60, 700)), version: Docs.WithOptions), "codex");
 
         McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClients.Codex, McpClientPass.Settings, result, Docs.Server, Now);
 
@@ -146,12 +150,12 @@ public sealed class McpClientRegistrarTests
     [Fact]
     public void ASettingThatDidNotTakeIsSaid_AndTheEntryStands()
     {
-        RegisterAiResult result = Result(Docs.Change("register", "added", Docs.Entry("absent"), Docs.Entry("ours", Docs.Server), advice: new[] { RegisterAiCodexOptions.SettingsNotSetAdvice }, version: "0.4.0"), "codex");
+        RegisterAiResult result = Result(Docs.Change("register", "added", Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, "none", Docs.CodexKeys()), advice: new[] { RegisterAiOptions.SettingsNotSetAdvice }, version: Docs.WithOptions), "codex");
 
         McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClients.Codex, McpClientPass.Install, result, Docs.Server, Now);
 
         Assert.Equal(McpClientOutcome.Registered, report.Outcome);
-        Assert.Contains("Text for " + RegisterAiCodexOptions.SettingsNotSetAdvice + ".", report.Detail, StringComparison.Ordinal);
+        Assert.Contains("Text for " + RegisterAiOptions.SettingsNotSetAdvice + ".", report.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -268,7 +272,7 @@ public sealed class McpClientRegistrarTests
         Assert.True(reading.Answered);
         Assert.Null(reading.Problem);
         Assert.Equal("0.3.0", reading.Version);
-        Assert.False(reading.TakesCodexOptions);
+        Assert.False(reading.TakesOptions);
         Assert.Equal(McpClientRegistrar.StatusArguments(Docs.InstallDir), Assert.Single(tool.Calls));
         Assert.Equal(McpClientRegistrar.StatusWait, Assert.Single(tool.Waits));
         Assert.Equal(new[] { "claude-code", "codex" }, reading.Readings.Select(r => r.Client));
@@ -276,47 +280,76 @@ public sealed class McpClientRegistrarTests
         McpClientReading codex = reading.For(McpClients.Codex)!;
         Assert.Equal("foreign", codex.State);
         Assert.Equal(Docs.CodexPath, codex.ClientPath);
-        Assert.Null(codex.CodexToolApproval);
+        Assert.Null(codex.ToolApproval);
         Assert.Contains("did not write", McpClientRegistrar.Describe(codex), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// RegisterAI 0.4.0's word for each entry is read under the member's one name, the same for every app: Codex's
+    /// own, and null for Claude Code, which that version does not set - and never Codex's own copy of the word
+    /// in its <c>codex</c> object, which says nothing where the entry has no line.
+    /// </summary>
     [Fact]
-    public void ARegisterAiThatReadsCodexsSettingsHasTheApprovalLineRead()
+    public void ARegisterAiThatTakesTheOptionsHasEachAppsWordRead()
     {
-        var tool = new FakeRegisterAi(Docs.Ran(Docs.Status(Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, Docs.CodexKeys("approve", 60, 300)), version: "0.4.0")));
+        var tool = new FakeRegisterAi(Docs.Ran(Docs.Status(Docs.Entry("ours", Docs.Server), Docs.Entry("ours", Docs.Server, "none", Docs.CodexKeys(60, 300)), version: Docs.WithOptions)));
 
-        McpClientStatusReading reading = McpClientRegistrar.ReadStatus(Docs.InstallDir, tool);
+        McpClientStatusReading reading = McpClientRegistrar.ReadStatus(Docs.InstallDir, tool, out RegisterAiDocument? document);
 
         Assert.Equal("0.4.0", reading.Version);
-        Assert.True(reading.TakesCodexOptions);
-        Assert.Equal("approve", reading.For(McpClients.Codex)!.CodexToolApproval);
-        Assert.Null(reading.For(McpClients.ClaudeCode)!.CodexToolApproval);
+        Assert.True(reading.TakesOptions);
+        Assert.Equal("none", reading.For(McpClients.Codex)!.ToolApproval);
+        Assert.Null(reading.For(McpClients.ClaudeCode)!.ToolApproval);
+        RegisterAiEntry codex = document!.For(McpClients.Codex)!.Before;
+        Assert.Equal((60.0, 300.0), (codex.Codex!.StartupTimeoutSeconds!.Value, codex.Codex.ToolTimeoutSeconds!.Value));
+        Assert.Null(codex.Codex.Error);
+        Assert.Null(document.For(McpClients.ClaudeCode)!.Before.Codex);
+    }
+
+    /// <summary>Codex takes a timeout as a fraction of a second, and RegisterAI gives it as it reads it: a hand-written 900.5 is read, not lost.</summary>
+    [Fact]
+    public void ATimeoutWithAFractionIsReadAsItIs()
+    {
+        RegisterAiDocument document = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, "prompt", Docs.CodexKeys(60.5, 900.5)), version: Docs.WithOptions));
+
+        RegisterAiCodexSettings codex = document.For(McpClients.Codex)!.Before.Codex!;
+        Assert.Equal(60.5, codex.StartupTimeoutSeconds);
+        Assert.Equal(900.5, codex.ToolTimeoutSeconds);
+        Assert.Equal("prompt", document.For(McpClients.Codex)!.Before.ToolApproval);
     }
 
     /// <summary>
-    /// A RegisterAI that sets Codex's options writes the member <c>codex</c> on every result, null or not
-    /// (RegisterAI's 4f9b5e7), and 0.3.0 never does: that, more than a release number not yet chosen,
-    /// tells which RegisterAI may be given them.
+    /// A RegisterAI that takes the options writes the member <c>toolApproval</c> on every status result and
+    /// every <c>before</c> and <c>after</c>, null or not, and 0.3.0 never does: that, more than a release
+    /// number, tells which RegisterAI may be given them - the 0.4.0 candidate of 2026-12-21 names itself
+    /// 0.3.1-alpha.0.4. The build before it, fae2a21, wrote <c>codex</c> alone and has no <c>--tool-approval</c>:
+    /// it is given nothing.
     /// </summary>
     [Fact]
-    public void ARegisterAiThatTakesCodexsOptionsIsToldByTheMemberItWrites()
+    public void ARegisterAiThatTakesTheOptionsIsToldByTheMemberItWrites()
     {
-        static RegisterAiDocument Read(string document)
-        {
-            Assert.True(RegisterAiDocument.TryRead(Docs.Ran(document), out RegisterAiDocument? read, out string problem), problem);
-            return read!;
-        }
-
         RegisterAiDocument old = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")));
-        RegisterAiDocument numberedOddly = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent"), version: "0.3.1", codexMembers: true));
-        RegisterAiDocument write = Read(Docs.Change("register", "added", Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, Docs.CodexKeys(null)), version: "0.4.0"));
+        RegisterAiDocument codexOnly = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, null, Docs.CodexKeys(60, 700)), version: "0.3.1-alpha.0.2", members: RegisterAiMembers.CodexOnly));
+        RegisterAiDocument candidate = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent"), version: "0.3.1-alpha.0.4"));
+        RegisterAiDocument write = Read(Docs.Change("register", "added", Docs.Entry("absent"), Docs.Entry("ours", Docs.Server, "approve", Docs.CodexKeys()), version: "0.3.1-alpha.0.4"));
+        RegisterAiDocument numbered = Read(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent"), version: "0.4.0", members: RegisterAiMembers.None));
 
-        Assert.False(old.CarriesCodexSettings);
-        Assert.False(RegisterAiCodexOptions.TakenBy(old));
-        Assert.True(numberedOddly.CarriesCodexSettings);
-        Assert.True(RegisterAiCodexOptions.TakenBy(numberedOddly));
-        Assert.True(write.CarriesCodexSettings);
-        Assert.False(RegisterAiCodexOptions.TakenBy(null));
+        Assert.False(old.CarriesToolApproval);
+        Assert.False(RegisterAiOptions.TakenBy(old));
+        Assert.False(codexOnly.CarriesToolApproval);
+        Assert.False(RegisterAiOptions.TakenBy(codexOnly));
+        Assert.True(candidate.CarriesToolApproval);
+        Assert.True(RegisterAiOptions.TakenBy(candidate));
+        Assert.True(write.CarriesToolApproval);
+        Assert.True(RegisterAiOptions.TakenBy(write));
+        Assert.True(RegisterAiOptions.TakenBy(numbered));
+        Assert.False(RegisterAiOptions.TakenBy(null));
+    }
+
+    private static RegisterAiDocument Read(string document)
+    {
+        Assert.True(RegisterAiDocument.TryRead(Docs.Ran(document), out RegisterAiDocument? read, out string problem), problem);
+        return read!;
     }
 
     [Fact]

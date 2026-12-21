@@ -34,6 +34,14 @@ public sealed class RegisterAiReadingTests
         // -12.5e1 is -125, a whole number; 2.5 is not one.
         Assert.Equal(-125, JsonTree.Integer(root, "n"));
         Assert.Null(JsonTree.Integer(root, "d"));
+        // A number, whole or not, for a timeout Codex may hold as a fraction of a second; anything else is none.
+        Assert.Equal(2.5, JsonTree.Number(root, "d"));
+        Assert.Equal(3.0, JsonTree.Number(root, "i"));
+        Assert.Equal(-125.0, JsonTree.Number(root, "n"));
+        Assert.Null(JsonTree.Number(root, "s"));
+        Assert.Null(JsonTree.Number(root, "t"));
+        Assert.Null(JsonTree.Number(root, "z"));
+        Assert.Null(JsonTree.Number(root, "missing"));
     }
 
     [Fact]
