@@ -11,11 +11,48 @@
   2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
      `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
      `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
-  3. Set `McpClientDefaults.CodexToolApproval` from the maintainer's answer to BrowserAI's question
-     231 (off by default with an entry already saying approve turning the box on, or on for
-     everyone), and the two timeouts from his answer to Q251.
+  3. The approval line: RegisterAI 0.4.0 writes `approve` itself where Codex's entry has no line, for
+     every program it registers (the maintainer's answer to BrowserAI's question 231, 2026-12-21), so
+     OutlookAI leaves the option out until a person has used the switch on its ChatGPT tab. The two
+     timeouts come from his answer to Q251 (b), the same day: 60 s to start, and per tool a value above
+     the longest call OutlookAI can make, 700 s as asked; a timeout is left out where the entry already
+     holds that value or more (`QUESTIONS.md` decision log).
   4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
      a guest probe of setup's passes.
+
+- [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
+  it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its
+  taskbar button and has to be moved back by hand. He runs 3.1.0.325 on Office LTSC 2021. Read in the
+  code, not seen happening: `ComposeSurface.PromoteForWordEditor` moves every invisible Outlook window
+  to (-32000,-32000) before `Activate()` and moves none of them back. 3.1.0.325 did that on every
+  `update_draft`; master does it only while Outlook shows no window, once per Outlook process. Wanted:
+  every window a promotion moved goes back, and any window OutlookAI opens for a person is on a
+  visible monitor by construction, so that it holds on Outlook 2021 too. His word the same morning: no
+  window that has a taskbar button may stand off-screen, not for a moment, so the parking itself goes.
+  Stream N.
+
+- [ ] **A full scan reads the store itself, on every store, and a scan that outlasts a client's time
+  limit still ends well** (Q253 (a), decided by the maintainer 2026-12-21; `Docs/completeness-gaps.md`,
+  F6). The store's own matching took 5 to 9 minutes on a folder of 88,037 items. Measured first:
+  whether the match over one folder is one blocking Outlook call, whether Outlook stays usable
+  meanwhile, and whether an Extended MAPI restriction in the server's own process avoids that. The
+  limits it has to live with: OutlookAI's own 600 s of work per scan; Codex, 300 s per call by default,
+  a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
+  notice on stdio, by its documentation. First, by his word the same morning: whether a scan can run as a
+  background job (an MCP task) in Claude Code and in the ChatGPT app's agent, and whether Outlook stops
+  answering during a scan; then Q253 goes back to him. Stream K2.
+
+- [ ] **`send` is guarded by instructions and never by something mechanical** (Q257, answered by the
+  maintainer 2026-12-21; `QUESTIONS.md` decision log). The server's instructions and the tool's text tell
+  the model to show the mail and ask the user first. Where the user has already told it to send by itself,
+  one call sends: no code, no clock, no approval. Today every first call is refused with a one-time code
+  that runs out after 120 s, and the text asks for a confirmation every time. Stream T.
+
+- [ ] **With the automatic choice ticked, the pane's AI puts in the signature it picked, also when that is
+  the account's default** (Q248, decided 2026-12-21; `QUESTIONS.md` decision log). The pane takes any
+  signature it did not put in itself for the account's default, so when an agent chose another one and the
+  AI picks the default, nothing changes and the agent's stays. `IsOnScreen()` in `TaskPane/AITaskPane.cs`,
+  which only spared agents' drafts, goes too. Stream L.
 
 - [ ] **Take the personal data out of the public history (Q183 to Q196): rewrite the history at a
   quiet point and force-push.**
@@ -214,7 +251,8 @@
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
 
 - [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
-  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet). One hour of the agent's
+  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet; Q256 (a), decided by the
+  maintainer 2026-12-21: find the cause, and fix it if it is OutlookAI's. Stream H). One hour of the agent's
   pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
   inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
   bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
@@ -415,16 +453,14 @@
   effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
   foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
   Outlook window; four trials arranged like that one, two of them with the person's program in a
-  process of its own, did not repeat it. Q223 went back to the maintainer with the ways below, since
-  the measurement showed a real loss; this item goes when he has answered.
-  `ComposeSurface.PromoteForWordEditor` parks the window off-screen before `Activate()`, and
-  `Activate()` puts it back where Outlook keeps it. Untried ways to keep that one moment off the
-  screen: set `Inspector.Left` and `Top` through the object model before `Activate()` (Outlook may
-  place the window where its own properties say rather than where Windows was told), or
-  `Inspector.WindowState` minimized; each needs a Q149-style cell measuring the window shown and the
-  editor had. Or no promotion at all: a shown but parked Outlook main window as the pin, under which
-  every draft reads its editor directly (P3, P5, P7: 26 of 26), its cost an Outlook taskbar button
-  while agents draft and a display whose own effect on the focus is unmeasured (P9d, not run).
+  process of its own, did not repeat it. **The maintainer's answers to Q223, 2026-12-21** (`QUESTIONS.md`
+  decision log, two entries): find a way that neither takes the focus nor flashes; no window with a taskbar
+  button may stand off the screen, so Outlook's main window parked there is out; and research in depth
+  before anything is built, then explain every way to him. Two streams measure: whether Outlook's editor can
+  be had with no window seen, from outside and through the add-in, or an Outlook started minimised in the
+  ordinary way serves; and whether a draft can be written without that editor, as OutlookAI's own HTML -
+  which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
+  or with a Word that OutlookAI starts itself.
 
 - [ ] **Let the count tripwire's census read a table date by its column spelling too.**
   `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every
