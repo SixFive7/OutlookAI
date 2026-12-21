@@ -29,6 +29,18 @@
      folder (`{localappdata}\OutlookAI\Setup`, which itself does not move); the new entry then has neither,
      and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
      nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
+  4. What OutlookAI's own code changes with it, read from the code at `edb31a07` against the contract of
+     that release's candidate `5125db9` on 2026-12-21, nothing run: `NewSessionNote` adds "a session
+     already open does not see the change" to Claude Code's `updated` text, where under that release a
+     running session takes the new rule at its next turn; `SettingsNotSet` reads only
+     `codex-settings-not-set`, so Claude Code's `claude-settings-not-set` never reaches the report;
+     `ApprovalWords` shows Claude Code's `deny` as "It asks as set by hand"; and the AI apps tab's
+     sentence that a rule set for one tool lasts only until the server moves
+     (`TaskPane/SettingsDialog.ChatGpt.cs`) stops being true with the rewrite in place, as do point 3 and
+     the security entry in `CHANGELOG.md`. The tab's Claude Code note already switches once `toolApproval`
+     carries a word.
+  5. Before a build with it runs on the maintainer's workstation, tell him that its registration writes
+     `mcp__outlookai__*` into his own Claude Code settings.
 
 - [ ] **A RegisterAI.exe still running at uninstall stays behind with its folders, and nothing removes it
   later.** Measured on the build VM on 2026-12-21, with the installer that carries RegisterAI 0.4.0: while
@@ -62,6 +74,19 @@
   leftover, the same day: an uninstall while Codex did not answer stopped reading Codex when RegisterAI's
   10 s for a status ran out, and, as designed - OutlookAI changes nothing it could not read - Codex's
   entry stayed, naming the server the uninstall had just removed; nothing takes it out later either.
+  After that uninstall, one of the trial's stand-in `codex.exe` processes still ran once every RegisterAI
+  had ended. Traced the same day (run `20261221-155306-setup-passes-traced-edb31a072514`): it was the
+  client of the RegisterAI the update's Restart Manager ended, and it still ran 22 s later, through the
+  uninstall, until the trial stopped it. A RegisterAI that ran out its own time instead - 150 s for the
+  trial's status, 10 s for the uninstall's - stopped its `codex.exe` before it ended itself: RegisterAI
+  0.4.0 ends a client only from its own code, and nothing ends one when RegisterAI is ended from
+  outside. Decided on the maintainer's behalf on 2026-12-21, from BrowserAI's measurement that a
+  RegisterAI ended inside the call that starts a client leaves that client suspended for good (10 of
+  10): setup ends no RegisterAI either, which also closes the one way a client was seen to outlive its
+  RegisterAI. At uninstall and at update it waits, up to 60 s, for every `RegisterAI.exe` from
+  `{app}\RegisterAI` to end before it removes or replaces a file, in place of Restart Manager ending it;
+  past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
+  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
 
 - [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
   an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
