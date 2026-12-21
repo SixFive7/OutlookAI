@@ -33,9 +33,9 @@ Each step: what to do, what you should see, and what counts as a failure. Write 
 answered whenever a step fails - the answer is the evidence.
 
 1. **Plain send from your own mailbox.** `new_draft` to yourself, then `send`, then `send` again with the
-   token. *See:* step 1 names you as `account`; step 2 says `sent` with `accountVerified: true`; the mail
-   arrives from you. *Fail:* `no_sending_account` or `identity_verification_failed`, or it arrives from any
-   other account.
+   `confirmToken` step 1 gave. *See:* step 1 names you as `account`; step 2 says `sent` with
+   `accountVerified: true`; the mail arrives from you. *Fail:* `no_sending_account` or
+   `identity_verification_failed`, or it arrives from any other account.
 2. **Send on behalf, permitted.** The same, with `sent_on_behalf_of` = S on both calls. *See:* it arrives
    as you on behalf of S, and the result's `sentOnBehalfOf` is S. *Fail:* no on-behalf line, sent AS S, or
    the result disagrees with what arrived.
@@ -46,7 +46,7 @@ answered whenever a step fails - the answer is the evidence.
    S's Drafts, threaded, with the quote and the signature intact. *Fail:* the draft is not where the result
    says, `accountResolved: true`, or it is unthreaded or the body is lost.
 5. **`send` that draft**, without and then with `sent_on_behalf_of` = S. *See:* both refuse with
-   `no_sending_account` and issue no token. *Fail:* any token issued, or anything leaves.
+   `no_sending_account` and give no `confirmToken`. *Fail:* any `confirmToken` given, or anything leaves.
 6. **`update_draft`, then `discard_draft`, then undo with `move_mail`.** *See:* the revision intact; note which
    Deleted Items holds the discarded draft, and whether that matches what the result says. *Fail:* it is in
    neither Deleted Items, or an undo the result offered does not work.

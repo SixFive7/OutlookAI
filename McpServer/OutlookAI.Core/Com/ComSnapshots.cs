@@ -1729,8 +1729,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Sendable-state snapshot of a mail item for the high-friction send flow (Phase 5,
-    /// v3.MD D4): where the item lives, whether it is still unsent, its recipients and
+    /// Sendable-state snapshot of a mail item for the send tool (Phase 5, v3.MD D4;
+    /// Q257): where the item lives, whether it is still unsent, its recipients and
     /// plain-text body (hash input - never logged), and the account whose delivery
     /// store contains it (= the identity a send would use; null when no profile account
     /// delivers into that store, e.g. delegate caches).
