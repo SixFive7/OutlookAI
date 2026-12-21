@@ -72,21 +72,35 @@ its mailbox tests on, and change nothing you install.
   entry at the first Outlook start after it is installed; RegisterAI looks for Claude Code's command
   line on PATH and at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's installer puts it, and
   nowhere else. Registering needs the server and its .NET runtime; removing needs neither. No write
-  passes `--replace`: Codex builds a fresh entry on every add, which drops the timeouts and the tool
-  approval mode a person set on it (measured on 2026-12-15 at codex-cli 0.166.0-alpha.6). The ChatGPT
-  tab has the Codex switch, a three-state box for Codex's approval line, RegisterAI's reading and the
-  last check, with Check again; the Claude Code group shows the same for Claude Code.
-  `outlook_health` reports each app's setting, RegisterAI's reading of each app and each app's last
-  check in `registration.registerAi`, and never runs RegisterAI itself: it shows the last reading
-  every process of the user shares when that is at most 10 minutes old, and otherwise starts one in
-  the background for the next call. RegisterAI is never ended, two reconciles never run at once, and
-  only a file named `RegisterAI.exe` is ever started. Codex's approval line and timeouts wait for
-  RegisterAI 0.4.0: 0.3.0, which this release carries, can set neither, so OutlookAI leaves both as
-  they are, and passes them only to a RegisterAI that has them: one that writes the `codex` member of
-  RegisterAI's commit 4f9b5e7, committed on 2026-12-15 and not yet released. Until then Codex asks before
-  each OutlookAI tool unless its line says approve, and its timeouts stay Codex's defaults, by its
-  documentation 10 s to start and 60 s per tool. What the approval box starts at waits on the
-  maintainer's answer for BrowserAI, and the timeouts on his answer to Q251.
+  passes `--replace`, so an entry is written anew only when the server's path in it changed, as when
+  a release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
+  then carries Codex's approval line and both time limits over, and not a rule a person set for one
+  tool or `disabled_tools` (measured on 2026-12-21 at codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
+  The AI apps tab has both switches, RegisterAI's reading of each app and the last check, with Check
+  again, and one box for every app, "Let the AI apps run OutlookAI's tools without asking each
+  time", ticked by default: the ChatGPT app runs every OutlookAI tool without asking, sending mail
+  included, from the first install on. That is the maintainer's answer of 2026-12-21 to BrowserAI's
+  questions 231 and 232, in his words "for every tool from every mcp on every harness for every llm
+  registerd by RegisterAI", and OutlookAI's own instructions still tell the AI to show a mail and
+  ask before it sends it. Cleared, the box has OutlookAI take that approval away again, at once and
+  at every update and Outlook start. While nobody has used it, RegisterAI writes `approve` where
+  OutlookAI's entry has no line, and a line a person wrote there, `prompt` say, stays. The
+  RegisterAI this release carries, 0.4.0, sets it in Codex; Claude Code asks as its own permission
+  settings say until a later RegisterAI sets it there too. Codex waits up to 700 s for one tool call
+  and 60 s for the server to start, the maintainer's answer to Q251 (b), where its own limits are
+  300 s and 30 s: a call that took 330 s was cut off at Codex's own limit and came back with 700 s
+  (measured by the BrowserAI chat at codex-cli 0.178.0-alpha.5). OutlookAI writes both as floors,
+  only where the entry holds less or nothing, so a higher value set by hand stays. The 700 s cover
+  the longest single wait one call has, 675 s, and not a whole call whose every wait runs to its
+  limit, when 14 of the 24 tools can pass it; one deadline per call in the server is in `TODO.md`. A
+  setting a register could not write, in a `config.toml` Codex cannot write say, is remembered with
+  the RegisterAI and the app it was tried with, and an Outlook start does not try it again until one
+  of them changed; setup and Check again do. `outlook_health` reports each app's setting,
+  RegisterAI's reading of each app and each app's last check in `registration.registerAi`, and never
+  runs RegisterAI itself: it shows the last reading every process of the user shares when that is at
+  most 10 minutes old, and otherwise starts one in the background for the next call. RegisterAI is
+  never ended, two reconciles never run at once, and only a file named `RegisterAI.exe` is ever
+  started.
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
@@ -470,50 +484,65 @@ its mailbox tests on, and change nothing you install.
   never hunted. No dump was written although dumps were armed: event 1000 read `0xc0000005` and
   WER's report `IsFatal` -1, the signs of the two crashes before that left none.
 
-- 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
+- 📦 **Every release carries RegisterAI 0.4.0, staged once and held to its published SHA-256.**
   The registrar setup runs for Claude Code and the ChatGPT app (Q246, Q250, Q252) is media like the
-  VSTO runtime.
-  `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
-  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.3.0, 2,765,824 bytes and the SHA-256
+  VSTO runtime. `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
+  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.4.0, 3,100,160 bytes and the SHA-256
   its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
-  2026-12-15. A build that carries the mail server, which is every release and a testbed build with
+  the day it was released, 2026-12-21. It is the first RegisterAI that sets whether an app asks
+  before a tool and Codex's two time limits; 0.3.0, pinned from 2026-12-15 to that day, set neither.
+  A build that carries the mail server, which is every release and a testbed build with
   `-WithServer`, refuses without it, and copies it to `publish\RegisterAI`, so the installer puts it
   at `{app}\RegisterAI\RegisterAI.exe`. `Tools/Publish-Release.ps1` passes `-RegisterAiPath`
   through. No build downloads it: BrowserAI's build takes the newest release from GitHub every time,
   and OutlookAI's downloads nothing beyond the media `Testbed/MEDIA.md` names. Setup's helper
   `OutlookAI.RuntimeSetup` runs it with `--reconcile-clients install`, `--reconcile-clients update`
-  and `--unregister-clients`, for Claude Code and Codex alike, and setup logs the helper's exit code,
-  the worse of the two apps': 0 done or the app not installed, 20 refused, 21 failed, 22 not
+  and `--unregister-clients`, for Claude Code and Codex alike, and setup logs the helper's exit
+  code, the worse of the two apps': 0 done or the app not installed, 20 refused, 21 failed, 22 not
   attempted.
 
 - ✅ **T1 tests hold the registration in both apps to RegisterAI's documents, without RegisterAI or an app.**
-  The build VM has neither RegisterAI nor an app, and no test may touch an app's configuration, so the
-  registration is tested against a fake RegisterAI that answers with documents of RegisterAI's schema
-  1, its repository's own golden document among them, and the planned 0.4.0 shape beside it.
-  `T1/McpClientReconcilerTests` holds the reconcile to one step for every state and setting, and
-  shows that a second reconcile right after the first plans no write for any of them; then the whole
-  run: one status read first, a write per app only where it differs, nothing written without the
-  server or its runtime, without RegisterAI, without an install folder or while another reconcile
-  runs, an app that is not there left alone, an entry OutlookAI did not write or could not read never
-  written, and Codex's options given only to a RegisterAI whose version has them.
-  `T1/McpClientSettingsTests` holds the switches' defaults, the old Claude Code "no" that carries
-  over, the approval words and the version gate; `T1/McpClientRegistrarTests` the command lines for
-  each app, what every answer comes to and the reading of every app, and the words the record writes
-  against the lists `McpServer/README.md` publishes. A copy of Windows PowerShell named RegisterAI.exe
-  stands in for RegisterAI to show that a run past its wait is abandoned and finishes on its own, and
-  that a child holding the pipes open does not hold the answer; powershell.exe itself, by its full
-  path, is refused and never started. Windows' own `CommandLineToArgvW` splits the command line the
-  add-in builds back into its arguments. `Installer.iss` is read for the two passes and their exit
-  codes, and `Publish-AddInPayload.ps1` for the pin `Testbed/MEDIA.md` declares. The real RegisterAI
-  0.3.0 was run on 2026-12-15 against scratch homes only: with a copy of codex-cli 0.166.0-alpha.6,
-  added, none, replaced, removed, refused-foreign with exit 3 and client-not-found with exit 5; and
-  with a copy of Claude Code's own `claude.exe`, named with `--client-exe`, added in 1.1 s, none in
-  0.2 s and removed in 0.4 s, the add-in's old `${LOCALAPPDATA}/...` entry read as ours by the install
-  folder alone and replaced when written over, and, with `.config.json` in Claude Code's folder, the
-  entry put there and read back from there. The compiled installer then ran on a test guest as its
-  user, not elevated, on 2026-12-15: a fresh install, a silent update, an update with the old Claude
-  Code "no" stored and the uninstall each recorded its pass for both apps, neither of which the guest
-  has, and the stored "no" kept Claude Code out.
+  The build VM has neither RegisterAI nor an app, and no test may touch an app's configuration, so
+  the registration is tested against a fake RegisterAI that answers with documents of RegisterAI's
+  schema 1, its repository's own golden document among them, as 0.3.0 and 0.4.0 write them. The fake
+  keeps one entry per app and answers a register by 0.4.0's rules, and `T1/McpClientReconcilerTests`
+  holds it to what 0.4.0's sources answered on the build VM on 2026-12-21, in 22 cases of both apps:
+  the action, the approval word after it and the advice. The same class holds the reconcile to one
+  step for every state and setting, and runs two reconciles in a row from 7 starts, for
+  RegisterAI 0.3.0, 0.4.0 and a later one that sets Claude Code too, every state of the approval
+  switch and a Codex whose settings do not take, 252 cases: each entry ends as the settings say and
+  the second reconcile writes nothing. Then the whole run: one status read first, a write per app
+  only where it differs, nothing written without the server or its runtime, without RegisterAI,
+  without an install folder or while another reconcile runs, an app that is not there left alone, an
+  entry OutlookAI did not write or could not read never written, the approval word on every register
+  while a person chose, `unset` included, and never `--codex-tool-approval`, each of Codex's time
+  limits written only where the entry holds less or nothing, a setting that did not take not asked
+  for again at an Outlook start until RegisterAI or the app changed, and RegisterAI 0.3.0 given no
+  option whatever the switch says. `T1/McpClientSettingsTests` holds the switches' defaults, the old
+  Claude Code "no" that carries over, the one approval switch and whether anybody used it, the
+  version gate, and Codex's limit per call above the longest single wait of one call, read from the
+  server's own budgets; `T1/McpClientRegistrarTests` the command lines for each app, the options
+  before the command, what every answer comes to and the reading of every app, and the words the
+  record writes against the lists `McpServer/README.md` publishes. A copy of Windows PowerShell
+  named RegisterAI.exe stands in for RegisterAI to show that a run past its wait is abandoned and
+  finishes on its own, and that a child holding the pipes open does not hold the answer;
+  powershell.exe itself, by its full path, is refused and never started. Windows' own
+  `CommandLineToArgvW` splits the command line the add-in builds back into its arguments.
+  `Installer.iss` is read for the two passes and their exit codes, and `Publish-AddInPayload.ps1`
+  for the pin `Testbed/MEDIA.md` declares. The real RegisterAI 0.3.0 was run on 2026-12-15 against
+  scratch homes only: with a copy of codex-cli 0.166.0-alpha.6, added, none, replaced, removed,
+  refused-foreign with exit 3 and client-not-found with exit 5; and with a copy of Claude Code's own
+  `claude.exe`, named with `--client-exe`, added in 1.1 s, none in 0.2 s and removed in 0.4 s, the
+  add-in's old `${LOCALAPPDATA}/...` entry read as ours by the install folder alone and replaced
+  when written over, and, with `.config.json` in Claude Code's folder, the entry put there and read
+  back from there. The compiled installer then ran on a test guest as its user, not elevated, on
+  2026-12-15: a fresh install, a silent update, an update with the old Claude Code "no" stored and
+  the uninstall each recorded its pass for both apps, neither of which the guest has, and the stored
+  "no" kept Claude Code out. RegisterAI 0.4.0's sources, as its candidate 42367f5, ran on the build
+  VM on 2026-12-21 against scratch homes only, with copies of codex 0.179.0-alpha.5.1
+  and 0.178.0-alpha.5 and of Claude Code 2.1.353: 320 checks, among them every start entry under the
+  switch never used, on and off, the next Outlook start writing nothing, and a rewrite dropping a
+  person's rule for `send`.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its

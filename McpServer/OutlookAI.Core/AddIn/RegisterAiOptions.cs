@@ -28,8 +28,8 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// RegisterAI writes only what differs, and reads it back. A write of settings alone is the action
     /// <c>updated</c>; one that did not take is the advice <c>codex-settings-not-set</c> beside the entry's own
-    /// action, with exit code 0. Measured on the build VM 2026-12-21, with RegisterAI's build fae2a21 and
-    /// codex-cli 0.179: an add with its settings 0.75 s, the same again 0.13 s, one setting changed 0.5 s.
+    /// action, with exit code 0. Measured on the build VM 2026-12-21, with 0.4.0's sources as its candidate
+    /// 42367f5 and codex 0.179.0-alpha.5.1: an add 0.79 s, the same again 0.14 s, one setting changed 0.55 s.
     /// </para>
     /// </summary>
     public static class RegisterAiOptions

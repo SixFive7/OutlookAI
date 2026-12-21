@@ -1,24 +1,45 @@
 # TODO
 
-- [ ] **Move to the RegisterAI release that sets Codex's approval line and timeouts (planned as 0.4.0),
-  once it is out.** OutlookAI registers itself in Claude Code and the ChatGPT app as OutlookAI Settings
-  say (Q246, Q250, Q252), and RegisterAI 0.3.0, which it carries, cannot set Codex's
-  `default_tools_approval_mode` or its timeouts. The seam is `RegisterAiCodexOptions` in
-  `McpServer/OutlookAI.Core/AddIn/McpClientSettings.cs`: the options go only to a RegisterAI whose
-  version has them, and only for a value that is set. When the coordinating chat names the release:
-  1. Stage it and move the pin in `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md` to
-     its version, length and the SHA-256 its own `SHA256SUMS` lists.
-  2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
-     `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
-     `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
-  3. The approval line: RegisterAI 0.4.0 writes `approve` itself where Codex's entry has no line, for
-     every program it registers (the maintainer's answer to BrowserAI's question 231, 2026-12-21), so
-     OutlookAI leaves the option out until a person has used the switch on its ChatGPT tab. The two
-     timeouts come from his answer to Q251 (b), the same day: 60 s to start, and per tool a value above
-     the longest call OutlookAI can make, 700 s as asked; a timeout is left out where the entry already
-     holds that value or more (`QUESTIONS.md` decision log).
-  4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
-     a guest probe of setup's passes.
+- [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
+  and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
+  2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
+  answer to BrowserAI's question 232 (b), 2026-12-21, wants every tool of every server RegisterAI registers
+  run without asking in every app: *"again, for every tool from every mcp on every harness for every llm
+  registerd by RegisterAI."* What the next release is meant to add, and OutlookAI then takes up:
+  1. Claude Code's approval, `mcp__outlookai__*` in the person's own Claude Code settings: OutlookAI
+     already passes `--tool-approval` on every register while a person has used the switch, and reads the
+     `toolApproval` member, so a release that sets it there needs the pin in
+     `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md`, the texts that say Claude Code follows
+     its own permission settings (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`, the AI apps tab),
+     and the measurement of 2026-12-21 again.
+  2. Approvals at project scope, and then the project button: **Add to a specific project...** writes
+     `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`); it goes through RegisterAI once
+     RegisterAI sets the approval there.
+  3. A person's rule for one tool kept across a rewrite, with an advice that names what it could not keep.
+     Until then: a rule set by hand in Codex for one OutlookAI tool - `approval_mode = "prompt"` under
+     `[mcp_servers.outlookai.tools.send]`, say - and a `disabled_tools` list stay through every
+     registration while the entry names the installed server. RegisterAI 0.4.0 writes the entry anew
+     only when the command it names changed, that is when a release moves the server inside the install
+     folder (`{localappdata}\OutlookAI\Setup`, which itself does not move); the new entry then has neither,
+     and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
+     nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
+
+- [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
+  an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
+  `McpClientDefaults.CodexToolTimeoutSeconds`), and at its limit cancels the call at the server and hands
+  the model an error (RegisterAI's README). 700 s covers the longest single wait one call has - a full
+  scan's 615 s deadline after waiting behind a start of the helper that talks to Outlook and starting it
+  again, 675 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
+  on 2026-12-21, not measured: with every wait at its limit 14 of the 24 tools can pass 700 s, the worst
+  `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index; and
+  one fallback path of the index, the ADO one, has no limit of its own. Wanted: one deadline per call,
+  about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
+  takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
+  start and the start lock out of it, each index statement the smaller of 60 s and the rest, the scan's and
+  the sweep's work budgets cut at their start, and `move_mail` and `archive_mail` handed the rest. Not
+  checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
+  model's retry then does. Tied to Q253's design, which sets the scan's own deadline; T1
+  `McpClientSettingsTests` fails when one of those budgets passes 700 s.
 
 - [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
   it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its

@@ -181,7 +181,9 @@ namespace OutlookAI.TaskPane
                 chatGpt = "The RegisterAI this OutlookAI carries" + version + " cannot set this in any app yet, so each app asks as it is set to; OutlookAI applies "
                           + "this choice once it carries a RegisterAI that can. ";
             else if (on)
-                chatGpt = "ChatGPT: Codex runs every OutlookAI tool without asking first, sending mail included. ";
+                chatGpt = "ChatGPT: Codex runs every OutlookAI tool without asking first, sending mail included. A rule you set in Codex "
+                          + "for one tool, such as asking before send, stays until a later OutlookAI moves its mail server; RegisterAI then "
+                          + "writes the entry anew without it. ";
             else
                 chatGpt = "ChatGPT: Codex asks before OutlookAI's tools, unless you set it otherwise in Codex itself. ";
 
