@@ -38,6 +38,12 @@
   a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
   notice on stdio, by its documentation. Stream K2.
 
+- [ ] **`send` is guarded by instructions and never by something mechanical** (Q257, answered by the
+  maintainer 2026-12-21; `QUESTIONS.md` decision log). The server's instructions and the tool's text tell
+  the model to show the mail and ask the user first. Where the user has already told it to send by itself,
+  one call sends: no code, no clock, no approval. Today every first call is refused with a one-time code
+  that runs out after 120 s, and the text asks for a confirmation every time. Stream T.
+
 - [ ] **Let the add-in's tab and the mail server share who chose a draft's signature, with nothing of
   it reaching a recipient** (Q248, answered by the maintainer 2026-12-21; `QUESTIONS.md` decision log).
   Measured first: where such a mark survives a save, a restart and a move, and what a recipient gets of
@@ -240,7 +246,8 @@
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
 
 - [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
-  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet). One hour of the agent's
+  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet; Q256 (a), decided by the
+  maintainer 2026-12-21: find the cause, and fix it if it is OutlookAI's. Stream H). One hour of the agent's
   pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
   inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
   bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
