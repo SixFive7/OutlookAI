@@ -369,14 +369,14 @@ spelling".** See the decision log below.
 
 ## Decision log
 
-### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253 and Q254; Q256 and Q257 open
+### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254 and Q257; Q256 open
 
 **What this is.** Six questions stood open after the entries of 2026-12-15. On 2026-12-21 the
 maintainer answered them, in the coordinating chat; his words are quoted word for word. The questions
 as he saw them, each with its primer, options and recommendation, are in
 `.work\open-questions-2026-12-15.md` of his checkout, which is gitignored; the letters below are that
 file's. Q223 and Q248 he answered with new work in place of a letter, and what it finds comes back to
-him under the same numbers where a real choice is left. Q256 and Q257 are open.
+him under the same numbers where a real choice is left. Q256 is open.
 
 - **Q223 - the one compose window per Outlook start that still shows.** Its measurement (b) had shown a
   real loss: under Windows' default foreground lock of 200 s, in 1 of the 12 first drafts made more than
@@ -426,14 +426,16 @@ him under the same numbers where a real choice is left. Q256 and Q257 are open.
   design. The stream that built the registration carries it.
 - **BrowserAI's question 231 - whether ChatGPT runs every tool without asking from the first install on.**
   What OutlookAI's own approval switch starts at was to follow it (the entry of 2026-12-15 on Q250 and
-  Q252). He answered it in BrowserAI's chat the same day, which relayed it: **"231 b"**, nobody is asked
-  and the switch starts on for every user. In this chat he had asked on 2026-12-15, of OutlookAI too:
-  *"Can the registration set always allow for all the tools directly?"* So OutlookAI's entry in Codex is
-  kept at `default_tools_approval_mode = "approve"` unless the switch on the ChatGPT tab is off. **Decided
-  on his behalf:** while a person never used that switch, a line they set by hand to anything else stays.
-- **Q257 - whether `send` keeps a prompt of its own on other people's PCs. Open.** On his own PC nothing
-  asks, sending included, which is how his answer of 2026-12-15 to Q247 was read back to him. For every
-  other user it is new, because a sent mail cannot be taken back.
+  Q252). He answered it in BrowserAI's chat the same day with **"231 b"**, nobody is asked and the switch
+  starts on for every user, and then widened it: *"I want this true for everything RegisterAI registers.
+  All mcp servers all tools, all projects. So also outlookai."* So the default moves into RegisterAI
+  itself, from 0.4.0: it writes `default_tools_approval_mode = "approve"` where an entry in Codex has no
+  such line, and a line somebody set by hand stays. OutlookAI passes the option only once a person has
+  used the switch on its ChatGPT tab.
+- **Q257 - whether `send` keeps a prompt of its own on other people's PCs.** It was put to him three
+  minutes after he typed the words above, which name all tools and OutlookAI, so they are read as its
+  answer: no, nothing asks, sending included, as on his own PC since 2026-12-15. He has been told that
+  they are read that way, and `257 a` brings the prompt back.
 - **Q253 - mail Windows Search has not indexed yet, in a full scan.** On a store with Instant Search the
   scan's word matching is answered by the index (`Docs/completeness-gaps.md`, F6). Options: (a) always
   the store's own matching, 5 to 9 minutes on a folder of 88,037 items; (b) that matching for recent mail
