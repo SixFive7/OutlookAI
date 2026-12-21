@@ -26,18 +26,20 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Codex's settings on the entry, from a RegisterAI that reads them (planned for 0.4.0, on an own
-        /// Codex entry); null from one that does not, and for every other entry.
+        /// Codex entry); null from one that does not, for every other entry, and where there is no entry.
         /// </summary>
         public RegisterAiCodexSettings? Codex { get; }
     }
 
     /// <summary>
     /// The keys of a Codex entry beside its command, as RegisterAI's planned <c>codex</c> object gives them
-    /// (<see cref="RegisterAiCodexOptions"/>). A key that is absent from the entry is null here.
+    /// (<see cref="RegisterAiCodexOptions"/>). A key that is absent from the entry is null here, and every key
+    /// is null beside an <see cref="Error"/>. Codex takes a timeout as a fraction of a second too, so the two
+    /// are numbers and not whole ones: a hand-written 900.5 read as "none" would be written over.
     /// </summary>
     public sealed class RegisterAiCodexSettings
     {
-        public RegisterAiCodexSettings(string? toolApproval, int? startupTimeoutSeconds, int? toolTimeoutSeconds, string? error)
+        public RegisterAiCodexSettings(string? toolApproval, double? startupTimeoutSeconds, double? toolTimeoutSeconds, string? error)
         {
             ToolApproval = toolApproval;
             StartupTimeoutSeconds = startupTimeoutSeconds;
@@ -49,10 +51,10 @@ namespace OutlookAI.Core.AddIn
         public string? ToolApproval { get; }
 
         /// <summary><c>startup_timeout_sec</c>, or null.</summary>
-        public int? StartupTimeoutSeconds { get; }
+        public double? StartupTimeoutSeconds { get; }
 
         /// <summary><c>tool_timeout_sec</c>, or null.</summary>
-        public int? ToolTimeoutSeconds { get; }
+        public double? ToolTimeoutSeconds { get; }
 
         /// <summary>Why the settings could not be read, or null.</summary>
         public string? Error { get; }
@@ -313,7 +315,7 @@ namespace OutlookAI.Core.AddIn
         {
             object? codex = JsonTree.Member(entry, "codex");
             RegisterAiCodexSettings? settings = codex is Dictionary<string, object?>
-                ? new RegisterAiCodexSettings(JsonTree.Text(codex, "toolApproval"), JsonTree.Integer(codex, "startupTimeout"), JsonTree.Integer(codex, "toolTimeout"), JsonTree.Text(codex, "error"))
+                ? new RegisterAiCodexSettings(JsonTree.Text(codex, "toolApproval"), JsonTree.Number(codex, "startupTimeout"), JsonTree.Number(codex, "toolTimeout"), JsonTree.Text(codex, "error"))
                 : null;
             return new RegisterAiEntry(JsonTree.Text(entry, "state") ?? "unknown", JsonTree.Text(entry, "command"), JsonTree.Text(entry, "resolvesTo"), settings);
         }
