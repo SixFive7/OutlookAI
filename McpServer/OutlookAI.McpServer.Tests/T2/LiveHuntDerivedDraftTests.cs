@@ -1003,7 +1003,7 @@ public sealed class LiveHuntDerivedDraftTests
     /// DisplaysEach: closes the compose window the product opened on <paramref name="entryId"/>, discarding nothing the
     /// product saved, as the person it was opened for would. Says whether Outlook had one open on it.
     /// </summary>
-    private static bool CloseDisplayed(Q149OutlookClient client, string entryId)
+    internal static bool CloseDisplayed(Q149OutlookClient client, string entryId)
     {
         return client.Run((app, ns) =>
         {
@@ -1331,7 +1331,7 @@ public sealed class LiveHuntDerivedDraftTests
     }
 
     /// <summary>A line above everything in the draft - above the quote, where the product puts its text.</summary>
-    private static void InsertAtTheStart(object document, string text)
+    internal static void InsertAtTheStart(object document, string text)
     {
         dynamic doc = document;
         dynamic? range = null;
@@ -1437,7 +1437,7 @@ public sealed class LiveHuntDerivedDraftTests
     /// Whether Outlook has OutlookAI's own add-in connected (<c>COMAddIns.Item("OutlookAI").Connect</c>): "connected", "not
     /// connected", "not listed", or why it was not read.
     /// </summary>
-    private static string AddInState(Q149OutlookClient client)
+    internal static string AddInState(Q149OutlookClient client)
     {
         try
         {

@@ -182,6 +182,15 @@
     started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. A frozen-clock
     guest only. Adds about three minutes.
 
+.PARAMETER WithoutAddIn
+    Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
+    (LoadBehavior 3), off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook of the run
+    loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks
+    every inspector and puts its task pane on each one that is activated, so this is what tells its share of a
+    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so, and
+    each round of a hunting run says whether OUTLOOK.EXE has the .NET runtime the add-in needs. Until 2026-12-21
+    a hunting run's alone and called -HuntWithoutAddIn, which still works.
+
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
     of the main checkout, else its Redist\vstor_redist.exe.
@@ -306,13 +315,6 @@
     the runtime's rundown, which names every method each .NET process has compiled - and tracerpt's XML of both is
     fetched into results\<guest>\clr-events.xml. Windows' own logman and tracerpt; nothing is installed.
 
-.PARAMETER HuntWithoutAddIn
-    With -HuntFirstChance: OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and
-    loading (LoadBehavior 3), is turned off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook
-    of the run loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it
-    hooks every inspector and puts its task pane on each one that is activated. A frozen-clock Outlook guest only, and
-    refused with -WithAddIn. Each round of the suite says whether OUTLOOK.EXE has the .NET runtime the add-in needs.
-
 .PARAMETER SignatureSettings
     GroupPolicy (Q200 (a)), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for
     replies only) or NoSetting (the control - the hub's own defaults and no setting): makes that
@@ -364,7 +366,6 @@ param(
     [Parameter(ParameterSetName = 'Run')] [int] $HuntMinutes = 60,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('Legs', 'LegsOtherFolder', 'ProductLoop', 'OtherFolder', 'NoWindow', 'NoFormPage', 'BareCreators', 'PersonTyping', 'ColdStarts', 'AgentLoop')] [string] $HuntVariant = 'Legs',
     [Parameter(ParameterSetName = 'Run')] [int] $HuntLegMinutes = 10,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntWithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('', 'new', 'layout', 'signature', 'source')] [string] $HuntAblate = '',
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTraceClr,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntPromoteAfter,
@@ -379,6 +380,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTypeEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
+    [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('ExpandString', 'String')] [string] $SignatureValueKind = 'ExpandString',
@@ -465,7 +467,7 @@ $HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
 # -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
 $ClrTraceSession = 'OutlookAIHuntClr'
 $HuntLoopLeg = '&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveHuntDerivedDraftTests'
-# -HuntWithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
+# -WithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
 $AddInRegistryKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 # The -SignatureSettings step (Q200 (a), Q201): the guest script that makes the setting before Outlook starts, the
 # variable that tells the suite which it made, and the one test such a run is narrowed to.
@@ -572,9 +574,9 @@ function Merge-CrashCount {
 # and its rounds and minutes are bounded, inside the run's own time limit. Pure.
 function Get-HuntRefusal {
     param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
+    if ($WithoutAddIn -and $WithAddIn) { return '-WithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
     if (-not $Hunt) {
         if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
-        if ($WithoutAddIn) { return "-HuntWithoutAddIn is a hunting run's: give -HuntFirstChance with it." }
         if ($ShowEach) { return "-HuntShowEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
         if ($Ablate) { return "-HuntAblate is a hunting run's: give -HuntFirstChance with it." }
         if ($TraceClr) { return "-HuntTraceClr is a hunting run's: give -HuntFirstChance with it." }
@@ -605,7 +607,6 @@ function Get-HuntRefusal {
     if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
     if ($ShowEach -and $Variant -eq 'ColdStarts') { return '-HuntShowEach shows a window before each draft: ColdStarts makes its drafts in an Outlook with no window.' }
     if ($ShowEach -and -not (Test-HuntLoopVariant $Variant)) { return '-HuntShowEach shows a window before each draft of a loop: give a -HuntVariant other than Legs and LegsOtherFolder, whose typed-text tests show their own.' }
-    if ($WithoutAddIn -and $WithAddIn) { return '-HuntWithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
     if ($Exchange) { return '-HuntFirstChance attaches a debugger to Outlook and writes its whole memory to a dump: never on the Exchange VM, whose Outlook holds a real mailbox.' }
     if ($Filter -or $FilterSuffix) { return '-HuntFirstChance runs its own tests, the ones the crashes of 2026-11-18 struck in: give no -Filter or -FilterSuffix.' }
     if ($SignatureSettings -or $SignatureDialog) { return '-HuntFirstChance and a signature step together are two runs: give one.' }
@@ -616,7 +617,7 @@ function Get-HuntRefusal {
     return ''
 }
 
-# The guest task that turns OutlookAI's add-in off for a -HuntWithoutAddIn run: LoadBehavior 0 under the key the
+# The guest task that turns OutlookAI's add-in off for a -WithoutAddIn run: LoadBehavior 0 under the key the
 # installer registers it under, read back - "ADDIN-OFF 0 (was 3)" - or "ADDIN-OFF none" when there is no such key,
 # which the run takes for a failure: every Outlook guest's checkpoint holds the add-in installed. Pure.
 function Get-AddInOffScript {
@@ -1980,9 +1981,11 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and a console with no such line is no record' $true ($null -eq (Read-HuntOffice 'nothing here'))
     $fcLog = "2026-10-03T17:51:48.931Z  pid 7248: attached`r`n2026-10-03T17:52:39.817Z  pid 7132: exited with 0x00000000; 90 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x2`r`n2026-10-03T18:03:14.298Z  pid 7248: detached; 12152 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x3 0xE0434352x893`r`n2026-10-03T18:03:14.298Z  watch ended`r`n"
     Assert-SelfTestEqual 'the summary counts the .NET exceptions every Outlook threw, from the debugger''s log' '893|0|0|none' "$(Get-HuntClrExceptionCount $fcLog)|$(Get-HuntClrExceptionCount ($fcLog -replace ' 0xE0434352x893', ''))|$(Get-HuntClrExceptionCount 'pid 1: exited with 0x00000000; 9 debug event(s); exceptions by code: none')|$(if ($null -eq (Get-HuntClrExceptionCount 'watch ended')) { 'none' })"
-    $addInSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'HuntWithoutAddIn' })
-    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -HuntWithoutAddIn is given' 'switch|True' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)"
-    Assert-SelfTestEqual '-HuntWithoutAddIn is a hunting run''s, and not one that installs the add-in' 'hunt|both' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $true $false) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })"
+    $addInSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'WithoutAddIn' })
+    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -WithoutAddIn is given, by that name or by its first' 'switch|True|HuntWithoutAddIn' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)|$(@($addInSwitch[0].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' })[0].PositionalArguments[0].Value)"
+    Assert-SelfTestEqual '-WithoutAddIn is any run''s, but not one that installs the add-in' '||both|both' "$(Get-HuntRefusal $false $false '' '&FullyQualifiedName~X' '' $false 20 60 120 'Legs' 10 $true $false)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $false)|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })"
+    Assert-SelfTestEqual 'a guest whose start is not frozen turns no add-in off: refused before the run, and thrown once the guest of a -Kind run is taken' @($true, $true) @($runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused'), $runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw'))
+    Assert-SelfTestEqual 'the summary says when the add-in was off, a hunting run''s in its own line' $true ($runCode.Contains('if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI''s own $huntAddIn") }'))
     $off = Get-AddInOffScript 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
     $err = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($off, [ref]$null, [ref]$err)
@@ -2195,13 +2198,13 @@ if (-not $Kind) {
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
 # The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
-if ($HuntWithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-HuntWithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
+if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithAddIn installs the add-in on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 # With -Kind the guest is taken later, and every guest of a kind starts from its frozen checkpoint; it is checked
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
+$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$WithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
 if ($huntRefusal) { Stop-Refused $huntRefusal }
 # A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
 # the leg's suffix.
@@ -2700,6 +2703,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     try {
         Use-Lease 30
         if ($WithAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithAddIn installs the add-in on a frozen-clock Outlook guest only' }
+        if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only' }
         if ($facts.Exchange) {
             if (-not $exchangeCarry) {
                 # A restored checkpoint: its .ost files are older than the server. Outlook quits, Windows
@@ -2779,12 +2783,12 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 if (-not $signatureSettingsState['set']) { throw "the signature setting $SignatureSettings was not made before Outlook started - guest\signature-settings.log" }
                 Say "signature  $SignatureSettings made before Outlook starts, its values $($SignatureValueKind): the setting, its test signatures and the hub's own defaults (guest\signature-settings.log)"
             }
-            if ($HuntWithoutAddIn) {
-                # The hunt without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
+            if ($WithoutAddIn) {
+                # A run without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
                 # Outlook runs in and before it starts, so no Outlook of the run loads it. The restore at REST puts the
                 # checkpoint's value back.
                 $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120
-                if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for the hunt - guest\addin-off.log' }
+                if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
                 $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
                 Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
             }
@@ -2990,6 +2994,7 @@ $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
+$summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
 $summary['indexRoots'] = $indexRoots
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
@@ -3049,6 +3054,7 @@ if ($HuntFirstChance) {
     if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
 }
 $lines.Add((Format-OutlookStartLine $outlookStart))
+if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI's own $huntAddIn") }
 if ($null -ne $signatureSettingsState) { $lines.Add("signature  $($signatureSettingsState['scenario']), values $($signatureSettingsState['valueKind']), made before Outlook started: $(if ($signatureSettingsState['set']) { 'SET' } else { 'NOT SET' }) ($($signatureSettingsState['log']))") }
 if ($indexRoots) { $lines.Add("index      $indexRoots") }
 $lines.Add((Format-GuestClockSummary $guestClockRecords.ToArray()))
