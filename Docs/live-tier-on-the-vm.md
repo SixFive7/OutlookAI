@@ -5887,7 +5887,8 @@ guest's frozen checkpoint holds it installed and loading (`LoadBehavior` 3), and
 runtime it needs, `clr.dll`, in OUTLOOK.EXE, with 653 .NET exceptions thrown inside Outlook in the debugger's count.
 Inside Outlook the add-in hooks every new inspector and, when one is activated - every compose window the
 typed-text tests display - adds its "AI Assistant" task pane to it, which Office's own UI code hosts; it removes the
-pane when the inspector closes. So `-HuntWithoutAddIn` turns it off for a hunting run: `LoadBehavior` 0, written in
+pane when the inspector closes. So `-HuntWithoutAddIn` (`-WithoutAddIn` since 2026-12-21, for any run on an Outlook guest;
+the old name still works) turns it off for a hunting run: `LoadBehavior` 0, written in
 the session Outlook runs in before the Outlook the suite is handed starts, and the restore at REST brings the
 checkpoint's value back. Each round writes a `HUNT-OUTLOOK` line per OUTLOOK.EXE saying whether it holds `clr.dll`.
 Run `20261118-172844-unindexed-f62b99283e2c` (`OutlookAI-Unindexed`, `CP-18B-FROZEN-CLOCK`) turned it off -
@@ -6394,7 +6395,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   above, with the read, gained about 18.5 a call, and the control with the read and no signature 14.8, 2,523 to 31,028
   over 1,931 calls. The slowdown went on from leg to leg although each sweep emptied Deleted Items: on
   `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the end of the third.
-  Not looked into.
+  Taken apart in 4.18: Outlook keeps them, whoever makes the calls.
 
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
@@ -6421,6 +6422,147 @@ and takes the project folder from the testbed VMs that exist (`-ProjectPath` whe
 `Testbed/host/New-TestbedClone.ps1` puts a clone in a folder of its own beside its source's, and stages
 its export in the project folder's `_exports`. Neither asks the host for its default folders.
 `Testbed/testbed.json` names the Exchange VM's disk where it is now.
+
+### 4.18 What Outlook keeps of every reply, forward and compose - the Outlook test guests, 2026-12-21 (stream H)
+
+**Why this section exists.** The hunt of 2026-12-16 (4.15, its Handles bullet) saw OUTLOOK.EXE gain 12 to 17 handles
+with every drafting call, with no plateau, while the calls slowed down from leg to leg. Question 256 (a), decided by
+the maintainer on 2026-12-21: measure the growth per tool on the test guests, with and without the add-in, and fix
+it if OutlookAI causes it. OutlookAI does not cause it: Outlook keeps the handles itself, whoever makes the calls,
+so nothing in OutlookAI was changed.
+
+**How it was read.** `T2/ProcessHandleCensus.cs` reads Outlook's handle table from the test process with Windows'
+own calls: `NtQueryInformationProcess` (`ProcessHandleInformation`) for each handle's value and type,
+`NtQueryObject` (`ObjectTypesInformation`) for the types' names, and `GetGuiResources` for the GDI and USER objects.
+A name is read from a duplicate of the handle by `NtQueryObject` (`ObjectNameInformation`), on a thread of its own
+with a time limit of 300 ms, because that call can wait for ever on a pipe, and it is folded before it is written: a
+GUID, a user's folder, a SID, a long hex number and every digit. `T1/ProcessHandleCensusTests` pins the parsing, the
+fold and the time limit on the test process's own handles. `T2/LiveOutlookHandleGrowthTests` reads Outlook before
+and after 10 to 1,000 calls of one kind, two seconds after the last call and two garbage collections of the test
+process, in an Outlook of its own for each test, so the growth over the count is what one call leaves behind. Its
+legs: every plain Outlook call alone, made by test code that lets go of each reference at once; every tool of the
+real server alone, over stdio, then the server and its COM host ended and Outlook read ten seconds and four minutes
+later; every way to open a mail; the calls that grow, and every tool that shows no window, in an Outlook started by
+COM without a window, as OutlookAI's server starts one when no Outlook runs; and how fast the same calls are before
+and after 10,000 more events. An Outlook without a window ends at the close of an inspector (Q149's cell L2, 10 of
+10 on each guest), so those legs hold the lifetime pin the product makes in one, an Explorer never displayed
+(`ComposeSurface.TryPinProcess`), and the product then makes none of its own. The tests run only in a run that
+selects the compose collection alone. `Invoke-LiveTierOnGuest.ps1 -WithoutAddIn`, until now the hunt's
+`-HuntWithoutAddIn`, turns OutlookAI's add-in off for any run on an Outlook guest.
+
+**What grows is events, left by a few kinds of Outlook call.** Events a call, in an Outlook with a window. With the
+add-in - the build the guest's frozen checkpoint holds, not this branch's - in
+`20261221-074024-unindexed-d15cfe3c8fbb` (`OutlookAI-Unindexed`) and `20261221-074023-indexed-d15cfe3c8fbb`
+(`OutlookAI-Indexed`); without it in `20261221-082327-unindexed-b5c424a84ef1` (`OutlookAI-Unindexed`, `ADDIN-OFF`,
+every leg's first line reading the add-in "not connected"); 10 to 30 calls each:
+
+| Call | With the add-in | Without it |
+|---|---|---|
+| `Reply()` or `Forward()`, the result released unsaved | 3.85 to 4.10 | 3.90, 4.05 |
+| `Reply()` or `Forward()`, saved | 4.00 to 4.10 | 3.90, 4.00 |
+| `GetInspector` on a saved draft, `Close(olDiscard)` | 4.40, 4.40 | 4.10 |
+| the same with `ModifiedFormPages.Add("Message")` | 7.05, 7.10 | 8.30 |
+| the same and Word's editor read | 8.00, 8.00 | 7.80 |
+| the same, a line written in Word, `Close(olSave)` | 8.00, 8.00 | 8.05 |
+| `Display()`, `Close(olDiscard)` | 4.50, 4.30 | 4.20 |
+| `GetConversation` and its table | 1.30, 1.15 | 1.30 |
+| `reply_draft`, `replyall_draft`, `forward_draft` | 11.90 to 12.15 | 12.00 to 12.65 |
+| `new_draft` | 7.25, 7.80 | 8.60 |
+| `update_draft` of the text | 8.20, 8.00 | 8.10 |
+| `reply_draft` naming a signature | 13.25, 13.25 | 13.45 |
+| `reply_draft` shown, its window closed | 17.20, 17.30 | 16.40 |
+| `open_in_outlook`, its window closed | 3.10, 3.00 | 3.10 |
+| `thread` | 0.93, 0.83 | 0.60 |
+
+Under 0.4 a call, with the add-in and without, in all but two readings - `list_folders` at 0.80 once without the
+add-in and 0.30 or less in the four runs with it, and a search of one folder through Outlook at 0.50 once, in
+`20261221-111108-indexed-b309c46ccfb9`, and 0.20 or less in the other four: opening a mail by its EntryID, with or
+without its store, held or not, 1,000 times at 1 to 3 ms each and no slope
+(`20261221-075913-unindexed-0bc458fb18e7`, `OutlookAI-Unindexed3`); reading its subject, body, HTML, recipients,
+folder or a property; a table; ten items; `CreateItem`, saved or not; opening or saving a saved reply;
+`GetFolderFromID`, `GetStoreFromID`, `Find` and `Restrict`; deleting a draft by the tested helper; and the tools
+`outlook_health`, `list_accounts`, `list_folders`, `find_folder`, `search` three ways, `read` of mails and of
+drafts, `list_signatures`, `update_draft` of the importance alone, `discard_draft` and `move_mail`. Test code that
+walked every store and its top folders left 2.2 to 2.5 events a walk on `OutlookAI-Unindexed`, with the add-in and
+without, and 0 to 0.6 on `OutlookAI-Indexed`; that was not taken further. The draft tools are the sums of their
+calls: a reply or forward is `Reply()` or `Forward()`, about 4, and a compose in an inspector that is never shown,
+about 8; `new_draft` and `update_draft` are the compose alone. Naming a signature adds one: an object of `mso.dll`
+that the dumps of 4.15 hold one event in per signature. `20261221-085357-indexed-aa54f770852a` (`OutlookAI-Indexed`)
+took the compose apart: an inspector leaves about 4 whether Word's editor is read or not - 4.00 with the editor and
+no form page - and the form page adds the other 3 to 4; a saved reply's HTML rewritten and saved with no inspector
+leaves 0.10, and a new mail with an HTML body 0.00; and closing a reply nobody saved, discarding, gives nothing
+back, 3.90 a call. Beside the events, files grew 0.2 to 0.5 a reply or forward - Word's `~WRS{guid}.tmp` in
+`INetCache\Content.Word` - and a draft naming a signature added 1.0 to 1.2 registry keys and 0.55 to 0.75 ETW
+registrations, with the add-in and without. A shown draft also added handles of other types, mostly sections,
+composition objects and registry keys: 7.3 to 7.5 a shown `reply_draft` with the add-in and 5.3 without it, and 5.0
+to 5.5 a draft displayed by test code with the add-in and 2.65 without it; some of its sections and composition
+objects came back during the calls after it. Every other type stayed flat.
+
+**Outlook keeps them, whoever makes the calls.**
+
+* Ending the server and its COM host gave back nothing. Events above the leg's first reading before, ten seconds
+  after and four idle minutes after: 1,623, 1,623 and 1,604 on `OutlookAI-Unindexed`; 1,653, 1,647 and 1,632 on
+  `OutlookAI-Indexed`; 1,643, 1,642 and 1,615 there again in `20261221-085357-indexed-aa54f770852a`, and 1,642,
+  1,642 and 1,623 in `20261221-111108-indexed-b309c46ccfb9`; and 1,691, 1,691 and 1,657 without the add-in.
+* Test code that is not OutlookAI's, letting go of each reference at once, leaves the same 4 a `Reply()` and 8 a
+  compose as the product's tools. When it then let go of Outlook altogether, Outlook held 4,017 handles just before
+  and 4,017 just after (`20261221-085357-indexed-aa54f770852a`).
+* Without OutlookAI's add-in every call leaves the same, within 1.4 a call.
+* The crash dumps of 4.15 name the holder: objects of `OLMAPI32.DLL`, Outlook's own MAPI, each with two events - its
+  own and one in an object of `OUTLOOK.EXE` - in one list that keeps every one that was closed. The dumps after 22
+  to 271 cycles of the hunt (a reply, its update and a forward, each read again at once) held exactly 22 more of
+  them, 44 events, a cycle. Nothing of another process points at them. Microsoft publishes no symbols for this build
+  of `OLMAPI32.DLL` (the symbol server answers 404), so the objects stay unnamed.
+* Four idle minutes gave back 1.2 to 2.0 % of them.
+
+**Without a window**, in an Outlook started by COM and held up by the pin, as OutlookAI's server starts one when no
+Outlook runs: every way to open a mail left nothing but one, `GetItemFromID` and then `Close(olDiscard)` on the
+item, which left 2.13 a call where an Outlook with a window kept 0.10 (`20261221-075913-unindexed-0bc458fb18e7`,
+`OutlookAI-Unindexed3`). The calls that grow left what they leave with a window in
+`20261221-092042-unindexed-2c474796323e` (`OutlookAI-Unindexed`, the add-in connected): `Reply()` 4.10 and
+`Forward()` 3.80 released unsaved, an inspector closed discarding 4.60 and with its form page 6.85, the HTML rewrite
+none - but a reply saved left 6.55, 2.5 more than with a window, which was not taken apart. On `OutlookAI-Indexed`,
+in `20261221-111108-indexed-b309c46ccfb9`, the same calls left 4.00, 4.00, 4.85, 7.45, none and 6.70. Every tool
+that shows no window left there what it leaves with one: `reply_draft` 12.25, `replyall_draft` 12.10,
+`forward_draft` 12.00, `new_draft` 7.70, `update_draft` of the text 8.00, a reply naming a signature 13.25, and
+under 0.4 a call the rest but two - a search of one folder through Outlook, 1.40 a call (at most 0.50 with a
+window), and `move_mail`, 0.60 (0.00 to 0.35). Ending the server gave back nothing there either: 1,696, 1,695 and
+1,659 events above the leg's first reading before, ten seconds after and four idle minutes after.
+
+**What it costs: the calls that leave events get slower as the events grow, and a call that leaves none does not.**
+Measured in one leg in each of `20261221-085357-indexed-aa54f770852a` and `20261221-111108-indexed-b309c46ccfb9`
+(`OutlookAI-Indexed`, a host shared with other runs): 2,500 replies nobody saved left 3.95 to 4.01 events each,
+10,000 in all, and took 50, 43, 51, 50 and 72 ms a call in five parts of 500 in the first run and 34, 30, 36, 48 and
+45 in the second. Across them a saved reply went from 44 to 87 ms and from 39 to 75 ms. A write that leaves nothing,
+a saved reply's HTML rewritten and saved, took 9 to 11 ms in three rounds half a minute apart with nothing growing
+and 9 to 13 ms after each part of 500 (the second run alone), and reading a mail's HTML took 2 to 4 ms before and
+after. An inspector with its form page went from 376 to 266 ms in the first run and from 196 to 373 ms in the
+second, so it says nothing either way. Every saved reply also joins its source's conversation, which was not held
+still. Fitted from the hunt's hour-long run (`20261216-012636-indexed-13c229da7e7a`, 44 stretches of 100 drafts in
+one Outlook): a draft took 427 ms plus 9.5 ms for every 1,000 handles, from 474 ms at 5,000 handles to 1,000 ms at
+60,000, and private bytes rose by about 24 KB a call - time against handles, with everything else that grew in that
+hour beside them. The hunt's own numbers follow from the table: a reply and a forward naming the signature and the
+update between them come to 12.3 handles a call, where the hunt measured 12.3 to 12.6. Its 18.5 a call with each
+draft read directly after were not taken apart by type: that read is an inspector and Word's editor without the form
+page, and its layout walked, and the plain leg's inspector with Word's editor leaves 4.00, about 4 of the 6 more.
+Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
+when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
+
+**What OutlookAI could do**, each with its price; the maintainer's choice is the item in `TODO.md`:
+
+* Leave it. Nothing to build; Outlook keeps about 12 handles a reply or forward and 8 a compose until it ends.
+* End an idle Outlook without a window that OutlookAI's pin holds, once its handles pass a bound, so that the next
+  call starts it again. Each time a cold start - 3.7 s to `CreateObject` and 4.4 s to a full bind, the one timed in
+  `Docs/magic-numbers.md` - and the one promotion of a new Outlook's first draft, which showed the compose window
+  for 130 to 646 ms and took the foreground (Q149's L1 and L1c); and every start by COM is one more chance at the
+  start-up race of the hang of 2026-11-15, which Q175 (a) narrows and cannot close.
+* Compose drafts without an inspector, by the HTML splice the product keeps as its fallback (`ComposeByHtmlSplice`).
+  A reply would leave about 4 instead of 12, and `new_draft` and `update_draft` about none instead of 8 - an
+  estimate from plain test code, where a saved reply's HTML rewritten leaves 0.10 - but the splice carries no
+  signature, and no HTML-only draft looked like today's (Q149 (d)), which is why Q208 B kept Word; Q223's research
+  into drafts written without Outlook's editor covers the same ground.
+* Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
+  doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
 
 ## 5. Which tests are in which bucket, and how to find out
 
