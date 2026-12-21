@@ -369,6 +369,43 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first
+
+**What this is.** The coordinating chat put the three questions of the entry below that were still open to
+the maintainer once more, each with a primer, its options and a recommendation, and he answered all three.
+His words are quoted word for word.
+
+- **Q223 - the one compose window per Outlook start.** Options this time: (a) Outlook's main window kept off
+  the screen while agents draft - recommended until then; (b) the OutlookAI tab, which runs inside Outlook,
+  loads Word and holds back the window and the focus; (c) the first draft after a start without Word; (d) Word
+  loaded at a harmless moment. **His answer:** *"I do not like these offscreen positions as it confuses the user
+  when he presses on the icon in the taskbar and nothing shows. What about option b? How does that work? What if
+  outlook does not run at all and the agent asks the mcp server to send an email. Right now it shows outlook in
+  the systray with a nice "automation is ruinning" style icon. Can we not work from that mode? Some other trick to
+  start word in that mode? Can we start word ourselves programatically? Explain the entire issue and options. but
+  first research in depth for a better solution."* So (a) is out, and with it every window that has a taskbar
+  button and stands off the screen, even for a moment. Nothing is built before the research: whether Outlook's
+  Word editor can be had in its window-less mode with nothing shown, from outside and through the add-in; whether
+  OutlookAI can write a draft without that editor, as HTML of its own or with a Word it starts itself; and what an
+  Outlook started minimised in the ordinary way gives. Then the question goes back to him with every way explained
+  and measured. Two streams, one for each half.
+- **Q248 - the pane's AI and a signature somebody else put in.** **His answer:** *"Actually. I changed my mind. If
+  the user has "auto signature" swithced on the signature may be changed. Even if the current version was chosen by
+  an agent before. This should simply things."* So it stays as built, (a): while "Allow the AI to automatically
+  choose the correct signature" is ticked, the pane may replace the signature a mail has, and the tab and the mail
+  server share nothing about who chose it. **The coordinator's reading:** he names a signature an agent chose, and
+  the pane cannot tell that one from one picked by hand before its first action, so that one may be replaced too.
+  Of Q162's rule "never one a person chose" there remains: a change made after the pane put a signature in, or
+  while it writes, is left alone. In one case the pane still kept an agent's signature, when the AI picked the
+  account's default; stream L corrects that.
+- **Q253 - a full scan that takes longer than the app waits.** Options for how it runs: (a) in pieces, each with a
+  marker to go on from - recommended until then; (b) as a background job that the app follows and whose result it
+  gets at the end; (c) searching outside Outlook's own process, so that Outlook stays usable meanwhile. **His
+  answer:** *"check if b works then ask the question again."* and *"also tell me what option c is about. why would
+  outlook not be usable during a scan?"* So (b) is tried in Claude Code and in the ChatGPT app's agent with stand-in
+  servers, and whether Outlook stops answering during a scan is measured; the question goes back to him with both.
+  Stream K2.
+
 ### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254, Q256 and Q257
 
 **What this is.** Seven questions stood open after the entries of 2026-12-15, and Q257 came up on
@@ -377,7 +414,7 @@ word for word. The questions as he saw them, each with its primer, options and r
 `.work\open-questions-2026-12-15.as-of-2026-12-16.md` and `.work\question-257-closed-2026-12-21.md` of
 his checkout, which is gitignored; the letters below are those files'. Q223 and Q248 he answered with
 new work in place of a letter, and what it finds comes back to him under the same numbers where a real
-choice is left.
+choice is left. **He answered Q223, Q248 and Q253 again later that morning: the entry above.**
 
 - **Q223 - the one compose window per Outlook start that still shows.** Its measurement (b) had shown a
   real loss: under Windows' default foreground lock of 200 s, in 1 of the 12 first drafts made more than
