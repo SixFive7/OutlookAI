@@ -8,6 +8,9 @@
     <RootNamespace>OutlookAI.McpServer.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- Leaves the MSBuild task out of Tools\Build\RiskyCalls.cs, linked below: only its scanner
+         compiles here, and this project references no MSBuild assembly. -->
+    <DefineConstants>$(DefineConstants);OUTLOOKAI_RISKY_CALLS_TESTS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -64,11 +67,14 @@
          prompt store and its checks, the update schedule, the tuning reconcile and the Cached Mode
          settings - lives in OutlookAI.Core's namespace OutlookAI.Core.AddIn since the code-sharing
          refactor's stage S3 (Q163 (a)), and this project references Core: the tests exercise the
-         one compiled copy the add-in loads. Two files are still linked, and neither is the add-in's. -->
+         one compiled copy the add-in loads. Three files are still linked, and none is the add-in's. -->
     <!-- The stress writer's payload rule (Q117), so the stress tests recompute every line they
          expect from the same code that wrote it. Its assembly is not referenced, so no type is
          compiled twice in front of one compilation. -->
     <Compile Include="..\OutlookAI.AuditLogStress\StressLines.cs" Link="Linked\StressLines.cs" />
+    <!-- The build's risky-call scanner (Q173 (b)), so T1/RiskyCallScannerTests proves on controls the
+         very code every build runs, and Support/IlReader walks method bodies with its IlWalk. -->
+    <Compile Include="..\..\Tools\Build\RiskyCalls.cs" Link="Linked\RiskyCalls.cs" />
     <!-- The testbed's hand-declared Windows Search Crawl Scope Manager interop. It ships as
          SOURCE to the guests, where Windows PowerShell 5.1's Add-Type compiles it, so there is
          no assembly to reference; linking the file is the only way to pin the exact code the
