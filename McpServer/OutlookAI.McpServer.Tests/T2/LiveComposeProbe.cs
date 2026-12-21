@@ -537,9 +537,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private const uint WmActivate = 0x0006;
     private const uint WmKillFocus = 0x0008;
     private const uint WmActivateApp = 0x001C;
-    private const uint InputKeyboard = 1;
-    private const uint KeyEventKeyUp = 0x0002;
-    private const uint KeyEventUnicode = 0x0004;
 
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
@@ -885,11 +882,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     private void Type(int intervalMs)
     {
-        INPUT[] key =
-        {
-            new() { Type = InputKeyboard, Data = new InputUnion { Keyboard = new KEYBDINPUT { Scan = TypedKey, Flags = KeyEventUnicode } } },
-            new() { Type = InputKeyboard, Data = new InputUnion { Keyboard = new KEYBDINPUT { Scan = TypedKey, Flags = KeyEventUnicode | KeyEventKeyUp } } },
-        };
         while (_typing)
         {
             IntPtr foreground = TestWin32.GetForegroundWindow();
@@ -899,7 +891,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
                 _skipped++;
                 _skippedTo ??= foreground == IntPtr.Zero ? "none" : Q149Native.Describe(foreground);
             }
-            else if (SendInput((uint)key.Length, key, Marshal.SizeOf<INPUT>()) == key.Length)
+            else if (TestInput.Type(TypedKey))
             {
                 _sent++;
                 _sentWhileOutlookForeground += foreground != _hwnd ? 1 : 0;
@@ -1009,44 +1001,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct INPUT
-    {
-        public uint Type;
-        public InputUnion Data;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct InputUnion
-    {
-        [FieldOffset(0)]
-        public MOUSEINPUT Mouse;
-
-        [FieldOffset(0)]
-        public KEYBDINPUT Keyboard;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MOUSEINPUT
-    {
-        public int Dx;
-        public int Dy;
-        public uint MouseData;
-        public uint Flags;
-        public uint Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KEYBDINPUT
-    {
-        public ushort Vk;
-        public ushort Scan;
-        public uint Flags;
-        public uint Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct GUITHREADINFO
     {
         public uint Size;
@@ -1062,9 +1016,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
         public int CaretRight;
         public int CaretBottom;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

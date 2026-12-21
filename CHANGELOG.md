@@ -324,6 +324,18 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
+  `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
+  makes, in an Outlook with its window and in one the server starts with none, with the drafts shown
+  and not. After every call it reads each of Outlook's windows from outside, hidden ones too: its
+  place, its show state and the monitor it lies on, while a watch logs every show, hide and move. It
+  measures the tested commit's server or, through the live runner's `-ReleasedServer`, a released
+  one, and its last cells try what a person can do to bring back a window that opened off the
+  screen: its taskbar button, then Windows key and Left arrow, or Windows key, Shift and Left arrow.
+  With v3.1.0.325's own server on Office LTSC 2024 it reproduced the draft the maintainer found
+  off-screen (runbook section 4.17). It runs only in a run that selects its collection alone,
+  because each cell ends and starts Outlook and resets the places Outlook keeps for its windows.
+
 - ✅ **A live run can drive a released version's mail server beside the tested commit's.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer <tag>` builds the MCP server of that tag
   in a tree of its own, for the target framework its project names, puts it on the guest in a folder
