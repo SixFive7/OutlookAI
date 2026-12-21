@@ -11,11 +11,37 @@
   2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
      `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
      `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
-  3. Set `McpClientDefaults.CodexToolApproval` from the maintainer's answer to BrowserAI's question
-     231 (off by default with an entry already saying approve turning the box on, or on for
-     everyone), and the two timeouts from his answer to Q251.
+  3. The approval line: RegisterAI 0.4.0 writes `approve` itself where Codex's entry has no line, for
+     every program it registers (the maintainer's answer to BrowserAI's question 231, 2026-12-21), so
+     OutlookAI leaves the option out until a person has used the switch on its ChatGPT tab. The two
+     timeouts come from his answer to Q251 (b), the same day: 60 s to start, and per tool a value above
+     the longest call OutlookAI can make, 700 s as asked; a timeout is left out where the entry already
+     holds that value or more (`QUESTIONS.md` decision log).
   4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
      a guest probe of setup's passes.
+
+- [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
+  it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its
+  taskbar button and has to be moved back by hand. He runs 3.1.0.325 on Office LTSC 2021. Read in the
+  code, not seen happening: `ComposeSurface.PromoteForWordEditor` moves every invisible Outlook window
+  to (-32000,-32000) before `Activate()` and moves none of them back. 3.1.0.325 did that on every
+  `update_draft`; master does it only while Outlook shows no window, once per Outlook process. Wanted:
+  every window a promotion moved goes back, and any window OutlookAI opens for a person is on a
+  visible monitor by construction, so that it holds on Outlook 2021 too. Stream N.
+
+- [ ] **A full scan reads the store itself, on every store, and a scan that outlasts a client's time
+  limit still ends well** (Q253 (a), decided by the maintainer 2026-12-21; `Docs/completeness-gaps.md`,
+  F6). The store's own matching took 5 to 9 minutes on a folder of 88,037 items. Measured first:
+  whether the match over one folder is one blocking Outlook call, whether Outlook stays usable
+  meanwhile, and whether an Extended MAPI restriction in the server's own process avoids that. The
+  limits it has to live with: OutlookAI's own 600 s of work per scan; Codex, 300 s per call by default,
+  a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
+  notice on stdio, by its documentation. Stream K2.
+
+- [ ] **Let the add-in's tab and the mail server share who chose a draft's signature, with nothing of
+  it reaching a recipient** (Q248, answered by the maintainer 2026-12-21; `QUESTIONS.md` decision log).
+  Measured first: where such a mark survives a save, a restart and a move, and what a recipient gets of
+  it when the draft is sent, replied to or forwarded. Stream L.
 
 - [ ] **Take the personal data out of the public history (Q183 to Q196): rewrite the history at a
   quiet point and force-push.**
@@ -394,8 +420,9 @@
   effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
   foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
   Outlook window; four trials arranged like that one, two of them with the person's program in a
-  process of its own, did not repeat it. Q223 went back to the maintainer with the ways below, since
-  the measurement showed a real loss; this item goes when he has answered.
+  process of its own, did not repeat it. **The maintainer's answer to Q223, 2026-12-21: find a way that
+  neither takes the focus nor flashes** (`QUESTIONS.md` decision log); stream N measures the ways below
+  and others, such as the add-in making that one promotion from inside Outlook.
   `ComposeSurface.PromoteForWordEditor` parks the window off-screen before `Activate()`, and
   `Activate()` puts it back where Outlook keeps it. Untried ways to keep that one moment off the
   screen: set `Inspector.Left` and `Top` through the object model before `Activate()` (Outlook may
