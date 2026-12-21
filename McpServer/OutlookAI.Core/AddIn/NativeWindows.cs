@@ -33,6 +33,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary><c>GetMonitorInfo</c>: the monitor is the primary one.</summary>
         public const uint MONITORINFOF_PRIMARY = 0x00000001;
 
+        /// <summary><see cref="SetThreadDpiAwarenessContext"/>: places and sizes in real pixels, on every monitor.</summary>
+        public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+
         /// <summary>The callback <see cref="EnumWindows"/> calls once per top-level window; false stops it.</summary>
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -156,6 +159,13 @@ namespace OutlookAI.Core.AddIn
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        /// <summary>
+        /// How the calling thread's window coordinates are scaled from here on; the answer is how they were, zero when
+        /// Windows did not take it. Windows 10 1607 and later: before that the call does not exist.
+        /// </summary>
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
         /// <summary>The window's show state and its restored place.</summary>
         [DllImport("user32.dll")]
