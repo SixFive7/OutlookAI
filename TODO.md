@@ -480,12 +480,14 @@
   still resolved by its id at the next call. Two ways to fix it: revise the open window in place,
   without closing it; or see that Outlook ended, and say so instead of `displayed: true`.
 
-- [ ] **update_draft answers "Outlook is starting up" as an unknown outcome, where new_draft answers it
-  as `OutlookStarting`** (found 2026-12-21 beside stream N3's part 1). The COM host's liveness gate
-  refuses a call before anything is sent to Outlook (`ComHostSupervisor.GateOutlookLiveness`, read in
-  the code), and the tool layer answers its `ComHostStartingException` as `OutlookStarting`, outcome
-  `unchanged`, with `retryAfterSeconds`: new_draft did, in `20261221-070755-indexed-abd837eb31bb` line
-  224, on `OutlookAI-Indexed`. In update_draft the catch-all at about
+- [ ] **update_draft answers "Outlook is starting up" as an unknown outcome, where new_draft and
+  list_accounts answer it as `OutlookStarting`** (found 2026-12-21 beside stream N3's part 1). The COM
+  host's liveness gate refuses a call before anything is sent to Outlook
+  (`ComHostSupervisor.GateOutlookLiveness`, read in the code), and the tool layer answers its
+  `ComHostStartingException` as `OutlookStarting`, outcome `unchanged`, with `retryAfterSeconds`:
+  new_draft did, in `20261221-070755-indexed-abd837eb31bb` line 224, and list_accounts in
+  `20261221-092758-indexed-163bead03bbe` lines 219 and 276, asked again by a test that retried only
+  `OutlookStarting`, both on `OutlookAI-Indexed`. In update_draft the catch-all at about
   `McpServer/OutlookAI.Core/Services/MailService.cs:5622` wraps it first, so the agent reads
   `OperationFailed`, outcome `unknown`, "WHETHER IT WAS APPLIED IS UNKNOWN ... RE-ISSUE THIS EXACT
   CALL", with the starting message in its last sentence: `20261221-072729-indexed-762cb367cca5` lines

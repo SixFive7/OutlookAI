@@ -6590,6 +6590,24 @@ draft start it again. A watch fails the test on any window of Outlook's shown on
   the one before; the promotion hid the draft's window at (25,25). Outlook's own window, which the person started
   at the end, came up maximized on the monitor.
 
+**The promotion's one new call did not crash Outlook in 100 cold starts.** To find the draft's window the promotion
+now asks the inspector it already holds for one more interface, `IOleWindow`, and a further reference to an
+inspector is what the crash of section 4.15 needs. So it was hunted as the 100 cold starts of 2026-11-20 were, with
+the same switches: `-HuntVariant ColdStarts`, one leg of up to 95 minutes, the checkpoint's add-in, no signature.
+Run `20261221-144907-indexed-b0e81c533378` (`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at b0e81c5) made 100 starts
+in 49 minutes, each a new OUTLOOK.EXE with `-Embedding` and no window shown. In each the product promoted its
+reply, that process's first draft (100 of 100), and made the forward after it through the direct route (100 of
+100): 200 drafts, none failed, every one deleted, and after each start's drafts no window of Outlook's showed (100
+of 100). The debugger was on all 104 OUTLOOK.EXE of the run: the 100 starts, the run's windowed Outlook before
+them, the windowed one the leg ends with, and two that lived under half a second. None had an access violation and
+none was dumped; the 103 that ended exited with 0, and the last still ran when the debugger let go. Outlook
+answered in a median 1.9 s; the promoted reply took a median 20.6 s and the forward 0.4 s. As in November, none in
+100 puts the rate under about 3 in 100 starts (95 %), and it does not rule out a risk as small as the loops', one
+crash in 47 to 291 promoted drafts. Not run again: the 251 starts of 2026-12-16 with the signature and the tested
+add-in. Whether Outlook answered the new call with the window in these 100 was not recorded; on the same Outlook,
+Q149's cell W4 found an inspector's window through `IOleWindow` in 40 of 40 (`Docs/research/q149-draft-text/results`,
+2026-11-17). Office LTSC 2021 has never been hunted this way.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -
