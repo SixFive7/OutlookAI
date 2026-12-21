@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    Every project under this repository runs Tools\Build\RiskyCalls.targets: risky calls only
+    inside vetted wrappers, checked on every build (Q173 (b)). That file says what it checks,
+    which projects it leaves out, and how to add a wrapper.
+
+    It is imported here, at the root, because Microsoft.Common.targets imports the nearest
+    Directory.Build.targets for an old-style project as for an SDK-style one: so the add-in's
+    OutlookAI.csproj runs the check without a line of its own, as do the MCP server's projects.
+    McpServer\ has a Directory.Build.props and no Directory.Build.targets, so this file is the one
+    its projects find; one added there must import this file, or they leave the check.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Tools\Build\RiskyCalls.targets" />
+</Project>

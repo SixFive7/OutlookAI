@@ -18,7 +18,7 @@ been unrebuildable. Hence the rule at the bottom of this file.
 | .NET SDK | The .NET 11 SDK, and a .NET 10 SDK beside it, **win-x64**, as `.exe` installers | **STAGED 2026-11-18** (Q172): `.work/media/dotnet-sdk-11.0.100-win-x64.exe` (236,244,816 bytes) and `.work/media/dotnet-sdk-10.0.404-win-x64.exe` (218,476,784 bytes), gitignored, each SHA-512 **matched against Microsoft's published hash**. The checkpoints made before that day hold `.work/media/dotnet-sdk-10.0.401-win-x64.exe` (215,437,248 bytes, staged 2026-09-17), kept for the branches whose runners still name them. They are what let a guest run `dotnet test` at all - see "The .NET SDK" below for the versions, the sources and the hashes. |
 | Mail sink | Inbucket **3.1.1**, the Windows x64 release zip | **STAGED 2026-09-24**: `.work/media/inbucket_3.1.1_windows_amd64.zip` (11,444,052 bytes, gitignored), SHA-256 **matched three ways** - the maintainers' own checksums file, GitHub's asset digest, and the file itself. The one third-party program on the guests, by the maintainer's decision - see "The mail sink" below. `Testbed/host/Get-MailSinkMedia.ps1` stages it. |
 | VSTO runtime | `vstor_redist.exe` 10.0.60917.00, the Visual Studio 2010 Tools for Office runtime redistributable — **the same file every release compiles into its installer** | **Declared 2026-09-24; its home is `.work/media/vstor_redist.exe`.** On this machine an identical copy (same SHA-256, Microsoft-signed) sits at `Redist/vstor_redist.exe`, where a local release build expects it, and that is what the first host builds used. See "The add-in" below. |
-| RegisterAI | `RegisterAI.exe` **0.4.0**, the maintainer's own registrar, which setup runs to register the mail server in Claude Code and in the ChatGPT app's Codex (Q246, Q250, Q252) - **every release carries it** | **Declared 2026-12-15, at 0.4.0 since 2026-12-21; its home is `.work/media/RegisterAI.exe`** (3,100,160 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
+| RegisterAI | `RegisterAI.exe` **0.4.0**, the maintainer's own registrar, which setup, the add-in and OutlookAI Settings run to keep the mail server registered in Claude Code and in Codex, the ChatGPT app's agent (Q246, Q250, Q252) - **every release carries it** | **Declared 2026-12-15, at 0.4.0 since 2026-12-21; its home is `.work/media/RegisterAI.exe`** (3,100,160 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
 
 ### Windows — staged, and it is NOT the edition the old guest ran
 
@@ -573,17 +573,18 @@ unindexed guest too. **Take the checkpoint after `ADDIN-READY`**, which only the
 not after the install, which ends `INSTALLED-NEVER-RAN` by design: an installed runtime, an installed
 add-in and a trust entry are a real change to the machine, and the add-in has not run yet.
 
-## RegisterAI - the registrar setup runs for the ChatGPT app (Q246)
+## RegisterAI - the registrar that keeps the mail server registered in Claude Code and the ChatGPT app (Q246)
 
 **OutlookAI registers its mail server in Claude Code and in Codex, the ChatGPT app's agent, through
 RegisterAI**, by the maintainer's decisions of 2026-12-15 (Q246, in his words: *"do it the same as
 browserai"*; Q250 and Q252). RegisterAI is his own program, from its own repository, and runs each
 app's own command line - `codex mcp add`, `codex mcp remove`, `codex mcp list --json`, `claude mcp
-add` - and reads every write back; it never edits an app's file itself. Setup's helper
+add` - and reads every write back; it never edits an app's configuration file itself. Setup's helper
 `OutlookAI.RuntimeSetup` runs it on every install, every silent update and the uninstall, the add-in
 at every Outlook start, and OutlookAI Settings' AI apps tab and `outlook_health` run it too
 (`McpServer/OutlookAI.Core/AddIn/McpClientRegistrar.cs`, `McpClientReconciler.cs`). Since 0.4.0 it
-also sets Codex's approval line and its two time limits (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`).
+also sets Codex's approval line and its two time limits, through Codex's own `codex app-server`
+(`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`).
 
 | | Value |
 | --- | --- |

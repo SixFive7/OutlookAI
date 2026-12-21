@@ -48,6 +48,10 @@ Releases are now built and signed on the maintainer's own computer, so they no l
 build-provenance attestation. Many of the entries are about the test machines the project now runs
 its mailbox tests on, and change nothing you install.
 
+This release also changes OutlookAI's licence. It is now source-available under a Functional Source
+License that becomes the MIT License five years after each release. Releases up to v3.1.0.325 were
+published under the MIT License and stay under it.
+
 ### Added
 
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
@@ -88,26 +92,28 @@ its mailbox tests on, and change nothing you install.
   Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai"; and
   the same evening (Q250, Q252): "I want registration (if enabled in the browserai settings and by
   default it is) to make sure the registration is re-done if need be on every install, update and
-  launch so that it follows the settings as set in browserai. Communicate to outlookai that I want it
-  to function there the same way." OutlookAI Settings has one switch per app, "Keep OutlookAI
+  launch so that it follows the settings as set in browserai. Communicate to outlookai that I want
+  it to function there the same way." OutlookAI Settings has one switch per app, "Keep OutlookAI
   registered in Claude Code" and "Keep OutlookAI registered in the ChatGPT app", both on by default.
-  Setup at every install and update, the add-in at every Outlook start, off Outlook's own thread, and
-  Settings when a switch changes run one reconcile: RegisterAI, the maintainer's own registrar, which
-  ships with OutlookAI, reads both apps once, in under a second, and each app then gets a write only
-  where its entry differs from the settings, so a machine already as they say is not written to.
-  RegisterAI makes each change with the app's own command line (`claude mcp add`, `codex mcp add` and
-  their `remove`), reads it back, and never edits an app's file itself. An absent entry is added,
-  pointing at the installed server by its full path; an entry of OutlookAI's that names another file,
-  an older install's, is pointed at this one; Claude Code's `${LOCALAPPDATA}/...` entry from earlier
-  versions counts as OutlookAI's and current, and stays as it is (measured on 2026-12-15); an
-  `outlookai` entry OutlookAI did not write is never touched, whatever the settings say. A switch
-  turned off removes OutlookAI's entry, and it stays out at every update and start; the uninstaller
-  removes OutlookAI's entries from both apps. An app that is not installed is left alone, and gets its
-  entry at the first Outlook start after it is installed; RegisterAI looks for Claude Code's command
-  line on PATH and at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's installer puts it, and
-  nowhere else. Registering needs the server and its .NET runtime; removing needs neither. No write
-  passes `--replace`, so an entry is written anew only when the server's path in it changed, as when
-  a release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
+  Setup at every install and update, the add-in at every Outlook start, off Outlook's own thread,
+  and Settings when a switch changes run one reconcile: RegisterAI, the maintainer's own registrar,
+  which ships with OutlookAI, reads both apps once, in under a second, and each app then gets a
+  write only where its entry differs from the settings, so a machine already as they say is not
+  written to. RegisterAI makes each change through the app's own interface - an entry with
+  `claude mcp add`, `codex mcp add` and their `remove`, and since 0.4.0 Codex's approval line and
+  two time limits through Codex's own `codex app-server` - reads it back, and never edits an app's
+  configuration file itself. An absent entry is added, pointing at the installed server by its full
+  path; an entry of OutlookAI's that names another file, an older install's, is pointed at this one;
+  Claude Code's `${LOCALAPPDATA}/...` entry from earlier versions counts as OutlookAI's and current,
+  and stays as it is (measured on 2026-12-15); an `outlookai` entry OutlookAI did not write is never
+  touched, whatever the settings say. A switch turned off removes OutlookAI's entry, and it stays
+  out at every update and start; the uninstaller removes OutlookAI's entries from both apps. An app
+  that is not installed is left alone, and gets its entry at the first Outlook start after it is
+  installed; RegisterAI looks for Claude Code's command line on PATH and at
+  `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's installer puts it, and nowhere else.
+  Registering needs the server and its .NET runtime; removing needs neither. No write passes
+  `--replace`, so an entry is written anew only when the server's path in it changed, as when a
+  release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
   then carries Codex's approval line and both time limits over (measured on 2026-12-21 at
   codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5). The AI apps tab has both switches, the box for
   asking before OutlookAI's tools, RegisterAI's reading of each app and the last check, with Check
@@ -486,6 +492,56 @@ its mailbox tests on, and change nothing you install.
   OUTLOOK.EXE processes. T1 `HuntPlanTests` pins the switches, their refusals and the windows' line,
   and the runner's self-test pins their lines in the suite script, their refusals and the order the
   run hands them over in.
+
+- 📦 **Setup puts OutlookAI's licence, and the licences of the 28 packages it bundles, in its folder.**
+  OutlookAI's folder now holds `LICENSE.txt`, OutlookAI's own terms, and `THIRD-PARTY-NOTICES.txt`
+  (Q218 (a), decided by the maintainer 2026-12-15). Until now the installer carried neither, and a
+  NuGet package's licence stays in the package cache of the computer that built the release. The
+  notices name every program file the installer carries for that folder that OutlookAI did not
+  build, 38 in all with the add-in's deployment copies of three of them, by its place in the folder
+  and with what it comes from: the MCP C# SDK's two packages, under Apache-2.0, whose licence also
+  covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's .NET packages under the
+  MIT License, both copyright lines reproduced; RegisterAI 0.4.0, which keeps the mail server
+  registered in Claude Code and the ChatGPT app (Q246, Q250, Q252), whose licence travels inside the
+  program as `RegisterAI.exe license`; and three files from Visual Studio's Office tools. They also
+  say what that list cannot: the server's two .exe files are the .NET SDK's starter program with
+  OutlookAI's names, setup downloads Microsoft's .NET 11 runtime with its own licence files in it,
+  and the uninstaller is Inno Setup's. Each licence text is the one the commit named in its
+  package's .nuspec published, with its size and SHA-256. 25 of the packages also carry Microsoft's
+  notice of the code in .NET that comes from others, THIRD-PARTY-NOTICES.TXT, which holds other
+  people's e-mail addresses and so is not kept here: every build of the installer copies those files
+  from its package cache into `package-notices`, as the packages ship them, one copy per distinct
+  file, two in all, as the coordinator decided on 2026-12-15. Every build of the installer, the
+  release's included, reads the payload first and refuses a program file of another maker, or a
+  copied notice, that the notices do not name, so a package that arrives later cannot ship without
+  its licence; a testbed build of an older commit, whose installer carries no notices, skips that
+  check. The build script's self-test holds the RegisterAI release the notices name to the one the
+  installer carries, and `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that
+  install the files.
+
+- ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
+  CodeQL followed untrusted input to such calls at release until it left with the licence change,
+  because its licence covers only open-source code. In its place every build of a shipped project
+  holds them to the short list of classes `Tools/Build/RiskyCalls.targets` names, each with the
+  reason what it is given is safe. A risky call is a file or folder written, created, copied, moved
+  or deleted, a Windows Search query, or a program started. A file opened only to read is not one,
+  nor a handle opened only to ask Windows about a file or a folder. After the compiler, an MSBuild
+  task built from `Tools/Build/RiskyCalls.cs` reads the assembly it wrote, so a method group, a
+  lambda, an async method, a P/Invoke and a late-bound COM call are seen as a direct call is. The
+  build fails on every such call outside the list, naming the method, the call and, from a portable
+  PDB, the file and line, and on an entry of the list that no longer holds. It needs no package:
+  MSBuild compiles it against the System.Reflection.Metadata it ships with. The repository's
+  `Directory.Build.targets` brings it into the add-in's old-style project and every MCP server
+  project; the test suite and the two test-machine tools, which never ship, are left out. The list
+  holds fourteen classes: the two search-index clients, which run only what `WsSqlBuilder` builds;
+  the audit log's two writers, and Outlook's start log beside it; the signature writer;
+  `ComposeDocument`, which writes and deletes only its own temporary draft bodies; save_attachment's
+  `AttachmentFileWriter`, which writes only into OutlookAI's download folder (Q198 (a));
+  `RegisterAiTool`, which starts only the RegisterAI.exe the install carries (Q246); the COM host's
+  supervisor; `PrivateRuntime`, which fetches the mail server's own .NET runtime; and the add-in's
+  Claude service, MCP registration and updater. Switched on, it found no risky call in the five
+  shipped assemblies outside those classes. `T1/RiskyCallScannerTests` proves on 29 controls that it
+  sees each shape of call and passes over the reads.
 
 - 📝 **Runbook 4.15 records an Outlook crash that came, as far as the run shows, with nothing promoted.**
   Stream R1's suite run `20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` crashed
@@ -1122,33 +1178,20 @@ its mailbox tests on, and change nothing you install.
   faulting thread's call stack and the classes of the objects that thread was handling. Nothing is
   installed on the machines and no checkpoint changed.
 
-- 📦 **A release runs CodeQL's C# security queries and a check for vulnerable NuGet packages (Q125).**
-  They take the place of the CodeQL scan and the dependency review that ran on GitHub until
-  2026-10-03, as step 7 of `Tools/Publish-Release.ps1`, and each also runs on its own.
-  `Tools/Invoke-CodeQL.ps1` fetches CodeQL 2.27.1, held to the SHA-256 GitHub publishes for it, and
-  runs every C# security query over the commit; a result fails the release unless it is triaged,
-  with its reason, in `Tools/codeql-accepted.json`. CodeQL is free but not open source, so
-  `AGENTS.md` records it as a third exception to the Dependencies rule, with what its licence
-  allows: this repository, while it is open source and on GitHub.com.
-  `Tools/Test-VulnerablePackages.ps1` asks nuget.org about every package of the server's projects,
-  direct or brought in by another, and a run that could not ask fails too. The first runs found
-  nothing: no CodeQL result in 432 C# files, and no known-vulnerable package in six projects.
-  CodeQL had little chance to, though: by default it trusts everything but the network, and
-  OutlookAI reads nothing from the network. So since Q146 (decided 2026-10-11) it also distrusts
-  standard input, files, the command line and the registry. Environment variables stay trusted:
-  over 0ccf5df they alone made 168 of the 174 results, nearly all paths under the user's own
-  profile and TEMP. And `Tools/CodeQL` tells it that every argument an agent passes to an MCP tool
-  is untrusted, because the agent fills them in from mail other people wrote. CodeQL cannot see
-  that for itself: the MCP SDK hands the arguments over inside a library it does not analyse. A
-  census query on every run counts the tools that model reached, and the run fails if one is
-  missing, so a model that stopped matching cannot pass a release unnoticed: 22 of 22 on
-  2026-11-17. That run found six results. Five are safe, and `Tools/codeql-accepted.json` says
-  why: the search index's SQL, which six arguments of the search and thread tools reach only
-  through `WsSqlBuilder`'s allow-list and doubled quotes, and four reads of registry values that
-  only the user or an administrator can set. The sixth was real: the elevated helper's install
-  path, which Q145 removes along with the helper. What the scan still cannot see, measured: the
-  work the COM host process does with the arguments, and the eight list arguments past the
-  server's first call (TODO.md).
+- 📦 **A release refuses a NuGet package with a known vulnerability (Q125).**
+  It takes the place of the dependency review that ran on GitHub until 2026-10-03, as step 7 of
+  `Tools/Publish-Release.ps1`, and it also runs on its own. `Tools/Test-VulnerablePackages.ps1` asks
+  nuget.org about every package of the server's projects, direct or brought in by another, and a run
+  that could not ask fails too. The first run found no known-vulnerable package in six projects.
+  From 2026-10-04 a release also ran CodeQL's C# security queries, as an exception to the
+  Dependencies rule, and from Q146 (2026-10-11) they counted every argument an agent passes to an MCP
+  tool as untrusted. Their last run, on 2026-11-17, found six results. One was real: the elevated
+  helper's install path, which Q145 removes along with the helper. Five were judged safe: the search
+  index's SQL, which the search and thread tools reach only through `WsSqlBuilder`'s allow-list and
+  doubled quotes, and four reads of registry values only the user or an administrator can set.
+  CodeQL's licence covers only open-source code, so it left the release when OutlookAI moved to its
+  Functional Source License (Q173 (b), 2026-11-18), and every build now holds the calls it watched
+  to vetted wrappers instead.
 
 - ✅ **Every build runs the .NET SDK's security analysers, and any finding fails the build (Q125).**
   GitHub's CI went on 2026-10-03, and the CodeQL scan with it; the maintainer chose the analysers
@@ -1450,6 +1493,26 @@ its mailbox tests on, and change nothing you install.
   the log rather than passing quietly.
 
 ### Changed
+
+- 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
+  It replaces the MIT License (Q173 (b), decided by the maintainer 2026-11-18), in the variant
+  BrowserAI carries: the Functional Source License 1.1 (MIT Future License), with the date on which
+  a version also becomes MIT moved from the second anniversary of its release to the fifth. Until
+  then anyone may use, copy, change and pass on OutlookAI for any purpose but a commercial product
+  or service that competes with it; internal use, non-commercial education and research, and
+  professional services for someone who uses it are allowed in so many words. It applies from the
+  commit that changed the licence on, and to every release from this one (Q214 (a)): every release
+  up to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever
+  has it. The variant is not the canonical FSL, so where an SPDX name is wanted it is
+  `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`, never `FSL-1.1-MIT`. `LICENSE` holds the terms, and the
+  README's licence section a summary. OutlookAI began as a fork of kirklandsig's OutlookAI, released
+  under the MIT License, and a short note at the end of `LICENSE`, outside its terms, records that
+  (Q217). OutlookAI no longer carries that project's MIT notice, because so little of its code is
+  left: measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the
+  original project's one commit, 330 of them more than a blank line or a lone brace, and all but 79
+  of those in the project file, the task pane's designer code and the assembly attributes. None is
+  in the part of OutlookAI.Core the add-in uses. Shown those numbers, the maintainer kept the note
+  without the MIT text on 2026-12-21 (Q249 (a)).
 
 - 🔧 **Claude Code is registered by default, through its own command line, and Outlook asks nothing.**
   Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in a
@@ -2626,7 +2689,7 @@ its mailbox tests on, and change nothing you install.
   `example` and addresses under `example.com` and `b.example`. Five live-test comments say "the hub" where they named the shared mailbox, and
   one no longer gives the item counts of a real mailbox. The testbed scripts' self-tests refuse a
   made-up workstation, `devuser` on `DEV-PC`, instead of the maintainer's own user and computer
-  names, and the CodeQL script's licence fixture names `Alex Example`. The baseline of
+  names. The baseline of
   `Tools/Checks/check-personal-data.ps1` comes down with every such change, and is empty once the
   tests and the testbed need no real value at all.
 
@@ -2941,8 +3004,6 @@ its mailbox tests on, and change nothing you install.
 
 ### Removed
 
-- 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
-
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
   came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). What OutlookAI keeps
@@ -2950,7 +3011,7 @@ its mailbox tests on, and change nothing you install.
   `registration.registerAi.lastPasses`, which also takes the place of `codexLastPass`; and
   `registration.registeredCommand` now reads the file RegisterAI writes.
 
-- 🗑️ **The add-in no longer runs a Claude Code session every time Outlook starts (Q182).**
+- 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
   Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
   server makes for an agent included, in system32 when Outlook was started over COM, and the process
   did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later.

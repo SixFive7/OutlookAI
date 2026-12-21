@@ -126,24 +126,44 @@ in LICENSE and as the author and committer of his commits (Q186 (a)).
 
 **There is no CI.** Decided by the maintainer 2026-10-03, in his words: *"Remove the git CI
 pipeline. I want only the build and test suite to run on my pc. No CI pipelines on github."*
-Nothing runs on GitHub: no build on a pull request, no CodeQL scan, no dependency review, no
+Nothing runs on GitHub: no build on a pull request, no code scan, no dependency review, no
 Dependabot version updates, no release workflow. Tests and self-tests run on the build VM (the
 section after next); builds and the six guards run on this workstation; and a release is
 `Tools/Publish-Release.ps1`, run here.
 
-**Security scanning replaced CodeQL's and the dependency review's, here (Q125, decided by the
-maintainer 2026-10-03).** Every build runs the .NET SDK's security analysers - every Security rule
-.NET 11 ships (`11.0-all` since Q172, 2026-11-18), each finding a build error:
+**Security checks run here, on every build and in every release (Q125, decided by the maintainer
+2026-10-03).** Every build runs the .NET SDK's security analysers - every Security rule .NET 11
+ships (`11.0-all` since Q172, 2026-11-18), each finding a build error:
 `McpServer/Directory.Build.props` for the server's projects, `NetSecurityAnalyzers.targets`
-(imported by `OutlookAI.csproj`) for the add-in, which
-says how and why. Fix a real finding; suppress a false positive
-only at its site, with `[SuppressMessage(..., Justification = "<why it is safe>")]`. And every
-release runs `Tools/Test-VulnerablePackages.ps1` (no NuGet package with a known vulnerability) and
-`Tools/Invoke-CodeQL.ps1` (CodeQL's C# security queries, every result fixed or triaged in
-`Tools/codeql-accepted.json` with its reason) - step 7 below, and either runs alone at any time.
-CodeQL counts local input except environment variables as untrusted, and every MCP tool's
-parameters too, through the model in `Tools/CodeQL`; a run fails unless its census finds that model
-on every tool (Q146, decided 2026-10-11).
+(imported by `OutlookAI.csproj`) for the add-in, which says how and why. Fix a real finding;
+suppress a false positive only at its site, with
+`[SuppressMessage(..., Justification = "<why it is safe>")]`. And every release runs
+`Tools/Test-VulnerablePackages.ps1` (no NuGet package with a known vulnerability) - step 7 below,
+and it runs alone at any time.
+
+**Risky calls happen only inside vetted wrappers, and anywhere else the build fails (Q173 (b),
+decided by the maintainer 2026-11-18).** This took the place of the CodeQL scan the release ran
+until then, which left with the move to the FSL-based licence: CodeQL's licence covers only
+open-source code. A risky call is a file or folder written, created, copied, moved or deleted
+(`file`), a Windows Search query - OLE DB command text, or an ADODB object to run one (`search`) -
+or a program started (`program`). Each may happen only inside a class
+`Tools/Build/RiskyCalls.targets` lists for its kind, with the reason what the class is given is
+safe. The repository's `Directory.Build.targets` imports that file into every project, the add-in's
+old-style one included, and after the compiler an MSBuild task built from
+`Tools/Build/RiskyCalls.cs` reads the assembly and fails the build on a risky call outside the list
+(OAIRISK001) and on an entry of the list that no longer holds (OAIRISK002). It reads the compiled
+code, so a method group, a lambda, an async method, a P/Invoke and a late-bound COM call count as a
+direct call does; a file opened only to read does not count, nor a handle opened only to ask Windows
+about a file or a folder. The test suite, `OutlookAI.RemediationTools` and
+`OutlookAI.AuditLogStress` never ship and are not checked; a scratch project under `.work` leaves
+the check with `<ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>` in its own project
+file, and a tracked project never does.
+**To add a wrapper:** put the call in a small class whose job it is; make that class check what it
+is given before it calls - a path inside one folder it owns, a name with no folder in it, a command
+built only from checked parts; and add a `RiskyCallWrapper` entry to
+`Tools/Build/RiskyCalls.targets` - the class, its `Assembly`, the kinds it `Calls` and the
+`Reason` - in the same commit. Never list a class to quiet the build: move the call into one that
+checks. `T1/RiskyCallScannerTests` proves on controls that the scanner sees every shape of call.
 
 **The release script** is the old release workflow, ported step for step, with the gates a
 workstation needs added. `pwsh -File Tools/Publish-Release.ps1 -VersionBump X.Y.Z` is a DRY RUN -
@@ -168,10 +188,11 @@ everything except publishing; `-Execute` publishes. In order, it:
 5. runs the six guards under `pwsh` and `powershell.exe`, then `check-pinned-constants.ps1` against
    that certificate;
 6. runs **D7 (c)** (below), and refuses to release if either comparison fails;
-7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1`, then `Tools/Invoke-CodeQL.ps1`
-   on HEAD - anything but exit 0 from either refuses;
+7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1` - anything but exit 0 refuses;
 8. builds through `Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint` - so the Q81
-   guards hold for a release too - with the MCP server and the VSTO runtime in the installer;
+   guards hold for a release too - with the MCP server, RegisterAI and the VSTO runtime in the
+   installer; it refuses a program file of another maker that `THIRD-PARTY-NOTICES.txt` does not
+   name (Q218 (a));
 9. signs the installer by thumbprint with an RFC 3161 timestamp, reads the signature back, and
    refuses an installer over the updater's 50 MB cap;
 10. runs the whole non-live suite and every self-test of HEAD on the build VM - anything but exit 0
@@ -184,8 +205,8 @@ everything except publishing; `-Execute` publishes. In order, it:
 
 Everything lands in `.work\release\v<version>\`; `release.json` there is the record. It needs
 Visual Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK,
-`gh` logged in, and the staged VSTO runtime (`Testbed/MEDIA.md`). Run it in the background or with a
-timeout of 30 minutes or more: the build VM's run is inside it.
+`gh` logged in, and the staged VSTO runtime and RegisterAI (`Testbed/MEDIA.md`). Run it in the
+background or with a timeout of 30 minutes or more: the build VM's run is inside it.
 
 **D7 (c): the one piece of a self-test that runs on this workstation.** Decided by the maintainer
 2026-10-03. The self-tests of `Testbed/host/Publish-AddInPayload.ps1` and
@@ -319,8 +340,8 @@ the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
   through the two scripts "The add-in on the maintainer's workstation (Q81)" below names;
 - releases - `Tools/Publish-Release.ps1` (Build and Release, above), which builds here and tests on
   the build VM, and runs D7 (c)'s two read-only `-CompareInstalledTargets` comparisons here;
-- the security scans (Q125): `Tools/Test-VulnerablePackages.ps1` and `Tools/Invoke-CodeQL.ps1`,
-  which need the internet the build VM does not have - in a release, and alone whenever wanted;
+- the security scan (Q125): `Tools/Test-VulnerablePackages.ps1`, which needs the internet the
+  build VM does not have - in a release, and alone whenever wanted;
 - and, until 2026-10-03, the Exchange-only read-only live tests (Q74) - which since Q116 (a) run on
   the Exchange VM instead: no live test runs here at all (Mailbox Safety below).
 
@@ -453,29 +474,7 @@ from the resets straight to the key, so the order is now:
 Microsoft 365 Apps, Q206's middle step, is no longer part of it. Every other condition of Q111
 stands, and no other test VM gets any of these.
 
-**A third exception, decided by the maintainer 2026-10-03 (Q125): CodeQL, run locally.** The
-CodeQL CLI is free but not open source - it comes under the GitHub CodeQL Terms and Conditions -
-and it may be used for the scan CodeQL used to run on GitHub. Conditions, all of them:
-- **the CodeQL CLI bundle and nothing else**, at the version `Tools/Invoke-CodeQL.ps1` pins
-  (2.27.1), held to the SHA-256 GitHub publishes beside the archive
-  (`codeql-bundle-win64.tar.gz.checksum.txt` on its release) and to its length before anything is
-  unpacked. A new version is a deliberate edit of the pin from that file, never a hash computed from
-  a download;
-- **on this workstation only**, fetched by that script and unpacked under the gitignored `.work\` -
-  never installed, never on PATH, never committed, never in the installer, never staged on a VM,
-  never copied to anyone (the licence forbids redistributing it). It builds nothing - build-mode
-  none, whose extractor only restores packages - so the Q81 rules are not in play;
-- **on this repository only, and only while it is an open-source codebase on GitHub.com** - the
-  licence's condition. Read 2026-10-04 (github/codeql-cli-binaries `LICENSE.md`): per user, no account
-  or key; for a codebase "released under an OSI-approved License" (MIT is) it permits "analysis on the
-  Open Source Codebase" and, for one "hosted and maintained on GitHub.com", generating databases "for
-  or during automated analysis, CI, or CD" - which covers the release gate. It forbids use on any
-  codebase that is not open source, a private repository included. The script refuses unless
-  `LICENSE` is MIT and origin is on github.com; were the repository made private, the release gate
-  would have to go.
-It does not generalise to other GitHub tools, nor to "free to use is fine".
-
-**A fourth exception, decided by the maintainer 2026-11-17 (Q187): git filter-repo, for the one
+**A third exception, decided by the maintainer 2026-11-17 (Q187): git filter-repo, for the one
 history rewrite of Q185.** `git filter-repo` 2.47.0 is a single Python script under the MIT licence,
 already installed on this workstation through pip together with the Python it runs on. Conditions,
 all of them:
@@ -488,7 +487,7 @@ all of them:
   no value in the result. The force-push needs the maintainer's explicit word (Q191).
 It does not generalise to "Python is fine", nor to other history tools.
 
-**A fifth exception, decided by the maintainer 2026-12-15 (Q246, Q250, Q252): RegisterAI, his own registrar.** In
+**A fourth exception, decided by the maintainer 2026-12-15 (Q246, Q250, Q252): RegisterAI, his own registrar.** In
 his words, *"do it the same as browserai"*, and the same evening *"I want registration (if enabled in the browserai
 settings and by default it is) to make sure the registration is re-done if need be on every install, update and
 launch so that it follows the settings as set in browserai"*: OutlookAI keeps its mail server registered in Claude
@@ -501,7 +500,11 @@ it. Conditions, all of them:
 - **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar` and
   `McpClientReconciler`, through `RegisterAiTool`, which starts no file but `RegisterAI.exe`) - by setup's helper,
   by the add-in at every Outlook start and by OutlookAI Settings;
-- **it changes an app's configuration only through that app's own command line**.
+- **it changes an app's configuration only through that app's own command line**, with one exception, decided by the
+  maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the person's own
+  Claude Code settings that lets Claude Code use OutlookAI's tools without asking, for which Claude Code has no
+  command. RegisterAI writes it from the release after 0.4.0 on, and takes it out again when OutlookAI is
+  unregistered or a person turns the switch off.
 It does not generalise to his other programs, nor to "the maintainer's own is fine".
 
 ## The add-in on the maintainer's workstation (Q81)

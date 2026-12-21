@@ -11,7 +11,13 @@
      `toolApproval` member, so a release that sets it there needs the pin in
      `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md`, the texts that say Claude Code follows
      its own permission settings (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`, the AI apps tab),
-     and the measurement of 2026-12-21 again.
+     and the measurement of 2026-12-21 again. That release writes the line into the person's own Claude
+     Code settings itself, for which Claude Code has no command (BrowserAI's question 232 (b), in
+     `AGENTS.md`'s RegisterAI exception), so the texts that say RegisterAI never edits an app's
+     configuration file itself change with it: the registration entry in `CHANGELOG.md` while it is
+     unreleased, and a new entry once it is, `README.md`'s "Registered for you" paragraph, the first
+     paragraph of "Registration follows OutlookAI Settings" in `McpServer/README.md`, and
+     `Testbed/MEDIA.md`'s RegisterAI section.
   2. Approvals at project scope, and then the project button: **Add to a specific project...** writes
      `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`); it goes through RegisterAI once
      RegisterAI sets the approval there.
@@ -40,6 +46,16 @@
   checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
   model's retry then does. Tied to Q253's design, which sets the scan's own deadline; T1
   `McpClientSettingsTests` fails when one of those budgets passes 700 s.
+
+- [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
+  while landing the licence files (2026-12-21). `Get-UnnoticedPayloadFiles` in
+  `Testbed/host/Publish-AddInPayload.ps1` refuses a program file of another maker that
+  `THIRD-PARTY-NOTICES.txt` does not name by its place in OutlookAI's folder, and reads no version. So a
+  version bump of a bundled package - ModelContextProtocol, Microsoft.Extensions.AI.Abstractions, the
+  Microsoft.Extensions.* packages - builds with the old version still in the list. Only RegisterAI's line
+  is held to its version, by that script's self-test against `$RegisterAiVersion`. Wanted: the build
+  reads each listed package's version from what it restored (`project.assets.json`) and refuses a list
+  that names another.
 
 - [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
   it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its
@@ -316,27 +332,6 @@
   Outlook next starts. The dialog and the removal below both use it. Not measured: whether a running
   Outlook applies a written pair before it restarts, and whether Outlook then really downloads that
   much more mail.
-
-- [ ] **Decide whether CodeQL should follow an agent's arguments beyond the MCP tools themselves
-  (Q146 follow-up, 2026-11-17).** Since Q146 the release's CodeQL scan treats every MCP tool's
-  parameters as untrusted input (`Tools/CodeQL`), and its census proves the model reaches all 22
-  tools. But scratch queries over 9f4646d show the taint stopping early in two places. None of it
-  reaches the COM host's session (0 of `OutlookComSession`'s parameters): `MailService` hands the
-  work to that process through a gateway lambda and a pipe, which CodeQL does not follow, so what
-  the COM host does with an agent's text - the folders it creates, the files it writes, the
-  filters it builds - is outside the scan. And the eight list parameters (`ids`, `attachments`,
-  `remove_attachments`) lose it at the call into `MailService`, where each becomes an
-  `IReadOnlyList`. A scratch run that also made the parameters of the COM session's 27 operations
-  sources found three more results, all of them `save_attachment`'s target folder (the next item).
-  Directions: (1) one models-as-data row per COM-session operation, as Q146 (d) did for the tools,
-  with the census counting them too - the same mechanism, but the rows must follow the contract
-  (`IOutlookSession`) as it grows, and the list parameters stay uncovered; (2) a small CodeQL
-  library in `Tools/CodeQL` that defines the sources in code - every tool parameter with its list
-  elements, and every parameter of an `IOutlookSession` implementation - complete, with nothing
-  to keep in step, but query code where (d) chose data; (3) keep the scan as it is, with the gaps
-  written down in `Tools/Invoke-CodeQL.ps1` - free, but its silence about those two places then
-  means nothing. Recommended: (1), once the next item is decided, because its three results would
-  stop every release until then; (2) only if the list parameters turn out to matter.
 
 - [ ] **Decide how wide the time-zone check's line is (Q144 follow-up, 2026-11-17).**
   `T1/TimeZoneMarkerTests` fails a test that can read the machine's zone and is not marked
@@ -1481,19 +1476,15 @@
   Extended in 2.1.281: https://code.claude.com/docs/en/changelog#2-1-281
   Remaining differences: https://github.com/anthropics/claude-code/tree/main/mods/agents-md#where-it-still-differs-from-claudemd
 
-- [ ] **Move OutlookAI from MIT to the FSL-based licence BrowserAI carries.**
-  Decided by the maintainer on 2026-10-01, in his words: *"Move both OutlookAI and the new library
-  to the FSL based license BrowserAI has."* The new library is the shared MCP registration library
-  that is being extracted from BrowserAI. Nothing in this repository has been changed for it: this
-  entry is the whole of the change so far, added from the BrowserAI session on his instruction.
-  **The licence to copy** is `LICENSE` in the BrowserAI repository: the Functional Source License
-  1.1 (MIT Future License), modified to a five-year term. It is a bespoke variant, and its own text
-  forbids the plain `FSL-1.1-MIT` identifier. BrowserAI names it
-  `LicenseRef-BrowserAI-FSL-1.1-MIT-5yr` in its SPDX headers, so OutlookAI needs a name of its own
-  in the same form.
-  **What the move touches, to be checked when it is done:** `LICENSE`; the licence line in
-  `README.md`; any licence field in the project files and in `Installer.iss`; source-file headers,
-  if this repository wants them; and `CHANGELOG.md` under Unreleased, because the licence a user
-  receives changes.
-  **One thing to settle first.** Every release published so far went out under MIT. Decide whether
-  the change applies from the next release or from a stated date, and say so in the release notes.
+- [ ] **Give every source file the two-line SPDX header, once the parallel streams have landed (Q173 (b)).**
+  OutlookAI is under `LicenseRef-OutlookAI-FSL-1.1-MIT-5yr` since the licence change (Q173 (b)),
+  and BrowserAI, whose licence it took, carries a header on every source file: an
+  `SPDX-FileCopyrightText` line and an `SPDX-License-Identifier` line, the identifier always in its
+  `LicenseRef-` form, because the licence's own text forbids the bare `FSL-1.1-MIT`. The licence does
+  not ask for the header, since `LICENSE` is the notice, but a file that names its licence cannot be
+  copied out of the repository and quietly lose it. It was left out of the licence change because it
+  touches nearly every file while about ten agents edit the tree. To settle first: what the
+  copyright line says, since the maintainer's name may stand only in `LICENSE` (Q186 (a)) - his name
+  after a new decision, "OutlookAI contributors", or no copyright line at all; and whether a T1 test
+  then holds every file to it, as BrowserAI's `HouseRuleTests.EverySourceFileCarriesTheTwoLineSpdxHeader`
+  does.
