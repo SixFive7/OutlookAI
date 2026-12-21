@@ -50,6 +50,40 @@ its mailbox tests on, and change nothing you install.
 
 ### Added
 
+- 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
+  The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
+  for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
+  own instructions still tell the AI to show a mail and ask before it sends it. One box on the AI
+  apps tab of OutlookAI Settings, "Let the AI apps run OutlookAI's tools without asking each time",
+  holds the choice for every app and is ticked by default; cleared, it has OutlookAI take that
+  approval away again, at once and at every update and Outlook start, and the apps ask before each
+  tool. While nobody has used the box, RegisterAI writes `approve` where OutlookAI's entry has no
+  line, and a line a person wrote there, `prompt` say, stays. RegisterAI 0.4.0, which this release
+  carries, sets it in Codex; Claude Code asks as its own permission settings say until a later
+  RegisterAI sets it there too, and OutlookAI already passes the choice on every register. A rule a
+  person set in Codex for one tool, such as asking before `send`, and a `disabled_tools` list stay
+  while the entry names the installed server; when a later release moves the server inside the
+  install folder, RegisterAI writes the entry anew without them, and its answer says nothing of it
+  (measured on 2026-12-21 at codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5). `outlook_health` reports
+  the switch and each entry's word, and the AI apps tab says what the box does in each app with the
+  RegisterAI installed.
+
+- 🔧 **Codex waits up to 700 seconds for an OutlookAI tool call, and 60 seconds for the server to start.**
+  The maintainer's answer to Q251 (b), 2026-12-21. Codex's own limits are 300 s and 30 s: a call
+  that took 330 s was cut off at Codex's own limit and came back with 700 s (measured by the
+  BrowserAI chat at codex-cli 0.178.0-alpha.5), and at its limit Codex cancels the call at the
+  server and hands the model an error. OutlookAI writes both at every registration, through
+  RegisterAI 0.4.0's `--codex-startup-timeout` and `--codex-tool-timeout`, as floors: only where the
+  entry holds less or nothing, so a higher value set by hand stays. The 700 s cover the longest
+  single wait one call has, 675 s: a full scan's 615 s deadline after waiting behind a start of the
+  helper that talks to Outlook and starting it again. They do not cover a whole call whose every
+  wait runs to its limit, when 14 of the 24 tools can pass them (read from the code, not measured);
+  one deadline per call in the server is in `TODO.md`, tied to Q253's design. The server answered
+  `initialize` in 0.42 to 0.45 s warm on the build VM and in 3.1 s the first time, so 60 s leaves a
+  slow PC's first start room. A setting a register could not write, in a `config.toml` Codex cannot
+  write say, is remembered with the RegisterAI and the app it was tried with, and an Outlook start
+  does not try it again until one of them changed; setup and Check again do.
+
 - ✨ **OutlookAI keeps itself registered in Claude Code and the ChatGPT app, as OutlookAI Settings say.**
   Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai"; and
   the same evening (Q250, Q252): "I want registration (if enabled in the browserai settings and by
@@ -74,33 +108,14 @@ its mailbox tests on, and change nothing you install.
   nowhere else. Registering needs the server and its .NET runtime; removing needs neither. No write
   passes `--replace`, so an entry is written anew only when the server's path in it changed, as when
   a release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
-  then carries Codex's approval line and both time limits over, and not a rule a person set for one
-  tool or `disabled_tools` (measured on 2026-12-21 at codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
-  The AI apps tab has both switches, RegisterAI's reading of each app and the last check, with Check
-  again, and one box for every app, "Let the AI apps run OutlookAI's tools without asking each
-  time", ticked by default: the ChatGPT app runs every OutlookAI tool without asking, sending mail
-  included, from the first install on. That is the maintainer's answer of 2026-12-21 to BrowserAI's
-  questions 231 and 232, in his words "for every tool from every mcp on every harness for every llm
-  registerd by RegisterAI", and OutlookAI's own instructions still tell the AI to show a mail and
-  ask before it sends it. Cleared, the box has OutlookAI take that approval away again, at once and
-  at every update and Outlook start. While nobody has used it, RegisterAI writes `approve` where
-  OutlookAI's entry has no line, and a line a person wrote there, `prompt` say, stays. The
-  RegisterAI this release carries, 0.4.0, sets it in Codex; Claude Code asks as its own permission
-  settings say until a later RegisterAI sets it there too. Codex waits up to 700 s for one tool call
-  and 60 s for the server to start, the maintainer's answer to Q251 (b), where its own limits are
-  300 s and 30 s: a call that took 330 s was cut off at Codex's own limit and came back with 700 s
-  (measured by the BrowserAI chat at codex-cli 0.178.0-alpha.5). OutlookAI writes both as floors,
-  only where the entry holds less or nothing, so a higher value set by hand stays. The 700 s cover
-  the longest single wait one call has, 675 s, and not a whole call whose every wait runs to its
-  limit, when 14 of the 24 tools can pass it; one deadline per call in the server is in `TODO.md`. A
-  setting a register could not write, in a `config.toml` Codex cannot write say, is remembered with
-  the RegisterAI and the app it was tried with, and an Outlook start does not try it again until one
-  of them changed; setup and Check again do. `outlook_health` reports each app's setting,
-  RegisterAI's reading of each app and each app's last check in `registration.registerAi`, and never
-  runs RegisterAI itself: it shows the last reading every process of the user shares when that is at
-  most 10 minutes old, and otherwise starts one in the background for the next call. RegisterAI is
-  never ended, two reconciles never run at once, and only a file named `RegisterAI.exe` is ever
-  started.
+  then carries Codex's approval line and both time limits over (measured on 2026-12-21 at
+  codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5). The AI apps tab has both switches, the box for
+  asking before OutlookAI's tools, RegisterAI's reading of each app and the last check, with Check
+  again. `outlook_health` reports each app's setting, RegisterAI's reading of each app and each
+  app's last check in `registration.registerAi`, and never runs RegisterAI itself: it shows the last
+  reading every process of the user shares when that is at most 10 minutes old, and otherwise starts
+  one in the background for the next call. RegisterAI is never ended, two reconciles never run at
+  once, and only a file named `RegisterAI.exe` is ever started.
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
