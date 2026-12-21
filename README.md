@@ -219,7 +219,7 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 - An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path. An entry of OutlookAI's that names another file - an older install's - is pointed at this one. The `${LOCALAPPDATA}/...` entry earlier versions wrote in Claude Code counts as OutlookAI's and current, and is left as it is.
 - An `outlookai` entry OutlookAI did not write - a wrapper of your own, a developer build - is never adopted, overwritten or removed, whatever the settings say, and OutlookAI Settings say what to run to replace it.
 - If you said no to the question earlier versions asked about Claude Code, that answer stands: the Claude Code switch starts off.
-- Turning a switch off removes OutlookAI's entry at once, and it stays out at every update and every Outlook start until you turn it on again. Uninstalling removes OutlookAI's entries from both apps, and only those.
+- Turning a switch off removes OutlookAI's entry at once, and it stays out at every update and every Outlook start until you turn it on again. Uninstalling removes OutlookAI's entries from both apps, and only those; an app that does not answer at that moment keeps its entry.
 - An app that is not installed is left alone, and OutlookAI registers itself there at the first Outlook start after you install it. RegisterAI finds Claude Code's command line on PATH or at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's own installer puts it.
 - A session already open in Claude Code, or a conversation open in Codex, does not see a change; a new one does.
 - A machine without the server's .NET runtime registers nothing until the runtime is there.

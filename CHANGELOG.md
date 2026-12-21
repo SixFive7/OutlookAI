@@ -107,10 +107,11 @@ published under the MIT License and stay under it.
   Claude Code's `${LOCALAPPDATA}/...` entry from earlier versions counts as OutlookAI's and current,
   and stays as it is (measured on 2026-12-15); an `outlookai` entry OutlookAI did not write is never
   touched, whatever the settings say. A switch turned off removes OutlookAI's entry, and it stays
-  out at every update and start; the uninstaller removes OutlookAI's entries from both apps. An app
-  that is not installed is left alone, and gets its entry at the first Outlook start after it is
-  installed; RegisterAI looks for Claude Code's command line on PATH and at
-  `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's installer puts it, and nowhere else.
+  out at every update and start; the uninstaller removes OutlookAI's entries from both apps, except
+  from an app that does not answer, whose entry stays. An app that is not installed is left alone,
+  and gets its entry at the first Outlook start after it is installed; RegisterAI looks for Claude
+  Code's command line on PATH and at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's
+  installer puts it, and nowhere else.
   Registering needs the server and its .NET runtime; removing needs neither. No write passes
   `--replace`, so an entry is written anew only when the server's path in it changed, as when a
   release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
@@ -120,8 +121,10 @@ published under the MIT License and stay under it.
   again. `outlook_health` reports each app's setting, RegisterAI's reading of each app and each
   app's last check in `registration.registerAi`, and never runs RegisterAI itself: it shows the last
   reading every process of the user shares when that is at most 10 minutes old, and otherwise starts
-  one in the background for the next call. RegisterAI is never ended, two reconciles never run at
-  once, and only a file named `RegisterAI.exe` is ever started.
+  one in the background for the next call. The add-in and setup's helper never end RegisterAI, two
+  reconciles never run at once, and only a file named `RegisterAI.exe` is ever started; an update
+  ends one still running from the install folder, through Windows' Restart Manager, before it
+  replaces the file (measured on 2026-12-21).
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
@@ -613,7 +616,13 @@ published under the MIT License and stay under it.
   VM on 2026-12-21 against scratch homes only, with copies of codex 0.179.0-alpha.5.1
   and 0.178.0-alpha.5 and of Claude Code 2.1.353: 320 checks, among them every start entry under the
   switch never used, on and off, the next Outlook start writing nothing, and a rewrite dropping a
-  person's rule for `send`.
+  person's rule for `send`. The released 0.4.0 ran the same 320 checks the same day, and the
+  installer that carries it then ran on the build VM: a fresh install wrote both entries, Codex's
+  with 60, 700 and `approve`; the same installer again wrote nothing; with the switch off an update
+  took the line out and kept 60 and 700, and the next one wrote nothing; an uninstall took both
+  entries out, and a reinstall wrote them again. An uninstall while another `RegisterAI.exe` from
+  the install folder ran left that file and its folders behind, and one while Codex did not answer
+  left Codex's entry; both are in `TODO.md`.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
