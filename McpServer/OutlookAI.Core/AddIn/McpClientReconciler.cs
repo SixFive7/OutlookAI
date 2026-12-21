@@ -61,7 +61,8 @@ namespace OutlookAI.Core.AddIn
     /// <b>RegisterAI's rules stand.</b> An entry OutlookAI did not write is never touched, whatever the
     /// settings say, and neither is a configuration that could not be read. Registering needs the mail
     /// server on disk and a runtime it starts on; removing needs neither. Codex's settings beyond the entry
-    /// go only to a RegisterAI that takes them, and only where one is set (<see cref="RegisterAiCodexOptions"/>).
+    /// - its approval line and its two timeouts - go only to a RegisterAI that takes them, and only what the
+    /// entry needs: a timeout that is ours or higher already is left out (<see cref="RegisterAiCodexOptions.Arguments"/>).
     /// </para>
     /// <para>
     /// <b>One at a time across processes.</b> Setup's helper, the add-in and Settings can start one at the
@@ -234,7 +235,7 @@ namespace OutlookAI.Core.AddIn
                     }
 
                     writes++;
-                    reports[client] = Write(client, pass, step, installDir!, server, tool, settings, optionsTaken, utcNow);
+                    reports[client] = Write(client, pass, step, installDir!, server, tool, settings, result?.Before.Codex, optionsTaken, utcNow);
                 }
 
                 if (writes == 0)
@@ -276,7 +277,8 @@ namespace OutlookAI.Core.AddIn
                     if (wanted)
                     {
                         return new McpClientPassReport(pass, McpClientOutcome.AlreadyRegistered, null,
-                            app + " has OutlookAI's mail server registered at '" + (result?.Before.Command ?? server) + "', as OutlookAI Settings say; nothing was written.",
+                            app + " has OutlookAI's mail server registered at '" + (result?.Before.Command ?? server) + "', as OutlookAI Settings say; nothing was written."
+                            + SettingsNotRead(result),
                             result?.Before.Command ?? server, result?.ClientPath, utc);
                     }
 
@@ -326,6 +328,13 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>That Codex's settings on an entry of ours could not be read and were left alone, as a sentence, or nothing.</summary>
+        private static string SettingsNotRead(RegisterAiResult? result)
+        {
+            string? why = result?.Before.Codex?.Error;
+            return why == null ? "" : " Its approval line and time limits could not be read, so OutlookAI left them as they are: " + why.Trim().TrimEnd('.') + ".";
+        }
+
         /// <summary>An entry of ours the settings keep out, where the app's command line, which removes it, was not found.</summary>
         private static McpClientPassReport CannotRemove(string client, McpClientPass pass, RegisterAiResult? result, DateTime utc)
         {
@@ -358,14 +367,16 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The one write a step needs, and what it came to.</summary>
-        private static McpClientPassReport Write(string client, McpClientPass pass, McpClientStep step, string installDir, string server, IRegisterAi tool, McpClientSettings settings, bool optionsTaken, Func<DateTime> utcNow)
+        private static McpClientPassReport Write(string client, McpClientPass pass, McpClientStep step, string installDir, string server, IRegisterAi tool, McpClientSettings settings, RegisterAiCodexSettings? observedCodex, bool optionsTaken, Func<DateTime> utcNow)
         {
             bool removing = step == McpClientStep.Unregister;
             try
             {
                 List<string> arguments = removing
                     ? McpClientRegistrar.UnregisterArguments(client, installDir)
-                    : McpClientRegistrar.RegisterArguments(client, installDir, client == McpClients.Codex && optionsTaken ? RegisterAiCodexOptions.Arguments(settings) : null);
+                    : McpClientRegistrar.RegisterArguments(client, installDir, client == McpClients.Codex && optionsTaken
+                        ? RegisterAiCodexOptions.Arguments(settings, observedCodex, entryKept: step == McpClientStep.UpdateSettings)
+                        : null);
 
                 RegisterAiRun run = tool.Run(arguments, McpClientRegistrar.PassWait);
                 if (!RegisterAiDocument.TryRead(run, out RegisterAiDocument? document, out string problem))

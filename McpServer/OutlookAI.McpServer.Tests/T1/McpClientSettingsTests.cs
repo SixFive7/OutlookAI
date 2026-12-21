@@ -37,20 +37,21 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
-    /// Undecided leaves the line as it is: BrowserAI's question 231, whose answer OutlookAI follows, was open
-    /// on 2026-12-15, and a line written by hand - the maintainer's own - must survive until it is answered.
-    /// So are the timeouts, while Q251 is open.
+    /// With nothing chosen, Codex's approval line is left as it is - BrowserAI's question 231, whose answer
+    /// OutlookAI follows, was open on 2026-12-21, and a line written by hand, the maintainer's own, must
+    /// survive until it is answered - and both timeouts are kept at OutlookAI's own at least (his answer to
+    /// Q251: "251 b").
     /// </summary>
     [Fact]
-    public void NothingChosenLeavesCodexsLineAndTimeoutsAsTheyAre()
+    public void NothingChosenLeavesCodexsLineAsItIs_AndKeepsBothTimeouts()
     {
         McpClientSettings settings = McpClientSettingsStore.From(null, null, null, null);
 
         Assert.Null(settings.CodexToolApproval);
-        Assert.Null(settings.CodexStartupTimeoutSeconds);
-        Assert.Null(settings.CodexToolTimeoutSeconds);
-        Assert.False(settings.HasCodexOptions);
-        Assert.Empty(RegisterAiCodexOptions.Arguments(settings));
+        Assert.Equal(60, settings.CodexStartupTimeoutSeconds);
+        Assert.Equal(700, settings.CodexToolTimeoutSeconds);
+        Assert.True(settings.HasCodexOptions);
+        Assert.Equal(new[] { "--codex-startup-timeout", "60", "--codex-tool-timeout", "700" }, RegisterAiCodexOptions.Arguments(settings, null, entryKept: false));
     }
 
     [Theory]
@@ -101,10 +102,10 @@ public sealed class McpClientSettingsTests
     [Fact]
     public void OnlyTheSetValuesBecomeOptions_InTheirPlannedNames()
     {
-        Assert.Equal(new[] { "--codex-tool-approval", "approve" }, RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, "approve", null, null)));
+        Assert.Equal(new[] { "--codex-tool-approval", "approve" }, RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, "approve", null, null), null, entryKept: false));
         Assert.Equal(new[] { "--codex-tool-approval", "unset", "--codex-startup-timeout", "60", "--codex-tool-timeout", "86400" },
-            RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, "unset", 60, 999999)));
-        Assert.Equal(new[] { "--codex-startup-timeout", "unset" }, RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, null, 0, null)));
+            RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, "unset", 60, 999999), null, entryKept: false));
+        Assert.Empty(RegisterAiCodexOptions.Arguments(new McpClientSettings(true, true, null, null, null), null, entryKept: false));
     }
 
     [Theory]
@@ -124,11 +125,54 @@ public sealed class McpClientSettingsTests
         Assert.Equal(differs, RegisterAiCodexOptions.Differs(settings, new RegisterAiCodexSettings(found, 60, 300, null)));
     }
 
-    [Fact]
-    public void SettingsRegisterAiDidNotReadDifferForEverySetValue()
+    /// <summary>
+    /// A timeout is a floor, each on its own: ours is passed where the entry has none or a lower one, and
+    /// left out where it has ours or more, so a higher value set by hand stays.
+    /// </summary>
+    [Theory]
+    // Neither set, both lower, both ours, both higher.
+    [InlineData(null, null, "60", "700")]
+    [InlineData(30.0, 300.0, "60", "700")]
+    [InlineData(60.0, 700.0, null, null)]
+    [InlineData(120.0, 3600.0, null, null)]
+    // Each on its own.
+    [InlineData(60.0, null, null, "700")]
+    [InlineData(null, 700.0, "60", null)]
+    [InlineData(90.0, 300.0, null, "700")]
+    [InlineData(10.0, 1200.0, "60", null)]
+    // Codex takes fractions of a second: one just under ours is lower, one just over is higher.
+    [InlineData(59.5, 700.5, "60", null)]
+    [InlineData(60.5, 699.9, null, "700")]
+    public void ATimeoutIsWrittenOnlyWhereTheEntryHasNoneOrALowerOne(double? startup, double? tool, string? startupOption, string? toolOption)
     {
-        Assert.True(RegisterAiCodexOptions.Differs(new McpClientSettings(true, true, "approve", null, null), null));
-        Assert.False(RegisterAiCodexOptions.Differs(new McpClientSettings(true, true, null, null, null), null));
-        Assert.True(RegisterAiCodexOptions.Differs(new McpClientSettings(true, true, null, 60, null), new RegisterAiCodexSettings(null, 30, null, null)));
+        McpClientSettings settings = McpClientSettingsStore.From(null, null, null, null);
+        var observed = new RegisterAiCodexSettings("approve", startup, tool, null);
+        var expected = new List<string>();
+        if (startupOption != null)
+            expected.AddRange(new[] { RegisterAiCodexOptions.StartupTimeoutOption, startupOption });
+        if (toolOption != null)
+            expected.AddRange(new[] { RegisterAiCodexOptions.ToolTimeoutOption, toolOption });
+
+        Assert.Equal(expected, RegisterAiCodexOptions.Arguments(settings, observed, entryKept: true));
+        Assert.Equal(expected, RegisterAiCodexOptions.Arguments(settings, observed, entryKept: false));
+        Assert.Equal(expected.Count > 0, RegisterAiCodexOptions.Differs(settings, observed));
+    }
+
+    /// <summary>
+    /// An entry that is kept and whose settings RegisterAI could not read is left alone: a timeout there may
+    /// be higher than ours, and RegisterAI writes what it is asked whatever it could read. One that is
+    /// written, new or again, gets every set value.
+    /// </summary>
+    [Fact]
+    public void SettingsThatWereNotReadAreNotWrittenOver_ButAWrittenEntryGetsThemAll()
+    {
+        var settings = new McpClientSettings(true, true, "approve", 60, 700);
+        var unread = new RegisterAiCodexSettings(null, null, null, "'codex mcp get outlookai' exited 1");
+        string[] all = { "--codex-tool-approval", "approve", "--codex-startup-timeout", "60", "--codex-tool-timeout", "700" };
+
+        Assert.False(RegisterAiCodexOptions.Differs(settings, unread));
+        Assert.False(RegisterAiCodexOptions.Differs(settings, null));
+        Assert.Equal(all, RegisterAiCodexOptions.Arguments(settings, unread, entryKept: false));
+        Assert.Equal(all, RegisterAiCodexOptions.Arguments(settings, null, entryKept: false));
     }
 }

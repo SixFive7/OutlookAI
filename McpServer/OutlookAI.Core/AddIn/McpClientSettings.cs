@@ -10,7 +10,7 @@ namespace OutlookAI.Core.AddIn
     /// registration (if enabled in the browserai settings and by default it is) to make sure the
     /// registration is re-done if need be on every install, update and launch so that it follows the
     /// settings as set in browserai. Communicate to outlookai that I want it to function there the same
-    /// way."</i> One switch per app, on by default, and for Codex its approval line.
+    /// way."</i> One switch per app, on by default, and for Codex its approval line and its two timeouts.
     /// <see cref="McpClientReconciler"/> brings each app's entry to these, writing only where it differs.
     /// </summary>
     public sealed class McpClientSettings
@@ -37,10 +37,10 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public string? CodexToolApproval { get; }
 
-        /// <summary>Codex's <c>startup_timeout_sec</c> for the entry, or null to leave it as it is. Null until Q251 is answered.</summary>
+        /// <summary>The least Codex's <c>startup_timeout_sec</c> may be for the entry, in seconds, or null to leave it as it is.</summary>
         public int? CodexStartupTimeoutSeconds { get; }
 
-        /// <summary>Codex's <c>tool_timeout_sec</c> for the entry, or null to leave it as it is. Null until Q251 is answered.</summary>
+        /// <summary>The least Codex's <c>tool_timeout_sec</c> may be for the entry, in seconds, or null to leave it as it is.</summary>
         public int? CodexToolTimeoutSeconds { get; }
 
         /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>.</summary>
@@ -83,11 +83,15 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static readonly string? CodexToolApproval = null;
 
-        /// <summary>Codex's startup timeout when nobody chose: left as it is, while Q251 is open.</summary>
-        public static readonly int? CodexStartupTimeoutSeconds = null;
+        /// <summary>
+        /// How long Codex waits for the mail server to start: its answer to <c>initialize</c>, in seconds.
+        /// </summary>
+        public const int CodexStartupTimeoutSeconds = 60;
 
-        /// <summary>Codex's tool timeout when nobody chose: left as it is, while Q251 is open.</summary>
-        public static readonly int? CodexToolTimeoutSeconds = null;
+        /// <summary>
+        /// How long Codex waits for one tool call of OutlookAI's, in seconds.
+        /// </summary>
+        public const int CodexToolTimeoutSeconds = 700;
     }
 
     /// <summary>
@@ -290,65 +294,69 @@ namespace OutlookAI.Core.AddIn
             return preRelease ? release > FirstVersion : release >= FirstVersion;
         }
 
-        /// <summary>The options for the Codex settings that are set; empty when none is.</summary>
-        public static List<string> Arguments(McpClientSettings settings)
+        /// <summary>
+        /// The options one write to an entry of ours needs (pure, T1-pinned) - the one place that decides
+        /// them. The reconcile plans a write of the settings alone exactly when this is not empty
+        /// (<see cref="Differs"/>), so one that runs right after another finds nothing to write.
+        /// <para>
+        /// <b>The approval line is exact:</b> passed when the entry's own differs. <b>A timeout is a floor</b>
+        /// (agreed with the BrowserAI chat 2026-12-21, under the maintainer's answer to Q251): passed when the
+        /// entry has none or a lower one, and left out when it has ours or more, so a higher value somebody
+        /// set by hand stays. RegisterAI leaves a key alone whose option is left out, and carries its value
+        /// over when it writes an entry of ours again.
+        /// </para>
+        /// <para>
+        /// <b>What was not read is not written over.</b> An entry that is kept and whose settings RegisterAI
+        /// could not read gets no option: a timeout there may be higher than ours, and RegisterAI writes
+        /// what it is asked whatever it could read. An entry that is written, new or again, gets every set
+        /// value then: the write itself starts from an entry with none.
+        /// </para>
+        /// </summary>
+        /// <param name="settings">What OutlookAI keeps the entry at.</param>
+        /// <param name="observed">Codex's settings on the entry as RegisterAI read them; null where there is no entry.</param>
+        /// <param name="entryKept">Whether the entry itself is this install's already and stays as it is.</param>
+        public static List<string> Arguments(McpClientSettings settings, RegisterAiCodexSettings? observed, bool entryKept)
         {
             var arguments = new List<string>();
             if (settings == null)
                 return arguments;
 
-            if (settings.CodexToolApproval != null)
-            {
-                arguments.Add(ToolApprovalOption);
-                arguments.Add(settings.CodexToolApproval);
-            }
-
-            if (settings.CodexStartupTimeoutSeconds.HasValue)
-            {
-                arguments.Add(StartupTimeoutOption);
-                arguments.Add(Seconds(settings.CodexStartupTimeoutSeconds.Value));
-            }
-
-            if (settings.CodexToolTimeoutSeconds.HasValue)
-            {
-                arguments.Add(ToolTimeoutOption);
-                arguments.Add(Seconds(settings.CodexToolTimeoutSeconds.Value));
-            }
-
-            return arguments;
-        }
-
-        /// <summary>
-        /// Whether Codex's entry differs from the settings in a key a set value names (pure, T1-pinned).
-        /// <paramref name="observed"/> is what a RegisterAI that reads the keys gave; null when it did not
-        /// read them, which counts as differing for every set value.
-        /// </summary>
-        public static bool Differs(McpClientSettings settings, RegisterAiCodexSettings? observed)
-        {
-            if (settings == null || !settings.HasCodexOptions)
-                return false;
-            if (observed == null)
-                return true;
+            bool read = observed != null && observed.Error == null;
+            if (entryKept && !read)
+                return arguments;
 
             if (settings.CodexToolApproval != null)
             {
                 string? want = string.Equals(settings.CodexToolApproval, Unset, StringComparison.Ordinal) ? null : settings.CodexToolApproval;
-                if (!string.Equals(want, observed.ToolApproval, StringComparison.Ordinal))
-                    return true;
+                if (!read || !string.Equals(want, observed!.ToolApproval, StringComparison.Ordinal))
+                {
+                    arguments.Add(ToolApprovalOption);
+                    arguments.Add(settings.CodexToolApproval);
+                }
             }
 
-            if (settings.CodexStartupTimeoutSeconds.HasValue && settings.CodexStartupTimeoutSeconds != observed.StartupTimeoutSeconds)
-                return true;
-            if (settings.CodexToolTimeoutSeconds.HasValue && settings.CodexToolTimeoutSeconds != observed.ToolTimeoutSeconds)
-                return true;
-            return false;
+            AddTimeout(arguments, StartupTimeoutOption, settings.CodexStartupTimeoutSeconds, read ? observed!.StartupTimeoutSeconds : null);
+            AddTimeout(arguments, ToolTimeoutOption, settings.CodexToolTimeoutSeconds, read ? observed!.ToolTimeoutSeconds : null);
+            return arguments;
+        }
+
+        /// <summary>Whether an entry that is this install's already needs its settings written: <see cref="Arguments"/> is not empty for it.</summary>
+        public static bool Differs(McpClientSettings settings, RegisterAiCodexSettings? observed)
+        {
+            return Arguments(settings, observed, entryKept: true).Count > 0;
+        }
+
+        private static void AddTimeout(List<string> arguments, string option, int? floor, double? observed)
+        {
+            if (!floor.HasValue || observed >= floor.Value)
+                return;
+            arguments.Add(option);
+            arguments.Add(Seconds(floor.Value));
         }
 
         private static string Seconds(int seconds)
         {
-            if (seconds <= 0)
-                return Unset;
-            return Math.Min(seconds, LongestTimeoutSeconds).ToString(CultureInfo.InvariantCulture);
+            return Math.Max(1, Math.Min(seconds, LongestTimeoutSeconds)).ToString(CultureInfo.InvariantCulture);
         }
     }
 }
