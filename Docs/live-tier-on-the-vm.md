@@ -6454,6 +6454,7 @@ makes, not a double-click. The guests have one monitor, 1024 x 768 at 100 %, and
 | 5 | `20261221-081243-unindexed-49ffa2d2015b` | `OutlookAI-Unindexed` | the fix, without the promotion's second bring-back | `LiveDraftWindowPlaceTests` with the draft, headless, show-me and update tests: 25 of 25 |
 | 6 | `20261221-092758-indexed-163bead03bbe` | `OutlookAI-Indexed` | the fix | both kinds of Outlook, drafts shown and not (the two cells with no window stopped at an answer of update_draft's that the test did not retry, mended since) |
 | 7 | `20261221-092801-unindexed-163bead03bbe` | `OutlookAI-Unindexed` | the fix | `LiveDraftWindowPlaceTests` with the draft, headless, show-me and update tests: 25 of 25 |
+| 8 | `20261221-120611-indexed-1afeb5d7ce3e` | `OutlookAI-Indexed` | the fix | Outlook with no window, drafts shown and not, the test retrying what run 6 stopped at: 2 of 2 |
 
 **What was found, on Office LTSC 2024.**
 
@@ -6485,10 +6486,10 @@ makes, not a double-click. The guests have one monitor, 1024 x 768 at 100 %, and
 * **Outlook with no window ends when the person closes its last window,** though OutlookAI holds it - known since
   2026-10-03 - and it does so also for update_draft with `display` on, on a draft whose window is open: the tool
   closes that window to revise the draft, Outlook ends, the window it shows again lives 200 to 550 ms and goes with
-  the process, and the tool answers `displayed: true`. Seen in 4 of 4 such calls: release 3.1.0.325 twice, the
-  commit before the fix once and the fix once (run 6). With the commit's server no Outlook ran when the windows were
-  read 2.5 s later, and the next call met an Outlook starting; with the release's, a new Outlook already ran by
-  then. Not changed here.
+  the process, and the tool answers `displayed: true`. Seen in 5 of 5 such calls: release 3.1.0.325 twice, the
+  commit before the fix once and the fix twice (runs 6 and 8). With the commit's server no Outlook ran when the
+  windows were read 2.5 s later, and the next call met an Outlook starting; with the release's, a new Outlook
+  already ran by then. Not changed here.
 
 **Ways back for a person, release 3.1.0.325.** On a draft that had opened at (-32000,-32000), with another
 program in front, as a person meets it:
@@ -6578,11 +6579,16 @@ draft start it again. A watch fails the test on any window of Outlook's shown on
   the draft's window hidden at (25,25), the person's own mail opened at (130,130) and open_in_outlook at (155,155).
   Both of those cells then stopped at the call after Outlook had ended, by the update of the open draft or by the
   person's close: update_draft answered that Outlook was starting inside a failure whose outcome it calls unknown,
-  where list_accounts answers `OutlookStarting`, and the test retried only `OutlookStarting`. It retries both since;
-  the product's answer is not changed here.
+  where list_accounts answers `OutlookStarting`, and the test retried only `OutlookStarting`. It retries both since
+  (run 8); the product's answer is not changed here.
 * Run 7, the fix as it stands, the tests of run 5: 25 of 25, with the same places. In the Outlook with no window the
   promotion left the draft's window hidden at (128,100), on the monitor, and every draft after it opened on the
   monitor, also in the Outlook started again after the person's close had ended it.
+* Run 8, the measurement's two cells with no window again, the test now asking again where update_draft said that
+  Outlook was starting: 2 of 2. Every window of Outlook's stood on the monitor at every reading, between (25,25) and
+  (155,155), also in each Outlook started again after the update of the open draft or the person's close had ended
+  the one before; the promotion hid the draft's window at (25,25). Outlook's own window, which the person started
+  at the end, came up maximized on the monitor.
 
 ## 5. Which tests are in which bucket, and how to find out
 
