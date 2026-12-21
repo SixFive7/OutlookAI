@@ -30,6 +30,39 @@
      and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
      nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
 
+- [ ] **A RegisterAI.exe still running at uninstall stays behind with its folders, and nothing removes it
+  later.** Measured on the build VM on 2026-12-21, with the installer that carries RegisterAI 0.4.0: while
+  a second `RegisterAI.exe` from `{app}\RegisterAI` ran - the trial's own, a status with `--timeout 150`
+  against a Codex that never answers, where one the add-in or OutlookAI Settings starts ends within its
+  30 s - the uninstaller's unregister ran and said done, and the uninstall ended 0 in 1.9 s, but the
+  running file could not be deleted. Its log, with the user's folder written as `{localappdata}`:
+  ```
+  Deleting file: {localappdata}\OutlookAI\Setup\RegisterAI\RegisterAI.exe
+  Failed to delete the file; it may be in use (5).
+  Deleting directory: {localappdata}\OutlookAI\Setup\RegisterAI
+  Failed to delete directory (32). Will retry later.
+  Deleting directory: {localappdata}\OutlookAI\Setup
+  Failed to delete directory (145). Will retry later.
+  Deleting directory: {localappdata}\OutlookAI
+  Failed to delete directory (145). Will retry later.
+  Uninstallation process succeeded.
+  Removed all? No
+  ```
+  The file was still there once that RegisterAI had ended, and nothing was scheduled to remove it:
+  `PendingFileRenameOperations` was empty before and after. The next install wrote the pinned file over
+  it and registered both apps as usual. But the first install's log creates `{app}\RegisterAI` and the
+  later installs' logs do not, and Inno Setup removes only the folders an install created: the two
+  uninstalls after it, one with nothing running, each left `{app}\RegisterAI`, empty, and `{app}` around
+  it. Setup stops the mail servers that run from `{app}` before it installs (`StopRunningMcpServers`),
+  and the uninstaller does nothing of the kind for RegisterAI; an update, by contrast, ended a running
+  RegisterAI through Windows' Restart Manager (`CloseApplications=yes`), with exit 0xC000013A, the code
+  of a console program ended by Ctrl+C, before it replaced the file. Ways out: the uninstaller waits until
+  no RegisterAI.exe from `{app}\RegisterAI` runs, which OutlookAI's own runs reach within 30 s; it ends
+  them, as an update already does; or setup removes those two folders whenever they are empty. A related
+  leftover, the same day: an uninstall while Codex did not answer stopped reading Codex when RegisterAI's
+  10 s for a status ran out, and, as designed - OutlookAI changes nothing it could not read - Codex's
+  entry stayed, naming the server the uninstall had just removed; nothing takes it out later either.
+
 - [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
   an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
   `McpClientDefaults.CodexToolTimeoutSeconds`), and at its limit cancels the call at the server and hands
