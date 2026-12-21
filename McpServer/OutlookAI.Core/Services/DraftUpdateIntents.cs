@@ -55,7 +55,7 @@ namespace OutlookAI.Core.Services
     /// </para>
     /// <para>
     /// <b>Why it is not persisted.</b> A server restart empties it, exactly like
-    /// <see cref="ServerDraftRegistry"/> and <see cref="SendConfirmationTokens"/>. A fresh
+    /// <see cref="ServerDraftRegistry"/>. A fresh
     /// process did not observe the pre-image and cannot vouch for it; resuming from a
     /// record it inherited would be asserting the state of a draft it never read. When the
     /// record is gone the caller simply gets the pre-existing answer - the outcome is
@@ -135,8 +135,8 @@ namespace OutlookAI.Core.Services
         /// Derives the idempotence key for one update request. THE SERVER DERIVES IT; the
         /// caller supplies nothing.
         /// <para>
-        /// The send path's confirm token is caller-supplied because its whole purpose is
-        /// friction - a human has to say yes. Re-entrancy wants the opposite: it has to
+        /// The send path's confirm code is caller-supplied because its whole purpose is to
+        /// tie a human's yes to what they were shown. Re-entrancy wants the opposite: it has to
         /// work when the caller does nothing special, because the caller that most needs it
         /// is an agent re-issuing the call that just failed. A caller-supplied key would
         /// also let two DIFFERENT requests claim the same identity, which is a worse

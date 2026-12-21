@@ -38,12 +38,6 @@
   a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
   notice on stdio, by its documentation. Stream K2.
 
-- [ ] **`send` is guarded by instructions and never by something mechanical** (Q257, answered by the
-  maintainer 2026-12-21; `QUESTIONS.md` decision log). The server's instructions and the tool's text tell
-  the model to show the mail and ask the user first. Where the user has already told it to send by itself,
-  one call sends: no code, no clock, no approval. Today every first call is refused with a one-time code
-  that runs out after 120 s, and the text asks for a confirmation every time. Stream T.
-
 - [ ] **Let the add-in's tab and the mail server share who chose a draft's signature, with nothing of
   it reaching a recipient** (Q248, answered by the maintainer 2026-12-21; `QUESTIONS.md` decision log).
   Measured first: where such a mark survives a save, a restart and a move, and what a recipient gets of
@@ -607,13 +601,6 @@
         option and Exchange retention tags can both remove the item, and neither is visible from
         this codebase. The message says to look in Deleted Items, which is right in either case;
         what is unknown is how often looking will find anything.
-  - [ ] **`send` catches `TimeoutException` only** - noted by the audit and NOT part of the defect
-        it was auditing, so deliberately left alone in that pass. A child that dies for any other
-        reason raises `ComHostUnavailableException`, which is not a `TimeoutException`, so that
-        path is saved by `ComHostSupervisor.DescribeInterruption` instead. The outcome is right by
-        a different route rather than by this `catch`, which means the send path's own
-        `send_outcome_unknown` audit line is NOT written for it. Worth widening the filter, or at
-        least writing down that the audit line is conditional on which way the child died.
   - [ ] **`SendUsingAccount` is written to the user's draft before the identity readback and is
         never restored.** The "Nothing was sent" claims stay true, and the messages now SAY the pin
         may have been rewritten (rows 9 and 10) - but saying so is a smaller fix than restoring it.

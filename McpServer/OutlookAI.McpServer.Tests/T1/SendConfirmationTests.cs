@@ -6,9 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the Phase-5 high-friction send policy (v3.MD D4/L5): the one-time confirm
-/// token store (issue/consume/expiry/binding/single-use/replacement/cap) and the
-/// canonical content hash the token is bound to. Pure logic - no COM, no Outlook.
+/// T1 for what lets `send` send (Q257): the confirm code a preview gives - a fingerprint of the
+/// draft and its content, with no clock and nothing used up - the user's own words a one-call send
+/// carries into the audit log, and the canonical content hash the code is bound to. Pure logic - no
+/// COM, no Outlook. Until Q257 this class pinned a token store with a 120-second life.
 /// </summary>
 public sealed class SendConfirmationTests
 {
@@ -17,164 +18,134 @@ public sealed class SendConfirmationTests
     private const string HashA = "aaaa1111";
     private const string HashB = "bbbb2222";
 
-    // ------------------------------------------------------------------ token store
+    // ------------------------------------------------------------------ the confirm code (Q257)
 
     [Fact]
-    public void Issue_ReturnsPrefixedUnpredictableTokens()
+    public void TheCode_IsTheDraftsFingerprint_SameEveryTime_AndShapedAsAConfirmCode()
     {
-        var store = new SendConfirmationTokens();
+        string first = SendApproval.CodeFor(DraftA, HashA);
 
-        string t1 = store.Issue(DraftA, HashA);
-        string t2 = store.Issue(DraftB, HashB);
-
-        Assert.StartsWith("confirm-", t1, StringComparison.Ordinal);
-        Assert.Equal("confirm-".Length + 32, t1.Length);
-        Assert.NotEqual(t1, t2);
+        Assert.Matches("^confirm-[0-9a-f]{8}-[0-9a-f]{16}$", first);
+        Assert.Equal(first, SendApproval.CodeFor(DraftA, HashA));
+        Assert.Equal(first, SendApproval.CodeFor(" " + DraftA.ToLowerInvariant() + " ", HashA));
+        Assert.NotEqual(first, SendApproval.CodeFor(DraftB, HashA));
+        Assert.NotEqual(first, SendApproval.CodeFor(DraftA, HashB));
     }
 
     [Fact]
-    public void Consume_ValidToken_ExactlyOnce()
+    public void TheCode_IsPinnedForOneDraft()
     {
-        var store = new SendConfirmationTokens();
-        string token = store.Issue(DraftA, HashA);
-
-        Assert.Equal(SendTokenDecision.Valid, store.Consume(token, DraftA, HashA));
-
-        // SINGLE-USE: the same token never validates twice.
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(token, DraftA, HashA));
-        Assert.Equal(0, store.PendingCount);
+        // Worked out outside OutlookAI: "confirm-", the first 8 hex of SHA-256("draft|" + the EntryID in
+        // upper case), "-", and the first 16 hex of SHA-256("content|" + that EntryID + "|" + the content
+        // hash). A code a preview gave must still fit after the server is updated or restarted, so the
+        // recipe may not drift.
+        Assert.Equal("confirm-2e451b45-6ec72730904916dd", SendApproval.CodeFor(DraftA, HashA));
     }
 
     [Fact]
-    public void Consume_IsCaseInsensitiveOnEntryId_ButNotOnHash()
+    public void TheCode_FitsTheDraftItWasGivenFor_AsItIs_InAnyCase()
     {
-        var store = new SendConfirmationTokens();
-        string token = store.Issue(DraftA.ToUpperInvariant(), "abcdef");
+        string code = SendApproval.CodeFor(DraftA, HashA);
 
-        Assert.Equal(SendTokenDecision.Valid, store.Consume(token, DraftA.ToLowerInvariant(), "abcdef"));
+        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(code, DraftA, HashA));
+        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(" " + code.ToUpperInvariant() + " ", DraftA.ToLowerInvariant(), HashA));
+
+        // No clock and nothing used up: it fits as often as it is checked, until the draft changes or is sent.
+        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(code, DraftA, HashA));
     }
 
     [Fact]
-    public void Consume_WrongDraft_RefusesAndBurnsTheToken()
+    public void TheCode_OfADraftThatChangedSince_IsToldApartFromAnotherDraftsCode()
     {
-        var store = new SendConfirmationTokens();
-        string token = store.Issue(DraftA, HashA);
+        string code = SendApproval.CodeFor(DraftA, HashA);
 
-        // Bound to draft id: using it on another draft refuses...
-        Assert.Equal(SendTokenDecision.DraftMismatch, store.Consume(token, DraftB, HashA));
+        Assert.Equal(SendCodeFit.DraftChanged, SendApproval.Check(code, DraftA, HashB));
+        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftB, HashA));
+        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftB, HashB));
+    }
 
-        // ...and BURNS it - even the originally-bound draft cannot use it anymore.
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(token, DraftA, HashA));
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("confirm-doesnotexist")]
+    [InlineData("confirm-ffffffff-ffffffffffffffff")]
+    [InlineData("confirm-0123456789abcdef0123456789abcdef")] // a random token as send gave until Q257
+    [InlineData("yes")]
+    public void AnythingElse_IsNotACodeForThisDraft(string? code)
+    {
+        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftA, HashA));
     }
 
     [Fact]
-    public void Consume_ChangedContent_RefusesAndBurnsTheToken()
+    public void TheCode_NeedsADraftAndItsContent()
     {
-        var store = new SendConfirmationTokens();
-        string token = store.Issue(DraftA, HashA);
+        Assert.Throws<ArgumentException>(() => SendApproval.CodeFor(" ", HashA));
+        Assert.Throws<ArgumentException>(() => SendApproval.CodeFor(DraftA, " "));
+    }
 
-        // Bound to content hash: a modified draft invalidates the token.
-        Assert.Equal(SendTokenDecision.ContentChanged, store.Consume(token, DraftA, HashB));
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(token, DraftA, HashA));
+    // ------------------------------------------------------------------ the user's own words (Q257)
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  \r\n\t ")]
+    [InlineData("\u0007\u200B")]
+    public void BlankWords_AreNoDirection(string? words)
+    {
+        Assert.Null(SendApproval.NormaliseUserDirection(words));
     }
 
     [Fact]
-    public void Consume_UnknownOrBlankToken_Refuses()
+    public void TheWords_AreKeptOnOneLine_AsTheUserWroteThem()
     {
-        var store = new SendConfirmationTokens();
+        Assert.Equal(
+            "Send it yourself when it is done, don't ask me.",
+            SendApproval.NormaliseUserDirection("  Send it yourself when it is done, don't ask me.\r\n"));
 
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume("confirm-doesnotexist", DraftA, HashA));
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume("", DraftA, HashA));
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume("   ", DraftA, HashA));
+        // A quote of several lines, as a model passes it on, becomes one line the audit log can hold.
+        Assert.Equal(
+            "\"Write to the supplier and send it. Do not ask me first.\" - the user, this morning",
+            SendApproval.NormaliseUserDirection("\"Write to the supplier and send it.\r\nDo not ask me first.\"\n\t- the user, this morning"));
+
+        // Words in another language stay as they are.
+        Assert.Equal("Stuur hem zelf, vraag het me niet.", SendApproval.NormaliseUserDirection("Stuur hem zelf, vraag het me niet."));
     }
 
     [Fact]
-    public void Consume_ExpiredToken_Refuses()
+    public void ControlAndInvisibleCharacters_AreLeftOut()
     {
-        DateTime now = new DateTime(2026, 7, 23, 12, 0, 0, DateTimeKind.Utc);
-        var store = new SendConfirmationTokens(TimeSpan.FromSeconds(120), () => now);
-        string token = store.Issue(DraftA, HashA);
-
-        now = now.AddSeconds(121);
-        Assert.Equal(SendTokenDecision.Expired, store.Consume(token, DraftA, HashA));
-
-        // Expired = burned, like every other consumption.
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(token, DraftA, HashA));
+        // Escape sequences, a bell, a zero-width space, a byte-order mark and a right-to-left override: none
+        // is something the user wrote, and each could make the audit log show the words differently.
+        Assert.Equal(
+            "send it yourself",
+            SendApproval.NormaliseUserDirection("\u001bsend\u0007 it\u200B \uFEFFyour\u202Eself"));
     }
 
     [Fact]
-    public void Consume_JustInsideTtl_StillValid()
+    public void LongWords_AreCut_AtTheCap_WithAMark()
     {
-        DateTime now = new DateTime(2026, 7, 23, 12, 0, 0, DateTimeKind.Utc);
-        var store = new SendConfirmationTokens(TimeSpan.FromSeconds(120), () => now);
-        string token = store.Issue(DraftA, HashA);
+        string words = new string('a', SendApproval.UserDirectionMaxChars + 100);
 
-        now = now.AddSeconds(119);
-        Assert.Equal(SendTokenDecision.Valid, store.Consume(token, DraftA, HashA));
+        string kept = SendApproval.NormaliseUserDirection(words)!;
+
+        Assert.Equal(SendApproval.UserDirectionMaxChars, kept.Length);
+        Assert.EndsWith("...", kept, StringComparison.Ordinal);
+        Assert.Equal(500, SendApproval.UserDirectionMaxChars);
     }
 
     [Fact]
-    public void Issue_ReplacesPendingTokenForTheSameDraft()
+    public void TheCut_NeverSplitsACharacterInTwo()
     {
-        var store = new SendConfirmationTokens();
-        string first = store.Issue(DraftA, HashA);
-        string second = store.Issue(DraftA, HashA);
+        // A character outside the Basic Multilingual Plane is two UTF-16 units; cutting between them would
+        // leave half a character in the log.
+        string words = new string('a', SendApproval.UserDirectionMaxChars - 4) + "\U0001F600" + new string('b', 50);
 
-        // Only the newest token per draft is live.
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(first, DraftA, HashA));
-        Assert.Equal(SendTokenDecision.Valid, store.Consume(second, DraftA, HashA));
-    }
+        string kept = SendApproval.NormaliseUserDirection(words)!;
 
-    [Fact]
-    public void Issue_PrunesExpired_AndCapsPendingTokens()
-    {
-        DateTime now = new DateTime(2026, 7, 23, 12, 0, 0, DateTimeKind.Utc);
-        var store = new SendConfirmationTokens(TimeSpan.FromSeconds(60), () => now);
-        store.Issue(DraftA, HashA);
-        Assert.Equal(1, store.PendingCount);
-
-        // Expired entries are pruned on the next issue.
-        now = now.AddSeconds(61);
-        store.Issue(DraftB, HashB);
-        Assert.Equal(1, store.PendingCount);
-
-        // Hard cap: distinct drafts never accumulate beyond the bound.
-        for (int i = 0; i < 40; i++)
-        {
-            store.Issue("draft" + i.ToString("D4"), HashA);
-        }
-
-        Assert.True(store.PendingCount <= 32, "pending token store must stay bounded");
-    }
-
-    [Fact]
-    public void Issue_ValidatesArguments()
-    {
-        var store = new SendConfirmationTokens();
-
-        Assert.Throws<ArgumentException>(() => store.Issue(" ", HashA));
-        Assert.Throws<ArgumentException>(() => store.Issue(DraftA, " "));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SendConfirmationTokens(TimeSpan.Zero));
-    }
-
-    [Fact]
-    public void Invalidate_RemovesPendingToken()
-    {
-        var store = new SendConfirmationTokens();
-        string token = store.Issue(DraftA, HashA);
-
-        store.Invalidate(token);
-
-        Assert.Equal(SendTokenDecision.UnknownOrUsed, store.Consume(token, DraftA, HashA));
-        Assert.Equal(0, store.PendingCount);
-    }
-
-    [Fact]
-    public void DefaultTimeToLive_IsShort()
-    {
-        // D4: the token must expire QUICKLY - pin the product default.
-        Assert.Equal(TimeSpan.FromSeconds(120), SendConfirmationTokens.DefaultTimeToLive);
-        Assert.Equal(TimeSpan.FromSeconds(120), new SendConfirmationTokens().TimeToLive);
+        Assert.True(kept.Length <= SendApproval.UserDirectionMaxChars);
+        Assert.EndsWith("a...", kept, StringComparison.Ordinal);
+        Assert.False(kept.Any(char.IsSurrogate), "The cut left half a character: " + kept);
     }
 
     // ------------------------------------------------------------------ content hash
@@ -269,7 +240,7 @@ public sealed class SendConfirmationTests
     private static ComAttachmentInfo Att(int index, string name, long size) => new(index, name, size);
 
     [Fact]
-    public void Hash_ChangesWhenAnAttachmentIsAdded_SoAPendingTokenIsInvalidated()
+    public void Hash_ChangesWhenAnAttachmentIsAdded_SoAGivenCodeNoLongerFits()
     {
         var recipients = new[] { To("a@example.com") };
         string withoutFile = SendContentHash.Compute("S", recipients, "b", null, null, null);
@@ -334,8 +305,8 @@ public sealed class SendConfirmationTests
     {
         // WHY THIS EXISTS (D46/C3): Outlook derives MailItem.Body from HTMLBody, and that
         // derivation is lossy - retargeting a hyperlink while its visible label stays put
-        // leaves the plain text byte-identical. Without the HTML digest a confirm token
-        // would survive exactly that edit.
+        // leaves the plain text byte-identical. Without the HTML digest a confirm
+        // code would survive exactly that edit.
         var recipients = new[] { To("a@example.com") };
         const string PlainBody = "Click here to pay.";
         string honest = SendContentHash.DigestHtml("<p>Click <a href=\"https://bank.example/pay\">here</a> to pay.</p>")!;
@@ -363,8 +334,8 @@ public sealed class SendConfirmationTests
     [Fact]
     public void SendRefusedException_CarriesReasonCode()
     {
-        var ex = new SendRefusedException("token_expired", "msg");
-        Assert.Equal("token_expired", ex.Reason);
+        var ex = new SendRefusedException("draft_changed", "msg");
+        Assert.Equal("draft_changed", ex.Reason);
         Assert.Equal("msg", ex.Message);
     }
 }

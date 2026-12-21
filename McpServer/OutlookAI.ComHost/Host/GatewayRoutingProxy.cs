@@ -64,10 +64,10 @@ namespace OutlookAI.ComHost.Host
             // It became load-bearing on 2026-08-18. Until the unwrap fix above, the rebuild
             // had never once fired inside this process - every call arrived wrapped, so the
             // filter never matched. Restoring it also restored a re-run of whatever the call
-            // was, and one of the things on this contract is TrySendDraft, whose confirm
-            // token is consumed on the parent before the call is ever sent. A re-run after
-            // RPC_S_CALL_FAILED - the HRESULT that means the call MAY ALREADY have executed -
-            // would therefore have sent a second copy with nothing left to stop it.
+            // was, and one of the things on this contract is TrySendDraft, whose approval -
+            // the confirm code or the user's words - is checked on the parent before the call
+            // is ever sent. A re-run after RPC_S_CALL_FAILED - the HRESULT that means the call
+            // MAY ALREADY have executed - would therefore have sent a second copy past it.
             ComSessionRecovery recovery = ComSessionOperations.IsRetryable(targetMethod.Name)
                 ? ComSessionRecovery.RebuildOnce
                 : ComSessionRecovery.None;

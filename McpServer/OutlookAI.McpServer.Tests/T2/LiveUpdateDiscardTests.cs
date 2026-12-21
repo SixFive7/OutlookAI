@@ -25,8 +25,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// firing first.
 /// </para>
 /// <para>
-/// <b>C3 attachments</b> proves the security interlock end to end: a send token issued
-/// for a draft is invalidated by attaching a file to it.
+/// <b>C3 attachments</b> proves the security interlock end to end: a send confirm code
+/// given for a draft no longer fits once a file is attached to it.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -692,7 +692,7 @@ public sealed class LiveUpdateDiscardTests
 
             // THE FINDING: the plain text is what a body-only hash would have seen. If it
             // is identical here, the HTML digest is the ONLY thing standing between an
-            // agent-supplied link swap and a still-valid confirm token.
+            // agent-supplied link swap and a confirm code that still fits.
             Assert.NotEqual(baseline, afterMarkupEdit);
         }
         finally

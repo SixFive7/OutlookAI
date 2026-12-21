@@ -19,10 +19,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// (0x800706BE) - the HRESULT whose documented meaning is that the call MAY OR MAY NOT have
 /// executed. A re-run is therefore a possible second execution. On 2026-08-18 the wrapper
 /// fix (<c>GatewayRoutingProxy</c>) made that rebuild reachable inside the COM host for the
-/// first time, and <c>TrySendDraft</c> is on the same contract, reached the same way. Its
-/// confirm token is consumed on the PARENT before the call is sent, so on a re-run none of
-/// the send guards - two-step token, content hash, identity check - is still standing. A
-/// duplicate send cannot be recalled.
+/// first time, and <c>TrySendDraft</c> is on the same contract, reached the same way. Until
+/// Q257 its confirm token was used up on the PARENT before the call was sent, so on a re-run
+/// none of the send guards was still standing; the in-STA checks would now run again, but a
+/// call that may already have sent is still never repeated for it. A duplicate send cannot
+/// be recalled.
 /// </para>
 /// <para>
 /// Two levels are pinned, because either alone would rot. The TABLE must cover the contract

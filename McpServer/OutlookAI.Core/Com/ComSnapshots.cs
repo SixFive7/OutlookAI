@@ -1766,7 +1766,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Attachments currently on the draft - a content-hash input since D46, so a file
-        /// added or removed after a confirm token was issued invalidates that token.
+        /// added or removed after a confirm code was given makes that code no longer fit.
         /// </summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
 
