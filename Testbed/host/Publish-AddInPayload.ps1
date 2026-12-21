@@ -338,7 +338,7 @@ $DeveloperVersion = '99.99.99.0'
 $ServerExecutables = @('OutlookAI.McpServer.exe', 'OutlookAI.ComHost.exe')
 # The helper Installer.iss runs from {app}\RuntimeSetup to set up the server's runtime (Q172).
 $RuntimeSetupExecutable = 'OutlookAI.RuntimeSetup.exe'
-# Where in OutlookAI's folder the packages' own notice files go, as the packages ship them (Q248 (a)).
+# Where in OutlookAI's folder the packages' own notice files go, as the packages ship them (Q218 (a)).
 $PackageNoticesFolder = 'package-notices'
 
 # The one registry key whose change is always a failure, never a warning: it is what makes the
@@ -450,7 +450,7 @@ function Test-ForeignProgramFile {
 }
 
 # The files the list does not name, each in the form the list would give it: the program files of
-# other makers, and the packages' own notice files copied under package-notices\ (Q248 (a)).
+# other makers, and the packages' own notice files copied under package-notices\ (Q218 (a)).
 function Get-UnnoticedPayloadFiles {
     param([string[]] $RelativePaths, [string] $NoticesText)
     $missing = @()
@@ -472,10 +472,9 @@ function Test-InstallerCarriesNotices {
 
 # A package's own notice of the other people's code it may hold - THIRD-PARTY-NOTICES.TXT in
 # Microsoft's packages - which NuGet leaves in the package cache and no build copies into its output.
-# Setup carries each one as the package ships it, under package-notices\ (Q248 (a), decided
-# 2026-12-15 on the maintainer's behalf: the part of Q218 (a) the licences alone left open). Copied
-# at build time, never committed: they hold other people's e-mail addresses, which
-# Tools/Checks/check-personal-data.ps1 keeps out of this repository.
+# Setup carries each one as the package ships it, under package-notices\ (Q218 (a); how, by the
+# coordinator's decision of 2026-12-15). Copied at build time, never committed: they hold other
+# people's e-mail addresses, which Tools/Checks/check-personal-data.ps1 keeps out of this repository.
 function Test-PackageNoticeFileName {
     param([string] $Name)
     return [bool]($Name -match '^third-?party-?notices(\.txt|\.md)?$')
@@ -850,13 +849,14 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'OutlookAI''s own deployment copies need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\OutlookAI.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\OutlookAI.Core.dll.deploy') -NoticesText '').Count
     $realNotices = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'THIRD-PARTY-NOTICES.txt'))
     Assert-SelfTestEqual 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\System.Reflection.DispatchProxy.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
+    Assert-SelfTestEqual 'and RegisterAI at the release this script pins, in the list and in the text under it' 'True|True' ('{0}|{1}' -f [regex]::IsMatch($realNotices, ('(?m)^  RegisterAI\\RegisterAI\.exe +RegisterAI ' + [regex]::Escape($RegisterAiVersion) + ' ')), $realNotices.Contains("release $RegisterAiVersion of"))
     Assert-SelfTestEqual 'an installer that puts the notices in OutlookAI''s folder is held to them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
     Assert-SelfTestEqual 'one from before Q218 (a), which does not, is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'nor is one whose line for them is commented out' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`n; Source: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'the repository''s Installer.iss puts them there' $true (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'))))
 
     Write-Host ''
-    Write-Host '== the packages'' own notices, copied as they ship (Q248 (a)) =='
+    Write-Host '== the packages'' own notices, copied as they ship (Q218 (a)) =='
     Assert-SelfTestEqual 'a package''s THIRD-PARTY-NOTICES.TXT is its notice file, in any case' 'True|True|True' ('{0}|{1}|{2}' -f (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT'), (Test-PackageNoticeFileName 'ThirdPartyNotices.txt'), (Test-PackageNoticeFileName 'third-party-notices.md'))
     Assert-SelfTestEqual 'its licence is not, nor a name that only starts so' 'False|False' ('{0}|{1}' -f (Test-PackageNoticeFileName 'LICENSE.TXT'), (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT.bak'))
     Assert-SelfTestEqual 'a package built from a GitHub tree is named after the tree and its commit' 'dotnet-dotnet-297acf9.txt' (Get-NoticeCopyName -PackageId 'Microsoft.Extensions.Hosting' -Version '11.0.0' -RepositoryUrl 'https://github.com/dotnet/dotnet' -Commit '297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f')
@@ -1402,7 +1402,7 @@ if (-not $carriesNotices) {
 }
 else {
     $publishRoot = Join-Path $sourceDir 'publish'
-    # The packages' own notices (Q248 (a)): each distinct one, byte for byte, from the package cache
+    # The packages' own notices (Q218 (a)): each distinct one, byte for byte, from the package cache
     # this build restored from - found through the restore records the builds above left.
     $assetsRecords = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter 'project.assets.json' |
         Where-Object { -not $_.FullName.StartsWith($publishRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) } |
@@ -1410,7 +1410,7 @@ else {
     $programNames = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | Where-Object { Test-ForeignProgramFile -RelativePath $_.Name } |
         ForEach-Object { $_.Name -replace '\.deploy$', '' } | Sort-Object -Unique)
     $plan = Get-NoticeCopyPlan -Notices @(Get-PackageNotices -AssetsRecords $assetsRecords -FileNames $programNames)
-    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + ' (Q248 (a)).') }
+    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + ' (Q218 (a)).') }
     $noticesOut = Join-Path $publishRoot $PackageNoticesFolder
     foreach ($c in $plan.Copies) {
         New-Item -ItemType Directory -Force -Path $noticesOut | Out-Null
@@ -1422,7 +1422,7 @@ else {
     $payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
     $unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
     if ($unnoticed.Count -gt 0) {
-        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full (Q218 (a)), a package's own notice with the packages that carry it (Q248 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
     }
     $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
     Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there"

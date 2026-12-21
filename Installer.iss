@@ -82,7 +82,7 @@ Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 ; Testbed/host/Publish-AddInPayload.ps1, which builds the release's installer and the testbed's,
 ; refuses a program file in the payload that THIRD-PARTY-NOTICES.txt does not name. It also copies
 ; the notices of other people's code that the packages carry, as they ship them, from the package
-; cache into publish\package-notices, which the publish\* line above installs (Q248 (a)).
+; cache into publish\package-notices, which the publish\* line above installs.
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 

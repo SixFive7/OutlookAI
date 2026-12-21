@@ -466,22 +466,27 @@ published under the MIT License and stay under it.
   OutlookAI's folder now holds `LICENSE.txt`, OutlookAI's own terms, and `THIRD-PARTY-NOTICES.txt`
   (Q218 (a), decided by the maintainer 2026-12-15). Until now the installer carried neither, and a
   NuGet package's licence stays in the package cache of the computer that built the release. The
-  notices name every file setup installs that OutlookAI did not build, 38 in all with the add-in's
-  deployment copies of three of them, by its place in the folder and with what it comes from: the
-  MCP C# SDK's two packages, under Apache-2.0, whose licence also covers MIT and CC-BY-4.0 parts,
-  and is reproduced whole; 26 of Microsoft's .NET packages under the MIT License, both copyright
-  lines reproduced; RegisterAI 0.3.0, the registrar setup runs for the ChatGPT app (Q246), whose
-  licence travels inside the program as `RegisterAI.exe license`; and three files from Visual
-  Studio's Office tools. Each licence text is the one the commit named in its package's .nuspec
-  published, with its size and SHA-256. 25 of the packages also carry Microsoft's notice of the code
-  in .NET that comes from others, THIRD-PARTY-NOTICES.TXT, which holds other people's e-mail
-  addresses and so is not kept here: every build of the installer copies those files from its
-  package cache into `package-notices`, as the packages ship them, one copy per distinct file, two
-  in all (Q248 (a), decided 2026-12-15). Every build of the installer, the release's included, reads
-  the payload first and refuses a program file of another maker, or a copied notice, that the
-  notices do not name, so a package that arrives later cannot ship without its licence; a testbed
-  build of an older commit, whose installer carries no notices, skips that check.
-  `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that install the files.
+  notices name every program file the installer carries for that folder that OutlookAI did not
+  build, 38 in all with the add-in's deployment copies of three of them, by its place in the folder
+  and with what it comes from: the MCP C# SDK's two packages, under Apache-2.0, whose licence also
+  covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's .NET packages under the
+  MIT License, both copyright lines reproduced; RegisterAI 0.3.0, which keeps the mail server
+  registered in Claude Code and the ChatGPT app (Q246, Q250, Q252), whose licence travels inside the
+  program as `RegisterAI.exe license`; and three files from Visual Studio's Office tools. They also
+  say what that list cannot: the server's two .exe files are the .NET SDK's starter program with
+  OutlookAI's names, setup downloads Microsoft's .NET 11 runtime with its own licence files in it,
+  and the uninstaller is Inno Setup's. Each licence text is the one the commit named in its
+  package's .nuspec published, with its size and SHA-256. 25 of the packages also carry Microsoft's
+  notice of the code in .NET that comes from others, THIRD-PARTY-NOTICES.TXT, which holds other
+  people's e-mail addresses and so is not kept here: every build of the installer copies those files
+  from its package cache into `package-notices`, as the packages ship them, one copy per distinct
+  file, two in all, as the coordinator decided on 2026-12-15. Every build of the installer, the
+  release's included, reads the payload first and refuses a program file of another maker, or a
+  copied notice, that the notices do not name, so a package that arrives later cannot ship without
+  its licence; a testbed build of an older commit, whose installer carries no notices, skips that
+  check. The build script's self-test holds the RegisterAI release the notices name to the one the
+  installer carries, and `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that
+  install the files.
 
 - ✅ **A build fails on any file write, search query or program start outside a vetted wrapper (Q173 (b)).**
   CodeQL followed untrusted input to such calls at release until it left with the licence change,
@@ -1460,7 +1465,8 @@ published under the MIT License and stay under it.
   left: measured with git blame on 2026-12-15, 520 of the add-in's 11,836 lines still came from the
   original project's one commit, 330 of them more than a blank line or a lone brace, and all but 79
   of those in the project file, the task pane's designer code and the assembly attributes. None is
-  in the part of OutlookAI.Core the add-in uses.
+  in the part of OutlookAI.Core the add-in uses. Shown those numbers, the maintainer kept the note
+  without the MIT text on 2026-12-21 (Q249 (a)).
 
 - 🔧 **Claude Code is registered by default, through its own command line, and Outlook asks nothing.**
   Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in a
