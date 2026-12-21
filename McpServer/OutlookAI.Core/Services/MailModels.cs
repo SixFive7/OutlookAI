@@ -3299,9 +3299,10 @@ namespace OutlookAI.Core.Services
         public bool Registered { get; set; }
 
         /// <summary>
-        /// Codex only: the approval mode OutlookAI keeps Codex's <c>default_tools_approval_mode</c> line at,
-        /// or <c>unset</c> to keep it out; null when OutlookAI leaves the line as it is. Applied only by a
-        /// RegisterAI that can set it.
+        /// Whether OutlookAI lets the app run its tools without asking - one switch for every app:
+        /// <c>approve</c> where a person turned it on, <c>unset</c> where a person turned it off, and
+        /// <c>default</c> while nobody used it, which is on: RegisterAI approves where the entry says nothing of
+        /// it, and a line somebody wrote there stays. It reaches the apps the installed RegisterAI sets it in.
         /// </summary>
         public string? ToolApproval { get; set; }
     }
@@ -3334,7 +3335,11 @@ namespace OutlookAI.Core.Services
         /// <summary>RegisterAI's advice codes for the entry, or null when there are none.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
 
-        /// <summary>Codex only: the entry's approval line, from a RegisterAI that reads it; null otherwise.</summary>
+        /// <summary>
+        /// Whether the app asks before the entry's tools, in RegisterAI's word: <c>approve</c>, another word as
+        /// it stands, or <c>none</c> where the entry has no line; null where the installed RegisterAI says
+        /// nothing of it - an app it does not set it in, or an entry that is not OutlookAI's.
+        /// </summary>
         public string? ToolApproval { get; set; }
     }
 

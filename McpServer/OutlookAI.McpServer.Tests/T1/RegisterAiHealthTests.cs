@@ -28,7 +28,7 @@ public sealed class RegisterAiHealthTests
         new[]
         {
             new McpClientReading("claude-code", "ours", "${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe", Docs.Server, Docs.ClaudePath, Docs.ClaudeConfig, null, Array.Empty<string>()),
-            new McpClientReading("codex", "ours", Docs.Server, Docs.Server, Docs.CodexPath, Docs.CodexConfig, null, Array.Empty<string>()),
+            new McpClientReading("codex", "ours", Docs.Server, Docs.Server, Docs.CodexPath, Docs.CodexConfig, null, Array.Empty<string>(), "prompt"),
         });
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class RegisterAiHealthTests
         var launch = new McpClientPassReport(McpClientPass.Launch, McpClientOutcome.AlreadyRegistered, null, "Nothing was written.", Docs.Server, null,
             new DateTime(2026, 12, 15, 9, 5, 0, DateTimeKind.Utc));
         var passes = new Dictionary<string, McpClientPassReport?> { [McpClients.Codex] = last, [McpClients.ClaudeCode] = launch };
-        var settings = new McpClientSettings(false, true, "approve", null, null);
+        var settings = new McpClientSettings(false, true, true, null, null);
 
         RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(Reading(), ReadAt, true, false), settings, passes);
 
@@ -55,13 +55,14 @@ public sealed class RegisterAiHealthTests
         Assert.Equal(Docs.Server, codex.Command);
         Assert.Equal(Docs.CodexPath, codex.ClientPath);
         Assert.Null(codex.Advice);
-        Assert.Null(codex.ToolApproval);
+        Assert.Equal("prompt", codex.ToolApproval);
+        Assert.Null(view.Clients!.Single(c => c.Client == "claude-code").ToolApproval);
 
         Assert.Equal(new[] { "claude-code", "codex" }, view.Settings!.Select(s => s.Client));
         Assert.False(view.Settings!.Single(s => s.Client == "claude-code").Registered);
-        Assert.Null(view.Settings!.Single(s => s.Client == "claude-code").ToolApproval);
         Assert.True(view.Settings!.Single(s => s.Client == "codex").Registered);
-        Assert.Equal("approve", view.Settings!.Single(s => s.Client == "codex").ToolApproval);
+        // One switch for every app: each row shows it.
+        Assert.All(view.Settings!, s => Assert.Equal("approve", s.ToolApproval));
 
         Assert.Equal(new[] { "claude-code", "codex" }, view.LastPasses!.Select(p => p.Client));
         RegisterAiPassHealthView codexPass = view.LastPasses!.Single(p => p.Client == "codex");
@@ -81,7 +82,9 @@ public sealed class RegisterAiHealthTests
         Assert.Null(view.Clients);
         Assert.Null(view.LastPasses);
         Assert.All(view.Settings!, s => Assert.True(s.Registered));
-        Assert.All(view.Settings!, s => Assert.Null(s.ToolApproval));
+        Assert.All(view.Settings!, s => Assert.Equal(McpClientSettings.NobodyChose, s.ToolApproval));
+        Assert.All(HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, null, false, true), McpClientSettingsStore.From(null, null, null, 0), NoPasses).Settings!,
+            s => Assert.Equal("unset", s.ToolApproval));
     }
 
     /// <summary>The coordinator's rule of 2026-12-15: nothing older than ten minutes is shown as what an app holds.</summary>
