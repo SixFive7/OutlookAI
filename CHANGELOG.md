@@ -2958,8 +2958,6 @@ published under the MIT License and stay under it.
 
 ### Removed
 
-- 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
-
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
   came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). What OutlookAI keeps
@@ -2967,7 +2965,7 @@ published under the MIT License and stay under it.
   `registration.registerAi.lastPasses`, which also takes the place of `codexLastPass`; and
   `registration.registeredCommand` now reads the file RegisterAI writes.
 
-- 🗑️ **The add-in no longer runs a Claude Code session every time Outlook starts (Q182).**
+- 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
   Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
   server makes for an agent included, in system32 when Outlook was started over COM, and the process
   did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later.
