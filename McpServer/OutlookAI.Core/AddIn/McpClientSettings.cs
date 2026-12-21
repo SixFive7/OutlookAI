@@ -101,12 +101,25 @@ namespace OutlookAI.Core.AddIn
         public const bool ToolsWithoutAsking = true;
 
         /// <summary>
-        /// How long Codex waits for the mail server to start: its answer to <c>initialize</c>, in seconds.
+        /// How long Codex waits for the mail server to start - its answer to <c>initialize</c> - in seconds: the
+        /// maintainer's answer to Q251, (b) 60 s, against Codex's own 30 s, after which it gives a start up and
+        /// tries once more (measured by the BrowserAI chat at codex-cli 0.178.0-alpha.5). The server's start
+        /// waits on nothing: Outlook, the helper that talks to it and the search index are first touched by a
+        /// tool call. A start through <c>initialize</c> took 0.42 to 0.45 s warm on the build VM and 3.1 s the
+        /// first time, so 60 s leaves a slow PC's first start room. Written only where the entry has less.
         /// </summary>
         public const int CodexStartupTimeoutSeconds = 60;
 
         /// <summary>
-        /// How long Codex waits for one tool call of OutlookAI's, in seconds.
+        /// How long Codex waits for one tool call of OutlookAI's, in seconds: the maintainer's answer to Q251,
+        /// (b) 700 s, against Codex's own 300 s, which cut off a call answered after 330 s (measured by the
+        /// BrowserAI chat at codex-cli 0.178.0-alpha.5; with 700 s the same call came back). It covers the
+        /// longest single wait one call can have: a full scan's deadline, 615 s
+        /// (<c>ComOperationBudgets.ExhaustiveScanDeadlineMs</c>), after waiting behind a start of the helper
+        /// that talks to Outlook and starting it again, up to 30 s each (<c>HandshakeBudgetMs</c>) - 675 s. It
+        /// does not cover a whole call whose steps each run to their limit: nothing bounds one, and then 14 of
+        /// the 24 tools pass 700 s (<c>TODO.md</c>, one deadline per call, with Q253's design). T1
+        /// <c>McpClientSettingsTests</c> holds it above those budgets. Written only where the entry has less.
         /// </summary>
         public const int CodexToolTimeoutSeconds = 700;
     }

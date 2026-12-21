@@ -314,12 +314,12 @@ $VstoRuntimeSource = 'https://download.microsoft.com/download/5/d/2/5d24f8f8-efb
 # RegisterAI, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as browserai"):
 # setup's helper runs it to register the mail server in the ChatGPT app's Codex. Staged media like the
 # VSTO runtime - never downloaded by a build - at the version and SHA-256 its release's own SHA256SUMS
-# lists, which GitHub's asset digest and the file itself matched on 2026-12-15 (Testbed/MEDIA.md). A new
+# lists, which GitHub's asset digest and the file itself matched on 2026-12-21 (Testbed/MEDIA.md). A new
 # version is a deliberate edit of these four values from that release's SHA256SUMS.
-$RegisterAiVersion = '0.3.0'
-$RegisterAiSha256  = '4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D'
-$RegisterAiBytes   = 2765824
-$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.3.0/RegisterAI.exe'
+$RegisterAiVersion = '0.4.0'
+$RegisterAiSha256  = 'ABB2E0564E16D8103088AAF5A8E789A9FCCC48A1001B6FEEB2868D12FB731994'
+$RegisterAiBytes   = 3100160
+$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.4.0/RegisterAI.exe'
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
 # RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
 $RegisterAiPublishFolder = 'RegisterAI'

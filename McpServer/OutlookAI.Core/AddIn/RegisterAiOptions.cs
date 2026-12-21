@@ -7,10 +7,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// WHAT OUTLOOKAI ASKS FOR ON AN ENTRY BESIDE ITS COMMAND, through RegisterAI, in one place: that the app
     /// runs OutlookAI's tools without asking, in every app, and Codex's two timeouts. The form is RegisterAI
-    /// 0.4.0's, as the chat that builds it confirmed it on 2026-12-21. RegisterAI 0.3.0, which this OutlookAI
-    /// carries, has none of it and refuses a command line it does not know, so an option goes only to a
-    /// RegisterAI that takes it (<see cref="TakenBy"/>). Moving to the release is the pin in
-    /// <c>Testbed/host/Publish-AddInPayload.ps1</c> and <c>Testbed/MEDIA.md</c>.
+    /// 0.4.0's, released 2026-12-21, which this OutlookAI carries, pinned in
+    /// <c>Testbed/host/Publish-AddInPayload.ps1</c> and <c>Testbed/MEDIA.md</c>. RegisterAI 0.3.0, which
+    /// OutlookAI carried before it, has none of it and refuses a command line it does not know, so an option
+    /// goes only to a RegisterAI that takes it (<see cref="TakenBy"/>).
     /// <para>
     /// <b>The approval is one question, the same for every app.</b> Every entry RegisterAI reads carries the
     /// member <see cref="ToolApprovalMember"/>: <c>approve</c>, another word as it stands, <c>none</c> where the
