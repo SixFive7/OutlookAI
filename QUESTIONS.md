@@ -369,14 +369,15 @@ spelling".** See the decision log below.
 
 ## Decision log
 
-### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254 and Q257; Q256 open
+### 2026-12-21 - the maintainer's answers to Q223, Q248, Q249, Q251, Q253, Q254, Q256 and Q257
 
-**What this is.** Six questions stood open after the entries of 2026-12-15. On 2026-12-21 the
-maintainer answered them, in the coordinating chat; his words are quoted word for word. The questions
-as he saw them, each with its primer, options and recommendation, are in
-`.work\open-questions-2026-12-15.md` of his checkout, which is gitignored; the letters below are that
-file's. Q223 and Q248 he answered with new work in place of a letter, and what it finds comes back to
-him under the same numbers where a real choice is left. Q256 is open.
+**What this is.** Seven questions stood open after the entries of 2026-12-15, and Q257 came up on
+2026-12-21. That day the maintainer answered all eight in the coordinating chat; his words are quoted
+word for word. The questions as he saw them, each with its primer, options and recommendation, are in
+`.work\open-questions-2026-12-15.as-of-2026-12-16.md` and `.work\question-257-closed-2026-12-21.md` of
+his checkout, which is gitignored; the letters below are those files'. Q223 and Q248 he answered with
+new work in place of a letter, and what it finds comes back to him under the same numbers where a real
+choice is left.
 
 - **Q223 - the one compose window per Outlook start that still shows.** Its measurement (b) had shown a
   real loss: under Windows' default foreground lock of 200 s, in 1 of the 12 first drafts made more than
@@ -432,10 +433,17 @@ him under the same numbers where a real choice is left. Q256 is open.
   itself, from 0.4.0: it writes `default_tools_approval_mode = "approve"` where an entry in Codex has no
   such line, and a line somebody set by hand stays. OutlookAI passes the option only once a person has
   used the switch on its ChatGPT tab.
-- **Q257 - whether `send` keeps a prompt of its own on other people's PCs.** It was put to him three
-  minutes after he typed the words above, which name all tools and OutlookAI, so they are read as its
-  answer: no, nothing asks, sending included, as on his own PC since 2026-12-15. He has been told that
-  they are read that way, and `257 a` brings the prompt back.
+- **Q257 - whether `send` keeps a prompt of its own on other people's PCs.** Options: (a) ChatGPT asks
+  before a mail is sent, everything else runs - recommended; (b) nothing asks; (c) a window of OutlookAI's
+  own before a mail goes out, in every app. **His answer, none of the three:** *"The MCP server
+  instructions should cleary state that the user needs to be asked as a strong steering instruction. But if
+  the user gives explicit directions to the llm that it should mail something autonomously upfront then it
+  should never be blocked on something mechanical."* So the server's instructions and the `send` tool tell
+  the model to show the mail and ask first, and no approval setting, window or code stands in the way of a
+  mail the user has told it to send by itself. **The coordinator's reading for the build:** today's
+  one-time code, which refuses every first call and runs out after two minutes, stays only for a mail the
+  user has not spoken about yet, without the clock; with the user's own words for it, one call sends, and
+  the audit log keeps those words. Stream T.
 - **Q253 - mail Windows Search has not indexed yet, in a full scan.** On a store with Instant Search the
   scan's word matching is answered by the index (`Docs/completeness-gaps.md`, F6). Options: (a) always
   the store's own matching, 5 to 9 minutes on a folder of 88,037 items; (b) that matching for recent mail
@@ -446,8 +454,9 @@ him under the same numbers where a real choice is left. Q256 is open.
   limit runs and reports is measured and designed before it is built. Stream K2.
 - **Q254 - the copy of Python that a throwaway test step downloaded into a work folder.** **His answer:
   (b)**, delete it now. Done the same day: that one folder, checked gone.
-- **Q256 - whether an agent finds out why Outlook's handle count grows with every OutlookAI call. Open.**
-  He did not answer it on 2026-12-21, and it stays with him; `TODO.md` holds the item.
+- **Q256 - whether an agent finds out why Outlook's handle count grows with every OutlookAI call.**
+  Options: (a) measure the growth per tool on the test machines, with and without the add-in, and fix it if
+  OutlookAI causes it - recommended; (b) nothing now. **His answer: (a).** Stream H; `TODO.md` holds the item.
 
 ### 2026-12-15 - the maintainer's answer to Q250 and Q252: registration follows OutlookAI Settings
 
