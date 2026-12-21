@@ -441,14 +441,6 @@
   which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
   or with a Word that OutlookAI starts itself.
 
-- [ ] **Let the count tripwire's census read a table date by its column spelling too.**
-  `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every
-  value as UTC; Q11's measurement (2026-10-03) showed the explicit `ReceivedTime` column - the census's
-  first spelling - reports LOCAL time. The census only compares its own readings with each other, so
-  the fingerprints stay consistent and nothing is mis-judged; only the instant it would print beside a
-  departed item is off by the UTC offset. Pass the spelling (`CensusColumnMap` knows the index, the
-  names list the spelling) when the census is next touched.
-
 - [ ] **Measure which store-hash input - and which name - a cached Exchange store is filed under
   (Q113 (b)), then remove the one open exception.** Every store that is not Exchange is now matched to
   the search index by its own name AND hash, never by a guess (Q113 (a), `McpServer/README.md`

@@ -30,13 +30,15 @@ public sealed class CensusIdentityBudgetTests
     }
 
     [Fact]
-    public void TheSizeBudgetsDidNotMoveWhenTheClockArrived()
+    public void TheSizeBudgetsAreTheOnesQ9bDecided()
     {
-        // 500/3,000/4x decide what the guard PROVES (which folders can be compared item by
-        // item at all), and moving them is the maintainer's call rather than a side effect of
-        // making the census affordable. The time budget was added beside them, not instead.
-        Assert.Equal(500, CensusIdentityPlan.DefaultPerFolderLimit);
-        Assert.Equal(3_000, CensusIdentityPlan.DefaultPerStoreItemBudget);
+        // The size budgets decide what the guard PROVES (which folders can be compared item by
+        // item at all), so moving them is a decision rather than a side effect of making the
+        // census affordable. They did not move when the clock arrived beside them (2026-08-24);
+        // they moved from 500 and 3,000 on 2026-12-21, when the root chat decided QUESTIONS.md's
+        // Q9 on the maintainer's behalf as option (b). The headroom did not move.
+        Assert.Equal(5_000, CensusIdentityPlan.DefaultPerFolderLimit);
+        Assert.Equal(25_000, CensusIdentityPlan.DefaultPerStoreItemBudget);
         Assert.Equal(4, CensusIdentityPlan.RepeatGrowthHeadroom);
     }
 

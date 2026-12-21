@@ -4,7 +4,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Where the four census columns sit in a folder table's row, or -1 when the column is not
-/// on the table at all.
+/// on the table at all, and how the table spells the received-time column.
 /// <para>
 /// Resolved ONCE per folder rather than per row: <c>Table.Columns</c> is a COM collection,
 /// so naming a column costs a round trip per column per lookup, and the census's whole
@@ -14,14 +14,19 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public readonly struct CensusColumnMap
 {
-    /// <summary>Builds a map. Every index is a zero-based position in a row's values, or -1.</summary>
-    public CensusColumnMap(int id, int subject, int received, int size, int columnCount)
+    /// <summary>
+    /// Builds a map. Every index is a zero-based position in a row's values, or -1;
+    /// <paramref name="receivedSpelling"/> is the received-time column's name as the table
+    /// reports it, or null when the table has no such column.
+    /// </summary>
+    public CensusColumnMap(int id, int subject, int received, int size, int columnCount, string? receivedSpelling)
     {
         Id = id;
         Subject = subject;
         Received = received;
         Size = size;
         ColumnCount = columnCount;
+        ReceivedSpelling = receivedSpelling;
     }
 
     /// <summary>Position of the EntryID column. A row without one identifies nothing.</summary>
@@ -38,6 +43,15 @@ public readonly struct CensusColumnMap
     /// <summary>Position of the received-time column, half of the move-stable fingerprint.</summary>
     public int Received { get; }
 
+    /// <summary>
+    /// The received-time column's name as the table reports it - one of
+    /// <see cref="CensusTableRow.ReceivedColumnNames"/> - or null when the table has none. It
+    /// decides the zone the column's dates are in: a table reports LOCAL wall time under the
+    /// explicit name <c>ReceivedTime</c> and UTC under the namespace reference
+    /// <c>urn:schemas:httpmail:datereceived</c> (QUESTIONS.md Q11, measured 2026-10-03).
+    /// </summary>
+    public string? ReceivedSpelling { get; }
+
     /// <summary>Position of the message-size column, the other half.</summary>
     public int Size { get; }
 
@@ -49,9 +63,12 @@ public readonly struct CensusColumnMap
     /// the four degrades the FOLDER to a count rather than producing a weaker identity
     /// reading: identity without a fingerprint cannot prove a filing, so it would turn a
     /// person filing mail during a run into a suite failure, and identity without a subject
-    /// cannot attribute one.
+    /// cannot attribute one. A received-time column whose spelling is not known degrades it
+    /// too: its dates could be in either of two zones, so the same item read in two folders
+    /// could carry two fingerprints. <see cref="CensusTableRow.MapColumns"/> always knows the
+    /// spelling of a column it found; only a map built by hand can lack it.
     /// </summary>
-    public bool IsUsable => Id >= 0 && Subject >= 0 && Received >= 0 && Size >= 0;
+    public bool IsUsable => Id >= 0 && Subject >= 0 && Received >= 0 && Size >= 0 && ReceivedSpelling != null;
 }
 
 /// <summary>
@@ -105,12 +122,14 @@ public static class CensusTableRow
     public static CensusColumnMap MapColumns(IReadOnlyList<string> names)
     {
         ArgumentNullException.ThrowIfNull(names);
+        int received = IndexOfColumn(names, ReceivedColumnNames);
         return new CensusColumnMap(
             IndexOfColumn(names, IdColumnNames),
             IndexOfColumn(names, SubjectColumnNames),
-            IndexOfColumn(names, ReceivedColumnNames),
+            received,
             IndexOfColumn(names, SizeColumnNames),
-            names.Count);
+            names.Count,
+            received >= 0 ? names[received] : null);
     }
 
     /// <summary>
@@ -152,12 +171,30 @@ public static class CensusTableRow
     /// The lower bounds are read from the array rather than assumed to be zero, because a
     /// SAFEARRAY may declare any origin and an off-by-one origin would shift every row.
     /// </para>
+    /// <para>
+    /// The dates of an explicit-name received column are read in THIS machine's zone, the
+    /// zone the Outlook beside this process reports them in. This overload is the one the live
+    /// census calls; the zone is a parameter of the other only so that a test can hold it
+    /// still.
+    /// </para>
     /// </summary>
     public static bool ProjectRows(Array rows, CensusColumnMap columns, List<CensusItem> walked, HashSet<string> seen)
+    {
+        return ProjectRows(rows, columns, walked, seen, TimeZoneInfo.Local);
+    }
+
+    /// <summary>
+    /// <see cref="ProjectRows(Array, CensusColumnMap, List{CensusItem}, HashSet{string})"/> with
+    /// the zone an explicit-name received column's wall time is in passed in rather than taken
+    /// from the machine.
+    /// </summary>
+    public static bool ProjectRows(
+        Array rows, CensusColumnMap columns, List<CensusItem> walked, HashSet<string> seen, TimeZoneInfo localZone)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(walked);
         ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(localZone);
         if (rows.Rank != 2)
         {
             return false;
@@ -175,7 +212,7 @@ public static class CensusTableRow
                 values[c] = rows.GetValue(rowBase + r, columnBase + c);
             }
 
-            CensusItem? item = Project(values, columns);
+            CensusItem? item = Project(values, columns, localZone);
             if (item == null || !seen.Add(item.Value.Id))
             {
                 // A row with no id, or the same item twice: the reading shifted under us.
@@ -199,9 +236,15 @@ public static class CensusTableRow
     /// </summary>
     /// <param name="values">One row's values, in table column order.</param>
     /// <param name="columns">Where the census columns sit. Must be <see cref="CensusColumnMap.IsUsable"/>.</param>
-    public static CensusItem? Project(object?[] values, CensusColumnMap columns)
+    /// <param name="localZone">
+    /// The zone an explicit-name received column's wall time is in: the machine's, which
+    /// <see cref="ProjectRows(Array, CensusColumnMap, List{CensusItem}, HashSet{string})"/> passes,
+    /// or a test's own.
+    /// </param>
+    public static CensusItem? Project(object?[] values, CensusColumnMap columns, TimeZoneInfo localZone)
     {
         ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(localZone);
         if (!columns.IsUsable || columns.Id >= values.Length || columns.Subject >= values.Length)
         {
             return null;
@@ -215,7 +258,10 @@ public static class CensusTableRow
         string? subject = values[columns.Subject] as string;
         bool tagged = LiveOutlookTestMailer.MentionsSubjectTag(subject);
 
-        return new CensusItem(id, Fingerprint(Value(values, columns.Received), Value(values, columns.Size)), tagged);
+        return new CensusItem(
+            id,
+            Fingerprint(Value(values, columns.Received), Value(values, columns.Size), columns.ReceivedSpelling!, localZone),
+            tagged);
     }
 
     /// <summary>
@@ -223,9 +269,15 @@ public static class CensusTableRow
     /// either is missing, which is the ordinary reading for a draft or a report item (no
     /// received time) and means only that the item cannot be traced across a move.
     /// </summary>
-    public static string? Fingerprint(object? received, object? size)
+    /// <param name="received">The row's received-time value.</param>
+    /// <param name="size">The row's size value.</param>
+    /// <param name="receivedSpelling">The received-time column's name as the table reports it.</param>
+    /// <param name="localZone">The zone an explicit-name column's wall time is in.</param>
+    public static string? Fingerprint(object? received, object? size, string receivedSpelling, TimeZoneInfo localZone)
     {
-        DateTime? utc = ReadUtc(received);
+        ArgumentNullException.ThrowIfNull(receivedSpelling);
+        ArgumentNullException.ThrowIfNull(localZone);
+        DateTime? utc = ReadUtc(received, receivedSpelling, localZone);
         long? bytes = ReadSize(size);
         if (utc == null || bytes == null)
         {
@@ -237,25 +289,32 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// A table's date value as UTC, through the ONE helper the shipped code uses.
+    /// A table's date value as UTC, read in the zone its column's SPELLING reports in, through
+    /// the ONE helper the shipped code uses.
     /// <para>
     /// It used to be a second implementation, and the two disagreed:
     /// <c>OutlookComSession.ReadRowDate</c> called <c>ToUniversalTime</c> on an unspecified
     /// kind (treating it as local) while this one took it as already-UTC. A COM-marshalled
     /// date is always unspecified, so exactly one of them was wrong on any machine and
-    /// neither could see the other. Both now call
-    /// <see cref="OutlookAI.Core.Com.ComDateValue.FromTableValue"/>, so the reading can be
-    /// corrected in one place if the live probe says it must be.
+    /// neither could see the other. Both moved to
+    /// <see cref="OutlookAI.Core.Com.ComDateValue.FromTableValue(object?)"/> on 2026-08-23, so
+    /// the reading could be corrected in one place once a live probe said how.
     /// </para>
     /// <para>
-    /// The census is the SAFE side of that disagreement either way: every value at both ends
-    /// of every comparison comes through this method, so two censuses still agree with each
-    /// other, and only the instant PRINTED beside a departed item would be offset.
+    /// The probe said it on 2026-10-03 (QUESTIONS.md Q11): the zone follows the spelling the
+    /// column was added under - local wall time under <c>ReceivedTime</c>, the census's first
+    /// spelling, and UTC under <c>urn:schemas:httpmail:datereceived</c>. The exhaustive scan
+    /// passed its spelling from then on; the census kept the one-argument reading, which takes
+    /// every value as UTC, until 2026-12-21. Every value at both ends of every comparison came
+    /// through this one method, so two censuses still agreed with each other; what was off by
+    /// the machine's UTC offset was the instant PRINTED beside a departed item, and an item
+    /// read through one spelling in one folder and the other spelling in another would have
+    /// carried two fingerprints, so a filing between them could not be recognised.
     /// </para>
     /// </summary>
-    private static DateTime? ReadUtc(object? value)
+    private static DateTime? ReadUtc(object? value, string receivedSpelling, TimeZoneInfo localZone)
     {
-        return OutlookAI.Core.Com.ComDateValue.FromTableValue(value);
+        return OutlookAI.Core.Com.ComDateValue.FromTableValue(value, receivedSpelling, localZone);
     }
 
     /// <summary>
