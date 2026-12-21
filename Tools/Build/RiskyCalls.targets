@@ -89,7 +89,7 @@
 
     <!-- OutlookAI.ComHost -->
     <RiskyCallWrapper Include="OutlookAI.ComHost.Supervision.ComHostSupervisor" Assembly="OutlookAI.ComHost" Calls="program"
-                      Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument but --no-autostart, and the pipe name and its own process id in the child's environment." />
+                      Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument but --no-autostart. The child's environment gets the pipe name, this process's own id, and DOTNET_ROOT and DOTNET_ROOT_X64 naming the .NET this process itself runs on, so that the child starts on the same one (Q172)." />
 
     <!-- OutlookAI.RuntimeSetup -->
     <RiskyCallWrapper Include="OutlookAI.RuntimeSetup.PrivateRuntime" Assembly="OutlookAI.RuntimeSetup" Calls="file"
@@ -99,7 +99,7 @@
     <RiskyCallWrapper Include="OutlookAI.Services.ClaudeService" Assembly="OutlookAI" Calls="program"
                       Reason="Starts only the Claude Code CLI at %USERPROFILE%\.local\bin\claude.exe, without a shell and with fixed arguments, adding the model the user chose only when ModelCatalog.IsWellFormedModelId admits it - letters, digits and . - _ [ ] - so inside its quoted --model argument it can neither close the quotes nor add an argument; and taskkill on that process's own id, to end its tree." />
     <RiskyCallWrapper Include="OutlookAI.Services.McpRegistrationService" Assembly="OutlookAI" Calls="file"
-                      Reason="Writes only the user's own Claude Code configuration, ~/.claude.json, keeping a backup, and .mcp.json in a folder the user picked in the add-in's own dialog - each through a temporary file beside it and McpConfigEditor's splice. The server path it writes in is the per-user installer's InstallDir joined with a fixed relative path." />
+                      Reason="Writes only .mcp.json in a folder the user picked in the add-in's own folder dialog: a temporary file beside it takes its place in one step, and the backup that step makes goes once it succeeded. McpConfigEditor builds the text: it refuses a file that does not parse or reads back empty, and keeps every byte outside OutlookAI's own entry. The server that entry names is McpServer\OutlookAI.McpServer.exe, which must exist, under the install folder setup recorded or, when it is not there, under the add-in's own folder or one of the three above it." />
     <RiskyCallWrapper Include="OutlookAI.Services.UpdateService" Assembly="OutlookAI" Calls="file;program"
                       Reason="Downloads the latest release's installer from GitHub into a new randomly named file in TEMP, deletes it unless its Authenticode signature verifies and its signer is the pinned release certificate, and only then starts it, through Windows PowerShell once Outlook has exited, with fixed Inno Setup switches." />
   </ItemGroup>

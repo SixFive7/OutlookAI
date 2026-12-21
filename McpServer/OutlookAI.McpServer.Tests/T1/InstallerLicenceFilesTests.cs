@@ -38,7 +38,7 @@ public sealed class InstallerLicenceFilesTests
     /// <summary>
     /// The packages' own notices of other people's code are copied from the package cache when the
     /// installer is built, never kept here, because they hold other people's e-mail addresses
-    /// (Q248 (a)). The list names each copy under package-notices, and the build refuses one it does not.
+    /// (Q218 (a)). The list names each copy under package-notices, and the build refuses one it does not.
     /// </summary>
     [Fact]
     public void TheNoticesNameThePackagesOwnNotices_ThatTheBuildCopies()

@@ -190,7 +190,9 @@ everything except publishing; `-Execute` publishes. In order, it:
 6. runs **D7 (c)** (below), and refuses to release if either comparison fails;
 7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1` - anything but exit 0 refuses;
 8. builds through `Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint` - so the Q81
-   guards hold for a release too - with the MCP server and the VSTO runtime in the installer;
+   guards hold for a release too - with the MCP server, RegisterAI and the VSTO runtime in the
+   installer; it refuses a program file of another maker that `THIRD-PARTY-NOTICES.txt` does not
+   name (Q218 (a));
 9. signs the installer by thumbprint with an RFC 3161 timestamp, reads the signature back, and
    refuses an installer over the updater's 50 MB cap;
 10. runs the whole non-live suite and every self-test of HEAD on the build VM - anything but exit 0
@@ -203,8 +205,8 @@ everything except publishing; `-Execute` publishes. In order, it:
 
 Everything lands in `.work\release\v<version>\`; `release.json` there is the record. It needs
 Visual Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK,
-`gh` logged in, and the staged VSTO runtime (`Testbed/MEDIA.md`). Run it in the background or with a
-timeout of 30 minutes or more: the build VM's run is inside it.
+`gh` logged in, and the staged VSTO runtime and RegisterAI (`Testbed/MEDIA.md`). Run it in the
+background or with a timeout of 30 minutes or more: the build VM's run is inside it.
 
 **D7 (c): the one piece of a self-test that runs on this workstation.** Decided by the maintainer
 2026-10-03. The self-tests of `Testbed/host/Publish-AddInPayload.ps1` and

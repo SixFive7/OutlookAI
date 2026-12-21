@@ -16,9 +16,9 @@ reproduced below in full, as the source each package names published it.
 What setup puts in OutlookAI's folder, and whose it is
 ------------------------------------------------------
 
-Every file setup installs that OutlookAI did not build, by its place in
-OutlookAI's folder, with the package or release it comes from and its licence.
-Every build of the installer refuses to carry a program file this list does not
+Every program file the installer carries for OutlookAI's folder that OutlookAI
+did not build, by its place there, with the package or release it comes from and
+its licence. Every build of the installer refuses to carry one this list does not
 name (Testbed/host/Publish-AddInPayload.ps1). OutlookAI's own files, whose names
 begin with OutlookAI, are under LICENSE.txt. Application Files\OutlookAI_<version>
 is the add-in's deployment folder, named after the release's version with its dots
@@ -64,13 +64,16 @@ written as underscores; the add-in's libraries are there a second time, with
   RuntimeSetup\System.Data.OleDb.dll                                                              System.Data.OleDb 11.0.0                                        MIT
   RuntimeSetup\System.Reflection.DispatchProxy.dll                                                System.Reflection.DispatchProxy 4.7.1                           MIT
 
-Setup also carries the installer of the Visual Studio 2010 Tools for Office
-Runtime, vstor_redist.exe, which it runs only on a computer that lacks that
-runtime and never puts in OutlookAI's folder. It is Microsoft's, and installs
-under its own terms.
+Two of the files named OutlookAI start from Microsoft's code.
+OutlookAI.McpServer.exe and OutlookAI.ComHost.exe are the .NET SDK's starter
+program, from its package Microsoft.NETCore.App.Host.win-x64, with the name of
+the app it starts written into it. The starter comes under the same MIT License
+as Microsoft's .NET libraries, reproduced below; the app it starts, the .dll of
+the same name beside it, is OutlookAI's.
 
-RegisterAI, by OutlookAI's author, is the registrar setup runs to register
-OutlookAI's mail server in the ChatGPT app's Codex. It is release 0.3.0 of
+RegisterAI, by OutlookAI's author, keeps OutlookAI's mail server registered in
+Claude Code and in Codex, the ChatGPT app's agent, as OutlookAI Settings say:
+setup, the add-in and OutlookAI Settings run it. It is release 0.3.0 of
 https://github.com/SixFive7/RegisterAI, under the RegisterAI License: the
 Functional Source License 1.1, which becomes the MIT License five years after
 each release. Its licence text travels inside the program: run
@@ -84,7 +87,7 @@ release. They have no notice of their own that this file could reproduce.
 The packages' own notices
 -------------------------
 
-25 of these packages also carry a THIRD-PARTY-NOTICES.TXT: Microsoft's
+25 of the listed packages also carry a THIRD-PARTY-NOTICES.TXT: Microsoft's
 notice of the code in .NET that comes from others, under their own licences.
 Every build of the installer copies those files, as the packages ship them, from
 the package cache it built with into OutlookAI's folder, under package-notices:
@@ -93,6 +96,25 @@ that this list does not name. This file does not repeat them.
 
   package-notices\dotnet-dotnet-297acf9.txt                  the 24 packages above at 11.0.0, built from github.com/dotnet/dotnet at 297acf9
   package-notices\System.Reflection.DispatchProxy-4.7.1.txt  System.Reflection.DispatchProxy 4.7.1
+
+What setup brings beside that list
+----------------------------------
+
+The mail server runs on Microsoft's .NET 11 runtime, which the installer does not
+carry. Setup downloads Microsoft's own package of it, or takes one left beside
+the installer, and unpacks it whole into the folder dotnet beside OutlookAI's
+folder. It is Microsoft's: LICENSE.txt and ThirdPartyNotices.txt in that folder
+are the package's own.
+
+The installer does carry Microsoft's installer of the Visual Studio 2010 Tools
+for Office Runtime, vstor_redist.exe, which setup runs only on a computer that
+lacks that runtime and never puts in OutlookAI's folder. It installs under its
+own terms.
+
+The setup program, and the uninstaller it leaves in OutlookAI's folder as
+unins000.exe, are made with Inno Setup, https://jrsoftware.org/. Inno Setup's
+licence lets anyone pass them on as long as the notices inside them stay where
+they are, and OutlookAI changes none of them.
 
 ModelContextProtocol and ModelContextProtocol.Core 2.2.0 - Apache-2.0
 ---------------------------------------------------------------------

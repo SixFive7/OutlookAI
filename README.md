@@ -664,7 +664,7 @@ It is not the canonical FSL, and must not be referred to by, or distributed unde
 
 This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/main/LICENSE). It began as a fork of that project, as a note at the end of [LICENSE](LICENSE) records.
 
-Setup puts the licence in OutlookAI's folder as `LICENSE.txt`, beside [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which names every file it installs that OutlookAI did not build and where each comes from, and reproduces in full the licence of every package among them. The notices of other people's code that 25 of those packages carry are beside it, in `package-notices`, as the packages ship them.
+Setup puts the licence in OutlookAI's folder as `LICENSE.txt`, beside [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which names every program file it carries for that folder that OutlookAI did not build and where each comes from, reproduces in full the licence of every package among them, and says what else setup brings: Microsoft's .NET 11 runtime, the Office runtime's installer and Inno Setup's uninstaller. The notices of other people's code that 25 of those packages carry are beside it, in `package-notices`, as the packages ship them.
 
 ## Acknowledgments
 

@@ -83,7 +83,8 @@
        8. BUILD (release.yml's "Stamp assembly version" through "Create installer"):
           Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint, from a `git archive`
           of HEAD - the Q81 guards included, the manifests signed with the release key, the MCP
-          server published into the payload, the VSTO runtime compiled in.
+          server published into the payload, the VSTO runtime compiled in, and every program file
+          of another maker held to THIRD-PARTY-NOTICES.txt (Q218 (a)).
        9. SIZE AND SIGNATURE (release.yml's size gate and "Sign installer"): signtool with the
           pinned certificate BY THUMBPRINT and an RFC 3161 timestamp from the first server that
           answers; the signature read back by the shipped updater's own check, compiled from its
