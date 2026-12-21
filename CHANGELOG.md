@@ -328,6 +328,25 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
+  The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
+  level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps
+  them and whether OutlookAI does. `T2/ProcessHandleCensus.cs` reads another process's handles by
+  type, and the names of the new ones, with Windows' own calls from the test process, each name read
+  on a thread of its own with a time limit so that a pipe cannot hang it; `T1/ProcessHandleCensusTests`
+  pins it on the test process's own handles. `T2/LiveOutlookHandleGrowthTests` reads Outlook before
+  and after 10 to 1,000 calls of one kind, in an Outlook of its own for each test: every plain
+  Outlook call alone, every tool of the real server alone and then the server ended, every way to
+  open a mail, the calls that grow and every tool that shows no window in an Outlook without one,
+  and the speed of the same calls before and after 10,000 more events. They run only in a run that
+  selects the compose collection alone. What they found: Outlook keeps about 4 events of every
+  `Reply()` or `Forward()` and 4 to 8 of every inspector, shown or not, whoever makes the call -
+  test code of its own, OutlookAI's server, with OutlookAI's add-in or without it, in an Outlook
+  with a window and in one without - and ending the server gave back none. The calls that leave
+  them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
+  write that leaves none does not. So nothing in OutlookAI changed, and what it could do instead is
+  the maintainer's choice in `TODO.md`. Runbook section 4.18 has the numbers and the runs.
+
 - ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
   After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
   while no folder's table listed it, so the census and the sweep, which read tables, passed with a
@@ -724,10 +743,13 @@ published under the MIT License and stay under it.
   displayed as the draft tools display them by default, and closed, did not crash in 943.
   Every hunting run also records Office's build and
   the hunted module's file, and the summary shows both, and the summary counts the .NET exceptions
-  Outlook threw, from the debugger's log, so a return of the add-in's failing ribbon callback shows. `-HuntWithoutAddIn` turns OutlookAI's own add-in off
-  for the run, LoadBehavior 0 before Outlook starts, and the restore after the run brings the
-  checkpoint's value back. Every Outlook guest's checkpoint holds the add-in installed and loading,
-  and inside Outlook it hooks every inspector and puts its task pane on each one that is activated.
+  Outlook threw, from the debugger's log, so a return of the add-in's failing ribbon callback shows.
+  `-WithoutAddIn` turns OutlookAI's own add-in off for the run, LoadBehavior 0 before Outlook starts,
+  and the restore after the run brings the checkpoint's value back. It was a hunting run's switch
+  alone, called `-HuntWithoutAddIn`, until 2026-12-21, when any run on an Outlook guest got it for
+  the measurements of Outlook's handles; the old name still works. Every Outlook guest's
+  checkpoint holds the add-in installed and loading, and inside Outlook it hooks every inspector and
+  puts its task pane on each one that is activated.
   Each round says whether Outlook holds the .NET runtime the add-in needs. A hunt with the add-in off
   crashed the same way in round 18, so the crash does not need it. The hunt's minutes and the
   debugger's time limit are counted on a stopwatch: two unindexed guests' frozen clocks jumped 46
