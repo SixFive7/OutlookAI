@@ -631,6 +631,55 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
+    /// The simulation answers as RegisterAI 0.4.0's candidate 42367f5 did on the build VM on 2026-12-21 (run
+    /// 20261221-082024-ra-candidate3-7837ff8c588a, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5, claude 2.1.353):
+    /// each row is one register there, from the entry it found and the options it was given to the action and
+    /// the approval word it reported after. The tests above lean on the simulation, so it is held to the real one.
+    /// </summary>
+    [Theory]
+    [InlineData("codex", "absent", null, "", "added", "approve")]
+    [InlineData("codex", "ours", "approve", "", "none", "approve")]
+    [InlineData("codex", "ours", "prompt", "", "none", "prompt")]
+    [InlineData("codex", "ours", null, "", "updated", "approve")]
+    [InlineData("codex", "absent", null, "--tool-approval unset", "added", "none")]
+    [InlineData("codex", "ours", "approve", "--tool-approval unset", "updated", "none")]
+    [InlineData("codex", "ours", null, "--tool-approval unset", "none", "none")]
+    [InlineData("codex", "ours", "prompt", "--tool-approval unset", "none", "prompt")]
+    [InlineData("codex", "ours", "writes", "--tool-approval unset", "none", "writes")]
+    [InlineData("codex", "ours", "writes", "", "none", "writes")]
+    [InlineData("codex", "ours", "auto", "--tool-approval unset", "none", "auto")]
+    [InlineData("codex", "ours", "auto", "", "none", "auto")]
+    [InlineData("codex", "ours", "prompt", "--tool-approval approve", "updated", "approve")]
+    [InlineData("codex", "absent", null, "--tool-approval approve --codex-tool-approval prompt", "added", "prompt")]
+    [InlineData("codex", "ours", "approve", "--tool-approval approve --codex-tool-approval unset", "updated", "none")]
+    [InlineData("codex", "ours", "writes", "--tool-approval unset --codex-tool-approval approve", "updated", "approve")]
+    [InlineData("codex", "ours", "writes", "--tool-approval unset --codex-tool-approval unset", "updated", "none")]
+    [InlineData("codex", "ours-stale", "prompt", "", "replaced", "prompt")]
+    [InlineData("codex", "ours-stale", null, "", "replaced", "approve")]
+    [InlineData("claude-code", "absent", null, "--tool-approval approve", "added", null)]
+    [InlineData("claude-code", "absent", null, "--tool-approval unset", "added", null)]
+    [InlineData("claude-code", "ours", null, "--tool-approval approve", "none", null)]
+    public void TheSimulationAnswersAsRegisterAi040sCandidateDidOnTheBuildVm(string client, string state, string? line, string options, string action, string? after)
+    {
+        var sim = new SimulatedRegisterAi();
+        SimulatedRegisterAi.App app = sim.Apps[client];
+        app.State = state;
+        app.Command = state == "absent" ? null : Docs.Server;
+        app.Line = line;
+        List<string> arguments = McpClientRegistrar.RegisterArguments(client, Docs.InstallDir, options.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        RegisterAiRun run = sim.Run(arguments, TimeSpan.FromSeconds(30));
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.True(RegisterAiDocument.TryRead(run, out RegisterAiDocument? document, out string problem), problem);
+        RegisterAiResult result = document!.For(client)!;
+        Assert.Equal(action, result.Action);
+        Assert.Equal(after, result.After.ToolApproval);
+        string[] advice = action == "none" ? Array.Empty<string>() : new[] { client == McpClients.Codex ? "codex-new-thread" : "claude-restart-session" };
+        Assert.Equal(advice, result.Advice.Select(a => a.Code));
+    }
+
+    /// <summary>
     /// What each reconcile leaves is what the next reads, and then plans nothing - for every start each app can
     /// be in, every state of the switch, RegisterAI 0.3.0 and 0.4.0 and a later one that sets Claude Code's
     /// approval too, and a Codex whose settings do not take: a machine as the settings say costs one status
@@ -681,6 +730,8 @@ public sealed class McpClientReconcilerTests
             Assert.All(first.Reports.Values, r => Assert.NotEqual(McpClientOutcome.Failed, r.Outcome));
             if (version == "0.3.0")
                 Assert.DoesNotContain(sim.Calls, CarriesAnOption);
+            // The general option decides for every app; Codex's own exact one is never passed.
+            Assert.DoesNotContain(sim.Calls, c => c.Contains(SimulatedRegisterAi.CodexToolApprovalOption));
 
             foreach (string client in McpClients.All)
             {

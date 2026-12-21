@@ -1,4 +1,6 @@
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 
 using Xunit;
 
@@ -77,6 +79,29 @@ public sealed class McpClientSettingsTests
             Assert.Equal(60, settings.CodexStartupTimeoutSeconds);
             Assert.Equal(700, settings.CodexToolTimeoutSeconds);
         }
+    }
+
+    /// <summary>
+    /// Codex's limit per call stays above the longest single wait one OutlookAI call can have: a full scan's
+    /// deadline, a sweep's or a thread walk's budget, or an ordinary call's, after waiting behind a start of
+    /// the helper that talks to Outlook and starting it again. A change to one of those budgets - Q253's design
+    /// sets the scan's - fails this test until the limit is checked again. It does not cover a whole call whose
+    /// steps each run to their limit: nothing bounds one, which is TODO.md's item on one deadline per call.
+    /// </summary>
+    [Fact]
+    public void CodexsLimitPerCallIsAboveTheLongestSingleWaitOfOneCall()
+    {
+        int longestWait = new[]
+        {
+            ComOperationBudgets.ExhaustiveScanDeadlineMs,
+            MailService.SweepBudgetMs,
+            MailService.ThreadWalkBudgetMs,
+            ComOperationBudgets.OperationDeadlineMs,
+        }.Max();
+        int longestCall = longestWait + 2 * ComOperationBudgets.HandshakeBudgetMs;
+
+        Assert.True(McpClientDefaults.CodexToolTimeoutSeconds * 1000 > longestCall,
+            "Codex's limit, " + McpClientDefaults.CodexToolTimeoutSeconds + " s, is not above the longest single wait of one call, " + longestCall / 1000 + " s.");
     }
 
     [Fact]

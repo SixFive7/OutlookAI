@@ -47,7 +47,7 @@ internal sealed class FakeRegisterAi : IRegisterAi
 /// <summary>Which members beside an entry's command a RegisterAI writes on every entry it reports.</summary>
 internal enum RegisterAiMembers
 {
-    /// <summary>RegisterAI 0.3.0, which OutlookAI carries: neither.</summary>
+    /// <summary>RegisterAI 0.3.0, which OutlookAI carried before 0.4.0: neither.</summary>
     None,
 
     /// <summary>RegisterAI's build fae2a21, which names itself 0.3.1-alpha.0.2: <c>codex</c> alone.</summary>
@@ -224,10 +224,10 @@ internal static class RegisterAiDocuments
 
 /// <summary>
 /// RegisterAI played with state: each app's entry, and what a <c>register</c> or <c>unregister</c> does to it.
-/// With <see cref="RegisterAiDocuments.WithOptions"/> the rules are RegisterAI 0.4.0's, as the chat that builds
-/// it confirmed them on 2026-12-21 and its commit 42367f5 states them; with "0.3.0" they are the release
-/// OutlookAI carries, which has no option, refuses one as a command line it does not understand, and writes
-/// neither member. The reconcile runs against it as against the real one, so a test sees what an app's entry
+/// With <see cref="RegisterAiDocuments.WithOptions"/> the rules are RegisterAI 0.4.0's, the release OutlookAI
+/// carries, as its candidate 42367f5 - whose sources the release's are - answered on the build VM on 2026-12-21;
+/// with "0.3.0" they are the release before it, which has no option, refuses one as a command line it does not
+/// understand, and writes neither member. The reconcile runs against it as against the real one, so a test sees what an app's entry
 /// ends at, and what the next run makes of that.
 /// <para>
 /// 0.4.0, for Codex at user scope: <c>--tool-approval approve</c> writes <c>approve</c> over any word;
@@ -273,9 +273,12 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         "--name", "--client", "--scope", "--project", "--owned-root", "--timeout",
     };
 
+    /// <summary>RegisterAI 0.4.0's option for Codex's approval alone, which OutlookAI does not use.</summary>
+    internal const string CodexToolApprovalOption = "--codex-tool-approval";
+
     private static readonly HashSet<string> ValuedWithOptions = new(StringComparer.Ordinal)
     {
-        RegisterAiOptions.ToolApprovalOption, RegisterAiOptions.StartupTimeoutOption, RegisterAiOptions.ToolTimeoutOption, "--codex-tool-approval",
+        RegisterAiOptions.ToolApprovalOption, RegisterAiOptions.StartupTimeoutOption, RegisterAiOptions.ToolTimeoutOption, CodexToolApprovalOption,
     };
 
     public SimulatedRegisterAi(string version = RegisterAiDocuments.WithOptions)
@@ -409,18 +412,23 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             return action;
 
         options.TryGetValue(RegisterAiOptions.ToolApprovalOption, out string? approval);
+        // Codex's own option is exact and decides for Codex over the general one, as trial 3 of 42367f5 showed:
+        // unset takes any word away, and a word is written as given. OutlookAI never passes it.
+        string? exact = null;
+        bool exactly = client == McpClients.Codex && options.TryGetValue(CodexToolApprovalOption, out exact);
         double? startup = Seconds(options, RegisterAiOptions.StartupTimeoutOption, client);
         double? tool = Seconds(options, RegisterAiOptions.ToolTimeoutOption, client);
 
         if (app.SettingsError != null)
         {
             // A kept entry whose settings cannot be read: no default and no unset, only what was asked for outright.
-            if (approval != RegisterAiOptions.Approve)
+            if ((exactly ? exact : approval) != RegisterAiOptions.Approve)
                 advice.Add(RegisterAiOptions.SettingsNotSetAdvice);
             return action;
         }
 
-        string? line = approval == RegisterAiOptions.Approve ? RegisterAiOptions.Approve
+        string? line = exactly ? (exact == RegisterAiOptions.Unset ? null : exact)
+            : approval == RegisterAiOptions.Approve ? RegisterAiOptions.Approve
             : approval == RegisterAiOptions.Unset ? (app.Line == RegisterAiOptions.Approve ? null : app.Line)
             : app.Line ?? RegisterAiOptions.Approve;
         double? startupNow = startup ?? app.StartupTimeout;

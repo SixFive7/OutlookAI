@@ -12,8 +12,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// handed to RegisterAI for each app, what each of RegisterAI's answers comes to, and the reading of every
 /// app's entry - against a fake RegisterAI that answers with RegisterAI's own documents, so no app and no
 /// configuration is touched. When to write is the reconcile's, <see cref="McpClientReconcilerTests"/>; the
-/// real RegisterAI 0.3.0 against real clients, in scratch homes, is the measurement of 2026-12-15 the
-/// CHANGELOG records.
+/// real RegisterAI against real clients, in scratch homes, is the measurement the CHANGELOG records: 0.3.0
+/// on 2026-12-15, 0.4.0 on 2026-12-21.
 /// </summary>
 public sealed class McpClientRegistrarTests
 {
