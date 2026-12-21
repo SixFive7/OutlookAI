@@ -324,6 +324,16 @@ its mailbox tests on, and change nothing you install.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live run can drive a released version's mail server beside the tested commit's.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer <tag>` builds the MCP server of that tag
+  in a tree of its own, for the target framework its project names, puts it on the guest in a folder
+  beside the commit's and names both to the suite. So a fault somebody reports in the version they
+  run is reproduced with that version, on the same Outlook and with the same readings as the fix. It
+  was made for the draft window the maintainer found off-screen with v3.1.0.325 (2026-12-21).
+  Refused on the Exchange VM, because a released server has only the write guards of its own time
+  and the mailboxes there are real, and in a hunting run. `Testbed/host/Publish-GuestPayload.ps1`
+  has `-Only` and `-Framework` for it.
+
 - ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
   After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
   while no folder's table listed it, so the census and the sweep, which read tables, passed with a
