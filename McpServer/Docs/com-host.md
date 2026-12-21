@@ -153,7 +153,9 @@ on it rather than by a grace period:
   is advice to send twice.
 - a killed SEND reports that the mail may be sitting in the Outbox - the words the
   neighbouring `SendCallFailed` branch has always used - and writes a `send_outcome_unknown`
-  audit line, so the trail records the gap instead of merely containing one.
+  audit line, so the trail records the gap instead of merely containing one. Since Q257 a
+  `send` repeated with the same id reads that line and the draft's state, and answers
+  `already_sent` for a mail that went out instead of sending it twice.
 - an orderly teardown waits after closing the pipe before terminating, which makes the
   child's own EOF-exit path reachable. It costs nothing on the deadline path, where the
   process is already gone. A replacement waits `CleanExitGraceMilliseconds` (250 ms, with a

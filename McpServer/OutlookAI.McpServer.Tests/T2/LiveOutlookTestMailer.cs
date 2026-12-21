@@ -926,7 +926,7 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Appends text to the BODY of one draft this run created (Phase-5 negative test:
-    /// a modified draft must invalidate its send confirm-token). Refuses unless the
+    /// a modified draft must no longer fit its send confirm code). Refuses unless the
     /// item's subject carries BOTH the tag and <paramref name="uniqueMarker"/> (S3
     /// double-match - only artifacts of this run are ever touched) and the item is
     /// still unsent. Saves the draft after the change.

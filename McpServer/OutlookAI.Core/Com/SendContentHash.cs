@@ -8,17 +8,17 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Canonical content hash a send confirm-token is bound to (v3.MD D4, widened by
+    /// Canonical content hash a send confirm code is bound to (v3.MD D4, widened by
     /// D46): subject + recipients + plain-text body + the requested send-on-behalf-of
     /// address + THE ATTACHMENT SET + a digest of the HTML body. Any change to the draft
-    /// between token issue and confirmation changes the hash and invalidates the token.
+    /// between the preview and the send changes the hash, and the code no longer fits.
     /// Pure logic (T1-tested); recomputed INSIDE the STA send operation right before
-    /// <c>Send()</c> so the token-&gt;send gap is covered too.
+    /// <c>Send()</c> so the check-&gt;send gap is covered too.
     /// <para>
     /// WHY ATTACHMENTS ARE IN HERE (D46/C3, the mandatory interlock): once drafts can
     /// carry files, "the content the user confirmed" includes them. A hash over text
     /// alone would let a file be added to - or removed from - a draft AFTER the user
-    /// confirmed the send, and the token would still validate. Names AND sizes are
+    /// confirmed the send, and the code would still fit. Names AND sizes are
     /// hashed, so a same-named file swapped for different content also invalidates.
     /// </para>
     /// <para>
@@ -84,7 +84,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Digest of the stored HTML body, folded into <see cref="Compute"/> so a
         /// markup-only change (which leaves <c>MailItem.Body</c> byte-identical) still
-        /// invalidates a pending confirm token. Null/empty HTML yields null, which
+        /// makes a confirm code no longer fit. Null/empty HTML yields null, which
         /// canonicalizes to an empty contribution.
         /// </summary>
         public static string? DigestHtml(string? html)

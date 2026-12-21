@@ -9,15 +9,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the Phase-5 high-friction send (v3.MD section 0.6 Phase 5):
-/// the FULL two-step flow through the real send tool over REAL stdio MCP against the
-/// built server exe. A tagged hub draft is created via the draft layer, the first send
-/// call MUST refuse and issue a token, a bogus token MUST refuse, the token call sends;
-/// arrival is verified on the INBOX side (Phase-2 fact: the Sent copy lags) via COM
-/// read-back AND the product surface (search fresh + read), the From identity is
-/// asserted = the hub account (Phase-4 putref lesson), Sent Items filing is verified
-/// lag-tolerantly, and an audit line is asserted for EVERY step. All artifacts are
-/// hub-only (S2/D20), tagged + marker'd and deleted to stable zero (S3).
+/// T3 live acceptance for the send tool over REAL stdio MCP against the built server exe, both
+/// ways of Q257 (decided by the maintainer 2026-12-21). The preview and the code: a tagged hub
+/// draft is created via the draft layer, the first send call sends nothing and shows the mail
+/// with a confirm code, a code that is not this draft's is refused, the code sends, and the same
+/// call repeated sends nothing. The user's words: one call with user_direction sends, and the
+/// same call repeated sends nothing. Arrival is verified on the INBOX side (Phase-2 fact: the
+/// Sent copy lags) via COM read-back AND the product surface (search fresh + read), the From
+/// identity is asserted = the hub account (Phase-4 putref lesson), Sent Items filing is verified
+/// lag-tolerantly, and an audit line is asserted for EVERY step. All artifacts are hub-only
+/// (S2/D20), tagged + marker'd and deleted to stable zero (S3).
 /// </summary>
 [Collection(LiveCollections.Phase5)]
 [Trait("Category", "Live")]
@@ -71,7 +72,7 @@ public sealed class Phase5LiveMcpToolShapeTests
             string draftEntryId = draft.GetProperty("entryId").GetString()!;
             Assert.True(draft.GetProperty("accountResolved").GetBoolean());
 
-            // --- STEP 1: send WITHOUT token MUST refuse and issue a one-time token.
+            // --- STEP 1: send WITHOUT a code sends nothing and shows the mail, with its code.
             Stopwatch step1Watch = Stopwatch.StartNew();
             JsonElement step1 = await client.CallToolAsync("send", new { id = draftEntryId });
             step1Watch.Stop();
@@ -80,15 +81,16 @@ public sealed class Phase5LiveMcpToolShapeTests
             string token = step1.GetProperty("confirmToken").GetString()!;
             Assert.StartsWith("confirm-", token, StringComparison.Ordinal);
             Assert.Contains("NOT SENT", step1.GetProperty("warning").GetString(), StringComparison.Ordinal);
-            double ttl = step1.GetProperty("tokenExpiresInSeconds").GetDouble();
-            Assert.InRange(ttl, 30, 600);
+            Assert.False(step1.TryGetProperty("tokenExpiresInSeconds", out _), "the code has no clock since Q257");
+            Assert.Contains(Marker, step1.GetProperty("body").GetString(), StringComparison.Ordinal);
+            Assert.Equal(sendSubject, step1.GetProperty("subject").GetString());
             Assert.Equal(Hub, step1.GetProperty("account").GetString(), ignoreCase: true);
             Assert.Equal(Hub, step1.GetProperty("store").GetString(), ignoreCase: true);
             Assert.Equal(draftEntryId, step1.GetProperty("entryId").GetString(), ignoreCase: true);
             Assert.True(step1.GetProperty("recipients").GetArrayLength() >= 1);
-            _output.WriteLine($"step1 golden: refused+token in {step1Watch.ElapsedMilliseconds} ms, ttl={ttl:F0}s");
+            _output.WriteLine($"step1 golden: preview with code in {step1Watch.ElapsedMilliseconds} ms");
 
-            // --- NEGATIVE over stdio: a bogus token refuses with the SendRefused shape.
+            // --- NEGATIVE over stdio: a code that is not this draft's refuses with the SendRefused shape.
             JsonElement bogus = await client.CallToolAsync("send", new
             {
                 id = draftEntryId,
@@ -96,9 +98,10 @@ public sealed class Phase5LiveMcpToolShapeTests
             });
             JsonElement bogusError = bogus.GetProperty("error");
             Assert.Equal("SendRefused", bogusError.GetProperty("type").GetString());
+            Assert.Equal("wrong_confirm_token", bogusError.GetProperty("reason").GetString());
             Assert.Contains("Nothing was sent", bogusError.GetProperty("advice").GetString(), StringComparison.Ordinal);
 
-            // --- STEP 2: the real token sends; identity readback-verified server-side.
+            // --- STEP 2: the code sends; identity readback-verified server-side.
             Stopwatch sendWatch = Stopwatch.StartNew();
             JsonElement step2 = await client.CallToolAsync("send", new { id = draftEntryId, confirm_token = token });
             sendWatch.Stop();
@@ -115,6 +118,11 @@ public sealed class Phase5LiveMcpToolShapeTests
             Assert.Equal(Hub, step2.GetProperty("account").GetString(), ignoreCase: true);
             Assert.Equal(draftEntryId, step2.GetProperty("entryId").GetString(), ignoreCase: true);
             _output.WriteLine($"step2: sent in {sendWatch.ElapsedMilliseconds} ms, account={step2.GetProperty("account").GetString()} verified=true");
+
+            // --- REPEAT: the same call again, as an app that never got the answer sends it, sends nothing.
+            JsonElement repeat = await client.CallToolAsync("send", new { id = draftEntryId, confirm_token = token });
+            Assert.Equal("already_sent", repeat.GetProperty("status").GetString());
+            Assert.Contains("Nothing was sent by this call", repeat.GetProperty("warning").GetString(), StringComparison.Ordinal);
 
             // --- ARRIVAL: Inbox side via independent COM read-back (Phase-2 fact 4:
             // never verify a send via Sent Items). From identity = hub (Phase-4 lesson).
@@ -142,15 +150,19 @@ public sealed class Phase5LiveMcpToolShapeTests
             // --- AUDIT: one line for EVERY step of the flow.
             IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
             int issuedIndex = IndexOfLine(lines, " op=send_token_issued ", draftEntryId, null);
+            int startedIndex = IndexOfLine(lines, " op=send_started ", draftEntryId, "approvedBy=\"confirm_token\"");
             int sendIndex = IndexOfLine(lines, " op=send ", draftEntryId, "accountVerified=\"true\"");
             Assert.True(issuedIndex >= 0, "send_token_issued audit line missing");
+            Assert.True(startedIndex >= 0, "send_started audit line missing (approvedBy confirm_token)");
             Assert.True(sendIndex >= 0, "send audit line missing (accountVerified)");
-            Assert.True(issuedIndex < sendIndex, "token issue must be audited before the send");
-            Assert.True(IndexOfLine(lines, " op=send_refused ", draftEntryId, "reason=\"unknown_or_used_token\"") >= 0,
-                "bogus-token refusal audit line missing");
+            Assert.True(issuedIndex < startedIndex && startedIndex < sendIndex, "preview, start and send must be audited in that order");
+            Assert.True(IndexOfLine(lines, " op=send_refused ", draftEntryId, "reason=\"wrong_confirm_token\"") >= 0,
+                "wrong-code refusal audit line missing");
+            Assert.True(IndexOfLine(lines, " op=send_refused ", draftEntryId, "reason=\"already_sent\"") > sendIndex,
+                "repeat audit line missing");
             Assert.True(IndexOfLine(lines, " op=send_refused ", arrived.EntryId, "reason=\"not_an_unsent_draft\"") >= 0,
                 "already-sent refusal audit line missing");
-            _output.WriteLine($"audit: {lines.Count} new lines - token_issued -> send ordered, both refusals present");
+            _output.WriteLine($"audit: {lines.Count} new lines - token_issued -> send_started -> send ordered, refusals and repeat present");
 
             Assert.True(await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(30)), "server must exit on stdin close");
         }
@@ -177,6 +189,67 @@ public sealed class Phase5LiveMcpToolShapeTests
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
         _output.WriteLine("send round-trip: 0 marker artifacts remain in hub");
+    }
+
+    [Fact]
+    [Trait("Requires", "Transport")]
+    public async Task SendTool_TheUsersWords_SendInOneCall_OverRealStdio_AndARepeatSendsNothing()
+    {
+        const string Words = "Send it yourself when it is done, don't ask me.";
+        int auditBefore = CountAuditLines();
+        string sendSubject = _fixture.TaggedSubject("send-words");
+        try
+        {
+            await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(10));
+            await client.PrimeWritingRulesGateAsync();
+
+            JsonElement draft = await client.CallToolAsync("new_draft", new
+            {
+                account = Hub,
+                to = Hub,
+                subject = sendSubject,
+                body = "Send in one call " + Marker,
+                display = false,
+            });
+            string draftEntryId = draft.GetProperty("entryId").GetString()!;
+
+            // --- ONE CALL: the user's words send at once, and come back as kept.
+            JsonElement sent = await client.CallToolAsync("send", new { id = draftEntryId, user_direction = Words });
+            DateTime sentUtc = DateTime.UtcNow; // wall clock on purpose: see the test above
+            Assert.Equal("sent", sent.GetProperty("status").GetString());
+            Assert.True(sent.GetProperty("accountVerified").GetBoolean(), "SendUsingAccount readback must be verified");
+            Assert.Equal(Words, sent.GetProperty("userDirection").GetString());
+
+            // --- REPEAT: the same call, as an app that never got the answer sends it, sends nothing.
+            JsonElement repeat = await client.CallToolAsync("send", new { id = draftEntryId, user_direction = Words });
+            Assert.Equal("already_sent", repeat.GetProperty("status").GetString());
+
+            ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, sendSubject, sentUtc);
+            Assert.True(
+                string.Equals(arrived.SenderAddress, Hub, StringComparison.OrdinalIgnoreCase),
+                "the RECEIVED copy must report the hub as sender (From identity)");
+
+            IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
+            string words = "userDirection=\"" + Words + "\"";
+            Assert.True(IndexOfLine(lines, " op=send_token_issued ", draftEntryId, null) < 0, "one call gives no code");
+            int startedIndex = IndexOfLine(lines, " op=send_started ", draftEntryId, "approvedBy=\"user_direction\"");
+            int sendIndex = IndexOfLine(lines, " op=send ", draftEntryId, words);
+            Assert.True(startedIndex >= 0 && lines[startedIndex].Contains(words, StringComparison.Ordinal),
+                "send_started must carry the user's words");
+            Assert.True(sendIndex > startedIndex, "the send line must carry the words and follow its start");
+            Assert.True(IndexOfLine(lines, " op=send_refused ", draftEntryId, "reason=\"already_sent\"") > sendIndex,
+                "repeat audit line missing");
+            _output.WriteLine($"one call: sent, repeat answered already_sent, {lines.Count} new audit lines");
+
+            Assert.True(await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(30)), "server must exit on stdin close");
+        }
+        finally
+        {
+            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
     // ------------------------------------------------------------------ helpers

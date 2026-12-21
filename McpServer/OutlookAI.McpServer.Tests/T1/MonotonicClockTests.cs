@@ -157,7 +157,7 @@ public sealed class MonotonicClockTests
     public void ADifferenceBetweenTwoReadings_MeasuresTheSameElapsedTimeAStopwatchDoes()
     {
         // What every caller actually uses: the DIFFERENCE. It has to be real elapsed time,
-        // or a 120 s send-token TTL is not 120 s. Compared against an independent stopwatch
+        // or a 15-minute paging snapshot is not 15 minutes. Compared against an independent stopwatch
         // rather than against a fixed expectation, so a loaded machine cannot flake it.
         Stopwatch independent = Stopwatch.StartNew();
         DateTime start = MonotonicClock.UtcNow;
