@@ -50,11 +50,10 @@ try { $app.ActiveExplorer().CommandBars.ExecuteMso('SignaturesStationeryDialog')
 '@
 
 # Opens Outlook's Signatures and Stationery dialog by its own command; returns the helper process. The helper is a
-# process of its own, so it is handed the shared attach as text: the definitions the caller dot-sourced from
-# ScriptHelpers.ps1, which it must have done first.
+# process of its own, so it is handed the shared attach as text (ScriptHelpers.ps1's Get-RunningOutlookAttachText):
+# the caller must have dot-sourced ScriptHelpers.ps1 first.
 function Start-SignaturesDialog {
-    $attach = "function Test-OutlookInThisSession {`n" + ${function:Test-OutlookInThisSession} + "`n}`nfunction Connect-RunningOutlook {`n" + ${function:Connect-RunningOutlook} + "`n}`n"
-    return Start-Helper ($attach + $OutlookSignaturesDialogHelper)
+    return Start-Helper ((Get-RunningOutlookAttachText) + $OutlookSignaturesDialogHelper)
 }
 
 function Find-TopWindow([string] $Name, [int] $Seconds) {

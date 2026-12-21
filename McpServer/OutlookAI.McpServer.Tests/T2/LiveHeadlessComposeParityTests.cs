@@ -110,7 +110,9 @@ public sealed class LiveHeadlessComposeParityTests
         }
 
         // ---- 2. The RAW stored HTML - the only place these defects are visible --------
-        string html = RequireHtmlBody(outcome.EntryId);
+        // Read through the product's own read tool, which returns the stored HTMLBody whole: the draft is updated below,
+        // and between the product's calls the test opens it only through the product (stream K2, question 8 (b)).
+        string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, outcome.EntryId);
 
         int wordSectionAt = html.IndexOf("WordSection1", StringComparison.OrdinalIgnoreCase);
         int bodyAt = html.IndexOf(heading, StringComparison.Ordinal);
@@ -145,12 +147,6 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.DoesNotContain("C:\\Users", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<v:rect", html, StringComparison.OrdinalIgnoreCase);
 
-        // Q208 B: committed through the inspector's form page, then saved again with its subject and recipients - still an
-        // ordinary message, with no one-off form in it.
-        (string messageClass, IReadOnlyList<string> formProperties) = LiveOutlookTestMailer.ReadFormFacts(Hub, outcome.EntryId, Marker);
-        Assert.Equal("IPM.Note", messageClass, ignoreCase: true);
-        Assert.True(formProperties.Count == 0, "the new draft carries form-definition properties: " + string.Join(", ", formProperties));
-
         AttachmentView image = Assert.Single(outcome.Attachments!);
         Assert.True(
             image.SizeBytes > 0,
@@ -165,6 +161,9 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.Equal("updated", updated.Status);
         Assert.Equal("wordEditor", updated.BodyPlacement);
 
+        // The product's last call on the draft, its read; the test's own reads come after it (question 8 (b)).
+        Assert.NotEmpty(Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!);
+
         string after = RequireHtmlBody(updated.EntryId);
         Assert.Contains(revisedHeading, after, StringComparison.Ordinal);
         Assert.DoesNotContain(heading, after, StringComparison.Ordinal);
@@ -175,7 +174,13 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.DoesNotContain("src=\"file:///", after, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<v:rect", after, StringComparison.OrdinalIgnoreCase);
         Assert.Null(updated.InlineImagesDropped);
-        Assert.NotEmpty(Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!);
+
+        // Q208 B: committed through the inspector's form page, then saved again with its subject and recipients - still an
+        // ordinary message, with no one-off form in it. Read once the product is done with the draft (question 8 (b)), so
+        // after the update too: an update that saved a one-off form into it fails here as well.
+        (string messageClass, IReadOnlyList<string> formProperties) = LiveOutlookTestMailer.ReadFormFacts(Hub, updated.EntryId, Marker);
+        Assert.Equal("IPM.Note", messageClass, ignoreCase: true);
+        Assert.True(formProperties.Count == 0, "the draft carries form-definition properties after new_draft and update_draft: " + string.Join(", ", formProperties));
 
         // ---- 4. D33: composing must leave the user's screen exactly as it was ---------
         int visibleAfter = ComposeSurface.CountUserVisibleWindows();

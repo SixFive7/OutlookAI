@@ -343,6 +343,24 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'disconnected with no such alert is the sign-in''s' 'not signed in - run this script with -Mode Reauth -Account bystander' (Get-NotSignedInAdvice 'bystander' $disconnected @($compositor) 'CP-10-SDK11')
     Assert-SelfTestEqual 'an old-copy alert with the account in another mode is the sign-in''s' $true ((Get-NotSignedInAdvice 'hub' @('account hub@example.invalid: type 0, ExchangeConnectionMode 300') @($oldCopy) 'CP-10-SDK11').StartsWith('not signed in'))
     Assert-SelfTestEqual 'and an account Outlook could not be asked about too' $true ((Get-NotSignedInAdvice 'hub' @('no Outlook to attach to') @($oldCopy) '').StartsWith('not signed in'))
+    # The Verify step attaches as the scripts share it, so an Outlook not yet in the Running Object Table is reached
+    # through its class factory: run 20261216-122146-exchange met MK_E_UNAVAILABLE for two minutes from a running one.
+    $connectText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\Connect-ExchangeAccount.ps1'))
+    $verifyAt = $connectText.IndexOf("if (`$Step -eq 'Verify') {")
+    $verifyEnd = $connectText.IndexOf("if (`$Step -eq 'Choose') {")
+    $verifyText = if ($verifyAt -ge 0 -and $verifyEnd -gt $verifyAt) { $connectText.Substring($verifyAt, $verifyEnd - $verifyAt) } else { '' }
+    Assert-SelfTestEqual 'the guest''s Verify step attaches through the shared Connect-RunningOutlook, and never asks the Running Object Table alone' @($true, $false, $true) @($verifyText.Contains('$attach = Connect-RunningOutlook'), $verifyText.Contains('GetActiveObject'), $connectText.Contains(". (Join-Path `$PSScriptRoot 'ScriptHelpers.ps1')"))
+    # And so does its OpenAddAccount step, twice: itself, and the hidden process that issues the modal command, which is
+    # handed the shared attach as text (stream K2, the coordinator's follow-up of 2026-12-16).
+    $addAt = $connectText.IndexOf("if (`$Step -eq 'OpenAddAccount') {")
+    $addEnd = $connectText.IndexOf("if (`$Step -eq 'Page') {")
+    $addText = if ($addAt -ge 0 -and $addEnd -gt $addAt) { $connectText.Substring($addAt, $addEnd - $addAt) } else { '' }
+    $addAttaches = [regex]::Matches($addText, [regex]::Escape('$attach = Connect-RunningOutlook')).Count
+    Assert-SelfTestEqual 'the guest''s OpenAddAccount step attaches through the shared Connect-RunningOutlook, in its process and in its helper''s, and never asks the Running Object Table alone' @(2, $true, $false) @($addAttaches, $addText.Contains('$helper = (Get-RunningOutlookAttachText) + '), $addText.Contains('GetActiveObject'))
+    $attachErrors = $null
+    $attachAst = [System.Management.Automation.Language.Parser]::ParseInput((Get-RunningOutlookAttachText), [ref] $null, [ref] $attachErrors)
+    $attachNames = @($attachAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { $_.Name })
+    Assert-SelfTestEqual 'and the text a helper process is handed parses, and defines Connect-RunningOutlook and the session check it needs' @('Test-OutlookInThisSession', 'Connect-RunningOutlook', 0) ($attachNames + @(@($attachErrors).Count))
     exit (Complete-SelfTest)
 }
 

@@ -73,6 +73,61 @@ public sealed class HuntPlan
     public const string PromoteAfterVariable = "OUTLOOKAI_HUNT_PROMOTE_AFTER";
 
     /// <summary>
+    /// The variable that, set to 1, has each of the loop's drafts - the product's, or NoFormPage's - and each draft the
+    /// product's update_draft revised re-opened by its EntryID as soon as it is made, its editor read DIRECTLY with the
+    /// inspector never activated and Word's layout walked, and the inspector closed discarding: the way the live tests have
+    /// read every draft since 2026-11-20 (<c>Q149Editor.ReadLookOf</c>), never promoted. On 2026-12-15 Outlook crashed in a
+    /// suite run that read the product's drafts that way and promoted nothing, as far as the run recorded (runbook 4.15).
+    /// </summary>
+    public const string ReadAfterVariable = "OUTLOOKAI_HUNT_READ_AFTER";
+
+    /// <summary>
+    /// The variable that, set to 1, has the loop name the leg's test signature (<c>TestSignature</c>, prefixed
+    /// <c>OutlookAI-McpTest-</c>) on every one of the product's drafts - reply_draft, forward_draft, and AgentLoop's
+    /// update_draft, which with the signature the draft already carries replaces that region - as an agent passes one.
+    /// The suite run that crashed Outlook on 2026-12-15 crashed in the test of a reply and a forward with a signature
+    /// (runbook 4.15); the hub has no default signature on the test guests, so without this the loop's drafts carry none.
+    /// ColdStarts names it on each start's reply, which the product promotes, and its forward: a person's account
+    /// usually has a default signature, which the product inserts through the same code (the coordinator's decision of
+    /// 2026-12-16).
+    /// </summary>
+    public const string SignatureVariable = "OUTLOOKAI_HUNT_SIGNATURE";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="SignatureVariable"/>, has AgentLoop's update_draft change only the
+    /// draft's body and name no signature, so the reply and the forward carry the test signature and the update keeps the
+    /// one the reply has - what update_draft's own description tells an agent to do ("Omit to keep the current
+    /// signature"). Unset, the update names the signature too, and the product inserts it again (runbook 4.15: both
+    /// crashes of 2026-12-15 with a signature struck at such an update).
+    /// </summary>
+    public const string UpdateBodyOnlyVariable = "OUTLOOKAI_HUNT_UPDATE_BODY_ONLY";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="SignatureVariable"/>, makes the leg's test signature without its
+    /// picture: the same text and name prefix, no 1x1 PNG and no <c>img</c>, so Word inserts no picture and the product
+    /// embeds none (<c>ComposeDocument.EmbedLinkedPictures</c>).
+    /// </summary>
+    public const string SignatureWithoutPictureVariable = "OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="DisplayVariable"/> on AgentLoop, keeps the compose window the product
+    /// opened on the cycle's reply open through the cycle's update_draft of that reply, and closes every window on the draft
+    /// after the update: the tools' default flow, where an agent's update comes while the draft it just made is still on
+    /// screen - update_draft's description expects "the draft is already open". Unset, the loop closes each window before
+    /// its next call, as a person who closed it would; 4,267 calls that way crashed nothing (runbook 4.15).
+    /// </summary>
+    public const string KeepReplyOpenVariable = "OUTLOOKAI_HUNT_KEEP_REPLY_OPEN";
+
+    /// <summary>
+    /// The variable that, set to 1 beside <see cref="KeepReplyOpenVariable"/>, has the product make the cycle's reply with
+    /// display off and then show it through its own open_in_outlook - the other way an agent puts a draft in front of the
+    /// person: a window opened by the item's EntryID (<c>MailItem.Display</c>), by a call of its own - and keeps that window
+    /// open through the cycle's update_draft, as <see cref="KeepReplyOpenVariable"/> keeps the one the reply displayed.
+    /// The update and the forward keep display on.
+    /// </summary>
+    public const string OpenInOutlookVariable = "OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK";
+
+    /// <summary>
     /// The variable that, set to 1, has the window typed into before each draft (<see cref="ShowEachVariable"/> "typed")
     /// keep its Word document until after it is closed, and release it then - as the typed-text tests release theirs
     /// (<c>LiveQ149TypedTextTests.TypeIntoTheComposeWindow</c>), and as the product's own compose does
@@ -115,8 +170,9 @@ public sealed class HuntPlan
     /// <summary>ColdStarts: the most Outlook starts one leg makes - about a hundred, the coordinator's measure of the exposure (2026-11-20).</summary>
     public const int MostColdStarts = 100;
 
-    private HuntPlan(string variant, HuntMaker maker, bool windowless, bool showsCalendar, int legMinutes, bool showsEach, bool typesEach = false, bool keepsAWindowOpen = false, bool coldStarts = false)
+    private HuntPlan(string variant, HuntMaker maker, bool windowless, bool showsCalendar, int legMinutes, bool showsEach, bool typesEach = false, bool keepsAWindowOpen = false, bool coldStarts = false, bool agentCycle = false)
     {
+        AgentCycle = agentCycle;
         ColdStarts = coldStarts;
         TypesEach = typesEach;
         KeepsAWindowOpen = keepsAWindowOpen;
@@ -132,7 +188,7 @@ public sealed class HuntPlan
     /// The variants this test runs, in the order the runner lists them; the runner's <c>-HuntVariant</c> takes these and
     /// its own default, Legs - the tests the crashes struck in, which are not this test's.
     /// </summary>
-    public static IReadOnlyList<string> Variants { get; } = new[] { "ProductLoop", "OtherFolder", "NoWindow", "NoFormPage", "BareCreators", "PersonTyping", "ColdStarts" };
+    public static IReadOnlyList<string> Variants { get; } = new[] { "ProductLoop", "OtherFolder", "NoWindow", "NoFormPage", "BareCreators", "PersonTyping", "ColdStarts", "AgentLoop" };
 
     public string Variant { get; }
 
@@ -147,6 +203,30 @@ public sealed class HuntPlan
     /// product make <see cref="DraftsPerColdStart"/> drafts in it, up to <see cref="MostColdStarts"/> starts a leg.
     /// </summary>
     public bool ColdStarts { get; }
+
+    /// <summary>
+    /// AgentLoop: the product's drafts the way an agent makes them, three steps a cycle - reply_draft of the source,
+    /// update_draft of that reply (its body replaced), forward_draft of the source - in the runner's windowed Outlook,
+    /// where the product takes its direct route for every one (Q208 B). The coordinator's direction of 2026-12-15, after
+    /// a suite run crashed Outlook in the product's forward right after its reply, with nothing promoted (runbook 4.15).
+    /// </summary>
+    public bool AgentCycle { get; }
+
+    /// <summary>The step of the agent's cycle a loop's attempt <paramref name="i"/> (from 1) takes: reply, update or forward.</summary>
+    public static string AgentStep(int i)
+    {
+        if (i < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(i));
+        }
+
+        return ((i - 1) % 3) switch
+        {
+            0 => "reply",
+            1 => "update",
+            _ => "forward",
+        };
+    }
 
     /// <summary>Whether the main window is moved to the Calendar before the first draft, so no mail of the Inbox is on screen.</summary>
     public bool ShowsCalendar { get; }
@@ -201,6 +281,152 @@ public sealed class HuntPlan
                 return this;
             default:
                 why = PromoteAfterVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether each of the loop's drafts is re-opened, read directly and closed as soon as it is made (<see cref="ReadAfterVariable"/>).</summary>
+    public bool ReadsAfter { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="ReadsAfter"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with the
+    /// reason otherwise, for a maker that saves no draft, for ColdStarts, or beside <see cref="PromotesAfter"/> - one
+    /// re-opening a draft, promoted or direct, not both.
+    /// </summary>
+    public HuntPlan? WithReadAfter(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                ReadsAfter = false;
+                return this;
+            case "1":
+                if (Maker is not (HuntMaker.Product or HuntMaker.NoFormPage))
+                {
+                    why = ReadAfterVariable + " re-opens the loop's drafts: " + Variant + " makes none";
+                    return null;
+                }
+
+                if (ColdStarts)
+                {
+                    why = ReadAfterVariable + " re-opens the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
+                    return null;
+                }
+
+                if (PromotesAfter)
+                {
+                    why = ReadAfterVariable + " reads each draft directly and " + PromoteAfterVariable + " promotes it: give one";
+                    return null;
+                }
+
+                ReadsAfter = true;
+                return this;
+            default:
+                why = ReadAfterVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether every one of the product's drafts names the leg's test signature (<see cref="SignatureVariable"/>).</summary>
+    public bool NamesSignature { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="NamesSignature"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with
+    /// the reason otherwise, for a maker that is not the product's - only its drafts take a signature. ColdStarts takes
+    /// it: the signature goes through the product's own calls, and nothing of the test's comes between them.
+    /// </summary>
+    public HuntPlan? WithSignature(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                NamesSignature = false;
+                return this;
+            case "1":
+                if (Maker != HuntMaker.Product)
+                {
+                    why = SignatureVariable + " names a signature on the product's drafts: " + Variant + " makes none";
+                    return null;
+                }
+
+                NamesSignature = true;
+                return this;
+            default:
+                why = SignatureVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether AgentLoop's update_draft changes only the body and names no signature (<see cref="UpdateBodyOnlyVariable"/>).</summary>
+    public bool UpdatesBodyOnly { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="UpdatesBodyOnly"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null
+    /// with the reason otherwise, for a plan whose drafts carry no signature to leave out, or for a variant that makes no
+    /// update - only AgentLoop does.
+    /// </summary>
+    public HuntPlan? WithUpdateBodyOnly(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                UpdatesBodyOnly = false;
+                return this;
+            case "1":
+                if (!AgentCycle)
+                {
+                    why = UpdateBodyOnlyVariable + " leaves the signature out of AgentLoop's update_draft: " + Variant + " makes no update";
+                    return null;
+                }
+
+                if (!NamesSignature)
+                {
+                    why = UpdateBodyOnlyVariable + " leaves the test signature out of the update: give " + SignatureVariable + " with it";
+                    return null;
+                }
+
+                UpdatesBodyOnly = true;
+                return this;
+            default:
+                why = UpdateBodyOnlyVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the leg's test signature is made without its picture (<see cref="SignatureWithoutPictureVariable"/>).</summary>
+    public bool SignatureWithoutPicture { get; private set; }
+
+    /// <summary>This plan with <see cref="SignatureWithoutPicture"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null with the reason otherwise, or for a plan that names no signature.</summary>
+    public HuntPlan? WithSignatureWithoutPicture(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                SignatureWithoutPicture = false;
+                return this;
+            case "1":
+                if (!NamesSignature)
+                {
+                    why = SignatureWithoutPictureVariable + " makes the test signature without its picture: give " + SignatureVariable + " with it";
+                    return null;
+                }
+
+                SignatureWithoutPicture = true;
+                return this;
+            default:
+                why = SignatureWithoutPictureVariable + " must be 1 or 0, not '" + value + "'";
                 return null;
         }
     }
@@ -269,6 +495,78 @@ public sealed class HuntPlan
         }
     }
 
+    /// <summary>Whether the reply's window stays open through the cycle's update (<see cref="KeepReplyOpenVariable"/>).</summary>
+    public bool KeepsReplyOpen { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="KeepsReplyOpen"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no; null
+    /// with the reason otherwise, for a variant that makes no update - only AgentLoop does - or for a plan that displays
+    /// no draft. Give it after <see cref="WithDisplay"/>.
+    /// </summary>
+    public HuntPlan? WithKeepReplyOpen(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                KeepsReplyOpen = false;
+                return this;
+            case "1":
+                if (!AgentCycle)
+                {
+                    why = KeepReplyOpenVariable + " keeps the reply's window open through AgentLoop's update_draft: " + Variant + " makes no update";
+                    return null;
+                }
+
+                if (!DisplaysEach)
+                {
+                    why = KeepReplyOpenVariable + " keeps open the window the product displays: give " + DisplayVariable + " with it";
+                    return null;
+                }
+
+                KeepsReplyOpen = true;
+                return this;
+            default:
+                why = KeepReplyOpenVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
+    /// <summary>Whether the cycle's reply is made with display off and shown by the product's open_in_outlook (<see cref="OpenInOutlookVariable"/>).</summary>
+    public bool OpensReplyInOutlook { get; private set; }
+
+    /// <summary>
+    /// This plan with <see cref="OpensReplyInOutlook"/> as <paramref name="value"/> names it: "1" yes, unset or "0" no;
+    /// null with the reason otherwise, or for a plan that keeps no reply's window open through its update. Give it after
+    /// <see cref="WithKeepReplyOpen"/>.
+    /// </summary>
+    public HuntPlan? WithOpenInOutlook(string? value, out string? why)
+    {
+        why = null;
+        switch (value)
+        {
+            case null:
+            case "":
+            case "0":
+                OpensReplyInOutlook = false;
+                return this;
+            case "1":
+                if (!KeepsReplyOpen)
+                {
+                    why = OpenInOutlookVariable + " opens the reply in the window kept open through its update: give " + KeepReplyOpenVariable + " with it";
+                    return null;
+                }
+
+                OpensReplyInOutlook = true;
+                return this;
+            default:
+                why = OpenInOutlookVariable + " must be 1 or 0, not '" + value + "'";
+                return null;
+        }
+    }
+
     /// <summary>The cell of the variant's attempt lines - one a draft.</summary>
     public string Cell => "S5-hunt-" + Variant + (TypesEach ? "-typed" : ShowsEach ? "-shown" : string.Empty);
 
@@ -332,6 +630,8 @@ public sealed class HuntPlan
                 return new HuntPlan(variant, HuntMaker.Bare, windowless: false, showsCalendar: false, minutes, shows, types);
             case "PersonTyping":
                 return new HuntPlan(variant, HuntMaker.Product, windowless: false, showsCalendar: false, minutes, showsEach: false, typesEach: false, keepsAWindowOpen: true);
+            case "AgentLoop":
+                return new HuntPlan(variant, HuntMaker.Product, windowless: false, showsCalendar: false, minutes, shows, types, agentCycle: true);
             case "ColdStarts":
                 if (shows)
                 {

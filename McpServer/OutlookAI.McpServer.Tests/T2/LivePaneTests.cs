@@ -77,7 +77,7 @@ public sealed class LivePaneTests
     }
 
     /// <summary>The file a run with -WithAddIn writes into the suite's source folder once the tested add-in is ready.</summary>
-    private const string TestedAddInMark = ".tested-addin";
+    internal const string TestedAddInMark = ".tested-addin";
 
     private void DriveThePane()
     {
@@ -212,6 +212,16 @@ public sealed class LivePaneTests
             Assert.Contains("Stand-in draft, first line", reselected.DraftText, StringComparison.Ordinal);
             Assert.Contains("Applied signature \"" + agentsChoice.Name + "\"", reselectStatus, StringComparison.Ordinal);
             Assert.True(standIn.Prompts().Count > promptsBefore, "the click must have asked the stand-in");
+
+            // 224 (a): every Claude Code process the pane starts carries a request and ends with it. Until 2026-11-30
+            // each request also started one for the next, which the stand-in - waiting on stdin for good, where
+            // Claude Code gives up after a few seconds and sends the bare prompt to the model - kept running here.
+            _ = WaitFor("no Claude Code process running once the pane's requests are answered",
+                () => standIn.RunningCount(), n => n == 0);
+            Thread.Sleep(3000);
+            int running = standIn.RunningCount();
+            _output.WriteLine($"Claude Code processes running once the pane's requests are answered: {running}");
+            Assert.Equal(0, running);
 
             // The toggle pressed again hides the pane, and then reads not pressed.
             PressToggle(draft.EntryId);

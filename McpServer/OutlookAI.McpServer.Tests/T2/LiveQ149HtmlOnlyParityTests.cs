@@ -263,8 +263,12 @@ public sealed class LiveQ149HtmlOnlyParityTests
 
         string wordDraft = ProductDraft(signature, text!, "c3-word-" + i.ToString(CultureInfo.InvariantCulture));
         string wordTwin = ProductDraft(signature, text!, "c3-wordtwin-" + i.ToString(CultureInfo.InvariantCulture));
-        string htmlOnly = HtmlOnlyTwin(client, storeId, signature, wordDraft, text!, "c3-htmlonly-" + i.ToString(CultureInfo.InvariantCulture), "a" + i.ToString(CultureInfo.InvariantCulture));
-        string htmlOnlyTwin = HtmlOnlyTwin(client, storeId, signature, wordDraft, text!, "c3-htmlonlytwin-" + i.ToString(CultureInfo.InvariantCulture), "b" + i.ToString(CultureInfo.InvariantCulture));
+
+        // The stylesheet is taken from the twin, made the same way, which the product touches no more: the draft the
+        // product updates below is not opened by the test before that update (stream K2, question 8 (b) - a second open
+        // of a signed draft between OutlookAI's calls set off the Outlook crash in OutlookAI's own update_draft).
+        string htmlOnly = HtmlOnlyTwin(client, storeId, signature, wordTwin, text!, "c3-htmlonly-" + i.ToString(CultureInfo.InvariantCulture), "a" + i.ToString(CultureInfo.InvariantCulture));
+        string htmlOnlyTwin = HtmlOnlyTwin(client, storeId, signature, wordTwin, text!, "c3-htmlonlytwin-" + i.ToString(CultureInfo.InvariantCulture), "b" + i.ToString(CultureInfo.InvariantCulture));
 
         // Word's update (today) on a Word draft: the reference.
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "q149 C3 update_draft");

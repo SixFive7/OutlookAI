@@ -18,6 +18,7 @@ public sealed class HuntPlanTests
     [InlineData("NoFormPage", HuntMaker.NoFormPage, false, false)]
     [InlineData("BareCreators", HuntMaker.Bare, false, false)]
     [InlineData("ColdStarts", HuntMaker.Product, true, false)]
+    [InlineData("AgentLoop", HuntMaker.Product, false, false)]
     public void EveryVariant_VariesOneThingFromTheControl(string variant, HuntMaker maker, bool windowless, bool showsCalendar)
     {
         HuntPlan? plan = HuntPlan.Parse(variant, "10", out string? why);
@@ -87,6 +88,128 @@ public sealed class HuntPlanTests
     }
 
     [Fact]
+    public void AgentLoop_MakesTheAgentsCycle_AReplyItsUpdateAndAForward()
+    {
+        // The coordinator's direction of 2026-12-15: the product's drafts the way an agent makes them.
+        Assert.True(HuntPlan.Parse("AgentLoop", "10", null, out _)!.AgentCycle);
+        Assert.False(HuntPlan.Parse("ProductLoop", "10", null, out _)!.AgentCycle);
+        Assert.Equal(
+            new[] { "reply", "update", "forward", "reply", "update", "forward", "reply" },
+            Enumerable.Range(1, 7).Select(HuntPlan.AgentStep).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => HuntPlan.AgentStep(0));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheDrafts_AreReadDirectlyAfterwards_WhenAskedByOne(string? value, bool reads)
+    {
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(reads, plan!.ReadsAfter);
+        Assert.False(plan.PromotesAfter);
+    }
+
+    [Fact]
+    public void ReadAfter_IsRefusedWhereTheLoopSavesNothing_BesideAPromotion_OrForAnythingButOneOrZero()
+    {
+        Assert.True(HuntPlan.Parse("NoFormPage", "10", null, out _)!.WithReadAfter("1", out _)!.ReadsAfter);
+        Assert.True(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithReadAfter("1", out _)!.ReadsAfter);
+        Assert.Null(HuntPlan.Parse("BareCreators", "10", null, out _)!.WithReadAfter("1", out string? bare));
+        Assert.Contains("makes none", bare, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("ColdStarts", "10", null, out _)!.WithReadAfter("1", out string? cold));
+        Assert.Contains("ColdStarts", cold, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithPromoteAfter("1", out _)!.WithReadAfter("1", out string? both));
+        Assert.Contains("give one", both, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheProductsDrafts_NameTheTestSignature_WhenAskedByOne(string? value, bool names)
+    {
+        // The coordinator's decision of 2026-12-15 on question 6 (b): the agent's pattern with a signature on every draft.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithReadAfter("1", out _)!.WithSignature(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(names, plan!.NamesSignature);
+        Assert.True(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void Signature_IsRefusedWhereTheProductMakesNoDraft_OrForAnythingButOneOrZero()
+    {
+        Assert.True(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
+        Assert.True(HuntPlan.Parse("PersonTyping", "10", null, out _)!.WithSignature("1", out _)!.NamesSignature);
+        Assert.Null(HuntPlan.Parse("NoFormPage", "10", null, out _)!.WithSignature("1", out string? noFormPage));
+        Assert.Contains("makes none", noFormPage, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("BareCreators", "10", null, out _)!.WithSignature("1", out string? bare));
+        Assert.Contains("makes none", bare, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void AgentLoopsUpdate_ChangesOnlyTheBody_WhenAskedByOne(string? value, bool bodyOnly)
+    {
+        // The coordinator's design of 2026-12-16 for question 7 (a): the agent's pattern as update_draft's description
+        // prescribes it - the signature on the reply and the forward, the update changing only the body - with no read.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(bodyOnly, plan!.UpdatesBodyOnly);
+        Assert.True(plan.NamesSignature);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void UpdateBodyOnly_IsRefusedWithoutAnUpdate_WithoutASignature_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("1", out string? noUpdate));
+        Assert.Contains("makes no update", noUpdate, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithUpdateBodyOnly("1", out string? noSignature));
+        Assert.Contains(HuntPlan.SignatureVariable, noSignature, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheTestSignature_IsMadeWithoutItsPicture_WhenAskedByOne(string? value, bool withoutPicture)
+    {
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithSignature("1", out _)!.WithSignatureWithoutPicture(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(withoutPicture, plan!.SignatureWithoutPicture);
+    }
+
+    [Fact]
+    public void SignatureWithoutPicture_IsRefusedWithoutASignature_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignatureWithoutPicture("1", out string? noSignature));
+        Assert.Contains(HuntPlan.SignatureVariable, noSignature, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithSignature("1", out _)!.WithSignatureWithoutPicture("2", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PromoteAfter_IsRefusedWhereTheLoopSavesNothing_OrForAnythingButOneOrZero()
     {
         Assert.True(HuntPlan.Parse("NoFormPage", "10", null, out _)!.WithPromoteAfter("1", out _)!.PromotesAfter);
@@ -142,6 +265,86 @@ public sealed class HuntPlanTests
         Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheRepliesWindow_StaysOpenThroughItsUpdate_WhenAskedByOne(string? value, bool keeps)
+    {
+        // The coordinator's decision of 2026-12-16 on question 8 (a): the tools' default flow, display on, where the
+        // agent's update_draft comes while the reply's window is still open.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(keeps, plan!.KeepsReplyOpen);
+        Assert.True(plan.DisplaysEach);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void KeepReplyOpen_IsRefusedWithoutAnUpdate_WithoutTheDisplay_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("ProductLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out string? noUpdate));
+        Assert.Contains("makes no update", noUpdate, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithKeepReplyOpen("1", out string? noDisplay));
+        Assert.Contains(HuntPlan.DisplayVariable, noDisplay, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("on", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void TheReply_IsOpenedThroughOpenInOutlook_WhenAskedByOne(string? value, bool opens)
+    {
+        // The coordinator's arm of 2026-12-16: the reply made with display off, shown by the product's open_in_outlook,
+        // and that window kept open through the update.
+        HuntPlan? plan = HuntPlan.Parse("AgentLoop", "20", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out _)!.WithOpenInOutlook(value, out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.Equal(opens, plan!.OpensReplyInOutlook);
+        Assert.True(plan.KeepsReplyOpen);
+        Assert.False(plan.ReadsAfter);
+    }
+
+    [Fact]
+    public void OpenInOutlook_IsRefusedWithoutTheReplyKeptOpen_OrForAnythingButOneOrZero()
+    {
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen(null, out _)!.WithOpenInOutlook("1", out string? notKept));
+        Assert.Contains(HuntPlan.KeepReplyOpenVariable, notKept, StringComparison.Ordinal);
+        Assert.Null(HuntPlan.Parse("AgentLoop", "10", null, out _)!.WithDisplay("1", out _)!.WithKeepReplyOpen("1", out _)!.WithOpenInOutlook("yes", out string? odd));
+        Assert.Contains("must be 1 or 0", odd, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheFramesLine_NamesEachFrameByHandleAndWhetherShown_AndNoTitle()
+    {
+        Q149Native.TopWindow shown = new(new IntPtr(0x1A2B3C), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow hidden = new(new IntPtr(0x4D5E6F), "rctrl_renwnd32", false, false);
+
+        Assert.Equal("0x1A2B3C shown, 0x4D5E6F hidden", LiveHuntDerivedDraftTests.DescribeFrames(new[] { shown, hidden }));
+        Assert.Equal("none", LiveHuntDerivedDraftTests.DescribeFrames(Array.Empty<Q149Native.TopWindow>()));
+    }
+
+    [Fact]
+    public void AnUpdate_ReplacedTheWindow_OnlyWhenTheShownFramesAfterItAreNotTheOnesBefore()
+    {
+        Q149Native.TopWindow first = new(new IntPtr(0x100), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow second = new(new IntPtr(0x200), "rctrl_renwnd32", true, true);
+        Q149Native.TopWindow hiddenThird = new(new IntPtr(0x300), "rctrl_renwnd32", false, false);
+
+        Assert.False(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first }));
+        Assert.False(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first, hiddenThird }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { second }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, new[] { first, second }));
+        Assert.True(LiveHuntDerivedDraftTests.FramesReplaced(new[] { first }, Array.Empty<Q149Native.TopWindow>()));
+    }
+
     [Fact]
     public void ColdStarts_MakesTheProductsDraftsInOutlooksItStartsWithNoWindow_AndNothingElse()
     {
@@ -160,6 +363,23 @@ public sealed class HuntPlanTests
         Assert.Contains("own promotion", promote, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("ColdStarts", "90", null, out _)!.WithDisplay("1", out string? display));
         Assert.Contains("no window", display, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ColdStarts_NamesTheSignatureOnTheProductsDrafts_WhenAskedByOne()
+    {
+        // The coordinator's decision of 2026-12-16: the 100 cold starts of 2026-11-20 made their drafts with no signature,
+        // the hub having no default, where a person's account usually has one, which the product inserts the same way.
+        HuntPlan? plan = HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature("1", out string? why);
+
+        Assert.NotNull(plan);
+        Assert.Null(why);
+        Assert.True(plan!.ColdStarts);
+        Assert.True(plan.NamesSignature);
+        Assert.True(plan.WithSignatureWithoutPicture("1", out _)!.SignatureWithoutPicture);
+        Assert.False(HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature(null, out _)!.NamesSignature);
+        Assert.Null(HuntPlan.Parse("ColdStarts", "20", null, out _)!.WithSignature("1", out _)!.WithUpdateBodyOnly("1", out string? update));
+        Assert.Contains("AgentLoop", update, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,6 +471,12 @@ public sealed class HuntPlanTests
         Assert.Contains("$HuntPromoteAfterVariable = '" + HuntPlan.PromoteAfterVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntReleaseAfterCloseVariable = '" + HuntPlan.ReleaseAfterCloseVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("$HuntDisplayVariable = '" + HuntPlan.DisplayVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntReadAfterVariable = '" + HuntPlan.ReadAfterVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntSignatureVariable = '" + HuntPlan.SignatureVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntUpdateBodyOnlyVariable = '" + HuntPlan.UpdateBodyOnlyVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntSignatureWithoutPictureVariable = '" + HuntPlan.SignatureWithoutPictureVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntKeepReplyOpenVariable = '" + HuntPlan.KeepReplyOpenVariable + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$HuntOpenInOutlookVariable = '" + HuntPlan.OpenInOutlookVariable + "'", runner, StringComparison.Ordinal);
         Assert.Contains("FullyQualifiedName~" + typeof(LiveHuntDerivedDraftTests).FullName, runner, StringComparison.Ordinal);
     }
 

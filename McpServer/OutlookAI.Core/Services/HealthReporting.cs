@@ -313,9 +313,10 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// outlook_health's sessions block (Q118 (a)), from a registry snapshot - pure, so T1 pins it. Only sessions
         /// whose process <paramref name="isRunning"/> still finds, attached to <paramref name="runningOutlook"/>, are
-        /// listed; <paramref name="comHostPid"/> marks this server's own. Null when Outlook is not running and the
-        /// snapshot holds nothing for it. <paramref name="problem"/> is set when a pin is left with no session to
-        /// close it.
+        /// listed; <paramref name="comHostPid"/> marks this server's own. Who started the running Outlook comes from
+        /// <paramref name="startedNote"/>, the start record's note, through <see cref="OutlookStartRecord.StarterOf"/>
+        /// - the one answer the start block gives too (227 (c)). Null when Outlook is not running and the snapshot
+        /// holds nothing for it. <paramref name="problem"/> is set when a pin is left with no session to close it.
         /// </summary>
         public static OutlookSessionsHealthView? DescribeOutlookSessions(
             SessionRegistryState? state,
@@ -323,6 +324,7 @@ namespace OutlookAI.Core.Services
             bool outlookShowsAWindow,
             Func<ProcessStamp, bool> isRunning,
             int? comHostPid,
+            OutlookProcessNote? startedNote,
             out string? problem)
         {
             problem = null;
@@ -338,6 +340,8 @@ namespace OutlookAI.Core.Services
 
             ProcessStamp outlook = runningOutlook.Value;
             RegisteredOutlook? record = state?.Find(outlook);
+            OutlookProcessNote? starter = OutlookStartRecord.StarterOf(
+                startedNote, outlook.Pid, new DateTime(outlook.StartedUtcTicks, DateTimeKind.Utc));
             List<OutlookSessionHealthRow> attached = new List<OutlookSessionHealthRow>();
             if (state != null)
             {
@@ -352,7 +356,7 @@ namespace OutlookAI.Core.Services
                     {
                         Pid = session.Process.Pid,
                         SinceUtc = new DateTime(Math.Max(0, session.SinceUtcTicks), DateTimeKind.Utc),
-                        StartedOutlook = session.StartedOutlook,
+                        StartedOutlook = starter != null && starter.HostProcessId == session.Process.Pid,
                         ThisServer = comHostPid.HasValue && session.Process.Pid == comHostPid.Value,
                     });
                 }
@@ -362,7 +366,7 @@ namespace OutlookAI.Core.Services
             OutlookSessionsHealthView view = new OutlookSessionsHealthView
             {
                 Attached = attached,
-                StartedByOutlookAI = record == null ? (bool?)null : record.StartedBy != null,
+                StartedByOutlookAI = starter != null ? true : (bool?)null,
                 PromotedUtc = record == null || record.PromotedUtcTicks == 0 ? (DateTime?)null : new DateTime(record.PromotedUtcTicks, DateTimeKind.Utc),
                 NextDraftPromotes = record == null ? (bool?)null : record.DirectRefused,
                 WhatEndsOutlook = SessionRegistryRules.DescribeWhatEndsOutlook(true, outlookShowsAWindow, record, attached.Count),

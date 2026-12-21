@@ -219,7 +219,7 @@ namespace OutlookAI.Core.Com
                 {
                     OutlookStartRecord.WriteNote(
                         OutlookStartRecord.StartedValueName,
-                        new OutlookProcessNote(pid, observation.ProcessStartUtc, DateTime.UtcNow, ComHostIdentity.ServerProcessId));
+                        new OutlookProcessNote(pid, observation.ProcessStartUtc, DateTime.UtcNow, ComHostIdentity.ServerProcessId, ComHostIdentity.HostProcessId));
                     notedStart = true;
                 }
 
