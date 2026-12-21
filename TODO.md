@@ -11,11 +11,12 @@
   2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
      `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
      `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
-  3. Set `McpClientDefaults.CodexToolApproval` from the maintainer's answer to BrowserAI's question
-     231 (off by default with an entry already saying approve turning the box on, or on for
-     everyone), and the two timeouts from his answer to Q251 (b), 2026-12-21: 60 s to start, and per
-     tool a value above the longest call OutlookAI can make, 700 s as asked; an option is left out
-     where the entry already holds that value or more (`QUESTIONS.md` decision log).
+  3. Set `McpClientDefaults.CodexToolApproval` to `approve`: on for everyone, the maintainer's answer
+     to BrowserAI's question 231 of 2026-12-21, and a line a person set by hand to anything else stays
+     while they never used the switch. Set the two timeouts from his answer to Q251 (b), the same day:
+     60 s to start, and per tool a value above the longest call OutlookAI can make, 700 s as asked; a
+     timeout is left out where the entry already holds that value or more (`QUESTIONS.md` decision log).
+     Whether `send` keeps a prompt of its own on other people's PCs is Q257.
   4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
      a guest probe of setup's passes.
 
