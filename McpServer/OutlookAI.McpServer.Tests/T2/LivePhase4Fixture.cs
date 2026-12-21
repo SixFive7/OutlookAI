@@ -98,6 +98,43 @@ public sealed class LivePhase4Fixture : IDisposable
     /// <summary>StoreID of a store by display name (via the verify session).</summary>
     public string GetStoreId(string storeDisplayName) => LiveIds.StoreIdOf(VerifySession, storeDisplayName);
 
+    // ------------------------------------------------------------------ the hub account's default signatures (Q154: one copy)
+
+    /// <summary>The hub account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no hub.</summary>
+    public SignatureDefaultsRow? HubSignatureRow(string profile)
+    {
+        return new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
+            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Settings.TestHubStoreDisplayName));
+    }
+
+    /// <summary>Sets one of an account's defaults - <paramref name="scope"/> new, reply or both - through the shipped manage_signature.</summary>
+    public void SetDefaultSignature(string name, string profile, string account, string scope)
+    {
+        Service.ManageSignature(new ManageSignatureRequest
+        {
+            Action = "set_default",
+            Name = name,
+            DefaultForProfile = profile,
+            DefaultForAccount = account,
+            DefaultForScope = scope,
+        });
+    }
+
+    /// <summary>The hub entry's two default values exactly as they stand - kind and data, or absent - for a test to put back.</summary>
+    internal static RawRegistryValues CaptureDefaults(SignatureDefaultsRow row)
+    {
+        return RawRegistryValues.Capture(row.AccountKey, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
+    }
+
+    /// <summary>After the restore, the product reads the entry's defaults as it did before the test.</summary>
+    public static void AssertDefaultsAre(SignatureDefaultsRow before)
+    {
+        SignatureDefaultsRow? now = new ProfileSignatureDefaultsStore().ReadAccounts()
+            .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.AccountKey, before.AccountKey));
+        Assert.Equal(before.NewMessage, now?.NewMessage);
+        Assert.Equal(before.ReplyForward, now?.ReplyForward);
+    }
+
     /// <summary>Gitignored screenshots directory (v3.MD S6): McpServer/**/screenshots/.</summary>
     public string ScreenshotsDirectory
     {

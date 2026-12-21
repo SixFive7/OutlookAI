@@ -67,9 +67,10 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// The signature region's text when this pane last put a signature in, and that signature's
-        /// name: what tells a signature a person changed since then from one the AI may still change
-        /// (Q162 (b)). Null until the pane has put one in this mail. Nothing is read as the compose
-        /// window opens (Q225): until the pane acts, the mail is the person's alone.
+        /// name: a region that reads otherwise now was changed by a person, and stays (Q162 (b)), and
+        /// that very signature is not put in over itself. Null until the pane has put one in this mail.
+        /// Nothing is read as the compose window opens (Q225): until the pane acts, the mail is the
+        /// person's alone.
         /// </summary>
         private string _signatureRegionWhenPut;
         private string _signatureNamePut;
@@ -901,32 +902,21 @@ namespace OutlookAI.TaskPane
         // === The AI's own signature choice (Q158, Q162 (b); since Q225, Q226 and Q231 only after the pane wrote) ===
 
         /// <summary>
-        /// Whether this pane is on screen, and with it the compose window it sits in: its window and every window
-        /// around it have the visible style. The pane of a compose window an agent's draft is written in without
-        /// being shown is not.
-        /// </summary>
-        private bool IsOnScreen()
-        {
-            return !_disposed && !IsDisposed && IsHandleCreated && NativeWindows.IsWindowVisible(Handle);
-        }
-
-        /// <summary>
         /// After the pane wrote or rewrote the body, and only then (Q225): when the tick box is on and
         /// <see cref="SignatureAutoChoice.Plan"/> leaves it a choice, the AI chooses the draft's signature among
         /// the signatures the sending account can use (<see cref="SignatureSelector.Candidates"/>, the MCP
         /// server's rule), with the draft, the mail being answered and the recipients to judge by, through the
-        /// same prompt as "Select the best signature" - and puts it in, replacing the draft's signature or
-        /// adding one where it has none (Q226), also while an administrator's setting names a default (Q231).
-        /// A signature a person changed since the pane last put one in, or since this action began, is never
-        /// replaced, checked again after the AI answered. Nothing here runs as a mail opens, as a person edits
-        /// it, or as it is sent. Never shown as an error: nobody asked for it.
+        /// same prompt as "Select the best signature" - and puts it in, replacing the draft's signature, whoever
+        /// chose that one (Q248), or adding one where it has none (Q226), also while an administrator's setting
+        /// names a default (Q231). A signature a person changed since the pane last put one in, or since this
+        /// action began, is never replaced, checked again after the AI answered; and the AI's choice is not put
+        /// in over itself. Nothing here runs as a mail opens, as a person edits it, or as it is sent. Never shown
+        /// as an error: nobody asked for it.
         /// </summary>
         /// <param name="regionAtActionStart">The signature region's text when this action read the draft.</param>
         private async Task ChooseSignatureAutomaticallyAsync(string regionAtActionStart)
         {
             if (_disposed || IsDisposed || _autoSignatureBusy || !ClaudeService.AutoChooseSignature)
-                return;
-            if (!IsOnScreen())
                 return;
 
             // What a person's change is told by: the signature this pane last put in, else the draft's as this
@@ -938,7 +928,6 @@ namespace OutlookAI.TaskPane
                 IReadOnlyList<SignatureInfo> candidates;
                 string draftText;
                 string threadText;
-                string nameInDraft = _signatureNamePut;
                 object doc = GetWordDocument();
                 if (doc == null)
                     return;
@@ -956,11 +945,6 @@ namespace OutlookAI.TaskPane
                     candidates = plan.Candidates;
                     draftText = ComposeDocument.ReadDraftText(doc);
                     threadText = ComposeDocument.ReadThreadText(doc);
-
-                    // A signature this pane did not put in is taken for the one Outlook put in, the account's
-                    // default for this kind of mail: the AI naming that one leaves the draft as it is.
-                    if (nameInDraft == null && region.Length > 0)
-                        nameInDraft = threadText.Length > 0 ? available.ReplyForwardDefault : available.NewMessageDefault;
                 }
                 finally
                 {
@@ -981,8 +965,7 @@ namespace OutlookAI.TaskPane
                     DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                 }
 
-                if (chosen == null || _disposed || IsDisposed
-                    || string.Equals(chosen.Name, nameInDraft, StringComparison.OrdinalIgnoreCase))
+                if (chosen == null || _disposed || IsDisposed)
                     return;
 
                 doc = GetWordDocument();
@@ -990,8 +973,10 @@ namespace OutlookAI.TaskPane
                     return;
                 try
                 {
-                    // A person may have changed the signature while the AI chose: theirs stays.
-                    if (SignatureAutoChoice.ChangedByPerson(ComposeDocument.ReadSignatureText(doc), before))
+                    // A person may have changed the signature while the AI chose: theirs stays. And a signature
+                    // that is the AI's choice already is not put in over itself.
+                    string region = ComposeDocument.ReadSignatureText(doc);
+                    if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
                         return;
                     if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                     {
@@ -1030,15 +1015,14 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The signatures the draft's sending account can use, its defaults and the policy limits -
-        /// <see cref="SignatureSelector.Candidates"/>, the rule the MCP server's drafts use - for the
-        /// profile Outlook runs on. Null when they cannot be read.
+        /// The signatures the draft's sending account can use and the policy limits -
+        /// <see cref="SignatureSelector.Candidates"/>, the rule the MCP server's drafts use. Null when
+        /// they cannot be read.
         /// </summary>
         private SignatureCandidates ReadSignatureCandidates()
         {
             object item = null;
             object account = null;
-            object session = null;
             try
             {
                 item = GetCurrentMailItem();
@@ -1055,15 +1039,7 @@ namespace OutlookAI.TaskPane
                     catch (Exception ex) when (ComObjects.IsCallFailure(ex)) { }
                 }
 
-                string profile = null;
-                try
-                {
-                    session = Globals.ThisAddIn.Application.Session;
-                    profile = (string)((dynamic)session).CurrentProfileName;
-                }
-                catch (Exception ex) when (ComObjects.IsCallFailure(ex)) { }
-
-                return SignatureSelector.Candidates(SignatureEnvironment.ReadCurrent(), sending, profile);
+                return SignatureSelector.Candidates(SignatureEnvironment.ReadCurrent(), sending);
             }
             catch (Exception ex)
             {
@@ -1072,7 +1048,6 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                ThisAddIn.ReleaseCom(session);
                 ThisAddIn.ReleaseCom(account);
                 ThisAddIn.ReleaseCom(item);
             }

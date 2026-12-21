@@ -5014,9 +5014,10 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// What a tagged draft's OPEN compose window holds now (Q168 (b), the task pane tests): the window's
     /// handle, the draft and signature regions as <see cref="ComposeDocument"/> reads them - the code the
-    /// add-in and the server share - the paragraphs of the draft region, and the pictures in the signature
-    /// region and how many of them are still links to a file (D47). Null when no open window shows it.
-    /// Read only: nothing is saved, closed or changed.
+    /// add-in and the server share - the paragraphs of the draft region, the pictures in the signature
+    /// region and how many of them are still links to a file (D47), and the paragraphs and pictures of the
+    /// whole mail, which tell a signature put in twice or a picture left behind. Null when no open window
+    /// shows it. Read only: nothing is saved, closed or changed.
     /// </summary>
     public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -5047,13 +5048,27 @@ public static class LiveOutlookTestMailer
             }
 
             (int pictures, int linked) = CountSignaturePictures(document);
-            return new OpenDraftReading(
-                window,
-                ComposeDocument.ReadDraftText(document),
-                ComposeDocument.ReadSignatureText(document),
-                paragraphs,
-                pictures,
-                linked);
+            object? allParagraphs = null;
+            object? allPictures = null;
+            try
+            {
+                allParagraphs = ((dynamic)document).Paragraphs;
+                allPictures = ((dynamic)document).InlineShapes;
+                return new OpenDraftReading(
+                    window,
+                    ComposeDocument.ReadDraftText(document),
+                    ComposeDocument.ReadSignatureText(document),
+                    paragraphs,
+                    pictures,
+                    linked,
+                    (int)((dynamic)allParagraphs!).Count,
+                    (int)((dynamic)allPictures!).Count);
+            }
+            finally
+            {
+                Release(allPictures);
+                Release(allParagraphs);
+            }
         }));
     }
 
@@ -5397,4 +5412,11 @@ public sealed record TestFolderChange(
 
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(
-    IntPtr Window, string DraftText, string SignatureText, int DraftParagraphs, int SignaturePictures, int SignaturePicturesLinked);
+    IntPtr Window,
+    string DraftText,
+    string SignatureText,
+    int DraftParagraphs,
+    int SignaturePictures,
+    int SignaturePicturesLinked,
+    int MailParagraphs,
+    int MailPictures);

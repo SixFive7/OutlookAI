@@ -312,34 +312,21 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The signatures an account can use, its effective defaults, and whether policy disables
-        /// signatures - what the add-in's own choice chooses from (Q158, Q162 (b)), and what a draft
-        /// result suggests from. A setting that names a default limits nothing here: it shuts what is
-        /// stored, not one message's signature (Q231). Pure.
+        /// The signatures an account can use, and whether policy disables signatures - what the add-in's
+        /// own choice chooses from (Q158, Q162 (b)). A setting that names a default limits nothing here:
+        /// it shuts what is stored, not one message's signature (Q231). Pure.
         /// </summary>
-        public static SignatureCandidates Candidates(
-            SignatureEnvironment environment, SignatureSendingAccount? sendingAccount, string? runningProfile)
+        public static SignatureCandidates Candidates(SignatureEnvironment environment, SignatureSendingAccount? sendingAccount)
         {
             if (environment == null)
             {
                 throw new ArgumentNullException(nameof(environment));
             }
 
-            string? profile = ProfileFor(environment, runningProfile, out string profileNote);
-            ProfileAccountEntry? entry = sendingAccount != null && profile != null
-                ? FindAccountEntry(environment, profile, sendingAccount, out _)
-                : null;
-            Effective newMessage = EffectiveDefault(environment, environment.Policy, entry, sendingAccount, false, profile, profileNote, null);
-            Effective reply = EffectiveDefault(environment, environment.Policy, entry, sendingAccount, true, profile, profileNote, null);
             List<SignatureInfo> usable = environment.Policy.SignaturesDisabled
                 ? new List<SignatureInfo>()
                 : environment.Signatures.Where(s => OwnerIfNotUsable(environment, s, sendingAccount) == null).ToList();
-            return new SignatureCandidates(
-                profile,
-                usable,
-                newMessage.Name,
-                reply.Name,
-                environment.Policy.SignaturesDisabled);
+            return new SignatureCandidates(usable, environment.Policy.SignaturesDisabled);
         }
 
         // ------------------------------------------------------------------ the parts
@@ -521,37 +508,20 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// What one account can choose from (data only) - the input of the add-in's own choice (Q158,
-    /// Q162 (b)): the signatures it may use, with their excerpts for the language, its effective
-    /// defaults, and whether policy leaves any choice at all.
+    /// Q162 (b)): the signatures it may use, with their excerpts for the language, and whether policy
+    /// leaves any choice at all.
     /// </summary>
     public sealed class SignatureCandidates
     {
         /// <summary>Creates the description.</summary>
-        public SignatureCandidates(
-            string? profile,
-            IReadOnlyList<SignatureInfo> usable,
-            string? newMessageDefault,
-            string? replyForwardDefault,
-            bool signaturesDisabled)
+        public SignatureCandidates(IReadOnlyList<SignatureInfo> usable, bool signaturesDisabled)
         {
-            Profile = profile;
             Usable = usable;
-            NewMessageDefault = newMessageDefault;
-            ReplyForwardDefault = replyForwardDefault;
             SignaturesDisabled = signaturesDisabled;
         }
 
-        /// <summary>The profile the defaults come from.</summary>
-        public string? Profile { get; }
-
         /// <summary>The signatures the account may use (empty when policy disables signatures).</summary>
         public IReadOnlyList<SignatureInfo> Usable { get; }
-
-        /// <summary>The effective new-message default.</summary>
-        public string? NewMessageDefault { get; }
-
-        /// <summary>The effective reply/forward default.</summary>
-        public string? ReplyForwardDefault { get; }
 
         /// <summary>True when policy disables signatures: nothing may be inserted.</summary>
         public bool SignaturesDisabled { get; }

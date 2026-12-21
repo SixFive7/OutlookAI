@@ -95,20 +95,28 @@ its mailbox tests on, and change nothing you install.
   list or menu, since Outlook has its own. With it on, the AI picks the signature after it wrote or
   rewrote the body in the task pane, and only then, from the signatures the sending account can use:
   by the language of the mail being answered, so that a Dutch mail gets the Dutch signature, for
-  one. It replaces the mail's signature, or adds one where the mail has none, and chooses for that
-  one mail also while a policy or a deployed setting names a default, as Outlook lets a person do;
-  it changes no stored signature or default. It leaves a signature a person changed after the pane
-  put one in, or while the AI was writing, which it checks again after the AI answered, and with one
-  signature to add it asks the AI nothing. Nothing happens to a signature as a person opens, starts
-  or edits a mail in Outlook, as a mail is sent, or in a compose window nobody sees, such as one an
-  agent's draft is written in. Until his answer the AI also chose a new reply's or forward's
-  signature as it opened, at the cost of one more request to Claude Code, and added none to a mail
-  without one or while such a setting named a default. The choice uses the rule the MCP server's
-  drafts use for the account's signatures (`SignatureSelector.Candidates`) and the prompt of "Select
-  the best signature"; when it asks the AI at all is `SignatureAutoChoice`, in OutlookAI.Core, which
-  T1 `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
-  only after it wrote, and the live pane test drives both a replaced and an added signature on the
-  test machines.
+  one. It replaces the mail's signature whoever chose it, an agent too - in his words of 2026-12-21
+  (Q248), "the signature may be changed. Even if the current version was chosen by an agent
+  before" - or adds one where the mail has none, and chooses for that one mail also while a policy
+  or a deployed setting names a default, as Outlook lets a person do; it changes no stored
+  signature or default. It leaves a signature a person changed after the pane put one in, or while
+  the AI was writing, which it checks again after the AI answered. It puts no signature in over
+  itself: not the one the pane put in, nor one that reads, word for word, as the chosen signature
+  and as no other. With one signature to add it asks the AI nothing. Nothing happens to a
+  signature as a person opens, starts or edits a mail in Outlook, or as a mail is sent: the choice
+  follows a click in the pane. Until his answer to Q225
+  the AI also chose a new reply's or forward's signature as it opened, at the cost of one more
+  request to Claude Code, and added none to a mail without one or while such a setting named a
+  default. Until 2026-12-21 the pane took a signature it had not put in for the account's default,
+  so an agent's other signature stayed when the AI chose the default; and a pane hidden while the
+  AI wrote chose nothing, a check left from when the AI also chose as a mail opened. The choice
+  uses the rule the MCP server's drafts use for the account's signatures
+  (`SignatureSelector.Candidates`) and the prompt of "Select the best signature"; when it asks the
+  AI at all, and whether the answer goes in, is `SignatureAutoChoice`, in OutlookAI.Core, which T1
+  `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
+  only after it wrote, and to putting the AI's choice in whoever chose the signature there; the
+  live pane test drives a replaced signature, an agent's with the AI choosing the account's
+  default, an added one, and a default left as it is, on the test machines.
 
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
   When Outlook stops responding, or has been starting for two minutes without finishing, every mail
@@ -709,7 +717,12 @@ its mailbox tests on, and change nothing you install.
   embedded (D47), and that "Select the best signature" then puts in the signature the stand-in names
   next. Since Q226 it also has the pane rewrite a draft the agent made with signature "none" and
   checks that the AI's choice is added, its picture embedded, and that nothing was asked of the
-  stand-in before either click. Both drafts are saved ones, which the opening choice that Q225
+  stand-in before either click. Since Q248, on 2026-12-21, the AI's choice in the first draft is
+  the account's default for new mail, which until then left the agent's signature in; and a third
+  draft, which the agent made without naming a signature, gets the account's default with a link
+  in it. The AI choosing that same one leaves it as it is, and "Select the best signature" then
+  puts it in over itself, which the test measures without judging it: the signature's text, its
+  pictures and the mail's paragraphs. The drafts are saved ones, which the opening choice that Q225
   removed never touched, so that removal is held by T1 `TaskPaneSignatureChoiceTests`. Both drives
   passed on `OutlookAI-Unindexed` and `OutlookAI-Indexed` on 2026-12-15, with the add-in of
   `98c1d8a`. `LiveOutlookTestMailer` gained the read of an open draft and the close that discards

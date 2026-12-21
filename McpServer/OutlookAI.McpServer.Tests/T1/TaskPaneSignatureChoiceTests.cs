@@ -8,7 +8,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// what its task pane does to a mail - after the pane wrote or rewrote the body, or when "Select the best signature"
 /// is clicked - and nothing signature-related happens as a person opens, starts or edits a mail in Outlook by hand.
 /// Until then the pane looked for the compose window's document on a timer as it opened, and chose a new reply's or
-/// forward's signature there (Q162 (b)). The add-in is built only on the maintainer's workstation, through its
+/// forward's signature there (Q162 (b)). And with the tick box on the AI's choice goes in whoever chose the signature
+/// that is there (Q248, the maintainer's words of 2026-12-21: "the signature may be changed. Even if the current version
+/// was chosen by an agent before"). The add-in is built only on the maintainer's workstation, through its
 /// scripts, never on the build VM, so this reads its source, as <c>EarlierPolicyRemovalTests</c> does; what the
 /// choice decides is <c>SignatureAutoChoiceTests</c>'s, and the pane itself is driven by T2 <c>LivePaneTests</c>.
 /// </summary>
@@ -30,6 +32,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "ComposeDocument.ApplySignature(",
         "ComposeDocument.RemoveSignature(",
         "SignatureAutoChoice.Plan(",
+        "SignatureAutoChoice.GoesIn(",
         "ClaudeService.SelectSignatureAsync(",
         "ReadSignatureCandidates(",
     };
@@ -93,13 +96,32 @@ public sealed class TaskPaneSignatureChoiceTests
         Assert.Equal(new[] { "ProcessAction" }, callers);
         Assert.Matches(@"if \(bodyWritten\)\s*await ChooseSignatureAutomaticallyAsync\(signatureText\);", MethodText(source, "ProcessAction"));
 
-        // And ReadSignatureCandidates, which reads the account and the profile, serves the choice alone.
+        // And ReadSignatureCandidates, which reads the sending account and its signatures, serves the choice alone.
         List<string> candidateReaders = IndexesOf(source, "ReadSignatureCandidates(")
             .Where(at => !IsInComment(source, at) && !source.Substring(0, at).TrimEnd().EndsWith("private SignatureCandidates", StringComparison.Ordinal))
             .Select(at => EnclosingMethod(source, at))
             .Distinct()
             .ToList();
         Assert.Equal(new[] { "ChooseSignatureAutomaticallyAsync" }, candidateReaders);
+    }
+
+    [Fact]
+    public void TheAIsChoice_GoesIn_WhoeverChoseTheSignatureThere()
+    {
+        // Until Q248 the pane took a signature it had not put in itself for the account's default, read from the profile,
+        // so when the AI chose the default an agent's other signature stayed; and it chose only while its own window was
+        // visible, which since Q225 spared nothing but an agent's draft. Now one rule, Core's, decides once the AI answered.
+        string source = PaneSource();
+        string choice = MethodText(source, "ChooseSignatureAutomaticallyAsync");
+
+        foreach (string gone in new[] { "NewMessageDefault", "ReplyForwardDefault", "IsOnScreen", "IsWindowVisible", "CurrentProfileName" })
+        {
+            Assert.DoesNotContain(gone, source, StringComparison.Ordinal);
+        }
+
+        Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", choice);
+        Assert.Single(IndexesOf(choice, "_signatureNamePut"));
+        Assert.Matches(@"string region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!SignatureAutoChoice\.GoesIn\(", choice);
     }
 
     // ------------------------------------------------------------------ reading the source
