@@ -1439,8 +1439,7 @@ its mailbox tests on, and change nothing you install.
   ones in one call with your words. Of the other runs that wrote a draft, all 8 with the new texts
   called the preview and showed the mail before asking, and 1 of 8 with the old ones. The agents
   also had the maintainer's own rule for agents, to ask before a step that cannot be undone, which
-  pulls both texts towards asking; Claude Haiku was not tried. The check ran before the
-  `user_direction` hint gained its clause on a code passed beside the words.
+  pulls both texts towards asking; Claude Haiku was not tried.
 
 - 🔧 **Claude Code is registered by default, through its own command line, and Outlook asks nothing.**
   Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in a
