@@ -795,12 +795,13 @@ test rather than before it, the test failed. The pane test now moves the pointer
 corner, on the taskbar, before its compose window comes up and after it closes; at `d1e0b1b` it left only
 Outlook's main window on screen, and both headless tests counted 1 before and after, on `OutlookAI-Unindexed`
 and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
-of 51 each). The guard `48c7d6e` and
-`2973eb7` added stays - the pane leaves the Word editor of a compose window nobody sees alone - but it was not
-what the failing count was about. Since Q230 (a), decided on the maintainer's behalf on 2026-11-30, the count
-leaves out a tooltip and its shadow by their class - `tooltips_class32`, WinForms' copy of it and `SysShadow` - as
-the add-in's check before its registration question does, and the tests' window listing names what it left out. The
-pane test still moves the pointer, for a tooltip of a class the count does not know. Two runs on
+of 51 each). The guard `48c7d6e` and `2973eb7` added - the pane left the Word editor of a compose window nobody
+sees alone - was not what the failing count was about, and it is gone since 2026-12-21 (Q248): since Q225 the pane
+chooses only after a click in it, which the pane of a window nobody sees cannot get. Since Q230 (a), decided on the
+maintainer's behalf on 2026-11-30, the count leaves out a tooltip and its shadow by their class - `tooltips_class32`,
+WinForms' copy of it and `SysShadow` - as the add-in's check before its registration question does, and the tests'
+window listing names what it left out. The pane test still moves the pointer, for a tooltip of a class the count does
+not know. Two runs on
 `OutlookAI-Indexed` from `CP-24C-FROZEN-CLOCK` on 2026-12-15, with `-WithAddIn` and the same draft, signature,
 headless and pane tests, 53 of 53 each, show it. In `20261215-140404-indexed-c837a9f09a95` the pane test moved
 the pointer, no tooltip came up, and every listing left nothing out. `20261215-142142-indexed-c7b6d32a5743` ran a
