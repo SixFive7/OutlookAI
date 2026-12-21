@@ -6236,7 +6236,9 @@ namespace OutlookAI.Core.Services
         /// code that sends it (<see cref="SendApproval"/>). The code has no clock and nothing to use up; it
         /// fits for as long as the draft is unchanged.</item>
         /// <item>With <paramref name="userDirection"/> - the user's own words, telling the AI to send without
-        /// asking - one call sends, and the words go into the audit log.</item>
+        /// asking - one call sends, and the words go into the audit log. The words decide: a
+        /// <paramref name="confirmToken"/> passed beside them that no longer fits is set aside, not refused,
+        /// and the audit lines name why (<c>confirmTokenIgnored</c>).</item>
         /// </list>
         /// What protects the mail itself is the same either way: the sending account is the one delivering
         /// into the draft's store, pinned and read back right before <c>Send()</c>; the content is hashed
@@ -6340,24 +6342,34 @@ namespace OutlookAI.Core.Services
                 return PreviewSend(state, contentHash, hitId, sentOnBehalfOf);
             }
 
+            // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
+            // they decide (Q257, decided on the maintainer's behalf 2026-12-21, on his words that such a call "should
+            // never be blocked on something mechanical"): the words send the draft as it is now, and a code beside
+            // them that no longer fits - the draft changed since it was given, or it was never given for this draft -
+            // is set aside, and both audit lines say so with the reason.
+            string? codeSetAside = null;
             if (code != null)
             {
-                // With the user's words as well, the code is still held to the draft: a code that no longer
-                // fits is a yes to other content, and words passed beside it do not stand in for that yes.
                 SendCodeFit fit = SendApproval.Check(code, state.EntryId, contentHash);
                 if (fit != SendCodeFit.Fits)
                 {
-                    throw RefuseSend(
-                        fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token",
-                        state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                        fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                    string reason = fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token";
+                    if (direction == null)
+                    {
+                        throw RefuseSend(
+                            reason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                            fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                    }
+
+                    codeSetAside = reason;
                 }
             }
 
-            string approvedBy = code != null && direction != null ? "confirm_token+user_direction"
-                : code != null ? "confirm_token"
+            bool codeApproved = code != null && codeSetAside == null;
+            string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
+                : codeApproved ? "confirm_token"
                 : "user_direction";
-            AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction);
+            AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
 
             // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
             // Send) - v3.MD section 12 Phase-4/5 rules.
@@ -6400,7 +6412,7 @@ namespace OutlookAI.Core.Services
                 throw MapSendFailure(sendError, state, hitId);
             }
 
-            AuditSend(sent, hitId, approvedBy, direction);
+            AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
             {
@@ -6417,6 +6429,7 @@ namespace OutlookAI.Core.Services
                 RecipientsTruncated = sentTruncated ? true : (bool?)null,
                 RecipientsTotal = sentTruncated ? sentTotal : (int?)null,
                 UserDirection = direction,
+                ConfirmTokenIgnored = codeSetAside,
             };
         }
 
@@ -6617,10 +6630,13 @@ namespace OutlookAI.Core.Services
         /// The line written BEFORE Outlook is asked to send (Q257): how the send was approved - the code, the
         /// user's words, or both - and the words themselves. It is what a repeated call reads when the
         /// answer to this one never comes back, and the record of why a mail went out without a question
-        /// to the user. Fail closed: no send without it.
+        /// to the user. <paramref name="codeSetAside"/> is the reason a code passed beside the words did not
+        /// fit and was set aside (<c>draft_changed</c> or <c>wrong_confirm_token</c>), written as
+        /// <c>confirmTokenIgnored</c>; null when no code came, or it fitted. Fail closed: no send without it.
         /// </summary>
         private static void AuditSendStarted(
-            ComSendableDraftState state, string? hitId, string? sentOnBehalfOf, string approvedBy, string? direction)
+            ComSendableDraftState state, string? hitId, string? sentOnBehalfOf, string approvedBy, string? direction,
+            string? codeSetAside)
         {
             try
             {
@@ -6632,6 +6648,7 @@ namespace OutlookAI.Core.Services
                     ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
                     ("onBehalfOf", sentOnBehalfOf),
                     ("approvedBy", approvedBy),
+                    ("confirmTokenIgnored", codeSetAside),
                     ("userDirection", direction),
                     ("hitId", hitId));
             }
@@ -6762,8 +6779,11 @@ namespace OutlookAI.Core.Services
             return DescribeSendOutcomeUnknown(causeMessage);
         }
 
-        /// <summary>Send audit (load-bearing, D4): a failure surfaces with the send already executed.</summary>
-        private static void AuditSend(ComSendResult sent, string? hitId, string approvedBy, string? direction)
+        /// <summary>
+        /// Send audit (load-bearing, D4): a failure surfaces with the send already executed. Carries the same
+        /// <c>approvedBy</c>, <c>confirmTokenIgnored</c> and <c>userDirection</c> as its <c>send_started</c> line.
+        /// </summary>
+        private static void AuditSend(ComSendResult sent, string? hitId, string approvedBy, string? direction, string? codeSetAside)
         {
             try
             {
@@ -6776,6 +6796,7 @@ namespace OutlookAI.Core.Services
                     ("recipients", sent.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
                     ("onBehalfOf", sent.SentOnBehalfOfName),
                     ("approvedBy", approvedBy),
+                    ("confirmTokenIgnored", codeSetAside),
                     ("userDirection", direction),
                     ("hitId", hitId));
             }

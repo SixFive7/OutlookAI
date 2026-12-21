@@ -175,20 +175,67 @@ public sealed class SendWaysTests
     }
 
     [Fact]
-    public void TheUsersWords_BesideACodeThatNoLongerFits_DoNotStandInForTheYes()
+    public void ACodeThatNoLongerFits_WithoutTheUsersWords_IsStillRefused_AndNothingIsStarted()
     {
-        // A code is a yes to the content it was given for. Words passed beside a stale one do not turn it
-        // into a yes to the changed draft.
+        // The other half of the rule below: alone, a code is the user's yes, and a yes to other content
+        // sends nothing. No send_started line is written, so no later call reads a send that may have gone.
         Draft draft = new Draft();
         using MailService service = draft.Service();
         string code = service.Send(draft.EntryId).ConfirmToken!;
         draft.Subject = "Order 4712";
 
-        SendRefusedException refusal = Assert.Throws<SendRefusedException>(
-            () => service.Send(draft.EntryId, code, userDirection: UserWords));
+        SendRefusedException stale = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, code));
+        SendRefusedException madeUp = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, "confirm-made-up"));
 
-        Assert.Equal("draft_changed", refusal.Reason);
+        Assert.Equal("draft_changed", stale.Reason);
+        Assert.Equal("wrong_confirm_token", madeUp.Reason);
         Assert.Equal(0, draft.SendCalls);
+        Assert.DoesNotContain(AuditLinesOf(draft.EntryId), l => l.Contains(" op=send_started ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheUsersWords_BesideACodeGivenBeforeTheDraftChanged_Send_AndBothLinesSayTheCodeWasSetAside()
+    {
+        // Q257, decided on the maintainer's behalf 2026-12-21: once the user's words are given they decide, and a
+        // code beside them that no longer fits does not stop the mail - "it should never be blocked on something
+        // mechanical". The draft goes out as it is now, and the audit log stays true: the words approved it,
+        // and the code was set aside because the draft had changed since it was given.
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+        draft.Subject = "Order 4712";
+
+        SendOutcome sent = service.Send(draft.EntryId, code, userDirection: UserWords);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.True(sent.Sent);
+        Assert.Equal(UserWords, sent.UserDirection);
+        Assert.Equal("draft_changed", sent.ConfirmTokenIgnored);
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+
+        AssertBothLinesSayTheWordsApproved(draft.EntryId, "draft_changed");
+    }
+
+    [Fact]
+    public void TheUsersWords_BesideAMadeUpCode_Send_AndBothLinesSayTheCodeWasSetAside()
+    {
+        Draft draft = new Draft();
+        Draft other = new Draft();
+        using MailService service = draft.Service();
+
+        SendOutcome madeUp = service.Send(draft.EntryId, "confirm-made-up", userDirection: UserWords);
+
+        Assert.Equal("sent", madeUp.Status);
+        Assert.Equal("wrong_confirm_token", madeUp.ConfirmTokenIgnored);
+        Assert.Equal(1, draft.SendCalls);
+        AssertBothLinesSayTheWordsApproved(draft.EntryId, "wrong_confirm_token");
+
+        // Another draft's code is not a code for this one either.
+        using MailService forOther = other.Service();
+        SendOutcome othersCode = forOther.Send(other.EntryId, SendApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
+        Assert.Equal("sent", othersCode.Status);
+        Assert.Equal("wrong_confirm_token", othersCode.ConfirmTokenIgnored);
+        AssertBothLinesSayTheWordsApproved(other.EntryId, "wrong_confirm_token");
     }
 
     // ---------------------------------------------------------------- way 2: the user's own words
@@ -223,11 +270,15 @@ public sealed class SendWaysTests
         using MailService service = draft.Service();
         string code = service.Send(draft.EntryId).ConfirmToken!;
 
-        Assert.Equal("sent", service.Send(draft.EntryId, code, userDirection: UserWords).Status);
+        SendOutcome sent = service.Send(draft.EntryId, code, userDirection: UserWords);
+        Assert.Equal("sent", sent.Status);
+        Assert.Null(sent.ConfirmTokenIgnored);
 
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
         Assert.True(
-            IndexOf(AuditLinesOf(draft.EntryId), " op=send_started ", "approvedBy=\"confirm_token+user_direction\"") >= 0,
+            IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token+user_direction\"") >= 0,
             "the send_started line must say both approved it");
+        Assert.DoesNotContain(lines, l => l.Contains("confirmTokenIgnored=", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -549,6 +600,25 @@ public sealed class SendWaysTests
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// The send_started line and the send line after it both say the user's words approved the mail, carry
+    /// the words, and name why the code beside them was set aside.
+    /// </summary>
+    private static void AssertBothLinesSayTheWordsApproved(string entryId, string reason)
+    {
+        IReadOnlyList<string> lines = AuditLinesOf(entryId);
+        string setAside = "confirmTokenIgnored=\"" + reason + "\"";
+        int started = IndexOf(lines, " op=send_started ", setAside);
+        int done = IndexOf(lines, " op=send ", setAside);
+        Assert.True(started >= 0, "no send_started line names the code set aside (" + reason + ")");
+        Assert.True(done > started, "the send line must name the code set aside too, and follow its send_started line");
+        foreach (int i in new[] { started, done })
+        {
+            Assert.Contains("approvedBy=\"user_direction\"", lines[i], StringComparison.Ordinal);
+            Assert.Contains("userDirection=\"" + UserWords + "\"", lines[i], StringComparison.Ordinal);
+        }
     }
 
     private static int IndexOf(IReadOnlyList<string> lines, string operation, string field)

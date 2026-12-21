@@ -38,6 +38,26 @@
   a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
   notice on stdio, by its documentation. Stream K2.
 
+- [ ] **Decide whether `send` refuses a draft that lies in Deleted Items, which it would send
+  today** (found 2026-12-21 by stream T, beside Q257; read in the code, not tried on a guest).
+  `send` asks only whether the item reads as sent or submitted (`ReadsSentOrSubmitted` in
+  `McpServer/OutlookAI.Core/Com/OutlookComSession.cs`), never which folder holds it, so an unsent
+  draft moved to Deleted Items still reads as a draft to send: one `discard_draft` put there, whose
+  answer gives its new EntryID, or one the user deleted in Outlook. `update_draft` and
+  `discard_draft` refuse an item outside a Drafts folder (`not_in_drafts_folder`). Wanted: the
+  decision and, if `send` is to refuse such a draft, a live test that one in Deleted Items sends
+  nothing.
+
+- [ ] **Measure what reading the whole audit log costs every `send` call** (found 2026-12-21 by
+  stream T, beside Q257; not measured). Since Q257 every `send` call, the preview included, asks the
+  audit log what earlier calls did with the draft (`SendHistory.Latest`), and `AuditLogReader.Read`
+  parses every line of the file from its start, once more when the draft's 32 newest send steps hold
+  no `send` line. Nothing in OutlookAI rotates `audit.log`: it grows until a person renames it, as
+  on 2026-10-03 at 8,883,282 bytes (`Docs/overnight-review-2026-10-03.md`). Wanted: the time one
+  read takes on a log of that size and of ten times it, and, if that matters, a read from the end of
+  the file. A rotation would hide an earlier send from the check that keeps a draft from going out
+  twice.
+
 - [ ] **Let the add-in's tab and the mail server share who chose a draft's signature, with nothing of
   it reaching a recipient** (Q248, answered by the maintainer 2026-12-21; `QUESTIONS.md` decision log).
   Measured first: where such a mark survives a save, a restart and a move, and what a recipient gets of
