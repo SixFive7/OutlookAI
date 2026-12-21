@@ -7,14 +7,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Soak fix 22 (D49). The window-selection rules behind the invisible compose surface.
+/// Soak fix 22 (D49). The window-selection rule behind the invisible compose surface.
 /// <para>
-/// These two functions are the SAFETY boundary of the whole feature: promotion moves and
-/// hides real top-level windows of a running OUTLOOK.EXE, and the user may well be looking
-/// at one of them. The rules are therefore pure and pinned here rather than left implicit
-/// in the COM path, and both are expressed against Win32 <c>IsWindowVisible</c> - which is
+/// This function is the SAFETY boundary of the whole feature: promotion hides a real
+/// top-level window of a running OUTLOOK.EXE, and the user may well be looking
+/// at one of them. The rule is therefore pure and pinned here rather than left implicit
+/// in the COM path, and it is expressed against Win32 <c>IsWindowVisible</c> - which is
 /// TRUE for a minimized window and TRUE for a DWM-cloaked one, so "the user's Outlook is
 /// minimized" can never be mistaken for "this window is mine to hide".
+/// </para>
+/// <para>
+/// Until 2026-12-21 there was a second rule, which picked the hidden windows to move off the screen before the
+/// activation. The promotion moves none any more; what sees to every window's place is
+/// <see cref="OpenedWindowsTests"/>'s.
 /// </para>
 /// </summary>
 public class ComposeSurfaceTests
@@ -22,64 +27,51 @@ public class ComposeSurfaceTests
     private static ComposeSurface.WindowState W(int handle, bool visible)
         => new ComposeSurface.WindowState(new IntPtr(handle), visible);
 
-    [Fact]
-    public void Park_TakesEveryInvisibleWindow_AndNoVisibleOne()
-    {
-        IReadOnlyList<IntPtr> parked = ComposeSurface.SelectWindowsToPark(new[]
-        {
-            W(1, visible: false),
-            W(2, visible: true),
-            W(3, visible: false),
-        });
-
-        Assert.Equal(new[] { new IntPtr(1), new IntPtr(3) }, parked);
-    }
+    /// <summary>The draft's own window in these tests.</summary>
+    private static readonly IntPtr Draft = new(1);
 
     [Fact]
-    public void Park_NeverTouchesAWindowTheUserCanSee()
-    {
-        // A minimized or cloaked Outlook still reports IsWindowVisible == true, so it
-        // arrives here as visible - and must be left completely alone. Hiding it would
-        // take the user's own Outlook off their taskbar.
-        Assert.Empty(ComposeSurface.SelectWindowsToPark(new[] { W(10, true), W(11, true) }));
-    }
-
-    [Fact]
-    public void Park_ToleratesNoWindowsAtAll()
-    {
-        Assert.Empty(ComposeSurface.SelectWindowsToPark(Array.Empty<ComposeSurface.WindowState>()));
-        Assert.Empty(ComposeSurface.SelectWindowsToPark(null!));
-    }
-
-    [Fact]
-    public void Hide_TakesOnlyWhatBecameVisibleDuringThePromotion()
+    public void Hide_TakesTheDraftsWindow_OnceThePromotionShowedIt()
     {
         var before = new[] { W(1, false), W(2, true) };
         var after = new[] { W(1, true), W(2, true) };
 
-        Assert.Equal(new[] { new IntPtr(1) }, ComposeSurface.SelectWindowsToHide(before, after));
+        Assert.Equal(new[] { Draft }, ComposeSurface.SelectWindowsToHide(before, after, Draft));
     }
 
     [Fact]
-    public void Hide_CoversAWindowTheActivationCreated()
+    public void Hide_LeavesAWindowTheUserOpenedMeanwhile()
     {
-        // Activate may materialise a window that did not exist at entry. The rule is a set
-        // difference over VISIBLE handles precisely so a brand-new handle is covered.
-        var before = new[] { W(2, true) };
-        var after = new[] { W(2, true), W(99, true) };
+        // The user opens a mail while the draft's window is up for a moment. It became visible during the
+        // promotion too, and hiding it would take the user's mail off the screen.
+        var before = new[] { W(1, false), W(2, true), W(3, false) };
+        var after = new[] { W(1, true), W(2, true), W(3, true), W(99, true) };
 
-        Assert.Equal(new[] { new IntPtr(99) }, ComposeSurface.SelectWindowsToHide(before, after));
+        Assert.Equal(new[] { Draft }, ComposeSurface.SelectWindowsToHide(before, after, Draft));
+    }
+
+    [Theory]
+    [InlineData(0)] // Outlook would not name the draft's window
+    [InlineData(777)] // or named one that is no top-level window of its own
+    public void Hide_WithTheDraftsWindowUnknown_TakesWhateverThePromotionShowed(int named)
+    {
+        // Activate may also materialise a window that did not exist at entry. The rule is a set
+        // difference over VISIBLE handles precisely so a brand-new handle is covered.
+        var before = new[] { W(1, false), W(2, true) };
+        var after = new[] { W(1, true), W(2, true), W(99, true) };
+
+        Assert.Equal(new[] { new IntPtr(1), new IntPtr(99) }, ComposeSurface.SelectWindowsToHide(before, after, new IntPtr(named)));
     }
 
     [Fact]
-    public void Hide_NeverTakesAWindowTheUserAlreadyHadOpen()
+    public void Hide_NeverTakesAWindowTheUserAlreadyHadOpen_TheDraftsOwnIncluded()
     {
         // The whole windowed-Outlook case: every window was visible before, so promotion
-        // has nothing to hide and the user's session is untouched.
-        var before = new[] { W(1, true), W(2, true), W(3, true) };
-        var after = new[] { W(1, true), W(2, true), W(3, true) };
+        // has nothing to hide and the user's session is untouched - a draft the user is looking at too.
+        var windows = new[] { W(1, true), W(2, true), W(3, true) };
 
-        Assert.Empty(ComposeSurface.SelectWindowsToHide(before, after));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(windows, windows, Draft));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(windows, windows, IntPtr.Zero));
     }
 
     [Fact]
@@ -88,35 +80,24 @@ public class ComposeSurfaceTests
         var before = new[] { W(1, false), W(2, true) };
         var after = new[] { W(1, false) }; // 2 closed, 1 still invisible
 
-        Assert.Empty(ComposeSurface.SelectWindowsToHide(before, after));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(before, after, Draft));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(before, after, IntPtr.Zero));
     }
 
     [Fact]
-    public void Hide_ToleratesMissingSnapshots()
+    public void Hide_TakesNothing_WhenItIsNotKnownWhatShowedBefore()
     {
-        Assert.Empty(ComposeSurface.SelectWindowsToHide(null!, null!));
-        Assert.Equal(
-            new[] { new IntPtr(5) },
-            ComposeSurface.SelectWindowsToHide(null!, new[] { W(5, true) }));
+        // With the first look missing, a window that shows may be the user's: until 2026-12-21 every one of them was hidden then.
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(null, new[] { W(1, true), W(5, true) }, Draft));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(null, new[] { W(5, true) }, IntPtr.Zero));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(new[] { W(1, false) }, null, Draft));
     }
 
     [Fact]
-    public void ParkCoordinatesAreOffAnyRealVirtualScreen()
+    public void Hide_NeverTakesAWindowThatWasVisible_InAnyArrangement()
     {
-        // Parking is what stops Activate() from painting the compose window where a human
-        // sees it. -32000 is the classic "minimized/off-screen" corner and is far outside
-        // any plausible monitor arrangement, including negative secondary displays.
-        Assert.True(ComposeSurface.ParkX <= -32000);
-        Assert.True(ComposeSurface.ParkY <= -32000);
-    }
-
-    [Fact]
-    public void ParkAndHide_ArePartitioned_SoNoWindowIsBothOwnedAndUserOwned()
-    {
-        // Property check across every arrangement of three windows: a handle selected for
-        // parking is by construction invisible at entry, and a handle selected for hiding
-        // is by construction NOT visible at entry - so the two rules can never disagree
-        // about who owns a window, which is the invariant the safety argument rests on.
+        // Property check across every arrangement of three windows, the draft's named and not: a handle selected for
+        // hiding is by construction NOT visible at entry, the invariant the safety argument rests on.
         for (int mask = 0; mask < 8; mask++)
         {
             var before = new[]
@@ -126,18 +107,14 @@ public class ComposeSurfaceTests
                 W(3, (mask & 4) != 0),
             };
             var after = new[] { W(1, true), W(2, true), W(3, true) };
+            HashSet<IntPtr> visibleBefore = before.Where(w => w.Visible).Select(w => w.Handle).ToHashSet();
 
-            HashSet<IntPtr> visibleBefore = new HashSet<IntPtr>(
-                before.Where(w => w.Visible).Select(w => w.Handle));
-
-            foreach (IntPtr h in ComposeSurface.SelectWindowsToPark(before))
+            foreach (IntPtr draftWindow in new[] { Draft, IntPtr.Zero })
             {
-                Assert.DoesNotContain(h, visibleBefore);
-            }
-
-            foreach (IntPtr h in ComposeSurface.SelectWindowsToHide(before, after))
-            {
-                Assert.DoesNotContain(h, visibleBefore);
+                foreach (IntPtr h in ComposeSurface.SelectWindowsToHide(before, after, draftWindow))
+                {
+                    Assert.DoesNotContain(h, visibleBefore);
+                }
             }
         }
     }

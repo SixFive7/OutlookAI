@@ -20,17 +20,6 @@
   4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
      a guest probe of setup's passes.
 
-- [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
-  it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its
-  taskbar button and has to be moved back by hand. He runs 3.1.0.325 on Office LTSC 2021. Read in the
-  code, not seen happening: `ComposeSurface.PromoteForWordEditor` moves every invisible Outlook window
-  to (-32000,-32000) before `Activate()` and moves none of them back. 3.1.0.325 did that on every
-  `update_draft`; master does it only while Outlook shows no window, once per Outlook process. Wanted:
-  every window a promotion moved goes back, and any window OutlookAI opens for a person is on a
-  visible monitor by construction, so that it holds on Outlook 2021 too. His word the same morning: no
-  window that has a taskbar button may stand off-screen, not for a moment, so the parking itself goes.
-  Stream N.
-
 - [ ] **A full scan reads the store itself, on every store, and a scan that outlasts a client's time
   limit still ends well** (Q253 (a), decided by the maintainer 2026-12-21; `Docs/completeness-gaps.md`,
   F6). The store's own matching took 5 to 9 minutes on a folder of 88,037 items. Measured first:

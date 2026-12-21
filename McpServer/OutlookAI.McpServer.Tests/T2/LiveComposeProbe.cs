@@ -1321,6 +1321,7 @@ internal sealed class Q149WindowWatch : IDisposable
     private Q149Native.WinEventProc? _callback;
     private uint _threadId;
     private readonly List<string> _events = new();
+    private readonly List<string> _onNoMonitor = new();
     private readonly System.Diagnostics.Stopwatch _since = System.Diagnostics.Stopwatch.StartNew();
     private int _shows;
     private int _onScreenShows;
@@ -1380,6 +1381,22 @@ internal sealed class Q149WindowWatch : IDisposable
             lock (_gate)
             {
                 return _events.ToList();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each show or move that left one of Outlook's frames shown on no monitor (<see cref="OutlookWindowReadings.ShownOnNoMonitor"/>),
+    /// at most 60, as <see cref="Events"/> writes them: a window a person sees in the taskbar and nowhere else, if only for a
+    /// moment - which the maintainer's rule of 2026-12-21 forbids.
+    /// </summary>
+    public IReadOnlyList<string> ShownOnNoMonitor
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _onNoMonitor.ToList();
             }
         }
     }
@@ -1454,10 +1471,18 @@ internal sealed class Q149WindowWatch : IDisposable
                 return;
             }
 
+            string line = "+" + _since.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + what + " "
+                + Q149Native.ClassOf(hwnd) + " " + Q149Native.DescribePlace(hwnd);
             if (_events.Count < 400)
             {
-                _events.Add("+" + _since.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + what + " "
-                    + Q149Native.ClassOf(hwnd) + " " + Q149Native.DescribePlace(hwnd));
+                _events.Add(line);
+            }
+
+            if ((eventType == Q149Native.EventObjectShow || eventType == Q149Native.EventObjectLocationChange)
+                && _onNoMonitor.Count < 60
+                && OutlookWindowReadings.ShownOnNoMonitor(hwnd))
+            {
+                _onNoMonitor.Add(line);
             }
 
             if (eventType == Q149Native.EventSystemForeground)
@@ -1908,7 +1933,7 @@ internal static class Q149Native
             return false;
         }
 
-        return !(r.Left <= ComposeSurface.ParkX / 2 && r.Top <= ComposeSurface.ParkY / 2);
+        return !(r.Left <= ParkX / 2 && r.Top <= ParkY / 2);
     }
 
     /// <summary>"on|off|hidden left,top widthxheight" - where a window is, and whether a person could see it there.</summary>
@@ -2018,9 +2043,20 @@ internal static class Q149Native
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>
+    /// Where a parked window is moved, far outside any monitor. The product's promotion moved every hidden window of
+    /// Outlook there until 2026-12-21, and release 3.1.0.325 does; it moves none any more, because Outlook opens the next
+    /// mail in such a window, where it stands. The cells that measure a parked window, and the tests of what brings one
+    /// back, put it there themselves.
+    /// </summary>
+    internal const int ParkX = -32000;
+
+    /// <summary>Where a parked window is moved; see <see cref="ParkX"/>.</summary>
+    internal const int ParkY = -32000;
+
     internal static void Park(IntPtr hwnd)
     {
-        _ = NativeWindows.SetWindowPos(hwnd, IntPtr.Zero, ComposeSurface.ParkX, ComposeSurface.ParkY, 0, 0, NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
+        _ = NativeWindows.SetWindowPos(hwnd, IntPtr.Zero, ParkX, ParkY, 0, 0, NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
     }
 
     /// <summary>

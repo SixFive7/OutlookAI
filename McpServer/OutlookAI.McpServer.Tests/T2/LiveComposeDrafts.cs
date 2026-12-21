@@ -872,8 +872,8 @@ internal static class Q149Editor
 
     /// <summary>
     /// <see cref="ReadLookOf"/> with the editor had through the product's promotion,
-    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/>: the windows that would show parked off
-    /// screen, the inspector activated, whatever became visible hidden.
+    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/>: the inspector activated and its window
+    /// hidden again.
     /// <para>
     /// PROMOTED ON PURPOSE, for the crash hunt's <c>-HuntPromoteAfter</c> alone (<c>LiveHuntDerivedDraftTests</c>):
     /// re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs (runbook 4.15), and the hunt reproduces it with this.

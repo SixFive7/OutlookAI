@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// The walk itself only exists over live COM folders, so the descend/stop DECISION is a
 /// pure function and is pinned here - the same shape as
-/// <c>ComposeSurface.SelectWindowsToPark</c>, and for the same reason: the rule is a
+/// <c>ComposeSurface.SelectWindowsToHide</c>, and for the same reason: the rule is a
 /// safety boundary that must not be left implicit inside the COM path.
 /// </para>
 /// <para>

@@ -47,8 +47,8 @@ internal static class OutlookWindowReadings
         NativeWindows.RECT Normal,
         int NormalMonitor)
     {
-        /// <summary>True when the frame stands exactly where the product parks a window.</summary>
-        public bool AtTheParkingPlace => Rect.Left == ComposeSurface.ParkX && Rect.Top == ComposeSurface.ParkY;
+        /// <summary>True when the frame stands exactly where the product parked a window until 2026-12-21.</summary>
+        public bool AtTheParkingPlace => Rect.Left == Q149Native.ParkX && Rect.Top == Q149Native.ParkY;
 
         /// <summary>One line: the handle, what it is, whether it shows, where it stands and on which monitor (0: none).</summary>
         public string Describe(ISet<IntPtr>? known = null)
@@ -94,6 +94,31 @@ internal static class OutlookWindowReadings
         }
 
         return frames;
+    }
+
+    /// <summary>
+    /// True when <paramref name="window"/> is one of Outlook's frames, shown and not minimized, of real size, and on no
+    /// monitor: a window a person sees in the taskbar and nowhere else. False while Windows names no monitor at all.
+    /// </summary>
+    internal static bool ShownOnNoMonitor(IntPtr window)
+    {
+        if (!NativeWindows.IsWindowVisible(window)
+            || NativeWindows.IsIconic(window)
+            || !string.Equals(NativeWindows.ClassNameOf(window), FrameClass, StringComparison.Ordinal)
+            || !NativeWindows.GetWindowRect(window, out NativeWindows.RECT rect)
+            || IsEmpty(rect))
+        {
+            return false;
+        }
+
+        IReadOnlyList<MonitorArea> monitors = WindowPlaces.Monitors();
+        return monitors.Count > 0 && WindowPlaces.MonitorOf(rect, monitors) == null;
+    }
+
+    /// <summary>True when <paramref name="rect"/> has no width or no height: a frame Outlook keeps with no place at all.</summary>
+    internal static bool IsEmpty(NativeWindows.RECT rect)
+    {
+        return rect.Right <= rect.Left || rect.Bottom <= rect.Top;
     }
 
     /// <summary>The monitors, one line each: the whole of it, the free part, and whether it is the primary one.</summary>

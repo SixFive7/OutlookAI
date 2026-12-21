@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -86,6 +87,33 @@ namespace OutlookAI.Core.Com
             }
 
             return best;
+        }
+
+        /// <summary>
+        /// Where a window at <paramref name="window"/> has to stand for a person to see it and take hold of it. It stays
+        /// where it is when it is within reach already, or when no monitor is known; one that lies partly on a monitor
+        /// moves the least that brings it into that monitor's free part; and one that lies on none goes to the middle of
+        /// the primary monitor, not to the nearest one, which for a window far to the left is whichever happens to stand
+        /// there. It keeps its size, cut to what is free.
+        /// </summary>
+        public static NativeWindows.RECT WithinReach(NativeWindows.RECT window, IReadOnlyList<MonitorArea> monitors)
+        {
+            if (monitors == null || monitors.Count == 0 || IsReachable(window, monitors))
+            {
+                return window;
+            }
+
+            MonitorArea? lyingOn = MonitorOf(window, monitors);
+            NativeWindows.RECT free = (lyingOn ?? monitors.FirstOrDefault(m => m.Primary) ?? monitors[0]).Work;
+            int width = Math.Min(window.Right - window.Left, free.Right - free.Left);
+            int height = Math.Min(window.Bottom - window.Top, free.Bottom - free.Top);
+            int left = lyingOn == null
+                ? free.Left + ((free.Right - free.Left - width) / 2)
+                : Math.Max(free.Left, Math.Min(window.Left, free.Right - width));
+            int top = lyingOn == null
+                ? free.Top + ((free.Bottom - free.Top - height) / 2)
+                : Math.Max(free.Top, Math.Min(window.Top, free.Bottom - height));
+            return new NativeWindows.RECT { Left = left, Top = top, Right = left + width, Bottom = top + height };
         }
 
         /// <summary>The monitors of the desktop now, the primary one first; empty when Windows will not say.</summary>

@@ -96,7 +96,7 @@ namespace OutlookAI.Core.Com
     public static class OutlookLiveness
     {
         /// <summary>The Explorer and Inspector window class - the windows a user sees.</summary>
-        private const string ExplorerWindowClass = "rctrl_renwnd32";
+        internal const string ExplorerWindowClass = "rctrl_renwnd32";
 
         /// <summary>The hidden "Microsoft Outlook" top-level window, which exists in a window-less Outlook too.</summary>
         private const string HiddenMainWindowClass = "mspim_wnd32";

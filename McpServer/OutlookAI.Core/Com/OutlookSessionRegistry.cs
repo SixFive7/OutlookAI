@@ -326,7 +326,7 @@ namespace OutlookAI.Core.Com
         Direct = 0,
 
         /// <summary>
-        /// The promotion: the inspector parked, activated, hidden again; the edit committed by
+        /// The promotion: the inspector activated and its window hidden again where it showed; the edit committed by
         /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c>. Once per Outlook process (cells W6 and W7).
         /// </summary>
         Promote = 1,
