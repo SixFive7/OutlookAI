@@ -121,9 +121,9 @@
   which collects problems and which `check-measurement-privacy.ps1` calls - and four guards keep
   identical copies of a `Pass`, and three of a `Fail`, for their own verdicts.
   S6 folded the server's own repetition, the survey's S01 to S14, but for four shapes it left. The
-  two draft results' shared fields (S04, S11) are declared once since question 233 (c), in
-  `DraftOutcomeBase`, each with its JSON position so both answers keep their order; the four
-  signature fields stay in each result, which place them differently. The parameter lists the
+  two draft results' shared fields (S04, S11) are declared once since question 233 (c), all 27 in
+  `DraftOutcomeBase`, and the tool layer's JSON settings keep each answer's key order
+  (`DraftResultKeyOrder`). The parameter lists the
   four draft tools each declare (S12) stay as they are, as the survey's target says: the MCP SDK
   reads each tool's parameters from its own method, so they cannot be one list, and every
   description two of them share is already a constant - twelve, `ToHint` and `CcHint` among them;
@@ -162,10 +162,12 @@
   value for an Exchange account, has no C# twin either: nothing in C# reads an account's type.
   The attach to an Outlook already running is one copy, `Connect-RunningOutlook` in the shared file,
   which `Measure-FolderIdResolution.ps1`, `Measure-SignatureRoaming.ps1`, `Reset-HubPopulation.ps1`
-  and `OutlookDialogUia.ps1`'s helper use. The other attaches stay as they are for now (2026-11-20):
-  through the Running Object Table alone in `Connect-ExchangeAccount.ps1` (three),
-  `Install-OutlookAIAddIn.ps1`, `Measure-ExchangeIndexIds.ps1` and `Measure-OfflineWindow.ps1`'s
-  dialog helper; and through the class factory, which starts an Outlook when none is running, in
+  and `Connect-ExchangeAccount.ps1` use, and the processes that open Outlook's Signatures and Add
+  Account dialogs, handed it as text by `Get-RunningOutlookAttachText`. The other attaches stay as
+  they are for now (2026-11-20): through the Running Object Table alone, which misses an Outlook
+  just started until its window has lost the focus, in `Install-OutlookAIAddIn.ps1`,
+  `Measure-ExchangeIndexIds.ps1` and `Measure-OfflineWindow.ps1`'s dialog helper; and through the
+  class factory, which starts an Outlook when none is running, in
   `Add-IdentityAccount.ps1` (two), `Install-OutlookAIAddIn.ps1`, `Measure-SweepCost.ps1`,
   `New-PopAccountPrf.ps1`, `OutlookMapiInterop.ps1`'s `Invoke-WithOutlookSession`,
   `Rename-OutlookStore.ps1` and `Set-OutlookProgrammaticAccess.ps1`. `Restart-Guest.ps1`'s quit script
@@ -210,6 +212,22 @@
   that same compose - so it is most likely the same fault, but that is inferred. Nothing to do unless it comes
   back: the runner now fetches and reads every dump. Directions: (1) wait for one; (2) run the compose
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
+
+- [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
+  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet). One hour of the agent's
+  pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
+  inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
+  bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
+  each leg's sweep emptied Deleted Items. Every arm grew that way: 12.3 to 12.6 handles a call
+  without a display, 13.3 to 13.5 with the update inserting the signature again, 16.2 to 17.0 with
+  each draft displayed, 14.8 to 15.7 with the reply's window kept open through the update, whether
+  the product displayed it or `open_in_outlook` opened it, about 18.5 with each draft read directly
+  after, and 14.8 in the control with the read and no signature (2,523 to 31,028 over 1,931 calls on
+  `OutlookAI-Unindexed3`). Not looked into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
+  to find the call that keeps them; (2) the same pattern with OutlookAI's add-in off
+  (`-HuntWithoutAddIn`), to see whether the add-in keeps them or the server's calls do; (3) the
+  handles by type at a leg's start and end, read by the test's own process through Windows'
+  `NtQuerySystemInformation`. Recommended: (1) and (2), one hunting run each.
 
 - [ ] **Find out why `LiveMoveArchiveTests.MoveChain` could not resolve the hub's new Archive folder
   on a guest that was not restarted** (seen once, 2026-10-03, `OutlookAI-Indexed`; `QUESTIONS.md`
@@ -372,25 +390,20 @@
   promotions; 130-646 ms in stage 1); every later draft in that process, from any session, reads its
   editor directly and shows nothing (152 of 152). On the test guests the window took neither the
   foreground (GetForegroundWindow, every 10 ms) nor a key from a person typing in another program, but
-  their foreground lock time-out never runs out (2147483647 ms): on a machine with Windows' default of
-  200 s, after 200 s without input, whether it takes the foreground is unmeasured.
+  their foreground lock time-out never runs out (2147483647 ms). With Windows' default of 200 s in
+  effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
+  foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
+  Outlook window; four trials arranged like that one, two of them with the person's program in a
+  process of its own, did not repeat it. Q223 went back to the maintainer with the ways below, since
+  the measurement showed a real loss; this item goes when he has answered.
   `ComposeSurface.PromoteForWordEditor` parks the window off-screen before `Activate()`, and
   `Activate()` puts it back where Outlook keeps it. Untried ways to keep that one moment off the
   screen: set `Inspector.Left` and `Top` through the object model before `Activate()` (Outlook may
   place the window where its own properties say rather than where Windows was told), or
   `Inspector.WindowState` minimized; each needs a Q149-style cell measuring the window shown and the
-  editor had.
-
-- [ ] **Decide what Q211 (b)'s measurement changes: with a signature, a draft's text takes the
-  signature's spacing.** Measured 2026-11-18 (`Docs/research/q149-draft-text`, stage 4): text typed in
-  Outlook's own compose window is Word's "Normal" style, 0 pt before and after, a paragraph per line,
-  in a new mail, a reply and a forward. The product's drafts match it in style and spacing without a
-  signature. With one, the text and the blank line after it are "Normal (Web)", 5 pt before and after,
-  because the text goes in at the start of the signature's first paragraph and takes its format. The
-  product also writes the text's lines as soft line breaks in one paragraph. Options: give the
-  inserted text the document's "Normal" style once it is in; insert the text before the signature
-  rather than into it; write a paragraph per line as well; or leave it. The maintainer decides
-  (Q211).
+  editor had. Or no promotion at all: a shown but parked Outlook main window as the pin, under which
+  every draft reads its editor directly (P3, P5, P7: 26 of 26), its cost an Outlook taskbar button
+  while agents draft and a display whose own effect on the focus is unmeasured (P9d, not run).
 
 - [ ] **Let the count tripwire's census read a table date by its column spelling too.**
   `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every

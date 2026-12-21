@@ -98,6 +98,36 @@ public sealed class LiveDraftOptionsTests
             // Word's spell/grammar spans split the signature's sentence in the saved
             // HTML, so the needle is a contiguous fragment of it, not the whole marker.
             AssertBodyAboveIntactSignature(html, bodyMarker, "testhandtekening", "hub/override");
+
+            // Q222 (a): the text above the signature in the draft's own Normal style, as typed text is.
+            (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature", _output.WriteLine);
+        }
+        finally
+        {
+            CleanupDraft(Hub, outcome.EntryId);
+        }
+
+        AssertNoTaggedArtifactsRemain(Hub, folderIds: null);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void NewDraft_Hub_SignatureWithAFontOfItsOwn_TheTextAboveItIsInTheNormalStyle()
+    {
+        // Q222 (a): a person's signature often sets its own font. Text written right above its first line - a new mail's
+        // body goes in where the signature starts - must still be in the draft's Normal font and size, and the signature's
+        // first line keep its own.
+        using TestSignature sig = TestSignature.Create(Marker, "F", styled: true);
+        string bodyMarker = "Q222FONT" + Marker;
+        DraftOutcome outcome = CreateNewDraft(Hub, "q222-styled-signature", bodyMarker, sig.Name);
+        try
+        {
+            Assert.True(outcome.SignatureApplied, $"the signature must apply (error: {outcome.SignatureError ?? "-"})");
+            (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
+            QuotedDraftLayout.AssertTextInTheNormalStyle(
+                look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature in a font of its own", _output.WriteLine, TestSignature.StyledFirstLineFont);
         }
         finally
         {
@@ -204,6 +234,15 @@ public sealed class LiveDraftOptionsTests
                 subject: null, importance: "high", requestReadReceipt: true);
             draftIds.Add(replyAll.EntryId);
 
+            // The A3 baseline and the A3 override are made here too: the test opens the product's drafts through its own
+            // session only once the product has made all three (stream K2, question 8 (b)).
+            DraftOutcome plain = Service.ReplyDraft(seed.EntryId, "Plain " + Marker, replyAll: false, display: false);
+            draftIds.Add(plain.EntryId);
+            DraftOutcome renamed = Service.ReplyDraft(
+                seed.EntryId, "Renamed " + Marker, replyAll: false, display: false, signature: null,
+                cc: null, bcc: null, subject: overriddenSubject);
+            draftIds.Add(renamed.EntryId);
+
             ComDraftInfo info = RequireMailInfo(replyAll.EntryId, hubStoreId);
             Assert.Contains(info.Recipients, r => r.Kind == "to");
             Assert.Contains(info.Recipients, r => r.Kind == "cc"
@@ -226,8 +265,6 @@ public sealed class LiveDraftOptionsTests
 
             // --- A3 baseline: without an override the derived subject stays RE: ... and
             //     the draft threads with the seed.
-            DraftOutcome plain = Service.ReplyDraft(seed.EntryId, "Plain " + Marker, replyAll: false, display: false);
-            draftIds.Add(plain.EntryId);
             ComDraftInfo plainInfo = RequireMailInfo(plain.EntryId, hubStoreId);
             Assert.Null(plain.ConversationTopicPreserved);
             Assert.StartsWith(seedInfo.ConversationIndex!, plainInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
@@ -237,11 +274,6 @@ public sealed class LiveDraftOptionsTests
             //     Outlook REGENERATES the conversation index when Subject is assigned;
             //     the shipped fix restores the Reply()-produced child index and the
             //     source topic through the PropertyAccessor.
-            DraftOutcome renamed = Service.ReplyDraft(
-                seed.EntryId, "Renamed " + Marker, replyAll: false, display: false, signature: null,
-                cc: null, bcc: null, subject: overriddenSubject);
-            draftIds.Add(renamed.EntryId);
-
             ComDraftInfo renamedInfo = RequireMailInfo(renamed.EntryId, hubStoreId);
             Assert.Equal(overriddenSubject, renamedInfo.Subject);
             Assert.True(renamed.ConversationTopicPreserved, "the subject override must preserve the conversation grouping");
@@ -327,6 +359,10 @@ public sealed class LiveDraftOptionsTests
                 subject: overriddenSubject, importance: "low", requestReadReceipt: null);
             draftId = forward.EntryId;
 
+            // The product's read first, its last call on the forward: the test opens the draft through its own session
+            // only after it (stream K2, question 8 (b) - a second open between OutlookAI's calls sets off the crash).
+            ReadOutcome read = Service.Read(forward.EntryId, maxBodyChars: 100000);
+
             ComDraftInfo info = RequireMailInfo(forward.EntryId, hubStoreId);
             Assert.Equal(overriddenSubject, info.Subject);
             Assert.Contains(info.Recipients, r => r.Kind == "cc");
@@ -350,7 +386,6 @@ public sealed class LiveDraftOptionsTests
                     ("keptTopic", info.ConversationTopic)));
             string idPromise = AssertRenamedConversationId(seedInfo, info);
 
-            ReadOutcome read = Service.Read(forward.EntryId, maxBodyChars: 100000);
             int agentAt = read.Body.IndexOf(agentText, StringComparison.Ordinal);
             int quoteAt = read.Body.IndexOf(quoteToken, StringComparison.Ordinal);
             Assert.True(agentAt >= 0, "agent text must be present");

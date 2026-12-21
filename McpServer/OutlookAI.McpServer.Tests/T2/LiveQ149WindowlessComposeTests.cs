@@ -56,6 +56,23 @@ public sealed class LiveQ149WindowlessComposeTests
     private const int ProcessesP4 = 2;
     private const int DraftsPerProcessP4 = 5;
     private const int DraftsP5 = 5;
+    private const int ProcessesP6 = 3;
+    private const int DraftsPerProcessP6 = 4;
+    private const int DraftsP6Control = 3;
+    private const int DraftsP7 = 3;
+    private const int AttemptsP8 = 3;
+
+    /// <summary>
+    /// A quiet spell: no input and no change of the foreground for this long before a P9 step - so a 200 s lock has run out
+    /// whether its clock runs from the last input or from the last foreground change.
+    /// </summary>
+    private const double QuietSeconds = 215;
+
+    /// <summary>Windows' default foreground lock time-out (200 s), which the test machines never have in effect (Q223 (b)).</summary>
+    private const uint WindowsDefaultForegroundLockMs = 200_000;
+
+    /// <summary>How long without input before a draft counts as after that lock ran out: its 200 s and a margin.</summary>
+    private const double IdleBeyondTheLockSeconds = 215;
 
     /// <summary>A key every 40 ms: a fast typist's pace, twice over.</summary>
     private const int TypingIntervalMs = 40;
@@ -71,6 +88,12 @@ public sealed class LiveQ149WindowlessComposeTests
 
     /// <summary>Whether the P cell running types into <see cref="_holder"/> during each draft (P4, P5).</summary>
     private bool _typing;
+
+    /// <summary>
+    /// Whether <see cref="ProductDraft"/> brings the holder to the foreground first - every cell but P9, which hands the
+    /// foreground over itself and must change nothing in the quiet spell before a draft.
+    /// </summary>
+    private bool _takeForegroundBeforeDrafts = true;
 
     public LiveQ149WindowlessComposeTests(LiveQ149Fixture fixture, ITestOutputHelper output)
     {
@@ -263,6 +286,135 @@ public sealed class LiveQ149WindowlessComposeTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
+    public void P6_AfterWindowsDefaultForegroundLockRunsOut_TheDraftsAreWatchedForTheFocus()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        ProductOncePerStart(Q149Cells.P6, ProcessesP6, DraftsPerProcessP6, foregroundLockMs: WindowsDefaultForegroundLockMs);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P6c_UnderTheSameLock_WithAPersonTyping_TheControl()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        ProductOncePerStart(Q149Cells.P6Control, 1, DraftsP6Control, typing: true, foregroundLockMs: WindowsDefaultForegroundLockMs);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P7_WithAWindow_AfterTheLockRunsOut_AndTheExplorersOwnActivateAsTheControl()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        ComStartWithAWindow(Q149Cells.P7, DraftsP7, foregroundLockMs: WindowsDefaultForegroundLockMs);
+    }
+
+    [Fact]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P8_TheControls_TheInstrumentsSeeALoss_AndWhetherTheLockLetsAProgramTakeTheForeground()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        Controls(Q149Cells.P8, AttemptsP8);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9a_AfterAQuietSpell_ThePromotion()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9a, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9b_AfterAQuietSpell_UnderTheMachinesOwnLock()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9b, starts: 1, lockMs: null, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9c_AfterAQuietSpell_WithThePersonInAnotherProcess()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9c, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: true, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: false);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9d_AfterAQuietSpell_ADirectDraft_AndADisplayedExplorer()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9d, starts: 1, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: false, directDraft: true, display: true, personTypesFirst: false);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9e_ThePersonTyped_ThenAQuietSpell_ThePromotion()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9e, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: false, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: true);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void P9f_ThePersonInAnotherProcessTyped_ThenAQuietSpell_ThePromotion()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        AfterAQuietSpell(Q149Cells.P9f, starts: 2, WindowsDefaultForegroundLockMs, personInAnotherProcess: true, quietBeforeThePromotion: true, directDraft: false, display: false, personTypesFirst: true);
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void Smoke_EveryWindowlessCellOnce()
     {
         if (!_fixture.Begin(_output))
@@ -283,6 +435,8 @@ public sealed class LiveQ149WindowlessComposeTests
         ComStartWithAWindow(Q149Cells.P3, 2);
         ProductOncePerStart(Q149Cells.P4, 1, 2, typing: true);
         ComStartWithAWindow(Q149Cells.P5, 2, typing: true);
+
+        // P6 to P9f are left out: each waits until the desktop has had no input for 215 s, and they run alone.
     }
 
     // ------------------------------------------------------------------ L1: the shipped compose
@@ -750,14 +904,17 @@ public sealed class LiveQ149WindowlessComposeTests
     /// <paramref name="draftsPerProcess"/> drafts through update_draft. Each draft's route, the windows it put on screen and
     /// any change of foreground are recorded; then the session ends - the last session out - and Outlook's exit is
     /// watched. The commits are re-read through a separate client at the end. With <paramref name="typing"/> (P4) a
-    /// person types throughout each draft, and where every key went is recorded.
+    /// person types throughout each draft, and where every key went is recorded. With <paramref name="foregroundLockMs"/>
+    /// (P6) that foreground lock time-out is in effect for the cell, and - unless a person types - the drafts wait until
+    /// the desktop has had no input for longer, so the lock has run out (Q223 (b)).
     /// </summary>
-    private void ProductOncePerStart(string cell, int processes, int draftsPerProcess, bool typing = false)
+    private void ProductOncePerStart(string cell, int processes, int draftsPerProcess, bool typing = false, uint? foregroundLockMs = null)
     {
         _fixture.ReleaseService();
         using Q149ForegroundHolder holder = new();
         _holder = holder;
         _typing = typing;
+        using Q149ForegroundLock? foregroundLock = SetForegroundLock(holder, cell, foregroundLockMs, waitUntilItRunsOut: !typing);
         (int Sent, int Elsewhere, int Drafts) keys = (0, 0, 0);
         List<(string EntryId, string StoreId, string Token, int Iteration)> written = new();
         int firsts = 0;
@@ -784,7 +941,9 @@ public sealed class LiveQ149WindowlessComposeTests
                 LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
                 clock.Restart();
                 start = new Q180ColdStartWatch("com", cell, p);
+                (long Mark, (int, int, int) Losses) beforeStart = WatchTheForeground(holder);
                 session = ProductColdStart(start);
+                RecordTheForeground(holder, beforeStart, process, "DuringStart");
                 watch = RequireColdStart(process, clock);
                 process.Set("pinMadeAtConnect", session.ComposeSurfacePinned).Set("registryAccessAtConnect", session.LastRegistryAccess);
                 windows = new Q149WindowWatch(watch.Pid);
@@ -961,12 +1120,13 @@ public sealed class LiveQ149WindowlessComposeTests
     /// cold start is in once the user opens Outlook. Every product draft must read its editor directly, with no window
     /// activated and no pin made; closing the Explorer, its only window, then ends it.
     /// </summary>
-    private void ComStartWithAWindow(string cell, int drafts, bool typing = false)
+    private void ComStartWithAWindow(string cell, int drafts, bool typing = false, uint? foregroundLockMs = null)
     {
         _fixture.ReleaseService();
         using Q149ForegroundHolder holder = new();
         _holder = holder;
         _typing = typing;
+        using Q149ForegroundLock? foregroundLock = SetForegroundLock(holder, cell, foregroundLockMs, waitUntilItRunsOut: !typing);
         (int Sent, int Elsewhere, int Drafts) keys = (0, 0, 0);
         List<(string EntryId, string StoreId, string Token, int Iteration)> written = new();
         Q149Attempt process = new(cell + "-process", 1);
@@ -1004,6 +1164,17 @@ public sealed class LiveQ149WindowlessComposeTests
             }
 
             process.Set("pinMade", session.ComposeSurfacePinned).Set("pinRecorded", RecordedPin(session.RegisteredOutlook) != 0);
+
+            if (foregroundLock != null && explorer != null)
+            {
+                // The positive control (Q223 (b)): Outlook's own request for its Explorer to come forward, under the lock
+                // run out - where it should take the foreground - and under the test machine's own lock, where it should not.
+                Q149Attempt control = new(cell + "-control", 1);
+                ActivateTheExplorer(client, explorer, control, "lockRunOut");
+                foregroundLock.Restore();
+                ActivateTheExplorer(client, explorer, control, "machinesLock");
+                Run.Write(control);
+            }
 
             // The user's close of their window: with no pin, the window-less Outlook ends.
             if (explorer != null)
@@ -1049,6 +1220,515 @@ public sealed class LiveQ149WindowlessComposeTests
             written.Count,
             changedForm,
             process.Get("outlookEndedAtTheExplorersClose")));
+    }
+
+    /// <summary>
+    /// Q223 (b): puts <paramref name="milliseconds"/> in effect as the foreground lock time-out for the cell - none when
+    /// null - and, when <paramref name="waitUntilItRunsOut"/>, waits sending nothing until the desktop has had no input
+    /// for <see cref="IdleBeyondTheLockSeconds"/>, so the lock has run out before the cell's first step. Its facts go on
+    /// the cell's lock line (<c>-lock</c>), written when the lock is put back.
+    /// </summary>
+    private Q149ForegroundLock? SetForegroundLock(Q149ForegroundHolder holder, string cell, uint? milliseconds, bool waitUntilItRunsOut)
+    {
+        if (milliseconds == null)
+        {
+            return null;
+        }
+
+        Q149Attempt record = new(cell + "-lock", 1);
+        Q149ForegroundLock foregroundLock = Q149ForegroundLock.Set(holder, milliseconds.Value, record, Run.Write);
+        if (waitUntilItRunsOut)
+        {
+            try
+            {
+                WaitUntilIdle(cell, record);
+            }
+            catch (InvalidOperationException)
+            {
+                foregroundLock.Dispose();
+                throw;
+            }
+        }
+
+        return foregroundLock;
+    }
+
+    /// <summary>
+    /// Waits, sending nothing, until the desktop has had no input for <see cref="IdleBeyondTheLockSeconds"/> - a 200 s lock
+    /// has then run out - and records how long that took on <paramref name="record"/>. Throws after ten minutes: a desktop
+    /// that keeps receiving input cannot be measured so.
+    /// </summary>
+    private void WaitUntilIdle(string cell, Q149Attempt record)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        double idle = WindowProbe.UserIdleSeconds();
+        record.Set("idleSecondsAtTheStart", Math.Round(idle, 1));
+        while (idle < IdleBeyondTheLockSeconds)
+        {
+            if (waited.Elapsed > TimeSpan.FromMinutes(10))
+            {
+                throw new InvalidOperationException("Q223 (b): the desktop kept receiving input; " + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture)
+                    + " s without any never came, so the lock never ran out");
+            }
+
+            Run.Log(cell + ": " + idle.ToString("0", CultureInfo.InvariantCulture) + " s since the last input; waiting, sending nothing, until "
+                + IdleBeyondTheLockSeconds.ToString(CultureInfo.InvariantCulture) + " s, so the foreground lock has run out");
+            Thread.Sleep(TimeSpan.FromSeconds(Math.Min(30, IdleBeyondTheLockSeconds - idle + 1)));
+            idle = WindowProbe.UserIdleSeconds();
+        }
+
+        record.Set("idleWaitSeconds", Math.Round(waited.Elapsed.TotalSeconds, 1)).Set("idleSecondsAfterTheWait", Math.Round(idle, 1));
+    }
+
+    /// <summary>
+    /// P8, the controls of P6 and P7 (Q223 (b)). First the instruments: a second window of the test's own takes the
+    /// foreground for 300 ms - the 10 ms poll must show it and the holder count its deactivation, or a "no loss" says
+    /// nothing. Then a program of its own (<see cref="Q149ForegroundRequester"/>, started before the holder) asks Windows for
+    /// the foreground, <paramref name="attempts"/> times in each of three arms: the machine's own lock after more than
+    /// 215 s without input (Windows should refuse), Windows' default 200 s lock after the same (it has run out: Windows
+    /// should let it), and that lock with a person typing (Windows should refuse). Only if all three come out so does the
+    /// 200 s lock running out mean, on these machines, what Windows documents.
+    /// </summary>
+    private void Controls(string cell, int attempts)
+    {
+        _fixture.ReleaseService();
+        using Q149ForegroundRequester requester = Q149ForegroundRequester.Start(TimeSpan.FromSeconds(60));
+        using Q149ForegroundHolder holder = new();
+        _holder = holder;
+        _typing = false;
+        Q149Attempt process = new(cell + "-process", 1);
+        Dictionary<string, (int Taken, int Asked)> arms = new(StringComparer.Ordinal);
+        int iteration = 0;
+        try
+        {
+            using (Q149ForegroundHolder second = new())
+            {
+                for (int i = 1; i <= attempts; i++)
+                {
+                    Q149Attempt attempt = new(cell, ++iteration);
+                    attempt.Set("arm", "instruments").Set("lockMs", Q149Native.ForegroundLockTimeoutMs());
+                    (long Mark, (int, int, int) Losses) since = WatchTheForeground(holder);
+                    bool took = second.TakeForeground();
+                    Thread.Sleep(300);
+                    _ = holder.TakeForeground();
+                    Thread.Sleep(200);
+                    attempt.Set("secondWindowTookTheForeground", took);
+                    RecordTheForeground(holder, since, attempt, string.Empty);
+                    Run.Write(attempt);
+                }
+            }
+
+            WaitUntilIdle(cell, process);
+            Ask(requester, holder, cell, "machinesLock", attempts, ref iteration, arms);
+
+            Q149Attempt lockRecord = new(cell + "-lock", 1);
+            using (Q149ForegroundLock foregroundLock = Q149ForegroundLock.Set(holder, WindowsDefaultForegroundLockMs, lockRecord, Run.Write))
+            {
+                WaitUntilIdle(cell, lockRecord);
+                Ask(requester, holder, cell, "lockRunOut", attempts, ref iteration, arms);
+                _typing = true;
+                Ask(requester, holder, cell, "lockWithTyping", attempts, ref iteration, arms);
+                _typing = false;
+            }
+        }
+        finally
+        {
+            _typing = false;
+            Run.Write(process);
+        }
+
+        Summary(cell, attempts, string.Join("; ", arms.Select(a => a.Key + ": the requester took the foreground in " + a.Value.Taken.ToString(CultureInfo.InvariantCulture)
+            + " of " + a.Value.Asked.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    /// <summary>
+    /// P9, Q223 (b) with its condition made explicit. The person's window - the holder, or with
+    /// <paramref name="personInAnotherProcess"/> the requester's, a process of its own that the test host hands the
+    /// foreground to - takes the foreground once; then nothing is typed and nothing changes the foreground for
+    /// <see cref="QuietSeconds"/> before each measured step, with <paramref name="lockMs"/> in effect (the machine's own
+    /// when null). Per start: the promotion (after a quiet spell unless <paramref name="quietBeforeThePromotion"/> is
+    /// false), then with <paramref name="directDraft"/> one direct draft after a quiet spell; after the starts, with
+    /// <paramref name="display"/>, an Explorer displayed after a quiet spell - as the user opens Outlook. Every line carries
+    /// the seconds since the person's window last took the foreground and since the last input; after a loss the cell waits
+    /// 5 s, records where the foreground rests, and gives it back - which starts the next quiet spell. With
+    /// <paramref name="personTypesFirst"/> the person types into their window for a second before each quiet spell, so
+    /// their program has received the last input when the spell ends.
+    /// </summary>
+    private void AfterAQuietSpell(string cell, int starts, uint? lockMs, bool personInAnotherProcess, bool quietBeforeThePromotion, bool directDraft, bool display, bool personTypesFirst)
+    {
+        _fixture.ReleaseService();
+        using Q149ForegroundRequester? requester = personInAnotherProcess ? Q149ForegroundRequester.Start(TimeSpan.FromSeconds(60)) : null;
+        using Q149ForegroundHolder holder = new();
+        _holder = holder;
+        _typing = false;
+        _takeForegroundBeforeDrafts = false;
+        using Q149ForegroundLock? foregroundLock = SetForegroundLock(holder, cell, lockMs, waitUntilItRunsOut: false);
+        Stopwatch quiet = new();
+        int asks = 0;
+        GiveThePersonTheForeground(holder, requester, quiet, ref asks);
+        List<(string EntryId, string StoreId, string Token, int Iteration)> written = new();
+        int trials = 0;
+        int losses = 0;
+        try
+        {
+            for (int p = 1; p <= starts; p++)
+            {
+                Q149Attempt process = new(cell + "-process", p);
+                Stopwatch clock = Stopwatch.StartNew();
+                OutlookComSession? session = null;
+                Q149ProcessWatch? watch = null;
+                Q149WindowWatch? windows = null;
+                Q180ColdStartWatch? start = null;
+                try
+                {
+                    LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+                    clock.Restart();
+                    start = new Q180ColdStartWatch("com", cell, p);
+                    long startMark = holder.Mark();
+                    session = ProductColdStart(start);
+                    process.Set("awayFromThePersonMsDuringStart", holder.SampledAwayFrom(PersonsWindow(holder, requester), startMark));
+                    watch = RequireColdStart(process, clock);
+                    windows = new Q149WindowWatch(watch.Pid);
+                    for (int d = 1; d <= (directDraft ? 2 : 1); d++)
+                    {
+                        bool measured = d > 1 || quietBeforeThePromotion;
+                        Q149Attempt attempt = new(cell, (p * 100) + d);
+                        attempt.Set("process", p).Set("draft", d).Set("measured", measured);
+                        if (measured)
+                        {
+                            if (personTypesFirst)
+                            {
+                                ThePersonTypes(holder, requester, quiet, attempt, ref asks);
+                            }
+
+                            WaitUntilQuiet(cell, quiet, attempt);
+                        }
+
+                        (bool lost, _) = AQuietStep(holder, requester, quiet, attempt, measured, ref asks, () =>
+                        {
+                            (string entryId, string storeId, string token, _) = ProductDraft(session, windows, attempt, cell, (p * 100) + d, clock);
+                            written.Add((entryId, storeId, token, (p * 100) + d));
+                        });
+                        trials += measured ? 1 : 0;
+                        losses += measured && lost ? 1 : 0;
+                        Run.Write(attempt);
+                    }
+
+                    OutlookComSession leaving = session;
+                    session = null;
+                    _ = LastOut(leaving, watch, process, clock);
+                }
+                finally
+                {
+                    windows?.Dispose();
+                    session?.Dispose();
+                    start?.Finish(Run);
+                    bool alive = watch != null && !watch.HasExited;
+                    watch?.Dispose();
+                    Run.Write(process);
+                    if (alive)
+                    {
+                        LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+                    }
+                }
+            }
+
+            if (display)
+            {
+                Q149Attempt shown = new(cell + "-display", 1);
+                Stopwatch clock = Stopwatch.StartNew();
+                OutlookComSession? session = null;
+                Q149OutlookClient? client = null;
+                object? explorer = null;
+                Q149ProcessWatch? watch = null;
+                try
+                {
+                    LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+                    clock.Restart();
+                    session = ProductColdStart(new Q180ColdStartWatch("com", cell, 9));
+                    watch = RequireColdStart(shown, clock);
+                    client = Q149OutlookClient.Connect(clock, allowStart: false);
+                    WaitUntilQuiet(cell, quiet, shown);
+                    Q149OutlookClient connected = client;
+                    (bool lost, _) = AQuietStep(holder, requester, quiet, shown, measured: true, ref asks, () => explorer = DisplayAParkedExplorer(connected, shown));
+                    trials++;
+                    losses += lost ? 1 : 0;
+                    if (explorer != null)
+                    {
+                        object closing = explorer;
+                        explorer = null;
+                        CloseTheExplorer(connected, closing, shown);
+                        shown.Set("outlookEndedAtTheExplorersClose", watch.WaitForExit(30_000));
+                    }
+                }
+                finally
+                {
+                    if (explorer != null && client != null)
+                    {
+                        CloseTheExplorer(client, explorer, shown);
+                    }
+
+                    client?.Dispose();
+                    session?.Dispose();
+                    bool alive = watch != null && !watch.HasExited;
+                    watch?.Dispose();
+                    Run.Write(shown);
+                    if (alive)
+                    {
+                        LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _takeForegroundBeforeDrafts = true;
+        }
+
+        (int committed, _, _) = VerifyCommits(cell, written);
+        Summary(cell, starts, string.Format(
+            CultureInfo.InvariantCulture,
+            "after a quiet spell of {0} s ({1}): the person's window, {2}, lost the foreground in {3} of {4} measured step(s); edits in the stored draft {5} of {6}",
+            QuietSeconds,
+            lockMs == null ? "the machine's own lock" : "a " + (lockMs.Value / 1000).ToString(CultureInfo.InvariantCulture) + " s lock",
+            personInAnotherProcess ? "a program of its own" : "the test's own",
+            losses,
+            trials,
+            committed,
+            written.Count));
+    }
+
+    /// <summary>
+    /// The person types into their window for a second (P9e, P9f): it is given the foreground first if it lost it, and
+    /// the keys that went out and those held back - another window had the foreground - go on <paramref name="attempt"/>.
+    /// Their program has then received the last input; the quiet spell that follows starts from it.
+    /// </summary>
+    private static void ThePersonTypes(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, Q149Attempt attempt, ref int asks)
+    {
+        IntPtr person = PersonsWindow(holder, requester);
+        if (TestWin32.GetForegroundWindow() != person)
+        {
+            GiveThePersonTheForeground(holder, requester, quiet, ref asks);
+        }
+
+        holder.StartTyping(TypingIntervalMs, requester?.Window ?? IntPtr.Zero);
+        Thread.Sleep(1000);
+        ((int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo) Keys, int WhileOutlookForeground, int WhileOutlookFocus)? typed = holder.StopTypingCounted();
+        attempt.Set("personTypedKeys", typed?.Keys.Sent)
+            .Set("personTypedKeysHeldBack", typed?.Keys.Skipped)
+            .Set("personTypedKeysHeldBackFor", typed?.Keys.SkippedTo);
+    }
+
+    /// <summary>The window the person types in: the requester's in a program of its own, or the holder's.</summary>
+    private static IntPtr PersonsWindow(Q149ForegroundHolder holder, Q149ForegroundRequester? requester)
+    {
+        return requester?.Window ?? holder.Window;
+    }
+
+    /// <summary>
+    /// Gives the person's window the foreground and starts <paramref name="quiet"/> when it changed. The holder takes it;
+    /// a requester is handed it by the test host, which must hold it to grant it (<c>AllowSetForegroundWindow</c>).
+    /// </summary>
+    private static void GiveThePersonTheForeground(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, ref int asks)
+    {
+        if (requester == null)
+        {
+            bool had = holder.HasForeground;
+            _ = holder.TakeForeground();
+            if (!had || !quiet.IsRunning)
+            {
+                quiet.Restart();
+            }
+
+            return;
+        }
+
+        _ = holder.TakeForeground();
+        _ = Q149Native.AllowSetForegroundWindow(requester.ProcessId);
+        (_, bool? got, string? failure) = requester.Request(++asks, TimeSpan.FromSeconds(10));
+        if (got != true)
+        {
+            throw new InvalidOperationException("Q223 (b): the program of its own could not be handed the foreground: " + (failure ?? "Windows refused it"));
+        }
+
+        quiet.Restart();
+    }
+
+    /// <summary>
+    /// Waits, sending nothing and changing nothing, until the person's window has held the foreground for
+    /// <see cref="QuietSeconds"/> since it last took it, and the desktop has had no input for as long; the seconds go on
+    /// <paramref name="attempt"/>. Throws after twelve minutes.
+    /// </summary>
+    private void WaitUntilQuiet(string cell, Stopwatch quiet, Q149Attempt attempt)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (true)
+        {
+            double idle = WindowProbe.UserIdleSeconds();
+            double still = quiet.Elapsed.TotalSeconds;
+            if (idle >= QuietSeconds && still >= QuietSeconds)
+            {
+                attempt.Set("quietSeconds", Math.Round(still, 1)).Set("idleSeconds", Math.Round(idle, 1)).Set("quietWaitSeconds", Math.Round(waited.Elapsed.TotalSeconds, 1));
+                return;
+            }
+
+            if (waited.Elapsed > TimeSpan.FromMinutes(12))
+            {
+                throw new InvalidOperationException("Q223 (b): no quiet spell of " + QuietSeconds.ToString(CultureInfo.InvariantCulture) + " s came within 12 minutes");
+            }
+
+            Run.Log(cell + ": quiet for " + still.ToString("0", CultureInfo.InvariantCulture) + " s, " + idle.ToString("0", CultureInfo.InvariantCulture)
+                + " s since the last input; waiting, sending nothing and changing nothing, until both reach " + QuietSeconds.ToString(CultureInfo.InvariantCulture) + " s");
+            Thread.Sleep(TimeSpan.FromSeconds(Math.Min(30, QuietSeconds - Math.Min(idle, still) + 1)));
+        }
+    }
+
+    /// <summary>
+    /// One step of a quiet spell (<paramref name="step"/>), watched: the lock and the seconds go on <paramref name="attempt"/>,
+    /// then how long the 10 ms poll found another window than the person's in the foreground, the person's window's own
+    /// deactivations, and where the foreground is after it. After a loss the cell waits 5 s, records where the foreground
+    /// rests, and gives it back to the person's window, which starts the next quiet spell. A measured step under 200 s of
+    /// quiet fails: it would not be a step after the lock ran out.
+    /// </summary>
+    private (bool Lost, long AwayMs) AQuietStep(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, Q149Attempt attempt, bool measured, ref int asks, Action step)
+    {
+        IntPtr person = PersonsWindow(holder, requester);
+        double quietBefore = quiet.Elapsed.TotalSeconds;
+        if (measured && quietBefore < 200)
+        {
+            throw new InvalidOperationException("Q223 (b): a measured step after only " + quietBefore.ToString("0", CultureInfo.InvariantCulture) + " s of quiet");
+        }
+
+        (int Deactivated, int Activated, bool Mine)? personBefore = requester?.Stats(++asks, TimeSpan.FromSeconds(10));
+        (int Deactivated, int LostFocus, int AppDeactivated) holderBefore = holder.Deactivations;
+        attempt.Set("personsWindow", requester == null ? "the test's own" : "a program of its own")
+            .Set("lockMsAtTheStep", Q149Native.ForegroundLockTimeoutMs())
+            .Set("quietSecondsAtTheStep", Math.Round(quietBefore, 1))
+            .Set("idleSecondsAtTheStep", Math.Round(WindowProbe.UserIdleSeconds(), 1))
+            .Set("personHadTheForeground", TestWin32.GetForegroundWindow() == person);
+        long mark = holder.Mark();
+        step();
+        Thread.Sleep(300);
+        long away = holder.SampledAwayFrom(person, mark);
+        (int Deactivated, int Activated, bool Mine)? personAfter = requester?.Stats(++asks, TimeSpan.FromSeconds(10));
+        (int Deactivated, int LostFocus, int AppDeactivated) holderAfter = holder.Deactivations;
+        int deactivated = personBefore != null && personAfter != null
+            ? personAfter.Value.Deactivated - personBefore.Value.Deactivated
+            : holderAfter.Deactivated - holderBefore.Deactivated;
+        bool lost = away > 0 || deactivated > 0;
+        attempt.Set("awayFromThePersonMs", away)
+            .Set("personDeactivated", deactivated)
+            .Set("personHasTheForegroundAfter", TestWin32.GetForegroundWindow() == person)
+            .Set("foregroundAfterTheStep", Q149Native.DescribeForeground())
+            .Set("lostTheForeground", lost);
+        if (lost)
+        {
+            Thread.Sleep(5000);
+            attempt.Set("foregroundRestingAfter5s", Q149Native.DescribeForeground())
+                .Set("personHasTheForegroundAfter5s", TestWin32.GetForegroundWindow() == person);
+            GiveThePersonTheForeground(holder, requester, quiet, ref asks);
+        }
+
+        return (lost, away);
+    }
+
+    /// <summary>
+    /// One arm of <see cref="Controls"/>: with the holder in the foreground - and typing in it, while <see cref="_typing"/> -
+    /// the requester asks for the foreground; its answer and the holder's view of the next half second go on one line each.
+    /// </summary>
+    private void Ask(Q149ForegroundRequester requester, Q149ForegroundHolder holder, string cell, string arm, int attempts, ref int iteration, Dictionary<string, (int Taken, int Asked)> arms)
+    {
+        int taken = 0;
+        for (int i = 1; i <= attempts; i++)
+        {
+            Q149Attempt attempt = new(cell, ++iteration);
+            (long Mark, (int, int, int) Losses) since = WatchTheForeground(holder);
+            attempt.Set("arm", arm)
+                .Set("lockMs", Q149Native.ForegroundLockTimeoutMs())
+                .Set("idleSeconds", Math.Round(WindowProbe.UserIdleSeconds(), 1))
+                .Set("holderHadForeground", holder.HasForeground);
+            if (_typing)
+            {
+                holder.StartTyping(TypingIntervalMs);
+                Thread.Sleep(TypingLeadMs);
+                attempt.Set("idleSecondsWhenAsked", Math.Round(WindowProbe.UserIdleSeconds(), 1));
+            }
+
+            (bool? returned, bool? got, string? failure) = requester.Request(iteration, TimeSpan.FromSeconds(10));
+            ((int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo) Keys, int WhileOutlookForeground, int WhileOutlookFocus)? typed = holder.StopTypingCounted();
+            Thread.Sleep(300);
+            attempt.Set("requesterReturned", returned)
+                .Set("requesterGotTheForeground", got)
+                .Set("requesterFailure", failure)
+                .Set("keysSent", typed?.Keys.Sent)
+                .Set("keysHeldBack", typed?.Keys.Skipped);
+            RecordTheForeground(holder, since, attempt, string.Empty);
+            taken += got == true ? 1 : 0;
+            Run.Write(attempt);
+            _ = holder.TakeForeground();
+            Thread.Sleep(200);
+        }
+
+        arms[arm] = (taken, attempts);
+    }
+
+    /// <summary>Where the holder's view of the foreground stands now: its timelines' mark and its deactivation counts.</summary>
+    private static (long Mark, (int, int, int) Losses) WatchTheForeground(Q149ForegroundHolder holder)
+    {
+        _ = holder.TakeForeground();
+        return (holder.Mark(), holder.Deactivations);
+    }
+
+    /// <summary>
+    /// What happened to the foreground since <paramref name="since"/>, on <paramref name="attempt"/> under names ending in
+    /// <paramref name="suffix"/>: how long GetForegroundWindow named another window, what it named, what Windows
+    /// announced, and the holder's own deactivations - so a loss is put on the step it happened in.
+    /// </summary>
+    private static void RecordTheForeground(Q149ForegroundHolder holder, (long Mark, (int, int, int) Losses) since, Q149Attempt attempt, string suffix)
+    {
+        (long announced, string[] changes, long sampled, string[] samples) = holder.AwaySince(since.Mark);
+        (int deactivated, int lostFocus, int appDeactivated) = holder.Deactivations;
+        (int deactivatedBefore, int lostFocusBefore, int appDeactivatedBefore) = since.Losses;
+        attempt.Set("foregroundAwaySampledMs" + suffix, sampled)
+            .Set("foregroundSamples" + suffix, samples)
+            .Set("foregroundAwayMs" + suffix, announced)
+            .Set("foregroundChanges" + suffix, changes)
+            .Set("holderDeactivated" + suffix, deactivated - deactivatedBefore)
+            .Set("holderLostFocus" + suffix, lostFocus - lostFocusBefore)
+            .Set("holderAppDeactivated" + suffix, appDeactivated - appDeactivatedBefore)
+            .Set("holderHasForeground" + suffix, holder.HasForeground)
+            .Set("foreground" + suffix, Q149Native.DescribeForeground());
+    }
+
+    /// <summary>
+    /// P7's positive control: with the holder in the foreground, the displayed Explorer is asked to come forward
+    /// (<c>Explorer.Activate()</c>) - Outlook's own request, as the promotion's is - and what happened to the foreground in
+    /// the next second goes on <paramref name="control"/> under names starting with <paramref name="label"/>, with the
+    /// lock in effect and the idle time. The holder takes the foreground back afterwards.
+    /// </summary>
+    private void ActivateTheExplorer(Q149OutlookClient client, object explorer, Q149Attempt control, string label)
+    {
+        Q149ForegroundHolder holder = _holder!;
+        (long Mark, (int, int, int) Losses) since = WatchTheForeground(holder);
+        control.Set(label + "LockMs", Q149Native.ForegroundLockTimeoutMs())
+            .Set(label + "IdleSeconds", Math.Round(WindowProbe.UserIdleSeconds(), 1))
+            .Set(label + "HolderHadForeground", holder.HasForeground);
+        string? failure = client.Run<string?>((_, _) =>
+        {
+            try
+            {
+                ((dynamic)explorer).Activate();
+                return null;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return OutlookComSession.DescribeComFailure(ex);
+            }
+        });
+        Thread.Sleep(1000);
+        control.Set(label + "Failure", failure);
+        RecordTheForeground(holder, since, control, "_" + label);
+        _ = holder.TakeForeground();
     }
 
     /// <summary>
@@ -1103,8 +1783,9 @@ public sealed class LiveQ149WindowlessComposeTests
         string token = Token(cell.Substring(3, 2), iteration, pin: true);
 
         // The program a person types in, standing in: brought to the foreground before the draft, checked after it. In P4
-        // and P5 the person types in it from just before the draft until the draft returns.
-        bool holderHadForeground = _holder != null && _holder.TakeForeground();
+        // and P5 the person types in it from just before the draft until the draft returns. P9 hands the foreground over
+        // itself, so the quiet spell before the draft holds no change of it.
+        bool holderHadForeground = _holder != null && (_takeForegroundBeforeDrafts ? _holder.TakeForeground() : _holder.HasForeground);
         double idleSecondsBefore = WindowProbe.UserIdleSeconds();
         if (_typing && _holder != null)
         {
@@ -1113,6 +1794,7 @@ public sealed class LiveQ149WindowlessComposeTests
         }
 
         long foregroundMark = _holder?.Mark() ?? 0;
+        (int Deactivated, int LostFocus, int AppDeactivated)? lossesBefore = _holder?.Deactivations;
         string foregroundBefore = Q149Native.DescribeForeground();
         int shows = windows.Shows;
         int onScreen = windows.OnScreenShows;
@@ -1145,6 +1827,7 @@ public sealed class LiveQ149WindowlessComposeTests
         // A window shown at the very end of the compose reaches the watch's own message loop a moment later.
         Thread.Sleep(300);
         (long AwayMs, string[] Changes, long SampledAwayMs, string[] Samples)? away = _holder?.AwaySince(foregroundMark);
+        (int Deactivated, int LostFocus, int AppDeactivated)? lossesAfter = _holder?.Deactivations;
         attempt.Set("composeOk", result != null)
             .Set("composeError", error ?? (result == null ? "see composeOk" : null))
             .Set("composeMs", returned - started)
@@ -1164,6 +1847,9 @@ public sealed class LiveQ149WindowlessComposeTests
             .Set("foregroundChanges", away?.Changes)
             .Set("foregroundAwaySampledMs", away?.SampledAwayMs)
             .Set("foregroundSamples", away?.Samples)
+            .Set("holderDeactivated", lossesAfter == null || lossesBefore == null ? null : lossesAfter.Value.Deactivated - lossesBefore.Value.Deactivated)
+            .Set("holderLostFocus", lossesAfter == null || lossesBefore == null ? null : lossesAfter.Value.LostFocus - lossesBefore.Value.LostFocus)
+            .Set("holderAppDeactivated", lossesAfter == null || lossesBefore == null ? null : lossesAfter.Value.AppDeactivated - lossesBefore.Value.AppDeactivated)
             .Set("keysSentWhileOutlookHadTheForeground", typed?.WhileOutlookForeground)
             .Set("keysSentWhileOutlookHadTheFocus", typed?.WhileOutlookFocus)
             .Set("inputIdleSecondsBefore", Math.Round(idleSecondsBefore, 1))

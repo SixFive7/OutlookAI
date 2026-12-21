@@ -26,7 +26,10 @@ internal sealed class TestSignature : IDisposable
     private readonly string _resourceDir;
     private readonly string _txtPath;
 
-    private TestSignature(string name, string directory, bool second)
+    /// <summary>The font, size and colour the styled signature's first line carries (<see cref="Create"/>, <c>styled</c>).</summary>
+    public const string StyledFirstLineFont = "Courier New";
+
+    private TestSignature(string name, string directory, bool second, bool styled, bool withPicture)
     {
         Name = name;
         _directory = directory;
@@ -35,13 +38,17 @@ internal sealed class TestSignature : IDisposable
         _txtPath = Path.Combine(directory, name + ".txt");
         _resourceDir = Path.Combine(directory, name + "_files");
 
-        Directory.CreateDirectory(_resourceDir);
-        File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), TinyPng);
+        if (withPicture)
+        {
+            Directory.CreateDirectory(_resourceDir);
+            File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), TinyPng);
+        }
+
         File.WriteAllText(FilePath,
             "<html><head><meta charset=\"utf-8\"></head><body>"
-            + "<p>Met vriendelijke groet,</p>"
+            + (styled ? "<p style=\"font-family:'" + StyledFirstLineFont + "';font-size:9.0pt;color:#C00000\">" : "<p>") + "Met vriendelijke groet,</p>"
             + "<p>" + BodyMarker + "</p>"
-            + "<p><img width=\"1\" height=\"1\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>"
+            + (withPicture ? "<p><img width=\"1\" height=\"1\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>" : string.Empty)
             + "</body></html>");
         File.WriteAllText(_txtPath, "Met vriendelijke groet,\r\n" + BodyMarker + "\r\n");
     }
@@ -57,12 +64,17 @@ internal sealed class TestSignature : IDisposable
     /// <summary>
     /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a
     /// SECOND one with its own name and its own body marker - what a test swapping one signature for
-    /// another needs, since swapping a signature for itself proves nothing.
+    /// another needs, since swapping a signature for itself proves nothing. <paramref name="styled"/>
+    /// gives its first line a font, size and colour of its own (<see cref="StyledFirstLineFont"/>, 9 pt,
+    /// red), as a person's signature often has: what Q222 (a)'s check needs to see whether the text
+    /// written above a signature takes the signature's font. <paramref name="withPicture"/> false leaves the
+    /// picture out - no <c>_files</c> folder, no <c>img</c> - for the crash hunt's arm that asks whether the
+    /// picture is what sets the crash off (runbook 4.15, <c>HuntPlan.SignatureWithoutPictureVariable</c>).
     /// </summary>
-    public static TestSignature Create(string runMarker, string? label = null)
+    public static TestSignature Create(string runMarker, string? label = null, bool styled = false, bool withPicture = true)
     {
         string name = SignatureCatalog.TestSignaturePrefix + "Sig" + runMarker + (label ?? string.Empty);
-        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null);
+        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled, withPicture);
     }
 
     public void Dispose()

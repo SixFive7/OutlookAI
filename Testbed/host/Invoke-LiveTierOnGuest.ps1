@@ -98,7 +98,12 @@
         its tests did; so does `dotnet test` exiting non-zero over a TRX file in which every test
         passed (a fixture or the census failed). On a full run - no -Filter or -FilterSuffix - a
         sweep or census that never reported fails it too: zero artifacts was not proven. A narrowed
-        run that selects neither says NOT PROVEN in its summary.
+        run that selects neither says NOT PROVEN in its summary. Since stream K2's question 9 (a)
+        (2026-12-16), on a commit that has the artifact ledger, PROVEN takes the ledger's sweep too:
+        every item the run recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that
+        ended unexpectedly or crashed, the sweep again in a restarted Outlook. An item of the run
+        still open by its EntryID, an Outlook not restarted for that second sweep, or a full run with
+        no ledger sweep fails the run.
       * The summary names tests, stores and counts, never a subject or a body.
       * The VM rule: a live lease while the guest is in use; saved and released at the end.
 
@@ -214,7 +219,9 @@
     BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the product's drafts beside a
     compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
     again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
-    Outlook with no window (Q208 B), and the derived draft after it.
+    Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
+    makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the
+    coordinator's direction of 2026-12-15).
 
 .PARAMETER HuntLegMinutes
     With a -HuntVariant other than Legs: the minutes of one leg, one dotnet test of the loop (default 10, at most
@@ -236,6 +243,45 @@
     With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, as soon as it is made, is
     re-opened by its EntryID, promoted the product's own way (parked, activated, hidden) and closed discarding - what
     the typed-text tests do to read every draft of the product's. With -HuntTypeEach it is their sequence in a loop.
+
+.PARAMETER HuntReadAfter
+    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, and each draft AgentLoop's
+    update_draft revised, is re-opened by its EntryID as soon as it is made, its editor read directly with the inspector
+    never activated and Word's layout walked, and closed discarding - the way the live tests have read drafts since
+    2026-11-20, never promoted. Not with -HuntPromoteAfter. A suite run crashed Outlook that way on 2026-12-15 with
+    nothing promoted, as far as it recorded (runbook section 4.15).
+
+.PARAMETER HuntSignature
+    With a -HuntVariant whose loop makes the product's drafts: the loop makes the leg's test signature - through the
+    tested helper, prefixed OutlookAI-McpTest- - and names it on every one of the product's drafts: reply_draft,
+    forward_draft and AgentLoop's update_draft, which with the signature the draft already carries replaces that
+    region. Each attempt line says whether the product applied it and whether the direct read found it; a signature
+    missing in a leg's first cycle stops that leg. The suite run that crashed Outlook on 2026-12-15 crashed in the test
+    of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
+    guests, so without this the loop's drafts carry none. With ColdStarts it names the signature on each start's reply,
+    the draft the product promotes, and on its forward, and takes whether each was signed from the product's answer
+    alone: a person's account usually has a default signature, which the product inserts through the same code.
+
+.PARAMETER HuntUpdateBodyOnly
+    With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
+    signature, so the reply and the forward insert the test signature and the update keeps the one the reply has - what
+    update_draft's description tells an agent to do. Without it the update names the signature too, and the product
+    inserts it again; both crashes of 2026-12-15 with a signature struck at such an update (runbook section 4.15).
+
+.PARAMETER HuntSignatureWithoutPicture
+    With -HuntSignature: the leg's test signature is made without its picture - the same text and name, no 1x1 PNG and
+    no img - so Word inserts no picture and the product embeds none.
+
+.PARAMETER HuntKeepReplyOpen
+    With -HuntDisplayEach and -HuntVariant AgentLoop: the compose window the product displayed on the cycle's reply stays
+    open through the cycle's update_draft of that reply, and every window on the draft is closed after the update - the
+    tools' default flow, where an agent's update comes while the draft it just made is still on screen. Without it the
+    loop closes each window before its next call, as a person who closed it would (runbook section 4.15).
+
+.PARAMETER HuntOpenInOutlook
+    With -HuntKeepReplyOpen: the cycle's reply is made with display off and shown by the product's own open_in_outlook -
+    a window opened by the item's EntryID, by a call of its own - and that window stays open through the cycle's
+    update_draft. The update and the forward keep display on.
 
 .PARAMETER HuntReleaseAfterClose
     With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
@@ -316,12 +362,18 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntFirstChance,
     [Parameter(ParameterSetName = 'Run')] [int] $HuntRounds = 20,
     [Parameter(ParameterSetName = 'Run')] [int] $HuntMinutes = 60,
-    [Parameter(ParameterSetName = 'Run')] [ValidateSet('Legs', 'LegsOtherFolder', 'ProductLoop', 'OtherFolder', 'NoWindow', 'NoFormPage', 'BareCreators', 'PersonTyping', 'ColdStarts')] [string] $HuntVariant = 'Legs',
+    [Parameter(ParameterSetName = 'Run')] [ValidateSet('Legs', 'LegsOtherFolder', 'ProductLoop', 'OtherFolder', 'NoWindow', 'NoFormPage', 'BareCreators', 'PersonTyping', 'ColdStarts', 'AgentLoop')] [string] $HuntVariant = 'Legs',
     [Parameter(ParameterSetName = 'Run')] [int] $HuntLegMinutes = 10,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntWithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('', 'new', 'layout', 'signature', 'source')] [string] $HuntAblate = '',
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTraceClr,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntPromoteAfter,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntReadAfter,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignature,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntUpdateBodyOnly,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignatureWithoutPicture,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntKeepReplyOpen,
+    [Parameter(ParameterSetName = 'Run')] [switch] $HuntOpenInOutlook,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntReleaseAfterClose,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntDisplayEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
@@ -402,6 +454,12 @@ $HuntLegMinutesVariable = 'OUTLOOKAI_HUNT_LEG_MINUTES'
 $HuntShowEachVariable = 'OUTLOOKAI_HUNT_SHOW_EACH'
 $HuntAblateVariable = 'OUTLOOKAI_HUNT_ABLATE'
 $HuntPromoteAfterVariable = 'OUTLOOKAI_HUNT_PROMOTE_AFTER'
+$HuntReadAfterVariable = 'OUTLOOKAI_HUNT_READ_AFTER'
+$HuntSignatureVariable = 'OUTLOOKAI_HUNT_SIGNATURE'
+$HuntUpdateBodyOnlyVariable = 'OUTLOOKAI_HUNT_UPDATE_BODY_ONLY'
+$HuntSignatureWithoutPictureVariable = 'OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE'
+$HuntKeepReplyOpenVariable = 'OUTLOOKAI_HUNT_KEEP_REPLY_OPEN'
+$HuntOpenInOutlookVariable = 'OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK'
 $HuntReleaseAfterCloseVariable = 'OUTLOOKAI_HUNT_RELEASE_AFTER_CLOSE'
 $HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
 # -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
@@ -513,7 +571,7 @@ function Merge-CrashCount {
 # Outlook test guest only - never the Exchange VM, whose Outlook holds a real mailbox that a full dump would hold too -
 # and its rounds and minutes are bounded, inside the run's own time limit. Pure.
 function Get-HuntRefusal {
-    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false)
+    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
     if (-not $Hunt) {
         if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
         if ($WithoutAddIn) { return "-HuntWithoutAddIn is a hunting run's: give -HuntFirstChance with it." }
@@ -523,10 +581,25 @@ function Get-HuntRefusal {
         if ($PromoteAfter) { return "-HuntPromoteAfter is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
         if ($ReleaseAfterClose) { return "-HuntReleaseAfterClose is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntShowEach -HuntTypeEach with it." }
         if ($DisplayEach) { return "-HuntDisplayEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
+        if ($ReadAfter) { return "-HuntReadAfter is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
+        if ($Signature) { return "-HuntSignature is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
+        if ($UpdateBodyOnly) { return "-HuntUpdateBodyOnly is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntSignature with it." }
+        if ($SignatureWithoutPicture) { return "-HuntSignatureWithoutPicture is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntSignature with it." }
+        if ($KeepReplyOpen) { return "-HuntKeepReplyOpen is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntDisplayEach with it." }
+        if ($OpenInOutlook) { return "-HuntOpenInOutlook is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop, -HuntDisplayEach and -HuntKeepReplyOpen with it." }
         return ''
     }
-    if ($DisplayEach -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping')) { return "-HuntDisplayEach displays the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
-    if ($PromoteAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage')) { return "-HuntPromoteAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
+    if ($DisplayEach -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntDisplayEach displays the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
+    if ($PromoteAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntPromoteAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
+    if ($ReadAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntReadAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
+    if ($ReadAfter -and $PromoteAfter) { return '-HuntReadAfter reads each draft directly and -HuntPromoteAfter promotes it: give one.' }
+    if ($Signature -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'ColdStarts', 'AgentLoop')) { return "-HuntSignature names the test signature on the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
+    if ($UpdateBodyOnly -and $Variant -ne 'AgentLoop') { return "-HuntUpdateBodyOnly changes AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
+    if ($UpdateBodyOnly -and -not $Signature) { return '-HuntUpdateBodyOnly leaves the test signature out of the update: give -HuntSignature with it.' }
+    if ($SignatureWithoutPicture -and -not $Signature) { return '-HuntSignatureWithoutPicture makes the test signature without its picture: give -HuntSignature with it.' }
+    if ($KeepReplyOpen -and $Variant -ne 'AgentLoop') { return "-HuntKeepReplyOpen keeps the reply's window open through AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
+    if ($KeepReplyOpen -and -not $DisplayEach) { return '-HuntKeepReplyOpen keeps open the window -HuntDisplayEach opens: give -HuntDisplayEach with it.' }
+    if ($OpenInOutlook -and -not $KeepReplyOpen) { return '-HuntOpenInOutlook opens the reply in the window -HuntKeepReplyOpen keeps through its update: give -HuntKeepReplyOpen with it.' }
     if ($Ablate -and (Test-HuntLoopVariant $Variant)) { return "-HuntAblate leaves a step out of the typed-text tests: give -HuntVariant Legs or LegsOtherFolder, not $Variant." }
     if ($TypeEach -and -not $ShowEach) { return '-HuntTypeEach types into the window -HuntShowEach shows: give both.' }
     if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
@@ -597,7 +670,7 @@ function Test-HuntLoopVariant {
 # file is named for its round and leg. The rounds end at -HuntRounds, at -HuntMinutes, or at the first dump the
 # debugger wrote. Pure.
 function Get-HuntSuiteScript {
-    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false)
+    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
     $legLines = (@($Filters.Keys) | ForEach-Object { "`$legs += ,@('$_', '$($Filters[$_])')" }) -join "`r`n"
     $variantLines = ''
     $testVariant = Get-HuntTestVariant $Variant
@@ -606,9 +679,15 @@ function Get-HuntSuiteScript {
     if ($PromoteAfter) { $variantLines += "`$env:$HuntPromoteAfterVariable = '1'`r`n" }
     if ($ReleaseAfterClose) { $variantLines += "`$env:$HuntReleaseAfterCloseVariable = '1'`r`n" }
     if ($DisplayEach) { $variantLines += "`$env:$HuntDisplayVariable = '1'`r`n" }
+    if ($ReadAfter) { $variantLines += "`$env:$HuntReadAfterVariable = '1'`r`n" }
+    if ($Signature) { $variantLines += "`$env:$HuntSignatureVariable = '1'`r`n" }
+    if ($UpdateBodyOnly) { $variantLines += "`$env:$HuntUpdateBodyOnlyVariable = '1'`r`n" }
+    if ($SignatureWithoutPicture) { $variantLines += "`$env:$HuntSignatureWithoutPictureVariable = '1'`r`n" }
+    if ($KeepReplyOpen) { $variantLines += "`$env:$HuntKeepReplyOpenVariable = '1'`r`n" }
+    if ($OpenInOutlook) { $variantLines += "`$env:$HuntOpenInOutlookVariable = '1'`r`n" }
     return @"
 $variantLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$OptIn'
-`$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'
+`$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'; `$env:UseSharedCompilation = 'false'
 New-Item -ItemType Directory -Force -Path '$GuestRunDir', '$GuestRunDir\diag' | Out-Null
 `$c2r = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
 foreach (`$n in 'VersionToReport', 'ClientVersionToReport', 'ProductReleaseIds', 'Platform', 'AudienceData', 'UpdateChannel', 'CDNBaseUrl', 'UpdatesEnabled') { Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value ('HUNT-OFFICE {0} = {1}' -f `$n, `$(if (`$null -ne `$c2r) { `$c2r.`$n } else { '(no Click-to-Run configuration)' })) }
@@ -1022,6 +1101,23 @@ function Get-PriorRunMarkers {
     return @($open | Select-Object -First $Max)
 }
 
+# console.txt as text (stream K2, question 9 (a)). A whole run's file is one '*>' of dotnet test's output:
+# UTF-16LE with its BOM, read as that. A hunt's is two encodings at once - lines Add-Content writes in the ANSI
+# code page, and dotnet test's output appended with '*>>' in UTF-16LE without a BOM - and read as UTF-8 it had
+# a NUL between every two letters of the suite's lines, so no regex below matched one: every hunt's summary
+# said NOT PROVEN although its sweep had run and left nothing. A file without a BOM therefore loses every NUL
+# byte and is read as UTF-8, which leaves every ASCII character of either encoding as it was - the only
+# characters the readers match. Pure.
+function ConvertFrom-ConsoleBytes {
+    param([byte[]] $Bytes)
+    if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return [System.Text.Encoding]::Unicode.GetString($Bytes, 2, $Bytes.Length - 2) }
+    if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) { return [System.Text.Encoding]::UTF8.GetString($Bytes, 3, $Bytes.Length - 3) }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $kept = $latin1.GetString($Bytes).Replace([string][char]0, '')
+    return [System.Text.Encoding]::UTF8.GetString($latin1.GetBytes($kept))
+}
+
 # What the suite's console says about its own safety proofs. xUnit writes each output line twice -
 # once under its "[xUnit.net 00:00:01.23]" prefix, once plain - so lines are compared without it:
 #   ProvedNothing - the distinct "PROVED NOTHING:" lines (a check with nothing to check here);
@@ -1030,7 +1126,19 @@ function Get-PriorRunMarkers {
 #   ArtifactsLeft - the most any store's final count said ("sweep[<store>]: taggedArtifacts=N",
 #                   ArtifactSweepPlan.Announce), or $null when no store reported;
 #   Tripwire      - the failures the last "[tripwire] post-run census in ..." line reported, or $null
-#                   when the census never reported.
+#                   when the census never reported;
+# and the artifact ledger's (stream K2, question 9 (a); LiveArtifactSweep and LedgerSweepTally):
+#   LedgerSwept   - whether a ledger sweep reported a store ("ledger sweep[<store>] <stage>: N looked up
+#                   by EntryID, F found, M removed, R refused, K still in the store");
+#   LedgerLeft    - the most items any such line said were still open by their EntryID, or $null;
+#   LedgerLookedUp, LedgerFound, LedgerRemoved - the most looked up in one line, and the found and removed
+#                   of every distinct line added up;
+#   LedgerAfterRestart - whether a ledger sweep ran at the stage "after Outlook restarted";
+#   LedgerRefusals - the distinct "LEDGER SWEEP:" lines: items still open, not looked up, or in a store
+#                   no sweep visits;
+#   OutlookEnds   - the distinct "OUTLOOK ENDED UNEXPECTEDLY" lines, and EndedAgain whether one said
+#                   "AGAIN" - an Outlook that ended during the sweep after the restart;
+#   NotRestarted  - the distinct "OUTLOOK NOT RESTARTED" lines.
 function Read-ConsoleFacts {
     param([string] $Text)
     $proved = New-Object System.Collections.Generic.List[string]
@@ -1038,9 +1146,31 @@ function Read-ConsoleFacts {
     $sweepRan = $false
     $left = $null
     $tripwire = $null
+    $ledgerSwept = $false
+    $ledgerLeft = $null
+    $ledgerLookedUp = 0
+    $ledgerFound = 0
+    $ledgerRemoved = 0
+    $afterRestart = $false
+    $ledgerSeen = New-Object System.Collections.Generic.HashSet[string]
+    $ledgerRefusals = New-Object System.Collections.Generic.List[string]
+    $ends = New-Object System.Collections.Generic.List[string]
+    $notRestarted = New-Object System.Collections.Generic.List[string]
     foreach ($raw in ([string]$Text -split "`r?`n")) {
         $line = ($raw -replace '^\s*\[xUnit\.net [^\]]*\]\s*', '').Trim()
         if ($line.StartsWith('PROVED NOTHING:', [System.StringComparison]::Ordinal) -and $seen.Add($line)) { $proved.Add($line) }
+        $g = [regex]::Match($line, '^ledger sweep\[[^\]]*\] (.+?): (\d+) looked up by EntryID, (\d+) found, (\d+) removed, (\d+) refused, (\d+) (?:still in the store|STILL IN THE STORE)')
+        if ($g.Success) {
+            $ledgerSwept = $true
+            $k = [int]$g.Groups[6].Value
+            if ($null -eq $ledgerLeft -or $k -gt $ledgerLeft) { $ledgerLeft = $k }
+            if ([int]$g.Groups[2].Value -gt $ledgerLookedUp) { $ledgerLookedUp = [int]$g.Groups[2].Value }
+            if ($g.Groups[1].Value -ceq 'after Outlook restarted') { $afterRestart = $true }
+            if ($ledgerSeen.Add($line)) { $ledgerFound += [int]$g.Groups[3].Value; $ledgerRemoved += [int]$g.Groups[4].Value }
+        }
+        if ($line.StartsWith('LEDGER SWEEP:', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $ledgerRefusals.Add($line) }
+        if ($line.StartsWith('OUTLOOK ENDED UNEXPECTEDLY', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $ends.Add($line) }
+        if ($line.StartsWith('OUTLOOK NOT RESTARTED', [System.StringComparison]::Ordinal) -and $ledgerSeen.Add($line)) { $notRestarted.Add($line) }
         if ($line.StartsWith('artifact sweep: ', [System.StringComparison]::Ordinal)) { $sweepRan = $true }
         $m = [regex]::Match($line, '^sweep\[[^\]]*\]: taggedArtifacts=(\d+)')
         if ($m.Success) {
@@ -1050,7 +1180,46 @@ function Read-ConsoleFacts {
         $t = [regex]::Match($line, '^\[tripwire\] post-run census in .*?; (\d+) failure\(s\)')
         if ($t.Success) { $tripwire = [int]$t.Groups[1].Value }
     }
-    return [pscustomobject]@{ ProvedNothing = $proved.ToArray(); SweepRan = $sweepRan; ArtifactsLeft = $left; Tripwire = $tripwire }
+    $endedAgain = @($ends | Where-Object { $_.StartsWith('OUTLOOK ENDED UNEXPECTEDLY AGAIN', [System.StringComparison]::Ordinal) }).Count -gt 0
+    return [pscustomobject]@{
+        ProvedNothing = $proved.ToArray(); SweepRan = $sweepRan; ArtifactsLeft = $left; Tripwire = $tripwire
+        LedgerSwept = $ledgerSwept; LedgerLeft = $ledgerLeft; LedgerLookedUp = $ledgerLookedUp; LedgerFound = $ledgerFound; LedgerRemoved = $ledgerRemoved
+        LedgerAfterRestart = $afterRestart; LedgerRefusals = $ledgerRefusals.ToArray(); OutlookEnds = $ends.ToArray(); EndedAgain = $endedAgain
+        NotRestarted = $notRestarted.ToArray()
+    }
+}
+
+# How many items a console fact holds: 0 for $null - a fact an older reader did not have, which @() would count as
+# one item - and the count of anything else. Pure.
+function Get-FactCount {
+    param($Value)
+    if ($null -eq $Value) { return 0 }
+    return @($Value).Count
+}
+
+# Whether zero tagged artifacts is PROVEN, and the summary's words for it (stream K2, question 9 (a)). Pure.
+# The folders' sweep must have run with nothing left in any store. On a commit that has the artifact ledger
+# ($HasLedger), so must the ledger's: every item the run recorded by its EntryID looked up and none still open,
+# no refusal of it, and after an OUTLOOK.EXE that ended unexpectedly - or a crash the runner counted, which the
+# suite's watch may not have seen - the sweep again in a restarted Outlook, with nothing ending during it.
+function Get-ArtifactProof {
+    param([object] $Console, [int] $Crashes, [bool] $HasLedger)
+    function New-Proof([bool] $Proven, [string] $Text) { return [pscustomobject]@{ Proven = $Proven; Text = $Text } }
+    if ($null -eq $Console) { return (New-Proof $false 'NOT PROVEN - the console was not read') }
+    if (-not $Console.SweepRan) { return (New-Proof $false 'NOT PROVEN - no artifact sweep ran in this selection') }
+    if ($null -eq $Console.ArtifactsLeft) { return (New-Proof $false 'NOT PROVEN - the artifact sweep reported no store') }
+    if ($Console.ArtifactsLeft -gt 0) { return (New-Proof $false "NOT PROVEN - most left in a store after a sweep: $($Console.ArtifactsLeft)") }
+    if (-not $HasLedger) { return (New-Proof $true 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') }
+    if (-not $Console.LedgerSwept) { return (New-Proof $false 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') }
+    if ($null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep found as many as $($Console.LedgerLeft) item(s) of this run still open by their EntryID") }
+    if ((Get-FactCount $Console.LedgerRefusals) -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep refused: $(@($Console.LedgerRefusals)[0])") }
+    if ((Get-FactCount $Console.NotRestarted) -gt 0) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly and was not restarted for the second sweep') }
+    if ($Console.EndedAgain) { return (New-Proof $false 'NOT PROVEN - Outlook ended again while the sweep after the restart ran') }
+    $ended = ((Get-FactCount $Console.OutlookEnds) -gt 0 -or $Crashes -gt 0)
+    if ($ended -and -not $Console.LedgerAfterRestart) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook') }
+    $text = "PROVEN - 0 left in every store after the folders' sweep, and no item of this run still open by its EntryID (as many as $($Console.LedgerLookedUp) looked up in one sweep; $($Console.LedgerFound) found and $($Console.LedgerRemoved) removed by the ledger)"
+    if ($ended) { $text += ', swept again after Outlook restarted' }
+    return (New-Proof $true $text)
 }
 
 # The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite
@@ -1086,7 +1255,8 @@ function Get-LiveVerdict {
         [object] $Console,      # Read-ConsoleFacts's result, or $null
         [int]    $Crashes,      # OUTLOOK.EXE crash events during the run; -1 when they could not be read
         [object] $SuiteExit,    # dotnet test's exit code, or $null when unknown
-        [bool]   $Narrowed      # -Filter or -FilterSuffix was given
+        [bool]   $Narrowed,     # -Filter or -FilterSuffix was given
+        [bool]   $HasLedger = $false  # the commit under test has the artifact ledger (stream K2, question 9 (a))
     )
     if ($Stage -eq 'BUILD') { return [pscustomobject]@{ Verdict = 'BUILD'; Why = $StageWhy } }
     if ($Stage -eq 'INFRA') {
@@ -1103,9 +1273,15 @@ function Get-LiveVerdict {
     if ($Crashes -gt 0) { $why += "OUTLOOK.EXE crashed $Crashes time(s) during the run" }
     if ($null -ne $Console -and $null -ne $Console.ArtifactsLeft -and $Console.ArtifactsLeft -gt 0) { $why += "an artifact sweep reported $($Console.ArtifactsLeft) tagged artifact(s) left in a store" }
     if ($null -ne $Console -and $null -ne $Console.Tripwire -and $Console.Tripwire -gt 0) { $why += "the count tripwire's post-run census reported $($Console.Tripwire) failure(s)" }
+    if ($null -ne $Console -and $null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { $why += "the ledger sweep found $($Console.LedgerLeft) item(s) of this run still open by their EntryID" }
+    if ($null -ne $Console -and (Get-FactCount $Console.LedgerRefusals) -gt 0) { $why += "the ledger sweep refused: $(@($Console.LedgerRefusals)[0])" }
+    if ($null -ne $Console -and (Get-FactCount $Console.NotRestarted) -gt 0) { $why += 'Outlook ended unexpectedly and was not restarted for the second sweep' }
+    if ($null -ne $Console -and $Console.EndedAgain) { $why += 'Outlook ended again while the sweep after the restart ran' }
+    if ($null -ne $Console -and (Get-FactCount $Console.OutlookEnds) -gt 0 -and -not $Console.LedgerAfterRestart) { $why += 'Outlook ended unexpectedly and no sweep ran in a restarted Outlook' }
     if (-not $Narrowed) {
         if ($null -eq $Console -or -not $Console.SweepRan) { $why += 'no artifact sweep ran - zero tagged artifacts was not proven' }
         if ($null -eq $Console -or $null -eq $Console.Tripwire) { $why += "the count tripwire's post-run census never reported" }
+        if ($HasLedger -and ($null -eq $Console -or -not $Console.LedgerSwept)) { $why += 'no ledger sweep ran - no item of this run was looked up by its EntryID' }
     }
     if ($notPassed -eq 0 -and $null -ne $SuiteExit -and [int]$SuiteExit -ne 0) { $why += "dotnet test exited $SuiteExit although every test in the TRX file passed - a fixture, the census or the run itself failed (console.txt)" }
     if ($why.Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = ($why -join '; ') } }
@@ -1128,12 +1304,18 @@ function New-LiveRunSummary {
         [System.Collections.IDictionary] $Checkpoints,
         [System.Collections.IDictionary] $Timings,
         [string] $Results,
-        [System.Collections.IDictionary] $CrashDumps
+        [System.Collections.IDictionary] $CrashDumps,
+        [bool]   $HasLedger = $false
     )
     $suite = $null; $failed = @(); $skipped = @()
     if ($null -ne $Trx) { $suite = $Trx.Counts; $failed = @($Trx.Failed); $skipped = @($Trx.Skipped) }
     $proved = @(); $sweepRan = $false; $left = $null; $tripwire = $null
-    if ($null -ne $Console) { $proved = @($Console.ProvedNothing); $sweepRan = $Console.SweepRan; $left = $Console.ArtifactsLeft; $tripwire = $Console.Tripwire }
+    $ledger = [ordered]@{ inCommit = $HasLedger; swept = $false; leftOpenByEntryId = $null; lookedUpInOneSweep = 0; found = 0; removed = 0; sweptAfterRestart = $false; refusals = @(); outlookEndedUnexpectedly = @(); notRestarted = @() }
+    if ($null -ne $Console) {
+        $proved = @($Console.ProvedNothing); $sweepRan = $Console.SweepRan; $left = $Console.ArtifactsLeft; $tripwire = $Console.Tripwire
+        $ledger = [ordered]@{ inCommit = $HasLedger; swept = [bool]$Console.LedgerSwept; leftOpenByEntryId = $Console.LedgerLeft; lookedUpInOneSweep = $Console.LedgerLookedUp; found = $Console.LedgerFound; removed = $Console.LedgerRemoved; sweptAfterRestart = [bool]$Console.LedgerAfterRestart; refusals = @($Console.LedgerRefusals); outlookEndedUnexpectedly = @($Console.OutlookEnds); notRestarted = @($Console.NotRestarted) }
+    }
+    $proof = Get-ArtifactProof $Console $Crashes $HasLedger
     $crashValue = $null
     if ($Crashes -ge 0) { $crashValue = $Crashes }
     return [ordered]@{
@@ -1150,7 +1332,7 @@ function New-LiveRunSummary {
         failed         = $failed
         skipped        = $skipped
         provedNothing  = [ordered]@{ count = $proved.Count; lines = $proved }
-        artifacts      = [ordered]@{ sweepRan = $sweepRan; leftInAStore = $left; proven = ($sweepRan -and $null -ne $left -and $left -eq 0) }
+        artifacts      = [ordered]@{ sweepRan = $sweepRan; leftInAStore = $left; proven = $proof.Proven; proof = $proof.Text; ledger = $ledger }
         tripwire       = [ordered]@{ reported = ($null -ne $tripwire); failures = $tripwire }
         outlookCrashes = $crashValue
         crashDumps     = $CrashDumps
@@ -1505,6 +1687,83 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no sweep is unknown, not zero' @('False', 'True') @($silent.SweepRan, ($null -eq $silent.ArtifactsLeft))
     Assert-SelfTestEqual 'no census is unknown, not zero' $true ($null -eq $silent.Tripwire)
 
+    Write-Host '== console.txt in two encodings at once (stream K2, question 9 (a)) =='
+    $ansi = [System.Text.Encoding]::ASCII
+    $utf16 = [System.Text.Encoding]::Unicode
+    $huntLines = 'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone' + "`r`n" + 'sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n"
+    [byte[]] $mixed = $ansi.GetBytes("HUNT-OFFICE Platform = x64`r`n") + $utf16.GetBytes($huntLines) + $ansi.GetBytes("HUNT-ROUND 1`r`nHUNT-ROUNDS 1`r`n")
+    Assert-SelfTestEqual 'read as UTF-8, as before, the suite''s lines of a hunt''s console match nothing' $false (Read-ConsoleFacts ([System.Text.Encoding]::UTF8.GetString($mixed))).SweepRan
+    $mixedText = ConvertFrom-ConsoleBytes $mixed
+    $mixedFacts = Read-ConsoleFacts $mixedText
+    Assert-SelfTestEqual 'decoded, the sweep and its count are read' @('True', '0') @($mixedFacts.SweepRan, $mixedFacts.ArtifactsLeft)
+    Assert-SelfTestEqual 'and the ANSI lines around them still are' @('1', 'True') @([regex]::Matches($mixedText, '(?m)^HUNT-ROUNDS (\d+)')[0].Groups[1].Value, $mixedText.Contains('HUNT-OFFICE Platform = x64'))
+    [byte[]] $whole = [byte[]](0xFF, 0xFE) + $utf16.GetBytes('sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n" + 'caf' + [char]0xE9 + "`r`n")
+    Assert-SelfTestEqual 'a whole run''s file, UTF-16 with its BOM, is read as that, every character kept' @('0', 'True') @((Read-ConsoleFacts (ConvertFrom-ConsoleBytes $whole)).ArtifactsLeft, (ConvertFrom-ConsoleBytes $whole).Contains('caf' + [char]0xE9))
+    Assert-SelfTestEqual 'a UTF-8 file with its BOM is read as that' 'sweep[a]: taggedArtifacts=3' (ConvertFrom-ConsoleBytes ([byte[]](0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::UTF8.GetBytes('sweep[a]: taggedArtifacts=3')))
+    Assert-SelfTestEqual 'nothing is empty' '' (ConvertFrom-ConsoleBytes ([byte[]]@()))
+    Assert-SelfTestEqual 'the run reads its console through the decoder, for the facts, the rounds and the Office lines' $true ($runCode.Contains('$consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText') -and $runCode.Contains("[regex]::Matches(`$consoleText, '(?m)^HUNT-ROUNDS") -and $runCode.Contains('$huntOffice = Read-HuntOffice $consoleText'))
+
+    Write-Host '== the artifact ledger''s lines (stream K2, question 9 (a)) =='
+    $ledgerClean = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        'ledger after the folders were swept: 52 item(s) of this run recorded by EntryID in 1 store(s); 0 record(s) not taken - no store, or no marker of 12 characters or more',
+        '[xUnit.net 00:08:10.68]     ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        '    ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        '[tripwire] post-run census in 1331 ms (identified 11 folder(s)/308 item(s)); 0 failure(s), 1 note(s); retry: none needed.'
+    )) -join "`r`n")
+    Assert-SelfTestEqual 'a clean ledger sweep is read' @('True', '0', '52', '0', 'False', '0', '0') @($ledgerClean.LedgerSwept, $ledgerClean.LedgerLeft, $ledgerClean.LedgerLookedUp, $ledgerClean.LedgerFound, $ledgerClean.LedgerAfterRestart, @($ledgerClean.OutlookEnds).Count, @($ledgerClean.NotRestarted).Count)
+    $ledgerCrash = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'ComposeSurface': pid 6068 with exit code 0xC0000005 - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook ended unexpectedly: 301 looked up by EntryID, 1 found, 1 removed, 0 refused, 0 still in the store',
+        'ledger sweep[tier@vm.invalid] after Outlook restarted: 301 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store'
+    )) -join "`n")
+    Assert-SelfTestEqual 'an unexpected end, the item the tables missed removed, and the sweep after the restart are read' @('1', '1', '1', 'True', '301', 'False') @(@($ledgerCrash.OutlookEnds).Count, $ledgerCrash.LedgerFound, $ledgerCrash.LedgerRemoved, $ledgerCrash.LedgerAfterRestart, $ledgerCrash.LedgerLookedUp, $ledgerCrash.EndedAgain)
+    $ledgerLeftOpen = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        'ledger sweep[tier@vm.invalid] after the folders were swept: 9 looked up by EntryID, 2 found, 0 removed, 2 refused, 2 STILL IN THE STORE',
+        "LEDGER SWEEP: 2 item(s) this run recorded still open by their EntryID in 'tier@vm.invalid' after the folders were swept (2 refused for want of the tag and a marker they were recorded with, 0 purge(s) failed). The live tier must end with none anywhere (mailbox-safety rule 4) - check the store by hand before running again."
+    )) -join "`n")
+    Assert-SelfTestEqual 'an item still open by its EntryID is read, in capitals, and its refusal' @('2', '1') @($ledgerLeftOpen.LedgerLeft, @($ledgerLeftOpen.LedgerRefusals).Count)
+    $ledgerNoRestart = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'Phase2': pid 77 (its exit code not read) - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook ended unexpectedly: 3 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        "OUTLOOK NOT RESTARTED after it ended unexpectedly in the collection 'Phase2': the stop stood aside for a person at the keyboard - zero artifacts is not proven"
+    )) -join "`n")
+    Assert-SelfTestEqual 'an Outlook not restarted is read' @('1', 'False') @(@($ledgerNoRestart.NotRestarted).Count, $ledgerNoRestart.LedgerAfterRestart)
+    $ledgerEndless = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=0',
+        "OUTLOOK ENDED UNEXPECTEDLY in the collection 'Phase2': pid 77 with exit code 0xC0000005 - the run's items are swept now, and again once Outlook has been restarted",
+        'ledger sweep[tier@vm.invalid] after Outlook restarted: 3 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        "OUTLOOK ENDED UNEXPECTEDLY AGAIN while the run's items were swept after the restart, in the collection 'Phase2': pid 81 with exit code 0xC0000005 - zero artifacts is not proven"
+    )) -join "`n")
+    Assert-SelfTestEqual 'an Outlook that ended during the sweep after the restart is read' 'True' $ledgerEndless.EndedAgain
+    $sweepCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactSweep.cs'))
+    $ledgerCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactLedger.cs'))
+    Assert-SelfTestEqual 'the lines read here are the ones the suite writes' $true ($sweepCs.Contains('public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";') -and $sweepCs.Contains('public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";') -and $sweepCs.Contains('OutlookEndedUnexpectedly + " AGAIN while') -and $sweepCs.Contains('"LEDGER SWEEP: ') -and $ledgerCs.Contains('public const string AfterRestart = "after Outlook restarted";') -and $ledgerCs.Contains('public const string StillThere = "STILL IN THE STORE";') -and $ledgerCs.Contains('" looked up by EntryID, " + Number(Found) + " found, " + Number(Removed) + " removed, "') -and $ledgerCs.Contains('+ Number(Refused) + " refused, " + Number(Still) + " " + (Still > 0 ? StillThere : "still in the store")') -and $ledgerCs.Contains('string line = "ledger sweep[" + Store + "] " + Stage + ": "') -and $ledgerCs.Contains('return "LEDGER SWEEP: "'))
+
+    Write-Host '== PROVEN (stream K2, question 9 (a)) =='
+    Assert-SelfTestEqual 'a commit without the ledger is proven by the folders'' sweep alone, as before' @('True', 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $false).Proven, (Get-ArtifactProof $clean 0 $false).Text)
+    Assert-SelfTestEqual 'with the ledger in the commit and no ledger sweep: not proven' @('False', 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $true).Proven, (Get-ArtifactProof $clean 0 $true).Text)
+    Assert-SelfTestEqual 'a clean ledger sweep proves it' @('True', 'PROVEN - 0 left in every store after the folders'' sweep, and no item of this run still open by its EntryID (as many as 52 looked up in one sweep; 0 found and 0 removed by the ledger)') @((Get-ArtifactProof $ledgerClean 0 $true).Proven, (Get-ArtifactProof $ledgerClean 0 $true).Text)
+    Assert-SelfTestEqual 'an unexpected end with the sweep after the restart proves it, and says so' @('True', 'True') @((Get-ArtifactProof $ledgerCrash 1 $true).Proven, (Get-ArtifactProof $ledgerCrash 1 $true).Text.EndsWith(', swept again after Outlook restarted'))
+    Assert-SelfTestEqual 'an item still open: not proven' 'False' (Get-ArtifactProof $ledgerLeftOpen 0 $true).Proven
+    Assert-SelfTestEqual 'Outlook not restarted: not proven' @('False', 'NOT PROVEN - Outlook ended unexpectedly and was not restarted for the second sweep') @((Get-ArtifactProof $ledgerNoRestart 0 $true).Proven, (Get-ArtifactProof $ledgerNoRestart 0 $true).Text)
+    Assert-SelfTestEqual 'an Outlook that ended again: not proven' 'False' (Get-ArtifactProof $ledgerEndless 0 $true).Proven
+    Assert-SelfTestEqual 'a crash the runner counted with no sweep after a restart: not proven, though the suite saw no end' @('False', 'NOT PROVEN - Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook') @((Get-ArtifactProof $ledgerClean 1 $true).Proven, (Get-ArtifactProof $ledgerClean 1 $true).Text)
+    Assert-SelfTestEqual 'unreadable crash events decide nothing' 'True' (Get-ArtifactProof $ledgerClean -1 $true).Proven
+    Assert-SelfTestEqual 'a tagged item left by the folders'' sweep: not proven' 'False' (Get-ArtifactProof $dirty 0 $true).Proven
+    Assert-SelfTestEqual 'no console: not proven' 'False' (Get-ArtifactProof $null 0 $true).Proven
+    Assert-SelfTestEqual 'a fact an older reader did not have counts none, where @() would count one' @(0, 0, 2) @((Get-FactCount $null), (Get-FactCount @()), (Get-FactCount @('a', 'b')))
+    Assert-SelfTestEqual 'the run asks git whether the commit under test has the ledger' $true ($runCode.Contains('& git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs"') -and $runCode.Contains('$hasLedger = ($LASTEXITCODE -eq 0)'))
+    Assert-SelfTestEqual 'and the verdict, the green checkpoint, the summary, summary.json and the Exchange marker ledger are told' $true ($runCode.Contains('$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger') -and $runCode.Contains('(Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq ''PASS''') -and $runCode.Contains('$artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text') -and $runCode.Contains('-CrashDumps $crashDumpState -HasLedger $hasLedger') -and $runCode.Contains('$ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven'))
+
     Write-Host '== the verdict =='
     Assert-SelfTestEqual 'green tests and clean proofs are PASS' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false).Verdict
     Assert-SelfTestEqual 'a failed test is FAIL' 'FAIL' (Get-LiveVerdict '' '' $trx $clean 0 1 $false).Verdict
@@ -1515,6 +1774,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a non-zero dotnet exit over a green TRX is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 1 $false).Verdict
     Assert-SelfTestEqual 'an unknown dotnet exit decides nothing' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 $null $false).Verdict
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL' 'FAIL' (Get-LiveVerdict '' '' $empty $clean 0 0 $true).Verdict
+    Assert-SelfTestEqual 'an item of the run still open by its EntryID fails even a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerLeftOpen 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'an Outlook not restarted for the second sweep fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerNoRestart 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'an Outlook that ended again fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerEndless 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'a full run of a commit with the ledger and no ledger sweep is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 0 $false $true).Verdict
+    Assert-SelfTestEqual 'and of a commit without it is judged as before' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false $false).Verdict
+    Assert-SelfTestEqual 'a full run with a clean ledger sweep is PASS' 'PASS' (Get-LiveVerdict '' '' $green $ledgerClean 0 0 $false $true).Verdict
+    Assert-SelfTestEqual 'and with an unexpected end swept again after the restart too' 'PASS' (Get-LiveVerdict '' '' $green $ledgerCrash 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'no TRX after the suite ran is FAIL' 'FAIL' (Get-LiveVerdict '' '' $null $clean 0 0 $false).Verdict
     Assert-SelfTestEqual 'unreadable crash events do not fail a green run' 'PASS' (Get-LiveVerdict '' '' $green $clean -1 0 $false).Verdict
     Assert-SelfTestEqual 'a stage that broke is BUILD' 'BUILD' (Get-LiveVerdict 'BUILD' 'the payload did not build' $null $null -1 $null $false).Verdict
@@ -1550,6 +1816,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one skipped test is still an array' $true ($json -match '"skipped":\s*\[')
     Assert-SelfTestEqual 'the PROVED NOTHING lines are an array' $true ($json -match '"lines":\s*\[')
     Assert-SelfTestEqual 'the verdict, exit code and proofs round-trip' @('FAIL', '1', 'True', 'True') @($back.verdict, $back.exitCode, $back.artifacts.proven, $back.tripwire.reported)
+    $withLedger = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $ledgerCrash 1 0 $true $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Unindexed3' -Filter 'f' -Narrowed $true -Trx $green -Console $ledgerCrash -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -HasLedger $true) | ConvertTo-Json -Depth 8
+    $ledgerBack = ($withLedger | ConvertFrom-Json).artifacts
+    Assert-SelfTestEqual 'summary.json says what the ledger proved (stream K2, question 9 (a))' @('True', 'True', 'True', '1', '1', '0') @($ledgerBack.proven, $ledgerBack.ledger.inCommit, $ledgerBack.ledger.sweptAfterRestart, $ledgerBack.ledger.removed, @($ledgerBack.ledger.outlookEndedUnexpectedly).Count, $ledgerBack.ledger.leftOpenByEntryId)
+    Assert-SelfTestEqual 'and its lists are arrays at every length' $true ($withLedger -match '"outlookEndedUnexpectedly":\s*\[' -and $withLedger -match '"notRestarted":\s*\[' -and $withLedger -match '"refusals":\s*\[')
     Assert-SelfTestEqual 'durations read as minutes and seconds' @('59 s', '1 m 00 s', '40 m 59 s') @((Format-Seconds 59.4), (Format-Seconds 60), (Format-Seconds 2459.9))
     $withDump = New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $clean 1 0 $false) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $green -Console $clean -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -CrashDumps ([ordered]@{ armed = $true; files = @([ordered]@{ name = 'OUTLOOK.EXE.4242.dmp'; fetched = $true }) })
     $dumpJson = $withDump | ConvertTo-Json -Depth 8
@@ -1625,6 +1895,12 @@ STACK      the faulting thread
     $ordinaryAt = $runCode.IndexOf('$liveScript = @"')
     $ordinaryEnd = $runCode.IndexOf('"@', [Math]::Max(0, $ordinaryAt))
     Assert-SelfTestEqual 'an ordinary run''s suite script starts no debugger' $true ($ordinaryAt -gt 0 -and $ordinaryEnd -gt $ordinaryAt -and -not $runCode.Substring($ordinaryAt, $ordinaryEnd - $ordinaryAt).Contains('FirstChance'))
+    # No build on the guest leaves a compiler server running into the next run, whose swap renames the tree
+    # (stream K2, 2026-12-16): the SDK's check, which builds the suite at staging, an ordinary run and a hunt.
+    $noCompilerServer = "`$env:UseSharedCompilation = 'false'"
+    $sdkCheck = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
+    $ordinaryScript = $(if ($ordinaryAt -gt 0 -and $ordinaryEnd -gt $ordinaryAt) { $runCode.Substring($ordinaryAt, $ordinaryEnd - $ordinaryAt) } else { '' })
+    Assert-SelfTestEqual 'a guest''s builds start no compiler server: the SDK''s check, an ordinary run and a hunt' @($true, $true, $true) @(($sdkCheck.Contains("`$env:MSBUILDDISABLENODEREUSE = '1'") -and $sdkCheck.Contains($noCompilerServer)), $ordinaryScript.Contains($noCompilerServer), $hunt.Contains($noCompilerServer))
     Assert-SelfTestEqual 'and the debugger reaches the guest only in a hunting run' $true ($runCode.Contains('if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }') -and $runCode.Contains('$_.Name -ne $FirstChanceScript'))
     $r1 = [pscustomobject]@{ Counts = [ordered]@{ total = 2; passed = 1; failed = 1; skipped = 0; other = 0 }; Declared = [ordered]@{ total = 2; passed = 1; failed = 1; notExecuted = 0 }; Failed = @([pscustomobject]@{ name = 'T.A'; message = 'boom' }); Skipped = @() }
     $r2 = [pscustomobject]@{ Counts = [ordered]@{ total = 3; passed = 2; failed = 0; skipped = 1; other = 0 }; Declared = $null; Failed = @(); Skipped = @('T.C') }
@@ -1660,6 +1936,33 @@ STACK      the faulting thread
     $displayHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -DisplayEach $true
     Assert-SelfTestEqual '-HuntDisplayEach tells the loop to display the product''s drafts and close them, on a loop that makes them' 'display|direct|hunt' "$(if ($displayHunt.Contains("`$env:OUTLOOKAI_HUNT_DISPLAY = '1'`r`n")) { 'display' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $true) -match 'makes them') { 'direct' })|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $true) -match 'a hunting run') { 'hunt' })"
     Assert-SelfTestEqual 'ColdStarts is a loop variant, refusing a window before each draft and the re-opening of its drafts' 'loop|shown|promote' "$(if (Test-HuntLoopVariant 'ColdStarts') { 'loop' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $true $false) -match 'no window') { 'shown' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $true) -match 'saves them') { 'promote' })"
+    $readHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 10 -ReadAfter $true
+    $err3 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($readHunt, [ref]$null, [ref]$err3)
+    Assert-SelfTestEqual '-HuntReadAfter tells the loop to re-open and read its drafts directly, and AgentLoop is a loop the test is told' '0|read|AgentLoop|loop' "$(@($err3).Count)|$(if ($readHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })|$(if ($readHunt.StartsWith("`$env:OUTLOOKAI_HUNT_VARIANT = 'AgentLoop'`r`n")) { 'AgentLoop' })|$(@((Get-HuntLegs 'AgentLoop').Keys) -join '|')"
+    Assert-SelfTestEqual '-HuntReadAfter is a hunting run''s, on a loop that saves drafts, and never beside -HuntPromoteAfter' 'hunt|bare|one|' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'BareCreators' 10 $false $false $false $false '' $false $false $false $false $true) -match 'saves them') { 'bare' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $true $false $false $true) -match 'give one') { 'one' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true)"
+    $sigHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -ReadAfter $true -Signature $true
+    $err4 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($sigHunt, [ref]$null, [ref]$err4)
+    Assert-SelfTestEqual '-HuntSignature tells the loop to name the test signature on its drafts, beside the direct read' '0|signature|read' "$(@($err4).Count)|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })"
+    Assert-SelfTestEqual '-HuntSignature is a hunting run''s, on a loop of the product''s drafts, ColdStarts among them' 'hunt|noformpage||' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'noformpage' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $false $false $false $false $true)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true $true)"
+    $agentHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true
+    $err5 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($agentHunt, [ref]$null, [ref]$err5)
+    Assert-SelfTestEqual '-HuntUpdateBodyOnly and -HuntSignatureWithoutPicture tell the loop to leave the signature out of the update and the picture out of the signature, with no read' '0|body|picture|signature|' "$(@($err5).Count)|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_UPDATE_BODY_ONLY = '1'`r`n")) { 'body' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE = '1'`r`n")) { 'picture' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($agentHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
+    Assert-SelfTestEqual '-HuntUpdateBodyOnly is a hunting run''s, on AgentLoop beside -HuntSignature; -HuntSignatureWithoutPicture is a hunting run''s beside -HuntSignature' 'hunt|loop|signature|picture|hunt|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -UpdateBodyOnly $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -Signature $true -UpdateBodyOnly $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -UpdateBodyOnly $true) -match 'give -HuntSignature with it') { 'signature' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -SignatureWithoutPicture $true) -match 'give -HuntSignature with it') { 'picture' })|$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -SignatureWithoutPicture $true) -match 'a hunting run') { 'hunt' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true)"
+    $keepHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 3 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true
+    $err6 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($keepHunt, [ref]$null, [ref]$err6)
+    Assert-SelfTestEqual '-HuntKeepReplyOpen tells the loop to keep the reply''s window open through its update, beside the display' '0|keep|display|' "$(@($err6).Count)|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_DISPLAY = '1'`r`n")) { 'display' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
+    Assert-SelfTestEqual '-HuntKeepReplyOpen is a hunting run''s, on AgentLoop beside -HuntDisplayEach' 'hunt|loop|display|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -KeepReplyOpen $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -DisplayEach $true -KeepReplyOpen $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -KeepReplyOpen $true) -match 'give -HuntDisplayEach with it') { 'display' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true)"
+    $openHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 3 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true
+    $err7 = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($openHunt, [ref]$null, [ref]$err7)
+    Assert-SelfTestEqual '-HuntOpenInOutlook tells the loop to open the reply through open_in_outlook, beside keeping it open' '0|open|keep|' "$(@($err7).Count)|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK = '1'`r`n")) { 'open' })|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK')) { 'leaked' })"
+    Assert-SelfTestEqual '-HuntOpenInOutlook is a hunting run''s, beside -HuntKeepReplyOpen' 'hunt|keep|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -OpenInOutlook $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -OpenInOutlook $true) -match 'give -HuntKeepReplyOpen with it') { 'keep' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true)"
+    Assert-SelfTestEqual 'the run hands -HuntOpenInOutlook to the refusal last, and to the suite script by name' @($true, $true) @($runCode.Contains('([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)' + "`n" + 'if ($huntRefusal)'), $runCode.Contains('-KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)'))
+    Assert-SelfTestEqual 'a hunt with -WithAddIn names the tested commit''s add-in, not the checkpoint''s' $true ($runCode.Contains('$huntAddIn = "the tested commit''s, $($sha.Substring(0, 12)), installed over the checkpoint''s (ADDIN-READY)"'))
     $traceStart = Get-ClrTraceStartScript 'C:\r' 'S'
     $traceStop = Get-ClrTraceStopScript 'C:\r' 'S'
     $err1 = $null; $err2 = $null
@@ -1898,7 +2201,7 @@ if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen)))
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach)
+$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
 if ($huntRefusal) { Stop-Refused $huntRefusal }
 # A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
 # the leg's suffix.
@@ -1930,6 +2233,10 @@ if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK inst
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve '$Ref' to a commit in $repo - $sha" }
 $subject = (@(Invoke-NativeCommand { & git -C $repo log -1 --format=%s $sha 2>&1 }) | Out-String).Trim()
+# Stream K2, question 9 (a): whether the commit under test has the artifact ledger, whose sweep by EntryID PROVEN then
+# takes, and a whole run must show (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged as before.
+Invoke-NativeCommand { & git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs" 2>&1 } | Out-Null
+$hasLedger = ($LASTEXITCODE -eq 0)
 $dirtyCount = 0
 if ($Ref -eq 'HEAD') { $dirtyCount = @(Invoke-NativeCommand { & git -C $repo status --porcelain 2>&1 } | Where-Object { $_ }).Count }
 if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\guest-live-runs' }
@@ -2462,6 +2769,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 $o = Invoke-Guest 'addin-marker' "Set-Content -LiteralPath '$GuestRoot\src\.tested-addin' -Value '$sha' -Encoding ascii; 'ADDIN-MARKED'" 120 -Session0
                 if ($o -notmatch 'ADDIN-MARKED') { throw 'the tested add-in could not be marked for the tests - guest\addin-marker.log' }
                 Say "add-in     the tested commit's, installed over the checkpoint's: ADDIN-READY"
+                $huntAddIn = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
             }
             if ($SignatureSettings) {
                 # Q200 (a), Q201: the setting, its test signatures and the hub's own defaults, made elevated while
@@ -2513,13 +2821,13 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
     }
     if ($HuntFirstChance) {
-        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach)
+        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)
         Say "hunt: a debugger on every OUTLOOK.EXE, dumping the first first-chance access violation in $HuntModule; variant $HuntVariant, at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes minute(s)$(if (Test-HuntLoopVariant $HuntVariant) { ", $HuntLegMinutes a leg" })"
     }
     else {
     $liveScript = @"
 $markerLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$($facts.ComputerName)'
-`$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'
+`$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'; `$env:UseSharedCompilation = 'false'
 New-Item -ItemType Directory -Force -Path '$guestRunDir', '$guestRunDir\diag' | Out-Null
 $($dialogLines)Set-Location '$GuestRoot\src'
 & dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --filter "$runFilter" --logger "trx;LogFileName=live.trx" --logger "console;verbosity=detailed" --results-directory '$guestRunDir' --diag '$guestRunDir\diag\vstest.log' *> '$guestRunDir\console.txt'
@@ -2564,11 +2872,12 @@ exit `$LASTEXITCODE
     }
     elseif ($trxFile) { $trx = ConvertFrom-TrxText ([System.IO.File]::ReadAllText($trxFile.FullName)) }
     $consoleFile = Get-ChildItem -LiteralPath $resultsDir -Filter 'console.txt' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($consoleFile) { $consoleFacts = Read-ConsoleFacts ([System.IO.File]::ReadAllText($consoleFile.FullName)) }
+    $consoleText = $null
+    if ($consoleFile) { $consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText }
     if ($HuntFirstChance -and $consoleFile) {
-        $hr = @([regex]::Matches([System.IO.File]::ReadAllText($consoleFile.FullName), '(?m)^HUNT-ROUNDS (\d+)'))
+        $hr = @([regex]::Matches($consoleText, '(?m)^HUNT-ROUNDS (\d+)'))
         if ($hr.Count -gt 0) { $huntRoundsRun = [int]$hr[$hr.Count - 1].Groups[1].Value }
-        $huntOffice = Read-HuntOffice ([System.IO.File]::ReadAllText($consoleFile.FullName))
+        $huntOffice = Read-HuntOffice $consoleText
     }
     if ($HuntFirstChance) {
         $firstChanceLog = Get-ChildItem -LiteralPath $resultsDir -Filter 'first-chance.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -2588,14 +2897,15 @@ exit `$LASTEXITCODE
     if ($facts.Exchange) {
         # Clean when a sweep ran and left nothing this run is answerable for - its own items and the
         # priors it was handed are then gone, and the ledger stops handing them on.
-        $ledgerOutcome = ($null -ne $consoleFacts -and $consoleFacts.SweepRan -and $null -ne $consoleFacts.ArtifactsLeft -and $consoleFacts.ArtifactsLeft -eq 0)
+        # Since stream K2's question 9 (a), on a commit with the artifact ledger, its sweep by EntryID must have left nothing too.
+        $ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
     }
     if ($suiteSeconds -ge ($RunTimeoutMinutes * 60 - 60)) { $stage = 'INFRA'; $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes" }
 
     # ---- GREEN CHECKPOINT, when asked and earned.
-    if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed).Verdict -eq 'PASS') {
+    if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
         $freeGb = [math]::Round((Get-PSDrive -Name E -ErrorAction SilentlyContinue).Free / 1GB, 1)
         if ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
         else {
@@ -2675,9 +2985,9 @@ finally {
 }
 
 # ---- REPORT.
-$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed
+$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger
 $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
-$summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState
+$summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
 $summary['signatureSettings'] = $signatureSettingsState
@@ -2711,8 +3021,7 @@ if ($null -ne $trx) {
 }
 else { $lines.Add('suite      no TRX file') }
 if ($null -ne $consoleFacts) {
-    $artifactText = 'NOT PROVEN - no artifact sweep ran in this selection'
-    if ($consoleFacts.SweepRan) { $artifactText = "most left in a store after a sweep: $($consoleFacts.ArtifactsLeft)" }
+    $artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text
     $censusText = 'NOT REPORTED'
     if ($null -ne $consoleFacts.Tripwire) { $censusText = "$($consoleFacts.Tripwire) failure(s)" }
     $lines.Add("safety     artifacts: $artifactText; tripwire census: $censusText; PROVED NOTHING: $(@($consoleFacts.ProvedNothing).Count)")
@@ -2736,7 +3045,7 @@ $lines.Add("outlook    crashes during the run: $crashText; crash dumps: $dumpTex
 if ($HuntFirstChance) {
     $roundsText = 'not read'
     if ($huntRoundsRun -ge 0) { $roundsText = [string]$huntRoundsRun }
-    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
+    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntUpdateBodyOnly) { ", AgentLoop's update changing only the body and naming no signature" })$(if ($HuntSignatureWithoutPicture) { ', the test signature without its picture' })$(if ($HuntKeepReplyOpen) { ", the reply's window left open through its update" })$(if ($HuntOpenInOutlook) { ", the reply made with display off and that window opened by the product's open_in_outlook" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
     if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
 }
 $lines.Add((Format-OutlookStartLine $outlookStart))

@@ -122,5 +122,11 @@ public sealed class LiveOutlookStartTests
         Assert.Equal(before.Windows.ProcessId, start.ProcessId);
         Assert.Null(start.NotRespondingSinceUtc);
         Assert.Equal(OutlookStartLog.EffectivePath, start.LogPath);
+
+        // 227 (c): who started this Outlook - the run's preparation, or an OutlookAI connection earlier in the run -
+        // is one answer in both blocks, read from the start record's one note.
+        bool? sessionsSay = health.Outlook.Sessions?.StartedByOutlookAI;
+        _output.WriteLine("who started it: start.startedBy=" + start.StartedBy + ", sessions.startedByOutlookAI=" + (sessionsSay?.ToString() ?? "null"));
+        Assert.Equal(start.StartedBy == "outlookai", sessionsSay == true);
     }
 }

@@ -721,8 +721,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Q118 (a): records this session in the per-user registry against the Outlook process it attached to, and
-        /// whether its connect started that Outlook. Best-effort: a registry that cannot be written costs the
+        /// Q118 (a): records this session in the per-user registry against the Outlook process it attached to.
+        /// Whether its connect started that Outlook is the start record's to say (227 (c)): its guard noted that,
+        /// under the start lock, before the settle wait. Best-effort: a registry that cannot be written costs the
         /// cross-process record, never the connect.
         /// </summary>
         private void JoinRegistry()
@@ -736,7 +737,7 @@ namespace OutlookAI.Core.Com
 
             ProcessStamp self = ProcessStamp.Current();
             string key = OutlookSessionRegistry.NewSessionKey(self);
-            RegisteredSession record = new RegisteredSession(key, self, outlook.Value, DateTime.UtcNow.Ticks, StartedOutlook);
+            RegisteredSession record = new RegisteredSession(key, self, outlook.Value, DateTime.UtcNow.Ticks);
             OutlookSessionRegistry.MarkLiveInThisProcess(key, live: true);
             _sessionKey = key;
             _outlookStamp = outlook;

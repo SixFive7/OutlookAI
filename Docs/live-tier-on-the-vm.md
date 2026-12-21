@@ -6071,6 +6071,34 @@ before the leg ended, at 17:13:13. That start was the slowest of the run: 34 s u
 reply. No draft of the loop depends on the date: each is a reply or a forward of the one mail the leg sent itself,
 deleted as soon as it is made.
 
+**With the signature on both drafts and the tested add-in loaded, it crashed nothing in 251 cold starts - 2026-12-16**
+(the coordinator's decision). The 100 starts above made their drafts with `signature: null`, the hub's effective
+default, and the hub has no default signature on these guests, so they carried none; a person's account usually has
+one, and the product inserts it through the same code as a named one - `DecideSignature`, then `ReviseHeldDocument` and
+`ComposeDocument.ApplySignature` - except that a default is left out where Outlook injected one itself or its file is
+missing (read in the code, not measured with a real default). So `-HuntVariant ColdStarts -HuntSignature -WithAddIn
+-HuntFirstChance` named the run's test signature, with its picture, on each start's reply and forward, took whether
+each came back signed from the product's answer alone, nothing of the test's opening the draft between its calls, and
+read after the drafts whether OutlookAI's add-in was connected. Runs `20261216-094456-indexed-552bd8b7214c` (three legs
+of 20 minutes), `20261216-094457-unindexed-552bd8b7214c` (the same; its second leg refused to start, below) and
+`20261216-103911-unindexed-dd58d584cd6e` (two legs of 10 minutes) made 251 starts: 122 on `OutlookAI-Indexed`, 129 on
+`OutlookAI-Unindexed3`, each a new OUTLOOK.EXE with `-Embedding` and no visible window. The product promoted every
+reply, 251 of 251, and made every forward after it through the direct route; all 502 drafts came back signed, none
+failed, and the commit under test's add-in was connected in all 251 Outlooks. The debugger, on all 274 OUTLOOK.EXE
+processes of the three runs, saw no access violation and wrote no dump; 271 exited with 0 and the last of each run was
+detached when it ended. Outlook threw 526 .NET exceptions, about two a process, the add-in's. Outlook answered in a
+median 1.85 to 1.88 s a leg, the promoted reply took a median 20.3 s, and the forward 0.43 to 0.45 s. Every run's
+artifacts were PROVEN. None in 251 puts the rate under about 1.2 in 100 starts (95 %), and with the 100 unsigned starts
+above, none in 351, under about 0.85 in 100. At the worst rate of the loops that promoted every draft, one crash in 47,
+251 starts with none would have a chance of about 1 in 220; at their best, one in 291, about 2 in 5.
+
+The second leg of `20261216-094457-unindexed-552bd8b7214c` refused to start: its count tripwire attached to the first
+leg's last window-less Outlook while that Outlook ended by itself, once the first leg's test host had let go, and the
+product said "Outlook exited while OutlookAI was waiting for it to finish starting". Since `dd58d584` a cold-start leg
+whose Outlook still runs ends with Outlook's window up again, through the shared graceful stop, and a windowed Outlook
+outlives the test host: the second leg of `20261216-103911-unindexed-dd58d584cd6e` found it, with its one visible
+window, and started.
+
 **A frozen clock jumped in every hunt that ran past 35 minutes.** The guest's clock left its frozen instant for the
 real date in the middle of all seven: `OutlookAI-Unindexed` and `OutlookAI-Unindexed3` (both `CP-18B-FROZEN-CLOCK`)
 about 36 minutes into the suite, at the same guest time, and `OutlookAI-Indexed` and `OutlookAI-Indexed3`
@@ -6124,6 +6152,249 @@ WER's report names the same process - its `AppSessionGuid` begins with 0x23B0, 9
   does not. So the crash does not need a promotion, unless an unrecorded one happened. Whether it needs a re-open,
   and how often the product's own `reply_draft`, `update_draft` and `forward_draft` meet it in an Outlook with its
   window, was never hunted: one crash neither shows nor rules it out.
+
+**The agent's pattern, read directly, did not crash - 2026-12-15** (the coordinator's decision on stream K2's question 5,
+option (b)). Stream R1's suite run `20261215-145819-unindexed-942468461835` had crashed Outlook in the product's forward
+with nothing promoted, as far as it recorded, right after the product's reply and the test's direct read of it. So
+`-HuntVariant AgentLoop -HuntReadAfter` hunted the product's drafts the way an agent makes them: `reply_draft` of one
+source mail, `update_draft` of that reply (its body replaced), then `forward_draft`, display off, in the runner's
+windowed Outlook with its main window on the Inbox. Every draft and every update was re-opened by its EntryID as soon as
+it was made and its editor read directly - the inspector never activated, Word's layout walked, the inspector closed
+discarding - as the live tests have read drafts since 2026-11-20. A debugger was on every OUTLOOK.EXE, the add-in as the
+checkpoint holds it, and each run went three legs of 20 minutes in one Outlook process:
+
+| Run | Guest | The product's replies, updates, forwards | Read directly after | Failed | The crash |
+| --- | --- | --- | --- | --- | --- |
+| `20261215-193614-indexed-89409697c076` | `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) | 1,123, 1,122, 1,121 | 3,366 | 0 | none, no dump |
+| `20261215-204414-unindexed-89409697c076` | `OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`) | 1,053, 1,050, 1,050 | 3,153 | 0 | none, no dump |
+
+That is 6,519 of the product's calls - 4,347 drafts and 2,172 updates - each re-opened and read directly, and no crash.
+The loops that promoted each draft instead crashed within 46 to 290 drafts; none in 4,347 puts the direct pattern under
+about one crash in 1,450 drafts (95 %). In each run every leg made fewer drafts than the one before - 1,637, 1,024 and 705
+calls on the indexed guest, 1,348, 958 and 847 on the unindexed - in the same Outlook process; why was not looked into.
+
+What the loop did not do that R1's crashing test did: put a signature on its drafts - the hub has no default signature
+on these guests (`LiveDraftOptionsTests.NewDraft_Hub_NoConfiguredSignature_BodyOnly_NoBogusInjection` holds it to
+that), so the product inserted none, where the test named its test signature on both drafts - send itself a new source
+mail for each test, and do the suite's other work in that Outlook first. Whether one of those is what that crash needed is
+not settled by this.
+
+**With a signature on every draft, the agent's pattern crashed Outlook twice - 2026-12-15** (the coordinator's decision
+on stream K2's question 6, option (b)). The block above named a signature as the first thing R1's crashing test did and
+the loop did not. So the same loop, at 1f26a278, ran again with `-HuntSignature`: each leg made the run's test signature
+through `TestSignature` - an `OutlookAI-McpTest-` name, an `.htm` that shows a 1x1 PNG from its `_files` folder - named
+it on every `reply_draft`, `update_draft` and `forward_draft`, and deleted it when the leg ended. On the update the reply
+already carries that signature, and the product replaces it: `ComposeDocument.ApplySignature` deletes the `_MailAutoSig`
+region and inserts the file again. So every one of the product's calls inserted the signature through Word's
+`InsertFile`, with `EmbedLinkedPictures` after it. `update_draft`'s description tells an agent to omit the signature to
+keep the one the draft has; naming it there was chosen to put the insertion in every call. Every draft and update was
+read directly after, as in the block above, with a debugger on every OUTLOOK.EXE, and each run was to go three legs of
+20 minutes:
+
+| Run | Guest | The product's replies, updates, forwards before the crash | Signed, read and found | The crash |
+| --- | --- | --- | --- | --- |
+| `20261215-231409-indexed-1f26a2788bb0` | `OutlookAI-Indexed3` (`CP-24C-FROZEN-CLOCK`) | 18, 17, 17 | 52 of 52 | in the 53rd call, an `update_draft`, 50 s into the first leg |
+| `20261215-232446-unindexed-1f26a2788bb0` | `OutlookAI-Unindexed` (`CP-18B-FROZEN-CLOCK`) | 91, 90, 90 | 271 of 271 | in the 272nd call, an `update_draft`, 188 s into the first leg |
+
+* **Every call before the crash did what it should.** None failed; the product said the signature was applied on each,
+  the direct read found the signature's marker text in Word's layout of each, and each update kept its draft's EntryID
+  (17 of 17, 90 of 90). The 53rd and the 272nd call, each the update of the leg's latest reply, failed with "Outlook
+  failed part-way through the revision (COMException 0x800706BA)" in a `DraftRefusedException`. The loop's catch did not
+  name that type, so the leg ended with no failure line, no summary and no end readings, and the test failed on the
+  exception rather than the "OUTLOOK.EXE ended" assert; the catch names it now. The runner stops a hunt at its first
+  dump, so each run went one leg.
+* **The fault and the dumps.** Both are this section's crash: a first-chance access violation at
+  `mso40uiwin32client.dll+0x11D8C7`, in the function at `+0x11D74C`, `lock inc dword ptr [rbx+8]` with `rbx` 0x40000,
+  WRITING 0x40008, which left the kernel's callback as `0xC000041D`; event 1000 read `0xc000041d` at offset `0x11d8c7`.
+  The two Outlook processes had been up 2.2 and 4.3 minutes. The debugger's first- and second-chance dumps and WER's
+  own, 914 and 922 MB each, are kept whole in each run's `dumps\<guest>\` with their reports (`OUTLOOK.EXE.9756.*`,
+  `OUTLOOK.EXE.6656.*`), WER's report in its `wer\<guest>\` and the debugger's log in its
+  `results\<guest>\first-chance.log`.
+* **The stack**, the same in both but for the depth of the tree walk: Outlook's main thread, its message loop
+  dispatching an incoming COM call - `combase!CStdStubBuffer_Invoke`, `rpcrt4!NdrStubCall3` and two more `rpcrt4`
+  frames, then nine of `combase`'s own code - into `OUTLOOK.EXE+0x208600`; six more Outlook frames,
+  `mso98win32client.dll` and `mso.dll`, and `mso40uiwin32client` destroying a window (`NtUserDestroyWindow`), whose
+  kernel callback re-entered `mso40uiwin32client`'s window procedure (`+0x1D66D0`); that walked its tree of UI elements
+  (`+0x66510`), six levels deep in one run and one in the other, to the bad pointer. `+0x208600` is Outlook's
+  `Release`: it fills slot 2 of 131 of the 132 vtables in the image whose slot 6 is `+0x207C60`, the `IDispatch::Invoke`
+  4.6 found - read from both dumps' memory. So Outlook crashed as another process let go of one of its objects, whose
+  last release tore down an Office window. The third catch above died on the same path beneath an object-model call;
+  here no `oleaut32`, no `Invoke` and no Word (`WWLIB.DLL`) are on the stack.
+* **The release was the update's own, as far as the code and the times show.** Had Outlook already gone when the update
+  began, the update would have failed with another message: its open by EntryID, its checks after it and its inspector
+  each turn a failure into their own ("could not be opened", "already been sent", "would not open the draft's editor").
+  "Part-way through the revision" comes from a COM failure after those, so Outlook answered them. From the access
+  violation the update then waited, through the debugger's dumps, until Outlook's process ended, 37 s and 24 s later,
+  and the test failed 0.5 s and 0.3 s after that. `0x800706BA` is what a call meets once Outlook has gone, not the
+  in-flight `0x800706BE` of the first catch's `Forward()`, and a release reports no failure. The likeliest reading: the
+  update's revision closed its inspector with `olSave` and released it (`ReviseHeldDocument`), Outlook crashed in that
+  release, and the re-open that follows met `0x800706BA`. That the object was the inspector is inferred from the window
+  its release destroyed.
+* **The guards held.** The fixture printed that the Signatures folder outside `OutlookAI-McpTest-` stayed bit-identical
+  and every signature setting in the registry as before (rule 6). The sweeps found 9 and 119 tagged artifacts on the hub
+  and purged them, leaving 0, and the post-run census found no failure. A leg leaves its replies and forwards and 2, and
+  every earlier leg's sweep found exactly that; these found fewer than the 37 and 183 that makes. Why is not known. The
+  four .NET exceptions each summary counts were thrown in the Outlook the teardown started after the crash; the Outlook
+  that crashed threw none.
+* **What it changes.** Without a signature the loop made 6,519 calls and Outlook did not crash; with it, Outlook crashed
+  in the 53rd and the 272nd, 325 calls in all. Were a signed call no likelier to crash, both crashes falling among those
+  325 of 6,844 calls would have a chance of about 0.2 %. So the signature is the ingredient R1's test had and the loop
+  lacked, and the crash came with Outlook's window up and nothing promoted by the hunt, where the product reads directly
+  (Q208 B). R1's crash, the product's forward with a signature failing with `0x800706BA` and "a draft may have been
+  saved", fits the same reading: the creators revise through the same `ReviseHeldDocument`. What these runs cannot
+  separate: the signature was inserted on the creators and again on every update; both crashes struck at an update,
+  R1's at a forward, so not one kind of call; and the picture, Word's `InsertFile`, the replaced region and the test's
+  read of each draft just before were in every call. The runs without a signature had used `OutlookAI-Indexed` and
+  `OutlookAI-Unindexed3`, these the other guest of each kind, from the same checkpoints, and at a commit whose draft and
+  compose code is the same by the diff. And a reply or forward with no signature named inserts the account's default
+  signature, where one is set, through the same `ApplySignature` (`ComposeReopened`, read in the code); how often real
+  use meets the crash was not measured.
+* **The slowdown, as far as these runs show.** Both ended in their first leg, so they give no rate from leg to leg. The
+  readings are new at this commit, with nothing to compare them with in the runs without a signature. On the unindexed
+  guest, at the start and after 100 and 200 calls, Outlook held 2,549, 4,520 and 6,252 handles, about 18 more a call
+  with no inspector open, and 98, 137 and 144 MB of private bytes; the hub's Deleted Items held 0, 66 and 133 items, the
+  drafts deleted so far. Not looked into.
+
+**Which part of the agent's pattern sets the crash off - 2026-12-16** (the coordinator's decision on stream K2's
+question 7, option (a): find it before any change to the product). Every hunt below tested one product, master
+`ff3c2bfa`, which gives text drafted above a signature Word's Normal style (Q222 (a)) and so makes more Word calls on
+the signed path than the code the two crashes above ran. Every run used the two guest copies that had run the loop
+without a signature clean, `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) and `OutlookAI-Unindexed3`
+(`CP-18B-FROZEN-CLOCK`), named with `-VMName`, with a debugger on every OUTLOOK.EXE and at most three legs of 20
+minutes. Two switches are new. `-HuntUpdateBodyOnly` has the loop's update change the body and name no signature, as
+`update_draft`'s description tells an agent, so the product keeps the signature the reply carries.
+`-HuntSignatureWithoutPicture` makes the test signature without its PNG. The baseline ran at `84aa862c`, the arms at
+`13c229da`, the diagnostics at `5b322a43` and `0647721c` and the control without a signature at `27cb8a28`; each of
+the first four adds to the test alone - a census, thread names, a released column, lookups by EntryID and, after a
+crash, a restart of Outlook through the tested helper - and the fifth to this runbook alone.
+
+| Arm | Beside `-HuntVariant AgentLoop` | Guest | Run | The product's calls | Outlook |
+| --- | --- | --- | --- | --- | --- |
+| Baseline, the runs above again | `-HuntReadAfter -HuntSignature` | `OutlookAI-Indexed` | `20261216-010422-indexed-84aa862ce27a` | 82 | crashed in the 83rd, an `update_draft`, 70 s in |
+| | | `OutlookAI-Unindexed3` | `20261216-010444-unindexed-84aa862ce27a` | 58 | crashed in the 59th, an `update_draft`, 40 s in |
+| What an agent does | `-HuntSignature -HuntUpdateBodyOnly` | `OutlookAI-Indexed` | `20261216-012636-indexed-13c229da7e7a` | 4,865 in 3 legs | no crash |
+| | | `OutlookAI-Unindexed3` | `20261216-012704-unindexed-13c229da7e7a` | 5,387 in 3 legs | no crash |
+| The read, the update body only | `-HuntReadAfter -HuntSignature -HuntUpdateBodyOnly` | `OutlookAI-Unindexed3` | `20261216-023943-unindexed-13c229da7e7a` | 43 | crashed in the 44th, an `update_draft`, 33 s in |
+| The same, the signature without its picture | `-HuntReadAfter -HuntSignature -HuntUpdateBodyOnly -HuntSignatureWithoutPicture` | `OutlookAI-Unindexed3` | `20261216-025505-unindexed-13c229da7e7a` | 37 | crashed in the 38th, an `update_draft`, 25 s in |
+| No read, the update inserting the signature again | `-HuntSignature` | `OutlookAI-Indexed` | `20261216-023919-indexed-13c229da7e7a` | 5,067 in 3 legs | no crash |
+| What an agent does, each draft displayed | `-HuntSignature -HuntUpdateBodyOnly -HuntDisplayEach` | `OutlookAI-Unindexed3` | `20261216-030600-unindexed-13c229da7e7a` | 2,124 in 3 legs | no crash |
+| | | `OutlookAI-Indexed` | `20261216-034722-indexed-13c229da7e7a` | 2,143 in 3 legs | no crash |
+| Diagnostic, the read, the update body only | `-HuntReadAfter -HuntSignature -HuntUpdateBodyOnly` | `OutlookAI-Unindexed3` | `20261216-041229-unindexed-5b322a431d99` | 22 | crashed in the 23rd, an `update_draft`, 17 s in |
+| | | `OutlookAI-Unindexed3` | `20261216-044357-unindexed-0647721c5012` | 160 | crashed in the 161st, an `update_draft`, 112 s in |
+| | | `OutlookAI-Unindexed3` | `20261216-050234-unindexed-0647721c5012` | 28 | crashed in the 29th, an `update_draft`, 21 s in |
+| Diagnostic, the baseline's arm | `-HuntReadAfter -HuntSignature` | `OutlookAI-Indexed` | `20261216-045913-indexed-0647721c5012` | 31 | crashed in the 32nd, an `update_draft`, 31 s in |
+| Without a signature, the read after each call | `-HuntReadAfter` | `OutlookAI-Unindexed3` | `20261216-053340-unindexed-27cb8a289b92` | 1,931 in 1 leg | no crash |
+
+* **The copy was not the cause, and today's product crashes the same way.** The baseline crashed both copies that had
+  stayed clean without a signature, sooner than the runs above: after 82 and 58 calls, each signed, read and its
+  signature found, in an `update_draft`, at `mso40uiwin32client.dll+0x11D8C7`, writing 0x40008. With the loop's catch
+  fixed, each failed update left its line, "The draft revision did not answer, so WHETHER IT WAS APPLIED IS UNKNOWN",
+  after 27.5 and 25.2 s.
+* **What an agent does crashed nothing in 10,252 calls.** A reply and a forward each naming the test signature, between
+  them an update of the reply's body alone, and nothing read after any call: 6,836 signed drafts, every signature
+  applied, and 3,416 updates, none failed, no first-chance access violation and no .NET exception in Outlook, one
+  Outlook process on each guest for the whole hour. The ten runs with the read and a signature, the two of 2026-12-15 on
+  the older code among them, made 52, 271, 82, 58, 43, 37, 22, 160, 31 and 28 calls before the one that crashed: 10
+  crashes in 794 calls. Had a call of the agent's pattern that chance, 10,252 calls with no crash would have a chance of
+  about 4 in 10^57; at 95 % its rate is below one crash in 3,400 calls.
+* **With each draft displayed, as the tools' default is, it crashed nothing either: 4,267 calls**, 2,124 on
+  `OutlookAI-Unindexed3` and 2,143 on `OutlookAI-Indexed` - 2,844 signed drafts, every signature applied, and 1,423
+  updates of the body alone, none failed. The loop closed each window, discarding nothing, before its next call, as a
+  person who closed it would. So the tools' default flow was not run: with `display` left on, the reply's window is
+  still open when the agent's `update_draft` comes, and `update_draft`'s description expects that. Read from the code,
+  the update takes the same route on an open draft - the draft opened by its EntryID, one `GetInspector`, the editor
+  read directly, `Close(olSave)` - so it meets either the open window's inspector or a second one beside it; which, and
+  what that does, was not measured.
+* **With the reply's window left open through its update, the tools' default flow, it crashed nothing: 3,871 calls**,
+  1,925 on `OutlookAI-Indexed` and 1,946 on `OutlookAI-Unindexed3`, at `8b41d84e` with `-HuntKeepReplyOpen` - 1,293
+  replies and 1,289 forwards, each signed, and 1,289 updates of the body alone, none failed, no first-chance access
+  violation, and every leg's sweep ending at zero. Every update found the reply's window open and replaced it: the
+  window it found was hidden after it and another one shown, and the close after it found one window on the draft,
+  never two. Outlook kept up to 33 such hidden compose frames beside its Explorer. The add-in was the one each guest's
+  checkpoint holds, not the tested commit's. Outlook gained 14.8 to 15.7 handles a call, from 2,719 to 32,021 and from
+  2,510 to 32,303.
+* **With the window opened by `open_in_outlook` instead, and the tested commit's add-in loaded, it crashed nothing
+  either: 4,988 calls**, 2,493 on `OutlookAI-Indexed` and 2,495 on `OutlookAI-Unindexed3`, at `4e52af3e` with
+  `-HuntOpenInOutlook -WithAddIn` - 1,665 replies, each made with display off and then shown by the product's own
+  `open_in_outlook`, a window opened by the item's EntryID by a call of its own; 1,663 updates of the body alone with
+  that window open; and 1,660 forwards. Every reply and forward was signed, no call failed, there was no first-chance
+  access violation and no .NET exception in Outlook, and every leg's sweep ended at zero, the ledger's by EntryID
+  included. Every update found
+  the window open and replaced it, as with the reply's own window. OutlookAI's add-in, the commit under test's, was
+  connected at the start and the end of every leg. Outlook gained 15.0 to 15.6 handles a call, from 2,703 to 40,703 and
+  from 2,485 to 40,640. Together with the run above, 8,859 calls with the window kept open through the update crashed
+  nothing; at the rate of the runs with the read and a signature, one crash in 79 calls, that would have a chance of
+  about 2 in 10^49, and at 95 % its rate is below one crash in 2,950 calls.
+* **The read is what it takes; the signature's picture and its second insertion are not needed.** With the read after
+  each call and the update changing the body alone, Outlook crashed in the 44th call, again an update, after 15 replies,
+  14 updates and 14 forwards, each signed, read and its signature found, and each update keeping it; the three
+  diagnostics with that arm crashed the same way, in the 23rd, 161st and 29th. Without the signature's picture it
+  crashed in the 38th, again an update. With no read and the update naming the signature, so that each of the 5,067
+  calls inserted it through Word and each update replaced the region the reply had, Outlook did not crash. Without a
+  signature, the loop with the read made 1,931 calls in its 20 minutes on `OutlookAI-Unindexed3` at `27cb8a28`, the same
+  product, each read directly after, with no crash, where with a signature it had crashed that guest in all six runs,
+  after 22 to 160 calls; at one crash in 79 calls, 1,931 with none would have a chance of about 2 in 10^11. The runs of
+  2026-12-15 without a signature had made 6,519 such calls with no crash, on the older code. So it takes the signature,
+  without its picture, and the test's read together.
+* **The release that crashes Outlook is the update's own.** In all ten dumps the incoming call is `IRundown`'s method 5,
+  `RemRelease`, read from the call's message on the heap: one interface pointer, whose IPID names Outlook's process and
+  its main thread, with 5 public and no private references - the client's whole marshaled reference. The object it
+  finally released has the vtable at `OUTLOOK.EXE+0x1D47F30`, 52 slots, and at +0x80 a pointer to the IID of
+  `_Inspector`, `00063005-0000-0000-C000-000000000046`. The message's `LOCALTHIS` gives the calling thread. The four
+  dumps from before `13c229da` cannot name it, because those runs did not record the test host's threads. The six since
+  can: threads 6020, 5684, 9512, 6832, 7752 and 1468, each an `OutlookAI.ComGateway.Sta` that appeared during the leg,
+  stood in the failure line's list and was gone at the summary - in every leg such a thread appears with the leg's first
+  product call and runs every one of them. The test's read ran on `Q149.Probe.Sta`, 1412, 5244, 5884, 6444, 5736 and
+  5068; no release of the read's objects comes from the product's thread. The times agree: in the eight runs whose
+  failure line survived - the two above lost theirs - the access violation came 0.05 to 0.58 s after the failed update
+  began, if each failed as soon after Outlook's exit as the baselines' did, where an update took 0.27 to 0.45 s at the
+  median - at the update's end, where `ReviseHeldDocument` closes its inspector with `olSave` and releases it. So the
+  read does not crash Outlook itself: it leaves something behind that the update's own release of its inspector meets.
+  What, is not known. The read differs from the product's own revision, which opens an inspector on the same draft just
+  as directly, in three ways: it runs on another thread of the test host, it closes discarding, and it walks Word's
+  layout. None of the three was tried alone.
+* **After a crash the hub had lost the leg's newest drafts for good, and kept one item it no longer listed.** At
+  `0647721c` the teardown looked up the source and every draft the leg had made by EntryID - before the source's delete,
+  right after the sweep, a minute and three minutes after it, and in an Outlook restarted through `LiveOutlookRestart` -
+  beside a census of the sweep's folders and of the whole store each time. The leg that crashed 112 s in kept the 57
+  drafts it had made by its 59th second, each listed where it was, and lost the 50 made after: none of them opened by
+  its EntryID. The two legs that crashed within 31 s, one on each guest, lost every draft they had made, 21 and 19, none
+  opening. The two runs above looked nothing up by EntryID, so for their 9 of 37 and 119 of 183 this rests on the same
+  shape: drafts the store no longer holds, as the baseline's census on `OutlookAI-Indexed` showed too, where the leg's
+  last 14 s were gone. In both short legs, though, the source - delivered seconds before the leg began - opened by its
+  EntryID in the Inbox while the Inbox's table did not list it, from the first look after the crash. Deleted by its
+  EntryID, it opened in Deleted Items, and no table in the hub's whole store listed it right after the sweep, a minute
+  later or three minutes later: the sweep reported zero tagged artifacts while one was in the store. In the restarted
+  Outlook, Deleted Items listed it, the census found it and the sweep took it. The diagnostic at `5b322a43`, 17 s into
+  its leg, left the source in no table of the whole store either, and the three crashes before it on
+  `OutlookAI-Unindexed3`, 25 to 40 s in, in none of the sweep folders' tables, the only ones their census read. The
+  proof of zero artifacts reads the tables, so after a crash it can pass while a tagged item is in the store. Only the
+  compose collection's teardown looks the run's items up by EntryID and restarts Outlook, and only when Outlook started
+  during the collection; no other fixture does. Not measured on the Exchange VM, where the hub is a cached store.
+* **Since `e63f9129` every collection looks the run's items up by EntryID, and restarts Outlook after any unexpected
+  end** (question 9 (a), decided by the coordinator on 2026-12-16; `T2/LiveArtifactLedger.cs`). Each helper that makes,
+  changes, reads or deletes an item by its EntryID records it in a ledger in memory, after its write guard. At the end of
+  the run's last collection, after the folders' sweep, the ledger's sweep looks each item up by its EntryID and removes
+  one that still opens when its subject carries the tag and a marker it was recorded with. Every OUTLOOK.EXE is held by a
+  process handle; one that ends other than through the suite's stop, with an exit code other than 0 or one not read, has
+  the run's items swept at that collection's end, Outlook restarted through the tested helper and swept again, and the
+  guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `e63f9129` the reproducer -
+  the agent's loop with the read and a signature, on `OutlookAI-Unindexed3` - crashed Outlook after 193 calls, with exit
+  code 0xFF, the debugger's. This time every table listed what the store held - the source in the Inbox and its sent
+  copy, 126 drafts in Deleted Items and one in Drafts - and the two newest drafts were gone, as before. The folders'
+  sweep took the 129 tagged items. The ledger looked the run's 130 items up by EntryID after the
+  crash and again in the restarted Outlook, found none still open, and the run read PROVEN. Full tiers passed on
+  `OutlookAI-Indexed`, 179 of 179, and on `OutlookAI-Unindexed3`, 130 of 130, both PROVEN, with up to 117 and 80 items
+  looked up in one sweep and none found, no Outlook end reported and nothing refused in the identity tests' store. The
+  build VM passed the whole non-live suite, 5,338 tests, and every self-test.
+* **Handles.** Without the read, Outlook gained 12.3 to 12.6 handles a call in every leg of the agent's pattern, 13.3 to
+  13.5 with the update inserting the signature again, and 16.2 to 17.0 with each draft displayed, with no inspector open
+  at any reading and no plateau: 2,729 to 63,583 on `OutlookAI-Indexed` over 4,865 calls and 2,503 to 70,270 on
+  `OutlookAI-Unindexed3` over 5,387, while their private bytes rose from 98 to 216 MB and from 97 to 213 MB. The runs
+  above, with the read, gained about 18.5 a call, and the control with the read and no signature 14.8, 2,523 to 31,028
+  over 1,931 calls. The slowdown went on from leg to leg although each sweep emptied Deleted Items: on
+  `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the end of the third.
+  Not looked into.
 
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30

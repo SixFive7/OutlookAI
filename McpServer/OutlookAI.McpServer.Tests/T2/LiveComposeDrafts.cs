@@ -14,6 +14,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class Q149Run
 {
     private readonly ConcurrentDictionary<string, byte> _created = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _loopDraftsLock = new();
+    private readonly List<string> _loopDrafts = new();
+    private readonly HashSet<string> _loopDraftSet = new(StringComparer.OrdinalIgnoreCase);
     private readonly Action<string> _write;
 
     public Q149Run(LiveTestSettings settings, string marker, Action<string> write)
@@ -41,13 +44,55 @@ public sealed class Q149Run
         return LiveOutlookTestMailer.TaggedSubject(Marker, "q149 " + label);
     }
 
-    /// <summary>Records an EntryID as one this run created, so it may later be changed or deleted.</summary>
+    /// <summary>
+    /// Records an EntryID as one this run created, so it may later be changed or deleted - and in the ledger
+    /// (<see cref="LiveArtifactLedger"/>), whose sweep looks it up by that EntryID at the run's end.
+    /// </summary>
     public void Allow(string? entryId)
     {
         if (!string.IsNullOrWhiteSpace(entryId))
         {
             _created[entryId!] = 0;
+            LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.Allow");
         }
+    }
+
+    /// <summary>
+    /// The EntryIDs of the drafts the hunt's loop made, each once, in the order it made them - held in memory for the
+    /// teardown's look after a crash at which of them the store still has (stream K2, question 7 (a), point 6), and
+    /// written nowhere. Not an allowlist: nothing changes or deletes an item because it is here, and the loop deletes
+    /// each draft by its EntryID, the tag and the marker as soon as it is done with it. Each is in the ledger too
+    /// (<see cref="RecordLoopDraft"/>), whose sweep at the run's end removes one the store still holds by its EntryID, the
+    /// tag and this run's marker (question 9 (a)).
+    /// </summary>
+    public IReadOnlyList<string> LoopDrafts
+    {
+        get
+        {
+            lock (_loopDraftsLock)
+            {
+                return _loopDrafts.ToList();
+            }
+        }
+    }
+
+    /// <summary>Records a draft the hunt's loop made (<see cref="LoopDrafts"/>); an update that kept its draft's EntryID adds nothing.</summary>
+    public void RecordLoopDraft(string? entryId)
+    {
+        if (string.IsNullOrWhiteSpace(entryId))
+        {
+            return;
+        }
+
+        lock (_loopDraftsLock)
+        {
+            if (_loopDraftSet.Add(entryId!))
+            {
+                _loopDrafts.Add(entryId!);
+            }
+        }
+
+        LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.RecordLoopDraft");
     }
 
     /// <summary>Writes one attempt line, to the test output and the console capture both.</summary>
@@ -156,6 +201,38 @@ internal static class Q149Drafts
             finally
             {
                 Q149Com.Release(store);
+            }
+        });
+    }
+
+    /// <summary>
+    /// READ-ONLY, through <paramref name="client"/>: how many items the hub's Deleted Items holds, and how many
+    /// inspectors Outlook has open - the hunt's readings (<c>LiveHuntDerivedDraftTests.Readings</c>). Counts only:
+    /// nothing of any item is read.
+    /// </summary>
+    internal static (int DeletedItems, int Inspectors) HubDeletedItemsAndInspectors(Q149Run run, Q149OutlookClient client)
+    {
+        return client.Run<(int DeletedItems, int Inspectors)>((app, ns) =>
+        {
+            dynamic? inspectors = null;
+            dynamic? store = null;
+            dynamic? deletedItems = null;
+            dynamic? items = null;
+            try
+            {
+                inspectors = app.Inspectors;
+                int open = (int)inspectors.Count;
+                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("Q149: the hub store is not in the profile.");
+                deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems: every mail store has one
+                items = deletedItems.Items;
+                return ((int)items.Count, open);
+            }
+            finally
+            {
+                Q149Com.Release(items);
+                Q149Com.Release(deletedItems);
+                Q149Com.Release(store);
+                Q149Com.Release(inspectors);
             }
         });
     }
@@ -731,6 +808,39 @@ internal static class Q149Editor
         }
 
         return look;
+    }
+
+    /// <summary>
+    /// The document's own Normal style - Word's built-in style (<see cref="OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal"/>),
+    /// whatever its name in the user's language - as text typed into the compose window gets it: Q222 (a)'s yardstick.
+    /// </summary>
+    internal static WordStyleFacts ReadNormalStyle(object document)
+    {
+        dynamic doc = document;
+        dynamic? styles = null;
+        dynamic? style = null;
+        dynamic? font = null;
+        dynamic? format = null;
+        try
+        {
+            styles = doc.Styles;
+            style = styles.Item(OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal);
+            font = style.Font;
+            format = style.ParagraphFormat;
+            return new WordStyleFacts(
+                (string?)style.NameLocal ?? string.Empty,
+                (string?)font.Name ?? string.Empty,
+                Convert.ToDouble(font.Size, CultureInfo.InvariantCulture),
+                Convert.ToDouble(format.SpaceBefore, CultureInfo.InvariantCulture),
+                Convert.ToDouble(format.SpaceAfter, CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            Q149Com.Release(format);
+            Q149Com.Release(font);
+            Q149Com.Release(style);
+            Q149Com.Release(styles);
+        }
     }
 
     /// <summary>

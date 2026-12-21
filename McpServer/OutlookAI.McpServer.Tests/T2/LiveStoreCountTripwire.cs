@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
@@ -44,6 +45,12 @@ public static class LiveStoreCountTripwire
     private static string? _hub;
     private static IReadOnlyList<string> _lazyHierarchyStores = Array.Empty<string>();
     private static bool _verified;
+
+    /// <summary>
+    /// The settings the first guarded fixture passed, so that the end of every collection can sweep the run's items and
+    /// restart Outlook after an unexpected end (<see cref="LiveArtifactSweep.AtCollectionEnd"/>, stream K2, question 9 (a)).
+    /// </summary>
+    private static LiveTestSettings? _settings;
 
     /// <summary>
     /// The retry bounds THIS machine is allowed to spend, decided once from the settings file's
@@ -168,6 +175,11 @@ public static class LiveStoreCountTripwire
             LiveCorpusFreshness.EnsureFresh(settings);
             LiveMailSink.EnsureReachable(settings);
 
+            // Stream K2, question 9 (a): the settings the end of each collection sweeps with, and every OUTLOOK.EXE running
+            // now watched, so that one which ends other than through the suite's stop is seen at the collection's end.
+            _settings ??= settings;
+            LiveOutlookCrashWatch.Observe();
+
             if (_baseline != null)
             {
                 return;
@@ -214,6 +226,8 @@ public static class LiveStoreCountTripwire
             // asked by LivePhase1Fixture's session, i.e. only on a run that selected a Phase-1
             // test, and then only when that collection's turn came - after the alphabetically
             // earlier collections had already sent mail of their own.
+            // The Outlook the keep-alive session may just have started is watched as well.
+            LiveOutlookCrashWatch.Observe();
             try
             {
                 LiveMailSink.EnsureOutboxDrained(_keepAlive!, settings);
@@ -260,17 +274,54 @@ public static class LiveStoreCountTripwire
     /// each later collection boundary is checked too. That costs a census per collection and
     /// is the deliberate trade: an unverified run is the only outcome that must not happen.
     /// </para>
+    /// <para>
+    /// <b>The sweep first</b> (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): at every collection's
+    /// end, after an OUTLOOK.EXE ended other than through the suite's stop, the run's items are swept, Outlook is restarted
+    /// and they are swept again; and at the run's last collection they are swept whatever happened
+    /// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). The census still runs when the sweep refused, and both refusals
+    /// are thrown together.
+    /// </para>
     /// </summary>
     public static void CollectionFinished(string collectionName)
     {
         ArgumentNullException.ThrowIfNull(collectionName);
         GuardedCollectionPosition position = LiveTierRunPlan.PositionOf(collectionName);
-        if (position == GuardedCollectionPosition.NotLast)
+        LiveTestSettings? settings;
+        lock (Gate)
         {
-            return;
+            settings = _baseline == null ? null : _settings;
         }
 
-        Verify(final: position == GuardedCollectionPosition.Last);
+        Exception? sweepFailure = null;
+        if (settings != null)
+        {
+            try
+            {
+                LiveArtifactSweep.AtCollectionEnd(
+                    settings, collectionName, sweepRegardless: position != GuardedCollectionPosition.NotLast, line => Console.WriteLine(line));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                sweepFailure = ex;
+            }
+        }
+
+        try
+        {
+            if (position != GuardedCollectionPosition.NotLast)
+            {
+                Verify(final: position == GuardedCollectionPosition.Last);
+            }
+        }
+        catch (Exception censusFailure) when (sweepFailure != null && censusFailure is not OutOfMemoryException)
+        {
+            throw new AggregateException(sweepFailure, censusFailure);
+        }
+
+        if (sweepFailure != null)
+        {
+            ExceptionDispatchInfo.Capture(sweepFailure).Throw();
+        }
     }
 
     /// <summary>

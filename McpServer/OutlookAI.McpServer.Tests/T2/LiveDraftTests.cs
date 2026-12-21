@@ -58,6 +58,11 @@ public sealed class LiveDraftTests
             Assert.True(outcome.AccountResolved, "SendUsingAccount must be pinned from the Account object");
             Assert.False(outcome.Displayed);
 
+            // The product's read first: the test opens the draft through its own session only after the product's last
+            // call on it (stream K2, question 8 (b) - a second open between OutlookAI's calls sets off the Outlook crash).
+            ReadOutcome read = Service.Read(outcome.EntryId);
+            Assert.Contains(agentBody.Substring(0, 30), read.Body, StringComparison.Ordinal);
+
             // Persisted state through the INDEPENDENT session (the acceptance asserts).
             ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
             Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
@@ -68,8 +73,6 @@ public sealed class LiveDraftTests
 
             // Signature findings (empirical primary; config probe for names - S4: names
             // only, never signature content of any account).
-            ReadOutcome read = Service.Read(outcome.EntryId);
-            Assert.Contains(agentBody.Substring(0, 30), read.Body, StringComparison.Ordinal);
             SignaturesOutcome listing = Service.ListSignatures();
             (string? newSig, string? replySig, string? profile) = SignatureConfigProbe.AssignedSignatures(listing, Hub);
             _output.WriteLine(
@@ -119,9 +122,21 @@ public sealed class LiveDraftTests
         var draftIds = new List<string>();
         try
         {
+            // All three drafts first, then the checks of each: the test opens the product's drafts through its own
+            // session only once the product has made them all (stream K2, question 8 (b) - on 2026-12-15 a suite run
+            // crashed Outlook at the product's forward, right after the test had read its reply directly; runbook 4.15).
             // --- reply_draft
             DraftOutcome reply = Service.ReplyDraft(seed.EntryId, "Reply agent text " + Marker, replyAll: false, display: false);
             draftIds.Add(reply.EntryId);
+
+            // --- replyall_draft
+            DraftOutcome replyAll = Service.ReplyDraft(seed.EntryId, "ReplyAll agent text " + Marker, replyAll: true, display: false);
+            draftIds.Add(replyAll.EntryId);
+
+            // --- forward_draft
+            DraftOutcome forward = Service.ForwardDraft(seed.EntryId, "Forward agent text " + Marker, to: Hub, display: false);
+            draftIds.Add(forward.EntryId);
+
             AssertDerivedDraft(reply, "reply", seedInfo, hubDrafts, hubStoreId, quoteToken, "Reply agent text " + Marker);
             Assert.NotNull(reply.Recipients);
             Assert.All(
@@ -129,9 +144,6 @@ public sealed class LiveDraftTests
                 r => Assert.True(r.Address != null && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0,
                     "reply recipient must be the hub (self-sent seed)"));
 
-            // --- replyall_draft
-            DraftOutcome replyAll = Service.ReplyDraft(seed.EntryId, "ReplyAll agent text " + Marker, replyAll: true, display: false);
-            draftIds.Add(replyAll.EntryId);
             AssertDerivedDraft(replyAll, "replyall", seedInfo, hubDrafts, hubStoreId, quoteToken, "ReplyAll agent text " + Marker);
             Assert.True(replyAll.Recipients!.Count >= 1, "replyall must carry recipients");
             Assert.All(
@@ -139,9 +151,6 @@ public sealed class LiveDraftTests
                 r => Assert.True(r.Address == null || r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0,
                     "self-sent replyall recipients must all be the hub"));
 
-            // --- forward_draft
-            DraftOutcome forward = Service.ForwardDraft(seed.EntryId, "Forward agent text " + Marker, to: Hub, display: false);
-            draftIds.Add(forward.EntryId);
             AssertDerivedDraft(forward, "forward", seedInfo, hubDrafts, hubStoreId, quoteToken, "Forward agent text " + Marker);
             Assert.Contains(forward.Recipients!, r => r.Kind == "to" && r.Address != null
                 && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0);
@@ -391,6 +400,15 @@ public sealed class LiveDraftTests
         Assert.Equal(Hub, outcome.Store, ignoreCase: true);
         Assert.False(outcome.Displayed);
 
+        // Quoted history present + agent text ABOVE the quote - through the product's read, its last call on the draft:
+        // the test opens the draft through its own session only after it (stream K2, question 8 (b)).
+        ReadOutcome read = Service.Read(outcome.EntryId, maxBodyChars: 100000);
+        int agentIndex = read.Body.IndexOf(agentText, StringComparison.Ordinal);
+        int quoteIndex = read.Body.IndexOf(quoteToken, StringComparison.Ordinal);
+        Assert.True(agentIndex >= 0, expectedKind + ": agent text must be in the draft body");
+        Assert.True(quoteIndex >= 0, expectedKind + ": quoted seed content must be in the draft body");
+        Assert.True(agentIndex < quoteIndex, expectedKind + ": agent text must sit ABOVE the quoted history");
+
         ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
 
         // ACCEPTANCE: the draft's ConversationIndex EXTENDS the original's (child-of).
@@ -404,14 +422,6 @@ public sealed class LiveDraftTests
         Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
         string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
         Assert.Equal(Hub, persistedAccount, ignoreCase: true);
-
-        // Quoted history present + agent text ABOVE the quote.
-        ReadOutcome read = Service.Read(outcome.EntryId, maxBodyChars: 100000);
-        int agentIndex = read.Body.IndexOf(agentText, StringComparison.Ordinal);
-        int quoteIndex = read.Body.IndexOf(quoteToken, StringComparison.Ordinal);
-        Assert.True(agentIndex >= 0, expectedKind + ": agent text must be in the draft body");
-        Assert.True(quoteIndex >= 0, expectedKind + ": quoted seed content must be in the draft body");
-        Assert.True(agentIndex < quoteIndex, expectedKind + ": agent text must sit ABOVE the quoted history");
 
         // Q209 (a): above the quoted message's header block, not inside it under its separator line - read off Word's
         // own layout, where that line is the block's top border. With no signature (the hub has no default), this is

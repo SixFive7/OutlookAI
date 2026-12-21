@@ -118,6 +118,56 @@ public sealed class ReadOnlyLiveTestTests
         }
     }
 
+    [Fact]
+    public void EveryGatedTestCall_PointsAtRealCode_AndItsGateComesFirst()
+    {
+        foreach (string key in ReadOnlyProductApi.GatedTestCalls.Keys)
+        {
+            string[] members = key.Split('|');
+            Assert.Equal(2, members.Length);
+            foreach (string member in members)
+            {
+                string[] parts = member.Split('.');
+                Assert.Equal(2, parts.Length);
+                bool found = typeof(ReadOnlyLiveTestTests).Assembly.GetTypes()
+                    .Where(t => t.Name == parts[0])
+                    .SelectMany(t => t.GetMethods(Everything))
+                    .Any(m => m.Name == parts[1]);
+                Assert.True(found, "the gated call '" + key + "' names a test-side method that no longer exists: " + member);
+            }
+        }
+
+        // The one gate: the collection's end returns on a machine that refuses every write before it takes the ends of
+        // Outlook, sweeps or restarts anything - only its argument checks come before it.
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep.cs"));
+        string end = SourceText.CodeOnly(SourceText.MemberBody(lines, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep.cs"));
+        int gate = end.IndexOf("if (LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile))", StringComparison.Ordinal);
+        int gateReturn = end.IndexOf("return;", gate < 0 ? 0 : gate, StringComparison.Ordinal);
+        Assert.True(gate >= 0, "the collection's end no longer returns on a machine that refuses every write, which its exemption from the walk rests on");
+        foreach (string later in new[] { "TakeUnexpectedEnds()", "ProveNoTaggedArtifactRemains(", "Restart(", "LiveStoreWriteGuard" })
+        {
+            int at = end.IndexOf(later, StringComparison.Ordinal);
+            Assert.True(at < 0 || (gateReturn > gate && gateReturn < at), "the collection's end reaches " + later + " before its read-only return");
+        }
+
+        string beforeGate = end.Substring(0, gate)
+            .Replace("ArgumentNullException.ThrowIfNull(settings);", string.Empty, StringComparison.Ordinal)
+            .Replace("ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);", string.Empty, StringComparison.Ordinal)
+            .Replace("ArgumentNullException.ThrowIfNull(output);", string.Empty, StringComparison.Ordinal);
+        Assert.True(!beforeGate.Contains(';', StringComparison.Ordinal), "the collection's end does something before its read-only return besides checking its arguments: " + beforeGate.Trim());
+    }
+
+    [Fact]
+    public void Control_AGatedCall_IsFollowedFromAnyOtherCaller()
+    {
+        // The exemption covers the tripwire's call alone: a walk that starts at the collection's end itself still sees
+        // the sweep's writes behind the gate.
+        MethodBase atEnd = typeof(LiveArtifactSweep).GetMethod(nameof(LiveArtifactSweep.AtCollectionEnd), Everything)!;
+        WritePathWalk walk = WritePathAnalyzer.Walk(new[] { (atEnd, "control") });
+
+        Assert.Contains(walk.Findings, f => f.Reason.Contains("asks the write guard", StringComparison.Ordinal));
+    }
+
     // ------------------------------------------------------------------ controls: each kind of write is seen
 
     [Fact]

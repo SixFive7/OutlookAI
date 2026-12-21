@@ -69,6 +69,60 @@ public sealed class Q149ComposeMeasurementTests
         Assert.Equal(new[] { "ABC" }, run.Created);
     }
 
+    // ------------------------------------------------------------------ the teardown's look after a crash (stream K2, point 6)
+
+    [Fact]
+    public void TheRunRecordsEachLoopDraftOnce_InTheOrderMade_AndAllowsNoneOfThem()
+    {
+        Q149Run run = new(new LiveTestSettings { TestHubStoreDisplayName = Hub }, Marker, _ => { });
+        run.RecordLoopDraft("AA01");
+        run.RecordLoopDraft("BB02");
+        run.RecordLoopDraft("aa01"); // an update that kept its reply's EntryID
+        run.RecordLoopDraft(null);
+        run.RecordLoopDraft(" ");
+        run.RecordLoopDraft("CC03");
+
+        Assert.Equal(new[] { "AA01", "BB02", "CC03" }, run.LoopDrafts);
+        Assert.Empty(run.Created);
+        Assert.NotNull(Q149ProbeGuards.RefuseEntryId("AA01", run.Created));
+    }
+
+    [Fact]
+    public void TheWhereaboutsLine_NamesEachPlaceOnce_WithItsItemsByTheOrderMade()
+    {
+        const string InDeletedItems = "in folder 3, carrying this run's marker";
+        const string NotFound = "not found (0x8004010F)";
+        string[] where = { InDeletedItems, InDeletedItems, InDeletedItems, NotFound, InDeletedItems, NotFound, NotFound };
+
+        Assert.Equal(
+            "4 in folder 3, carrying this run's marker (made 1-3, 5); 3 not found (0x8004010F) (made 4, 6-7)",
+            LiveQ149Fixture.DescribeWhereabouts(where));
+        Assert.Equal("none", LiveQ149Fixture.DescribeWhereabouts(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void TheRanges_JoinRunsOfPlaces_AndCountThosePastTheirLimit()
+    {
+        Assert.Equal("1", LiveQ149Fixture.Ranges(new[] { 1 }));
+        Assert.Equal("1-15, 17, 19-22", LiveQ149Fixture.Ranges(Enumerable.Range(1, 15).Concat(new[] { 17, 19, 20, 21, 22 }).ToArray()));
+
+        int[] everyOther = Enumerable.Range(0, LiveQ149Fixture.MostRanges + 3).Select(n => (2 * n) + 1).ToArray();
+        string ranges = LiveQ149Fixture.Ranges(everyOther);
+        Assert.EndsWith(", and 3 more range(s)", ranges, StringComparison.Ordinal);
+        Assert.Equal(LiveQ149Fixture.MostRanges, ranges.Split(", and ")[0].Split(", ").Length);
+    }
+
+    [Theory]
+    [InlineData("in folder 3, carrying this run's marker", true)]
+    [InlineData("in a folder that is none of the default folders the census names, carrying this run's marker", true)]
+    [InlineData("found, its folder not read (0x80004005), carrying this run's marker", true)]
+    [InlineData("not found (0x8004010F)", false)]
+    [InlineData("not read (TimeoutException: no inner exception)", false)]
+    public void AnItemCountsAsInTheStore_OnlyWhereItOpenedByItsEntryId(string where, bool found)
+    {
+        Assert.Equal(found, LiveQ149Fixture.IsFound(where));
+    }
+
     // ------------------------------------------------------------------ the lifetime classification
 
     [Theory]

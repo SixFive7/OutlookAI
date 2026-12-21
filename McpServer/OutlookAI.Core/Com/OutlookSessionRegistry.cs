@@ -223,9 +223,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The OUTLOOK.EXE this record is about.</summary>
         public ProcessStamp Outlook { get; }
 
-        /// <summary>The key of the OutlookAI session that started this Outlook, or null when something else did.</summary>
-        public string? StartedBy { get; set; }
-
         /// <summary>When OutlookAI first promoted a compose window in this process (UTC ticks), 0 while it has not.</summary>
         public long PromotedUtcTicks { get; set; }
 
@@ -246,7 +243,6 @@ namespace OutlookAI.Core.Com
         {
             return new RegisteredOutlook(Outlook)
             {
-                StartedBy = StartedBy,
                 PromotedUtcTicks = PromotedUtcTicks,
                 DirectRefused = DirectRefused,
                 PinWindow = PinWindow,
@@ -259,14 +255,16 @@ namespace OutlookAI.Core.Com
     /// <summary>One OutlookAI COM session attached to an Outlook.</summary>
     public sealed class RegisteredSession
     {
-        /// <summary>Creates the record.</summary>
-        public RegisteredSession(string key, ProcessStamp process, ProcessStamp outlook, long sinceUtcTicks, bool startedOutlook)
+        /// <summary>
+        /// Creates the record. Who started the Outlook is not in it: the start record says that, for every reader
+        /// (<see cref="OutlookStartRecord.StarterOf"/>, 227 (c)).
+        /// </summary>
+        public RegisteredSession(string key, ProcessStamp process, ProcessStamp outlook, long sinceUtcTicks)
         {
             Key = key ?? throw new ArgumentNullException(nameof(key));
             Process = process;
             Outlook = outlook;
             SinceUtcTicks = sinceUtcTicks;
-            StartedOutlook = startedOutlook;
         }
 
         /// <summary>"pid.processStartTicks.sequence" - unique per session, across processes and PID reuse.</summary>
@@ -280,9 +278,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>When it attached (UTC ticks).</summary>
         public long SinceUtcTicks { get; }
-
-        /// <summary>True when this session's connect started Outlook.</summary>
-        public bool StartedOutlook { get; }
     }
 
     /// <summary>The whole registry: the Outlooks it knows and the sessions attached to them.</summary>
@@ -436,11 +431,7 @@ namespace OutlookAI.Core.Com
 
             state.Sessions.RemoveAll(s => string.Equals(s.Key, session.Key, StringComparison.Ordinal));
             state.Sessions.Add(session);
-            RegisteredOutlook outlook = state.FindOrAdd(session.Outlook);
-            if (session.StartedOutlook && outlook.StartedBy == null)
-            {
-                outlook.StartedBy = session.Key;
-            }
+            _ = state.FindOrAdd(session.Outlook);
         }
 
         /// <summary>
@@ -586,7 +577,6 @@ namespace OutlookAI.Core.Com
             foreach (RegisteredOutlook o in state.Outlooks)
             {
                 text.Append("outlook stamp=").Append(o.Outlook.ToString());
-                AppendIf(text, "startedBy", o.StartedBy);
                 if (o.PromotedUtcTicks != 0)
                 {
                     text.Append(" promoted=").Append(o.PromotedUtcTicks.ToString(CultureInfo.InvariantCulture));
@@ -613,7 +603,6 @@ namespace OutlookAI.Core.Com
                     .Append(" process=").Append(s.Process.ToString())
                     .Append(" outlook=").Append(s.Outlook.ToString())
                     .Append(" since=").Append(s.SinceUtcTicks.ToString(CultureInfo.InvariantCulture))
-                    .Append(" startedOutlook=").Append(s.StartedOutlook ? "1" : "0")
                     .Append('\n');
             }
 
@@ -661,7 +650,6 @@ namespace OutlookAI.Core.Com
 
                     RegisteredOutlook o = new RegisteredOutlook(stamp.Value)
                     {
-                        StartedBy = Field(fields, "startedBy"),
                         PromotedUtcTicks = Long(fields, "promoted"),
                         DirectRefused = Field(fields, "directRefused") == "1",
                         PinWindow = Long(fields, "pin"),
@@ -681,7 +669,7 @@ namespace OutlookAI.Core.Com
                         continue;
                     }
 
-                    state.Sessions.Add(new RegisteredSession(key!, process.Value, outlook.Value, Long(fields, "since"), Field(fields, "startedOutlook") == "1"));
+                    state.Sessions.Add(new RegisteredSession(key!, process.Value, outlook.Value, Long(fields, "since")));
                 }
             }
 

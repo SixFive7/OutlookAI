@@ -449,6 +449,9 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
+        // In the ledger before the delete (question 9 (a)): if Outlook crashes before the delete lands, the sweep at the run's
+        // end still looks the item up by this EntryID.
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(DeleteItemByEntryId));
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -680,6 +683,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe move filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -712,6 +716,7 @@ public static class LiveOutlookTestMailer
 
                 moved = item.Move((object)deletedItems!);
                 string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
+                LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
                 if (deleteReturnedCopy)
                 {
                     moved.Delete();
@@ -939,6 +944,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
         RunSta<object?>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1011,6 +1017,7 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
         RunSta<object?>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1188,16 +1195,7 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
-        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
-        {
-            throw new ArgumentException("Fragment too weak for a meaningful sweep.", nameof(subjectFragment));
-        }
-
-        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
-        {
-            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
-        }
-
+        RequireTagFragment(subjectFragment, "sweep");
         int[] folders = folderIds ?? SweepFolderIds;
         return RunSta(() =>
         {
@@ -1303,6 +1301,740 @@ public static class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>PR_CREATION_TIME by its tag: a Table gives a date it is asked for this way in UTC, never in the machine's zone.</summary>
+    private const string CreationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30070040";
+
+    /// <summary>PR_LAST_MODIFICATION_TIME by its tag, in UTC the same way.</summary>
+    private const string LastModificationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30080040";
+
+    /// <summary>
+    /// THE CENSUS BEFORE THE SWEEP (stream K2; the coordinator's design of 2026-12-16, point 6): for each sweep folder
+    /// of <paramref name="storeDisplayName"/>, how many items it holds, how many of them carry
+    /// <paramref name="subjectFragment"/> by an ordinal look at every subject, how many the sweep's own LIKE restriction
+    /// finds (<see cref="CountMatchingInFolder"/>), and when the oldest and newest tagged item were made and the newest
+    /// last changed, in UTC. Two hunts that crashed Outlook on 2026-12-15 left the sweep fewer tagged items than their
+    /// legs had made: a restriction finding fewer than the ordinal look would be a sweep that misses saved items, and
+    /// the times say which of a leg's drafts the store still held. Read-only, one line a folder with the larger of its two
+    /// tagged counts, counts and times only: no subject is kept past its look or written (S4).
+    /// </summary>
+    public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
+    {
+        RequireTagFragment(subjectFragment, "census");
+        int[] folders = folderIds ?? SweepFolderIds;
+        return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            List<(string Text, int Tagged)> lines = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the census.");
+                foreach (int folderId in folders)
+                {
+                    lines.Add(CensusOfFolder((object)ns, store, folderId, subjectFragment));
+                }
+
+                return lines;
+            }
+            finally
+            {
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>One folder's census line (<see cref="CensusTaggedArtifacts"/>): looked up without creating it, as the sweep does.</summary>
+    private static (string Text, int Tagged) CensusOfFolder(object session, dynamic store, int folderId, string subjectFragment)
+    {
+        string name = "folder " + folderId.ToString(CultureInfo.InvariantCulture);
+        dynamic? folder = null;
+        dynamic? table = null;
+        dynamic? columns = null;
+        try
+        {
+            OutlookComSession.DefaultFolderResolution resolution = ResolveWithoutCreating(session, (object)store, folderId, out object? resolved, out _);
+            if (resolution == OutlookComSession.DefaultFolderResolution.Absent)
+            {
+                return (name + ": not in the store", 0);
+            }
+
+            if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
+            {
+                return (name + ": would not open", 0);
+            }
+
+            folder = resolved!;
+            table = folder.GetTable();
+            columns = table.Columns;
+            columns.RemoveAll();
+            foreach (string column in new[] { "Subject", CreationTimeUtcColumn, LastModificationTimeUtcColumn })
+            {
+                // Each Column Add returns is a COM object of its own, released at once.
+                object? added = null;
+                try
+                {
+                    added = columns.Add(column);
+                }
+                finally
+                {
+                    Release(added);
+                }
+            }
+
+            int total = 0;
+            int tagged = 0;
+            DateTime? oldest = null;
+            DateTime? newest = null;
+            DateTime? lastChanged = null;
+            while (!(bool)table.EndOfTable)
+            {
+                dynamic? row = null;
+                try
+                {
+                    row = table.GetNextRow();
+                    total++;
+                    object?[] values = (object?[])row.GetValues();
+                    if (values.Length < 3 || values[0] is not string subject || !subject.Contains(subjectFragment, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    tagged++;
+                    if (values[1] is DateTime made)
+                    {
+                        oldest = oldest == null || made < oldest ? made : oldest;
+                        newest = newest == null || made > newest ? made : newest;
+                    }
+
+                    if (values[2] is DateTime changed)
+                    {
+                        lastChanged = lastChanged == null || changed > lastChanged ? changed : lastChanged;
+                    }
+                }
+                finally
+                {
+                    Release(row);
+                }
+            }
+
+            int restricted = CountMatchingInFolder(session, store, folderId, subjectFragment);
+            string times = tagged == 0
+                ? string.Empty
+                : "; tagged made " + Utc(oldest) + " to " + Utc(newest) + ", the newest change " + Utc(lastChanged);
+            return (name + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
+                + " tagged by an ordinal look at each subject, " + restricted.ToString(CultureInfo.InvariantCulture) + " by the sweep's restriction" + times,
+                Math.Max(tagged, restricted));
+        }
+        finally
+        {
+            Release(columns);
+            Release(table);
+            Release(folder);
+        }
+
+        static string Utc(DateTime? value) =>
+            value == null ? "(none)" : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
+    /// quote and the wildcard a DASL LIKE restriction would read as its own.
+    /// </summary>
+    private static void RequireTagFragment(string subjectFragment, string purpose)
+    {
+        if (string.IsNullOrWhiteSpace(subjectFragment) || subjectFragment.Length < 8)
+        {
+            throw new ArgumentException("Fragment too weak for a meaningful " + purpose + ".", nameof(subjectFragment));
+        }
+
+        if (subjectFragment.Contains('\'', StringComparison.Ordinal) || subjectFragment.Contains('%', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Fragment must not contain quote/wildcard characters.", nameof(subjectFragment));
+        }
+    }
+
+    /// <summary>The default folders the whole-store census and an item's whereabouts name by number: the sweep's own and Junk Email.</summary>
+    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3, 23 };
+
+    /// <summary>
+    /// THE WHOLE STORE, LOOKED AT (stream K2, question 7 (a), point 6): every folder of
+    /// <paramref name="storeDisplayName"/> from its root, sweep folder or not, and how many of its items carry
+    /// <paramref name="subjectFragment"/> by an ordinal look at every subject. Three crashes on one guest on 2026-12-16
+    /// left the census of the sweep folders without the run's source just after the teardown had deleted it by its
+    /// EntryID; a tagged item in a folder the sweep does not cover is one the sweep misses. A line names each folder that
+    /// holds a tagged item - a default folder by its number, any other by its depth and default item type - and the last
+    /// line counts the store: folders, items, tagged items and those outside <see cref="SweepFolderIds"/>. Read-only,
+    /// counts only: no subject is kept past its look or written (S4).
+    /// </summary>
+    public static (IReadOnlyList<string> Lines, int Tagged, int TaggedOutsideTheSweep) CensusTaggedArtifactsInWholeStore(string storeDisplayName, string subjectFragment)
+    {
+        RequireTagFragment(subjectFragment, "census");
+        return RunSta<(IReadOnlyList<string>, int, int)>(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? root = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the whole-store census.");
+                Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
+                root = store.GetRootFolder();
+                WholeStoreTally tally = new();
+                List<string> lines = new();
+                CensusOfSubtree(root, 0, named, subjectFragment, tally, lines);
+                lines.Add("the whole store: " + tally.Folders.ToString(CultureInfo.InvariantCulture) + " folder(s), "
+                    + tally.Items.ToString(CultureInfo.InvariantCulture) + " item(s), " + tally.Tagged.ToString(CultureInfo.InvariantCulture)
+                    + " tagged by an ordinal look at each subject, " + tally.TaggedOutsideTheSweep.ToString(CultureInfo.InvariantCulture)
+                    + " of them outside the sweep's folders"
+                    + (tally.Unreadable > 0 ? "; " + tally.Unreadable.ToString(CultureInfo.InvariantCulture) + " folder(s) would not open" : string.Empty));
+                return (lines, tally.Tagged, tally.TaggedOutsideTheSweep);
+            }
+            finally
+            {
+                Release(root);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>The running count of <see cref="CensusTaggedArtifactsInWholeStore"/>.</summary>
+    private sealed class WholeStoreTally
+    {
+        public int Folders { get; set; }
+
+        public int Items { get; set; }
+
+        public int Tagged { get; set; }
+
+        public int TaggedOutsideTheSweep { get; set; }
+
+        public int Unreadable { get; set; }
+    }
+
+    /// <summary>One folder of the whole-store census, and every folder beneath it to a depth of 32.</summary>
+    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, string subjectFragment, WholeStoreTally tally, List<string> lines)
+    {
+        if (depth > 32)
+        {
+            return;
+        }
+
+        dynamic? table = null;
+        dynamic? columns = null;
+        dynamic? children = null;
+        try
+        {
+            tally.Folders++;
+            string? entryId = null;
+            int itemType = -1;
+            try
+            {
+                entryId = (string?)folder.EntryID;
+                itemType = (int)folder.DefaultItemType;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+            }
+
+            int total = 0;
+            int tagged = 0;
+            try
+            {
+                table = folder.GetTable();
+                columns = table.Columns;
+                columns.RemoveAll();
+                object? added = null;
+                try
+                {
+                    added = columns.Add("Subject");
+                }
+                finally
+                {
+                    Release(added);
+                }
+
+                while (!(bool)table.EndOfTable)
+                {
+                    dynamic? row = null;
+                    try
+                    {
+                        row = table.GetNextRow();
+                        total++;
+                        object?[] values = (object?[])row.GetValues();
+                        if (values.Length >= 1 && values[0] is string subject && subject.Contains(subjectFragment, StringComparison.Ordinal))
+                        {
+                            tagged++;
+                        }
+                    }
+                    finally
+                    {
+                        Release(row);
+                    }
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                tally.Unreadable++;
+            }
+
+            tally.Items += total;
+            tally.Tagged += tagged;
+            int number = 0;
+            bool isNamed = entryId != null && named.TryGetValue(entryId, out number);
+            bool swept = isNamed && Array.IndexOf(SweepFolderIds, number) >= 0;
+            if (!swept)
+            {
+                tally.TaggedOutsideTheSweep += tagged;
+            }
+
+            if (tagged > 0)
+            {
+                string where = isNamed
+                    ? "folder " + number.ToString(CultureInfo.InvariantCulture)
+                    : "a folder at depth " + depth.ToString(CultureInfo.InvariantCulture) + " holding item type " + itemType.ToString(CultureInfo.InvariantCulture);
+                lines.Add(where + ": " + total.ToString(CultureInfo.InvariantCulture) + " item(s), " + tagged.ToString(CultureInfo.InvariantCulture)
+                    + " tagged" + (swept ? string.Empty : " - OUTSIDE THE SWEEP'S FOLDERS"));
+            }
+
+            children = folder.Folders;
+            int count = (int)children.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic? child = null;
+                try
+                {
+                    child = children[i];
+                    CensusOfSubtree(child, depth + 1, named, subjectFragment, tally, lines);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    tally.Unreadable++;
+                }
+                finally
+                {
+                    Release(child);
+                }
+            }
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            tally.Unreadable++;
+        }
+        finally
+        {
+            Release(children);
+            Release(columns);
+            Release(table);
+        }
+    }
+
+    /// <summary>
+    /// The EntryIDs of <paramref name="store"/>'s default folders that <see cref="NamedDefaultFolderIds"/> lists, each to
+    /// its number - resolved without creating any (Q84).
+    /// </summary>
+    private static Dictionary<string, int> DefaultFolderNumbers(object session, dynamic store)
+    {
+        Dictionary<string, int> named = new(StringComparer.OrdinalIgnoreCase);
+        foreach (int folderId in NamedDefaultFolderIds)
+        {
+            object? folder = null;
+            try
+            {
+                if (ResolveWithoutCreating(session, (object)store, folderId, out folder, out _) == OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    named[(string)((dynamic)folder!).EntryID] = folderId;
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+            }
+            finally
+            {
+                Release(folder);
+            }
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where the item with
+    /// <paramref name="entryIdHex"/> is in <paramref name="storeDisplayName"/> (<see cref="WhereAreItems"/>).
+    /// </summary>
+    public static string WhereIsItem(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        return WhereAreItems(storeDisplayName, new[] { entryIdHex }, uniqueMarker)[0];
+    }
+
+    /// <summary>
+    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where each item with an EntryID
+    /// in <paramref name="entryIdsHex"/> is in <paramref name="storeDisplayName"/> - not found, in one of its default
+    /// folders by number, or in another folder - and whether its subject carries <paramref name="uniqueMarker"/>, in the
+    /// order given, through one session. An item is opened by its EntryID, so it is found wherever the store holds it,
+    /// whether or not its folder's table lists it - which the census and the sweep both read. No subject is written (S4).
+    /// </summary>
+    public static IReadOnlyList<string> WhereAreItems(string storeDisplayName, IReadOnlyList<string> entryIdsHex, string uniqueMarker)
+    {
+        ArgumentNullException.ThrowIfNull(entryIdsHex);
+        return RunSta<IReadOnlyList<string>>(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the items' whereabouts.");
+                string storeId = (string)store.StoreID;
+                Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
+                List<string> where = new(entryIdsHex.Count);
+                foreach (string entryIdHex in entryIdsHex)
+                {
+                    where.Add(WhereIs((object)ns, storeId, named, entryIdHex, uniqueMarker));
+                }
+
+                return where;
+            }
+            finally
+            {
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary><see cref="WhereAreItems"/> for one item: opened by its EntryID, its folder named by number, the item released.</summary>
+    private static string WhereIs(object session, string storeId, Dictionary<string, int> named, string entryIdHex, string uniqueMarker)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? parent = null;
+        try
+        {
+            try
+            {
+                item = ns.GetItemFromID(entryIdHex, storeId);
+            }
+            catch (COMException ex)
+            {
+                return "not found (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
+            }
+
+            string? subject = null;
+            try
+            {
+                subject = (string?)item.Subject;
+            }
+            catch (COMException)
+            {
+            }
+
+            string marker = subject != null && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase)
+                ? "carrying this run's marker"
+                : "NOT carrying this run's marker";
+            string? parentId;
+            try
+            {
+                parent = item.Parent;
+                parentId = (string?)parent.EntryID;
+            }
+            catch (COMException ex)
+            {
+                return "found, its folder not read (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + "), " + marker;
+            }
+
+            string where = parentId != null && named.TryGetValue(parentId, out int number)
+                ? "in folder " + number.ToString(CultureInfo.InvariantCulture)
+                : "in a folder that is none of the default folders the census names";
+            return where + ", " + marker;
+        }
+        finally
+        {
+            Release(parent);
+            Release(item);
+        }
+    }
+
+    /// <summary>
+    /// The marker a draft saved without one is recorded in the ledger with: this run's, when its subject carries it - every
+    /// fixture's marker ends in it (<see cref="LiveRunMarker.ForFixture"/>) - else none, and the ledger does not take it.
+    /// </summary>
+    private static string? LedgerMarkerOf(string subject)
+    {
+        return subject.Contains(LiveRunMarker.Current, StringComparison.Ordinal) ? LiveRunMarker.Current : null;
+    }
+
+    /// <summary>How many ledger entries one STA call takes, so that a hunt's thousands of drafts stay inside its budget.</summary>
+    internal const int LedgerChunk = 400;
+
+    /// <summary>
+    /// THE LEDGER PURGE (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): looks each of
+    /// <paramref name="entries"/> up by its EntryID in <paramref name="storeDisplayName"/> and, where
+    /// <paramref name="mayDelete"/>, removes each one that opens and whose subject carries the tag and a marker it was
+    /// recorded with (<see cref="LedgerPurgePlan"/>): one in Deleted Items is deleted there, for good; one anywhere else is
+    /// moved to Deleted Items, opened again by the EntryID the move gave - a fresh object, never the copy the move handed
+    /// back, whose Delete() purged nothing on the Exchange VM on 2026-11-18 - judged again and deleted. Then each is looked
+    /// up again, by both ids. It reaches an item no folder's table lists, which is what it is for: after a crash on
+    /// 2026-12-16 the store kept the run's source by its EntryID while no table showed it (runbook 4.15). Counts only, no
+    /// EntryID and no subject (S4); a purge that fails is counted and the item left where it is.
+    /// </summary>
+    public static LedgerSweepTally SweepLedgerEntries(string storeDisplayName, IReadOnlyList<LedgerEntry> entries, bool mayDelete, string stage)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (entries.Count == 0)
+        {
+            // Nothing recorded in the store: nothing is looked up, nothing written, so no write is asked of the guard. A
+            // store granted drafts and deletes alone - the identity tests' - refused the move asked here before this,
+            // and failed every run's proof with nothing recorded in it (2026-12-16, 98cd72b5).
+            return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
+        }
+
+        // A move is asked of the guard only where the allowlist grants one: the identity tests' store is granted drafts and
+        // deletes alone, and an item found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove).
+        bool mayMove = mayDelete && LiveStoreWriteGuard.Allowlist.IsAllowed(storeDisplayName, StoreWriteKind.Move);
+        if (mayDelete)
+        {
+            if (mayMove)
+            {
+                LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
+            }
+
+            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));
+        }
+
+        LedgerSweepTally tally = new(storeDisplayName, mayDelete, stage);
+        for (int start = 0; start < entries.Count; start += LedgerChunk)
+        {
+            List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
+            RunSta<object?>(() =>
+            {
+                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, mayMove, tally);
+                return null;
+            });
+        }
+
+        return tally;
+    }
+
+    /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
+    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, bool mayMove, LedgerSweepTally tally)
+    {
+        dynamic app = CreateOutlookApplication();
+        dynamic? ns = null;
+        dynamic? stores = null;
+        dynamic? store = null;
+        object? deletedItems = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            stores = ns.Stores;
+            store = FindStore(stores, storeDisplayName)
+                ?? throw new InvalidOperationException("Store not found for the ledger sweep.");
+            string storeId = (string)store.StoreID;
+            string? deletedItemsId = null;
+            if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
+                == OutlookComSession.DefaultFolderResolution.Resolved)
+            {
+                deletedItemsId = TryRead<string>(() => (string?)((dynamic)deletedItems!).EntryID);
+            }
+
+            tally.ExchangeStore = exchangeStore;
+            foreach (LedgerEntry entry in chunk)
+            {
+                tally.LookedUp++;
+                (LedgerItemReading reading, string? subject) = ReadLedgerItem((object)ns, storeId, entry.EntryId, deletedItemsId);
+                if (reading == LedgerItemReading.NotFound)
+                {
+                    continue;
+                }
+
+                tally.Found++;
+                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete, mayMove);
+                string? movedEntryId = null;
+                if (action == LedgerAction.Refuse)
+                {
+                    tally.Refused++;
+                }
+                else if (action == LedgerAction.LeaveForWantOfAMove)
+                {
+                    tally.NotMoved++;
+                }
+                else if (action is LedgerAction.Delete or LedgerAction.MoveThenDelete)
+                {
+                    if (deletedItems == null)
+                    {
+                        // Deleted Items could not be had without asking Outlook to make it: nothing is purged.
+                        tally.Errors++;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            PurgeLedgerItem((object)ns, storeId, entry, action, deletedItems, ref movedEntryId);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+                        {
+                            tally.Errors++;
+                        }
+                    }
+                }
+
+                bool still = OpensByEntryId((object)ns, storeId, entry.EntryId)
+                    || (!string.IsNullOrWhiteSpace(movedEntryId) && OpensByEntryId((object)ns, storeId, movedEntryId!));
+                if (still)
+                {
+                    tally.Still++;
+                }
+                else
+                {
+                    tally.Removed++;
+                }
+            }
+        }
+        finally
+        {
+            Release(deletedItems);
+            Release(store);
+            Release(stores);
+            Release(ns);
+            Release(app);
+        }
+    }
+
+    /// <summary>Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; and its subject. Read-only.</summary>
+    private static (LedgerItemReading Reading, string? Subject) ReadLedgerItem(object session, string storeId, string entryId, string? deletedItemsId)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? parent = null;
+        try
+        {
+            try
+            {
+                item = ns.GetItemFromID(entryId, storeId);
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return (LedgerItemReading.NotFound, null);
+            }
+
+            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? parentId;
+            try
+            {
+                parent = item.Parent;
+                parentId = (string?)parent.EntryID;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                parentId = null;
+            }
+
+            return (SameEntryId(parentId, deletedItemsId) ? LedgerItemReading.InDeletedItems : LedgerItemReading.Elsewhere, subject);
+        }
+        finally
+        {
+            Release(parent);
+            Release(item);
+        }
+    }
+
+    /// <summary>
+    /// One ledger item purged: opened afresh by its EntryID and judged again - what the decision read is not what is
+    /// deleted - then deleted where it is in Deleted Items, or moved there, opened afresh by the EntryID the move gave,
+    /// judged again and deleted. <paramref name="movedEntryId"/> is set as soon as the move gave one, so that the look-up
+    /// after it covers the moved copy even when a later step failed. Throws when the item no longer carries the tag and a
+    /// recorded marker; nothing is deleted then.
+    /// </summary>
+    private static void PurgeLedgerItem(object session, string storeId, LedgerEntry entry, LedgerAction action, object deletedItems, ref string? movedEntryId)
+    {
+        dynamic ns = session;
+        dynamic? item = null;
+        dynamic? moved = null;
+        dynamic? again = null;
+        try
+        {
+            item = ns.GetItemFromID(entry.EntryId, storeId);
+            string? subject = TryRead<string>(() => (string?)item.Subject);
+            if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(subject, entry.Markers))
+            {
+                throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with (S3).");
+            }
+
+            if (action == LedgerAction.Delete)
+            {
+                item.Delete();
+                return;
+            }
+
+            moved = item.Move(deletedItems);
+            movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
+            Release(moved);
+            moved = null;
+            Release(item);
+            item = null;
+            if (string.IsNullOrWhiteSpace(movedEntryId))
+            {
+                return;
+            }
+
+            again = ns.GetItemFromID(movedEntryId, storeId);
+            string? movedSubject = TryRead<string>(() => (string?)again.Subject);
+            if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(movedSubject, entry.Markers))
+            {
+                throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with (S3).");
+            }
+
+            again.Delete();
+        }
+        finally
+        {
+            Release(again);
+            Release(moved);
+            Release(item);
+        }
+    }
+
+    /// <summary>Whether an item opens by <paramref name="entryId"/> in the store. Read-only.</summary>
+    private static bool OpensByEntryId(object session, string storeId, string entryId)
+    {
+        dynamic? item = null;
+        try
+        {
+            item = ((dynamic)session).GetItemFromID(entryId, storeId);
+            return true;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return false;
+        }
+        finally
+        {
+            Release(item);
+        }
+    }
+
     /// <summary>
     /// Read-only: counts folders anywhere in the store whose Name contains
     /// <see cref="TestFolderNamePrefix"/> (ordinal) - the D39 post-suite
@@ -1368,7 +2100,9 @@ public static class LiveOutlookTestMailer
                 }
 
                 mail.Save();
-                return (string)mail.EntryID;
+                string entryId = (string)mail.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, entryId, LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithAttachments));
+                return entryId;
             }
             finally
             {
@@ -1494,6 +2228,7 @@ public static class LiveOutlookTestMailer
 
                 mail.Save();
                 string entryId = (string)mail.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, entryId, uniqueMarker ?? LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithNamedAttachments));
 
                 // Read back what Outlook kept, in attachment order.
                 List<NamedAttachmentReading> readings = new();
@@ -1620,6 +2355,7 @@ public static class LiveOutlookTestMailer
 
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(FileTaggedItemInNewTestFolder));
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(FileTaggedItemInNewTestFolder));
+        LiveArtifactLedger.Record(storeDisplayName, itemEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));
 
         return RunSta(() =>
         {
@@ -1693,7 +2429,9 @@ public static class LiveOutlookTestMailer
                 string actualName = (string)created.Name;
                 string folderEntryId = (string)created.EntryID;
                 moved = item.Move(created);
-                return new TestFolderFiling(true, actualName, folderEntryId, (string)moved.EntryID, null);
+                string movedEntryId = (string)moved.EntryID;
+                LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));
+                return new TestFolderFiling(true, actualName, folderEntryId, movedEntryId, null);
             }
             finally
             {
@@ -3775,6 +4513,8 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadSignatureEngine));
+
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -4102,6 +4842,8 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
 
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
+
         return RunSta<(string, IReadOnlyList<string>)>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -4156,12 +4898,31 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static IReadOnlyList<WordParagraphLook> ReadDraftLook(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
-        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
-        {
-            Q149EditorRead read = Q149Editor.ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, Q149Editor.DirectReadIntervalMs);
-            return read.Document
-                ?? throw new InvalidOperationException("The draft's Word editor could not be had, read directly with its inspector never activated: " + Q149Editor.DescribeRead(read));
-        });
+        return ReadDraftLookThrough(storeDisplayName, entryIdHex, uniqueMarker, DraftEditorReadDirectly);
+    }
+
+    /// <summary>
+    /// <see cref="ReadDraftLook"/>, and the draft's own Normal style beside it (<see cref="Q149Editor.ReadNormalStyle"/>):
+    /// what Q222 (a)'s check holds the agent's text to (<see cref="QuotedDraftLayout.AssertTextInTheNormalStyle"/>).
+    /// READ-ONLY and read directly, as <see cref="ReadDraftLook"/> is; T1 <c>DraftReadPromotionTests</c> holds it to that.
+    /// </summary>
+    public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        WordStyleFacts? normal = null;
+        IReadOnlyList<WordParagraphLook> look = ReadDraftLookThrough(
+            storeDisplayName, entryIdHex, uniqueMarker, DraftEditorReadDirectly, document => normal = Q149Editor.ReadNormalStyle(document));
+        return (look, normal ?? throw new InvalidOperationException("The draft's Normal style was not read."));
+    }
+
+    /// <summary>
+    /// The layout readers' editor: read DIRECTLY, the inspector never activated, as the product's direct route reads one
+    /// in a windowed Outlook. Throws when it cannot be had - a layout check that read nothing must not pass.
+    /// </summary>
+    private static object DraftEditorReadDirectly(object inspector)
+    {
+        Q149EditorRead read = Q149Editor.ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, Q149Editor.DirectReadIntervalMs);
+        return read.Document
+            ?? throw new InvalidOperationException("The draft's Word editor could not be had, read directly with its inspector never activated: " + Q149Editor.DescribeRead(read));
     }
 
     /// <summary>
@@ -4186,12 +4947,15 @@ public static class LiveOutlookTestMailer
     /// The two readers' one body: the S3 refusal, the item re-opened by EntryID, its inspector, the editor
     /// <paramref name="editor"/> has from it, the layout, and the inspector closed discarding.
     /// </summary>
-    private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor)
+    private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(
+        string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor, Action<object>? alsoRead = null)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
         }
+
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadDraftLookThrough));
 
         return RunSta<IReadOnlyList<WordParagraphLook>>(() =>
         {
@@ -4219,7 +4983,9 @@ public static class LiveOutlookTestMailer
 
                 inspector = item.GetInspector;
                 document = editor(inspector!);
-                return Q149Editor.ReadLook(document);
+                List<WordParagraphLook> look = Q149Editor.ReadLook(document);
+                alsoRead?.Invoke(document);
+                return look;
             }
             finally
             {
@@ -4255,6 +5021,7 @@ public static class LiveOutlookTestMailer
     public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadOpenDraft));
         return RunSta<OpenDraftReading?>(() => WithOpenDraft(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
             IntPtr window = IntPtr.Zero;
@@ -4297,6 +5064,7 @@ public static class LiveOutlookTestMailer
     public static bool CloseOpenDraftDiscarding(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(CloseOpenDraftDiscarding));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
             ((dynamic)inspector).Close(1); // olDiscard
