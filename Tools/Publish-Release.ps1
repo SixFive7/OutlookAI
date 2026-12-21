@@ -73,18 +73,18 @@
           self-tests skip it there, and a Visual Studio update could reopen that hole without a
           word. Decided by the maintainer 2026-10-03: they run here before every release, the one
           exception to "no self-test on the workstation". Either failing refuses the release.
-       7. SECURITY (Q125, 2026-10-04 - what CodeQL and the dependency review did on GitHub until
-          2026-10-03): Tools/Test-VulnerablePackages.ps1 - no NuGet package of the MCP server's
-          projects, direct or transitive, with a known vulnerability, from nuget.org's advisories -
-          then Tools/Invoke-CodeQL.ps1 on HEAD - CodeQL's C# security queries, counting local input
-          except environment variables and every MCP tool's parameters as untrusted (Q146), with
-          no result that is not triaged in Tools/codeql-accepted.json and a census that finds the
-          tools' model on every tool. Anything but exit 0 from either refuses.
-          Both need the internet; the first CodeQL run on a machine fetches its 700 MB bundle.
+       7. SECURITY (Q125, 2026-10-04 - what the dependency review did on GitHub until 2026-10-03):
+          Tools/Test-VulnerablePackages.ps1 - no NuGet package of the MCP server's projects, direct
+          or transitive, with a known vulnerability, from nuget.org's advisories. Anything but
+          exit 0 refuses. It needs the internet. Until 2026-11-18 this step also ran CodeQL's C#
+          security queries; CodeQL's licence covers only open-source code, so it went when
+          OutlookAI moved to its FSL-based licence (Q173 (b)), and every build now holds the calls
+          it watched to vetted wrappers instead (Tools/Build/RiskyCalls.targets).
        8. BUILD (release.yml's "Stamp assembly version" through "Create installer"):
           Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint, from a `git archive`
           of HEAD - the Q81 guards included, the manifests signed with the release key, the MCP
-          server published into the payload, the VSTO runtime compiled in.
+          server published into the payload, the VSTO runtime compiled in, and every program file
+          of another maker held to THIRD-PARTY-NOTICES.txt (Q218 (a)).
        9. SIZE AND SIGNATURE (release.yml's size gate and "Sign installer"): signtool with the
           pinned certificate BY THUMBPRINT and an RFC 3161 timestamp from the first server that
           answers; the signature read back by the shipped updater's own check, compiled from its
@@ -117,9 +117,10 @@
       * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
       * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
         and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
-        registrar setup runs for the ChatGPT app (Q246), which no workflow ever carried.
+        registrar that keeps the mail server registered in Claude Code and the ChatGPT app (Q246),
+        which no workflow ever carried.
 
-    WHAT THIS DOES THAT THE WORKFLOW DID NOT: the four guards, D7 (c), the security step and the
+    WHAT THIS DOES THAT THE WORKFLOW DID NOT: the six guards, D7 (c), the security step and the
     build VM's suite gate the release (CodeQL and the dependency review ran on GitHub, but beside a
     release, never in its way); signtool picks the certificate by thumbprint, where the runner's
     `/a` took the only one it had and this machine can hold more; the signature and the stamp diff
@@ -292,10 +293,8 @@ $D7Switch = 'CompareInstalledTargets'
 $BuildScript = 'Testbed\host\Publish-AddInPayload.ps1'
 $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 
-# Step 7, the security gates (Q125). Each takes -OutDir, so its record lands with the release's.
+# Step 7, the security gate (Q125). It takes -OutDir, so its record lands with the release's.
 $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
-$CodeQLScript = 'Tools\Invoke-CodeQL.ps1'
-$CodeQLTimeoutMinutes = 120
 
 # Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
 # the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
@@ -1086,8 +1085,6 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the build script takes the release certificate' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'ReleaseSigningThumbprint')
     Assert-SelfTestEqual 'the build VM runner takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $TestRunner) -Name 'Ref')
     Assert-SelfTestEqual 'step 7: the vulnerable-package check takes an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $VulnerablePackagesScript) -Name 'OutDir')
-    Assert-SelfTestEqual 'step 7: the CodeQL run takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'Ref')
-    Assert-SelfTestEqual 'step 7: and an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $CodeQLScript) -Name 'OutDir')
     Assert-SelfTestEqual 'a parameter nobody declares is nothing' $true ($null -eq (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'NoSuchParameter'))
     Write-Host '  SKIP D7 (c) itself: it needs Visual Studio, so it runs in a release, on the workstation (AGENTS.md).'
 
@@ -1111,7 +1108,7 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a run on the workstation can settle these - its dry run does, all but the last:'
     Write-Host '  * that gh, git, signtool, the certificate and the build VM answer as assumed'
-    Write-Host '  * that nuget.org answers step 7''s package check, and CodeQL''s bundle fetches and analyses'
+    Write-Host '  * that nuget.org answers step 7''s package check'
     Write-Host '  * that D7 (c) passes against the Visual Studio installed there'
     Write-Host '  * that GitHub renders release-notes.md as written, and highlights each read-more range on github.com'
     Write-Host '  * that the push and gh release create succeed - which only -Execute does'
@@ -1421,7 +1418,7 @@ $record.d7 = $d7Results
 
 # ---------------------------------------------------------------------------------------------
 Say ''
-Say '== 7. Security: known-vulnerable packages, then CodeQL (Q125) =='
+Say '== 7. Security: known-vulnerable packages (Q125) =='
 $vulnDir = Join-Path $outDir 'vulnerable-packages'
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $VulnerablePackagesScript) -ScriptArguments @('-OutDir', (Format-Argument $vulnDir)) -LogStem (Join-Path $logDir 'vulnerable-packages') -TimeoutMinutes 30
 $record.vulnerablePackages = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = (Join-Path $vulnDir 'summary.txt') }
@@ -1430,17 +1427,6 @@ if ($r.TimedOut -or $r.ExitCode -ne 0) {
     throw "REFUSING TO RELEASE: $($VulnerablePackagesScript.Replace('\', '/')) exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a NuGet package with a known vulnerability, 3 not checked, 4 refused. Log: $($r.Out)"
 }
 Say '  OK  no known vulnerability in any NuGet package of the MCP server''s projects (nuget.org''s advisories)'
-$codeqlDir = Join-Path $outDir 'codeql'
-$r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $CodeQLScript) -ScriptArguments @('-Ref', $head, '-OutDir', (Format-Argument $codeqlDir)) -LogStem (Join-Path $logDir 'codeql') -TimeoutMinutes $CodeQLTimeoutMinutes
-$record.codeql = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = (Join-Path $codeqlDir 'summary.txt') }
-if (Test-Path -LiteralPath (Join-Path $codeqlDir 'summary.txt')) {
-    foreach ($l in (Get-Content -LiteralPath (Join-Path $codeqlDir 'summary.txt'))) { Write-Host "      | $l" }
-}
-else { Show-LogTail $r.Out 25 }
-if ($r.TimedOut -or $r.ExitCode -ne 0) {
-    throw "REFUSING TO RELEASE: $($CodeQLScript.Replace('\', '/')) exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a result nobody has triaged, 2 the analysis failed or its census missed an MCP tool, 3 the bundle could not be fetched or verified, 4 refused. Log: $($r.Out)"
-}
-Say '  OK  CodeQL: no untriaged result'
 
 # ---------------------------------------------------------------------------------------------
 Say ''
