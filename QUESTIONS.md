@@ -369,6 +369,47 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-26, later that night - Q261 to Q263, the pane's Claude, and Q223 tried on Office 2021
+
+**What this is.** The maintainer's answers and orders between about 02:00 and 03:00, his words quoted word for word.
+
+- **The pane's time limit.** *"Sometimes when I give instructions via the outlookai tab gui inside outlook to update a draft
+  I get the error that a 2 min. timeout has occured. [...] And can we remove these and just let claude code run for
+  however long it needs? Or do we need a timeout to detect cases where the underlying claude code is waiting for external
+  input of sorts? And if we do, can we then extend these timeouts from 2 min. to 15 min.?"* Built as: no limit on a request
+  that shows signs of life, an end after 15 minutes without any, and a Stop button.
+- **The pane's model.** *"outlookai should run under the latest opus with the max effort."* So the default is the alias
+  `opus`, which follows new versions, at effort max; it replaces "Claude Code decides" (2026-08-17). A model a person chose
+  in Settings still wins.
+- **Q261 - the idle mail servers.** The released 3.1.0.325 watches the whole folder its chat was started in, which
+  12e5acf2 fixed on master. Options: (a) the setting that switches the watching off in the server's registration on his PC -
+  recommended; (b) the same for his whole Windows account; (c) a rebuilt 3.1.0.325; (d) wait. **His answer: (a)** - *"261\*
+  should this not be a part of registerai?"* It is not: the next release needs no setting.
+- **Q262 - what an AI edit keeps of a draft.** Every AI edit replaced the draft with plain text: pasted pictures, tables,
+  objects and formatting were gone. Options: (a) all of it stays, and the AI sees pictures and tables - recommended; (b) the
+  same without formatting; (c) only a guard that puts lost objects back at the end. **His answer, (a) and more:** *"Editting
+  the draft should provide the AI with a full copy of what is currently in there. Attachements and pictures and other
+  objects included. Pressing new draft should not as that would poison the context whilst the explicit task is to restart
+  because it was not good enough. But, currently it is possible to accidentally click that button. Maybe once there is
+  anything in the window other than wat gets inserted on window start (like the default signature) then the new draft should
+  come with an "Are you sure?" prompt of sorts. Maybe have us change the text of the button for 5 sec. and having the user
+  have to press it again?"* Pictures go to Claude as the text does, with a switch in Settings, on by default (decided on
+  his behalf).
+- **Q263 - may the AI remove a picture or table.** Options: (a) never; (b) only when asked - recommended; (c) as it judges;
+  (d) each one confirmed. He gave no letter: *"Besides this all a user can alsways press ctrl+z to get back any previous
+  version so the other risks are not that great not?"* Read as: in the pane the AI may leave something out, the pane names
+  it, and one Ctrl+Z brings it back; through the mail server, where there is no Ctrl+Z, only what is named explicitly. He was
+  told that reading. Whether Ctrl+Z brings pictures back after an AI action is unmeasured until that work measures it.
+- **Closed on his behalf: the pane's Claude runs no tools.** It starts with no tools, no MCP servers, no saved transcript
+  and an empty folder of OutlookAI's own.
+- **Q223 stays open.** The research found that Outlook's standard "Message" page, added to the hidden mail window first,
+  makes a window-less Outlook hand out Word with nothing on the screen: 85 of 85 starts on Office LTSC 2024. Options: (a) that
+  page first, today's flash as the fallback - recommended; (b) OutlookAI writes the HTML itself; (c) as (a), proven on
+  Office 2021 first; (d) the flash stays. **His answer:** *"What is the "Message" page? Why did we not try that before? Is
+  there a price or a risk? Try it on my office version and the vm's office versions now and report back."* Tried once on
+  his Office LTSC 2021 with a mail that was never saved: Word was handed out, no window showed, the keyboard stayed. The
+  trials on a test machine with that version follow, and then the question goes back to him.
+
 ### 2026-12-26 - Q253, Q258, Q259 and Q260: the index searches, a count proves it is complete, and search answers or refuses
 
 **What this is.** Q253 asked what replaces the full scan through Outlook, which kept Outlook busy for a long
