@@ -513,12 +513,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>A date column of a row, which Windows Search hands over in UTC without saying so; null when it is empty.</summary>
         private static DateTime? UtcOf(IReadOnlyDictionary<string, object?> row, string column)
         {
-            if (!row.TryGetValue(column, out object? value) || !(value is DateTime moment))
-            {
-                return null;
-            }
-
-            return moment.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : moment.ToUniversalTime();
+            return row.TryGetValue(column, out object? value) && value is DateTime moment ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : (DateTime?)null;
         }
 
         /// <summary>

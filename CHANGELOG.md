@@ -54,6 +54,22 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
+  A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
+  said so. Health now compares how many mails Outlook and the index hold in each folder and answers
+  under `searchCheck`: `complete`; `behind`, while Windows is still working; `stopped`, when it does
+  not answer, was paused or has stood still for longer than the indexer itself waits for a mailbox;
+  `unreadableMails`, when Windows is done and mails are missing, with the folders they are missing
+  from; `moreInIndex`, when the index still lists mail that is gone; or `cannotJudge`, with the
+  reason: a mailbox kept on this PC only in part or not at all, one that is not connected, or one
+  that Windows Search leaves out. No mail is opened for it: the index counts every folder in one query
+  and Outlook reads each folder's own count. This is the first part of the maintainer's decision 260
+  of 2026-12-26, that a search either works or says that it does not. It only reports: searches
+  answer as before, and `status` does not change with it. Outlook does not say whether an Exchange
+  mailbox has finished downloading, so the answer says that this was not checked. A lookup that names
+  the missing mails of one folder, by pairing Outlook's list of the folder with the index's, is in
+  the server's code, and no tool offers it yet.
+
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's

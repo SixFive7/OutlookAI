@@ -46,10 +46,8 @@ public sealed class MissingMailsTests
         Assert.Single(MissingMails.Pair(new[] { first, second }, new[] { Entry("Report", 100, Noon) }).Missing);
         Assert.Empty(MissingMails.Pair(new[] { first, second }, new[] { Entry("Report", 100, Noon), Entry("Report", 100, Noon) }).Missing);
 
-        // Three entries for two mails: the one taken is the one of the same last change, so the odd one is left.
-        MissingMailsResult found = MissingMails.Pair(
-            new[] { second }, new[] { Entry("Report", 100, Noon, Noon.AddHours(2)), Entry("Report", 100, Noon, Noon.AddHours(1)) });
-        Assert.Equal(1, found.Leftovers);
+        // One entry for the two: it is the second mail's by its last change, so the first is the missing one.
+        Assert.Equal(new[] { "a" }, Ids(MissingMails.Pair(new[] { first, second }, new[] { Entry("Report", 100, Noon, Noon.AddHours(2)) }).Missing));
     }
 
     [Theory]

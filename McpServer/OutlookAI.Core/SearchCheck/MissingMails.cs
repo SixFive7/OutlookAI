@@ -51,58 +51,53 @@ namespace OutlookAI.Core.SearchCheck
                 throw new ArgumentNullException(nameof(index));
             }
 
-            List<ComFolderRow> unpaired = PairOn(outlook, index, out List<IndexFolderRow> left, withSize: true);
-            List<ComFolderRow> missing = PairOn(unpaired, left, out List<IndexFolderRow> leftovers, withSize: false);
+            // Strictest first, so that of two equal mails the one whose last change the index holds keeps its entry.
+            List<ComFolderRow> changed = PairOn(outlook, index, out List<IndexFolderRow> left, withSize: true, withLastChange: true);
+            List<ComFolderRow> unpaired = PairOn(changed, left, out left, withSize: true, withLastChange: false);
+            List<ComFolderRow> missing = PairOn(unpaired, left, out List<IndexFolderRow> leftovers, withSize: false, withLastChange: false);
             HashSet<ComFolderRow> stillMissing = new HashSet<ComFolderRow>(missing);
             return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers.Count);
         }
 
         private static List<ComFolderRow> PairOn(
-            IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index, out List<IndexFolderRow> left, bool withSize)
+            IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index, out List<IndexFolderRow> left, bool withSize, bool withLastChange)
         {
-            var bySecond = new Dictionary<(string, long, long), List<IndexFolderRow>>();
+            var entries = new Dictionary<(string, long, long, long), Stack<IndexFolderRow>>();
             foreach (IndexFolderRow entry in index)
             {
-                (string, long, long) key = (TextKey(entry.Subject), withSize ? entry.Size ?? -1 : 0, SecondOf(entry.ReceivedUtc));
-                if (!bySecond.TryGetValue(key, out List<IndexFolderRow>? entries))
+                (string, long, long, long) key = KeyOf(entry.Subject, entry.Size, entry.ModifiedUtc, SecondOf(entry.ReceivedUtc));
+                if (!entries.TryGetValue(key, out Stack<IndexFolderRow>? equal))
                 {
-                    bySecond[key] = entries = new List<IndexFolderRow>();
+                    entries[key] = equal = new Stack<IndexFolderRow>();
                 }
 
-                entries.Add(entry);
+                equal.Push(entry);
             }
 
             List<ComFolderRow> unpaired = new List<ComFolderRow>();
             foreach (ComFolderRow mail in outlook)
             {
-                if (!TakeEntry(bySecond, mail, withSize))
+                // The two sides round a fraction of a second their own way, so the seconds beside the mail's own count too.
+                long second = SecondOf(mail.ReceivedUtc);
+                long[] seconds = mail.ReceivedUtc.HasValue ? new[] { second, second - 1, second + 1 } : new[] { second };
+                Stack<IndexFolderRow>? equal = seconds
+                    .Select(s => entries.TryGetValue(KeyOf(mail.Subject, mail.Size, mail.ModifiedUtc, s), out Stack<IndexFolderRow>? found) ? found : null)
+                    .FirstOrDefault(found => found?.Count > 0);
+                if (equal == null)
                 {
                     unpaired.Add(mail);
                 }
-            }
-
-            left = bySecond.Values.SelectMany(entries => entries).ToList();
-            return unpaired;
-        }
-
-        private static bool TakeEntry(Dictionary<(string, long, long), List<IndexFolderRow>> bySecond, ComFolderRow mail, bool withSize)
-        {
-            // The two sides round a fraction of a second their own way, so the seconds beside the mail's own count too.
-            long second = SecondOf(mail.ReceivedUtc);
-            foreach (long candidate in mail.ReceivedUtc.HasValue ? new[] { second, second - 1, second + 1 } : new[] { second })
-            {
-                if (!bySecond.TryGetValue((TextKey(mail.Subject), withSize ? mail.Size ?? -1 : 0, candidate), out List<IndexFolderRow>? entries)
-                    || entries.Count == 0)
+                else
                 {
-                    continue;
+                    equal.Pop();
                 }
-
-                int best = entries.FindIndex(e => SecondOf(e.ModifiedUtc) == SecondOf(mail.ModifiedUtc));
-                entries.RemoveAt(best < 0 ? entries.Count - 1 : best);
-                return true;
             }
 
-            return false;
+            left = entries.Values.SelectMany(equal => equal).ToList();
+            return unpaired;
+
+            (string, long, long, long) KeyOf(string? subject, long? size, DateTime? lastChange, long received)
+                => (TextKey(subject), withSize ? size ?? -1 : 0, withLastChange ? SecondOf(lastChange) : 0, received);
         }
 
         /// <summary>Outlook's table cuts a subject off (<see cref="OutlookComSession.TableTextLimit"/>); the index does not.</summary>
