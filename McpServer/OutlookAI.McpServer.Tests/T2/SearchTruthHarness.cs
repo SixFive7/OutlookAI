@@ -315,6 +315,94 @@ internal static class OutlookAsks
         });
     }
 
+    /// <summary>The run's own mails in one folder: the last word of each subject, which is its label, and its id.</summary>
+    public static IReadOnlyList<(string Label, string Id)> Marked(string storeName, int defaultFolder, string marker)
+    {
+        return Sta(() =>
+        {
+            var found = new List<(string, string)>();
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? store = null;
+            dynamic? folder = null;
+            dynamic? table = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = Q149Drafts.FindStore(ns, storeName);
+                folder = store!.GetDefaultFolder(defaultFolder);
+                table = folder.GetTable();
+                while (!(bool)table.EndOfTable)
+                {
+                    dynamic row = table.GetNextRow();
+                    string subject = (string?)row["Subject"] ?? string.Empty;
+                    if (LiveOutlookTestMailer.CarriesSubjectTag(subject) && subject.Contains(marker, StringComparison.Ordinal))
+                    {
+                        found.Add((subject[(subject.LastIndexOf(' ') + 1)..], (string)row["EntryID"]));
+                    }
+
+                    ComObjects.Release((object?)row);
+                }
+
+                return (IReadOnlyList<(string, string)>)found;
+            }
+            finally
+            {
+                ComObjects.Release((object?)table);
+                ComObjects.Release((object?)folder);
+                ComObjects.Release((object?)store);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Writes one binary property of one of this run's own mails, to make a mail Windows cannot read: the tag and the
+    /// marker both on it, or nothing is written (S3). Returns what Outlook answered.
+    /// </summary>
+    public static string SpoilProperty(string storeName, string entryId, string marker, string propTag, byte[] value)
+    {
+        LiveStoreWriteGuard.Assert(storeName, StoreWriteKind.Draft, nameof(SpoilProperty));
+        LiveArtifactLedger.Record(storeName, entryId, marker, nameof(SpoilProperty));
+        return Sta(() =>
+        {
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? store = null;
+            dynamic? item = null;
+            dynamic? accessor = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = Q149Drafts.FindStore(ns, storeName);
+                item = ns.GetItemFromID(entryId, (string)store!.StoreID);
+                string subject = (string?)item.Subject ?? string.Empty;
+                if (!LiveOutlookTestMailer.CarriesSubjectTag(subject) || !subject.Contains(marker, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Refusing to write: not this run's own tagged item (S3).");
+                }
+
+                accessor = item.PropertyAccessor;
+                accessor.SetProperty("http://schemas.microsoft.com/mapi/proptag/" + propTag, value);
+                item.Save();
+                return "written";
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException or ArgumentException)
+            {
+                return "refused by Outlook, 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture);
+            }
+            finally
+            {
+                ComObjects.Release((object?)accessor);
+                ComObjects.Release((object?)item);
+                ComObjects.Release((object?)store);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
     /// <summary>One line a store: its type and whether Outlook says instant search is on for it.</summary>
     public static IReadOnlyList<string> Stores()
     {

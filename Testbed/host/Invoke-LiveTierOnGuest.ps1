@@ -195,6 +195,13 @@
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
     of the main checkout, else its Redist\vstor_redist.exe.
 
+.PARAMETER SearchServiceRequests
+    Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
+    SYSTEM account that stops, starts, ends and resets Windows Search and traces its queries when a test asks for it by
+    file (T2 LiveSearchTruthMeasurementTests, question 260, 2026-12-26) - the suite itself runs NOT elevated and may do
+    none of that. An indexed guest from its frozen checkpoint only, which the restore at REST brings back whole; never
+    the Exchange VM, whose state is carried from run to run.
+
 .PARAMETER ReleasedServer
     A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
     for the target framework that tree names, put on the guest in its own folder, and named to the suite in
@@ -389,6 +396,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTypeEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
     [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
+    [Parameter(ParameterSetName = 'Run')] [switch] $SearchServiceRequests,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
     [Parameter(ParameterSetName = 'Run')] [string] $ReleasedServer = '',
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
@@ -492,6 +500,8 @@ $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
 # -ReleasedServer: where the suite finds the released server's exe and which release it is
 # (T2/LiveWindowPlaceMeasurementTests reads both), and its folder on the guest, beside the tested commit's 'server'.
 $ReleasedServerVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER'
+# -SearchServiceRequests: the guest script that serves them, staged with the rest of the commit's guest scripts.
+$SearchRequestsScript = 'Serve-SearchServiceRequests.ps1'
 $ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
 $ReleasedServerFolder = 'released-server'
 $ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
@@ -2251,6 +2261,7 @@ if (-not $Kind) {
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
 # The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
+if ($SearchServiceRequests -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint, which the run restores at its end.' }
 if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithAddIn installs the add-in on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 # With -Kind the guest is taken later, and every guest of a kind starts from its frozen checkpoint; it is checked
@@ -2779,6 +2790,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     try {
         Use-Lease 30
         if ($WithAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithAddIn installs the add-in on a frozen-clock Outlook guest only' }
+        if ($SearchServiceRequests -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only' }
         if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only' }
         if ($facts.Exchange) {
             if (-not $exchangeCarry) {
@@ -2867,6 +2879,11 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
                 $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
                 Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
+            }
+            if ($SearchServiceRequests) {
+                $o = Invoke-Guest 'search-requests' "& '$GuestRoot\$SearchRequestsScript' -Start" 180 -Session0
+                if ($o -notmatch '(?m)^SERVING') { throw "$SearchRequestsScript did not start - guest\search-requests.log" }
+                Say 'search     requests to Windows Search are served on the guest, elevated, for this run'
             }
             # The state step 9a hands the suite over in, without its rebuild: Outlook running NOT elevated on
             # the tier profile, its window up. The frozen checkpoint holds Outlook closed so STAGE could swap.
