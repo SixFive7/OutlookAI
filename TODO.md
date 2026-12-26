@@ -34,6 +34,25 @@
   nothing bounds a call as a whole; and one fallback path of the index, the ADO one, has no limit of its own. The full
   scan's 615 s go with Q260 (e). T1 `McpClientSettingsTests` still holds the budgets to 700 s.
 
+- [ ] **A short call can end the helper that talks to Outlook under a longer one.** The helper serves one call at a time,
+  but a call's deadline starts when it is sent, not when the helper takes it (`ComHostSupervisor.InvokeAsync`, `ArmDeadline`
+  before `SendAsync`), and at the deadline the helper is ended whatever it is doing. So `outlook_health`, which waits
+  5 seconds, asked while another call has longer to go, ends the helper under that call, a write included. Read in the code
+  on 2026-12-26, not tried; 3.1.0.325 has no helper process and so not this fault. Wanted: the clock starts when the helper
+  takes the call, and `outlook_health` says what the helper is busy with. Comes before the background work of the item
+  above, and before the next release.
+
+- [ ] **A draft the app gave up on is not registered or logged.** `new_draft`, `reply_draft`, `replyall_draft` and
+  `forward_draft` register and log their draft after the helper returns, so a call cancelled in between leaves a draft in
+  Drafts that `discard_draft` refuses, and a repeat makes a second one. Read in the code on 2026-12-26. Comes with the fast
+  tool calls.
+
+- [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
+  the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
+  picture as an attachment that is not marked hidden (6 of 6). (3) Keys typed in Outlook itself while an agent makes a draft
+  can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
+  go with the drafts that keep their objects, (3) and (4) with question 223.
+
 - [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
   and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
   2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
