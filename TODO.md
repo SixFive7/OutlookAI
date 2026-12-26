@@ -247,22 +247,39 @@
   back: the runner now fetches and reads every dump. Directions: (1) wait for one; (2) run the compose
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
 
-- [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
-  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet; Q256 (a), decided by the
-  maintainer 2026-12-21: find the cause, and fix it if it is OutlookAI's. Stream H). One hour of the agent's
-  pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
-  inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
-  bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
-  each leg's sweep emptied Deleted Items. Every arm grew that way: 12.3 to 12.6 handles a call
-  without a display, 13.3 to 13.5 with the update inserting the signature again, 16.2 to 17.0 with
-  each draft displayed, 14.8 to 15.7 with the reply's window kept open through the update, whether
-  the product displayed it or `open_in_outlook` opened it, about 18.5 with each draft read directly
-  after, and 14.8 in the control with the read and no signature (2,523 to 31,028 over 1,931 calls on
-  `OutlookAI-Unindexed3`). Not looked into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
-  to find the call that keeps them; (2) the same pattern with OutlookAI's add-in off
-  (`-HuntWithoutAddIn`), to see whether the add-in keeps them or the server's calls do; (3) the
-  handles by type at a leg's start and end, read by the test's own process through Windows'
-  `NtQuerySystemInformation`. Recommended: (1) and (2), one hunting run each.
+- [ ] **Decide what OutlookAI does about the events Outlook keeps of every reply, forward and
+  compose** (question 256 (a), stream H, 2026-12-21; runbook 4.18). Outlook keeps about 4 events of
+  every `Reply()` or `Forward()` and 4 to 8 of every inspector, shown or not, whoever makes the
+  call: ending OutlookAI's server gave back none of them, and without OutlookAI's add-in every call
+  left the same. So `reply_draft`, `replyall_draft` and `forward_draft` leave about 12 events in
+  Outlook, `new_draft` and `update_draft` of the text about 8 and a shown reply about 17, until
+  Outlook ends, with a window and without one, and searches, reads and folder lists leave none, but
+  for a search of one folder through Outlook, 1.40 a call in an Outlook without a window. The calls
+  that leave events get slower as the events grow: over 10,000 more, a saved reply went from about
+  40 to about 80 ms and an unsaved one rose by about a third, in two runs, while a write that
+  leaves none stayed at 9 to 13 ms; a fit of the hunt's hour-long run puts a draft at 474 ms with
+  5,000 handles and 1,000 ms with 60,000. Directions: (1) leave it - Outlook gives them all back
+  when the user exits it, when Windows restarts, and, without a window, when the last OutlookAI
+  session ends and closes the pin; (2) end an idle Outlook without a window that OutlookAI's pin
+  holds once its handles pass a bound, so that the next call starts it again - each time a cold
+  start, the one promotion of a new Outlook's first draft, which shows the compose window for a
+  moment and takes the foreground, and one more chance at the start-up race of the hang of
+  2026-11-15; (3) compose drafts without an inspector, by the HTML splice the product keeps as its
+  fallback - a reply about 4 instead of 12 and a compose about none instead of 8, as estimated from
+  test code, but with no signature, and drafts no longer laid out by Word, which Q208 B kept;
+  Q223's research covers the same ground; (4) make replies and forwards with `CreateItem` instead
+  of `Reply()` and `Forward()` - a third less, and OutlookAI then doing what Outlook does in a
+  reply. Recommended: (1).
+
+- [ ] **Find out whether the add-in's pane leaves window objects in Outlook with each draft shown**
+  (stream H, 2026-12-21; runbook 4.18). A saved reply displayed and closed 20 times in a row left
+  21.8 USER objects and 6.7 GDI objects a time with OutlookAI's add-in, on both Outlook guests, and
+  5.0 and 1.8 without it, on the unindexed one, still there a minute later; the add-in puts its pane
+  on every compose window it sees activated and removes it at the close. Measured with the add-in
+  build the guests' frozen checkpoints hold, not this branch's. Windows lets a process hold 10,000
+  of each. Not measured: whether they are freed later, and which objects they are. Directions: (1) a
+  leg of 200 drafts shown, read an hour apart, with and without the add-in; (2) the same with the
+  pane's control disposed at the window's close. Recommended: (1).
 
 - [ ] **Find out why `LiveMoveArchiveTests.MoveChain` could not resolve the hub's new Archive folder
   on a guest that was not restarted** (seen once, 2026-10-03, `OutlookAI-Indexed`; `QUESTIONS.md`
