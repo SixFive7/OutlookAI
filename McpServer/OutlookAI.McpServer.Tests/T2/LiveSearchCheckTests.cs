@@ -57,14 +57,14 @@ public sealed class LiveSearchCheckTests
 
         // The folder with the most mails of the indexed stores: the most pairs, and the most pages of the table.
         List<string> stores = _fixture.Settings.RequireIndexedStores().ToList();
-        FoldersOutcome folders = _fixture.Service.ListFolders();
-        FolderView fullest = folders.Folders
-            .Where(f => stores.Contains(f.Store, StringComparer.OrdinalIgnoreCase))
-            .OrderByDescending(f => f.ItemCount ?? 0)
+        FolderView fullest = _fixture.Service.ListFolders().Stores
+            .Where(store => stores.Contains(store.Store, StringComparer.OrdinalIgnoreCase))
+            .SelectMany(store => store.Folders)
+            .OrderByDescending(folder => folder.Items ?? 0)
             .First();
 
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-        MissingMailsView found = _fixture.Service.FindMissingMails(fullest.FolderId);
+        MissingMailsView found = _fixture.Service.FindMissingMails(fullest.FolderId!);
         _output.WriteLine($"inOutlook={found.InOutlook} inIndex={found.InIndex} missing={found.Missing.Count} "
             + $"asTheyWere={found.IndexedAsTheyWere.Count} leftovers={found.Leftovers} ms={clock.ElapsedMilliseconds}");
         Assert.True(found.InOutlook > 0, "the fullest folder holds no mail");

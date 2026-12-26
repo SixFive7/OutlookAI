@@ -1,0 +1,291 @@
+using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>The one function that decides whether a search can find every mail (question 260), and what leads up to it.</summary>
+public sealed class SearchCompletenessTests
+{
+    private const string User = "mapi16://{S-1-5-21-1-2-3-1000}/";
+
+    private static readonly StoreScopeInfo Alice = StoreScopeInfo.FromStorePrefix(User + "alice@example.com($1a)")!;
+    private static readonly StoreScopeInfo Archive = StoreScopeInfo.FromStorePrefix(User + "Archive($2b)")!;
+
+    private static IndexFolderCounts Index(params (string Path, long Items)[] folders) => IndexFolderCounts.Place(
+        folders.Select(f => new IndexFolderCount(f.Path, f.Items)).ToList(), new[] { Alice, Archive },
+        new Dictionary<string, IReadOnlyList<IndexFolderCount>>());
+
+    private static OutlookFolderCount Folder(string path, long? items, long readByOutlookOnly = 0)
+        => new(path, path.Split('/')[^1], "id:" + path, items, readByOutlookOnly);
+
+    private static MailboxToJudge Mailbox(string name, StoreScopeInfo? store, params OutlookFolderCount[] folders)
+        => new() { Name = name, IndexStore = store, Folders = folders };
+
+    private static MailboxVerdict JudgeOne(MailboxToJudge mailbox, IndexFolderCounts index, WindowsSearchCondition windows)
+        => Assert.Single(SearchCompleteness.Judge(new[] { mailbox }, index, windows));
+
+    // ================================================================ the six verdicts
+
+    [Theory]
+    [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
+    [InlineData(5L, 5L, WindowsSearchCondition.Working, SearchVerdict.Complete)]
+    [InlineData(5L, 5L, WindowsSearchCondition.Stuck, SearchVerdict.Complete)]
+    [InlineData(5L, 5L, WindowsSearchCondition.NoAnswer, SearchVerdict.Complete)]
+    [InlineData(0L, 0L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
+    [InlineData(5L, 3L, WindowsSearchCondition.Working, SearchVerdict.Behind)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Working, SearchVerdict.Behind)]
+    [InlineData(5L, 3L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
+    [InlineData(5L, 3L, WindowsSearchCondition.Stuck, SearchVerdict.Stopped)]
+    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
+    [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.UnreadableMails)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.MoreInIndex)]
+    [InlineData(null, 5L, WindowsSearchCondition.Done, SearchVerdict.CannotJudge)]
+    [InlineData(null, 0L, WindowsSearchCondition.Working, SearchVerdict.CannotJudge)]
+    public void TwoNumbersAndWindowsState_GiveOneVerdict(long? outlook, long index, WindowsSearchCondition windows, SearchVerdict expected)
+    {
+        Assert.Equal(expected, SearchCompleteness.Judge(outlook, index, windows));
+    }
+
+    [Fact]
+    public void AMailbox_TakesItsWorstFolder_AndCountsMissingAndLeftoverApart()
+    {
+        MailboxVerdict verdict = JudgeOne(
+            Mailbox("alice@example.com", Alice, Folder("Inbox", 10), Folder("Sent Items", 4), Folder("Inbox/Sub", 1)),
+            Index(("/alice@example.com/Inbox", 8), ("/alice@example.com/Sent Items", 6), ("/alice@example.com/Inbox/Sub", 1)),
+            WindowsSearchCondition.Done);
+
+        // 15 in each: two missing in one folder and two left over in another add up to the same total, and are not equal.
+        Assert.Equal((15L, 15L), (verdict.InOutlook, verdict.InIndex));
+        Assert.Equal((2L, 2L), (verdict.Missing, verdict.Leftover));
+        Assert.Equal(SearchVerdict.UnreadableMails, verdict.Verdict);
+        Assert.Equal(new[] { SearchVerdict.UnreadableMails, SearchVerdict.MoreInIndex, SearchVerdict.Complete }, verdict.Folders.Select(f => f.Verdict));
+    }
+
+    [Fact]
+    public void WhatASweepReadFromOutlook_CountsAsFound()
+    {
+        IndexFolderCounts index = Index(("/alice@example.com/Inbox", 8));
+        Assert.Equal(SearchVerdict.Complete, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 2)), index, WindowsSearchCondition.Done).Verdict);
+
+        // A sweep that stopped at its own cap read one of the two: the numbers differ, and that is what says so.
+        Assert.Equal(SearchVerdict.UnreadableMails, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 1)), index, WindowsSearchCondition.Done).Verdict);
+    }
+
+    [Fact]
+    public void AnObstacle_OutranksEqualNumbers()
+    {
+        MailboxToJudge mailbox = Mailbox("alice@example.com", Alice, Folder("Inbox", 8));
+        mailbox.Obstacles = new[] { MailboxObstacle.KeptOnlyPartly };
+        Assert.Equal(SearchVerdict.CannotJudge, JudgeOne(mailbox, Index(("/alice@example.com/Inbox", 8)), WindowsSearchCondition.Done).Verdict);
+    }
+
+    [Fact]
+    public void AnIndexReadOnlyInPart_CannotJudgeAnyFolder()
+    {
+        IndexFolderCounts cut = IndexFolderCounts.Place(
+            new[] { new IndexFolderCount("/Archive/Inbox", 1) }, new[] { Archive }, new Dictionary<string, IReadOnlyList<IndexFolderCount>>(), cut: true);
+        Assert.Equal(SearchVerdict.CannotJudge, JudgeOne(Mailbox("Archive", Archive, Folder("Inbox", 1)), cut, WindowsSearchCondition.Done).Verdict);
+    }
+
+    [Fact]
+    public void AMailboxWithoutFolders_HasNothingToMiss()
+    {
+        Assert.Equal(SearchVerdict.Complete, JudgeOne(Mailbox("Archive", null), Index(), WindowsSearchCondition.Done).Verdict);
+    }
+
+    // ================================================================ which folder is which
+
+    [Fact]
+    public void FoldersOfOneNameInTwoMailboxes_AreComparedApart()
+    {
+        IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
+            new[] { Mailbox("alice@example.com", Alice, Folder("Inbox", 3)), Mailbox("Archive", Archive, Folder("Inbox", 5)) },
+            Index(("/alice@example.com/Inbox", 5), ("/Archive/Inbox", 3)), WindowsSearchCondition.Done);
+        Assert.Equal(new[] { SearchVerdict.MoreInIndex, SearchVerdict.UnreadableMails }, verdicts.Select(v => v.Verdict));
+    }
+
+    [Fact]
+    public void ASharedMailboxsFolders_AreComparedByTheirFlatPath_AndNamesakesTogether()
+    {
+        // In Outlook: Inbox, Projects/2026 and Archive/2026. The index files both 2026 folders as Sales/2026.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4), Folder("Projects", 0), Folder("Projects/2026", 2), Folder("Archive/2026", 3));
+        shared.IsShared = true;
+        MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
+        IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
+            new[] { account, shared },
+            Index(("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/2026", 5)),
+            WindowsSearchCondition.Done);
+
+        Assert.All(verdicts, v => Assert.Equal(SearchVerdict.Complete, v.Verdict));
+
+        // The shared mailbox's folders are not the account's leftovers, and the two namesakes are one comparison.
+        Assert.Single(verdicts[0].Folders);
+        FolderVerdict together = Assert.Single(verdicts[1].Folders, f => f.FolderEntryIds.Count == 2);
+        Assert.Equal((5L, 5L), (together.InOutlook!.Value, together.InIndex));
+    }
+
+    [Fact]
+    public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftover_UnlessItIsOutOfScope()
+    {
+        IndexFolderCounts index = Index(("/Archive/Inbox", 2), ("/Archive/Old", 9));
+        MailboxToJudge whole = Mailbox("Archive", Archive, Folder("Inbox", 2));
+        MailboxVerdict verdict = JudgeOne(whole, index, WindowsSearchCondition.Done);
+        Assert.Equal((SearchVerdict.MoreInIndex, 9L), (verdict.Verdict, verdict.Leftover));
+        Assert.Empty(Assert.Single(verdict.Folders, f => f.Path == "Old").FolderEntryIds);
+
+        // Asked about one folder only, the others are nobody's concern.
+        whole.WholeMailbox = false;
+        Assert.Equal(SearchVerdict.Complete, JudgeOne(whole, index, WindowsSearchCondition.Done).Verdict);
+    }
+
+    [Fact]
+    public void AFolderWithoutACount_MakesItsWholeComparisonUnknown()
+    {
+        MailboxVerdict verdict = JudgeOne(
+            Mailbox("Archive", Archive, Folder("Inbox", 2), Folder("Broken", null)), Index(("/Archive/Inbox", 2)), WindowsSearchCondition.Done);
+        Assert.Equal(SearchVerdict.CannotJudge, verdict.Verdict);
+        Assert.Null(Assert.Single(verdict.Folders, f => f.Path == "Broken").InOutlook);
+    }
+
+    // ================================================================ whether a mailbox can be judged
+
+    private static MailboxFacts DataFile() => new() { IsExchange = false, InWindowsSearchScope = true, InTheIndex = true, HoldsItems = true };
+
+    private static MailboxFacts Exchange() => new()
+    {
+        IsExchange = true, IsCached = true, KeepsAllMail = true, ConnectionMode = 700, InWindowsSearchScope = true, InTheIndex = true, HoldsItems = true,
+    };
+
+    [Fact]
+    public void AnIndexedDataFile_AndAWholeConnectedExchangeMailbox_CanBeJudged()
+    {
+        Assert.Empty(MailboxReadiness.ObstaclesOf(DataFile()));
+        Assert.Empty(MailboxReadiness.ObstaclesOf(Exchange()));
+    }
+
+    public static TheoryData<string, MailboxObstacle> ExchangeObstacles() => new()
+    {
+        { "notCached", MailboxObstacle.NotKeptOnThisPc },
+        { "cachedUnknown", MailboxObstacle.NotKeptOnThisPc },
+        { "partly", MailboxObstacle.KeptOnlyPartly },
+        { "periodUnknown", MailboxObstacle.OfflinePeriodUnknown },
+        { "offline", MailboxObstacle.NotConnected },
+        { "disconnected", MailboxObstacle.NotConnected },
+        { "headers", MailboxObstacle.HeadersOnly },
+        { "connectionUnknown", MailboxObstacle.ConnectionUnknown },
+        { "noExchange", MailboxObstacle.ConnectionUnknown },
+        { "kindUnknown", MailboxObstacle.NotKeptOnThisPc },
+        { "outOfScope", MailboxObstacle.LeftOutOfWindowsSearch },
+        { "scopeUnknown", MailboxObstacle.WindowsSearchScopeUnknown },
+        { "notIndexed", MailboxObstacle.NotInTheIndex },
+        { "ambiguous", MailboxObstacle.SharesItsIndexStore },
+        { "walkCut", MailboxObstacle.FoldersNotAllRead },
+        { "notOpened", MailboxObstacle.NotOpened },
+    };
+
+    [Theory]
+    [MemberData(nameof(ExchangeObstacles))]
+    public void EachThingThatWouldMakeTheNumbersMeanNothing_IsAnObstacle_AndHasWords(string change, MailboxObstacle expected)
+    {
+        MailboxFacts facts = Exchange();
+        switch (change)
+        {
+            case "notCached": facts.IsCached = false; break;
+            case "cachedUnknown": facts.IsCached = null; break;
+            case "partly": facts.KeepsAllMail = false; break;
+            case "periodUnknown": facts.KeepsAllMail = null; break;
+            case "offline": facts.ConnectionMode = 200; break;
+            case "disconnected": facts.ConnectionMode = 400; break;
+            case "headers": facts.ConnectionMode = 500; break;
+            case "connectionUnknown": facts.ConnectionMode = null; break;
+            case "noExchange": facts.ConnectionMode = 0; break;
+            case "kindUnknown": facts.IsExchange = null; facts.IsCached = null; break;
+            case "outOfScope": facts.InWindowsSearchScope = false; break;
+            case "scopeUnknown": facts.InWindowsSearchScope = null; break;
+            case "notIndexed": facts.InTheIndex = false; break;
+            case "ambiguous": facts.SharesItsIndexStore = true; facts.InTheIndex = false; break;
+            case "walkCut": facts.FoldersAllRead = false; break;
+            case "notOpened": facts.Opened = false; break;
+        }
+
+        Assert.Equal(expected, Assert.Single(MailboxReadiness.ObstaclesOf(facts)));
+        Assert.Contains("'Sales'", MailboxReadiness.Describe(expected, "Sales"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADataFile_IsNotAskedTheExchangeQuestions_AndAnEmptyOneNeedsNoIndex()
+    {
+        MailboxFacts facts = DataFile();
+        facts.IsCached = null;
+        facts.ConnectionMode = 100;
+        Assert.Empty(MailboxReadiness.ObstaclesOf(facts));
+
+        facts.InTheIndex = false;
+        Assert.Equal(MailboxObstacle.NotInTheIndex, Assert.Single(MailboxReadiness.ObstaclesOf(facts)));
+        facts.HoldsItems = false;
+        Assert.Empty(MailboxReadiness.ObstaclesOf(facts));
+    }
+
+    // ================================================================ what Windows Search is doing
+
+    private static WindowsSearchReading Reading(int? status, long waiting = 0, int pausedReason = 0, long items = 100, int? patience = 60) => new()
+    {
+        Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = items,
+        Patience = patience.HasValue ? TimeSpan.FromSeconds(patience.Value) : null,
+    };
+
+    [Theory]
+    [InlineData(null, 0L, 0, WindowsSearchCondition.NoAnswer)]
+    [InlineData(0, 0L, 0, WindowsSearchCondition.Done)]
+    [InlineData(0, 3L, 0, WindowsSearchCondition.Working)]
+    [InlineData(2, 0L, 0, WindowsSearchCondition.Working)]
+    [InlineData(5, 0L, 0, WindowsSearchCondition.Working)]
+    [InlineData(6, 0L, 0, WindowsSearchCondition.Stopped)]
+    [InlineData(1, 9L, 0, WindowsSearchCondition.Stopped)]
+    [InlineData(1, 9L, 6, WindowsSearchCondition.Stopped)]
+    [InlineData(1, 9L, 9, WindowsSearchCondition.Stopped)]
+    [InlineData(1, 9L, 8, WindowsSearchCondition.Working)]
+    [InlineData(1, 9L, 2, WindowsSearchCondition.Working)]
+    public void OneReading_SaysWhatWindowsIsDoing(int? status, long waiting, int pausedReason, WindowsSearchCondition expected)
+    {
+        Assert.Equal(expected, WindowsSearchWatch.ConditionOf(Reading(status, waiting, pausedReason), TimeSpan.Zero));
+    }
+
+    private static readonly DateTime Start = new(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void AnIndexWhoseQueueOnlyGrows_IsStuck_OnceItsOwnPatienceHasPassed()
+    {
+        // The stuck index of 2026-12-23: processing notifications, not paused, and a queue that only grew.
+        WindowsSearchWatch watch = new();
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start, out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddSeconds(60), out _));
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(61), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromSeconds(61), standstill);
+    }
+
+    [Theory]
+    [InlineData(99L, 100L, 50L)]
+    [InlineData(100L, 101L, 50L)]
+    [InlineData(100L, 100L, 51L)]
+    public void AnythingThatMoves_StartsTheClockAgain(long waiting, long items, long mails)
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 100, items: 100), 50, Start, out _);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, waiting, items: items), mails, Start.AddHours(1), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.Zero, standstill);
+    }
+
+    [Fact]
+    public void AnIdleHour_IsNoStandstill_AndWithoutAPatienceNothingIsCalledStuck()
+    {
+        WindowsSearchWatch watch = new();
+        Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start, out _));
+        Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start.AddHours(1), out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 7), 50, Start.AddHours(1).AddSeconds(1), out _));
+
+        Assert.Equal(WindowsSearchCondition.Working, WindowsSearchWatch.ConditionOf(Reading(5, 7, patience: null), TimeSpan.FromDays(1)));
+    }
+}
