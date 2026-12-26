@@ -369,6 +369,26 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
+
+**What this is.** The maintainer's words, typed in the RegisterAI chat between 14:04 and 14:35, checked in that chat's own
+record. They replace his answer to Q251 (b), the 60 and 700 seconds OutlookAI writes for Codex.
+
+- **The calls.** *"I'd rather have outlookai and browserai not specify any speccific harness and just call registerai.
+  Registerai then registers everything it supports and reports it if there is any issue. If at a later date we add more
+  providers and harnesses to registerai I do not want to have to change the code of browserai or outlookai other than
+  including the latest registerai."* And: *"I want both browserai and outlookai to register the default registerai way (all
+  harnesses no specific timeouts) by default. Only if the user goes into the gui of either browserai or outlookai and there
+  specify a specific harness to be enabled/disabled do I want these apps to use the advanced registerai options to set
+  that."* And, on when: *"Message browserai and outlookai now to instruct them to change these calls now already."* A harness
+  is an AI program RegisterAI registers a mail server in; the next one is DeepSeek Harness.
+- **Slow calls.** *"instruct outlookai to make everything either fast or async for slow calls so they become fast as well."*
+  The strictest harness gives up on a call after 60 seconds. How it is built is a question to him first.
+- **Decided on his behalf.** The new calls stay on their own branch until RegisterAI 1.0.0 is out, because 0.4.0, which master
+  carries, refuses a call without an app's name. The calls, the end of the time limits, the fast tool calls and the pin go
+  into one release. An app a person switched off is left out by naming the others, in one place in the code, until RegisterAI
+  can leave one out by itself (his plan for an `--except-harness`).
+
 ### 2026-12-26, later that night - Q261 to Q263, the pane's Claude, and Q223 tried on Office 2021
 
 **What this is.** The maintainer's answers and orders between about 02:00 and 03:00, his words quoted word for word.
