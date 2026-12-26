@@ -5,7 +5,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the Phase-3 tool surface (show-me + exhaustive): argument
+/// T3 CI-safe slice of the Phase-3 tool surface (show-me): argument
 /// validation reaches the caller as structured error JSON over real stdio MCP, without
 /// Outlook or an index. The full golden-shape pass over live data is in
 /// <see cref="Phase3LiveMcpToolShapeTests"/> (Category=Live).
@@ -116,37 +116,5 @@ public sealed class Phase3CiToolShapeTests
         {
             Assert.Contains(value, scopeDescription!, StringComparison.Ordinal);
         }
-    }
-
-    [Fact]
-    public async Task Search_ExhaustiveWithStoreButNoBound_ReturnsStructuredErrorJson()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("search", new
-        {
-            query = "anything",
-            exhaustive = true,
-            store_id = TestFolders.StoreId("someone@example.com"),
-        });
-
-        JsonElement error = result.GetProperty("error");
-        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("bound", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task Search_ExhaustiveWithRecipientFilter_ReturnsStructuredErrorJson()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("search", new
-        {
-            exhaustive = true,
-            folder_id = TestFolders.FolderId("someone@example.com", "Inbox"),
-            to = "someone",
-        });
-
-        Assert.Equal("InvalidArgument", result.GetProperty("error").GetProperty("type").GetString());
     }
 }

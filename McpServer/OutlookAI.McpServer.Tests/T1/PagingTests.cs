@@ -6,10 +6,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// T1 for the paging every tool shares (Q119, 2026-10-03, <c>Core/Services/Paging.cs</c>): the offset
-/// window <c>list_folders</c> and <c>read</c> cut their pages with, the fingerprint <c>search</c> and
-/// <c>audit_log</c> bind a continuation to, and the stateless token <c>audit_log</c> hands out. The tools'
+/// window <c>list_folders</c> and <c>read</c> cut their pages with, the fingerprint <c>audit_log</c>
+/// binds a continuation to, and the stateless token it hands out. The tools'
 /// own contracts are pinned where they always were (<c>FolderWalkReportingTests</c>,
-/// <c>PayloadDisciplineTests</c>, <c>BodyCacheTests</c>, <c>ResumableScanTests</c>, <c>AuditLogToolTests</c>);
+/// <c>PayloadDisciplineTests</c>, <c>BodyCacheTests</c>, <c>AuditLogToolTests</c>);
 /// this pins the shared rules under them.
 /// </summary>
 public sealed class PagingTests
@@ -75,21 +75,6 @@ public sealed class PagingTests
             PagingFingerprint.DifferingArguments(PagingFingerprint.Compact(before), PagingFingerprint.Compact(after)));
         Assert.DoesNotContain("send", PagingFingerprint.Compact(before), StringComparison.Ordinal);
         Assert.Contains("entry_id=0", PagingFingerprint.Compact(before), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void SearchsFingerprint_IsBuiltByTheSharedBuilder_InItsOldShape()
-    {
-        // ExhaustiveScanCursors now delegates; the canonical text is what it always was.
-        // The store and the folder enter it as the IDs the caller passed, canonically spelled (Q131-Q136).
-        string storeId = TestFolders.StoreId("s");
-        string folderId = TestFolders.FolderId("s", "Inbox");
-        string fingerprint = ExhaustiveScanCursors.FingerprintOf(
-            new SearchRequest { StoreId = storeId.ToLowerInvariant(), FolderId = folderId }, new[] { "t" });
-        Assert.StartsWith("terms=1|1|t\nsearchIn=1|", fingerprint, StringComparison.Ordinal);
-        Assert.Contains(
-            "\nstore=1|" + storeId + "\nfolder=1|" + folderId + "\nincludeSubfolders=1|1\nafter=0\n", fingerprint, StringComparison.Ordinal);
     }
 
     // ================================================================== the stateless token

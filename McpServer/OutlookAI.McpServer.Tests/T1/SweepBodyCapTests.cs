@@ -416,8 +416,8 @@ public sealed class SweepBodyCapTests
     [Trait("TimeZone", "Machine")]
     public void ALiveHitPrintsItsFolder_AsAnIndexHitDoes_TheWholePath_AndItsOwnNameOnlyWhenThePathIsUnknown()
     {
-        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep, the
-        // exhaustive scan or the conversation walk printed only its folder's own name - "Projects" for mail an
+        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep or
+        // the conversation walk printed only its folder's own name - "Projects" for mail an
         // index hit shows as "Inbox/Projects". The producer hands up the path its walk knows (or read's
         // reading of Outlook's FolderPath); a hit shows the folder's own name only when no path came with it.
         ComMailBrief withPath = new ComMailBrief(

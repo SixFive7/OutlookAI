@@ -148,7 +148,7 @@ public sealed class UnindexedStoreReportingTests
     {
         // Outlook answered for the store list and then threw on the sweep itself - a timeout
         // or a COM fault mid-walk. "The sweep failed" does not make "the index has nothing
-        // for this store" go away, and the remedy differs: retry versus exhaustive:true.
+        // for this store" go away, and the remedy differs: retry versus having the store indexed.
         using MailService service = Service(AliceMailbox.OnlyAliceIndexed(), FailingSweep);
 
         SearchOutcome outcome = service.Search(Request());

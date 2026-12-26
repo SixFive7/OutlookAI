@@ -3,8 +3,8 @@ using OutlookAI.RemediationTools;
 
 /// <summary>
 /// Operator console for the SYNTHETIC MEASUREMENT CORPUS and the test guests' fixture populations.
-/// Its commands build, check, age and remove them in a local .pst, which is how the freshness-sweep
-/// and exhaustive-scan budgets get measured against known volume instead of modelled (see
+/// Its commands build, check, age and remove them in a local .pst, which is how the freshness sweep's
+/// budget gets measured against known volume instead of modelled (see
 /// Docs/corpus-measurement-plan.md), and how a test guest's hub, bystander and identity stores get
 /// their curated contents (Docs/live-tier-on-the-vm.md section 3b). It is not part of the product:
 /// the shipped MCP server keeps zero delete tools.

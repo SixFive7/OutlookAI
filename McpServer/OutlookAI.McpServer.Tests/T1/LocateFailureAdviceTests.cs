@@ -19,7 +19,7 @@ public sealed class LocateFailureAdviceTests
 
         Assert.Contains("no longer exists in Outlook", message, StringComparison.Ordinal);
         Assert.Contains("stale index row", message, StringComparison.Ordinal);
-        Assert.Contains("exhaustive:true", message, StringComparison.Ordinal);
+        Assert.Contains("Ignore this hit", message, StringComparison.Ordinal);
         Assert.Contains("url:FolderNotFound", message, StringComparison.Ordinal);
         Assert.DoesNotContain("may have moved", message, StringComparison.Ordinal);
     }
@@ -59,7 +59,7 @@ public sealed class LocateFailureAdviceTests
         {
             string message = LocateFailureAdvice.Describe(token);
             Assert.Contains("could not be opened in Outlook", message, StringComparison.Ordinal);
-            Assert.Contains("exhaustive:true", message, StringComparison.Ordinal);
+            Assert.Contains("look for the mail in Outlook", message, StringComparison.Ordinal);
         }
 
         Assert.Contains("(unknown)", LocateFailureAdvice.Describe(null), StringComparison.Ordinal);
