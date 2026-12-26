@@ -117,7 +117,7 @@ function Remove-RunPath {
 # the build VM has no git.
 $RunCopyGit = {
     param([string[]] $GitArguments)
-    $text = (@(Invoke-NativeCommand { & git @GitArguments 2>&1 }) | Out-String).Trim()
+    $text = (@(Invoke-NativeCommand { & git -c core.longpaths=true @GitArguments 2>&1 }) | Out-String).Trim()
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
 }
 
@@ -131,8 +131,9 @@ function Remove-RunTree {
     if (-not [System.IO.File]::Exists((Get-LongPath $marker))) { Remove-RunPath -Path $Tree -Tally $Tally; return }
     $status = & $Git @('--no-optional-locks', '-C', $Tree, 'status', '--porcelain')
     if ($status.ExitCode -ne 0) { $Tally.Left.Add("$Tree - git cannot say whether it holds work: $($status.Text)"); return }
-    # A file that is only missing is no work: a removal that was stopped half-way leaves those.
-    $changes = @(([string]$status.Text) -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^\s?D\s' })
+    # Only the lines that name a change, not git's warnings beside them; and a file that is only missing is no
+    # work: a removal that was stopped half-way leaves those.
+    $changes = @(([string]$status.Text) -split "`r?`n" | Where-Object { $_ -cmatch '^[ MTADRCU?]{1,2} \S' -and $_ -cnotmatch '^\s?D\s' })
     if ($changes.Count -gt 0) { $Tally.Left.Add("$Tree - it holds $($changes.Count) change(s) no commit has"); return }
     $holder = & $Git @('-C', $Tree, 'for-each-ref', '--contains', 'HEAD', '--count=1', '--format=%(refname)', 'refs/heads', 'refs/tags', 'refs/remotes')
     if ($holder.ExitCode -ne 0) { $Tally.Left.Add("$Tree - git cannot say whether a branch holds its commit: $($holder.Text)"); return }

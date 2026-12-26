@@ -183,9 +183,9 @@ function Invoke-SelfTest {
         $script:gitSays = @{ 'status' = [pscustomobject]@{ ExitCode = 0; Text = " M src/a.cs`n?? src/b.cs" } }
         $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit
         Assert-SelfTestEqual 'one with a change no commit has is left, and reported' @($true, $true) @((Test-Path -LiteralPath (Join-Path $dir 'tree\src\a.cs')), $t.Left[0].EndsWith('it holds 2 change(s) no commit has'))
-        $script:gitSays = @{ 'status' = [pscustomobject]@{ ExitCode = 0; Text = 'D src/b.cs' } }
+        $script:gitSays = @{ 'status' = [pscustomobject]@{ ExitCode = 0; Text = "D src/b.cs`nwarning: could not open directory 'obj/'" } }
         [void](Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit)
-        Assert-SelfTestEqual 'one that only misses files goes' $false (Test-Path -LiteralPath (Join-Path $dir 'tree'))
+        Assert-SelfTestEqual 'one that only misses files goes, whatever git warns of' $false (Test-Path -LiteralPath (Join-Path $dir 'tree'))
         $dir = New-TestTree '20261226-030003-aaaaaaaaaaaa'
         $script:gitSays = @{ 'for-each-ref' = $ok }
         [void](Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit)
