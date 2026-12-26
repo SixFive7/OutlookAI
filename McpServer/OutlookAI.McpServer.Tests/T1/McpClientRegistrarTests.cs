@@ -123,6 +123,20 @@ public sealed class McpClientRegistrarTests
         Assert.True(error == null || report.Detail.Contains(error, StringComparison.Ordinal), report.Detail);
     }
 
+    /// <summary>RegisterAI's own sentence about a file it could not read names the app, and stands alone; one that does not gets the app's name before it.</summary>
+    [Theory]
+    [InlineData("What Lumen Nine has registered is not known: it cannot read line 2 of its file.", "What Lumen Nine has registered is not known: it cannot read line 2 of its file.")]
+    [InlineData("It is not TOML.", "What Lumen Nine has registered is not known. It is not TOML.")]
+    [InlineData(null, "What Lumen Nine has registered is not known.")]
+    public void AnUnreadableAppIsNamedOnce(string? error, string said)
+    {
+        RegisterAiResult result = Result("refused-unreadable", Entry("unreadable"), error);
+
+        Assert.Equal(said, McpClientRegistrar.RegistrationReport(McpClientPass.Launch, result, Now).Detail);
+        Assert.Equal(said, McpClientRegistrar.RemovalReport(McpClientPass.Uninstall, result, Now).Detail);
+        Assert.Equal(said, McpClientRegistrar.Describe(result, true));
+    }
+
     // ===== What an app holds, for the window =====
 
     [Theory]

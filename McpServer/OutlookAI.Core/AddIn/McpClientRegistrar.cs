@@ -485,10 +485,15 @@ namespace OutlookAI.Core.AddIn
             return result.Path == null && (result.After.State == "absent" || result.After.State == "unknown");
         }
 
-        /// <summary>That what an app holds could not be read: RegisterAI's error says it, with the file and the place in it.</summary>
+        /// <summary>
+        /// That what an app holds could not be read. RegisterAI's error says it with the app, the file and the place in
+        /// it, and is then not said twice; one that does not name the app gets this sentence before it.
+        /// </summary>
         private static string Unreadable(RegisterAiResult result)
         {
-            return string.IsNullOrWhiteSpace(result.Error) ? "What " + result.Name + " has registered is not known." : "";
+            return result.Error != null && result.Error.IndexOf(result.Name, StringComparison.Ordinal) >= 0
+                ? ""
+                : "What " + result.Name + " has registered is not known.";
         }
 
         private static string Foreign(RegisterAiResult result)
