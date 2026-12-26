@@ -91,18 +91,18 @@
 - [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
   an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
   `McpClientDefaults.CodexToolTimeoutSeconds`), and at its limit cancels the call at the server and hands
-  the model an error (RegisterAI's README). 700 s covers the longest single wait one call has - a full
-  scan's 615 s deadline after waiting behind a start of the helper that talks to Outlook and starting it
-  again, 675 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
+  the model an error (RegisterAI's README). 700 s covers the longest single wait one call has - the
+  check of recent mail's 600 s after waiting behind a start of the helper that talks to Outlook and
+  starting it again, 660 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
   on 2026-12-21, not measured: with every wait at its limit 14 of the 24 tools can pass 700 s, the worst
   `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index; and
   one fallback path of the index, the ADO one, has no limit of its own. Wanted: one deadline per call,
   about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
   takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
-  start and the start lock out of it, each index statement the smaller of 60 s and the rest, the scan's and
-  the sweep's work budgets cut at their start, and `move_mail` and `archive_mail` handed the rest. Not
+  start and the start lock out of it, each index statement the smaller of 60 s and the rest, the
+  sweep's work budget cut at its start, and `move_mail` and `archive_mail` handed the rest. Not
   checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
-  model's retry then does. Tied to Q253's design, which sets the scan's own deadline; T1
+  model's retry then does. T1
   `McpClientSettingsTests` fails when one of those budgets passes 700 s.
 
 - [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
@@ -114,17 +114,6 @@
   is held to its version, by that script's self-test against `$RegisterAiVersion`. Wanted: the build
   reads each listed package's version from what it restored (`project.assets.json`) and refuses a list
   that names another.
-
-- [ ] **A full scan reads the store itself, on every store, and a scan that outlasts a client's time
-  limit still ends well** (Q253 (a), decided by the maintainer 2026-12-21; `Docs/completeness-gaps.md`,
-  F6). The store's own matching took 5 to 9 minutes on a folder of 88,037 items. Measured first:
-  whether the match over one folder is one blocking Outlook call, whether Outlook stays usable
-  meanwhile, and whether an Extended MAPI restriction in the server's own process avoids that. The
-  limits it has to live with: OutlookAI's own 600 s of work per scan; Codex, 300 s per call by default,
-  a total that progress notices do not extend; Claude Code, 30 minutes without an answer or a progress
-  notice on stdio, by its documentation. First, by his word the same morning: whether a scan can run as a
-  background job (an MCP task) in Claude Code and in the ChatGPT app's agent, and whether Outlook stops
-  answering during a scan; then Q253 goes back to him. Stream K2.
 
 - [ ] **Decide whether `send` refuses a draft that lies in Deleted Items, which it would send
   today** (found 2026-12-21 by stream T, beside Q257; read in the code, not tried on a guest).
@@ -817,14 +806,12 @@
         statement on a saturated indexer legitimately takes", and no such measurement exists.
   - [ ] **`T3/McpStdioClient` still has one budget for a whole session.** One
         `CancellationTokenSource` bounds every read and write for the client's lifetime, so it
-        is a session budget masquerading as a per-call one. The exhaustive-scan live test now
-        passes an explicitly derived budget, which is the case that would have broken first;
-        the general split (session budget plus a per-`RoundTripAsync` budget, both named)
+        is a session budget masquerading as a per-call one. The general split (session budget plus a per-`RoundTripAsync` budget, both named)
         is still open. Raising the DEFAULT is deliberately not the fix - it is the non-live
         run's only safety net against a hung stdio test, and the build VM gives a whole run 60
         minutes (Testbed/host/Invoke-TestsOnBuildVm.ps1 -RunTimeoutMinutes).
   - [ ] **Claude Code's 30-minute stdio idle abort is now the nearest client-side limit, and
-        nobody owns it.** A 600 s exhaustive scan is 600 s of complete silence on the pipe -
+        nobody owns it.** A 600 s check of recent mail is 600 s of complete silence on the pipe -
         this server sends no progress notifications. It fits (600 s < 1800 s idle < the
         ~27.8 h per-call hard ceiling), but the idle limit is a client default nobody here
         chose, no test watches it, and a user who sets a per-server `timeout` in `.mcp.json`
@@ -1108,9 +1095,8 @@
   because its size is driven by MAIL VOLUME rather than by one mail, and because its bodies are
   never shown, so a cut there costs matching rather than reading.
 
-  **The other two frames that carry mail were checked and need nothing.** `ExhaustiveScan` and the
-  `thread` walk both snapshot briefs with `includeBody: false` - the exhaustive tier matches
-  server-side through DASL and the thread walk needs no body at all - so the sweep is the only
+  **The other frame that carries mail was checked and needs nothing.** The
+  `thread` walk snapshots briefs with `includeBody: false`, because it needs no body at all - so the sweep is the only
   frame in this server that ever carried body text in bulk.
 
   **MEASURED 2026-08-18 on the real 5-store profile, with that high-water mark** (read-only:
@@ -1169,8 +1155,8 @@
   boundary - and it is the only other instance the audit found.
 
   **How likely is it?** Low - `McpServer/Docs/com-host.md` calls 64 MB "far above any real payload" and a
-  `read` returns ~0.5 MB. The candidates are `SweepFoldersNewerThan(includeBodies: true)` and
-  `ExhaustiveScan` over a large window. That "low" is still a derivation rather than an
+  `read` returns ~0.5 MB. The candidate is `SweepFoldersNewerThan(includeBodies: true)`
+  over a large window. That "low" is still a derivation rather than an
   observation; the high-water mark now accumulating in `outlook_health` is what will replace it,
   and until an install has been read it says nothing on its own.
 
@@ -1291,7 +1277,7 @@
     that sum fits inside `ComOperationBudgets.OperationDeadlineMs` (120 s). (That test is now
     `...FitsTheFreshnessDeadline` and names the sweep's own class - see the RESOLVED row below.) At 180 s the sum is
     195 s and that test fails before anything reaches a mailbox. Anything above roughly 105 s moves
-    the operation deadline too, and with it the child work budget and `ExhaustiveTimeBudgetMs`. Decide
+    the operation deadline too, and with it the child work budget. Decide
     the shape of that change before measuring, so the measurement is aimed at the right question.
 
 - [ ] **Verify the three folder-walk reporting fixes against a live profile - the COM half none of them can reach from T1.**
@@ -1360,18 +1346,6 @@
   returned no rows", which costs two TOP-1 statements per folder-scoped search that the index did
   not answer. It was accepted on the standing rule that completeness outranks speed, so the number
   is worth having rather than worth acting on.
-
-- [ ] **Verify the exhaustive scan's depth guard against a live profile - the half of F4 that T1 cannot reach.**
-  F4 was closed on 2026-08-18 and is pinned by T1 `ScanDepthAndSweepScopeTests` end to end from
-  `ComExhaustiveResult` to the payload, plus the process-boundary round trip in
-  `ComHostProtocolTests`. What no test executes is the guard itself: `if (depth > FolderWalkDepthGuard)`
-  needs a folder tree more than 64 levels deep, which no CI runner and no real mailbox has. The same
-  shape as H2's `sortApplied`, and the same cheap substitute applies - a temporary build with the
-  guard lowered to 2 or 3, then one read-only `exhaustive: true` search of a store with any nesting
-  at all, confirming `exhaustive.depthLimitReached: true`, `depth_limit` in
-  `exhaustive.coverageGaps`, `freshness: "partial"`, `degraded: true`, and an advice sentence
-  naming the guard's value. Worth pairing with the lowered-cap build the G3/G4 item above already
-  asks for; both are read-only and neither needs a mailbox write.
 
 - [ ] **Add the second PST to the test VM - it is what makes the count tripwire mean anything
       there.** The tripwire exempts the hub store, so a machine whose only store IS the hub gives
@@ -1543,7 +1517,7 @@
         tools, `move_mail` and the show-me tools all have a refusal that fires before any COM
         work, which is what the protocol-only half of T3 is built on - so they cannot be
         blanket-guarded, and a future test that calls one with arguments that DO reach Outlook
-        would not be caught. A bounded exhaustive `search` is the realistic case.
+        would not be caught. An ordinary `search` is the realistic case.
 
 - [ ] **`corpus-reindex` → `corpus-teardown` silently loses rows whenever two scan rows share an
       ordinal.** Found 2026-09-16 while establishing what the census's duplicate-ordinal fault is

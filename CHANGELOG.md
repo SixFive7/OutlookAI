@@ -38,7 +38,8 @@ send.
 Most of the changes since v3.1.0.325 are in that server. When it cannot finish something, it now
 says what it did and whether your mail changed. It works on POP3, IMAP and local data-file (.pst)
 mailboxes without creating folders in them, and it no longer hangs when Outlook stops answering. The
-assistant can now read OutlookAI's audit log and continue an exhaustive search where it stopped.
+assistant can now read OutlookAI's audit log. The slow full scan of a mailbox (`exhaustive`) is gone:
+a mailbox Windows Search has not indexed is now named as one that cannot be searched in full.
 
 In the add-in, OutlookAI Settings has tabs, and you can edit every prompt and quick button. You can
 also pick the Claude model, check for updates yourself, and see and change Outlook's Cached Mode
@@ -79,10 +80,10 @@ published under the MIT License and stay under it.
   server and hands the model an error. OutlookAI writes both at every registration, through
   RegisterAI 0.4.0's `--codex-startup-timeout` and `--codex-tool-timeout`, as floors: only where the
   entry holds less or nothing, so a higher value set by hand stays. The 700 s cover the longest
-  single wait one call has, 675 s: a full scan's 615 s deadline after waiting behind a start of the
-  helper that talks to Outlook and starting it again. They do not cover a whole call whose every
+  single wait one call has, 660 s: the 600 s of a check of recent mail after waiting behind a start
+  of the helper that talks to Outlook and starting it again. They do not cover a whole call whose every
   wait runs to its limit, when 14 of the 24 tools can pass them (read from the code, not measured);
-  one deadline per call in the server is in `TODO.md`, tied to Q253's design. The server answered
+  one deadline per call in the server is in `TODO.md`. The server answered
   `initialize` in 0.42 to 0.45 s warm on the build VM and in 3.1 s the first time, so 60 s leaves a
   slow PC's first start room. A setting a register could not write, in a `config.toml` Codex cannot
   write say, is remembered with the RegisterAI and the app it was tried with, and an Outlook start
@@ -281,29 +282,6 @@ published under the MIT License and stay under it.
   reporting failed) or "unknown" (nobody can say; look before repeating the call). It is the only
   way to state the middle case at all: a move that succeeded and could not be written to the audit
   log was being reported as a move that failed, because the only field available was a yes/no.
-
-- ✨ **An exhaustive search can be continued where it stopped.**
-  That mode reads your folders through Outlook directly, and it stops when it hits its ten-minute
-  allowance or its hundred-result limit - on a real mailbox with a 110,000-item archive it reached
-  three folders out of thirty-two before the clock ran out. Until now the answer said so honestly
-  and there was nothing you could do about it: raising the result limit is capped, and running the
-  same search again re-walks the same folders and stops in the same place. Every scan that stops
-  early now hands back a short continuation handle; passing it back to the same search picks up
-  exactly where it left off, and you repeat that until the handle stops coming, which is the signal
-  that the whole scope really was covered. It is not a shortcut: each page is still reported as
-  incomplete, because the page in your hand is not the whole answer.
-
-- ✨ **A continued scan reports how far it has got in terms you can act on without the handle.**
-  It reports which folder it stops in, how many folders of the total are finished, how many results
-  the whole chain has returned so far, and the date it will resume from. If the handle expires or
-  the server restarts, that is enough to carry on by hand with the ordinary folder and date
-  arguments, so nothing already paid for is thrown away.
-
-- ✨ **A continued scan tells you when the folder tree moved underneath it between pages.**
-  That covers folders added, renamed, moved or deleted. Folders that appeared are scanned rather
-  than skipped, folders that left had already been covered, and the one case that really does lose
-  mail, the folder the scan was part-way through disappearing, is named as such instead of passing
-  silently.
 
 - ✨ **The breadth of the new-mail check is a plain value an assistant can act on.**
   Unless you name a folder, the check covers Inbox, Sent Items, Deleted Items and Junk Email only,
@@ -674,23 +652,6 @@ published under the MIT License and stay under it.
   the install folder ran left that file and its folders behind, and one while Codex did not answer
   left Codex's entry; both are in `TODO.md`.
 
-- ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
-  `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
-  store for a word only those mails carry, two at a time: once with no restart, as a control, and once
-  restarting Outlook after the first and the third page. Each page after a restart must carry on the
-  chain in the folder it stopped in, and each pass must hold what one unpaged scan holds, each mail
-  once. Only Outlook can show that the long-term ids the scan keys on survive a restart, which was
-  fixed on 2026-11-18, and the test's first run on the Exchange test machine is what found the two
-  paging faults fixed under Fixed (Q229). It needs a cached Exchange mailbox, so it runs on the
-  Exchange test machine alone, in its write selection. It writes in the test account only, and the
-  tested sweep deletes every copy, Inbox and Sent Items, before it ends; it never scans or writes the
-  bystander mailbox. It then runs the suite's artifact sweep, because it runs after the suites that
-  sweep, so a run of it alone proves that the run left no tagged item in any store; in the bystander
-  mailbox that sweep only counts. A T1 test,
-  `TheScanAcrossARestartRestartsOutlookOnlyThroughTheSharedHelper`, holds it to the shared restart,
-  `LiveOutlookRestart.Restart`, with no close, quit or start of Outlook of its own; that test was
-  lost when this one was brought onto master, and is back since 2026-12-16.
-
 - ✅ **The folder-ID probe can start Outlook with no window, and read while the network is cut.**
   Decided on the maintainer's behalf on 2026-11-30 (Q216 (5)): the folder-ID probe,
   `Measure-FolderIdResolution.ps1`, can now start Outlook itself with no window, as the MCP server
@@ -737,15 +698,12 @@ published under the MIT License and stay under it.
   in `T2/LiveFolderNameEncodingTests` make five such folders and a trailing-space folder inside a
   trailing-space folder, the case whose test the October follow-up wrote and never ran. One searches
   each folder by its ID through the index, with and without subfolders, and records which way the
-  search found the folder; the other needs no index and checks that list_folders, find_folder, read,
-  a full scan and a move and its undo all print the folder as its names joined by `/`, with its ID
+  search found the folder; the other needs no index and checks that list_folders, find_folder, read
+  and a move and its undo all print the folder as its names joined by `/`, with its ID
   beside it. T1 `FolderIdToolTests` pins the scope built from such a folder's own index row. Carried
   over onto folder IDs from branch `q99-name-encoding-followup`. Both passed on master's code on
   2026-12-15, the index half on the indexed test machine and the other on both kinds; every folder
-  was found by its own index row, the nested one included (runbook section 8 item 30). A later run
-  on the indexed machine found no item through the full scan, which there matches terms through
-  Outlook's own index and sees a just-filed item only once Outlook has indexed it, so the test asks
-  the full scan again for up to three minutes and records its engine and its wait.
+  was found by its own index row, the nested one included (runbook section 8 item 30).
 
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
@@ -1634,16 +1592,15 @@ published under the MIT License and stay under it.
   button that adds the server to one project's `.mcp.json` works as before.
 
 - 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
-  Hits found by the check of recent mail, by a full scan (`exhaustive`) and by a conversation walk
-  (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
+  Hits found by the check of recent mail and by a conversation walk (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
   and `read` show as `Inbox/Projects`. They show the folder's names from the top of the mail file
-  joined by `/` now. The scan and the check read the path from the folders they walk, once a folder
+  joined by `/` now. The check reads the path from the folders it walks, once a folder
   and never once a mail; the check of the default folders and the conversation walk read it from
   Outlook's own folder path, as `read` does. A folder whose path could not be read is still shown by
   its own name, and `folderId` beside it stays the folder's address. Carried over from the October
   follow-up on folder names (branch `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and
   `ComHostProtocolTests` pin it. On the unindexed test machine on 2026-12-15, the check of recent mail
-  and a full scan each gave six folders with a `/` or a space at the ends of their names by their
+  gave six folders with a `/` or a space at the ends of their names by their
   whole paths (runbook section 8 item 30).
 
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
@@ -2080,7 +2037,7 @@ published under the MIT License and stay under it.
   parsing let take a space inside a byte, refuses one now, as the store id's reader did: all three
   of its sources are Outlook's own `ConversationIndex` property, which Outlook writes as two digits
   a byte with nothing between them. Three checks of hexadecimal digits that stage S6 had missed -
-  in a profile section's registry key, a resumable search's token and the audit log's reading of a
+  in a profile section's registry key and the audit log's reading of a
   CRC - use `Hex` too, and the COM session reads a binary value that comes as an array of
   single bytes in one place, where it had two copies. What stays is .NET's own formatting and
   parsing of a number in a message or an escape, such as an HRESULT, a character's code or a store
@@ -2088,13 +2045,13 @@ published under the MIT License and stay under it.
 
 - ♻️ **The mail server keeps one copy of what it had written two to five times over (Q154).**
   The code-sharing refactor's stage S6 folds the server's own repetition that the survey of
-  2026-11-17 found, its groups S01 to S14. The index search and the exhaustive scan check a search
-  term through one rule, `SearchTermRules`, where each had a copy that differed only in how it
-  refused a bare `*`: both now say "Bare '*' is not a valid term." The index search renders its
-  dates with the exhaustive scan's `DaslDateLiteral`, the same format and the same rule for a local
+  2026-11-17 found, its groups S01 to S14. A search term is checked
+  through one rule, `SearchTermRules`, where there were two copies that differed only in how they
+  refused a bare `*`: it is now "Bare '*' is not a valid term." The index search renders its
+  dates with the sweep's `DaslDateLiteral`, the same format and the same rule for a local
   time. Hexadecimal digits are checked in one place, `Hex`, in the add-in's part of OutlookAI.Core,
   where the add-in's editor of `~/.claude.json` finds it too; the five copies differed in what they
-  made of an empty string, and each caller now says. The send confirmations, the resumable searches
+  made of an empty string, and each caller now says. The send confirmations
   and the update_draft intents make their random tokens with `Hex.NewRandom` and list their expired
   entries with `ExpiringEntries`, where each had its own copy of both. Everything that lives under
   `%LOCALAPPDATA%\OutlookAI` - the audit log, the session registry, Outlook's start log, attachment
@@ -2388,10 +2345,10 @@ published under the MIT License and stay under it.
   replaces the narrower one `PromptLintTests` kept), the setter of a stand-in's out parameter
   (`ProxyArgs`), settings naming only the hub (`HubOnlyLiveSettings`), a PST store's EntryID
   (`TestFolders.PstStoreEntryId`) and the checks of an over-long subject's refusal, which an
-  in-process and a stdio test each wrote out (`DraftRefusals`). Six suites around the sweep and the
-  exhaustive scan spelled out the same one-mailbox profile - its SID, store, index prefix and
-  frontier - and three of them its mail, its sweep, an exhaustive search of its Inbox and a session
-  that answers the store list, the sweep and the scan as well: `AliceMailbox` holds it once, and
+  in-process and a stdio test each wrote out (`DraftRefusals`). Six suites around the sweep
+  spelled out the same one-mailbox profile - its SID, store, index prefix and
+  frontier - and three of them its mail, its sweep and a session
+  that answers the store list and the sweep as well: `AliceMailbox` holds it once, and
   `ThreadWalks` the conversation walks three thread suites each built. Six more suites take that
   SID, store, prefix and frontier from `AliceMailbox`, where they spelled them out, five of them
   with the index that holds the store alone and the one that holds none, which four and three of
@@ -2402,7 +2359,7 @@ published under the MIT License and stay under it.
   its list. The suite's eighteen stand-ins for the COM session are two: eleven that answered the
   same members - the profile's name, its stores, a folder's description and, all but one, the
   freshness sweep - three of them word for word, are one `StandInSession`, on which a test scripts
-  any other member it needs, such as the exhaustive scan, an item read, a conversation walk or the
+  any other member it needs, such as an item read, a conversation walk or the
   folder lists; and seven that handed every call to a fake of the test's own, three of them giving
   each unanswered out argument and result its default, are one `ForwardingSession`. The live tier
   went the same way. Its test tag is spelled once, in `LiveOutlookTestMailer.TagText`, which the
@@ -2528,23 +2485,6 @@ published under the MIT License and stay under it.
   mailboxes keep their current matching - by number, or else by name - until it has been measured on
   an Exchange test machine.
 
-- 🔧 **An exhaustive search walks folders in a stated order, the one the folder listing promises.**
-  Outlook does not define what order it hands folders back in, so a search that stopped part-way
-  through was missing whole folders chosen at random - and stopping in a reproducible place is what
-  makes continuing from it mean anything.
-
-- 🔧 **An exhaustive search says which limit stopped it, because the two need different answers.**
-  Running out of time means continuing is the only route to the rest; running out of result slots
-  means continuing works but narrowing the folder or date range is cheaper. Both could be true at
-  once and the answer never distinguished them, so half the advice an assistant gave about it was
-  the wrong half.
-
-- 🔧 **A continuation whose search has changed is refused, and no longer answers a different question.**
-  Change the terms, the account, the folder, a date bound or a filter and the call is refused with
-  the changed argument named; the page size may still differ from page to page. A handle that has
-  expired, been superseded by a later page, or was never issued by this server each get their own
-  explanation and their own way back.
-
 - 🔧 **The check for new mail reports a refused sort apart from an unavailable column.**
   The two failures were caught together, so the flag that decides whether "the oldest mail is what
   is missing" is true could not say which had happened. They are now told apart and counted, which
@@ -2556,19 +2496,13 @@ published under the MIT License and stay under it.
 
 - 🔧 **Outlook gets far more time to answer, so slow work finishes instead of failing.**
   Every mail operation now has minutes rather than seconds: a search of your whole mailbox can spend
-  up to a minute in Windows Search and ten minutes checking Outlook for new mail, an exhaustive scan
-  can run for ten minutes, and an ordinary operation has five minutes before the connection to
+  up to a minute in Windows Search and ten minutes checking Outlook for new mail, and an ordinary operation has five minutes before the connection to
   Outlook is considered stuck. The reason is measured, not guessed - on a mailbox of this size one
   ordinary check for new mail across five accounts takes about a minute, which the previous
   thirty-second limit could not hold, so it failed on real searches and restarted the connection to
   Outlook every time. Slower answers are the deliberate trade: when you ask an assistant to do this
   work you are not sitting watching it, and a complete answer that took two minutes beats a partial
   one that took ten seconds.
-
-- 🔧 **An exhaustive search has a time limit of its own, without slowing down everything else.**
-  It used to share one limit with every other operation, so giving the scan ten minutes would also
-  have meant waiting ten minutes to notice that Outlook had stopped responding to a simple read. The
-  scan now has a limit of its own, and everything else keeps a much shorter one.
 
 - 🔧 **The check for new mail may run for ten minutes, up from three, without slowing down anything else.**
   That check is the part of every search that asks Outlook directly about mail too new to be
@@ -2581,13 +2515,6 @@ published under the MIT License and stay under it.
   present, so it described the wrong work; ten minutes is a deliberate ceiling until the real cost
   has been measured, on the principle that a complete answer you waited for beats a fast answer with
   holes in it.
-
-- 🔧 **An exhaustive search explains why it returned two results and still said there were more.**
-  That mode stops after a fixed number of matching mails, and any `from`, unread or has-attachments
-  filter you passed is applied afterwards - so a scan can stop at 25 candidates, discard 24 of them,
-  and hand back one result while thousands more match further on. The answer now says the limit
-  counted candidates rather than results, how many were discarded, and that the way to narrow it is
-  a tighter folder or date bound rather than a filter that runs after the limit.
 
 - 🔧 **Index freshness is reported for the worst account, not just the newest moment anything was indexed.**
   On a profile where one account lags hours behind another, the single figure hid exactly the
@@ -2651,13 +2578,9 @@ published under the MIT License and stay under it.
   instantly. In this state a search returns your indexed mail in a fraction of a second, and tells
   you the live check was skipped.
 
-- 🔧 **Each of the three search paths says what "search the body" means for it.**
+- 🔧 **Each of the two search paths says what "search the body" means for it.**
   The index covers the body plus the text inside attachments; the live check for new mail reads the
-  body as Outlook renders it; an exhaustive search reads the stored plain-text body only. Each now
-  states its own answer in the result. The one that can cost you mail is the last: an exhaustive
-  search is the mode you pick BECAUSE it is thorough, and it is the only one that cannot see inside
-  attachments at all, and may not match a mail whose body exists only as HTML. It now says both, and
-  says the remedy is the counter-intuitive one - search again WITHOUT the exhaustive option.
+  body as Outlook renders it, without attachments. Each now states its own answer in the result.
 
 - 🔧 **Each part of a search says whether it matched whole words or fragments.**
   The index matches whole words; the live check for new mail matches fragments, so it returns
@@ -3109,6 +3032,22 @@ published under the MIT License and stay under it.
 
 ### Removed
 
+- 🗑️ **`search` has no full scan any more: `exhaustive` and its `resume_token` are gone.**
+  `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index. It
+  ran up to ten minutes a page, returned a token to go on with, and on the indexed machines it matched
+  its terms through that same index, so it could miss the mail it was asked to find. The maintainer
+  decided on 2026-12-25 (question 260) that Windows Search does the searching and Outlook reads only
+  the newest mail. A call that still passes `exhaustive: true` or a `resume_token` to `search` is
+  refused, saying so: the MCP library drops an argument no tool has without a word, and the caller
+  would have taken an ordinary search for a complete one. `exhaustive: false` still passes, and
+  `audit_log` keeps its own `resume_token`. A mailbox Windows Search does not hold, such as a data
+  file it has not indexed, could be searched only that way. A search of it now begins its advice with
+  "NOT IN THE SEARCH INDEX - TELL THE USER": it read only the mail of the last seven days, finding
+  nothing does not mean there is no such mail, and how to have the mailbox indexed. The fields
+  `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too, as before. With the scan
+  went its cursors, its time limits, its result block `exhaustive`, its tests and its measurements;
+  what was unreleased about it is out of this list as well.
+
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
   came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). What OutlookAI keeps
@@ -3187,11 +3126,9 @@ published under the MIT License and stay under it.
   the coordinator decided on 2026-12-16 (stream K2, question 11 (b)), the sentence now opens with
   what the probes found, names both causes and ranks neither: the folder may hold no mail other than
   what the answer lists, or the index may not cover it yet. It says how to tell the two apart:
-  search with exhaustive:true and no query terms, or retry shortly. The terms go because a scan with
-  them that finds nothing says only that no mail matched, and on a store with Instant Search it
-  matches them through the same index as well (completeness gap F6). On the indexed test guest, run
+  look at the folder's item count in list_folders, or retry shortly. On the indexed test guest, run
   20261216-144147-indexed-cf3e0b732c61, the sentence came for a new folder whose one mail the
-  freshness sweep had found, and an exhaustive search without terms found that mail too.
+  freshness sweep had found.
   `index.folderNotIndexed` is unchanged. The T1 tests of the sentence pin the new words; the live
   folder-scope and folder-name tests and two T1 coverage tests no longer match words at all, but the
   product's own sentence for the answer's scope, through `ZeroRowGuard` in the tests' support. One
@@ -3249,32 +3186,6 @@ published under the MIT License and stay under it.
   the HRESULT out of a failed call's few words, which the draft tools' "Outlook went away" check
   read too, is one function now, `ComObjects.HResultOf`, beside the one that writes them.
 
-- 📝 **The search tool says that an exhaustive scan can miss mail Windows Search has not indexed yet.**
-  The `exhaustive` argument said the mode "bypasses the index" and recommended it "when the index
-  looks stale or wrong". On a store with Instant Search it does not: its whole-word terms are matched
-  with `ci_phrasematch`, which Outlook answers from Windows Search's index, so mail the indexer has not
-  taken yet - just arrived or filed, or in a store still being indexed - is not found, while the
-  result says `freshness: "live"`. Stream 245 saw it on the indexed guest on 2026-12-15: six drafts
-  filed seconds before were not found by the scan, and the default search found all six through its
-  freshness sweep. The argument now says so and names `exhaustive.instantSearchEnabled`; the
-  `store_id` argument no longer promises that an exhaustive scan reads a store whose index is still
-  building in full; the advice for a very stale index, which sent agents to an exhaustive scan that
-  "bypasses the index entirely", says the scan still matches whole-word terms through that index and
-  that a term ending in `*` is matched by the store itself; and the README, the error of an
-  exhaustive search without a scope, the sentence on the plain-text body and the code say the same.
-  `Docs/completeness-gaps.md` records the gap as F6, and as E4 the one beside it, which
-  is inferred and not observed: old mail moved into a folder is outside both tiers of the default
-  search until Windows Search has indexed it there. Making the scan complete waits for the owner's
-  question 253.
-
-- 🐛 **An exhaustive search of prefix terms alone reports the substring matching it ran.**
-  On a store with Instant Search, a query whose every term ends in `*` builds no `ci_phrasematch`
-  clause, so the store matched it with LIKE, as a substring, on the folder's own contents - yet the
-  result said `exhaustive.engine: "ci_phrasematch"` and `termMatch: "whole_word"`, which claim
-  Windows Search's whole-word matching. Such a query now runs and reports as `like` and `substring`,
-  and its advice gives the reason: every term ends in `*`. A scan without terms reports `like` too,
-  which is what ran, and is no longer told about term matching on a store without Instant Search.
-
 - 🐛 **`create_folder` no longer reports a folder that was already there as one it made.**
   Before it makes a folder, it reads the parent's folders to refuse a name the parent has. A list that
   would not read - its count, one folder or one folder's name - counted as "no folder of this name",
@@ -3311,21 +3222,6 @@ published under the MIT License and stay under it.
   agent was decided on the maintainer's behalf on 2026-11-30 (Q234 (b)). The wording is the chat's,
   decided on 2026-12-15 under his rule: a failed call cannot tell a crash from a close, the sentence
   is true of both, and the agent's next step is the same either way.
-
-- 🐛 **A paged exhaustive search no longer skips or repeats mail received in the same second.**
-  Each page handed the next one the received time of the last mail it returned, and the next page
-  restricted to mail received at or before it. That restriction's date holds whole seconds while
-  Outlook compares a received time to the millisecond, so a cursor at 10:59:35.865 became a bound of
-  10:59:35.000, and mail received between the two that no page had returned was never returned. And
-  a page carried forward only the mail it had returned itself at that exact instant, so when more
-  mail shared one instant than a page holds, the next page returned the earlier pages' share again
-  and the chain never ended: on Exchange every copy sent within one minute is filed in Sent Items at
-  the same whole minute. Now a page hands over the whole second, the next page admits all of it, and
-  every mail already returned within that second is carried from page to page, so none comes twice
-  and none is skipped (Q229 (a), decided on the maintainer's behalf on 2026-11-30). For the same
-  reason the way to carry on without a token now gives the second after the cursor's as the
-  `before` to pass: `position.resumeCursorUtc` and the refusal of a lost token alike. Found by the
-  live test of a paged search across Outlook restarts, on the Exchange test machine on 2026-11-18.
 
 - 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
   A delegate or shared mailbox's search index files every folder under its own name, without the
@@ -3427,17 +3323,6 @@ published under the MIT License and stay under it.
   with no Outlook running the read fails with the disconnect that ended it, and the next request
   starts Outlook if it is still wanted (Q179 (c), Q150 (a)).
 
-- 🐛 **A paged exhaustive search of an Exchange mailbox returns no mail twice after Outlook restarts.**
-  An exhaustive search hands out its results a page at a time, and each page remembers which mail
-  the pages before it returned, so that none comes back. It remembered the ids the folder's table
-  gave, and on an Exchange mailbox Outlook keeps locally those are short-term ids, valid only until
-  Outlook restarts: a page after a restart could not recognise what earlier pages had returned.
-  Measured read-only on the Exchange test machine on 2026-11-18: the table's ids were 24 bytes, the
-  same in two tables of one session, and the column PR_LONGTERM_ENTRYID_FROM_TABLE gave each row's
-  70-byte long-term id, equal to the mail's own id in 25 of 25 rows. The scan reads that column and
-  keys its memory on it; a .pst data file's table has no such column, and its ids are long-term
-  already. Found by stream E2's Exchange runs.
-
 - 🐛 **OutlookAI's hidden window is no longer left behind, keeping Outlook running (Q118 (a)).**
   The hidden window that keeps an Outlook with no window running while agents draft was closed only
   by the session that had started Outlook. So it was left behind by a session that connected while
@@ -3495,7 +3380,7 @@ published under the MIT License and stay under it.
   beside the new one, under the same name and with the same folders; measured on the Exchange test
   machine in November. Where nothing ties the mailbox to one of them by its index number, a search
   scoped to it took the first of the two, which could be the copy that no longer changes. It is
-  refused now, naming both, with what to do: read the mailbox with `exhaustive`, or rebuild the
+  refused now, naming both, with what to do: rebuild the
   Windows Search index. The same holds for a shared mailbox found under its owner's store. A search
   of every mailbox read both copies and said nothing. Where the index ties the mailbox to one copy
   by its hash, the other is now left out of it, and the advice says which and why
@@ -3733,14 +3618,12 @@ published under the MIT License and stay under it.
   so a process id Windows has given to another process since does not pass for the run. The build
   runner's `-SelfTest` pins the line, the names, and the run's and the janitor's owner files.
 
-- ✅ **The guests' sweep measurement names its store and folder by ID, as the server asks.**
-  `Testbed/guest/Invoke-GuestMeasure.ps1` still passed the store's display name and the one-folder
-  scan's folder name, which `list_folders` and `search` refuse since stores and folders became
-  addressed by ID, so its folder inventory and both exhaustive scans measured a refusal. It now
-  looks the store up through `list_accounts`, by its display name, and the folder through
-  `list_folders`, by its path in that store, and passes `store_id` and `folder_id`. A name that
-  matches no store or folder, or more than one, is written down, and the scans that need it are not
-  run.
+- ✅ **The guests' sweep measurement names its store by ID, as the server asks.**
+  `Testbed/guest/Invoke-GuestMeasure.ps1` still passed the store's display name, which `list_folders`
+  refuses since stores and folders became addressed by ID, so its folder inventory measured a
+  refusal. It now looks the store up through `list_accounts`, by its display name, and passes
+  `store_id`. A name that matches no store, or more than one, is written down. Its two full scans went
+  with the search mode they measured.
 
 - ✅ **Two package checks started in the same second get an output folder each.**
   `Tools/Test-VulnerablePackages.ps1`, the release's check for NuGet packages with a known
@@ -3987,16 +3870,6 @@ published under the MIT License and stay under it.
   sorted below everything else, which made them the first thing the 200-mail limit dropped. That is
   exactly backwards for a check whose purpose is finding the newest.
 
-- 🐛 **A continued exhaustive search can no longer skip mail.**
-  Each page reports the date the next one resumes from, and that date was being worked out two
-  different ways in two different places - one of which shifted it by your machine's time-zone
-  offset. Shifted the wrong way it makes the next page start past mail that was never returned, and
-  the scan still reports itself complete, in the one search mode you choose because completeness
-  matters. Both places now read the date through one piece of code, and that code takes the reading
-  which can only ever re-read mail, never skip it. There was a second copy of the same mistake in
-  the same place: when a mail's date could not be read from the folder listing, the value taken from
-  the mail itself was used without converting it at all.
-
 - 🐛 **A failure message no longer says nothing happened when something may have.**
   Every message this product produces about a failure was checked - all thirty-one of them - and
   sixteen were claiming, or implying, that your mail was untouched when the code could not know
@@ -4151,13 +4024,6 @@ published under the MIT License and stay under it.
   says how to check them: it is careful to say that whether the conversation reaches into them is
   unknown, not that it does not.
 
-- 🐛 **An exhaustive search no longer takes the Outlook connection down on a damaged folder tree.**
-  That mode walked folders without any depth limit, so a looping or absurdly deep tree ended the
-  helper that talks to Outlook and your assistant was told only that Outlook had gone away. It now
-  stops at the same 64-level limit the other folder walks use, keeps scanning everything else, and
-  reports plainly that folders below that depth were never opened - so a scan that skipped part of
-  the tree can no longer read as a complete one.
-
 - 🐛 **The check for new mail no longer tells you the wrong mail is missing.**
   When a folder holds more new mail than one pass reads, the answer says which folder was cut short
   and that the OLDEST mail there is the part not covered - advice you act on by narrowing the date
@@ -4224,11 +4090,9 @@ published under the MIT License and stay under it.
   where indexing is switched off, excluded by policy or still catching up. Naming that account in a
   search returned "Store 'X' was not found in the local index. Known stores: " - an empty list,
   whose suggested fix was to look up the account name, which gave back the same name that had just
-  failed. Searching without naming an account already worked on the very same profile, and so did an
-  exhaustive search of that account, so the failure hit the ordinary case only. The account name is
+  failed. Searching without naming an account already worked on the very same profile. The account name is
   now checked against the accounts Outlook actually has: an account you have searches normally - the
-  index contributes nothing, the live check covers it, and the answer says so and points at the
-  exhaustive search for full coverage - while a name you do not have is still refused, now listing
+  index contributes nothing, the live check covers its recent mail, and the answer says so - while a name you do not have is still refused, now listing
   the accounts you DO have. A name that does not resolve is never quietly widened to your whole
   profile.
 
@@ -4257,10 +4121,9 @@ published under the MIT License and stay under it.
   answer.
 
 - 🐛 **Mail searches no longer lose bounce messages, read receipts and meeting requests.**
-  Which of those you got back used to depend on which engine answered your search - the exhaustive
-  scan could not see any of them, the index could not see meeting requests, and the check for
+  Which of those you got back used to depend on which engine answered your search - the index could not see meeting requests, and the check for
   brand-new mail returned all of them - so the same search gave different answers at different times
-  and nothing said so. All three now return everything: "did my mail bounce?" is answerable, and a
+  and nothing said so. Both now return everything: "did my mail bounce?" is answerable, and a
   meeting request found today no longer disappears once it is indexed. What a search returns can be
   opened too: read, thread and the other tools that open a search hit matched it to its item by the
   time it was received, which an appointment or a task in the results does not have. The index gives
@@ -4269,9 +4132,8 @@ published under the MIT License and stay under it.
   name were created tenths of a second apart.
 
 - 🐛 **A mail search says when it left something out.**
-  Three holes could not be seen from the answer at all: mail the check found but could not open,
-  mail dropped because a filter you asked for could not be read on it, and mail skipped by an
-  exhaustive scan. All three are now counted in the answer, and where a filter is the cause the
+  Two holes could not be seen from the answer at all: mail the check found but could not open,
+  and mail dropped because a filter you asked for could not be read on it. Both are now counted in the answer, and where a filter is the cause the
   answer names which of your own search options failed to apply - so the assistant can re-run
   without it instead of reporting an incomplete answer as a complete one. A folder in which every
   mail failed to open used to report as fully checked with nothing in it.
@@ -4346,9 +4208,7 @@ published under the MIT License and stay under it.
   server stops responding.
 
 - 🐛 **Searching is more reliable when Outlook is slow to start.**
-  The first search after Outlook launches is given the time it needs instead of failing, and an
-  exhaustive search that runs long now returns the results it found with a note, rather than timing
-  out and taking the connection down with it.
+  The first search after Outlook launches is given the time it needs instead of failing.
 
 - 🐛 **The mail-search instructions reach your AI assistant in full.**
   The guidance the search tool sends was nearly twice the size Claude Code accepts, so it was
@@ -4419,9 +4279,7 @@ published under the MIT License and stay under it.
 - 🐛 **A snippet length you asked for is no longer shortened silently.**
   Asking for more context than the limit allows gave you the limit's worth with no mention of it, so
   a snippet that had been cut read like a whole one - and judging a mail irrelevant from it is a
-  decision made on text nobody said was truncated. Both directions are now reported. An exhaustive
-  search does not shorten this setting but drops it entirely, which was equally silent and is now
-  said plainly.
+  decision made on text nobody said was truncated. Both directions are now reported.
 
 - 🐛 **Asking for a conversation by mail fetches the whole of it, across every account.**
   Asking for a thread with just a mail's id - the shape an assistant reaches for straight out of a

@@ -365,26 +365,10 @@ quoted threads rather than ordinary mail. `SweepBodyBytesBudget` is 32 MiB, so a
 reaches it will report `bodyBudgetExhausted` and the frame will stop growing - confirming the
 bound works is as valuable as the timing.
 
-## Step 5 - exhaustive scan throughput
+## Step 5 - gone
 
-The exhaustive scan has no default window; it refuses to run unbounded and requires `folder`
-and/or `after`. So the sixty-day figure from the real profile is a test parameter, not a
-constant, and it is reproduced here by passing `after` sixty days before the anchor.
-
-Run the scan store-scoped with `exhaustive: true`, and record `exhaustive.elapsedMs`,
-`foldersScanned`, `foldersSkipped`, `timedOut`, `truncated`, `rowsDropped`, `depthLimitReached`.
-
-The number wanted is **items examined per second**, and it needs care: the scan stops at
-`maxItems` (`top`, capped at 100), so on a corpus this dense it will hit that cap almost
-immediately and the elapsed time will say nothing about throughput. To measure throughput,
-either use a search term that matches nothing - so the scan runs to the end of its budget and
-`foldersScanned` and the folder item counts give the denominator - or scope it to one folder
-at a time and use the plan's per-folder counts. **A term that matches nothing is the better
-run**: it is the worst case, it is what the 105 s budget actually has to survive, and it maps
-directly onto "three folders of thirty-two in 105 s" from the real profile.
-
-Report the result as folders per second and items per second, then multiply by the real
-profile's 32 folders to say whether 105 s was ever going to be enough there.
+It measured the throughput of the full scan (`exhaustive: true`), which was removed on 2026-12-26 (question 260),
+with its deadline and budgets. Nothing takes its place.
 
 ## What each number settles
 

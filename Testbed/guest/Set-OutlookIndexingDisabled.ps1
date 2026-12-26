@@ -178,7 +178,7 @@
     SO THIS SCRIPT NEVER DISABLES THE WINDOWS SEARCH SERVICE, and neither should anything else
     on these guests: (1) the crawl scope manager - the thing that both SETS and READS BACK the
     scope - lives inside WSearch (CLSID_CSearchManager's AppID names LocalService = WSearch) and
-    is unreachable when it is stopped; (2) MailService's non-exhaustive search path does not wrap
+    is unreachable when it is stopped; (2) MailService's search path does not wrap
     its index calls in a catch, and no test covers a throwing index client; (3)
     T3/Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning
     asserts index.wSearchStartMode == "automatic" and does not filter out on an unindexed guest.
@@ -1265,7 +1265,7 @@ switch ($verdict) {
     'NO-INDEXER' {
         Say '  THIS IS A FAILURE, not a quiet success, and it is the one that looks like one. There is'
         Say '  no working index here: the product takes its "index unreachable" branch instead,'
-        Say '  outlook_health omits index.perStore entirely, and MailService''s non-exhaustive search'
+        Say '  outlook_health omits index.perStore entirely, and MailService''s search'
         Say '  path does not wrap its index calls in a catch. Set WSearch back to Automatic, start it,'
         Say '  and run this again.'
     }
