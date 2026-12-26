@@ -590,7 +590,8 @@ published under the MIT License and stay under it.
   WER's report `IsFatal` -1, the signs of the two crashes before that left none.
 
 - 📦 **Every release carries RegisterAI 0.4.0, staged once and held to its published SHA-256.**
-  The registrar setup runs for the AI apps (Q246, Q250, Q252) is media like the VSTO runtime. `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
+  The registrar setup runs for the AI apps (Q246, Q250, Q252) is media like the VSTO runtime.
+  `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
   `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.4.0, 3,100,160 bytes and the SHA-256
   its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
   the day it was released, 2026-12-21. The calls OutlookAI makes are those of 1.0.0, which 0.4.0
@@ -628,6 +629,19 @@ published under the MIT License and stay under it.
   the command line the add-in builds back into its arguments. `Installer.iss` is read for the two
   passes, their log and their exit codes, and `Publish-AddInPayload.ps1` for the pin
   `Testbed/MEDIA.md` declares.
+  A preview of RegisterAI 1.0.0, never committed as the pin, then ran inside the compiled installer
+  on the build VM on 2026-12-26, against scratch folders, with codex-cli 0.179.0-alpha.5.1, Claude
+  Code 2.1.358 and the npm form of DeepSeek Harness, 0.3.0-rc.4: 70 checks, all passed. With all
+  three apps there a fresh install registered each, and the same installer again changed no byte. An
+  update over the entry 0.4.0 had written took 60 and 700 off and kept the approval, a person's rule
+  for `send` and a `disabled_tools` list, and a limit of 1200 beside our 60 stayed. Codex switched
+  off lost its entry, stayed without it at the next update, and got it back when switched on. An
+  Outlook start's pass, run by itself since that VM has no Outlook, took 0.4 s and wrote nothing.
+  Four rounds of setup's helper beside another program registering at the same moment left both
+  servers in all three apps. With Codex alone the two others were reported as not found and setup
+  went on; with no app at all setup said so and succeeded; and a DeepSeek Harness file nobody can
+  read was named in setup's log while the other two apps were done. The uninstall took every entry
+  and Claude Code's rule out and left the other program's server.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
