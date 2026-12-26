@@ -2077,8 +2077,8 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// W4/W5's treatment: every invisible Outlook window parked off-screen first (the product's own order),
-    /// then the one window shown by Windows WITHOUT activation, a pumped 60 ms, and hidden again.
+    /// W4/W5's treatment: every invisible Outlook window parked off-screen first (the product's own order until
+    /// 2026-12-21), then the one window shown by Windows WITHOUT activation, a pumped 60 ms, and hidden again.
     /// </summary>
     private static void ShowWithoutActivate(IntPtr hwnd, Q149Attempt attempt, string whose)
     {

@@ -30,8 +30,17 @@ namespace OutlookAI.Core.AddIn
         /// <summary><c>ShowWindow</c>: hide the window.</summary>
         public const int SW_HIDE = 0;
 
+        /// <summary><c>GetMonitorInfo</c>: the monitor is the primary one.</summary>
+        public const uint MONITORINFOF_PRIMARY = 0x00000001;
+
+        /// <summary><see cref="SetThreadDpiAwarenessContext"/>: places and sizes in real pixels, on every monitor.</summary>
+        public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+
         /// <summary>The callback <see cref="EnumWindows"/> calls once per top-level window; false stops it.</summary>
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        /// <summary>The callback <see cref="EnumDisplayMonitors"/> calls once per monitor; false stops it.</summary>
+        public delegate bool MonitorEnumProc(IntPtr monitor, IntPtr deviceContext, ref RECT bounds, IntPtr lParam);
 
         /// <summary>A window's rectangle in screen coordinates.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -48,6 +57,60 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>The bottom edge.</summary>
             public int Bottom;
+        }
+
+        /// <summary>A point in screen coordinates.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            /// <summary>The horizontal coordinate.</summary>
+            public int X;
+
+            /// <summary>The vertical coordinate.</summary>
+            public int Y;
+        }
+
+        /// <summary>One monitor, as <see cref="GetMonitorInfo"/> gives it; <see cref="Size"/> is set before the call.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO
+        {
+            /// <summary>The structure's size in bytes.</summary>
+            public uint Size;
+
+            /// <summary>The whole monitor, in screen coordinates.</summary>
+            public RECT Bounds;
+
+            /// <summary>The part of it the taskbar leaves free.</summary>
+            public RECT Work;
+
+            /// <summary><see cref="MONITORINFOF_PRIMARY"/> on the primary monitor.</summary>
+            public uint Flags;
+        }
+
+        /// <summary>
+        /// How a window is shown and where it stands when it is neither minimized nor maximized;
+        /// <see cref="Length"/> is set before the call.
+        /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WINDOWPLACEMENT
+        {
+            /// <summary>The structure's size in bytes.</summary>
+            public uint Length;
+
+            /// <summary>WPF_ flags.</summary>
+            public uint Flags;
+
+            /// <summary>The show state: 1 normal, 2 minimized, 3 maximized.</summary>
+            public uint ShowCommand;
+
+            /// <summary>Where the window's corner is when it is minimized.</summary>
+            public POINT MinPosition;
+
+            /// <summary>Where the window's corner is when it is maximized.</summary>
+            public POINT MaxPosition;
+
+            /// <summary>The window's place when it is restored, in workspace coordinates.</summary>
+            public RECT NormalPosition;
         }
 
         /// <summary>Calls <paramref name="callback"/> for every top-level window.</summary>
@@ -86,6 +149,28 @@ namespace OutlookAI.Core.AddIn
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+        /// <summary>Calls <paramref name="callback"/> for every monitor of the desktop.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool EnumDisplayMonitors(IntPtr deviceContext, IntPtr clip, MonitorEnumProc callback, IntPtr lParam);
+
+        /// <summary>One monitor's place and the part of it that is free.</summary>
+        [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        /// <summary>
+        /// How the calling thread's window coordinates are scaled from here on; the answer is how they were, zero when
+        /// Windows did not take it. Windows 10 1607 and later: before that the call does not exist.
+        /// </summary>
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+        /// <summary>The window's show state and its restored place.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT placement);
 
         /// <summary>Shows or hides the window.</summary>
         [DllImport("user32.dll")]

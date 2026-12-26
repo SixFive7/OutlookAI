@@ -336,6 +336,29 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
+  `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
+  makes, in an Outlook with its window and in one the server starts with none, with the drafts shown
+  and not. After every call it reads each of Outlook's windows from outside, hidden ones too: its
+  place, its show state and the monitor it lies on, while a watch logs every show, hide and move. It
+  measures the tested commit's server or, through the live runner's `-ReleasedServer`, a released
+  one, and its last cells try what a person can do to bring back a window that opened off the
+  screen: its taskbar button, then Windows key and Left arrow, or Windows key, Shift and Left arrow.
+  On the test machines, with the keys the test sends, none of them brought the window back. With
+  v3.1.0.325's own server on Office LTSC 2024 it reproduced the draft the maintainer found
+  off-screen (runbook section 4.17). It runs only in a run that selects its collection alone,
+  because each cell ends and starts Outlook and resets the places Outlook keeps for its windows.
+
+- ✅ **A live run can drive a released version's mail server beside the tested commit's.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer <tag>` builds the MCP server of that tag
+  in a tree of its own, for the target framework its project names, puts it on the guest in a folder
+  beside the commit's and names both to the suite. So a fault somebody reports in the version they
+  run is reproduced with that version, on the same Outlook and with the same readings as the fix. It
+  was made for the draft window the maintainer found off-screen with v3.1.0.325 (2026-12-21).
+  Refused on the Exchange VM, because a released server has only the write guards of its own time
+  and the mailboxes there are real, and in a hunting run. `Testbed/host/Publish-GuestPayload.ps1`
+  has `-Only` and `-Framework` for it.
+
 - ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
   After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
   while no folder's table listed it, so the census and the sweep, which read tables, passed with a
@@ -3052,6 +3075,31 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
+  The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
+  off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the
+  window of a closed mail, hidden, and opens the next mail in it where it stands. To get a draft's
+  editor in an Outlook with no window of its own, OutlookAI shows the draft's window once, and until
+  now it first moved every hidden window of Outlook to the far corner Windows uses for minimized
+  windows, off every monitor, and moved none of them back. So the next draft it showed, an item
+  open_in_outlook opened, or a mail you opened yourself could come up in one of those windows: in
+  the taskbar, and on no monitor. On the test machines' Office LTSC 2024, with v3.1.0.325's own
+  server, the first draft in an Outlook with no window opened there. In an Outlook with its window,
+  once update_draft had revised a draft no window showed, that draft opened there when
+  open_in_outlook or update_draft showed it, and so did a mail opened in Outlook without OutlookAI
+  (runbook section 4.17). Now OutlookAI moves no window of Outlook's off the screen: it hides the
+  draft's window again where it showed. Every window it opens for you, a draft shown by new_draft,
+  by the reply and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's
+  own window for goto_folder and show_search_results, is put within reach on a monitor once it
+  shows, at its own size. Any window of Outlook's on no monitor, left there by an older version or
+  by a monitor since unplugged, is brought back first, to the middle of the main monitor. A
+  minimized window stays minimized, and one you placed half off a screen yourself stays where you
+  put it. The placing is Windows' own, so it does not depend on the Outlook version, but it was
+  measured on Office LTSC 2024 only. On Office LTSC 2021 the first draft after Outlook starts with
+  no window may now show for a moment at its own place, where v3.1.0.325 kept it in the taskbar on
+  no monitor. The live tests `LiveDraftWindowPlaceTests` read every window of Outlook's after each
+  call, hidden ones too, and fail on one that stands on no monitor or showed there for a moment.
 
 - 🐛 **A search's advice on a folder the index has no rows for says it may be empty or not indexed yet.**
   When a searched folder has no rows in the index, although the store has rows elsewhere, the search

@@ -44,19 +44,22 @@ namespace OutlookAI.Core.Com
     /// launching outlook.exe with the pin held still gives the user a normal window).
     /// </description></item>
     /// <item><description>
-    /// <b>The editor promotion</b> (<see cref="PromoteForWordEditor"/>) - park the
-    /// inspector's (already existing, invisible) window OFF-SCREEN, <c>Activate()</c> it,
-    /// then <c>ShowWindow(SW_HIDE)</c> anything that became visible. Measured on Office LTSC 2021
-    /// (2 runs): 53-79 ms from the <c>Activate()</c> to a live WordEditor - the activation itself took
-    /// 314-611 ms - with the window ending <c>IsWindowVisible == false</c>: absent
-    /// from the screen, the taskbar and Alt-Tab. Ordering is load-bearing - off-screen
-    /// FIRST, because <c>Activate()</c> alone paints the window where a user would see it
-    /// (that is what the shipped <c>update_draft</c> path has been doing).
+    /// <b>The editor promotion</b> (<see cref="PromoteForWordEditor"/>) - <c>Activate()</c> the inspector,
+    /// whose window exists already and is hidden, then <c>ShowWindow(SW_HIDE)</c> that one window again.
+    /// Measured on Office LTSC 2021 (2 runs): 53-79 ms from the <c>Activate()</c> to a live WordEditor -
+    /// the activation itself took 314-611 ms - with the window ending <c>IsWindowVisible == false</c>: absent
+    /// from the screen, the taskbar and Alt-Tab.
     /// <para>
-    /// On Office LTSC 2024 the park does not hold in a window-less Outlook (Q149, 2026-11-17): in 50 of 50
-    /// composes on the two test guests <c>Activate()</c> showed the inspector at Outlook's own position,
-    /// (25,25) 768x519, on screen for 130-646 ms until the sweep below hid it, and gave Outlook the
-    /// foreground. In a windowed Outlook it stayed off-screen (B0, 40 of 40).
+    /// The window shows for a moment, where Outlook has it: on Office LTSC 2024 in 50 of 50 composes on the two
+    /// test guests at (25,25), 768x519, for 130-646 ms, and Outlook got the foreground (Q149, 2026-11-17).
+    /// </para>
+    /// <para>
+    /// IT MOVES NO WINDOW (2026-12-21). Until then it first moved every hidden window of Outlook to
+    /// (-32000,-32000), so that the activated one would show where nobody sees it, and moved none back. Outlook
+    /// keeps the windows of closed mails and opens the next mail in one, where it stands, so the draft just made
+    /// opened off every monitor, in the taskbar and nowhere else - the maintainer's report, and what
+    /// <see cref="OpenedWindows"/> undoes for windows an older version left there. And the move did not do what it
+    /// was for: a window-less Outlook LTSC 2024 showed the window at (25,25) all the same.
     /// </para>
     /// </description></item>
     /// </list>
@@ -73,12 +76,11 @@ namespace OutlookAI.Core.Com
     /// </para>
     /// <para>
     /// SAFETY RULE, and the reason the window selection is a pure function
-    /// (<see cref="SelectWindowsToPark"/> / <see cref="SelectWindowsToHide"/>): a window
-    /// the user could already see is NEVER touched. Promotion parks only windows that are
-    /// <c>IsWindowVisible == false</c> at entry and hides only windows that became visible
+    /// (<see cref="SelectWindowsToHide"/>): a window the user could already see is NEVER touched.
+    /// Promotion hides only the draft's own window, and only when it became visible
     /// DURING the promotion. A minimized or DWM-cloaked Outlook still reports
     /// <c>IsWindowVisible == true</c>, so the user's own minimized Outlook can never be
-    /// selected.
+    /// selected - nor can a mail the user opens while the promotion runs.
     /// </para>
     /// </summary>
     public static class ComposeSurface
@@ -92,16 +94,6 @@ namespace OutlookAI.Core.Com
         private static readonly HashSet<IntPtr> PinPointers = new HashSet<IntPtr>();
 
         private static readonly object PinLock = new object();
-
-        /// <summary>
-        /// Where a parked window is moved, far outside any real virtual screen. Until 2026-12-15 the add-in's
-        /// question about registering in Claude Code recognised this corner as nobody's too, and the constant
-        /// was defined beside that question; the question is gone (Q250, Q252).
-        /// </summary>
-        public const int ParkX = -32000;
-
-        /// <summary>Where a parked window is moved; see <see cref="ParkX"/>.</summary>
-        public const int ParkY = -32000;
 
         /// <summary>
         /// One top-level window, reduced to what the selection rules need. A record so the
@@ -178,69 +170,38 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Windows to park off-screen BEFORE promoting: every currently INVISIBLE window.
-        /// A visible one is the user's and is never returned.
+        /// Windows to hide AFTER promoting: of those visible now that were not visible before, the draft's own.
+        /// Every promotion ever recorded showed one window (80 of 80, Q149); anything else that came up in that
+        /// moment is not the promotion's - a mail the user opened, a question Outlook asks. Where Outlook would not
+        /// name the draft's window, or named none of its top-level ones, all of the difference, a window the
+        /// promotion CREATED among it. A window the user already had open is never returned, and nothing is when the
+        /// windows before are not known.
         /// </summary>
-        public static IReadOnlyList<IntPtr> SelectWindowsToPark(IEnumerable<WindowState> windows)
+        /// <param name="before">The windows as the promotion found them; null when Windows would not say.</param>
+        /// <param name="after">The windows now.</param>
+        /// <param name="draftWindow">The draft's own window; zero when Outlook would not name it.</param>
+        public static IReadOnlyList<IntPtr> SelectWindowsToHide(
+            IEnumerable<WindowState>? before,
+            IEnumerable<WindowState>? after,
+            IntPtr draftWindow)
         {
-            if (windows == null)
+            if (before == null || after == null)
             {
                 return Array.Empty<IntPtr>();
             }
 
-            List<IntPtr> parked = new List<IntPtr>();
-            foreach (WindowState w in windows)
-            {
-                if (!w.Visible)
-                {
-                    parked.Add(w.Handle);
-                }
-            }
-
-            return parked;
-        }
-
-        /// <summary>
-        /// Windows to hide AFTER promoting: those visible now that were not visible before.
-        /// Expressed as a set difference so a window CREATED by the promotion is covered
-        /// too, and so a window the user already had open never can be.
-        /// </summary>
-        public static IReadOnlyList<IntPtr> SelectWindowsToHide(
-            IEnumerable<WindowState> before,
-            IEnumerable<WindowState> after)
-        {
-            HashSet<IntPtr> visibleBefore = new HashSet<IntPtr>();
-            if (before != null)
-            {
-                foreach (WindowState w in before)
-                {
-                    if (w.Visible)
-                    {
-                        _ = visibleBefore.Add(w.Handle);
-                    }
-                }
-            }
-
-            List<IntPtr> toHide = new List<IntPtr>();
-            if (after == null)
-            {
-                return toHide;
-            }
-
-            foreach (WindowState w in after)
-            {
-                if (w.Visible && !visibleBefore.Contains(w.Handle))
-                {
-                    toHide.Add(w.Handle);
-                }
-            }
-
-            return toHide;
+            HashSet<IntPtr> visibleBefore = new HashSet<IntPtr>(before.Where(w => w.Visible).Select(w => w.Handle));
+            List<WindowState> now = after.ToList();
+            bool named = draftWindow != IntPtr.Zero && now.Any(w => w.Handle == draftWindow);
+            return now
+                .Where(w => w.Visible && !visibleBefore.Contains(w.Handle) && (!named || w.Handle == draftWindow))
+                .Select(w => w.Handle)
+                .ToList();
         }
 
         /// <summary>
         /// Promotes <paramref name="inspectorObject"/> so its <c>WordEditor</c> becomes
-        /// obtainable, without ever showing a window to the user. Returns the Word
+        /// obtainable, and hides its window again. Returns the Word
         /// document, or null when the surface could not be promoted (the CALLER must then
         /// refuse or report - never silently compose a lesser draft, D49).
         /// </summary>
@@ -252,9 +213,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// <see cref="PromoteForWordEditor(object, out string)"/>, also saying whether Outlook had no window a
         /// person could see when the promotion began - the case the promotion exists for, and the one the
-        /// audit line's <c>composeSurface</c> reports as <c>wordEditorPromoted</c>. Since 2026-10-04 every
-        /// compose promotes, windowed or not, because an edit on a re-opened draft commits only through an
-        /// activated inspector; this is what still tells the two apart.
+        /// audit line's <c>composeSurface</c> reports as <c>wordEditorPromoted</c>. Since 2026-11-18 (Q208 B) a
+        /// compose promotes only where Outlook shows no window, or after a direct read of its editor was refused,
+        /// which can happen while Outlook shows one; this is what tells the two apart.
         /// <para>
         /// A refusal keeps its cause: <paramref name="error"/> is <see cref="ComErrorTokens.NoWordEditor"/>
         /// or <see cref="ComErrorTokens.ActivateFailed"/> with the failure's type and HRESULT after the colon
@@ -271,21 +232,16 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            IReadOnlyList<WindowState> before;
+            IReadOnlyList<WindowState>? before = null;
             try
             {
                 before = SnapshotOutlookWindows();
                 outlookWasWindowless = !before.Any(w => w.Visible);
-                foreach (IntPtr h in SelectWindowsToPark(before))
-                {
-                    Park(h);
-                }
             }
             catch (Exception)
             {
-                // Window discipline is best-effort; a failure here must not stop the
-                // promotion, it only risks a brief flash.
-                before = Array.Empty<WindowState>();
+                // Window discipline is best-effort; a failure here must not stop the promotion. The draft's
+                // window then shows until the compose closes it: hiding needs to know what showed before.
             }
 
             try
@@ -297,12 +253,19 @@ namespace OutlookAI.Core.Com
                 error = ComErrorTokens.With(ComErrorTokens.ActivateFailed, OutlookComSession.DescribeComFailure(ex));
             }
 
-            HideAnythingThatBecameVisible(before);
+            // The window the activation showed, asked of the inspector this compose holds - no further one is taken.
+            IntPtr draftWindow = NativeWindows.WindowOf(inspectorObject);
+            HideTheDraftsWindow(before, draftWindow);
 
-            // Outlook can reposition/re-show the promoted window once its own layout pass
+            // Outlook can re-show the promoted window once its own layout pass
             // runs; one pumped settle plus a second sweep covers that without a race.
             PumpedStaRunner.PumpedWait(60);
-            HideAnythingThatBecameVisible(before);
+            HideTheDraftsWindow(before, draftWindow);
+
+            // Outlook may have shown the window on no monitor, at a place it kept from an older version's parking: Office
+            // LTSC 2024 corrects such a place, and whether 2021 does was not measured. Hidden there, it would take the next
+            // mail the person opens, and closing the draft would make Outlook keep that place again; so it comes back now.
+            _ = OpenedWindows.BringBackStranded();
 
             object? document = null;
             string? editorFailure = null;
@@ -327,16 +290,15 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Re-hides anything the promotion put on screen. Safe to call repeatedly.
+        /// Hides again what the promotion put on screen, where it stands. Safe to call repeatedly.
         /// </summary>
-        internal static void HideAnythingThatBecameVisible(IReadOnlyList<WindowState> before)
+        private static void HideTheDraftsWindow(IReadOnlyList<WindowState>? before, IntPtr draftWindow)
         {
             try
             {
                 IReadOnlyList<WindowState> after = SnapshotOutlookWindows();
-                foreach (IntPtr h in SelectWindowsToHide(before, after))
+                foreach (IntPtr h in SelectWindowsToHide(before, after, draftWindow))
                 {
-                    Park(h);
                     _ = NativeWindows.ShowWindow(h, NativeWindows.SW_HIDE);
                 }
             }
@@ -533,6 +495,8 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
+            // Closing the draft's window makes Outlook keep its place for the next one, on both routes: it is on a monitor first.
+            _ = OpenedWindows.BringBackStranded();
             object? document = null;
             string? promoteError = null;
             bool windowless = false;
@@ -655,7 +619,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// True when OUTLOOK.EXE has a window a person could see - <c>IsWindowVisible</c>, so a minimized or parked
+        /// True when OUTLOOK.EXE has a window a person could see - <c>IsWindowVisible</c>, so a minimized
         /// window counts: the user's own Outlook, or a show-me window. Then a draft's editor is read directly and no
         /// compose window is ever activated (Q208 B, cell B3).
         /// </summary>
@@ -830,6 +794,7 @@ namespace OutlookAI.Core.Com
         public static IReadOnlyList<IntPtr> UserVisibleWindowHandles()
         {
             List<IntPtr> handles = new List<IntPtr>();
+            IReadOnlyList<MonitorArea> monitors = WindowPlaces.Monitors();
             foreach (WindowState w in SnapshotOutlookWindows())
             {
                 if (!w.Visible)
@@ -847,9 +812,9 @@ namespace OutlookAI.Core.Com
                     continue;
                 }
 
-                if (r.Left <= ParkX / 2 && r.Top <= ParkY / 2)
+                if (NativeWindows.IsIconic(w.Handle) || (monitors.Count > 0 && WindowPlaces.MonitorOf(r, monitors) == null))
                 {
-                    continue; // parked
+                    continue;
                 }
 
                 if (NativeWindows.IsTooltipOrItsShadow(NativeWindows.ClassNameOf(w.Handle)))
@@ -861,18 +826,6 @@ namespace OutlookAI.Core.Com
             }
 
             return handles;
-        }
-
-        private static void Park(IntPtr handle)
-        {
-            _ = NativeWindows.SetWindowPos(
-                handle,
-                IntPtr.Zero,
-                ParkX,
-                ParkY,
-                0,
-                0,
-                NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
         }
     }
 

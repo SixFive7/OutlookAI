@@ -4927,8 +4927,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// <see cref="ReadDraftLook"/> with the editor had through the product's promotion,
-    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - parked off screen, activated, hidden
-    /// (B0: 40 of 40 in a windowed Outlook).
+    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - activated, and hidden again
+    /// (B0: 40 of 40 in a windowed Outlook, when the promotion still parked the window off screen first).
     /// <para>
     /// PROMOTED ON PURPOSE, for <c>LiveDraftTests</c>' one test of the promoted read: the product promotes the first
     /// draft of every Outlook that has no window, and this keeps that route exercised where the readers no longer take
