@@ -632,17 +632,18 @@ published under the MIT License and stay under it.
   `Testbed/MEDIA.md` declares.
   A preview of RegisterAI 1.0.0, never committed as the pin, then ran inside the compiled installer
   on the build VM on 2026-12-26, against scratch folders, with codex-cli 0.179.0-alpha.5.1, Claude
-  Code 2.1.358 and the npm form of DeepSeek Harness, 0.3.0-rc.4: 70 checks, all passed. With all
+  Code 2.1.358 and the npm form of DeepSeek Harness, 0.3.0-rc.4: 72 checks, all passed. With all
   three apps there a fresh install registered each, and the same installer again changed no byte. An
   update over the entry 0.4.0 had written took 60 and 700 off and kept the approval, a person's rule
-  for `send` and a `disabled_tools` list, and a limit of 1200 beside our 60 stayed. Codex switched
-  off lost its entry, stayed without it at the next update, and got it back when switched on. An
-  Outlook start's pass, run by itself since that VM has no Outlook, took 0.4 s and wrote nothing.
-  Four rounds of setup's helper beside another program registering at the same moment left both
-  servers in all three apps. With Codex alone the two others were reported as not found and setup
-  went on; with no app at all setup said so and succeeded; and a DeepSeek Harness file nobody can
-  read was named in setup's log while the other two apps were done. The uninstall took every entry
-  and Claude Code's rule out and left the other program's server.
+  for `send` and a `disabled_tools` list; a limit of 1200 beside our 60 stayed, and so did 60 and 700
+  set by hand in DeepSeek Harness. Codex switched off lost its entry, stayed without it at the next
+  update, and got it back when switched on. An Outlook start's pass, run by itself since that VM has
+  no Outlook, took 0.4 to 0.5 s and wrote nothing. Four rounds of setup's helper beside another program
+  registering at the same moment left both servers in all three apps. With Codex alone the two
+  others were reported as not found and setup went on; with no app at all setup said so and
+  succeeded; and a DeepSeek Harness file nobody can read was named in setup's log while the other
+  two apps were done. The uninstall took every entry and Claude Code's rule out and left the other
+  program's server.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
