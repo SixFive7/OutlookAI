@@ -57,12 +57,18 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The arguments that take OutlookAI's old limits off an entry of ours, or none. It asks what the entry
-        /// says and keeps no "done once". A limit of another value was set by a person and stays; one a
-        /// person set to exactly the old value cannot be told from OutlookAI's, and goes.
+        /// says and keeps no "done once". Codex's entry is the only one that ever got them, so a limit in
+        /// any other app is a person's, whatever its value - 60 s is a likely one to choose. In Codex a limit
+        /// of another value is a person's too and stays; one a person set to exactly the old value cannot
+        /// be told from OutlookAI's, and goes.
         /// </summary>
-        public static IReadOnlyList<string> LimitsToTakeOff(RegisterAiEntry entry)
+        /// <param name="harness">RegisterAI's id for the app.</param>
+        /// <param name="entry">What it holds.</param>
+        public static IReadOnlyList<string> LimitsToTakeOff(string harness, RegisterAiEntry entry)
         {
             var arguments = new List<string>();
+            if (harness != McpClients.Codex)
+                return arguments;
             if (entry.Settings?.StartupTimeout == OldStartupLimit)
                 arguments.AddRange(new[] { StartupTimeoutOption, Unset });
             if (entry.Settings?.ToolTimeout == OldToolLimit)

@@ -321,14 +321,15 @@ public sealed class McpClientReconcilerTests
         tool.Codex.Line = "approve";
         tool.Codex.StartupTimeout = startup;
         tool.Codex.ToolTimeout = toolLimit;
-        // A limit a person set in another app, of any value, is not named in the call.
+        // OutlookAI never wrote a limit in another app, so one there is a person's, whatever its value.
         tool.DeepSeek.Command = install.Server;
-        tool.DeepSeek.ToolTimeout = 300;
+        tool.DeepSeek.StartupTimeout = 60;
+        tool.DeepSeek.ToolTimeout = 700;
 
         McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults);
 
         Assert.Equal((startupAfter, toolAfter), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
-        Assert.Equal(300, tool.DeepSeek.ToolTimeout);
+        Assert.Equal((60, 700), (tool.DeepSeek.StartupTimeout, tool.DeepSeek.ToolTimeout));
         Assert.Equal(asked == null ? 1 : 2, tool.Calls.Count);
         if (asked != null)
         {
@@ -638,8 +639,9 @@ public sealed class McpClientReconcilerTests
                 Assert.True(app.Command == expected, label + ": " + app.Id + " names " + app.Command);
                 if (foreign || expected == null)
                     continue;
-                Assert.True(app.StartupTimeout != 60 && app.ToolTimeout != 700, label + ": " + app.Id + " still has an old limit");
-                Assert.True(!app.HasLimits || start.Startup != 120 || (app.StartupTimeout == 120 && app.ToolTimeout == 1200), label + ": a person's limit is gone");
+                bool ours = app.Id == "codex" && start.Startup == 60;
+                Assert.True(!app.HasLimits || (app.StartupTimeout, app.ToolTimeout) == (ours ? (null, null) : (start.Startup, start.Tool)),
+                    label + ": " + app.Id + "'s limits are " + app.StartupTimeout + " and " + app.ToolTimeout);
                 if (app.CanAsk)
                     Assert.True(chosen == true ? app.Line == "approve" : chosen == false ? app.Line != "approve" : app.Line == (start.Line ?? "approve"), label + ": " + app.Id + "'s line is " + app.Line);
             }

@@ -77,19 +77,22 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
-    /// The two limits OutlookAI once wrote are found by their exact value, each on its own. An entry RegisterAI gives
-    /// no limits for - another app's, somebody else's, one that could not be read - has none to take off.
+    /// The two limits OutlookAI once wrote on Codex's entry are found there by their exact value, each on its own.
+    /// Another app's are never OutlookAI's, and an entry RegisterAI gives no limits for - somebody else's, one that
+    /// could not be read - has none to take off.
     /// </summary>
     [Fact]
     public void OnlyOutlookAIsOwnOldLimitsAreTakenOff()
     {
-        static string Off(double? startup, double? tool) => string.Join(" ", RegisterAiOptions.LimitsToTakeOff(new RegisterAiEntry("ours", "x", "x", null, new RegisterAiLimits(startup, tool))));
+        static string Off(double? startup, double? tool, string app = "codex") => string.Join(" ", RegisterAiOptions.LimitsToTakeOff(app, new RegisterAiEntry("ours", "x", "x", null, new RegisterAiLimits(startup, tool))));
 
         Assert.Equal("--startup-timeout unset --tool-timeout unset", Off(60, 700));
         Assert.Equal("--startup-timeout unset", Off(60, null));
         Assert.Equal("--tool-timeout unset", Off(59.9, 700));
         Assert.Equal("", Off(61, 701));
         Assert.Equal("", Off(null, null));
-        Assert.Empty(RegisterAiOptions.LimitsToTakeOff(new RegisterAiEntry("ours", "x", "x")));
+        Assert.Equal("", Off(60, 700, "deepseek-harness"));
+        Assert.Equal("", Off(60, 700, "an-app-of-later"));
+        Assert.Empty(RegisterAiOptions.LimitsToTakeOff("codex", new RegisterAiEntry("ours", "x", "x")));
     }
 }

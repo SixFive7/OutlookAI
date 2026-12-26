@@ -101,8 +101,9 @@ published under the MIT License and stay under it.
   not its approval or a time limit, RegisterAI's exit code 6, reads `settings_not_set`. OutlookAI
   passes no time limit, "all harnesses no specific timeouts" in the maintainer's words of the same
   day, so each app's own applies. Builds from this repository, never a release, wrote 60 and 700
-  seconds on Codex's entry from 2026-12-21 to 2026-12-26; an entry that still holds exactly one of
-  those gets it taken off, and any other limit stays as a person set it.
+  seconds on Codex's entry from 2026-12-21 to 2026-12-26; a Codex entry that still holds exactly
+  one of those gets it taken off, and any other limit, there or in another app, stays as a person
+  set it.
   The add-in and setup's helper never end RegisterAI, two reconciles never run at once, and only a
   file named `RegisterAI.exe` is ever started; an update ends one still running from the install
   folder, through Windows' Restart Manager, before it replaces the file (measured on 2026-12-21).
@@ -615,8 +616,8 @@ published under the MIT License and stay under it.
   on, and that unknown app to being registered, reported by RegisterAI's name for it and unregistered
   like the others. It holds the switches to the one method that turns them into arguments, a call
   about the others while one is off, no call when every app is off, and no app registered only to be
-  taken out again; every call to naming no time limit but `unset`, and `unset` only for an entry that
-  holds exactly 60 or 700; the approval's word to every register while a person chose; nothing
+  taken out again; every call to naming no time limit but `unset`, and `unset` only for a Codex entry
+  that holds exactly 60 or 700; the approval's word to every register while a person chose; nothing
   written without the server or its runtime, without RegisterAI, without an install folder or while
   another reconcile runs; and two passes in a row to the second one writing nothing.
   `T1/McpClientRegistrarTests` holds what every answer comes to, exit code 6 and a word a later

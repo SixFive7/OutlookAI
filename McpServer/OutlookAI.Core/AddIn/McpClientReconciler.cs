@@ -240,12 +240,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Takes OutlookAI's old time limits off an entry that still has one (<see cref="RegisterAiOptions.LimitsToTakeOff"/>),
-        /// in a call for that app alone, so that a limit a person set in another app stays.
+        /// Takes OutlookAI's old time limits off Codex's entry while it still has one
+        /// (<see cref="RegisterAiOptions.LimitsToTakeOff"/>), in a call for that app alone, so that a limit a person
+        /// set in another app stays.
         /// </summary>
         private static McpClientPassReport TakeLimitsOff(PassRun run, string installDir, IRegisterAi tool, McpClientSettings settings, RegisterAiResult result, McpClientPassReport report)
         {
-            IReadOnlyList<string> limits = RegisterAiOptions.LimitsToTakeOff(result.After);
+            IReadOnlyList<string> limits = RegisterAiOptions.LimitsToTakeOff(result.Harness, result.After);
             if (limits.Count == 0)
                 return report;
 
