@@ -370,6 +370,18 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- 📝 **Windows' own HTML reader glues words together, and Windows Search says little about itself.**
+  Measured for question 260, the search that answers correctly or refuses: the reader Windows indexes
+  HTML with hands over the first word of a link, a word after an image and lines without white space
+  as joined to what stands before them, so no index of such a mail finds those words. Windows Search
+  names an address as being indexed while it is idle, does not say whether one mail is indexed, and
+  lets no ordinary program restart it. The findings, and what is not measured yet, are in
+  `Docs/research/q260-search-truth/`. `T2/LiveSearchTruthMeasurementTests` measures the rest on the
+  indexed test guest - Outlook's search box against the index, the index stopped, ended, half built
+  and emptied, and entries of mails that are gone - and `Invoke-LiveTierOnGuest.ps1` serves its
+  requests to Windows Search with `-SearchServiceRequests`. No test guest had run it when this was
+  written.
+
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
   level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps
