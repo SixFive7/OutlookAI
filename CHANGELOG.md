@@ -1830,22 +1830,23 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
-- 🔧 **A test run that passed removes its own build copies, so test runs no longer fill the disk.**
+- 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
   test runners had left in each checkout: archives of the commit, package feeds, published payloads,
   add-in builds, build trees and crash dumps. Now a run that passed drops everything its commit can
-  make again once its verdict stands - 1.1 GB for a live run - and keeps every log, result, screenshot
-  and crash dump. A run that failed, or was never tested, keeps everything for whoever looks at it, and
-  the next run in the same checkout clears its copies once it ended an hour ago: of the 352 runs that
-  did not pass between October and December, 95 in 100 had another run after them within 51 minutes.
-  Until now the live runner dropped its payloads and build trees after every run, a failed one
-  included, left the add-in build, and left everything when it was stopped, which 54 runs were. A run
-  holds a lock file while it goes, so no other run takes its files. A link is never followed, a path
-  over 260 characters is no obstacle, a build tree that holds uncommitted work is left, and a file in
-  use is left and named without changing the verdict. The summary says in one line how much was freed.
-  Of several dumps of one crash the first is kept, which holds the process as it was at the fault; the
+  make again once its verdict stands, and keeps every log, result, screenshot and crash dump. A run
+  that failed, or was never tested, keeps everything for whoever looks at it, and the next run in
+  the same checkout clears its copies once it ended an hour ago: of the 352 runs that did not pass
+  between October and December, 95 in 100 had another run after them within 51 minutes. Until now
+  the live runner dropped its payloads and build trees after every run, a failed one included, left
+  the add-in build, and left everything when it was stopped, which 54 runs were. A run holds a lock
+  file while it goes, so no other run takes its files. A link is never followed, a path over 260
+  characters is no obstacle, a build tree that holds uncommitted work is left, and a file in use is
+  left and named without changing the verdict. The summary says in one line how much was freed. Of
+  several dumps of one crash the first is kept, which holds the process as it was at the fault; the
   reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
-  `Testbed/host/Clear-RunCopies.ps1` clears a checkout by hand and holds the self-test.
+  `Testbed/host/Clear-RunCopies.ps1` clears a checkout by hand and holds the self-test. A checkout
+  that sees no further run keeps the copies of its last failed runs until that script is run on it.
 
 - ✅ **The draft tests open a draft themselves only after the product's last call on it.**
   Hunts on 2026-12-16 crashed Outlook in 8 of 8 runs when a draft carried a signature and the test
