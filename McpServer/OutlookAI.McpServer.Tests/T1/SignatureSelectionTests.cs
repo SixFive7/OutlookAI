@@ -252,7 +252,7 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Contains("disabled on this computer by Group Policy", byDefault.Reason, StringComparison.Ordinal);
         Assert.NotNull(named.Refusal);
         Assert.Null(none.Refusal);
-        Assert.Empty(SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null), "Outlook").Usable);
+        Assert.Empty(SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null)).Usable);
     }
 
     [Theory]
@@ -300,7 +300,7 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Equal("Home", Decide(environment, SignatureRequest.Named("Office"), false, "Outlook").Suggestion);
 
         // And the add-in's own choice for one message chooses from the same signatures as without the policy (Q231).
-        SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null), "Outlook");
+        SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null));
         Assert.False(candidates.SignaturesDisabled);
         Assert.Contains(candidates.Usable, s => s.Name == "Office");
         Assert.Contains(candidates.Usable, s => s.Name == "Corporate");
@@ -315,11 +315,10 @@ public sealed class SignatureSelectionTests : IDisposable
             Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan, newSignature: "Office", replySignature: "Office short")),
             new FakeSignatureSettings().Microsoft365());
 
-        SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null), "Outlook");
+        SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null));
 
-        Assert.Equal("Outlook", candidates.Profile);
-        Assert.Equal("Office", candidates.NewMessageDefault);
-        Assert.Equal("Office short", candidates.ReplyForwardDefault);
+        // The account's defaults are not among them: since Q248 the add-in's choice does not ask which signature is the
+        // default, since it may replace any signature but the one a person changed.
         Assert.Contains(candidates.Usable, s => s.Name == "Roam (jan@example.com)");
         Assert.DoesNotContain(candidates.Usable, s => s.Name == "Roam (other@example.com)");
         Assert.False(candidates.SignaturesDisabled);
