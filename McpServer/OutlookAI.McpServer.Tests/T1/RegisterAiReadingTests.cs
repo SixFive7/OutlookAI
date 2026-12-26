@@ -311,7 +311,7 @@ public sealed class RegisterAiReadingTests
         Assert.Contains("not a RegisterAI document", other, StringComparison.Ordinal);
 
         Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out string schema));
-        Assert.Equal("it writes schema 2, and this OutlookAI reads schema 1", schema);
+        Assert.Equal("it exited 0, and it writes schema 2, and this OutlookAI reads schema 1", schema);
     }
 
     [Fact]

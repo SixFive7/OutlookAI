@@ -135,7 +135,8 @@ public sealed class McpClientRegistrarTests
     [InlineData("absent", true, false, null, "has no OutlookAI entry for this user.", false)]
     [InlineData("absent", false, true, null, "was not found for this user.", false)]
     [InlineData("unknown", false, true, "lumen.exe was not found on the PATH.", "was not found for this user.", false)]
-    [InlineData("unreadable", true, true, "It is not TOML.", "It is not TOML.", true)]
+    [InlineData("unreadable", true, true, "What Lumen Nine has registered is not known: it cannot read line 2 of its file.", "cannot read line 2 of its file.", true)]
+    [InlineData("unreadable", true, false, null, "What Lumen Nine has registered is not known.", false)]
     [InlineData("half-there", true, true, null, "reads 'half-there'", false)]
     public void EveryStateHasASentence_AndSaysWhetherItIsAProblem(string state, bool found, bool wanted, string? error, string words, bool problem)
     {
@@ -143,8 +144,10 @@ public sealed class McpClientRegistrarTests
 
         string text = McpClientRegistrar.Describe(result, wanted);
 
-        Assert.StartsWith(state == "unreadable" ? "What Lumen Nine" : "Lumen Nine", text, StringComparison.Ordinal);
+        Assert.StartsWith(state == "unreadable" ? "What Lumen Nine has registered is not known" : "Lumen Nine", text, StringComparison.Ordinal);
         Assert.Contains(words, text, StringComparison.Ordinal);
+        // RegisterAI's error already says it, so it is not said twice (setup's log, build VM, 2026-12-26).
+        Assert.Equal(text.IndexOf("is not known", StringComparison.Ordinal), text.LastIndexOf("is not known", StringComparison.Ordinal));
         Assert.Equal(found, text.Contains("Look at its settings.", StringComparison.Ordinal));
         Assert.Equal(problem, McpClientRegistrar.IsProblem(result, wanted));
         Assert.DoesNotContain("on the PATH", text, StringComparison.Ordinal);

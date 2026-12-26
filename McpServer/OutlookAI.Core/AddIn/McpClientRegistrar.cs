@@ -352,14 +352,14 @@ namespace OutlookAI.Core.AddIn
                         : app + " has no OutlookAI entry for this user." + (wanted ? " The next check registers it." : "");
                     break;
                 case "unreadable":
-                    text = "What " + app + " has registered is unknown.";
+                    text = Unreadable(result);
                     break;
                 default:
                     text = app + "'s entry for OutlookAI reads '" + entry.State + "'.";
                     break;
             }
 
-            return text + Asking(entry.ToolApproval) + (NotFound(result) ? "" : Notes(result));
+            return (text + Asking(entry.ToolApproval) + (NotFound(result) ? "" : Notes(result))).TrimStart();
         }
 
         /// <summary>Whether what an app holds is something a person has to look at.</summary>
@@ -401,7 +401,7 @@ namespace OutlookAI.Core.AddIn
                     break;
                 case "refused-unreadable":
                     outcome = McpClientOutcome.Refused;
-                    text = "What " + app + " has registered is unknown.";
+                    text = Unreadable(result);
                     break;
                 case "harness-not-found":
                     return Report(result, pass, McpClientOutcome.ClientNotFound,
@@ -448,7 +448,7 @@ namespace OutlookAI.Core.AddIn
                 case "refused-foreign":
                     return Report(result, pass, McpClientOutcome.Refused, Foreign(result) + Notes(result), result.Before.Command, utc);
                 case "refused-unreadable":
-                    return Report(result, pass, McpClientOutcome.Refused, "What " + app + " has registered is unknown, so nothing was removed." + Notes(result), null, utc);
+                    return Report(result, pass, McpClientOutcome.Refused, Unreadable(result) + Notes(result), null, utc);
                 case "harness-not-found":
                     return result.Before.IsOurs
                         ? Report(result, pass, McpClientOutcome.Failed,
@@ -465,7 +465,7 @@ namespace OutlookAI.Core.AddIn
         {
             string app = result.Name;
             if (result.After.State == "unreadable")
-                return Report(result, pass, McpClientOutcome.Refused, "What " + app + " has registered is unknown." + Notes(result), null, utc);
+                return Report(result, pass, McpClientOutcome.Refused, Unreadable(result) + Notes(result), null, utc);
             return NotFound(result)
                 ? Report(result, pass, McpClientOutcome.ClientNotFound, app + " was not found for this user, and is switched off in OutlookAI Settings.", null, utc)
                 : Report(result, pass, McpClientOutcome.NothingToUnregister, app + " has no entry of OutlookAI's, as OutlookAI Settings say.", null, utc);
@@ -473,7 +473,7 @@ namespace OutlookAI.Core.AddIn
 
         private static McpClientPassReport Report(RegisterAiResult result, McpClientPass pass, McpClientOutcome outcome, string detail, string? command, DateTime utc)
         {
-            return new McpClientPassReport(result.Harness, result.Name, pass, outcome, result.Action, detail, command, utc);
+            return new McpClientPassReport(result.Harness, result.Name, pass, outcome, result.Action, detail.TrimStart(), command, utc);
         }
 
         /// <summary>
@@ -483,6 +483,12 @@ namespace OutlookAI.Core.AddIn
         private static bool NotFound(RegisterAiResult result)
         {
             return result.Path == null && (result.After.State == "absent" || result.After.State == "unknown");
+        }
+
+        /// <summary>That what an app holds could not be read: RegisterAI's error says it, with the file and the place in it.</summary>
+        private static string Unreadable(RegisterAiResult result)
+        {
+            return string.IsNullOrWhiteSpace(result.Error) ? "What " + result.Name + " has registered is not known." : "";
         }
 
         private static string Foreign(RegisterAiResult result)
