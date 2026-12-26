@@ -142,6 +142,25 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
+    /// After a person closed windows of Outlook's: true when none shows any more and Outlook ended with the last of them -
+    /// as Office LTSC 2024 ends an Outlook that had no window of its own, though OutlookAI holds it - and then noted as an
+    /// end on purpose and settled, so that the next call starts Outlook again instead of meeting one that is going. False,
+    /// at once, while a window of Outlook's still shows.
+    /// </summary>
+    /// <param name="outlookBefore">The OUTLOOK.EXE processes as they were before the close.</param>
+    internal static bool EndedWithItsLastWindow(IReadOnlyList<int> outlookBefore)
+    {
+        bool ended = WindowProbe.VisibleOutlookWindows().Count == 0 && WaitForNoOutlook(TimeSpan.FromSeconds(30));
+        if (ended)
+        {
+            LiveOutlookCrashWatch.EndedOnPurpose(outlookBefore);
+            Thread.Sleep(SettleAfterExitMs);
+        }
+
+        return ended;
+    }
+
+    /// <summary>
     /// Ends Outlook the S7 way, or fails naming why it could not; a no-op when none runs. True once no OUTLOOK.EXE
     /// runs. False only where it stood aside for a person at the keyboard - which
     /// <see cref="LivePopulationCoverage.StandAsideForAUser"/> allows on a Production profile alone, every other

@@ -537,9 +537,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private const uint WmActivate = 0x0006;
     private const uint WmKillFocus = 0x0008;
     private const uint WmActivateApp = 0x001C;
-    private const uint InputKeyboard = 1;
-    private const uint KeyEventKeyUp = 0x0002;
-    private const uint KeyEventUnicode = 0x0004;
 
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
@@ -885,11 +882,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     private void Type(int intervalMs)
     {
-        INPUT[] key =
-        {
-            new() { Type = InputKeyboard, Data = new InputUnion { Keyboard = new KEYBDINPUT { Scan = TypedKey, Flags = KeyEventUnicode } } },
-            new() { Type = InputKeyboard, Data = new InputUnion { Keyboard = new KEYBDINPUT { Scan = TypedKey, Flags = KeyEventUnicode | KeyEventKeyUp } } },
-        };
         while (_typing)
         {
             IntPtr foreground = TestWin32.GetForegroundWindow();
@@ -899,7 +891,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
                 _skipped++;
                 _skippedTo ??= foreground == IntPtr.Zero ? "none" : Q149Native.Describe(foreground);
             }
-            else if (SendInput((uint)key.Length, key, Marshal.SizeOf<INPUT>()) == key.Length)
+            else if (TestInput.Type(TypedKey))
             {
                 _sent++;
                 _sentWhileOutlookForeground += foreground != _hwnd ? 1 : 0;
@@ -1009,44 +1001,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct INPUT
-    {
-        public uint Type;
-        public InputUnion Data;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct InputUnion
-    {
-        [FieldOffset(0)]
-        public MOUSEINPUT Mouse;
-
-        [FieldOffset(0)]
-        public KEYBDINPUT Keyboard;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MOUSEINPUT
-    {
-        public int Dx;
-        public int Dy;
-        public uint MouseData;
-        public uint Flags;
-        public uint Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KEYBDINPUT
-    {
-        public ushort Vk;
-        public ushort Scan;
-        public uint Flags;
-        public uint Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct GUITHREADINFO
     {
         public uint Size;
@@ -1062,9 +1016,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
         public int CaretRight;
         public int CaretBottom;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1370,6 +1321,7 @@ internal sealed class Q149WindowWatch : IDisposable
     private Q149Native.WinEventProc? _callback;
     private uint _threadId;
     private readonly List<string> _events = new();
+    private readonly List<string> _onNoMonitor = new();
     private readonly System.Diagnostics.Stopwatch _since = System.Diagnostics.Stopwatch.StartNew();
     private int _shows;
     private int _onScreenShows;
@@ -1429,6 +1381,22 @@ internal sealed class Q149WindowWatch : IDisposable
             lock (_gate)
             {
                 return _events.ToList();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each show or move that left one of Outlook's frames shown on no monitor (<see cref="OutlookWindowReadings.ShownOnNoMonitor"/>),
+    /// at most 60, as <see cref="Events"/> writes them: a window a person sees in the taskbar and nowhere else, if only for a
+    /// moment - which the maintainer's rule of 2026-12-21 forbids.
+    /// </summary>
+    public IReadOnlyList<string> ShownOnNoMonitor
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _onNoMonitor.ToList();
             }
         }
     }
@@ -1503,10 +1471,18 @@ internal sealed class Q149WindowWatch : IDisposable
                 return;
             }
 
+            string line = "+" + _since.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + what + " "
+                + Q149Native.ClassOf(hwnd) + " " + Q149Native.DescribePlace(hwnd);
             if (_events.Count < 400)
             {
-                _events.Add("+" + _since.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + what + " "
-                    + Q149Native.ClassOf(hwnd) + " " + Q149Native.DescribePlace(hwnd));
+                _events.Add(line);
+            }
+
+            if ((eventType == Q149Native.EventObjectShow || eventType == Q149Native.EventObjectLocationChange)
+                && _onNoMonitor.Count < 60
+                && OutlookWindowReadings.ShownOnNoMonitor(hwnd))
+            {
+                _onNoMonitor.Add(line);
             }
 
             if (eventType == Q149Native.EventSystemForeground)
@@ -1957,7 +1933,7 @@ internal static class Q149Native
             return false;
         }
 
-        return !(r.Left <= ComposeSurface.ParkX / 2 && r.Top <= ComposeSurface.ParkY / 2);
+        return !(r.Left <= ParkX / 2 && r.Top <= ParkY / 2);
     }
 
     /// <summary>"on|off|hidden left,top widthxheight" - where a window is, and whether a person could see it there.</summary>
@@ -2067,9 +2043,20 @@ internal static class Q149Native
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>
+    /// Where a parked window is moved, far outside any monitor. The product's promotion moved every hidden window of
+    /// Outlook there until 2026-12-21, and release 3.1.0.325 does; it moves none any more, because Outlook opens the next
+    /// mail in such a window, where it stands. The cells that measure a parked window, and the tests of what brings one
+    /// back, put it there themselves.
+    /// </summary>
+    internal const int ParkX = -32000;
+
+    /// <summary>Where a parked window is moved; see <see cref="ParkX"/>.</summary>
+    internal const int ParkY = -32000;
+
     internal static void Park(IntPtr hwnd)
     {
-        _ = NativeWindows.SetWindowPos(hwnd, IntPtr.Zero, ComposeSurface.ParkX, ComposeSurface.ParkY, 0, 0, NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
+        _ = NativeWindows.SetWindowPos(hwnd, IntPtr.Zero, ParkX, ParkY, 0, 0, NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
     }
 
     /// <summary>

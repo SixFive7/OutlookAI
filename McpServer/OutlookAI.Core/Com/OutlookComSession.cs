@@ -2541,7 +2541,7 @@ namespace OutlookAI.Core.Com
         /// The descend/stop decision of the folder-scoped sweep walk, as a PURE function
         /// so its bounds can be pinned in T1 - the walk itself only exists over live COM
         /// folders and cannot be exercised there (same reason
-        /// <c>ComposeSurface.SelectWindowsToPark</c> is pure).
+        /// <c>ComposeSurface.SelectWindowsToHide</c> is pure).
         /// <para>
         /// <paramref name="foldersVisited"/> counts folders REACHED, mail, non-mail and
         /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root;
@@ -3774,7 +3774,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// open_in_outlook backbone: opens the item by REAL EntryID and calls
-        /// MailItem.Display() so it appears in an Inspector window on screen. Works with
+        /// MailItem.Display() so it appears in an Inspector window on screen, within reach on
+        /// a monitor (<see cref="OpenedWindows"/>). Works with
         /// or without an Explorer window (a headless COM-started Outlook can still show
         /// Inspectors). Returns the displayed item's snapshot, or null with a
         /// content-free error (S4).
@@ -3810,7 +3811,8 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComOpenResult snapshot = Snapshot(itemObject);
-                    ((dynamic)itemObject!).Display();
+                    object item = itemObject!;
+                    OpenedWindows.Open(() => ((dynamic)item).Display());
                     return snapshot;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
@@ -4346,7 +4348,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: returns the active Explorer, creating and displaying one (on
         /// <paramref name="preferredFolder"/>, else the default Inbox) when Outlook runs
-        /// headless. The window is un-minimized and activated so show-me results are
+        /// headless. The window is un-minimized, activated and put on a monitor when it stands on
+        /// none (<see cref="OpenedWindows"/>), so show-me results are
         /// actually on screen. Returns an Explorer RCW (CALLER must Release) or null.
         /// </summary>
         private object? EnsureVisibleExplorer(object? preferredFolder, out string? error)
@@ -4410,7 +4413,8 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    ((dynamic)explorer!).Display();
+                    object opened = explorer;
+                    OpenedWindows.Open(() => ((dynamic)opened).Display());
                     if (rerouted)
                     {
                         ((dynamic)explorer!).CurrentFolder = target;
@@ -4430,24 +4434,27 @@ namespace OutlookAI.Core.Com
             }
 
             dynamic e = explorer!;
-            try
+            OpenedWindows.Raise(() =>
             {
-                if ((int)e.WindowState == 1) // olMinimized
+                try
                 {
-                    e.WindowState = 2; // olNormalWindow
+                    if ((int)e.WindowState == 1) // olMinimized
+                    {
+                        e.WindowState = 2; // olNormalWindow
+                    }
                 }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
 
-            try
-            {
-                e.Activate();
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+                try
+                {
+                    e.Activate();
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
+            });
 
             return explorer;
         }
@@ -4694,7 +4701,8 @@ namespace OutlookAI.Core.Com
 
                     if (display)
                     {
-                        ((dynamic)mail!).Display();
+                        object draftToShow = mail!;
+                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
                     }
 
                     string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
@@ -4969,7 +4977,8 @@ namespace OutlookAI.Core.Com
 
                     if (display)
                     {
-                        ((dynamic)mail!).Display();
+                        object draftToShow = mail!;
+                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
                     }
 
                     string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
@@ -6896,7 +6905,7 @@ namespace OutlookAI.Core.Com
                     {
                         try
                         {
-                            draft.Display();
+                            OpenedWindows.Open(() => draft.Display());
                             displayed = true;
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -7293,8 +7302,8 @@ namespace OutlookAI.Core.Com
                 //  - DIRECT, whenever Outlook shows a window, and in a window-less Outlook once it has been promoted:
                 //    no Activate at all, the form page, the editor read, the edit, Close(olSave) (B3; W7, 60 of 60);
                 //  - PROMOTE, once per Outlook process: in a window-less Outlook the editor is refused until a compose
-                //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft parks, activates
-                //    and hides its window - the one moment a window can show - and commits the old way.
+                //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft activates its
+                //    window and hides it again - the one moment a window can show - and commits the old way.
                 // The per-user registry records the promotion, so every OutlookAI process of the user reads directly
                 // after it, and makes the decision under its lock (ComposeSurface.ObtainWordEditor).
                 document = ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out bool windowless, out string? editorError);
