@@ -72,8 +72,8 @@ as Microsoft's .NET libraries, reproduced below; the app it starts, the .dll of
 the same name beside it, is OutlookAI's.
 
 RegisterAI, by OutlookAI's author, keeps OutlookAI's mail server registered in
-Claude Code and in Codex, the ChatGPT app's agent, as OutlookAI Settings say:
-setup, the add-in and OutlookAI Settings run it. It is release 0.4.0 of
+the AI apps on this PC, as OutlookAI Settings say: setup, the add-in and
+OutlookAI Settings run it. It is release 0.4.0 of
 https://github.com/SixFive7/RegisterAI, under the RegisterAI License: the
 Functional Source License 1.1, which becomes the MIT License five years after
 each release. Its licence text travels inside the program: run

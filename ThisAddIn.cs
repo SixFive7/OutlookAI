@@ -136,11 +136,11 @@ namespace OutlookAI
             try { OutlookTuningService.ReconcileOnStartup(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Tuning reconcile: " + ex.Message); }
 
-            // Keep the mail server registered in Claude Code and the ChatGPT app as OutlookAI
-            // Settings say, at every Outlook start - the maintainer's "re-done if need be on every
-            // install, update and launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the
-            // tuning reconcile above: it runs RegisterAI, which reads both apps and writes only where
-            // an entry differs, and Outlook startup must not wait on it. It touches no COM and no
+            // Keep the mail server registered in the AI apps on this PC as OutlookAI Settings say, at
+            // every Outlook start - the maintainer's "re-done if need be on every install, update and
+            // launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the tuning reconcile above:
+            // it runs RegisterAI, which reads every app it knows and writes only where an entry
+            // differs, and Outlook startup must not wait on it. It touches no COM and no
             // Outlook object model, so running it on a worker thread does not disturb the add-in's
             // COM ownership rules.
             try

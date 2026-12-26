@@ -1,4 +1,6 @@
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Services;
+using OutlookAI.RuntimeSetup;
 
 using Xunit;
 
@@ -7,32 +9,35 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The one reconcile setup's helper, the add-in at every Outlook start and OutlookAI Settings run (the
-/// maintainer's answer of 2026-12-15 to Q250 and Q252: "I want registration (if enabled in the browserai
-/// settings and by default it is) to make sure the registration is re-done if need be on every install,
-/// update and launch so that it follows the settings as set in browserai"). One RegisterAI read of both
-/// apps, then a write per app only where its entry differs from the settings - against a fake RegisterAI,
-/// so no app and no configuration is touched.
+/// The one pass setup's helper, the add-in at every Outlook start and OutlookAI Settings run, against a
+/// RegisterAI played by its own contract, so no app and no configuration is touched. What it holds is the
+/// maintainer's decision of 2026-12-26: "register the default registerai way (all harnesses no specific
+/// timeouts) by default. Only if the user goes into the gui [...] and there specify a specific harness to be
+/// enabled/disabled do I want these apps to use the advanced registerai options to set that."
 /// </summary>
 public sealed class McpClientReconcilerTests
 {
-    private static readonly DateTime Now = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Now = new DateTime(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
 
-    private static readonly McpClientSettings BothOn = new McpClientSettings(true, true, null, null, null);
+    private static readonly McpClientSettings Defaults = new McpClientSettings();
+
+    private static McpClientSettings Off(params string[] apps) => new McpClientSettings(apps);
 
     /// <summary>An install folder with the server in it, as setup leaves one.</summary>
-    private sealed class InstalledServer : IDisposable
+    private sealed class Install : IDisposable
     {
-        public InstalledServer()
+        public Install()
         {
             Dir = Path.Combine(Path.GetTempPath(), "q246b-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(Dir, "McpServer"));
-            File.WriteAllText(McpClientRegistrar.ServerPathUnder(Dir), "stand-in");
+            File.WriteAllText(Server, "stand-in");
         }
 
         public string Dir { get; }
 
         public string Server => McpClientRegistrar.ServerPathUnder(Dir);
+
+        public string Older => Path.Combine(Dir, "OldServer", "OutlookAI.McpServer.exe");
 
         public void Dispose()
         {
@@ -43,21 +48,9 @@ public sealed class McpClientReconcilerTests
 
     private sealed class MemoryStore : IMcpClientStatusStore
     {
-        private readonly Dictionary<string, string> _notTaken = new(StringComparer.Ordinal);
-
         public McpClientStatusReading? Saved { get; private set; }
 
         public int Forgotten { get; private set; }
-
-        public string? ReadNotTaken(string client) => _notTaken.TryGetValue(client, out string? entry) ? entry : null;
-
-        public void WriteNotTaken(string client, string? entry)
-        {
-            if (entry == null)
-                _notTaken.Remove(client);
-            else
-                _notTaken[client] = entry;
-        }
 
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
         {
@@ -77,695 +70,583 @@ public sealed class McpClientReconcilerTests
 
     private sealed class Claim : IDisposable
     {
-        public int Taken { get; set; }
-
         public int Released { get; private set; }
 
         public void Dispose() => Released++;
     }
 
-    /// <summary>A fake RegisterAI: the status document given, and for every write the answer <paramref name="write"/> gives the verb and app.</summary>
-    private static FakeRegisterAi Tool(string status, Func<string, string, string>? write = null)
-    {
-        return new FakeRegisterAi(arguments =>
-        {
-            string verb = arguments[0];
-            if (verb == "status")
-                return Docs.Ran(status);
-            string client = arguments[arguments.ToList().IndexOf("--client") + 1];
-            Assert.NotNull(write);
-            return Docs.Ran(write!(verb, client));
-        });
-    }
-
     private static McpClientReconcileResult Reconcile(
         McpClientPass pass, string? installDir, IRegisterAi? tool, McpClientSettings settings,
-        bool runtime = true, MemoryStore? store = null, List<(string Client, McpClientPassReport Report)>? recorded = null, Claim? claim = null, bool claimTaken = true)
+        bool runtime = true, MemoryStore? store = null, List<McpClientReconcileResult>? recorded = null, Claim? claim = null, bool claimTaken = true)
     {
-        claim ??= new Claim();
         return McpClientReconciler.Reconcile(pass, installDir, tool, () => runtime, settings, () => Now,
-            (c, r) => recorded?.Add((c, r)), store,
+            result => recorded?.Add(result), store ?? new MemoryStore(),
             wait =>
             {
                 Assert.Equal(McpClientReconciler.ClaimWait, wait);
-                if (!claimTaken)
-                    return null;
-                claim.Taken++;
-                return claim;
+                return claimTaken ? claim ?? new Claim() : null;
             });
     }
 
-    // ===== The plan, one app at a time =====
+    private static McpClientPassReport For(McpClientReconcileResult result, string client) => result.Reports.Single(r => r.Client == client);
+
+    // ===== Every app on: one call that names nothing =====
 
     [Theory]
-    // Wanted, and RegisterAI found the app: an absent entry is added, ours naming another file pointed here.
-    [InlineData("codex", true, "absent", true, McpClientStep.Register)]
-    [InlineData("claude-code", true, "absent", true, McpClientStep.Register)]
-    [InlineData("codex", true, "ours-stale", true, McpClientStep.Register)]
-    [InlineData("codex", true, "ours", true, McpClientStep.Nothing)]
-    // Kept out: only an entry of ours goes, stale or not.
-    [InlineData("codex", false, "ours", true, McpClientStep.Unregister)]
-    [InlineData("claude-code", false, "ours-stale", true, McpClientStep.Unregister)]
-    [InlineData("codex", false, "absent", true, McpClientStep.Nothing)]
-    // Never OutlookAI's to write, whatever the settings say.
-    [InlineData("codex", true, "foreign", true, McpClientStep.Nothing)]
-    [InlineData("codex", false, "foreign", true, McpClientStep.Nothing)]
-    [InlineData("codex", true, "unreadable", true, McpClientStep.Nothing)]
-    [InlineData("codex", false, "unreadable", true, McpClientStep.Nothing)]
-    [InlineData("codex", true, "unknown", true, McpClientStep.Nothing)]
-    // Every write runs the app's own command line: without it, nothing is planned.
-    [InlineData("claude-code", true, "absent", false, McpClientStep.Nothing)]
-    [InlineData("claude-code", true, "ours-stale", false, McpClientStep.Nothing)]
-    [InlineData("claude-code", false, "ours", false, McpClientStep.Nothing)]
-    public void EveryStateAndSettingHasOneStep(string client, bool wanted, string state, bool found, McpClientStep step)
+    [InlineData(McpClientPass.Install)]
+    [InlineData(McpClientPass.Update)]
+    [InlineData(McpClientPass.Launch)]
+    [InlineData(McpClientPass.Settings)]
+    public void WithEveryAppOnAPassIsOneRegisterThatNamesNoApp(McpClientPass pass)
     {
-        Assert.Equal(step, McpClientReconciler.Plan(client, wanted, state, found, BothOn, null, optionsTaken: false));
-    }
-
-    /// <summary>
-    /// The approval, planned the same for every app on an entry that is ours (the coordinator's plan of a pass,
-    /// 2026-12-21): no line and nobody used the switch, a write with no option; anything but approve and the
-    /// switch on, approve; approve and the switch off, unset; a word RegisterAI does not give, nothing. A
-    /// RegisterAI without the options - 0.3.0 - is never asked.
-    /// </summary>
-    [Theory]
-    [InlineData("codex", null, "none", true, McpClientStep.UpdateSettings)]
-    [InlineData("claude-code", null, "none", true, McpClientStep.UpdateSettings)]
-    [InlineData("codex", null, "none", false, McpClientStep.Nothing)]
-    [InlineData("codex", null, "prompt", true, McpClientStep.Nothing)]
-    [InlineData("codex", null, "approve", true, McpClientStep.Nothing)]
-    [InlineData("codex", true, "prompt", true, McpClientStep.UpdateSettings)]
-    [InlineData("claude-code", true, "none", true, McpClientStep.UpdateSettings)]
-    [InlineData("codex", true, "approve", true, McpClientStep.Nothing)]
-    [InlineData("codex", false, "approve", true, McpClientStep.UpdateSettings)]
-    [InlineData("claude-code", false, "approve", true, McpClientStep.UpdateSettings)]
-    [InlineData("codex", false, "prompt", true, McpClientStep.Nothing)]
-    [InlineData("codex", false, "none", true, McpClientStep.Nothing)]
-    // RegisterAI 0.4.0 gives Claude Code's member as null: nothing to do there.
-    [InlineData("claude-code", true, null, true, McpClientStep.Nothing)]
-    [InlineData("claude-code", false, null, true, McpClientStep.Nothing)]
-    public void TheApprovalIsPlannedTheSameForEveryApp(string client, bool? toolsWithoutAsking, string? word, bool taken, McpClientStep step)
-    {
-        var settings = new McpClientSettings(true, true, toolsWithoutAsking, null, null);
-        var entry = new RegisterAiEntry("ours", Docs.Server, Docs.Server, word);
-
-        Assert.Equal(step, McpClientReconciler.Plan(client, true, "ours", true, settings, entry, taken));
-        Assert.Equal(McpClientStep.Unregister, McpClientReconciler.Plan(client, false, "ours", true, settings, entry, taken));
-    }
-
-    // ===== The reconcile =====
-
-    [Fact]
-    public void AFreshInstallReadsBothApps_ThenRegistersEach_AndForgetsTheReading()
-    {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")),
-            (verb, client) => Docs.Change(verb, "added", Docs.Entry("absent"), Docs.Entry("ours", install.Server), client: client));
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
         var store = new MemoryStore();
-        var recorded = new List<(string Client, McpClientPassReport Report)>();
+        var recorded = new List<McpClientReconcileResult>();
         var claim = new Claim();
 
-        McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, tool, BothOn, store: store, recorded: recorded, claim: claim);
+        McpClientReconcileResult result = Reconcile(pass, install.Dir, tool, Defaults, store: store, recorded: recorded, claim: claim);
 
-        Assert.Equal(3, tool.Calls.Count);
-        Assert.Equal(McpClientRegistrar.StatusArguments(install.Dir), tool.Calls[0]);
-        Assert.Equal(McpClientRegistrar.RegisterArguments(McpClients.ClaudeCode, install.Dir), tool.Calls[1]);
-        Assert.Equal(McpClientRegistrar.RegisterArguments(McpClients.Codex, install.Dir), tool.Calls[2]);
-        Assert.Equal(2, result.Writes);
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientOutcome.Registered, r.Outcome));
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientPass.Install, r.Pass));
-        Assert.Equal(new[] { "claude-code", "codex" }, recorded.Select(r => r.Client));
-        Assert.Equal(1, store.Forgotten);
-        Assert.Equal((1, 1), (claim.Taken, claim.Released));
+        Assert.Equal(new[] { "register", "--name", "outlookai", "--owned-root", install.Dir, "--", install.Server }, Assert.Single(tool.Calls));
+        Assert.Equal(new[] { "Claude Code", "Codex", "DeepSeek Harness" }, result.Reports.Select(r => r.Name));
+        Assert.All(result.Reports, r => Assert.Equal((pass, McpClientOutcome.Registered, "added", install.Server), (r.Pass, r.Outcome, r.Action, r.Command)));
+        Assert.All(tool.Apps, app => Assert.Equal((install.Server, app.CanAsk ? "approve" : null), (app.Command, app.Line)));
+        Assert.Null(result.Problem);
+        Assert.Same(result, Assert.Single(recorded));
+        // The answer says what every app holds now, so it is the reading outlook_health and the window show.
+        Assert.Same(result.Reading, store.Saved);
+        Assert.Equal("ours", store.Saved!.Document!.For("codex")!.After.State);
+        Assert.Equal(1, claim.Released);
+    }
+
+    [Theory]
+    [InlineData(null, new string[0])]
+    [InlineData(true, new[] { "--tool-approval", "approve" })]
+    [InlineData(false, new[] { "--tool-approval", "unset" })]
+    public void TheApprovalIsPassedOnlyWhereAPersonChose(bool? chosen, string[] expected)
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+
+        Reconcile(McpClientPass.Launch, install.Dir, tool, new McpClientSettings(null, chosen));
+
+        IReadOnlyList<string> call = Assert.Single(tool.Calls);
+        Assert.Equal(expected, call.Skip(5).TakeWhile(a => a != "--"));
+        Assert.Equal(chosen == false ? null : "approve", tool.Codex.Line);
     }
 
     [Fact]
-    public void AMachineAsTheSettingsSayCostsOneReadAndNoWrite_AndKeepsThatReading()
+    public void AnEntryAnOlderInstallWroteIsPointedHere_AndWhatAPersonSetOnItStays()
     {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("ours", "${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe"), Docs.Entry("ours", install.Server)));
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = install.Older;
+        tool.Codex.Line = "prompt";
+        tool.Codex.ToolTimeout = 1200;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults);
+
+        McpClientPassReport codex = For(result, "codex");
+        Assert.Equal(McpClientOutcome.Registered, codex.Outcome);
+        Assert.Contains(install.Older, codex.Detail, StringComparison.Ordinal);
+        Assert.Equal((install.Server, "prompt", 1200.0), (tool.Codex.Command, tool.Codex.Line, tool.Codex.ToolTimeout!.Value));
+    }
+
+    // ===== An app nobody here has heard of =====
+
+    /// <summary>
+    /// "If at a later date we add more providers and harnesses to registerai I do not want to have to change the
+    /// code of browserai or outlookai other than including the latest registerai." A RegisterAI that knows one app
+    /// more: OutlookAI registers there, and its name, its error and its advice reach everything that shows them.
+    /// </summary>
+    [Fact]
+    public void AnAppALaterRegisterAiAddsIsRegisteredAndShown_WithItsNameItsErrorAndItsAdvice()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        var newcomer = new SimulatedRegisterAi.App("lumen-9", "Lumen Nine")
+        {
+            HasCommand = false,
+            Standing = "Lumen Nine has the server switched off; its own window switches it on.",
+            SettingsFail = "Lumen Nine wrote the approval and it does not read back.",
+        };
+        tool.Apps.Insert(1, newcomer);
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults);
+
+        Assert.Equal(install.Server, newcomer.Command);
+        Assert.Single(tool.Calls);
+        McpClientPassReport report = For(result, "lumen-9");
+        Assert.Equal(McpClientOutcome.SettingsNotSet, report.Outcome);
+        string[] said = { "Lumen Nine", newcomer.SettingsFail, newcomer.Standing };
+
+        // The window's line, from the reading every process shares.
+        RegisterAiResult read = result.Reading!.Document!.For("lumen-9")!;
+        string window = McpClientRegistrar.Describe(read, wanted: true);
+        Assert.True(McpClientRegistrar.IsProblem(read, wanted: true));
+
+        // outlook_health, from that reading and the record.
+        RegisterAiHealthView health = HealthReporting.ReadRegisterAi(install.Dir, tool.Executable,
+            new McpClientStatusSnapshot(result.Reading, Now, true, false), Defaults, result.Reports, result.Problem);
+        RegisterAiClientHealthView row = health.Clients!.Single(c => c.Client == "lumen-9");
+        Assert.Equal((newcomer.Name, newcomer.SettingsFail, "ours"), (row.Name, row.Error, row.State));
+        Assert.Contains(newcomer.Standing, row.Advice!);
+
+        // Setup's log, from what the helper writes.
+        var log = new StringWriter();
+        Assert.Equal(McpClientsStep.ExitCode.SettingsNotSet, McpClientsStep.Run(new[] { "--reconcile-clients", "update" }, _ => result, log));
+
+        foreach (string shown in new[] { report.Detail, window, health.LastPasses!.Single(p => p.Client == "lumen-9").Detail, log.ToString() })
+            Assert.All(said, words => Assert.Contains(words, shown, StringComparison.Ordinal));
+        // The advice settings-not-set says what the error says; it is not said twice.
+        Assert.Equal(report.Detail.IndexOf(newcomer.SettingsFail, StringComparison.Ordinal), report.Detail.LastIndexOf(newcomer.SettingsFail, StringComparison.Ordinal));
+    }
+
+    // ===== The one seam: the switches become arguments =====
+
+    [Fact]
+    public void TheSwitchesBecomeArgumentsInOneMethod()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Apps.Add(new SimulatedRegisterAi.App("lumen-9", "Lumen Nine"));
+        RegisterAiDocument status = McpClientRegistrar.ReadStatus(Docs.InstallDir, tool).Document!;
+
+        Assert.Empty(McpClientReconciler.HarnessArguments(Defaults, null)!);
+        Assert.Equal(new[] { "--harness", "claude-code", "--harness", "deepseek-harness", "--harness", "lumen-9" }, McpClientReconciler.HarnessArguments(Off("codex"), status));
+        Assert.Equal(new[] { "--harness", "lumen-9" }, McpClientReconciler.HarnessArguments(Off("codex", "claude-code", "deepseek-harness"), status));
+        // Naming none would mean every app, so with nothing left there is no call to make.
+        Assert.Null(McpClientReconciler.HarnessArguments(Off("codex", "claude-code", "deepseek-harness", "lumen-9"), status));
+        Assert.Null(McpClientReconciler.HarnessArguments(Off("codex"), null));
+    }
+
+    /// <summary>And only there: the option is one constant, one method builds it, and the pass asks the seam once.</summary>
+    [Fact]
+    public void NoOtherCodeTurnsASwitchIntoAnArgument()
+    {
+        string root = RepoPaths.RepoRoot();
+        List<string> product = new[] { "McpServer/OutlookAI.Core", "McpServer/OutlookAI.McpServer", "McpServer/OutlookAI.RuntimeSetup", "Services", "TaskPane" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
+            .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .ToList();
+        Assert.True(product.Count > 50, "only " + product.Count + " product files were found under " + root);
+        List<string> code = product.SelectMany(File.ReadLines).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToList();
+
+        Assert.Single(code, line => line.Contains("\"--harness\"", StringComparison.Ordinal));
+        Assert.Single(code, line => line.Contains("RegisterAiOptions.HarnessOption", StringComparison.Ordinal));
+        Assert.Equal(2, code.Count(line => line.Contains("HarnessArguments(", StringComparison.Ordinal)));
+        foreach (string gone in new[] { "\"--client\"", "\"--scope\"", "\"--project\"", "\"--client-exe\"", "\"--codex-", "\"--take-over\"", "\"--replace\"" })
+            Assert.DoesNotContain(code, line => line.Contains(gone, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAppSwitchedOffIsTakenOutOnce_AndNotRegisteredFirstAtAnyLaterStart()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        Reconcile(McpClientPass.Install, install.Dir, tool, Defaults);
+        tool.Calls.Clear();
         var store = new MemoryStore();
 
-        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, tool, BothOn, store: store);
+        McpClientReconcileResult switched = Reconcile(McpClientPass.Settings, install.Dir, tool, Off("codex"), store: store);
 
+        Assert.Equal(new[] { "status", "unregister", "register" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "unregister", "--name", "outlookai", "--owned-root", install.Dir, "--harness", "codex" }, tool.Calls[1]);
+        Assert.Equal(new[] { "--harness", "claude-code", "--harness", "deepseek-harness" }, tool.Calls[2].Skip(5).TakeWhile(a => a != "--"));
+        Assert.Null(tool.Codex.Command);
+        Assert.Equal(McpClientOutcome.Unregistered, For(switched, "codex").Outcome);
+        Assert.Equal(McpClientOutcome.AlreadyRegistered, For(switched, "claude-code").Outcome);
+        Assert.Null(switched.Reading);
+        Assert.Null(store.Saved);
+
+        tool.Calls.Clear();
+        int written = tool.Written;
+        McpClientReconcileResult start = Reconcile(McpClientPass.Launch, install.Dir, tool, Off("codex"), store: store);
+
+        Assert.Equal(new[] { "status", "register" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(written, tool.Written);
+        Assert.Null(tool.Codex.Command);
+        Assert.Equal(McpClientOutcome.NothingToUnregister, For(start, "codex").Outcome);
+        // Nothing was written, so the status still says what every app holds, the one that is off included.
+        Assert.Equal("absent", store.Saved!.Document!.For("codex")!.After.State);
+
+        Reconcile(McpClientPass.Settings, install.Dir, tool, Defaults);
+        Assert.Equal(install.Server, tool.Codex.Command);
+    }
+
+    [Fact]
+    public void WithEveryAppSwitchedOffNothingIsRegistered()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = install.Server;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, tool, Off(tool.Apps.Select(a => a.Id).ToArray()));
+
+        Assert.Equal(new[] { "status", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.All(tool.Apps, app => Assert.Null(app.Command));
+        Assert.Equal(3, result.Reports.Count);
+    }
+
+    /// <summary>RegisterAI gives exit code 5 when any app a call names is missing, also where the others are done: that is no problem here.</summary>
+    [Fact]
+    public void ANamedAppThatIsNotOnThisPcIsNoProblem_ThoughTheExitCodeIsFive()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.DeepSeek.Found = false;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, tool, Off("codex"));
+
+        Assert.Equal(5, tool.ExitCodes[^1]);
+        Assert.Null(result.Problem);
+        Assert.All(result.Reports, r => Assert.True(r.IsWhatWasAskedFor, r.Detail));
+        Assert.Equal(McpClientOutcome.ClientNotFound, For(result, "deepseek-harness").Outcome);
+    }
+
+    // ===== The time limits =====
+
+    /// <summary>What a build of 2026-12-21 to 2026-12-26 wrote on Codex's entry is found on the entry and taken off, exactly it and nothing else.</summary>
+    [Theory]
+    [InlineData(60.0, 700.0, null, null, new[] { "--startup-timeout", "unset", "--tool-timeout", "unset" })]
+    [InlineData(60.0, 1200.0, null, 1200.0, new[] { "--startup-timeout", "unset" })]
+    [InlineData(null, 700.0, null, null, new[] { "--tool-timeout", "unset" })]
+    [InlineData(120.0, 700.5, 120.0, 700.5, null)]
+    [InlineData(700.0, 60.0, 700.0, 60.0, null)]
+    [InlineData(null, null, null, null, null)]
+    public void OurOldLimitsComeOffAnEntryThatHasThem_AndAnyOtherStays(double? startup, double? toolLimit, double? startupAfter, double? toolAfter, string[]? asked)
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = install.Server;
+        tool.Codex.Line = "approve";
+        tool.Codex.StartupTimeout = startup;
+        tool.Codex.ToolTimeout = toolLimit;
+        // A limit a person set in another app, of any value, is not named in the call.
+        tool.DeepSeek.Command = install.Server;
+        tool.DeepSeek.ToolTimeout = 300;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults);
+
+        Assert.Equal((startupAfter, toolAfter), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
+        Assert.Equal(300, tool.DeepSeek.ToolTimeout);
+        Assert.Equal(asked == null ? 1 : 2, tool.Calls.Count);
+        if (asked != null)
+        {
+            Assert.Equal(new[] { "--harness", "codex" }.Concat(asked), tool.Calls[1].Skip(5).TakeWhile(a => a != "--"));
+            Assert.Equal(McpClientOutcome.SettingsUpdated, For(result, "codex").Outcome);
+            Assert.Contains("The time limits an earlier OutlookAI wrote there are off", For(result, "codex").Detail, StringComparison.Ordinal);
+        }
+
+        tool.Calls.Clear();
+        Reconcile(McpClientPass.Launch, install.Dir, tool, Defaults);
         Assert.Single(tool.Calls);
-        Assert.Equal(0, result.Writes);
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientOutcome.AlreadyRegistered, r.Outcome));
-        Assert.Contains("nothing was written", result.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-        Assert.Same(result.Reading, store.Saved);
+    }
+
+    /// <summary>The call that takes a limit off says the approval again: left out, RegisterAI would approve an entry a person has it off.</summary>
+    [Fact]
+    public void TakingTheLimitsOffDoesNotApproveWhereAPersonSwitchedThatOff()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = install.Older;
+        tool.Codex.Line = "approve";
+        tool.Codex.StartupTimeout = 60;
+        tool.Codex.ToolTimeout = 700;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, new McpClientSettings(null, false));
+
+        Assert.Null(tool.Codex.Line);
+        Assert.Equal((null, null), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
+        Assert.All(tool.Calls, call => Assert.Contains("unset", call));
+        // It was pointed here too, and that is what the pass came to.
+        Assert.Equal((McpClientOutcome.Registered, "replaced"), (For(result, "codex").Outcome, For(result, "codex").Action));
+    }
+
+    // ===== Exit code 6 =====
+
+    [Fact]
+    public void ExitCodeSixIsADoneEntryWithItsErrorShown()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.SettingsFail = "Codex kept the approval as it was.";
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, tool, Defaults);
+
+        Assert.Equal(6, Assert.Single(tool.ExitCodes));
+        Assert.Equal(install.Server, tool.Codex.Command);
+        McpClientPassReport codex = For(result, "codex");
+        Assert.Equal((McpClientOutcome.SettingsNotSet, "added"), (codex.Outcome, codex.Action));
+        Assert.Contains("Registered OutlookAI's mail server in Codex", codex.Detail, StringComparison.Ordinal);
+        Assert.Contains("Codex kept the approval as it was.", codex.Detail, StringComparison.Ordinal);
+        Assert.False(codex.IsWhatWasAskedFor);
+        Assert.Null(result.Problem);
+        Assert.Equal(McpClientOutcome.Registered, For(result, "claude-code").Outcome);
+    }
+
+    // ===== No app found, and one that is not there =====
+
+    [Fact]
+    public void AnAppThatIsNotThereIsNoProblem_UnlessNoneIs()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Found = false;
+        tool.DeepSeek.Found = false;
+
+        McpClientReconcileResult one = Reconcile(McpClientPass.Install, install.Dir, tool, Defaults);
+
+        Assert.Equal(0, tool.ExitCodes[^1]);
+        Assert.Null(one.Problem);
+        Assert.Equal(McpClientOutcome.ClientNotFound, For(one, "claude-code").Outcome);
+        // RegisterAI's own error about it names every place it looked; an app a person does not have is not worth that.
+        Assert.DoesNotContain("--harness-exe", For(one, "claude-code").Detail, StringComparison.Ordinal);
+
+        tool.Codex.Found = false;
+        McpClientReconcileResult none = Reconcile(McpClientPass.Launch, install.Dir, tool, Defaults);
+
+        Assert.Equal(5, tool.ExitCodes[^1]);
+        Assert.Equal(McpClientOutcome.ClientNotFound, none.Problem!.Outcome);
+        Assert.Contains("found none of these apps on this PC: Claude Code, Codex, DeepSeek Harness", none.Problem.Detail, StringComparison.Ordinal);
+        Assert.Equal(McpClientsStep.ExitCode.Done, McpClientsStep.Run(new[] { "--reconcile-clients", "update" }, _ => none, TextWriter.Null));
+    }
+
+    // ===== What is not OutlookAI's =====
+
+    [Fact]
+    public void AnEntryOutlookAIDidNotWriteAndAConfigurationThatCannotBeReadAreLeft_AndTheOtherAppIsStillDone()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = @"C:\Tools\outlookai-wrapper.exe";
+        tool.Codex.Unreadable = "'config.toml' is not TOML at line 3.";
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, tool, Defaults);
+
+        Assert.Equal(@"C:\Tools\outlookai-wrapper.exe", tool.Claude.Command);
+        Assert.Equal(McpClientOutcome.Refused, For(result, "claude-code").Outcome);
+        Assert.Contains(@"C:\Tools\outlookai-wrapper.exe", For(result, "claude-code").Detail, StringComparison.Ordinal);
+        Assert.Equal(McpClientOutcome.Refused, For(result, "codex").Outcome);
+        Assert.Contains("not TOML at line 3", For(result, "codex").Detail, StringComparison.Ordinal);
+        Assert.Equal(McpClientOutcome.Registered, For(result, "deepseek-harness").Outcome);
+    }
+
+    [Fact]
+    public void AChangeThatFailsSaysWhyAndHowToMakeItByHand_WhereThereIsAWay()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.WriteFails = "codex.exe exited 1.";
+        tool.DeepSeek.WriteFails = "'cordis.patch.yml' was not written.";
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, tool, Defaults);
+
+        Assert.Equal(1, Assert.Single(tool.ExitCodes));
+        Assert.Equal(McpClientOutcome.Failed, For(result, "codex").Outcome);
+        Assert.Contains("codex.exe exited 1.", For(result, "codex").Detail, StringComparison.Ordinal);
+        Assert.Contains("By hand, in PowerShell: codex mcp add outlookai", For(result, "codex").Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("By hand", For(result, "deepseek-harness").Detail, StringComparison.Ordinal);
+        Assert.Equal(McpClientOutcome.Registered, For(result, "claude-code").Outcome);
+    }
+
+    // ===== The uninstaller =====
+
+    [Fact]
+    public void TheUninstallerTakesOutEveryEntryOfOursInOneCallThatNamesNothing_WithoutServerOrRuntime()
+    {
+        string gone = @"C:\Users\<user>\gone";
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = McpClientRegistrar.ServerPathUnder(gone);
+        tool.DeepSeek.Command = McpClientRegistrar.ServerPathUnder(gone);
+        tool.Claude.Command = @"C:\Tools\outlookai-wrapper.exe";
+
+        // What a person switched off has no say in it.
+        McpClientReconcileResult result = Reconcile(McpClientPass.Uninstall, gone, tool, Off("codex"), runtime: false);
+
+        Assert.Equal(new[] { "unregister", "--name", "outlookai", "--owned-root", gone }, Assert.Single(tool.Calls));
+        Assert.Null(tool.Codex.Command);
+        Assert.Null(tool.DeepSeek.Command);
+        Assert.Equal(@"C:\Tools\outlookai-wrapper.exe", tool.Claude.Command);
+        Assert.Equal(new[] { McpClientOutcome.Refused, McpClientOutcome.Unregistered, McpClientOutcome.Unregistered }, result.Reports.Select(r => r.Outcome));
+    }
+
+    [Fact]
+    public void AnEntryWhoseAppIsGoneIsSaidToBeStillThere()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = Docs.Server;
+        tool.Claude.Found = false;
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Uninstall, Docs.InstallDir, tool, Defaults);
+
+        Assert.Equal(McpClientOutcome.Failed, For(result, "claude-code").Outcome);
+        Assert.Contains("still there", For(result, "claude-code").Detail, StringComparison.Ordinal);
+        Assert.Equal(McpClientOutcome.NothingToUnregister, For(result, "deepseek-harness").Outcome);
+    }
+
+    // ===== Where nothing can be run =====
+
+    [Fact]
+    public void NoServerOrNoRuntimeRegistersNothing_AndAnAppThatIsOffIsStillTakenOut()
+    {
+        using var install = new Install();
+        string nowhere = @"C:\Users\<user>\nowhere";
+        var tool = new SimulatedRegisterAi();
+
+        McpClientReconcileResult noServer = Reconcile(McpClientPass.Install, nowhere, tool, Defaults);
+        McpClientReconcileResult noRuntime = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults, runtime: false);
+
+        Assert.Empty(tool.Calls);
+        Assert.Contains("is not installed at", noServer.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Contains(".NET 11 runtime", noRuntime.Problem!.Detail, StringComparison.Ordinal);
+        Assert.All(new[] { noServer, noRuntime }, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Problem!.Outcome));
+
+        tool.Codex.Command = install.Server;
+        Reconcile(McpClientPass.Settings, install.Dir, tool, Off("codex"), runtime: false);
+        Assert.Null(tool.Codex.Command);
+        Assert.Null(tool.Claude.Command);
+    }
+
+    [Fact]
+    public void NoRegisterAiNoInstallAndAClaimSomebodyHoldsAskNothing_AndSayWhy()
+    {
+        var unused = new FakeRegisterAi(_ => throw new InvalidOperationException("nothing may run"));
+        var missing = new FakeRegisterAi(_ => throw new InvalidOperationException("nothing may run")) { Exists = false };
+        var recorded = new List<McpClientReconcileResult>();
+        var store = new MemoryStore();
+
+        McpClientReconcileResult noTool = Reconcile(McpClientPass.Launch, Docs.InstallDir, missing, Defaults);
+        McpClientReconcileResult noInstall = Reconcile(McpClientPass.Launch, null, unused, Defaults);
+        McpClientReconcileResult busy = Reconcile(McpClientPass.Launch, Docs.InstallDir, unused, Defaults, store: store, recorded: recorded, claimTaken: false);
+
+        Assert.Contains("RegisterAI is not installed at", noTool.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Contains("No installed OutlookAI was found", noInstall.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Contains("Another OutlookAI process", busy.Problem!.Detail, StringComparison.Ordinal);
+        Assert.All(new[] { noTool, noInstall, busy }, r => Assert.Equal((McpClientOutcome.NotAttempted, 0), (r.Problem!.Outcome, r.Reports.Count)));
+        Assert.Same(busy, Assert.Single(recorded));
+        // The process that holds the claim keeps the reading.
         Assert.Equal(0, store.Forgotten);
     }
 
     [Fact]
-    public void AnAppTurnedOffLosesItsEntry_AndTheOtherIsLeftAlone()
+    public void ARegisterAiThatGivesNoAnswerIsAProblem_AndNeverNothingRegistered()
     {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("ours", install.Server), Docs.Entry("ours", install.Server)),
-            (verb, client) => Docs.Change(verb, "removed", Docs.Entry("ours", install.Server), Docs.Entry("absent"), client: client));
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Settings, install.Dir, tool, new McpClientSettings(true, false, null, null, null));
-
-        Assert.Equal(2, tool.Calls.Count);
-        Assert.Equal(McpClientRegistrar.UnregisterArguments(McpClients.Codex, install.Dir), tool.Calls[1]);
-        Assert.Equal(McpClientOutcome.Unregistered, result.Reports[McpClients.Codex].Outcome);
-        Assert.Contains("It stays out while OutlookAI Settings say so.", result.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-        Assert.Equal(McpClientOutcome.AlreadyRegistered, result.Reports[McpClients.ClaudeCode].Outcome);
-    }
-
-    /// <summary>The uninstaller keeps every app out, and removing needs neither the server nor its runtime.</summary>
-    [Fact]
-    public void TheUninstallerRemovesBothEntriesOfOurs_WithoutTheServerOrItsRuntime()
-    {
-        const string gone = @"C:\Users\<user>\nowhere";
-        var tool = Tool(Docs.Status(Docs.Entry("ours", Docs.Server), Docs.Entry("absent")),
-            (verb, client) => Docs.Change(verb, "removed", Docs.Entry("ours", Docs.Server), Docs.Entry("absent"), client: client));
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Uninstall, gone, tool, McpClientSettings.NoneWanted, runtime: false);
-
-        Assert.Equal(2, tool.Calls.Count);
-        Assert.Equal(McpClientRegistrar.UnregisterArguments(McpClients.ClaudeCode, gone), tool.Calls[1]);
-        Assert.Equal(McpClientOutcome.Unregistered, result.Reports[McpClients.ClaudeCode].Outcome);
-        Assert.Equal(McpClientOutcome.NothingToUnregister, result.Reports[McpClients.Codex].Outcome);
-        Assert.Contains("no OutlookAI entry to remove", result.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WithoutTheServerOrItsRuntime_NothingIsRegistered()
-    {
-        var tool = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")));
-        McpClientReconcileResult noServer = Reconcile(McpClientPass.Install, @"C:\Users\<user>\nowhere", tool, BothOn);
-        Assert.Single(tool.Calls);
-        Assert.All(noServer.Reports.Values, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Outcome));
-        Assert.Contains("The mail server is not installed", noServer.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-
-        using var install = new InstalledServer();
-        var tool2 = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")));
-        McpClientReconcileResult noRuntime = Reconcile(McpClientPass.Update, install.Dir, tool2, BothOn, runtime: false);
-        Assert.Single(tool2.Calls);
-        Assert.All(noRuntime.Reports.Values, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Outcome));
-        Assert.Contains(".NET 11 runtime", noRuntime.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WithoutRegisterAi_OrWithoutAnInstall_NothingIsRun()
-    {
-        var missing = new FakeRegisterAi(_ => throw new InvalidOperationException("must not run")) { Exists = false };
-        McpClientReconcileResult noTool = Reconcile(McpClientPass.Launch, Docs.InstallDir, missing, BothOn);
-        Assert.Empty(missing.Calls);
-        Assert.All(noTool.Reports.Values, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Outcome));
-        Assert.Contains("RegisterAI is not installed at", noTool.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-
-        var unused = new FakeRegisterAi(_ => throw new InvalidOperationException("must not run"));
-        McpClientReconcileResult noInstall = Reconcile(McpClientPass.Launch, null, unused, BothOn);
-        Assert.Empty(unused.Calls);
-        Assert.All(noInstall.Reports.Values, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Outcome));
-        Assert.Contains("No installed OutlookAI was found", noInstall.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ARegisterAiThatGaveNoAnswerChangesNothing_AndIsNeverNothingRegistered()
-    {
-        var tool = new FakeRegisterAi(new RegisterAiRun(null, "", "", true, null));
+        using var install = new Install();
+        var late = new FakeRegisterAi(new RegisterAiRun(null, "", "", true, null));
         var store = new MemoryStore();
 
-        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, Docs.InstallDir, tool, BothOn, store: store);
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, late, Defaults, store: store);
 
-        Assert.Single(tool.Calls);
-        Assert.False(result.Reading.Answered);
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientOutcome.Failed, r.Outcome));
-        Assert.All(result.Reports.Values, r => Assert.Contains("Nothing was changed", r.Detail, StringComparison.Ordinal));
-        Assert.Same(result.Reading, store.Saved);
+        Assert.Equal(McpClientOutcome.Failed, result.Problem!.Outcome);
+        Assert.Contains("did not answer in time", result.Problem.Detail, StringComparison.Ordinal);
+        Assert.Empty(result.Reports);
+        Assert.Null(store.Saved!.Document);
+        Assert.Contains("did not answer in time", store.Saved.Problem, StringComparison.Ordinal);
+        Assert.Equal(McpClientRegistrar.RunWait, Assert.Single(late.Waits));
     }
 
-    /// <summary>Another process holds the claim past the wait: this one runs nothing, and says the next start tries again.</summary>
+    /// <summary>The release before 1.0.0 answers with "client" for "harness": read as nothing, it would say no app is registered.</summary>
     [Fact]
-    public void WhileAnotherReconcileRunsPastTheWait_NothingIsRun()
+    public void AnAnswerThatDoesNotSayWhichAppItIsAboutIsNoAnswer()
     {
-        var unused = new FakeRegisterAi(_ => throw new InvalidOperationException("must not run"));
-        var recorded = new List<(string Client, McpClientPassReport Report)>();
+        using var install = new Install();
+        string old = Docs.Document("register", 0, new object[] { new { client = "codex", clientPath = "x", action = "added" } }, version: "0.4.0");
 
-        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, Docs.InstallDir, unused, BothOn, recorded: recorded, claimTaken: false);
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, new FakeRegisterAi(Docs.Ran(old)), Defaults);
 
-        Assert.Empty(unused.Calls);
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Outcome));
-        Assert.Contains("The next Outlook start tries again", result.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-        Assert.Equal(2, recorded.Count);
+        Assert.Contains("it is version 0.4.0, and this OutlookAI needs 1.0.0 or later", result.Problem!.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AnAppThatIsNotThereIsNotWrittenTo_AndThatIsWhatWasAskedFor()
+    public void WhateverGoesWrongIsAReport_NeverAnException()
     {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("unknown"), claudeFound: false, codexFound: false));
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, tool, BothOn);
-
-        Assert.Single(tool.Calls);
-        Assert.All(result.Reports.Values, r => Assert.Equal(McpClientOutcome.ClientNotFound, r.Outcome));
-        Assert.All(result.Reports.Values, r => Assert.True(r.IsWhatWasAskedFor));
-    }
-
-    [Fact]
-    public void AnEntryOfOursTheSettingsKeepOut_WithNoCommandLineToRemoveIt_IsAFailureWithTheLineToRunByHand()
-    {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("ours", install.Server), Docs.Entry("ours", install.Server), claudeFound: false));
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Settings, install.Dir, tool, new McpClientSettings(false, true, null, null, null));
-
-        Assert.Single(tool.Calls);
-
-        McpClientPassReport claude = result.Reports[McpClients.ClaudeCode];
-        Assert.Equal(McpClientOutcome.Failed, claude.Outcome);
-        Assert.Contains("claude mcp remove outlookai --scope user", claude.Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnEntryOutlookAIDidNotWriteOrCouldNotRead_IsNeverWritten()
-    {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("foreign", @"C:\Tools\outlookai-wrapper.exe"), Docs.Entry("unreadable")));
-
-        McpClientReconcileResult wanted = Reconcile(McpClientPass.Launch, install.Dir, tool, BothOn);
-        McpClientReconcileResult kept = Reconcile(McpClientPass.Settings, install.Dir, tool, McpClientSettings.NoneWanted);
-
-        Assert.Equal(2, tool.Calls.Count);
-        Assert.Equal(McpClientOutcome.Refused, wanted.Reports[McpClients.ClaudeCode].Outcome);
-        Assert.Contains("never adopts, overwrites or removes", wanted.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-        Assert.Equal(McpClientOutcome.Refused, wanted.Reports[McpClients.Codex].Outcome);
-        Assert.Equal(McpClientOutcome.NothingToUnregister, kept.Reports[McpClients.ClaudeCode].Outcome);
-        Assert.Contains("is not OutlookAI's and was left as it is", kept.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-        Assert.Equal(McpClientOutcome.Refused, kept.Reports[McpClients.Codex].Outcome);
-    }
-
-    [Fact]
-    public void AWriteThatThrowsIsReportedForThatApp_AndTheOtherAppStillGetsItsTurn()
-    {
-        using var install = new InstalledServer();
-        var tool = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent")),
-            (verb, client) => client == McpClients.ClaudeCode
-                ? throw new IOException("the pipe broke")
-                : Docs.Change(verb, "added", Docs.Entry("absent"), Docs.Entry("ours", install.Server), client: client));
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, tool, BothOn);
-
-        Assert.Equal(McpClientOutcome.Failed, result.Reports[McpClients.ClaudeCode].Outcome);
-        Assert.Contains("the pipe broke", result.Reports[McpClients.ClaudeCode].Detail, StringComparison.Ordinal);
-        Assert.Equal(McpClientOutcome.Registered, result.Reports[McpClients.Codex].Outcome);
-    }
-
-    // ===== What OutlookAI asks for beside the command: RegisterAI 0.4.0 =====
-
-    private static readonly McpClientSettings Nobody = McpClientSettingsStore.From(null, null, null, null);
-
-    private static readonly McpClientSettings TurnedOn = McpClientSettingsStore.From(null, null, null, 1);
-
-    private static readonly McpClientSettings TurnedOff = McpClientSettingsStore.From(null, null, null, 0);
-
-    private static bool CarriesAnOption(IReadOnlyList<string> call) =>
-        call.Contains(RegisterAiOptions.ToolApprovalOption) || call.Any(a => a.StartsWith("--codex-", StringComparison.Ordinal));
-
-    private static List<string> OptionsOf(IReadOnlyList<string> call)
-    {
-        int timeout = call.ToList().IndexOf("--timeout");
-        int separator = call.ToList().IndexOf("--");
-        return call.Skip(timeout + 2).Take(separator - timeout - 2).ToList();
-    }
-
-    [Fact]
-    public void RegisterAi030IsNeverGivenAnOption_WhateverTheSwitchSays_AndLeavesTheEntryAsItWas()
-    {
-        using var install = new InstalledServer();
-        foreach (McpClientSettings settings in new[] { Nobody, TurnedOn, TurnedOff })
-        {
-            var sim = new SimulatedRegisterAi("0.3.0");
-            sim.Ours(McpClients.Codex, "prompt", 30, 300);
-
-            McpClientReconcileResult result = Reconcile(McpClientPass.Install, install.Dir, sim, settings);
-
-            Assert.DoesNotContain(sim.Calls, CarriesAnOption);
-            Assert.Equal(McpClientRegistrar.RegisterArguments(McpClients.ClaudeCode, install.Dir), Assert.Single(sim.Writes));
-            Assert.Equal(McpClientOutcome.Registered, result.Reports[McpClients.ClaudeCode].Outcome);
-            Assert.Equal(McpClientOutcome.AlreadyRegistered, result.Reports[McpClients.Codex].Outcome);
-            Assert.Equal(("prompt", 30.0, 300.0), (sim.Codex.Line, sim.Codex.StartupTimeout!.Value, sim.Codex.ToolTimeout!.Value));
-        }
-    }
-
-    /// <summary>
-    /// A fresh install while nobody used the switch: Codex's register carries the two timeouts and nothing of
-    /// the approval, which RegisterAI writes itself where there is no line; Claude Code's carries nothing. The
-    /// next Outlook start reads, and writes nothing.
-    /// </summary>
-    [Fact]
-    public void AFreshEntryIsGivenTheTimeoutsAlone_AndRegisterAiApprovesItByItself()
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
+        using var install = new Install();
         var store = new MemoryStore();
+        var claim = new Claim();
 
-        McpClientReconcileResult first = Reconcile(McpClientPass.Install, install.Dir, sim, Nobody, store: store);
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, new FakeRegisterAi(_ => throw new IOException("the disk is full")), Defaults, store: store, claim: claim);
+        McpClientReconcileResult unrecorded = McpClientReconciler.Reconcile(McpClientPass.Launch, null, null, () => true, Defaults, () => Now,
+            _ => throw new IOException("the key is locked"), store, _ => throw new IOException("no mutex"));
 
-        Assert.Equal(new[] { McpClientRegistrar.RegisterArguments(McpClients.ClaudeCode, install.Dir, Array.Empty<string>()), McpClientRegistrar.RegisterArguments(McpClients.Codex, install.Dir, new[] { "--codex-startup-timeout", "60", "--codex-tool-timeout", "700" }) },
-            sim.Writes);
-        Assert.All(first.Reports.Values, r => Assert.Equal(McpClientOutcome.Registered, r.Outcome));
-        Assert.Equal(("approve", 60.0, 700.0), (sim.Codex.Line, sim.Codex.StartupTimeout!.Value, sim.Codex.ToolTimeout!.Value));
-        Assert.Null(sim.Claude.Line);
-
-        McpClientReconcileResult second = Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store);
-
-        Assert.Equal(0, second.Writes);
-        Assert.Equal(2, sim.Writes.Count);
+        Assert.Equal(McpClientOutcome.Failed, result.Problem!.Outcome);
+        Assert.Contains("the disk is full", result.Problem.Detail, StringComparison.Ordinal);
+        Assert.Equal(1, claim.Released);
+        Assert.Contains("no mutex", unrecorded.Problem!.Detail, StringComparison.Ordinal);
     }
+
+    // ===== Every start, every switch =====
 
     /// <summary>
-    /// While a person chose, the word goes on every register of every app - Claude Code's too, which RegisterAI
-    /// 0.4.0 takes and sets nothing for - so a switch that is off is never undone by RegisterAI's default.
+    /// From every entry an app can start with and every way the switches can stand: the pass ends with each app as
+    /// the settings say, the next one writes nothing, and no call of either names an app that is switched on
+    /// while all are, or carries a limit.
     /// </summary>
-    [Theory]
-    [InlineData(true, "approve", "approve")]
-    [InlineData(false, "unset", null)]
-    public void WhileAPersonChoseTheWordGoesOnEveryRegisterOfEveryApp(bool on, string word, string? line)
+    [Fact]
+    public void FromEveryStartAPassEndsAsTheSettingsSay_TheNextWritesNothing_AndNoCallCarriesALimit()
     {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
-        McpClientSettings settings = on ? TurnedOn : TurnedOff;
-
-        Reconcile(McpClientPass.Install, install.Dir, sim, settings);
-
-        Assert.Equal(2, sim.Writes.Count);
-        Assert.All(sim.Writes, call => Assert.Equal(new[] { RegisterAiOptions.ToolApprovalOption, word }, OptionsOf(call).Take(2)));
-        Assert.Equal(line, sim.Codex.Line);
-        Assert.Null(sim.Claude.Line);
-
-        McpClientReconcileResult next = Reconcile(McpClientPass.Launch, install.Dir, sim, settings);
-        Assert.Equal(0, next.Writes);
-    }
-
-    /// <summary>The plan of a pass, for each start an entry of ours can be in and each state of the switch.</summary>
-    [Theory]
-    // No line: nobody chose - a register with no option, and RegisterAI approves; on - approve; off - nothing to do.
-    [InlineData(null, null, "", "approve")]
-    [InlineData(null, true, "approve", "approve")]
-    [InlineData(null, false, null, null)]
-    // approve: nothing to do, unless the switch is off.
-    [InlineData("approve", null, null, "approve")]
-    [InlineData("approve", true, null, "approve")]
-    [InlineData("approve", false, "unset", null)]
-    // A line a person wrote that asks: it stays while nobody chose and while the switch is off; on approves over it.
-    [InlineData("prompt", null, null, "prompt")]
-    [InlineData("prompt", true, "approve", "approve")]
-    [InlineData("prompt", false, null, "prompt")]
-    [InlineData("writes", null, null, "writes")]
-    [InlineData("writes", true, "approve", "approve")]
-    [InlineData("auto", false, null, "auto")]
-    public void AnEntryOfOursIsBroughtToTheSwitch_AndALinePersonsWroteStaysWhereTheSwitchAllows(string? start, bool? toolsWithoutAsking, string? word, string? end)
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
-        sim.Ours(McpClients.Codex, start, 60, 700);
-        var settings = McpClientSettingsStore.From(null, null, null, toolsWithoutAsking.HasValue ? (toolsWithoutAsking.Value ? 1 : 0) : null);
-
-        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, sim, settings);
-
-        if (word == null)
+        using var install = new Install();
+        var starts = new (string? Command, string? Line, double? Startup, double? Tool)[]
         {
-            Assert.DoesNotContain(sim.Writes, c => c.Contains(McpClients.Codex));
-            Assert.Equal(McpClientOutcome.AlreadyRegistered, result.Reports[McpClients.Codex].Outcome);
-        }
-        else
-        {
-            IReadOnlyList<string> call = Assert.Single(sim.Writes, c => c.Contains(McpClients.Codex));
-            Assert.Equal(word.Length == 0 ? new List<string>() : new List<string> { RegisterAiOptions.ToolApprovalOption, word }, OptionsOf(call));
-            Assert.Equal(McpClientOutcome.SettingsUpdated, result.Reports[McpClients.Codex].Outcome);
-        }
-
-        Assert.Equal(end, sim.Codex.Line);
-        Assert.Equal(0, Reconcile(McpClientPass.Launch, install.Dir, sim, settings).Writes);
-    }
-
-    /// <summary>With the switch off, unset rides along on a register made for a timeout, and on one that writes the entry again.</summary>
-    [Fact]
-    public void WhileTheSwitchIsOff_UnsetRidesAlongOnEveryRegister_SoTheLineStaysOut()
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
-        sim.Ours(McpClients.ClaudeCode);
-        sim.Ours(McpClients.Codex, null, 60, 300);
-
-        Reconcile(McpClientPass.Launch, install.Dir, sim, TurnedOff);
-        Assert.Equal(new[] { "--tool-approval", "unset", "--codex-tool-timeout", "700" }, OptionsOf(Assert.Single(sim.Writes)));
-        Assert.Null(sim.Codex.Line);
-
-        sim.Codex.State = "ours-stale";
-        sim.Codex.Command = @"C:\Users\<user>\AppData\Local\OutlookAI\Old\McpServer\OutlookAI.McpServer.exe";
-        McpClientReconcileResult rewrite = Reconcile(McpClientPass.Update, install.Dir, sim, TurnedOff);
-        Assert.Equal("replaced", rewrite.Reports[McpClients.Codex].Action);
-        Assert.Equal(new[] { "--tool-approval", "unset" }, OptionsOf(sim.Writes[^1]));
-        Assert.Null(sim.Codex.Line);
-        Assert.Equal((60.0, 700.0), (sim.Codex.StartupTimeout!.Value, sim.Codex.ToolTimeout!.Value));
-    }
-
-    /// <summary>
-    /// A setting that does not take - here a configuration the app cannot write - is remembered with what the
-    /// outcome hangs on, and an Outlook start does not ask again until RegisterAI, the app or the request
-    /// changed; an install, an update and a check in OutlookAI Settings ask each time.
-    /// </summary>
-    [Fact]
-    public void ASettingThatDidNotTakeIsNotAskedForAgainAtAnOutlookStart_UntilSomethingChanged()
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
-        sim.Ours(McpClients.ClaudeCode);
-        sim.Ours(McpClients.Codex, null, 60, 700).SettingsTake = false;
-        var store = new MemoryStore();
-
-        McpClientReconcileResult first = Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store);
-        Assert.Equal(1, first.Writes);
-        Assert.Contains(RegisterAiOptions.SettingsNotSetAdvice, first.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-        Assert.NotNull(store.ReadNotTaken(McpClients.Codex));
-        Assert.Null(store.ReadNotTaken(McpClients.ClaudeCode));
-
-        McpClientReconcileResult launch = Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store);
-        Assert.Equal(0, launch.Writes);
-        Assert.Contains("did not take last time", launch.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-        Assert.Contains("Check again in OutlookAI Settings asks once more", launch.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-
-        foreach (McpClientPass pass in new[] { McpClientPass.Settings, McpClientPass.Update, McpClientPass.Install })
-            Assert.Equal(1, Reconcile(pass, install.Dir, sim, Nobody, store: store).Writes);
-
-        // A RegisterAI of another version may take it: an Outlook start asks once more.
-        sim.Version = "0.4.1";
-        Assert.Equal(1, Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store).Writes);
-        Assert.Equal(0, Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store).Writes);
-
-        // What is asked changed: once more too.
-        Assert.Equal(1, Reconcile(McpClientPass.Launch, install.Dir, sim, TurnedOn, store: store).Writes);
-
-        // Once it takes, nothing is remembered and nothing is asked.
-        sim.Codex.SettingsTake = true;
-        Assert.Equal(1, Reconcile(McpClientPass.Settings, install.Dir, sim, Nobody, store: store).Writes);
-        Assert.Null(store.ReadNotTaken(McpClients.Codex));
-        Assert.Equal("approve", sim.Codex.Line);
-        Assert.Equal(0, Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody, store: store).Writes);
-    }
-
-    [Fact]
-    public void AnEntryWhoseSettingsCouldNotBeReadIsLeftAlone_AndTheReportSaysSo()
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi();
-        sim.Ours(McpClients.Codex).SettingsError = "'codex mcp get outlookai' exited 1";
-
-        foreach (McpClientSettings settings in new[] { Nobody, TurnedOn, TurnedOff })
-        {
-            McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, sim, settings);
-
-            Assert.DoesNotContain(sim.Writes, c => c.Contains(McpClients.Codex));
-            Assert.Equal(McpClientOutcome.AlreadyRegistered, result.Reports[McpClients.Codex].Outcome);
-            Assert.Contains("could not be read, so OutlookAI left them as they are", result.Reports[McpClients.Codex].Detail, StringComparison.Ordinal);
-        }
-    }
-
-    /// <summary>
-    /// The question is the same for every app, so a RegisterAI that sets the approval in Claude Code too - the
-    /// release after 0.4.0 is meant to - is followed there with no change in OutlookAI.
-    /// </summary>
-    [Fact]
-    public void ALaterRegisterAiThatSetsClaudeCodeToo_IsFollowedThereWithoutAChangeHere()
-    {
-        using var install = new InstalledServer();
-        var sim = new SimulatedRegisterAi("0.5.0") { SetsClaudeCode = true };
-        sim.Ours(McpClients.ClaudeCode);
-        sim.Ours(McpClients.Codex, "approve", 60, 700);
-
-        Reconcile(McpClientPass.Launch, install.Dir, sim, Nobody);
-        Assert.Equal(McpClientRegistrar.RegisterArguments(McpClients.ClaudeCode, install.Dir, Array.Empty<string>()), Assert.Single(sim.Writes));
-        Assert.Equal("approve", sim.Claude.Line);
-
-        Reconcile(McpClientPass.Settings, install.Dir, sim, TurnedOff);
-        Assert.Equal(3, sim.Writes.Count);
-        Assert.All(sim.Writes.Skip(1), call => Assert.Equal(new[] { "--tool-approval", "unset" }, OptionsOf(call).Take(2)));
-        Assert.Null(sim.Claude.Line);
-        Assert.Null(sim.Codex.Line);
-    }
-
-    /// <summary>
-    /// The member tells a RegisterAI that takes the options, whatever its release is numbered - the 0.4.0
-    /// candidate of 2026-12-21 names itself 0.3.1-alpha.0.4 - and the build before it, which has Codex's own
-    /// options but not the member or <c>--tool-approval</c>, is given none.
-    /// </summary>
-    [Fact]
-    public void TheMemberTellsARegisterAiThatTakesTheOptions_WhateverItsReleaseIsNumbered()
-    {
-        using var install = new InstalledServer();
-        var candidate = new SimulatedRegisterAi("0.3.1-alpha.0.4");
-
-        Reconcile(McpClientPass.Install, install.Dir, candidate, TurnedOff);
-        Assert.All(candidate.Writes, call => Assert.Contains(RegisterAiOptions.ToolApprovalOption, call));
-
-        var before = Tool(Docs.Status(Docs.Entry("absent"), Docs.Entry("absent"), version: "0.3.1-alpha.0.2", members: RegisterAiMembers.CodexOnly),
-            (verb, client) => Docs.Change(verb, "added", Docs.Entry("absent"), Docs.Entry("ours", install.Server), client: client, version: "0.3.1-alpha.0.2", members: RegisterAiMembers.CodexOnly));
-        Reconcile(McpClientPass.Install, install.Dir, before, TurnedOff);
-        Assert.Equal(3, before.Calls.Count);
-        Assert.DoesNotContain(before.Calls, CarriesAnOption);
-    }
-
-    /// <summary>
-    /// The simulation answers as RegisterAI 0.4.0's candidate 42367f5 did on the build VM on 2026-12-21 (run
-    /// 20261221-082024-ra-candidate3-7837ff8c588a, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5, claude 2.1.353):
-    /// each row is one register there, from the entry it found and the options it was given to the action and
-    /// the approval word it reported after. The tests above lean on the simulation, so it is held to the real one.
-    /// </summary>
-    [Theory]
-    [InlineData("codex", "absent", null, "", "added", "approve")]
-    [InlineData("codex", "ours", "approve", "", "none", "approve")]
-    [InlineData("codex", "ours", "prompt", "", "none", "prompt")]
-    [InlineData("codex", "ours", null, "", "updated", "approve")]
-    [InlineData("codex", "absent", null, "--tool-approval unset", "added", "none")]
-    [InlineData("codex", "ours", "approve", "--tool-approval unset", "updated", "none")]
-    [InlineData("codex", "ours", null, "--tool-approval unset", "none", "none")]
-    [InlineData("codex", "ours", "prompt", "--tool-approval unset", "none", "prompt")]
-    [InlineData("codex", "ours", "writes", "--tool-approval unset", "none", "writes")]
-    [InlineData("codex", "ours", "writes", "", "none", "writes")]
-    [InlineData("codex", "ours", "auto", "--tool-approval unset", "none", "auto")]
-    [InlineData("codex", "ours", "auto", "", "none", "auto")]
-    [InlineData("codex", "ours", "prompt", "--tool-approval approve", "updated", "approve")]
-    [InlineData("codex", "absent", null, "--tool-approval approve --codex-tool-approval prompt", "added", "prompt")]
-    [InlineData("codex", "ours", "approve", "--tool-approval approve --codex-tool-approval unset", "updated", "none")]
-    [InlineData("codex", "ours", "writes", "--tool-approval unset --codex-tool-approval approve", "updated", "approve")]
-    [InlineData("codex", "ours", "writes", "--tool-approval unset --codex-tool-approval unset", "updated", "none")]
-    [InlineData("codex", "ours-stale", "prompt", "", "replaced", "prompt")]
-    [InlineData("codex", "ours-stale", null, "", "replaced", "approve")]
-    [InlineData("claude-code", "absent", null, "--tool-approval approve", "added", null)]
-    [InlineData("claude-code", "absent", null, "--tool-approval unset", "added", null)]
-    [InlineData("claude-code", "ours", null, "--tool-approval approve", "none", null)]
-    public void TheSimulationAnswersAsRegisterAi040sCandidateDidOnTheBuildVm(string client, string state, string? line, string options, string action, string? after)
-    {
-        var sim = new SimulatedRegisterAi();
-        SimulatedRegisterAi.App app = sim.Apps[client];
-        app.State = state;
-        app.Command = state == "absent" ? null : Docs.Server;
-        app.Line = line;
-        List<string> arguments = McpClientRegistrar.RegisterArguments(client, Docs.InstallDir, options.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-
-        RegisterAiRun run = sim.Run(arguments, TimeSpan.FromSeconds(30));
-
-        Assert.Equal(0, run.ExitCode);
-        Assert.True(RegisterAiDocument.TryRead(run, out RegisterAiDocument? document, out string problem), problem);
-        RegisterAiResult result = document!.For(client)!;
-        Assert.Equal(action, result.Action);
-        Assert.Equal(after, result.After.ToolApproval);
-        string[] advice = action == "none" ? Array.Empty<string>() : new[] { client == McpClients.Codex ? "codex-new-thread" : "claude-restart-session" };
-        Assert.Equal(advice, result.Advice.Select(a => a.Code));
-    }
-
-    /// <summary>
-    /// What each reconcile leaves is what the next reads, and then plans nothing - for every start each app can
-    /// be in, every state of the switch, RegisterAI 0.3.0 and 0.4.0 and a later one that sets Claude Code's
-    /// approval too, and a Codex whose settings do not take: a machine as the settings say costs one status
-    /// read at every Outlook start, and never a write. Where RegisterAI sets the approval, the entry ends as the
-    /// switch says; an entry that is not OutlookAI's is never written.
-    /// </summary>
-    [Fact]
-    public void ASecondReconcileRightAfterTheFirstWritesNothing_AndEveryEntryEndsAsTheSettingsSay()
-    {
-        using var install = new InstalledServer();
-        var starts = new (string State, string? Line, double? Startup, double? Tool)[]
-        {
-            ("absent", null, null, null),
-            ("ours", null, 60, 700),
-            ("ours", "approve", 30, 300),
-            ("ours", "prompt", 120, 1200),
-            ("ours-stale", "prompt", 60, 700),
-            ("ours-stale", null, null, null),
-            ("foreign", null, null, null),
+            (null, null, null, null),
+            (install.Server, null, 60, 700),
+            (install.Server, "approve", 30, 300),
+            (install.Server, "prompt", 120, 1200),
+            (install.Older, "prompt", 60, 700),
+            (install.Older, null, null, null),
+            (@"C:\Tools\outlookai-wrapper.exe", null, null, null),
         };
+        string[][] switches = { Array.Empty<string>(), new[] { "codex" }, new[] { "claude-code" }, new[] { "claude-code", "codex" } };
         int cases = 0;
-        foreach (string version in new[] { "0.3.0", "0.4.0", "0.5.0" })
         foreach (var start in starts)
         foreach (bool? chosen in new bool?[] { null, true, false })
-        foreach (bool take in new[] { true, false })
-        foreach (bool codexWanted in new[] { true, false })
+        foreach (string[] off in switches)
         {
-            var sim = new SimulatedRegisterAi(version) { SetsClaudeCode = version == "0.5.0" };
-            foreach (SimulatedRegisterAi.App app in sim.Apps.Values)
+            var tool = new SimulatedRegisterAi();
+            foreach (SimulatedRegisterAi.App app in tool.Apps)
             {
-                app.State = start.State;
-                app.Command = start.State == "absent" ? null : Docs.Server;
-                app.Line = start.Line;
-                app.StartupTimeout = start.Startup;
-                app.ToolTimeout = start.Tool;
-                app.SettingsTake = take;
+                app.Command = start.Command;
+                app.Line = app.CanAsk ? start.Line : null;
+                app.StartupTimeout = app.HasLimits ? start.Startup : null;
+                app.ToolTimeout = app.HasLimits ? start.Tool : null;
             }
 
-            var settings = new McpClientSettings(true, codexWanted, chosen, 60, 700);
-            var store = new MemoryStore();
-            string label = version + ", " + start + ", switch " + (chosen?.ToString() ?? "never used") + ", take " + take + ", codex wanted " + codexWanted;
+            var settings = new McpClientSettings(off, chosen);
+            string label = start + ", switch " + (chosen?.ToString() ?? "never used") + ", off: " + string.Join(" ", off);
 
-            McpClientReconcileResult first = Reconcile(McpClientPass.Install, install.Dir, sim, settings, store: store);
-            int written = sim.Writes.Count;
-            McpClientReconcileResult second = Reconcile(McpClientPass.Launch, install.Dir, sim, settings, store: store);
+            McpClientReconcileResult first = Reconcile(McpClientPass.Install, install.Dir, tool, settings);
+            int written = tool.Written, calls = tool.Calls.Count;
+            Reconcile(McpClientPass.Launch, install.Dir, tool, settings);
 
-            Assert.True(second.Writes == 0 && sim.Writes.Count == written, label + ": the second reconcile wrote " + string.Join(" / ", sim.Writes.Skip(written).Select(c => string.Join(" ", c))));
-            Assert.All(first.Reports.Values, r => Assert.NotEqual(McpClientOutcome.Failed, r.Outcome));
-            if (version == "0.3.0")
-                Assert.DoesNotContain(sim.Calls, CarriesAnOption);
-            // The general option decides for every app; Codex's own exact one is never passed.
-            Assert.DoesNotContain(sim.Calls, c => c.Contains(SimulatedRegisterAi.CodexToolApprovalOption));
-
-            foreach (string client in McpClients.All)
+            Assert.True(tool.Written == written, label + ": the second pass wrote");
+            Assert.True(tool.Calls.Count - calls == (off.Length == 0 ? 1 : 2), label + ": the second pass made " + (tool.Calls.Count - calls) + " calls");
+            Assert.All(first.Reports, r => Assert.NotEqual(McpClientOutcome.Failed, r.Outcome));
+            Assert.Null(first.Problem);
+            foreach (IReadOnlyList<string> call in tool.Calls)
             {
-                SimulatedRegisterAi.App app = sim.Apps[client];
-                if (start.State == "foreign")
+                Assert.DoesNotContain("--timeout", call);
+                foreach (string limit in new[] { "--startup-timeout", "--tool-timeout" })
                 {
-                    Assert.True(app.State == "foreign", label + ": " + client + " is " + app.State);
-                    continue;
+                    int at = call.ToList().IndexOf(limit);
+                    Assert.True(at < 0 || call[at + 1] == "unset", label + ": a call carries a limit: " + string.Join(" ", call));
                 }
+            }
 
-                if (!settings.Wants(client))
-                {
-                    Assert.True(app.State == "absent", label + ": " + client + " is " + app.State);
+            foreach (SimulatedRegisterAi.App app in tool.Apps)
+            {
+                bool foreign = start.Command != null && !start.Command.StartsWith(install.Dir, StringComparison.Ordinal);
+                string? expected = foreign ? start.Command : off.Contains(app.Id) ? null : install.Server;
+                Assert.True(app.Command == expected, label + ": " + app.Id + " names " + app.Command);
+                if (foreign || expected == null)
                     continue;
-                }
-
-                Assert.True(app.State == "ours", label + ": " + client + " is " + app.State);
-                bool sets = version != "0.3.0" && (client == McpClients.Codex || sim.SetsClaudeCode);
-                if (!sets || !take)
-                    continue;
-                string because = label + ": " + client + "'s line is " + (app.Line ?? "none");
-                if (chosen == true)
-                    Assert.True(app.Line == "approve", because);
-                else if (chosen == false)
-                    Assert.True(app.Line != "approve", because);
-                else
-                    Assert.True(app.Line != null, because);
-                if (client == McpClients.Codex)
-                    Assert.True(app.StartupTimeout >= 60 && app.ToolTimeout >= 700, label + ": codex's timeouts are " + app.StartupTimeout + " and " + app.ToolTimeout);
+                Assert.True(app.StartupTimeout != 60 && app.ToolTimeout != 700, label + ": " + app.Id + " still has an old limit");
+                Assert.True(!app.HasLimits || start.Startup != 120 || (app.StartupTimeout == 120 && app.ToolTimeout == 1200), label + ": a person's limit is gone");
+                if (app.CanAsk)
+                    Assert.True(chosen == true ? app.Line == "approve" : chosen == false ? app.Line != "approve" : app.Line == (start.Line ?? "approve"), label + ": " + app.Id + "'s line is " + app.Line);
             }
 
             cases++;
         }
 
-        Assert.Equal(3 * 7 * 3 * 2 * 2, cases);
+        Assert.Equal(7 * 3 * 4, cases);
     }
 }

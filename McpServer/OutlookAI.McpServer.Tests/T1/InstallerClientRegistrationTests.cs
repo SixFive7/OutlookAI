@@ -10,12 +10,12 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Setup's half of the mail server's entries in Claude Code and the ChatGPT app (Q246, decided by the
-/// maintainer 2026-12-15: "do it the same as browserai"; and his answer of the same day to Q250 and Q252):
-/// <c>Installer.iss</c>, whose Pascal runs nowhere in this suite, runs setup's helper to bring both apps to
+/// Setup's half of the mail server's entries in the AI apps (Q246, decided by the maintainer 2026-12-15:
+/// "do it the same as browserai"; and his answer of the same day to Q250 and Q252):
+/// <c>Installer.iss</c>, whose Pascal runs nowhere in this suite, runs setup's helper to bring every app to
 /// what OutlookAI Settings say on every install and every silent update, and to remove OutlookAI's entries
-/// before the uninstaller removes the files; the helper's step reads its arguments and turns what each app
-/// came to into the exit code setup logs; and the build carries RegisterAI where the helper looks for it, at
+/// before the uninstaller removes the files; the helper's step reads its arguments, writes the lines setup
+/// puts in its log, and turns what each app came to into the exit code setup logs; and the build carries RegisterAI where the helper looks for it, at
 /// the version and hash <c>Testbed/MEDIA.md</c> declares.
 /// </summary>
 public sealed class InstallerClientRegistrationTests
@@ -48,25 +48,30 @@ public sealed class InstallerClientRegistrationTests
     }
 
     [Fact]
-    public void BothPassesRunTheHelperFromTheInstallFolder_AsTheUser_WithItsOwnVerbs()
+    public void EveryPassRunsTheHelperFromTheInstallFolder_AsTheUser_WithItsLinesInTheLog()
     {
         string iss = InstallerScript.Text();
+        string run = InstallerScript.Routine(iss, "procedure", "RunClientsPass");
         string reconcile = InstallerScript.Routine(iss, "procedure", "ReconcileClients");
         string unregister = InstallerScript.Routine(iss, "procedure", "UnregisterFromClients");
 
-        foreach (string routine in new[] { reconcile, unregister })
+        Assert.Contains("ExpandConstant('{app}\\RuntimeSetup\\OutlookAI.RuntimeSetup.exe')", run, StringComparison.Ordinal);
+        Assert.Contains("if not FileExists(Helper) then", run, StringComparison.Ordinal);
+        // With nil for its last argument, each line the helper prints goes into setup's log, or the uninstaller's.
+        Assert.Contains("ExecAndLogOutput(Helper, Verb, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil)", run, StringComparison.Ordinal);
+        // It raises an exception where the output cannot be redirected, and an install does not stop for that.
+        Assert.Matches(@"try\s+if not ExecAndLogOutput[^;]+;\s+except\s+Log\(GetExceptionMessage\);", run);
+        foreach (string routine in new[] { run, reconcile, unregister })
         {
-            Assert.Contains("ExpandConstant('{app}\\RuntimeSetup\\OutlookAI.RuntimeSetup.exe')", routine, StringComparison.Ordinal);
-            Assert.Contains("if not FileExists(Helper) then", routine, StringComparison.Ordinal);
-            Assert.Contains("SW_HIDE, ewWaitUntilTerminated, ResultCode", routine, StringComparison.Ordinal);
             Assert.DoesNotContain("runas", routine, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("ShellExec", routine, StringComparison.Ordinal);
             Assert.DoesNotContain("MsgBox", routine, StringComparison.Ordinal);
+            // Setup names no app: RegisterAI does.
+            Assert.DoesNotMatch("(?i)claude|codex|chatgpt|deepseek", routine);
         }
 
-        Assert.Contains("Exec(Helper, '" + McpClientsStep.ReconcileVerb + " ' + Pass,", reconcile, StringComparison.Ordinal);
-        Assert.Contains("Exec(Helper, '" + McpClientsStep.UnregisterVerb + "',", unregister, StringComparison.Ordinal);
-        Assert.Matches(@"if WasInstalled then\s+Pass := 'update'\s+else\s+Pass := 'install';", reconcile);
+        Assert.Matches(@"if WasInstalled then\s+RunClientsPass\('" + McpClientsStep.ReconcileVerb + @" update', '[^']+'\)\s+else\s+RunClientsPass\('" + McpClientsStep.ReconcileVerb + " install', '", reconcile);
+        Assert.Contains("RunClientsPass('" + McpClientsStep.UnregisterVerb + "', '", unregister, StringComparison.Ordinal);
     }
 
     /// <summary>Read before setup writes anything: InstallDir is there exactly when an OutlookAI is, because the uninstaller deletes it.</summary>
@@ -83,12 +88,11 @@ public sealed class InstallerClientRegistrationTests
     [Fact]
     public void SetupLogsTheHelpersExitCodesAsTheHelperWritesThem()
     {
-        string log = InstallerScript.Routine(InstallerScript.Text(), "procedure", "LogClientsPass");
+        string log = InstallerScript.Routine(InstallerScript.Text(), "procedure", "RunClientsPass");
 
         Assert.Equal(0, (int)McpClientsStep.ExitCode.Done);
-        foreach (McpClientsStep.ExitCode code in new[] { McpClientsStep.ExitCode.Done, McpClientsStep.ExitCode.Refused, McpClientsStep.ExitCode.Failed, McpClientsStep.ExitCode.NotAttempted })
+        foreach (McpClientsStep.ExitCode code in Enum.GetValues<McpClientsStep.ExitCode>().Where(c => c != McpClientsStep.ExitCode.BadArguments))
             Assert.Matches(@"(?m)^    " + (int)code + @": Log\('", log);
-        Assert.Contains(AddInServerContract.McpClientsKeyPath + "\\" + McpClients.ClaudeCode, log, StringComparison.Ordinal);
     }
 
     // ===== The helper's step =====
@@ -96,13 +100,26 @@ public sealed class InstallerClientRegistrationTests
     private static McpClientReconcileResult Result(McpClientPass pass, McpClientOutcome claude, McpClientOutcome codex)
     {
         return new McpClientReconcileResult(
-            new Dictionary<string, McpClientPassReport>
+            new[]
             {
-                [McpClients.ClaudeCode] = new McpClientPassReport(pass, claude, null, "Claude Code's sentence.", null, null, Now),
-                [McpClients.Codex] = new McpClientPassReport(pass, codex, null, "Codex's sentence.", null, null, Now),
+                new McpClientPassReport(McpClients.ClaudeCode, "Claude Code", pass, claude, null, "Claude Code's sentence.", null, Now),
+                new McpClientPassReport(McpClients.Codex, "Codex", pass, codex, null, "Codex's sentence.", null, Now),
             },
-            new McpClientStatusReading(Docs.Tool, true, null, Array.Empty<McpClientReading>()),
-            0);
+            null,
+            null);
+    }
+
+    /// <summary>A pass that could do nothing in any app is a line and an exit code too.</summary>
+    [Fact]
+    public void WhatKeptThePassFromItsWorkIsALineOfItsOwn()
+    {
+        var output = new StringWriter();
+        var problem = new McpClientPassReport("", "", McpClientPass.Update, McpClientOutcome.Failed, null, "RegisterAI gave no answer.", null, Now);
+
+        McpClientsStep.ExitCode code = McpClientsStep.Run(new[] { "--reconcile-clients", "update" }, _ => new McpClientReconcileResult(Array.Empty<McpClientPassReport>(), problem, null), output);
+
+        Assert.Equal(McpClientsStep.ExitCode.Failed, code);
+        Assert.Equal("failed: RegisterAI gave no answer.", output.ToString().Trim());
     }
 
     [Theory]
@@ -127,8 +144,10 @@ public sealed class InstallerClientRegistrationTests
     [InlineData(McpClientOutcome.Refused, McpClientOutcome.Failed, McpClientsStep.ExitCode.Failed)]
     [InlineData(McpClientOutcome.NotAttempted, McpClientOutcome.Refused, McpClientsStep.ExitCode.Refused)]
     [InlineData(McpClientOutcome.NotAttempted, McpClientOutcome.Unregistered, McpClientsStep.ExitCode.NotAttempted)]
+    [InlineData(McpClientOutcome.SettingsNotSet, McpClientOutcome.NotAttempted, McpClientsStep.ExitCode.NotAttempted)]
+    [InlineData(McpClientOutcome.SettingsNotSet, McpClientOutcome.Registered, McpClientsStep.ExitCode.SettingsNotSet)]
     [InlineData(McpClientOutcome.SettingsUpdated, McpClientOutcome.NothingToUnregister, McpClientsStep.ExitCode.Done)]
-    public void TheExitCodeIsTheWorstEitherAppCameTo(McpClientOutcome claude, McpClientOutcome codex, McpClientsStep.ExitCode expected)
+    public void TheExitCodeIsTheWorstAnyAppCameTo(McpClientOutcome claude, McpClientOutcome codex, McpClientsStep.ExitCode expected)
     {
         Assert.Equal(expected, McpClientsStep.Run(new[] { "--reconcile-clients", "update" }, p => Result(p, claude, codex), new StringWriter()));
         Assert.Equal(expected, McpClientsStep.Run(new[] { "--reconcile-clients", "update" }, p => Result(p, codex, claude), new StringWriter()));
@@ -170,6 +189,7 @@ public sealed class InstallerClientRegistrationTests
     [InlineData(McpClientOutcome.Refused, McpClientsStep.ExitCode.Refused)]
     [InlineData(McpClientOutcome.Failed, McpClientsStep.ExitCode.Failed)]
     [InlineData(McpClientOutcome.NotAttempted, McpClientsStep.ExitCode.NotAttempted)]
+    [InlineData(McpClientOutcome.SettingsNotSet, McpClientsStep.ExitCode.SettingsNotSet)]
     public void EveryOutcomeHasItsExitCode(McpClientOutcome outcome, McpClientsStep.ExitCode expected)
     {
         Assert.Equal(expected, McpClientsStep.ToExitCode(outcome));

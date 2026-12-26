@@ -1,21 +1,23 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.RuntimeSetup
 {
     /// <summary>
-    /// SETUP'S PASS FOR CLAUDE CODE AND THE CHATGPT APP (Q246, decided by the maintainer 2026-12-15: "do it
-    /// the same as browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if
-    /// enabled in the browserai settings and by default it is) to make sure the registration is re-done if
-    /// need be on every install, update and launch so that it follows the settings as set in browserai").
+    /// SETUP'S PASS FOR THE AI APPS (Q246, decided by the maintainer 2026-12-15: "do it the same as
+    /// browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if enabled in the
+    /// browserai settings and by default it is) to make sure the registration is re-done if need be on
+    /// every install, update and launch so that it follows the settings as set in browserai").
     /// Setup runs this helper with <c>--reconcile-clients install</c> or <c>--reconcile-clients update</c>
     /// after it has set up the server's runtime - every install and every silent update - and its
     /// uninstaller runs it with <c>--unregister-clients</c> before it removes the files. The pass is
     /// OutlookAI.Core's <see cref="McpClientReconciler"/>, the one the add-in runs at every Outlook start
-    /// and OutlookAI Settings when a setting changes; this reads the arguments, and turns what each app
-    /// came to into one exit code setup logs. The reconcile records each app's pass.
+    /// and OutlookAI Settings when a setting changes; this reads the arguments, writes a line for every app
+    /// RegisterAI answered about, which setup puts in its log, and turns what they came to into one exit
+    /// code. The pass records each app's report.
     /// <para>
     /// <b>An update is the same step.</b> The updater runs setup itself, silently, and nothing limits how
     /// long setup waits for this helper - unlike the Velopack hook BrowserAI moved its update pass out of -
@@ -38,11 +40,14 @@ namespace OutlookAI.RuntimeSetup
             /// <summary>An entry OutlookAI did not write, or a configuration that could not be read: nothing changed there.</summary>
             Refused = 20,
 
-            /// <summary>RegisterAI or an app ran and the change was not made, or RegisterAI gave no answer.</summary>
+            /// <summary>RegisterAI ran and a change was not made, or it gave no answer.</summary>
             Failed = 21,
 
             /// <summary>Nothing was run for an app: RegisterAI, the server or its runtime is not installed.</summary>
             NotAttempted = 22,
+
+            /// <summary>Every entry is as asked, and the approval or a time limit on one is not: RegisterAI's exit code 6.</summary>
+            SettingsNotSet = 23,
         }
 
         /// <summary>Whether the arguments ask for this step at all.</summary>
@@ -51,13 +56,13 @@ namespace OutlookAI.RuntimeSetup
             return args.Length > 0 && (args[0] == ReconcileVerb || args[0] == UnregisterVerb);
         }
 
-        /// <summary>The product's run: this helper's install folder, the RegisterAI in it, this machine's runtime, the stored settings, records and reading.</summary>
+        /// <summary>The product's run: this helper's install folder, and the lines in UTF-8, which setup reads them as.</summary>
         public static int Run(string[] args)
         {
             string here = Path.GetDirectoryName(typeof(McpClientsStep).Assembly.Location) ?? "";
             string installDir = Path.GetDirectoryName(here) ?? "";
-            return (int)Run(args, pass => McpClientReconciler.Run(pass, installDir, RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable,
-                pass == McpClientPass.Uninstall ? McpClientSettings.NoneWanted : McpClientSettingsStore.Read()), Console.Out);
+            using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)))
+                return (int)Run(args, pass => McpClientReconciler.Run(pass, installDir), output);
         }
 
         /// <summary>The step itself, with the reconcile handed in, so T1 runs it against a fake RegisterAI.</summary>
@@ -75,18 +80,18 @@ namespace OutlookAI.RuntimeSetup
 
             McpClientReconcileResult result = reconcile(pass);
             ExitCode worst = ExitCode.Done;
-            foreach (KeyValuePair<string, McpClientPassReport> pair in result.Reports)
+            foreach (McpClientPassReport report in result.Reports.Concat(new[] { result.Problem }).OfType<McpClientPassReport>())
             {
                 try
                 {
-                    output.WriteLine(McpClients.DisplayName(pair.Key) + ": " + McpClientPassReport.Word(pair.Value.Outcome) + ": " + pair.Value.Detail);
+                    output.WriteLine((report.Name.Length > 0 ? report.Name + ": " : "") + McpClientPassReport.Word(report.Outcome) + ": " + report.Detail);
                 }
                 catch (IOException)
                 {
-                    // Hidden, a console may have nowhere to write; the record holds the same.
+                    // Nobody may be reading; the record holds the same.
                 }
 
-                worst = Worse(worst, ToExitCode(pair.Value.Outcome));
+                worst = Worse(worst, ToExitCode(report.Outcome));
             }
 
             return worst;
@@ -100,11 +105,12 @@ namespace OutlookAI.RuntimeSetup
                 case McpClientOutcome.Refused: return ExitCode.Refused;
                 case McpClientOutcome.Failed: return ExitCode.Failed;
                 case McpClientOutcome.NotAttempted: return ExitCode.NotAttempted;
+                case McpClientOutcome.SettingsNotSet: return ExitCode.SettingsNotSet;
                 default: return ExitCode.Done;
             }
         }
 
-        /// <summary>The worse of two exit codes: failed, then refused, then not attempted, then done.</summary>
+        /// <summary>The worse of two exit codes: failed, then refused, then not attempted, then a setting that did not take, then done.</summary>
         public static ExitCode Worse(ExitCode a, ExitCode b)
         {
             return Rank(a) >= Rank(b) ? a : b;
@@ -114,9 +120,10 @@ namespace OutlookAI.RuntimeSetup
         {
             switch (code)
             {
-                case ExitCode.Failed: return 3;
-                case ExitCode.Refused: return 2;
-                case ExitCode.NotAttempted: return 1;
+                case ExitCode.Failed: return 4;
+                case ExitCode.Refused: return 3;
+                case ExitCode.NotAttempted: return 2;
+                case ExitCode.SettingsNotSet: return 1;
                 default: return 0;
             }
         }

@@ -175,7 +175,7 @@ namespace OutlookAI.Core.AddIn
         public const string InstallDirValueName = "InstallDir";
 
         // ===== HKCU\Software\OutlookAI\Mcp\Clients\<client> =====
-        // One subkey per app, named by RegisterAI's id for it (claude-code, codex). Two kinds of value:
+        // One subkey per app RegisterAI has answered about, named by RegisterAI's id for it. Two kinds of value:
         //
         // The SETTINGS a person chose in OutlookAI Settings (the maintainer's answer of 2026-12-15, Q250
         // and Q252): whether OutlookAI keeps itself registered in that app, and, on the Clients key itself,
@@ -184,8 +184,9 @@ namespace OutlookAI.Core.AddIn
         // update, the add-in at every Outlook start, Settings when one changes - and by outlook_health.
         //
         // The RECORD of the last pass, written by McpClientRecord after every reconcile, and read by
-        // OutlookAI Settings and by HealthReporting for outlook_health's registration.registerAi. A record
-        // for a person: nothing decides anything from it.
+        // OutlookAI Settings and by HealthReporting for outlook_health's registration.registerAi. The same
+        // values on the Clients key itself say what kept a pass from doing its work in any app, with no
+        // LastOutcome when nothing did. A record for a person: nothing decides anything from it.
 
         /// <summary>The key holding one subkey per client, named by RegisterAI's id for it.</summary>
         public const string McpClientsKeyPath = McpKeyPath + @"\Clients";
@@ -202,18 +203,12 @@ namespace OutlookAI.Core.AddIn
         /// DWORD on the Clients key, one for every app: 1 lets the apps run OutlookAI's tools without asking,
         /// 0 takes that approval away again. ABSENT is on, and nobody used the switch: RegisterAI approves
         /// where an app's entry says nothing of it, and a line somebody wrote there stays
-        /// (<c>McpClientDefaults.ToolsWithoutAsking</c>). It reaches the apps the installed RegisterAI sets it
-        /// in (<c>RegisterAiOptions</c>).
+        /// (<c>McpClientDefaults.ToolsWithoutAsking</c>).
         /// </summary>
         public const string McpToolsWithoutAskingValueName = "ToolsWithoutAsking";
 
-        /// <summary>
-        /// String on a client's subkey, neither a setting nor the record: the entry as it read when a register
-        /// last left one of its settings as it was, with the RegisterAI and the app's executable, so that an
-        /// Outlook start does not make the same register again (<c>McpClientReconciler</c>). Absent when the
-        /// last one took.
-        /// </summary>
-        public const string McpClientSettingsNotTakenValueName = "SettingsNotTaken";
+        /// <summary>String on a client's subkey: the app's name as RegisterAI gives it, for a person.</summary>
+        public const string McpClientNameValueName = "Name";
 
         /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
         public const string McpClientLastPassValueName = "LastPass";
@@ -241,43 +236,14 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: ISO 8601 ("o") UTC time the reading was taken; absent when there is none.</summary>
         public const string McpClientsStatusReadUtcValueName = "StatusReadUtc";
 
-        /// <summary>DWORD: 1 when RegisterAI answered, 0 when it could not be asked.</summary>
-        public const string McpClientsStatusAnsweredValueName = "StatusAnswered";
+        /// <summary>String: RegisterAI's own answer, the JSON document as it printed it, or empty when it gave none.</summary>
+        public const string McpClientsStatusDocumentValueName = "StatusDocument";
 
         /// <summary>String: why RegisterAI gave no answer, or empty.</summary>
         public const string McpClientsStatusProblemValueName = "StatusProblem";
 
         /// <summary>String: the RegisterAI that was asked.</summary>
         public const string McpClientsStatusRegisterAiValueName = "StatusRegisterAi";
-
-        /// <summary>String: the version that RegisterAI gave in its answer, or empty.</summary>
-        public const string McpClientsStatusVersionValueName = "StatusVersion";
-
-        /// <summary>DWORD: 1 when that RegisterAI takes the options beside the entry (<c>RegisterAiOptions.TakenBy</c>).</summary>
-        public const string McpClientsStatusTakesOptionsValueName = "StatusTakesOptions";
-
-        // And on each client's subkey, what the reading found for that client:
-
-        /// <summary>String: RegisterAI's state word for the client's entry.</summary>
-        public const string McpClientStatusStateValueName = "StatusState";
-
-        /// <summary>String: the command the entry names, or empty.</summary>
-        public const string McpClientStatusCommandValueName = "StatusCommand";
-
-        /// <summary>String: the file that command resolves to, or empty.</summary>
-        public const string McpClientStatusResolvesToValueName = "StatusResolvesTo";
-
-        /// <summary>String: the client's executable RegisterAI found, or empty.</summary>
-        public const string McpClientStatusClientPathValueName = "StatusClientPath";
-
-        /// <summary>String: RegisterAI's reason, or empty.</summary>
-        public const string McpClientStatusErrorValueName = "StatusError";
-
-        /// <summary>String: RegisterAI's advice codes, ';'-joined, or empty.</summary>
-        public const string McpClientStatusAdviceValueName = "StatusAdvice";
-
-        /// <summary>String: whether the app asks before the entry's tools, in RegisterAI's word (<c>RegisterAiOptions.ToolApprovalMember</c>), or empty when it says nothing.</summary>
-        public const string McpClientStatusToolApprovalValueName = "StatusToolApproval";
 
         // ===== Claude Code's configuration =====
         // RegisterAI writes OutlookAI's entry in the user configuration, through Claude Code's own command

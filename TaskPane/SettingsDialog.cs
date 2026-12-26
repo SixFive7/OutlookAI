@@ -21,10 +21,10 @@ namespace OutlookAI.TaskPane
     ///                 the state, "Set by your organization" among them - and says how to set an
     ///                 existing account's own offline period. Nothing on it needs an
     ///                 administrator (Q145 (a)).
-    ///   Claude Code - which model requests run on, and where the mail server is registered.
-    ///   ChatGPT     - the mail server's entry in Codex, the ChatGPT app's agent, which setup makes
-    ///                 through RegisterAI (Q246); Register, Remove and RegisterAI's reading of it, in
-    ///                 SettingsDialog.ChatGpt.cs.
+    ///   Claude Code - which model requests run on, and the signature a draft gets.
+    ///   AI apps     - the mail server's entry in Claude Code, in Codex, the ChatGPT app's agent, and in every
+    ///                 other AI app RegisterAI knows, and whether they ask before its tools (Q246, Q250,
+    ///                 Q252), in SettingsDialog.ChatGpt.cs.
     ///   Prompts     - the five prompt sections every request is assembled from.
     ///   Buttons     - the quick buttons the compose sidebar shows, in order.
     ///   Updates     - the version line, the last check's error, and "Check for updates".
@@ -472,15 +472,15 @@ namespace OutlookAI.TaskPane
             lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
             grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);
 
-            // --- AI apps tab (SettingsDialog.ChatGpt.cs): the ChatGPT group and the one approval box for every app ---
+            // --- AI apps tab (SettingsDialog.ChatGpt.cs): the ChatGPT group, every other app and the one approval box ---
             // First, because the Claude Code group below shows one line of the same reading.
             BuildChatGptControls();
 
             // --- AI apps tab: the mail server in Claude Code ---
             chkGlobalMcp = NewCheck("chkGlobalMcp", "Keep OutlookAI registered in Claude Code");
             lblGlobalMcpHelp = NewLabel(
-                "Registers the mail server in Claude Code for your Windows user, through Claude Code's own "
-                + "command line, so every project you open can use it. While this is on, OutlookAI checks the "
+                "Registers the mail server in Claude Code for your Windows user, so every project you open "
+                + "can use it. While this is on, OutlookAI checks the "
                 + "entry at every install, update and Outlook start and puts it back if need be; turned off, "
                 + "OutlookAI removes its own entry and keeps it out. It never changes an entry it did not write.",
                 LabelRole.Secondary, wrap: true);
@@ -517,13 +517,13 @@ namespace OutlookAI.TaskPane
                 NewScroller("outlookPage", NewStack("outlookStack",
                     lblHeader, chkMaster, grpSearch, grpCaching, grpOst, lblRestart)));
             // The Claude Code tab is OutlookAI's own use of Claude Code, in the AI Assistant sidebar. Where the
-            // mail server is registered, and whether the apps ask before its tools, is one question for both
-            // apps, so it has a tab of its own: the coordinator's wish of 2026-12-21, one box for every app "in
+            // mail server is registered, and whether the apps ask before its tools, is one question for all
+            // of them, so it has a tab of its own: the coordinator's wish of 2026-12-21, one box for every app "in
             // the place that fits both apps best".
             _tabClaude = NewPage("Claude Code", "tabClaude",
                 NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature)));
             _tabApps = NewPage("AI apps", "tabApps",
-                NewScroller("appsPage", NewStack("appsStack", grpClaude, grpCodex, grpApproval)));
+                NewScroller("appsPage", NewStack("appsStack", grpClaude, grpCodex, grpOtherApps, grpApproval)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
             _tabButtons = NewPage("Buttons", "tabButtons", BuildButtonsPage());
             _tabUpdates = NewPage("Updates", "tabUpdates",
@@ -1729,9 +1729,10 @@ namespace OutlookAI.TaskPane
             try
             {
                 McpClientPassReport last = McpClientRecord.Read(McpClients.ClaudeCode);
-                string text = last == null
-                    ? "OutlookAI has not checked its entry in Claude Code yet; it does at the next Outlook start, or now with Apply now."
-                    : "Last check (" + PassTime(last) + PassWords(last.Pass) + "): " + last.Detail;
+                McpClientPassReport problem = McpClientRecord.ReadProblem();
+                string text = LastCheckText(last);
+                if (text.Length == 0)
+                    text = "OutlookAI has not checked its entry in Claude Code yet; it does at the next Outlook start, or now with Apply now.";
 
                 if (!string.IsNullOrEmpty(_preferredCommand) && (last == null || last.Outcome != McpClientOutcome.AlreadyRegistered))
                 {
@@ -1741,7 +1742,9 @@ namespace OutlookAI.TaskPane
                 }
 
                 lblMcp.Text = text;
-                lblMcp.ForeColor = last != null && !last.IsWhatWasAskedFor ? ThemeService.StatusError : ThemeService.SecondaryText;
+                lblMcp.ForeColor = (last != null && !last.IsWhatWasAskedFor) || (problem != null && !problem.IsWhatWasAskedFor)
+                    ? ThemeService.StatusError
+                    : ThemeService.SecondaryText;
             }
             catch (Exception ex)
             {
@@ -1926,7 +1929,7 @@ namespace OutlookAI.TaskPane
 
             RefreshMcpLine();
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
-            // either repaints the AI apps tab: both groups' RegisterAI lines and the approval note.
+            // either repaints the AI apps tab: a line for every app.
             RefreshChatGpt(false);
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Core.AddIn;
@@ -9,16 +11,17 @@ using OutlookAI.Services;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The AI apps tab: the Claude Code group, the ChatGPT group and the one box for both - one switch per
-    /// app, on by default, the maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want
-    /// registration (if enabled in the browserai settings and by default it is) to make sure the
-    /// registration is re-done if need be on every install, update and launch so that it follows the
-    /// settings as set in browserai"; and whether the apps run OutlookAI's tools without asking, one switch
-    /// for every app and on by default, his answers of 2026-12-21 to BrowserAI's questions 231 and 232: "for
-    /// every tool from every mcp on every harness for every llm registerd by RegisterAI". A change is stored
-    /// (<see cref="McpClientSettingsStore"/>) and applied at once by the reconcile setup and every Outlook
-    /// start run (<see cref="McpClientReconciler"/>), which writes only where an entry differs. The status
-    /// lines are RegisterAI's own reading, and the record of the last check.
+    /// The AI apps tab: one group for each of the two apps with a switch of its own, on by default - the
+    /// maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want registration (if enabled in
+    /// the browserai settings and by default it is) to make sure the registration is re-done if need be on
+    /// every install, update and launch so that it follows the settings as set in browserai" - then a group
+    /// with a line for every other app RegisterAI reports, so that one a later RegisterAI adds shows here by
+    /// itself (decided by the maintainer 2026-12-26); and whether the apps run OutlookAI's tools without
+    /// asking, one switch for every app and on by default, his answers of 2026-12-21 to BrowserAI's questions
+    /// 231 and 232: "for every tool from every mcp on every harness for every llm registerd by RegisterAI". A
+    /// change is stored (<see cref="McpClientSettingsStore"/>) and applied at once by the pass setup and every
+    /// Outlook start run (<see cref="McpClientReconciler"/>). What a line says of an app is OutlookAI.Core's
+    /// (<see cref="McpClientRegistrar.Describe"/>), from RegisterAI's own answer, with its error and its advice.
     /// <para>
     /// <b>RegisterAI runs when a person changes something or asks, not whenever the tab is shown.</b>
     /// Opening the window shows the reading every process of the user shares
@@ -26,9 +29,9 @@ namespace OutlookAI.TaskPane
     /// old, and takes a new one only when there is none.
     /// </para>
     /// <para>
-    /// <b>Nothing here runs on the UI thread but the painting.</b> A reconcile runs RegisterAI, which reads
-    /// both apps in under a second and may take up to its own budget per write, so it goes to the thread pool
-    /// and its answer comes back through <see cref="UiThread.Post"/>. A change made while one runs starts
+    /// <b>Nothing here runs on the UI thread but the painting.</b> A pass runs RegisterAI, which takes
+    /// about a second when nothing has to change and up to half a minute at worst, so it goes to the thread
+    /// pool and its answer comes back through <see cref="UiThread.Post"/>. A change made while one runs starts
     /// another once it is back, so the last one always wins.
     /// </para>
     /// </summary>
@@ -57,17 +60,12 @@ namespace OutlookAI.TaskPane
         /// <summary>Whether the Codex line shows a problem, for its colour; kept so a theme switch keeps it.</summary>
         private bool _codexProblem;
 
-        /// <summary>The RegisterAI version of the last reading shown, for the approval note.</summary>
-        private string _registerAiVersion;
+        /// <summary>The group for every app RegisterAI reports that has no switch of its own here.</summary>
+        private GroupBox grpOtherApps;
+        private Label lblOtherApps;
 
-        /// <summary>Whether the RegisterAI of the last reading shown takes the options beside the command (<see cref="RegisterAiOptions.TakenBy"/>).</summary>
-        private bool _registerAiTakesOptions;
-
-        /// <summary>Whether that reading gave Claude Code's entry an approval word: a RegisterAI that sets it there too.</summary>
-        private bool _claudeApprovalSet;
-
-        /// <summary>Whether a reading has been shown at all, so the note does not claim what RegisterAI can do before it was asked.</summary>
-        private bool _registerAiRead;
+        /// <summary>Whether that group's line shows a problem, for its colour; kept so a theme switch keeps it.</summary>
+        private bool _otherAppsProblem;
 
         private void BuildChatGptControls()
         {
@@ -95,6 +93,11 @@ namespace OutlookAI.TaskPane
                                 lblCodexState, lblCodexLast,
                                 NewButtonRow("codexButtons", btnCodexCheck));
 
+            // Dynamic, like the Codex line: red while one of the apps has something to fix.
+            lblOtherApps = NewLabel("", LabelRole.Dynamic, wrap: true);
+            lblOtherApps.Name = "lblOtherApps";
+            grpOtherApps = NewGroup("grpOtherApps", "Mail server in every other AI app", lblOtherApps);
+
             // One switch for every app, ticked until a person clears it. Ticked as installed, it leaves a line
             // somebody wrote into an app by hand; a click ticks or clears it for good, in every app.
             chkToolsWithoutAsking = NewCheck("chkToolsWithoutAsking", "Let the AI apps run OutlookAI's tools without asking each time");
@@ -119,6 +122,7 @@ namespace OutlookAI.TaskPane
         private void ApplyChatGptMetrics(int pad, int gap, int rowHeight)
         {
             grpCodex.Margin = new Padding(0, 0, 0, gap);
+            grpOtherApps.Margin = new Padding(0, 0, 0, gap);
             grpApproval.Margin = new Padding(0, 0, 0, gap);
             lblCodexHelp.Margin = new Padding(0, 0, 0, gap);
             // Under the tick box's caption, as the Claude Code group's help is.
@@ -134,8 +138,8 @@ namespace OutlookAI.TaskPane
         private void LoadClientSettings()
         {
             McpClientSettings settings = McpClientSettingsStore.Read();
-            chkGlobalMcp.Checked = settings.ClaudeCode;
-            chkCodexRegistered.Checked = settings.Codex;
+            chkGlobalMcp.Checked = settings.Wants(McpClients.ClaudeCode);
+            chkCodexRegistered.Checked = settings.Wants(McpClients.Codex);
             chkToolsWithoutAsking.Checked = settings.RunsToolsWithoutAsking;
             _toolsWithoutAskingChosen = settings.ToolsWithoutAsking.HasValue;
             ShowApprovalNote();
@@ -164,53 +168,20 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// What the approval box does in each app with the RegisterAI this install has - the coordinator's wish of
-        /// 2026-12-21: the text says what is true for each app, plainly, sending included, and how to switch it off.
+        /// What the approval box does - the coordinator's wish of 2026-12-21: the text says plainly what is true in
+        /// the apps, sending included, and how to switch it off. How one app stands is in its own line.
         /// </summary>
         private void ShowApprovalNote()
         {
             if (lblToolsWithoutAskingNote == null)
                 return;
 
-            bool on = chkToolsWithoutAsking.Checked;
-            string version = string.IsNullOrEmpty(_registerAiVersion) ? "" : " (" + _registerAiVersion + ")";
-            string chatGpt;
-            if (!_registerAiRead)
-                chatGpt = "";
-            else if (!_registerAiTakesOptions)
-                chatGpt = "The RegisterAI this OutlookAI carries" + version + " cannot set this in any app yet, so each app asks as it is set to; OutlookAI applies "
-                          + "this choice once it carries a RegisterAI that can. ";
-            else if (on)
-                chatGpt = "ChatGPT: Codex runs every OutlookAI tool without asking first, sending mail included. A rule you set in Codex "
-                          + "for one tool, such as asking before send, stays until a later OutlookAI moves its mail server; RegisterAI then "
-                          + "writes the entry anew without it. ";
-            else
-                chatGpt = "ChatGPT: Codex asks before OutlookAI's tools, unless you set it otherwise in Codex itself. ";
-
-            string claude = !_registerAiRead || !_registerAiTakesOptions
-                ? ""
-                : _claudeApprovalSet
-                    ? (on ? "Claude Code: runs every OutlookAI tool without asking first, sending mail included. "
-                          : "Claude Code: asks before OutlookAI's tools, unless you set it otherwise in Claude Code itself. ")
-                    : "Claude Code: asks as its own permission settings say; a later RegisterAI sets this there too. ";
-
-            string kept = on && !_toolsWithoutAskingChosen
-                ? "Ticked as installed: where somebody set an app by hand to ask, that stays until you use this box. "
-                : "";
-            lblToolsWithoutAskingNote.Text = chatGpt + claude + kept
-                + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail. Clear the box to have the apps ask before each tool.";
-        }
-
-        /// <summary>An entry's approval word as a clause, or nothing where RegisterAI gave none.</summary>
-        private static string ApprovalWords(string word)
-        {
-            if (word == null)
-                return "";
-            if (word == RegisterAiOptions.Approve)
-                return " It runs OutlookAI's tools without asking.";
-            if (word == RegisterAiOptions.NoLine)
-                return " It says nothing about asking, so the app decides.";
-            return " It asks as set by hand (\"" + word + "\").";
+            lblToolsWithoutAskingNote.Text = (chkToolsWithoutAsking.Checked
+                    ? "The AI apps run every OutlookAI tool without asking first, sending mail included. A rule you set in an app yourself for one tool stays. "
+                      + (_toolsWithoutAskingChosen ? "" : "Ticked as installed: where somebody set an app by hand to ask, that stays until you use this box. ")
+                      + "Clear the box to leave it to each app whether it asks. "
+                    : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. An app that cannot ask says so in its own line above. ")
+                + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail.";
         }
 
         /// <summary>
@@ -233,7 +204,7 @@ namespace OutlookAI.TaskPane
 
             _clientsBusy = true;
             btnCodexCheck.Enabled = false;
-            SetCodexLine("Bringing Claude Code and the ChatGPT app to these settings...", false);
+            SetCodexLine("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
 
             Task.Run(() =>
@@ -250,10 +221,10 @@ namespace OutlookAI.TaskPane
                         return;
                     }
 
-                    // A reconcile that wrote forgot the shared reading, since what an app holds changed;
-                    // one that did not kept the reading it took, which is fresh.
-                    if (result != null && result.Writes == 0)
-                        ShowCodexReading(result.Reading);
+                    // A pass whose own answer says what every app holds now is shown as it is; after any
+                    // other, RegisterAI is asked.
+                    if (result != null && result.Reading != null)
+                        ShowReading(result.Reading);
                     else
                         RefreshChatGpt(true);
                 });
@@ -267,13 +238,14 @@ namespace OutlookAI.TaskPane
         private bool _codexAskWhenShown;
 
         /// <summary>
-        /// Shows what Codex and Claude Code hold: the shared reading when it is fresh and
+        /// Shows what every app holds: the shared reading when it is fresh and
         /// <paramref name="ask"/> is false, else a new one - RegisterAI's <c>status</c>, which writes
         /// nothing - taken on the thread pool and kept for the other processes too.
         /// </summary>
         private void RefreshChatGpt(bool ask)
         {
             ShowLastCodexPass();
+            ShowOtherApps(null);
             if (_clientsBusy)
                 return;
 
@@ -293,7 +265,7 @@ namespace OutlookAI.TaskPane
                     _codexAskWhenShown = true;
                 }
 
-                SetCodexLine("Asking RegisterAI what Codex holds...", false);
+                SetCodexLine("Asking RegisterAI what the AI apps hold...", false);
                 return;
             }
 
@@ -313,13 +285,13 @@ namespace OutlookAI.TaskPane
             DateTime keptUtc;
             if (!ask && store.TryRead(out kept, out keptUtc) && McpClientStatusCache.IsFresh(keptUtc, DateTime.UtcNow))
             {
-                ShowCodexReading(kept);
+                ShowReading(kept);
                 return;
             }
 
             _clientsBusy = true;
             btnCodexCheck.Enabled = false;
-            SetCodexLine("Asking RegisterAI what Codex holds...", false);
+            SetCodexLine("Asking RegisterAI what the AI apps hold...", false);
             RelayoutAfterTextChange();
 
             Task.Run(() =>
@@ -332,7 +304,7 @@ namespace OutlookAI.TaskPane
                 }
                 catch (Exception ex)
                 {
-                    reading = new McpClientStatusReading(RegisterAiTool.PathUnder(installDir), false, ex.Message, Array.Empty<McpClientReading>());
+                    reading = new McpClientStatusReading(RegisterAiTool.PathUnder(installDir), null, ex.Message);
                 }
 
                 UiThread.Post(this, _disposedCustom, () =>
@@ -345,7 +317,7 @@ namespace OutlookAI.TaskPane
                         return;
                     }
 
-                    ShowCodexReading(reading);
+                    ShowReading(reading);
                 });
             });
         }
@@ -357,7 +329,7 @@ namespace OutlookAI.TaskPane
             RefreshChatGpt(_codexAskWhenShown);
         }
 
-        private void ShowCodexReading(McpClientStatusReading reading)
+        private void ShowReading(McpClientStatusReading reading)
         {
             if (_disposedCustom || IsDisposed)
                 return;
@@ -366,31 +338,23 @@ namespace OutlookAI.TaskPane
             {
                 ShowLastCodexPass();
                 btnCodexCheck.Enabled = true;
-                if (!reading.Answered)
+                RegisterAiDocument document = reading.Document;
+                ShowOtherApps(document);
+                if (document == null)
                 {
                     SetCodexLine("OutlookAI could not ask RegisterAI what is registered: " + reading.Problem
-                                 + ". What Codex holds is unknown, which is not the same as nothing being registered.", true);
+                                 + ". What the AI apps hold is unknown, which is not the same as nothing being registered.", true);
                     lblClaudeRegisterAi.Visible = false;
                     return;
                 }
 
-                McpClientReading codex = reading.For(McpClients.Codex);
-                McpClientReading claude = reading.For(McpClients.ClaudeCode);
-                _registerAiRead = true;
-                _registerAiVersion = reading.Version;
-                _registerAiTakesOptions = reading.TakesOptions;
-                _claudeApprovalSet = claude != null && claude.ToolApproval != null;
-                ShowApprovalNote();
+                RegisterAiResult codex = document.For(McpClients.Codex);
+                bool codexWanted = chkCodexRegistered.Checked;
+                SetCodexLine(codex == null ? "RegisterAI says nothing about Codex." : McpClientRegistrar.Describe(codex, codexWanted),
+                             codex != null && McpClientRegistrar.IsProblem(codex, codexWanted));
 
-                bool wanted = chkCodexRegistered.Checked;
-                string state = codex == null ? "unknown" : codex.State;
-                string text = McpClientRegistrar.Describe(codex) + Hint(McpClients.Codex, codex, wanted) + ApprovalWords(codex == null ? null : codex.ToolApproval);
-                SetCodexLine(text, state == "ours-stale" || state == "foreign" || state == "unreadable"
-                                   || (!wanted && (state == "ours" || state == "ours-stale")));
-
-                lblClaudeRegisterAi.Text = claude == null
-                    ? ""
-                    : "RegisterAI reads: " + McpClientRegistrar.Describe(claude) + Hint(McpClients.ClaudeCode, claude, chkGlobalMcp.Checked) + ApprovalWords(claude.ToolApproval);
+                RegisterAiResult claude = document.For(McpClients.ClaudeCode);
+                lblClaudeRegisterAi.Text = claude == null ? "" : McpClientRegistrar.Describe(claude, chkGlobalMcp.Checked);
                 lblClaudeRegisterAi.Visible = claude != null;
             }
             catch (Exception ex)
@@ -403,35 +367,44 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>What the next check does about a reading that differs from the settings, as a sentence, or nothing.</summary>
-        private static string Hint(string client, McpClientReading reading, bool wanted)
+        /// <summary>
+        /// Every app RegisterAI reports that has no switch of its own here, each with what it holds and its last
+        /// check. RegisterAI names them, so an app a later one adds is a line here and nothing else changes.
+        /// </summary>
+        /// <param name="document">RegisterAI's answer, or null while there is none.</param>
+        private void ShowOtherApps(RegisterAiDocument document)
         {
-            if (reading == null)
-                return "";
-
-            bool found = !string.IsNullOrEmpty(reading.ClientPath);
-            string again = client == McpClients.ClaudeCode ? " Apply now " : " Check again ";
-            switch (reading.State)
+            try
             {
-                case "absent":
-                    if (!wanted)
-                        return "";
-                    return found
-                        ? again + "registers it now; so does the next Outlook start."
-                        : " OutlookAI registers itself there at the first Outlook start after it is installed.";
-                case "ours-stale":
-                    return wanted
-                        ? (found ? again + "points it at this install." : "")
-                        : (found ? again + "removes it." : "");
-                case "ours":
-                    return wanted ? "" : (found ? again + "removes it, as the switch says." : "");
-                case "foreign":
-                    return " To use this install instead, run '" + McpClientRegistrar.ManualRemoveCommand(client) + "'; OutlookAI registers itself at the next check.";
-                case "unknown":
-                    return found ? "" : " Once it is installed, OutlookAI registers itself there at the next Outlook start.";
-                default:
-                    return "";
+                McpClientSettings settings = McpClientSettingsStore.Read();
+                List<McpClientPassReport> last = McpClientRecord.ReadAll().Where(r => HasNoSwitch(r.Client)).ToList();
+                var lines = new List<string>();
+                _otherAppsProblem = false;
+                if (document != null)
+                {
+                    foreach (RegisterAiResult app in document.Results.Where(r => HasNoSwitch(r.Harness)))
+                    {
+                        bool wanted = settings.Wants(app.Harness);
+                        lines.Add(McpClientRegistrar.Describe(app, wanted));
+                        _otherAppsProblem |= McpClientRegistrar.IsProblem(app, wanted);
+                    }
+                }
+
+                lines.AddRange(last.Select(LastCheck));
+                lblOtherApps.Text = lines.Count == 0
+                    ? "RegisterAI has not reported any other app yet. OutlookAI registers itself in every AI app RegisterAI knows and finds."
+                    : string.Join(Environment.NewLine, lines);
+                PaintChatGptLines();
             }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Settings other apps: " + ex.Message);
+            }
+        }
+
+        private static bool HasNoSwitch(string client)
+        {
+            return client != McpClients.ClaudeCode && client != McpClients.Codex;
         }
 
         /// <summary>The record of Codex's last check, from setup, an Outlook start or this window.</summary>
@@ -439,21 +412,26 @@ namespace OutlookAI.TaskPane
         {
             try
             {
-                McpClientPassReport last = McpClientRecord.Read(McpClients.Codex);
-                if (last == null)
-                {
-                    lblCodexLast.Visible = false;
-                    return;
-                }
-
-                lblCodexLast.Text = "Last check (" + PassTime(last) + PassWords(last.Pass) + "): " + last.Detail;
-                lblCodexLast.Visible = true;
+                string text = LastCheckText(McpClientRecord.Read(McpClients.Codex));
+                lblCodexLast.Text = text;
+                lblCodexLast.Visible = text.Length > 0;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("Settings Codex record: " + ex.Message);
                 lblCodexLast.Visible = false;
             }
+        }
+
+        /// <summary>One app's last check, and what kept the last pass from doing its work in any app; "" when there is neither.</summary>
+        private static string LastCheckText(McpClientPassReport last)
+        {
+            return string.Join(Environment.NewLine, new[] { last, McpClientRecord.ReadProblem() }.Where(r => r != null).Select(LastCheck));
+        }
+
+        private static string LastCheck(McpClientPassReport last)
+        {
+            return "Last check (" + PassTime(last) + PassWords(last.Pass) + "): " + last.Detail;
         }
 
         private static string PassTime(McpClientPassReport last)
@@ -482,11 +460,13 @@ namespace OutlookAI.TaskPane
             PaintChatGptLines();
         }
 
-        /// <summary>The one colour a theme switch would otherwise flatten.</summary>
+        /// <summary>The colours a theme switch would otherwise flatten.</summary>
         private void PaintChatGptLines()
         {
             if (lblCodexState != null)
                 lblCodexState.ForeColor = _codexProblem ? ThemeService.StatusError : ThemeService.SecondaryText;
+            if (lblOtherApps != null)
+                lblOtherApps.ForeColor = _otherAppsProblem ? ThemeService.StatusError : ThemeService.SecondaryText;
         }
     }
 }
