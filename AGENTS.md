@@ -329,6 +329,16 @@ not build or stage, 3 not tested, 4 refused; `summary.txt` in `.work\guest-live-
 why. Run it in the background or with a timeout of an hour or more; like a build run, it waits while
 the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
 
+**A run cleans up after itself, on both runners** (2026-12-26, after runs had filled the disk;
+`Testbed/host/RunCopies.ps1` says why each rule is as it is). One that passed removes its copies of what
+its commit can make again - archives, package feed, payloads, add-in build, build trees - and keeps every
+log, result, TRX file, summary, screenshot and crash dump. One that failed or was not tested keeps
+everything, so look at it before you start another run there: the next run in the same checkout clears its
+copies once it ended 60 minutes ago or more. So never delete a run's files by hand after it, and copy out
+of a run's folder what you still need of its build. When a worktree's work is done, clear what its last
+failed runs still hold with `pwsh -File Testbed/host/Clear-RunCopies.ps1 -RepoPath <worktree>
+-KeepMinutes 0 -Execute`; without `-Execute` it only says what would go.
+
 **What stays on this workstation - this, and nothing else:**
 
 - the six static guards, `Tools/Checks/check-*.ps1`, which only read files - run them under
