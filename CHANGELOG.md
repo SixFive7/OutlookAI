@@ -638,7 +638,7 @@ published under the MIT License and stay under it.
   for `send` and a `disabled_tools` list; a limit of 1200 beside our 60 stayed, and so did 60 and 700
   set by hand in DeepSeek Harness. Codex switched off lost its entry, stayed without it at the next
   update, and got it back when switched on. An Outlook start's pass, run by itself since that VM has
-  no Outlook, took 0.4 to 0.5 s and wrote nothing. Four rounds of setup's helper beside another program
+  no Outlook, took 0.4 to 0.6 s and wrote nothing. Four rounds of setup's helper beside another program
   registering at the same moment left both servers in all three apps. With Codex alone the two
   others were reported as not found and setup went on; with no app at all setup said so and
   succeeded; and a DeepSeek Harness file nobody can read was named in setup's log while the other
