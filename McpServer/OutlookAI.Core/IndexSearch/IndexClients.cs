@@ -80,9 +80,14 @@ namespace OutlookAI.Core.IndexSearch
                     {
                         int fieldCount = reader.FieldCount;
                         string[] names = new string[fieldCount];
+                        bool[] chapter = new bool[fieldCount];
                         for (int i = 0; i < fieldCount; i++)
                         {
                             names[i] = reader.GetName(i);
+
+                            // A GROUP ON statement answers with a column holding each group's own rows. Reading
+                            // it opens a second reader per group, and nothing here asks for those rows.
+                            chapter[i] = typeof(System.Data.IDataReader).IsAssignableFrom(reader.GetFieldType(i));
                         }
 
                         while (rows.Count < maxRows && reader.Read())
@@ -90,6 +95,11 @@ namespace OutlookAI.Core.IndexSearch
                             Dictionary<string, object?> row = new Dictionary<string, object?>(fieldCount, StringComparer.OrdinalIgnoreCase);
                             for (int i = 0; i < fieldCount; i++)
                             {
+                                if (chapter[i])
+                                {
+                                    continue;
+                                }
+
                                 object value = reader.GetValue(i);
                                 row[names[i]] = value is DBNull ? null : value;
                             }
@@ -110,6 +120,9 @@ namespace OutlookAI.Core.IndexSearch
     /// </summary>
     public sealed class AdodbIndexClient : IIndexClient
     {
+        /// <summary>ADO's <c>adChapter</c>: a column that holds rows of its own (DataTypeEnum).</summary>
+        private const int AdoChapterType = 136;
+
         /// <inheritdoc />
         public IndexProviderKind Provider => IndexProviderKind.AdodbCom;
 
@@ -142,10 +155,14 @@ namespace OutlookAI.Core.IndexSearch
                 dynamic fields = recordset.Fields;
                 int fieldCount = fields.Count;
                 string[] names = new string[fieldCount];
+                bool[] chapter = new bool[fieldCount];
                 for (int i = 0; i < fieldCount; i++)
                 {
                     dynamic field = fields.Item(i);
                     names[i] = (string)field.Name;
+
+                    // As in the OLE DB client: a GROUP ON statement's column of rows is not read.
+                    chapter[i] = (int)field.Type == AdoChapterType;
                 }
 
                 while (rows.Count < maxRows && !(bool)recordset.EOF)
@@ -153,6 +170,11 @@ namespace OutlookAI.Core.IndexSearch
                     Dictionary<string, object?> row = new Dictionary<string, object?>(fieldCount, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < fieldCount; i++)
                     {
+                        if (chapter[i])
+                        {
+                            continue;
+                        }
+
                         object? value = fields.Item(i).Value;
                         row[names[i]] = value is DBNull ? null : value;
                     }

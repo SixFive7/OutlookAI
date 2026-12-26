@@ -3414,6 +3414,12 @@ namespace OutlookAI.Core.Services
         /// <summary>SystemIndex + WSearch state (incl. per-store freshness).</summary>
         public IndexHealthView Index { get; set; } = new IndexHealthView();
 
+        /// <summary>
+        /// Whether a search can find every mail (question 260), per mailbox. It only reports: neither
+        /// <see cref="Status"/> nor any search follows it yet. Null while Outlook does not run or does not answer.
+        /// </summary>
+        public OutlookAI.Core.SearchCheck.SearchCheckView? SearchCheck { get; set; }
+
         /// <summary>Audit log writability (write tools fail-closed without it).</summary>
         public AuditHealthView Audit { get; set; } = new AuditHealthView();
 

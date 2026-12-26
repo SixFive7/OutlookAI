@@ -7879,6 +7879,7 @@ namespace OutlookAI.Core.Services
                     WSearchStartMode = HealthReporting.DescribeServiceStartMode(wsearchStart),
                     IndexerProcessRunning = indexerRunning,
                 },
+                SearchCheck = storesReachable.HasValue ? CheckSearch() : null,
                 Advice = advice.Count > 0 ? advice : null,
                 Audit = audit,
                 Tuning = HealthReporting.ReadTuningStateFromRegistry(),

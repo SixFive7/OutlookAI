@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+
+namespace OutlookAI.Core.SearchCheck
+{
+    /// <summary>Why a mailbox cannot be judged by comparing Outlook with the index. Each one also names what is wrong.</summary>
+    public enum MailboxObstacle
+    {
+        /// <summary>Outlook does not open it.</summary>
+        NotOpened = 0,
+
+        /// <summary>Outlook keeps none of it on this PC: it is read from the server. An Online Archive always is.</summary>
+        NotKeptOnThisPc = 1,
+
+        /// <summary>Outlook keeps only the mail of its offline period on this PC.</summary>
+        KeptOnlyPartly = 2,
+
+        /// <summary>How much of it Outlook keeps on this PC would not read.</summary>
+        OfflinePeriodUnknown = 3,
+
+        /// <summary>Outlook has no connection to its server, so mail can be missing on this PC.</summary>
+        NotConnected = 4,
+
+        /// <summary>Outlook downloads headers only: the text of its mail is not on this PC.</summary>
+        HeadersOnly = 5,
+
+        /// <summary>Whether Outlook is connected to its server would not read.</summary>
+        ConnectionUnknown = 6,
+
+        /// <summary>Windows Search is told to leave it out.</summary>
+        LeftOutOfWindowsSearch = 7,
+
+        /// <summary>Whether Windows Search is told to index it would not read.</summary>
+        WindowsSearchScopeUnknown = 8,
+
+        /// <summary>The index holds nothing under its name, and it holds mail.</summary>
+        NotInTheIndex = 9,
+
+        /// <summary>The index cannot tell its mail from another mailbox's.</summary>
+        SharesItsIndexStore = 10,
+
+        /// <summary>Not all of its folders were read, so a folder can be missing from the comparison.</summary>
+        FoldersNotAllRead = 11,
+    }
+
+    /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
+    public sealed class MailboxFacts
+    {
+        /// <summary>False when Outlook does not open the store.</summary>
+        public bool Opened { get; set; } = true;
+
+        /// <summary>
+        /// True for an Exchange mailbox, false for a data file of this PC. Null, a store whose kind would not read, is
+        /// held to the Exchange questions: it cannot be shown to be a file.
+        /// </summary>
+        public bool? IsExchange { get; set; }
+
+        /// <summary><c>Store.IsCachedExchange</c>.</summary>
+        public bool? IsCached { get; set; }
+
+        /// <summary>Whether the offline period keeps all mail.</summary>
+        public bool? KeepsAllMail { get; set; }
+
+        /// <summary>OlExchangeConnectionMode of the account it belongs to.</summary>
+        public int? ConnectionMode { get; set; }
+
+        /// <summary>Whether Windows Search is told to index it.</summary>
+        public bool? InWindowsSearchScope { get; set; }
+
+        /// <summary>Whether an index store was tied to it.</summary>
+        public bool InTheIndex { get; set; }
+
+        /// <summary>Whether the index store that carries its name and hash is another mailbox's too.</summary>
+        public bool SharesItsIndexStore { get; set; }
+
+        /// <summary>Whether Outlook counts any item in it.</summary>
+        public bool HoldsItems { get; set; }
+
+        /// <summary>Whether all its folders were read.</summary>
+        public bool FoldersAllRead { get; set; } = true;
+    }
+
+    /// <summary>Whether a mailbox can be judged at all (question 260, item 5). Pure.</summary>
+    public static class MailboxReadiness
+    {
+        /// <summary>
+        /// What the check cannot establish for an Exchange mailbox: Outlook's object model has no word for "done
+        /// downloading". Said beside the verdict, not made an obstacle, or no Exchange mailbox could ever be judged.
+        /// </summary>
+        public const string DownloadNotEstablished = "Outlook does not say whether it has finished downloading this mailbox";
+
+        /// <summary>Every obstacle, the most basic first; empty when the mailbox can be judged.</summary>
+        public static IReadOnlyList<MailboxObstacle> ObstaclesOf(MailboxFacts facts)
+        {
+            if (facts == null)
+            {
+                throw new ArgumentNullException(nameof(facts));
+            }
+
+            List<MailboxObstacle> found = new List<MailboxObstacle>();
+            if (!facts.Opened)
+            {
+                found.Add(MailboxObstacle.NotOpened);
+                return found;
+            }
+
+            if (facts.IsExchange != false)
+            {
+                if (facts.IsCached != true)
+                {
+                    // Nothing of it is on this PC, or that cannot be shown: the other questions have no answer.
+                    found.Add(MailboxObstacle.NotKeptOnThisPc);
+                    return found;
+                }
+
+                if (facts.KeepsAllMail == null)
+                {
+                    found.Add(MailboxObstacle.OfflinePeriodUnknown);
+                }
+                else if (facts.KeepsAllMail == false)
+                {
+                    found.Add(MailboxObstacle.KeptOnlyPartly);
+                }
+
+                switch (ReadConnection(facts.ConnectionMode))
+                {
+                    case MailboxConnection.Unknown:
+                        found.Add(MailboxObstacle.ConnectionUnknown);
+                        break;
+                    case MailboxConnection.Disconnected:
+                        found.Add(MailboxObstacle.NotConnected);
+                        break;
+                    case MailboxConnection.HeadersOnly:
+                        found.Add(MailboxObstacle.HeadersOnly);
+                        break;
+                }
+            }
+
+            if (facts.InWindowsSearchScope == false)
+            {
+                found.Add(MailboxObstacle.LeftOutOfWindowsSearch);
+            }
+            else if (facts.InWindowsSearchScope == null)
+            {
+                found.Add(MailboxObstacle.WindowsSearchScopeUnknown);
+            }
+
+            if (facts.SharesItsIndexStore)
+            {
+                found.Add(MailboxObstacle.SharesItsIndexStore);
+            }
+            else if (!facts.InTheIndex && facts.HoldsItems)
+            {
+                found.Add(MailboxObstacle.NotInTheIndex);
+            }
+
+            if (!facts.FoldersAllRead)
+            {
+                found.Add(MailboxObstacle.FoldersNotAllRead);
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// OlExchangeConnectionMode (Microsoft): 100 offline, 200 cached offline, 300 disconnected, 400 cached
+        /// disconnected, 500 cached with headers only, 600 cached headers first, 700 cached full, 800 online. 0 is "no
+        /// Exchange", which for an Exchange mailbox says nothing.
+        /// </summary>
+        private static MailboxConnection ReadConnection(int? mode)
+        {
+            switch (mode)
+            {
+                case 100:
+                case 200:
+                case 300:
+                case 400:
+                    return MailboxConnection.Disconnected;
+                case 500:
+                    return MailboxConnection.HeadersOnly;
+                case 600:
+                case 700:
+                case 800:
+                    return MailboxConnection.Connected;
+                default:
+                    return MailboxConnection.Unknown;
+            }
+        }
+
+        private enum MailboxConnection
+        {
+            Unknown,
+            Disconnected,
+            HeadersOnly,
+            Connected,
+        }
+
+        /// <summary>The obstacle in words, for a mailbox called <paramref name="mailbox"/>.</summary>
+        public static string Describe(MailboxObstacle obstacle, string mailbox)
+        {
+            string name = "'" + mailbox + "'";
+            switch (obstacle)
+            {
+                case MailboxObstacle.NotOpened:
+                    return "Outlook does not open " + name + ".";
+                case MailboxObstacle.NotKeptOnThisPc:
+                    return name + " is not kept on this PC but read from its server, as an Online Archive always is, so the index does not hold it.";
+                case MailboxObstacle.KeptOnlyPartly:
+                    return "Outlook keeps only part of " + name + " on this PC. The account's setting \"Download email for the past\" has to be All.";
+                case MailboxObstacle.OfflinePeriodUnknown:
+                    return "How much of " + name + " Outlook keeps on this PC could not be read.";
+                case MailboxObstacle.NotConnected:
+                    return "Outlook has no connection to the server of " + name + ", so mail can be missing on this PC.";
+                case MailboxObstacle.HeadersOnly:
+                    return "Outlook downloads only the headers of " + name + ", so the text of its mail is not on this PC.";
+                case MailboxObstacle.ConnectionUnknown:
+                    return "Whether Outlook is connected to the server of " + name + " could not be read.";
+                case MailboxObstacle.LeftOutOfWindowsSearch:
+                    return "Windows Search is set to leave " + name + " out.";
+                case MailboxObstacle.WindowsSearchScopeUnknown:
+                    return "Whether Windows Search is set to index " + name + " could not be read.";
+                case MailboxObstacle.NotInTheIndex:
+                    return name + " holds mail and is not in the index.";
+                case MailboxObstacle.SharesItsIndexStore:
+                    return "The index cannot tell the mail of " + name + " from another mailbox's.";
+                case MailboxObstacle.FoldersNotAllRead:
+                    return "Not all folders of " + name + " could be read.";
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(obstacle));
+            }
+        }
+    }
+}

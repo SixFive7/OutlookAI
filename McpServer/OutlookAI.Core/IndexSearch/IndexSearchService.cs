@@ -459,6 +459,69 @@ namespace OutlookAI.Core.IndexSearch
         public const int MaxStoreRoots = 500;
 
         /// <summary>
+        /// The number of items per folder under <paramref name="scope"/>, by whole folder path, in one statement
+        /// (<see cref="WsSqlBuilder.BuildFolderCounts"/>). <paramref name="cut"/> is true when the index holds more than
+        /// <paramref name="maxFolders"/> folders, and the counts are then not all there.
+        /// </summary>
+        public IReadOnlyList<IndexFolderCount> CountItemsPerFolder(string scope, int maxFolders, out bool cut, int? commandTimeoutSeconds = null)
+        {
+            if (maxFolders < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxFolders));
+            }
+
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope), maxFolders + 1, commandTimeoutSeconds);
+            cut = rows.Count > maxFolders;
+            List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
+            foreach (IReadOnlyDictionary<string, object?> row in rows)
+            {
+                row.TryGetValue("System.ItemFolderPathDisplay", out object? path);
+                if (!row.TryGetValue(WsSqlBuilder.FolderCountColumn, out object? total) || total == null)
+                {
+                    throw new InvalidOperationException("Windows Search answered the count per folder without a count.");
+                }
+
+                counts.Add(new IndexFolderCount(path as string, Convert.ToInt64(total, CultureInfo.InvariantCulture)));
+            }
+
+            return counts;
+        }
+
+        /// <summary>
+        /// Every item the index holds of one folder (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
+        /// </summary>
+        public IReadOnlyList<IndexFolderRow> ReadFolderRows(string scope, string folderPath, int? commandTimeoutSeconds = null)
+        {
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath), int.MaxValue, commandTimeoutSeconds);
+            List<IndexFolderRow> found = new List<IndexFolderRow>(rows.Count);
+            foreach (IReadOnlyDictionary<string, object?> row in rows)
+            {
+                row.TryGetValue("System.Subject", out object? subject);
+                row.TryGetValue("System.Size", out object? size);
+                found.Add(new IndexFolderRow(
+                    subject as string,
+                    size == null ? (long?)null : Convert.ToInt64(size, CultureInfo.InvariantCulture),
+                    UtcOf(row, "System.Message.DateReceived"),
+                    UtcOf(row, "System.DateModified")));
+            }
+
+            return found;
+        }
+
+        /// <summary>A date column of a row, which Windows Search hands over in UTC without saying so; null when it is empty.</summary>
+        private static DateTime? UtcOf(IReadOnlyDictionary<string, object?> row, string column)
+        {
+            if (!row.TryGetValue(column, out object? value) || !(value is DateTime moment))
+            {
+                return null;
+            }
+
+            return moment.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : moment.ToUniversalTime();
+        }
+
+        /// <summary>
         /// The current Windows user's MAPI root in the index, <c>mapi16://{SID}/</c>: Outlook
         /// pushes every store of every profile of this user under it (Office 16.0, i.e. Outlook
         /// 2016 through Microsoft 365). The SID is the process's own user - the index trims every

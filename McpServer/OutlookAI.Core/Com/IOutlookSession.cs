@@ -322,5 +322,18 @@ namespace OutlookAI.Core.Com
             string expectedContentHash,
             string? sentOnBehalfOfName,
             out string? error);
+
+        /// <summary>
+        /// How Outlook is connected to Exchange - the profile's primary account and every account - for the search
+        /// check (question 260). Reads two properties per account; opens no store's folders.
+        /// </summary>
+        ComConnectionModes ReadConnectionModes();
+
+        /// <summary>
+        /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
+        /// <paramref name="skipRows"/> rows are passed over, then at most <paramref name="maxRows"/> are read. No item
+        /// is opened. Throws when no folder has the id.
+        /// </summary>
+        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows);
     }
 }

@@ -308,6 +308,13 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error)
         => _inner.TryGetSendableDraftState(entryIdHex, storeId, out error);
 
+    /// <inheritdoc/>
+    public ComConnectionModes ReadConnectionModes() => _inner.ReadConnectionModes();
+
+    /// <inheritdoc/>
+    public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
+        => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows, maxRows);
+
     // ---------------------------------------------------------------- writes: checked first
 
     /// <inheritdoc/>
