@@ -554,12 +554,4 @@ public static class LiveMailServices
             ? MailService.CreateDefault()
             : new MailService(new LiveGuardedGateway(new ComGateway(allowStartingOutlook: true), check));
     }
-
-    /// <summary>A service with its own send-confirmation tokens (the short-TTL test), guarded the same way.</summary>
-    public static MailService Create(SendConfirmationTokens tokens)
-    {
-        IComGateway gateway = new ComGateway(allowStartingOutlook: true);
-        LiveRunItemCheck? check = LiveRunItemCheck.Current;
-        return new MailService(check == null ? gateway : new LiveGuardedGateway(gateway, check), tokens);
-    }
 }

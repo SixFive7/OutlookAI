@@ -15,8 +15,8 @@ namespace OutlookAI.Core.Com
     /// happened, do it a second time". For a read that costs a duplicate answer, which is
     /// the same answer. For <c>TrySendDraft</c> it costs a second copy of a mail in the
     /// recipient's inbox, which nothing can take back - and it would arrive AFTER the
-    /// confirm token was consumed, so not one of the send path's guards (two-step token,
-    /// content hash, identity check) is still standing at that point.
+    /// service checked the confirm code or the user's words and wrote send_started, so of
+    /// the send path's guards only those inside the call itself would still be standing.
     /// </para>
     /// <para>
     /// <b>The rule.</b> An operation is retryable only when running it twice can leave

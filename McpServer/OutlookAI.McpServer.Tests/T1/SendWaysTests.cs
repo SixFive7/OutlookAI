@@ -1,0 +1,713 @@
+using System.Reflection;
+using System.Text.Json;
+using ModelContextProtocol.Protocol;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Audit;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// T1 for the two ways a mail goes out through <c>send</c> (Q257, decided by the maintainer 2026-12-21:
+/// "if the user gives explicit directions to the llm that it should mail something autonomously upfront then
+/// it should never be blocked on something mechanical"), and for what keeps a repeated call from sending a
+/// mail twice.
+/// <list type="bullet">
+/// <item>The user has not said so up front: the first call sends nothing and shows what would go out, with a
+/// confirm code; the call with the code sends. The code has no clock and fits the draft as it is.</item>
+/// <item>The user has: one call with the user's own words in <c>user_direction</c> sends, and the audit log
+/// keeps the words.</item>
+/// <item>A call repeated after the mail went out - by an app that never got the answer - sends nothing and
+/// says so: the audit log's <c>send</c> line, the draft reading as sent or waiting in the Outbox, or the
+/// draft gone after a send was handed to Outlook.</item>
+/// </list>
+/// <para>
+/// No Outlook: a stand-in session holds one draft. The service writes this test process's throwaway audit
+/// log (<c>AuditIsolation</c>), which every send now also reads, so each test works on a draft EntryID of its
+/// own and reads back only the lines that name it.
+/// </para>
+/// </summary>
+public sealed class SendWaysTests
+{
+    private const string UserWords = "Send it yourself when it is done, don't ask me.";
+
+    public SendWaysTests()
+    {
+        Assert.True(AuditLog.IsRedirected, "this test process was never redirected, so these tests would write the real audit log");
+    }
+
+    // ---------------------------------------------------------------- way 1: the preview, then the code
+
+    [Fact]
+    public void ThePreview_SendsNothing_AndShowsTheRecipientsTheSubjectTheTextAndTheFiles()
+    {
+        Draft draft = new Draft { Attachments = new[] { new ComAttachmentInfo(1, "order.pdf", 1234) } };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.Equal("confirmation_required", preview.Status);
+        Assert.False(preview.Sent);
+        Assert.Equal(SendApproval.CodeFor(draft.EntryId, draft.Hash()), preview.ConfirmToken);
+        Assert.Equal(draft.Subject, preview.Subject);
+        Assert.Equal("supplier@example.com", Assert.Single(preview.Recipients!).Address);
+        Assert.Equal(draft.Body, preview.Body);
+        Assert.Equal(draft.Body.Length, preview.BodyTotalChars);
+        Assert.Null(preview.BodyTruncated);
+        Assert.Equal("order.pdf", Assert.Single(preview.Attachments!).FileName);
+        Assert.Null(preview.UserDirection);
+
+        // The steering on the answer itself: ask, unless the user already said not to; then the code.
+        Assert.StartsWith("NOT SENT.", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains("Unless the user has already told you to send without asking", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains("show them the recipients, the subject and the text below", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains("confirm_token", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains("no time limit", preview.Warning, StringComparison.Ordinal);
+
+        // A preview never points the model at the other way: words it would invent are no direction.
+        Assert.DoesNotContain("user_direction", preview.Warning, StringComparison.Ordinal);
+
+        Assert.Equal(0, draft.SendCalls);
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        Assert.Contains(lines, l => l.Contains(" op=send_token_issued ", StringComparison.Ordinal)
+            && l.Contains("token=\"" + preview.ConfirmToken + "\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains(" op=send_started ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ThePreview_OfALongMail_ShowsItsStart_AndSaysWhereTheRestIs()
+    {
+        Draft draft = new Draft { Body = new string('x', 5_000) };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.True(preview.Body!.Length <= 4_000, "the preview shows " + preview.Body.Length + " characters of the text");
+        Assert.Equal(5_000, preview.BodyTotalChars);
+        Assert.True(preview.BodyTruncated);
+        Assert.Contains("only the start of the mail", preview.Warning, StringComparison.Ordinal);
+        Assert.Equal(0, draft.SendCalls);
+    }
+
+    [Fact]
+    public void TheCode_Sends_AfterTheUserSaidYes_AndTheAuditLogSaysHowItWasApproved()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+        SendOutcome sent = service.Send(draft.EntryId, preview.ConfirmToken);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.True(sent.Sent);
+        Assert.True(sent.AccountVerified);
+        Assert.Null(sent.UserDirection);
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        int started = IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token\"");
+        int done = IndexOf(lines, " op=send ", "approvedBy=\"confirm_token\"");
+        Assert.True(started >= 0, "no send_started line says the code approved the send");
+        Assert.True(done > started, "the send line must follow its send_started line");
+        Assert.DoesNotContain(lines, l => l.Contains("userDirection=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheCode_HasNoClock_AndStillFitsAfterTheServerRestarted()
+    {
+        // The code is the draft's fingerprint, so nothing is held between the calls: a second service - the
+        // server after a restart - takes the code the first one gave. Until Q257 a code lived 120 seconds in
+        // the memory of the process that gave it. The live test waits out more than two minutes for real.
+        Draft draft = new Draft();
+        string code;
+        using (MailService before = draft.Service())
+        {
+            code = before.Send(draft.EntryId).ConfirmToken!;
+        }
+
+        using MailService after = draft.Service();
+        SendOutcome sent = after.Send(draft.EntryId, code);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ACodeGivenBeforeTheDraftChanged_IsRefused_SendsNothing_AndAsksForANewPreview()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+
+        draft.Body += " And one more line the user has not seen.";
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, code));
+
+        Assert.Equal("draft_changed", refusal.Reason);
+        Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Call send with only the id", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("user_direction", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(0, draft.SendCalls);
+
+        // The new preview shows the change, with a code that fits it.
+        SendOutcome again = service.Send(draft.EntryId);
+        Assert.EndsWith("has not seen.", again.Body, StringComparison.Ordinal);
+        Assert.NotEqual(code, again.ConfirmToken);
+        Assert.Equal("sent", service.Send(draft.EntryId, again.ConfirmToken).Status);
+    }
+
+    [Fact]
+    public void AnotherDraftsCode_IsRefused_AndSendsNothing()
+    {
+        Draft draft = new Draft();
+        Draft other = new Draft();
+        using MailService service = draft.Service();
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+            () => service.Send(draft.EntryId, SendApproval.CodeFor(other.EntryId, other.Hash())));
+
+        Assert.Equal("wrong_confirm_token", refusal.Reason);
+        Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("user_direction", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(0, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ACodeThatNoLongerFits_WithoutTheUsersWords_IsStillRefused_AndNothingIsStarted()
+    {
+        // The other half of the rule below: alone, a code is the user's yes, and a yes to other content
+        // sends nothing. No send_started line is written, so no later call reads a send that may have gone.
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+        draft.Subject = "Order 4712";
+
+        SendRefusedException stale = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, code));
+        SendRefusedException madeUp = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, "confirm-made-up"));
+
+        Assert.Equal("draft_changed", stale.Reason);
+        Assert.Equal("wrong_confirm_token", madeUp.Reason);
+        Assert.Equal(0, draft.SendCalls);
+        Assert.DoesNotContain(AuditLinesOf(draft.EntryId), l => l.Contains(" op=send_started ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheUsersWords_BesideACodeGivenBeforeTheDraftChanged_Send_AndBothLinesSayTheCodeWasSetAside()
+    {
+        // Q257, decided on the maintainer's behalf 2026-12-21: once the user's words are given they decide, and a
+        // code beside them that no longer fits does not stop the mail - "it should never be blocked on something
+        // mechanical". The draft goes out as it is now, and the audit log stays true: the words approved it,
+        // and the code was set aside because the draft had changed since it was given.
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+        draft.Subject = "Order 4712";
+
+        SendOutcome sent = service.Send(draft.EntryId, code, userDirection: UserWords);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.True(sent.Sent);
+        Assert.Equal(UserWords, sent.UserDirection);
+        Assert.Equal("draft_changed", sent.ConfirmTokenIgnored);
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+
+        AssertBothLinesSayTheWordsApproved(draft.EntryId, "draft_changed");
+    }
+
+    [Fact]
+    public void TheUsersWords_BesideAMadeUpCode_Send_AndBothLinesSayTheCodeWasSetAside()
+    {
+        Draft draft = new Draft();
+        Draft other = new Draft();
+        using MailService service = draft.Service();
+
+        SendOutcome madeUp = service.Send(draft.EntryId, "confirm-made-up", userDirection: UserWords);
+
+        Assert.Equal("sent", madeUp.Status);
+        Assert.Equal("wrong_confirm_token", madeUp.ConfirmTokenIgnored);
+        Assert.Equal(1, draft.SendCalls);
+        AssertBothLinesSayTheWordsApproved(draft.EntryId, "wrong_confirm_token");
+
+        // Another draft's code is not a code for this one either.
+        using MailService forOther = other.Service();
+        SendOutcome othersCode = forOther.Send(other.EntryId, SendApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
+        Assert.Equal("sent", othersCode.Status);
+        Assert.Equal("wrong_confirm_token", othersCode.ConfirmTokenIgnored);
+        AssertBothLinesSayTheWordsApproved(other.EntryId, "wrong_confirm_token");
+    }
+
+    // ---------------------------------------------------------------- way 2: the user's own words
+
+    [Fact]
+    public void TheUsersWords_SendInOneCall_AndTheAuditLogKeepsThem()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        SendOutcome sent = service.Send(draft.EntryId, userDirection: "  " + UserWords + "\r\n");
+
+        Assert.Equal("sent", sent.Status);
+        Assert.True(sent.Sent);
+        Assert.Equal(UserWords, sent.UserDirection);
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        string words = "userDirection=\"" + UserWords + "\"";
+        Assert.DoesNotContain(lines, l => l.Contains(" op=send_token_issued ", StringComparison.Ordinal));
+        int started = IndexOf(lines, " op=send_started ", "approvedBy=\"user_direction\"");
+        Assert.True(started >= 0, "no send_started line says the user's words approved the send");
+        Assert.Contains(words, lines[started], StringComparison.Ordinal);
+        int done = IndexOf(lines, " op=send ", words);
+        Assert.True(done > started, "the send line must carry the words and follow its send_started line");
+    }
+
+    [Fact]
+    public void TheUsersWords_WithTheCode_AreLoggedAsBoth()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+
+        SendOutcome sent = service.Send(draft.EntryId, code, userDirection: UserWords);
+        Assert.Equal("sent", sent.Status);
+        Assert.Null(sent.ConfirmTokenIgnored);
+
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        Assert.True(
+            IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token+user_direction\"") >= 0,
+            "the send_started line must say both approved it");
+        Assert.DoesNotContain(lines, l => l.Contains("confirmTokenIgnored=", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\r\n\t")]
+    public void BlankWords_AreNoDirection_SoTheCallOnlyShowsTheMail(string words)
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        SendOutcome outcome = service.Send(draft.EntryId, userDirection: words);
+
+        Assert.Equal("confirmation_required", outcome.Status);
+        Assert.False(outcome.Sent);
+        Assert.Equal(0, draft.SendCalls);
+    }
+
+    [Fact]
+    public void TheUsersWords_DoNotSkipTheChecksThatProtectTheMail()
+    {
+        // What protects the mail itself stays (Q257): an item already sent, a draft no account sends from,
+        // and the COM layer's own identity check are refused with the words as without them.
+        Draft sentAlready = new Draft { ReadsSent = true };
+        using (MailService service = sentAlready.Service())
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+                () => service.Send(sentAlready.EntryId, userDirection: UserWords));
+            Assert.Equal("not_an_unsent_draft", refusal.Reason);
+        }
+
+        Draft noAccount = new Draft { Account = null };
+        using (MailService service = noAccount.Service())
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+                () => service.Send(noAccount.EntryId, userDirection: UserWords));
+            Assert.Equal("no_sending_account", refusal.Reason);
+        }
+
+        Draft wrongIdentity = new Draft { SendRefusal = "SendIdentityVerificationFailed" };
+        using (MailService service = wrongIdentity.Service())
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+                () => service.Send(wrongIdentity.EntryId, userDirection: UserWords));
+            Assert.Equal("identity_verification_failed", refusal.Reason);
+        }
+
+        Assert.Equal(0, sentAlready.SendCalls + noAccount.SendCalls);
+    }
+
+    // ---------------------------------------------------------------- point 4: a repeated call sends nothing twice
+
+    [Fact]
+    public void ARepeat_AfterTheMailWentOut_SendsNothing_EvenWhileTheDraftStillReadsUnsent()
+    {
+        // The audit log's send line settles it, whatever the item reads at that moment: the stand-in goes on
+        // reading the draft as unsent after the send, the case a repeat right after Send() could meet.
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+
+        SendOutcome repeat = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal("already_sent", repeat.Status);
+        Assert.True(repeat.Sent);
+        Assert.NotNull(repeat.SentAtUtc);
+        Assert.StartsWith("ALREADY SENT", repeat.Warning, StringComparison.Ordinal);
+        Assert.Contains("Nothing was sent by this call", repeat.Warning, StringComparison.Ordinal);
+        Assert.Contains("Do not write or send the mail again", repeat.Warning, StringComparison.Ordinal);
+        Assert.Equal(1, draft.SendCalls);
+
+        // The way the code came does not matter: the code repeated is answered the same.
+        Draft byCode = new Draft();
+        using MailService second = byCode.Service();
+        string code = second.Send(byCode.EntryId).ConfirmToken!;
+        Assert.Equal("sent", second.Send(byCode.EntryId, code).Status);
+        Assert.Equal("already_sent", second.Send(byCode.EntryId, code).Status);
+        Assert.Equal("already_sent", second.Send(byCode.EntryId).Status);
+        Assert.Equal(1, byCode.SendCalls);
+    }
+
+    [Fact]
+    public void ARepeat_AfterALostAnswer_WhenTheDraftReadsSent_SendsNothing()
+    {
+        Draft draft = new Draft { SendThrows = () => new TimeoutException("Outlook did not respond to 'TrySendDraft' within 300000 ms.") };
+        using MailService service = draft.Service();
+
+        OperationOutcomeException lost = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.Equal(MutationOutcome.Unknown, lost.Outcome);
+        Assert.Contains("Call send again with the SAME id", lost.Message, StringComparison.Ordinal);
+
+        // Outlook did send it: the draft now reads as sent, or waiting in the Outbox.
+        draft.ReadsSent = true;
+        SendOutcome repeat = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal("already_sent", repeat.Status);
+        Assert.Contains("handed this draft to Outlook", repeat.Warning, StringComparison.Ordinal);
+        Assert.Null(repeat.SentAtUtc);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ARepeat_AfterALostAnswer_WhenTheDraftIsGone_SaysTheMailVeryProbablyWentOut()
+    {
+        // On Exchange a sent draft's EntryID stops resolving at all. With a send of ours handed to Outlook
+        // before, a draft that is gone is a mail that very probably went - not a draft to write again.
+        Draft draft = new Draft { SendThrows = () => new InvalidOperationException("The COM host exited while serving 'TrySendDraft'.") };
+        using MailService service = draft.Service();
+        Assert.Equal(
+            MutationOutcome.Unknown,
+            Assert.Throws<OperationOutcomeException>(() => service.Send(draft.EntryId, userDirection: UserWords)).Outcome);
+
+        draft.Gone = true;
+        OperationOutcomeException repeat = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal(MutationOutcome.Unchanged, repeat.Outcome);
+        Assert.Contains("Nothing was sent by this call", repeat.Message, StringComparison.Ordinal);
+        Assert.Contains("very probably went out", repeat.Message, StringComparison.Ordinal);
+        Assert.Contains("Do not write or send the mail again", repeat.Message, StringComparison.Ordinal);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ASendTheComLayerStoppedBeforeSend_DoesNotCountAsOneThatWentOut()
+    {
+        // The draft changed between the check and the send, so the COM layer stopped before Outlook was
+        // asked. That start is not a mail in flight: a draft deleted after it is reported as it always was.
+        Draft draft = new Draft { SendRefusal = "ContentChangedSinceToken" };
+        using MailService service = draft.Service();
+        Assert.Equal(
+            "draft_changed",
+            Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, userDirection: UserWords)).Reason);
+
+        draft.Gone = true;
+        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Contains("could not be opened", repeat.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("very probably", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnItemThatReadsSent_WithNoSendOfOurs_IsStillRefused()
+    {
+        Draft draft = new Draft { ReadsSent = true };
+        using MailService service = draft.Service();
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId));
+
+        Assert.Equal("not_an_unsent_draft", refusal.Reason);
+        Assert.Equal(0, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ACancelledCall_IsRecordedAsAnUnknownOutcome_AndTheCancellationGoesOn()
+    {
+        // The client stopped waiting (Q179 (b)); the COM host goes on serving the send. The protocol answers
+        // a cancelled request with nothing, so the record is what a repeated call reads.
+        Draft draft = new Draft { SendThrows = () => new OperationCanceledException("The client cancelled the request.") };
+        using MailService service = draft.Service();
+
+        Assert.Throws<OperationCanceledException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.True(
+            IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", "reason=\"OperationCanceledException\"") >= 0,
+            "a cancelled send must leave a send_outcome_unknown line");
+
+        draft.ReadsSent = true;
+        Assert.Equal("already_sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void AFailureBeforeAnythingWasDispatched_IsReportedAsItself_NotAsAnUnknownOutcome()
+    {
+        // Outlook not responding is raised by the gate in front of each request: nothing reached Outlook.
+        Draft draft = new Draft { SendThrows = () => new OutlookNotRespondingException("Outlook is not responding.", 30) };
+        using MailService service = draft.Service();
+
+        Assert.Throws<OutlookNotRespondingException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        // And the record says nothing was dispatched, so a draft deleted afterwards is not taken for a sent one.
+        Assert.True(
+            IndexOf(AuditLinesOf(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
+            "a send stopped before dispatch must end its send_started line");
+        draft.SendThrows = null;
+        draft.Gone = true;
+        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.DoesNotContain("very probably", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASendOutlookRefused_WithTheDraftStillUnsent_NamesTheLikelyCauses_AndTheSafeRepeat()
+    {
+        Draft draft = new Draft { SendRefusal = OutlookComSession.SendCallFailedDraftUnsentPrefix + "COMException 0x80004004" };
+        using MailService service = draft.Service();
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
+        Assert.Contains("0x80004004", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("still reads as unsent", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("a program is trying to send mail", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("cannot resolve", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("call send again with the SAME id", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Do not write the mail again", failure.Message, StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- the wire
+
+    [Fact]
+    public async Task ARefusal_ReachesTheWire_AsUnchanged_AndNoLongerSendsTheModelBackForAFreshToken()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        CallToolResult result = await OutlookTools.GuardAsync(
+            CancellationToken.None, () => service.Send(draft.EntryId, "confirm-ffffffff-ffffffffffffffff"));
+
+        Assert.True(result.IsError);
+        using JsonDocument parsed = JsonDocument.Parse(
+            Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        JsonElement error = parsed.RootElement.GetProperty("error");
+        Assert.Equal("SendRefused", error.GetProperty("type").GetString());
+        Assert.Equal("wrong_confirm_token", error.GetProperty("reason").GetString());
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        string advice = error.GetProperty("advice").GetString()!;
+        Assert.StartsWith("Nothing was sent.", advice, StringComparison.Ordinal);
+        Assert.DoesNotContain("fresh token", advice, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, draft.SendCalls);
+    }
+
+    // ---------------------------------------------------------------- the history the repeats read
+
+    [Fact]
+    public void TheHistory_ASendLine_SettlesIt_HoweverManyAnswersCameAfter()
+    {
+        string id = NewEntryId();
+        AuditLog.Append(SendHistory.Started, ("entryId", id));
+        AuditLog.Append(SendHistory.Sent, ("entryId", id));
+        for (int i = 0; i < 40; i++)
+        {
+            // More repeat answers than the first read takes in: the send line is found by the second.
+            AuditLog.Append(SendHistory.Refused, ("entryId", id), ("reason", "already_sent"));
+        }
+
+        SendHistoryEntry? latest = new SendHistory().Latest(id.ToLowerInvariant());
+
+        Assert.NotNull(latest);
+        Assert.True(latest!.WasSent);
+    }
+
+    [Fact]
+    public void TheHistory_AStartWithNoEnd_IsASendThatMayHaveGone_AndARefusalBeforeAnyStartLeavesItSo()
+    {
+        string id = NewEntryId();
+        Assert.Null(new SendHistory().Latest(id));
+
+        AuditLog.Append(SendHistory.Started, ("entryId", id));
+        Assert.Equal(SendHistory.Started, new SendHistory().Latest(id)!.Operation);
+
+        // A later call whose code did not fit never reached Outlook; it says nothing about the earlier start.
+        AuditLog.Append(SendHistory.Refused, ("entryId", id), ("reason", "wrong_confirm_token"));
+        Assert.Equal(SendHistory.Started, new SendHistory().Latest(id)!.Operation);
+        Assert.False(new SendHistory().Latest(id)!.WasSent);
+    }
+
+    [Fact]
+    public void TheHistory_ARefusalAfterTheStart_EndsThatStart()
+    {
+        string id = NewEntryId();
+        AuditLog.Append(SendHistory.Started, ("entryId", id));
+        AuditLog.Append(SendHistory.Refused, ("entryId", id), ("reason", "draft_changed"), (SendHistory.SendStartedField, "true"));
+
+        Assert.Null(new SendHistory().Latest(id));
+
+        // An earlier start whose answer never came back still counts.
+        string earlier = NewEntryId();
+        AuditLog.Append(SendHistory.Started, ("entryId", earlier));
+        AuditLog.Append(SendHistory.OutcomeUnknown, ("entryId", earlier), ("reason", "TimeoutException"));
+        AuditLog.Append(SendHistory.Started, ("entryId", earlier));
+        AuditLog.Append(SendHistory.Refused, ("entryId", earlier), ("reason", "send_abandoned"), (SendHistory.SendStartedField, "true"));
+        Assert.Equal(SendHistory.OutcomeUnknown, new SendHistory().Latest(earlier)!.Operation);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /// <summary>A draft EntryID no other test uses, so the shared throwaway audit log holds only this test's lines for it.</summary>
+    private static string NewEntryId()
+    {
+        return ("00000000" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") + "0000000000000000")
+            .ToUpperInvariant()
+            .Substring(0, 80);
+    }
+
+    /// <summary>The lines of this process's audit log that name <paramref name="entryId"/>, oldest first.</summary>
+    private static IReadOnlyList<string> AuditLinesOf(string entryId)
+    {
+        if (!File.Exists(AuditLog.EffectiveLogPath))
+        {
+            return Array.Empty<string>();
+        }
+
+        // Shared for writing: other test classes append to the same log while this one reads it.
+        using FileStream stream = new FileStream(
+            AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using StreamReader reader = new StreamReader(stream);
+        List<string> lines = new List<string>();
+        for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
+        {
+            if (line.Contains(entryId, StringComparison.OrdinalIgnoreCase))
+            {
+                lines.Add(line);
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The send_started line and the send line after it both say the user's words approved the mail, carry
+    /// the words, and name why the code beside them was set aside.
+    /// </summary>
+    private static void AssertBothLinesSayTheWordsApproved(string entryId, string reason)
+    {
+        IReadOnlyList<string> lines = AuditLinesOf(entryId);
+        string setAside = "confirmTokenIgnored=\"" + reason + "\"";
+        int started = IndexOf(lines, " op=send_started ", setAside);
+        int done = IndexOf(lines, " op=send ", setAside);
+        Assert.True(started >= 0, "no send_started line names the code set aside (" + reason + ")");
+        Assert.True(done > started, "the send line must name the code set aside too, and follow its send_started line");
+        foreach (int i in new[] { started, done })
+        {
+            Assert.Contains("approvedBy=\"user_direction\"", lines[i], StringComparison.Ordinal);
+            Assert.Contains("userDirection=\"" + UserWords + "\"", lines[i], StringComparison.Ordinal);
+        }
+    }
+
+    private static int IndexOf(IReadOnlyList<string> lines, string operation, string field)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Contains(operation, StringComparison.Ordinal) && lines[i].Contains(field, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// One saved draft in a stand-in session: what the state read answers, and what a send does - sends,
+    /// throws, or answers with the COM layer's refusal. After a send it goes on reading as it did, unsent,
+    /// unless a test says otherwise.
+    /// </summary>
+    private sealed class Draft
+    {
+        internal string EntryId { get; } = NewEntryId();
+
+        internal string Subject { get; set; } = "Order 4711";
+
+        internal string Body { get; set; } = "Dear supplier,\r\nplease confirm the order.";
+
+        internal IReadOnlyList<ComRecipientInfo> Recipients { get; set; } =
+            new[] { new ComRecipientInfo("to", "Supplier", "supplier@example.com") };
+
+        internal IReadOnlyList<ComAttachmentInfo>? Attachments { get; set; }
+
+        internal string? Account { get; set; } = "me@example.com";
+
+        internal bool ReadsSent { get; set; }
+
+        internal bool Gone { get; set; }
+
+        internal Func<Exception>? SendThrows { get; set; }
+
+        internal string? SendRefusal { get; set; }
+
+        internal int SendCalls { get; private set; }
+
+        internal List<string> SentWithHash { get; } = new List<string>();
+
+        internal MailService Service() => new MailService(new DirectGateway(ForwardingSession.Create(Handle)));
+
+        internal string Hash() => SendContentHash.Compute(Subject, Recipients, Body, null, Attachments, null);
+
+        private object? Handle(MethodInfo method, object?[]? args)
+        {
+            switch (method.Name)
+            {
+                case nameof(IOutlookSession.TryGetSendableDraftState):
+                    if (Gone)
+                    {
+                        ProxyArgs.SetOut(method, args, "error", ComErrorTokens.ItemNotFound);
+                        return null;
+                    }
+
+                    ProxyArgs.SetOut(method, args, "error", null);
+                    return new ComSendableDraftState(
+                        EntryId, "store-work", "Work", "Drafts", Subject, ReadsSent, Body, Account, Recipients, Attachments, null);
+
+                case nameof(IOutlookSession.GetStoreDetails):
+                    return Array.Empty<ComStoreDetail>();
+
+                case nameof(IOutlookSession.TrySendDraft):
+                    SendCalls++;
+                    if (SendThrows != null)
+                    {
+                        throw SendThrows();
+                    }
+
+                    if (SendRefusal != null)
+                    {
+                        ProxyArgs.SetOut(method, args, "error", SendRefusal);
+                        return null;
+                    }
+
+                    SentWithHash.Add((string)args![2]!);
+                    ProxyArgs.SetOut(method, args, "error", null);
+                    return new ComSendResult(EntryId, "Work", Account!, null, Subject, Recipients);
+
+                default:
+                    throw new NotSupportedException("The stand-in draft was asked for " + method.Name + ", which send is not expected to need.");
+            }
+        }
+    }
+}

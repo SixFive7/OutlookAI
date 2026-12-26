@@ -6299,10 +6299,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Sendable-state snapshot for the high-friction send flow (Phase 5, v3.MD D4):
-        /// opens the item, requires it to be a mail item, and captures subject, Sent
-        /// flag, recipients, plain-text body (content-hash input) and the account whose
-        /// delivery store contains it. Read-only - nothing is modified.
+        /// Sendable-state snapshot for the send tool (Phase 5, v3.MD D4; Q257): opens the item,
+        /// requires it to be a mail item, and captures subject, whether it reads as sent or
+        /// submitted (<see cref="ReadsSentOrSubmitted"/>), recipients, plain-text body
+        /// (content-hash input) and the account whose delivery store contains it. Read-only -
+        /// nothing is modified.
         /// </summary>
         public ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error)
         {
@@ -6330,15 +6331,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComDraftInfo info = SnapshotDraft(item!);
-                    bool isSent = true; // fail CLOSED: unknown state is treated as not sendable
-                    try
-                    {
-                        isSent = (bool)((dynamic)item!).Sent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-
+                    bool isSent = ReadsSentOrSubmitted(item!);
                     string? body = TryGetString(() => (string?)((dynamic)item!).Body);
 
                     string? accountSmtp = null;
@@ -6390,7 +6383,7 @@ namespace OutlookAI.Core.Com
         /// workstation are read-only.
         /// <para>
         /// A blank request writes nothing at all. A non-blank one is written exactly as given:
-        /// the service layer has already trimmed it, and the content hash the confirm token is
+        /// the service layer has already trimmed it, and the content hash the confirm code is
         /// bound to compares it case-insensitively (<see cref="SendContentHash"/>), so the
         /// spelling is the caller's and is not this layer's to change.
         /// </para>
@@ -6401,17 +6394,18 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Executes the CONFIRMED send of a saved draft (Phase 5, v3.MD D4/L5) as ONE
+        /// Executes the APPROVED send of a saved draft (Phase 5, v3.MD D4/L5; Q257) as ONE
         /// STA operation so nothing can change between the checks and <c>Send()</c>:
-        /// re-opens the draft, re-verifies it is unsent mail, RECOMPUTES the content
-        /// hash against <paramref name="expectedContentHash"/> (token binding covers the
-        /// validate-to-send gap), resolves the sending account FROM THE DRAFT'S OWN
+        /// re-opens the draft, re-verifies it is unsent mail (neither sent nor submitted),
+        /// RECOMPUTES the content hash against <paramref name="expectedContentHash"/> (which
+        /// covers the validate-to-send gap), resolves the sending account FROM THE DRAFT'S OWN
         /// STORE (never from caller input - the send can never touch another account),
         /// pins it via the PROPERTYPUTREF accessor and HARD-VERIFIES the getter readback
         /// in-session (Phase-4 footgun - abort on mismatch), applies the optional
         /// SentOnBehalfOfName, and only then calls <c>Send()</c>. Every refusal happens
         /// BEFORE transport; a failure of the Send call itself is reported as
-        /// "SendCallFailed:..." (state then unknown - the mail may sit in the Outbox).
+        /// "SendCallFailed:..." (state then unknown - the mail may sit in the Outbox), or as
+        /// "SendCallFailedDraftUnsent:..." when the draft still reads as neither sent nor submitted.
         /// </summary>
         public ComSendResult? TrySendDraft(
             string entryIdHex,
@@ -6446,16 +6440,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    bool isSent = true;
-                    try
-                    {
-                        isSent = (bool)((dynamic)item!).Sent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-
-                    if (isSent)
+                    if (ReadsSentOrSubmitted(item!))
                     {
                         capturedError = "AlreadySent";
                         return null;
@@ -6545,7 +6530,11 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                        capturedError = "SendCallFailed:" + DescribeComFailure(ex);
+                        // What Outlook refused to send is read again on the spot: a draft that still
+                        // reads as neither sent nor submitted was not handed to the transport, and the
+                        // caller can say so - and name the usual causes - instead of only "unknown".
+                        capturedError = (ReadsSentOrSubmitted(item!) ? SendCallFailedPrefix : SendCallFailedDraftUnsentPrefix)
+                            + DescribeComFailure(ex);
                         return null;
                     }
 
@@ -6565,6 +6554,32 @@ namespace OutlookAI.Core.Com
 
             error = capturedError;
             return result;
+        }
+
+        /// <summary>The error a failed <c>Send()</c> reports when the draft no longer reads as unsent, or would not read.</summary>
+        public const string SendCallFailedPrefix = "SendCallFailed:";
+
+        /// <summary>The error a failed <c>Send()</c> reports when the draft still reads as neither sent nor submitted.</summary>
+        public const string SendCallFailedDraftUnsentPrefix = "SendCallFailedDraftUnsent:";
+
+        /// <summary>
+        /// Whether an item reads as already on its way, the one test both send methods use (Q257):
+        /// <c>Sent</c> - sent, or a received mail - or <c>Submitted</c> - handed to the transport and
+        /// usually waiting in the Outbox. Until Q257 only <c>Sent</c> was read, so a mail queued in the
+        /// Outbox still read as a sendable draft. FAIL CLOSED: a flag that would not read counts as set,
+        /// because an item whose state is unknown is never sent.
+        /// </summary>
+        private static bool ReadsSentOrSubmitted(object item)
+        {
+            try
+            {
+                dynamic mail = item;
+                return (bool)mail.Sent || (bool)mail.Submitted;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return true;
+            }
         }
 
         // ------------------------------------------------------------------ update / discard drafts (D46, soak fix 19)

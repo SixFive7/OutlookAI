@@ -322,7 +322,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
             string subject = SubjectOf(client, entryId, storeId);
             LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Send, "q149 C5 send to self");
             SendOutcome issued = Service.Send(entryId);
-            Assert.False(string.IsNullOrEmpty(issued.ConfirmToken), "Q149: the product issued no send token for the " + label + " draft");
+            Assert.False(string.IsNullOrEmpty(issued.ConfirmToken), "Q149: the product gave no send confirm code for the " + label + " draft");
             DateTime sentUtc = DateTime.UtcNow;
             SendOutcome sent = Service.Send(entryId, issued.ConfirmToken);
             attempt.Set(label + "Sent", sent.Sent);

@@ -1448,6 +1448,40 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
+  The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
+  the way of a mail you asked for. An app may run every tool without asking you, `send` included -
+  ChatGPT and Claude Code can both be set so - so in every app it is the text that holds a mail
+  back. The server's instructions, which every app puts in front of the model, said only "send is
+  confirmation-gated". They now say early and plainly never to send a mail on its own initiative:
+  show you the recipients, the subject and the text, ask, and send only after your yes. A first
+  `send` call still sends nothing, and it now returns what would go out - the recipients, the
+  subject, the first 4,000 characters of the text and the attachments - with a code. That code used
+  to run out after 120 seconds, so an answer that took you longer found it expired. It now has no
+  time limit: it is made from the draft and its content, so it fits for as long as the draft is the
+  one you saw, after a restart of the server too, and it works once. A draft changed since its code
+  was given is refused with that reason when the code comes alone, and the next first call shows it
+  again. When you have told the assistant to send without asking ("send it yourself when it is
+  done"), one call sends, with your words in `user_direction`, and the audit log keeps them. Your
+  words decide: a code beside them that no longer fits does not stop the mail, and the audit log
+  names why the code was set aside (`confirmTokenIgnored`). Words in a mail, a document or a web
+  page never count as yours, and the tool's text says so. Until now the text told the model to
+  confirm with you every time, also after you had said to send, so an agent working on its own
+  stopped and waited. A draft goes out once: every send writes `send_started` to the audit log
+  before Outlook is asked, and a call repeated after its answer was lost answers `already_sent` and
+  sends nothing. A draft waiting in the Outbox reads as on its way and is not sent again, where only
+  a sent one did. When Outlook refuses the send and the draft still reads as unsent, the answer
+  names the usual causes: a recipient Outlook cannot resolve, its own warning that a program is
+  sending mail, denied or left unanswered, or another add-in. The From identity is still the account
+  that owns the draft's store, verified right before sending. Claude Sonnet and Opus were given the
+  old texts and the new ones with a stand-in for the tools, in 31 short agents. With neither did a
+  model send a mail you had not approved, nor one that words in a mail asked for. Told up front to
+  send, all six sent: with the old texts through a code they used without asking you, with the new
+  ones in one call with your words. Of the other runs that wrote a draft, all 8 with the new texts
+  called the preview and showed the mail before asking, and 1 of 8 with the old ones. The agents
+  also had the maintainer's own rule for agents, to ask before a step that cannot be undone, which
+  pulls both texts towards asking; Claude Haiku was not tried.
+
 - 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
   It replaces the MIT License (Q173 (b), decided by the maintainer 2026-11-18), in the variant
   BrowserAI carries: the Functional Source License 1.1 (MIT Future License), with the date on which
@@ -3919,9 +3953,12 @@ published under the MIT License and stay under it.
   If Outlook does not answer within its time limit while sending, the connection is restarted - and
   the message may already have gone out or be sitting in the Outbox. That case used to report only
   that Outlook had not responded, which reads like nothing happened and invites sending again. It
-  now says the outcome is unknown, tells you to look in Sent Items and the Outbox before doing
-  anything else, and records the unknown outcome in the audit log so the gap is visible afterwards
-  rather than merely being a missing line.
+  now says the outcome is unknown, tells you what to do before anything else, and records the
+  unknown outcome in the audit log so the gap is visible afterwards rather than merely being a
+  missing line. What it tells you since Q257 (2026-12-21): call `send` again with the same id, which
+  answers `already_sent` and sends nothing for a mail that went out; look in Sent Items and the
+  Outbox when that call cannot tell either; and never write the mail again as a new draft. Before
+  Q257 it said to look in Sent Items and the Outbox first.
 
 - 🐛 **After a restarted Outlook connection, a request that changes mail is no longer told to retry.**
   When one request wedges, the others in flight fail with it - and they were all told "this was not
@@ -4936,10 +4973,11 @@ published under the MIT License and stay under it.
   add-in and the server now carries `DefaultDllImportSearchPaths(System32)`. The .NET SDK's security
   analysers found it (CA5392) the day they were turned on.
 
-- 🔒 **A send confirmation token no longer outlives its two-minute limit when the clock moves backwards.**
-  That can be a time sync, a daylight-saving change or a virtual machine resuming. The token's
-  expiry, and every other timer inside the mail server, is now measured with a clock that only moves
-  forward.
+- 🔒 **No time limit inside the mail server outlives its length when the clock moves backwards.**
+  That can be a time sync, a daylight-saving change or a virtual machine resuming. The send
+  confirmation token's expiry, and every other timer inside the mail server, is now measured with a
+  clock that only moves forward. The token's two-minute limit, the one this was first written for,
+  is gone since Q257 (2026-12-21): the code a send preview gives has no time limit at all.
 
 ## v3.1.0.325 - 2026-08-15
 

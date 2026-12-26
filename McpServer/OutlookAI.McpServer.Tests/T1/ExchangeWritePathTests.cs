@@ -31,9 +31,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// No Outlook, no COM and no mailbox. Like <see cref="AtomicityClaimsTests"/>, the service-layer
-/// tests reach the product's audit log, which is the real one under %LOCALAPPDATA%: they append
-/// <c>send_token_issued</c>, <c>send_refused</c> and <c>reply_draft</c> lines for synthetic ids.
-/// None of them reaches a send - the stand-in stops every confirmed send before it would answer.
+/// tests reach the product's audit log - in a test process the throwaway one <c>AuditIsolation</c>
+/// points it at: they append <c>send_token_issued</c>, <c>send_started</c>, <c>send_refused</c>,
+/// <c>send_outcome_unknown</c> and <c>reply_draft</c> lines for synthetic ids. None of them reaches a
+/// send - the stand-in stops every confirmed send before it would answer.
 /// </para>
 /// </summary>
 public sealed class ExchangeWritePathTests
@@ -212,7 +213,7 @@ public sealed class ExchangeWritePathTests
     [InlineData("Boss@Example.test", "Boss@Example.test")]
     [InlineData("   ", null)]
     [InlineData(null, null)]
-    public void StepOne_ShowsTheOnBehalfTheTokenIsBoundTo_AndSendsNothing(string? requested, string? shown)
+    public void StepOne_ShowsTheOnBehalfTheCodeIsBoundTo_AndSendsNothing(string? requested, string? shown)
     {
         StandIn standIn = StandIn.WithDraft(OwnDraft());
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
@@ -227,7 +228,7 @@ public sealed class ExchangeWritePathTests
     }
 
     [Fact]
-    public void TheConfirmedOnBehalf_ReachesOutlook_UnderTheHashTheTokenWasIssuedFor()
+    public void TheConfirmedOnBehalf_ReachesOutlook_UnderTheHashTheCodeWasGivenFor()
     {
         // Whitespace and case may differ between the two calls - the hash folds both - and what
         // reaches the COM layer is the trimmed value of the CONFIRMING call, bound into the hash
@@ -237,7 +238,10 @@ public sealed class ExchangeWritePathTests
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
 
         SendOutcome step1 = service.Send(DraftId, null, " Boss@Example.test ");
-        Assert.Throws<StandInStoppedTheSend>(() => service.Send(DraftId, step1.ConfirmToken, "boss@example.test "));
+        OperationOutcomeException stopped = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(DraftId, step1.ConfirmToken, "boss@example.test "));
+        Assert.Equal(MutationOutcome.Unknown, stopped.Outcome);
+        Assert.IsType<StandInStoppedTheSend>(stopped.InnerException);
 
         SendRequest request = Assert.Single(standIn.SendRequests);
         Assert.Equal(DraftId, request.EntryId);
@@ -254,7 +258,7 @@ public sealed class ExchangeWritePathTests
     public void AnOnBehalfThatChangedBetweenTheTwoCalls_IsRefused_AndOutlookIsNeverAskedToSend(string? confirmed, string? sentWith)
     {
         // The user confirmed one sender line; a different one - or none, or one added only on
-        // the confirming call - is a different mail, so the token does not cover it.
+        // the confirming call - is a different mail, so the code does not cover it.
         StandIn standIn = StandIn.WithDraft(OwnDraft());
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
 
@@ -272,19 +276,17 @@ public sealed class ExchangeWritePathTests
     [Theory]
     [InlineData(null)]
     [InlineData("shared@example.test")]
-    public void ADraftInAMailboxNoAccountDeliversInto_IsRefusedBeforeAnyToken_EvenWithAnOnBehalf(string? onBehalfOf)
+    public void ADraftInAMailboxNoAccountDeliversInto_IsRefusedBeforeAnyCode_EvenWithAnOnBehalf(string? onBehalfOf)
     {
         // A draft in a delegate mailbox. Naming that mailbox as the on-behalf sender does not
         // make it sendable: on-behalf never chooses the account a send is verified against.
         StandIn standIn = StandIn.WithDraft(DelegateDraft());
-        SendConfirmationTokens tokens = new SendConfirmationTokens();
-        using MailService service = new MailService(new DirectGateway(standIn.AsSession), tokens);
+        using MailService service = new MailService(new DirectGateway(standIn.AsSession));
 
         SendRefusedException refusal = Assert.Throws<SendRefusedException>(
             () => service.Send(DraftId, confirmToken: null, sentOnBehalfOf: onBehalfOf));
 
         Assert.Equal("no_sending_account", refusal.Reason);
-        Assert.Equal(0, tokens.PendingCount);
         Assert.Empty(standIn.SendRequests);
     }
 
@@ -415,8 +417,9 @@ public sealed class ExchangeWritePathTests
     private sealed record SendRequest(string EntryId, string? StoreId, string ExpectedContentHash, string? SentOnBehalfOfName);
 
     /// <summary>
-    /// Thrown by the stand-in at the point a real session would start sending. Nothing in the
-    /// send path catches it, so the confirmed send ends there: no transport, no send audit line.
+    /// Thrown by the stand-in at the point a real session would start sending. The send path takes
+    /// it for an answer that never came back (Q257) and reports the outcome as unknown, so the
+    /// confirmed send ends there: no transport, no send audit line.
     /// </summary>
     private sealed class StandInStoppedTheSend : Exception
     {
