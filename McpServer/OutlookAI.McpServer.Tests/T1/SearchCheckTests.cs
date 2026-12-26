@@ -184,6 +184,12 @@ public sealed class SearchCheckTests
 
         using MailService justDone = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy(), Idle()));
         Assert.Equal("behind", justDone.CheckSearch().Verdict);
+
+        // Idle both times, and the index grew in between: not done either.
+        WindowsSearchReading grown = Idle();
+        grown.ItemsInIndex++;
+        using MailService growing = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle(), grown));
+        Assert.Equal("behind", growing.CheckSearch().Verdict);
     }
 
     [Fact]

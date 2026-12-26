@@ -58,7 +58,7 @@ published under the MIT License and stay under it.
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
   under `searchCheck`: `complete`; `behind`, while Windows is still working; `stopped`, when it does
-  not answer, was paused or has stood still for longer than the indexer itself waits for a mailbox;
+  not answer, was paused or has stood still for longer than the indexer gives any one item;
   `unreadableMails`, when Windows is done and mails are missing, with the folders they are missing
   from; `moreInIndex`, when the index still lists mail that is gone; or `cannotJudge`, with the
   reason: a mailbox kept on this PC only in part or not at all, one that is not connected, or one

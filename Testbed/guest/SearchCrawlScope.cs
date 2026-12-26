@@ -306,24 +306,6 @@ namespace OutlookAI.Testbed.SearchScope
             finally { Release(catalog); Release(manager); }
         }
 
-        /// <summary>{ connect, data }: the seconds the indexer waits for a store to connect and for its data
-        /// (ISearchCatalogManager::get_ConnectTimeout, ::get_DataTimeout), as the service has them set.</summary>
-        public static uint[] ReadTimeouts()
-        {
-            ISearchManager manager = null;
-            ISearchCatalogManager catalog = null;
-            try
-            {
-                manager = OpenManager();
-                catalog = OpenCatalog(manager);
-                uint connect, data;
-                Check(catalog.get_ConnectTimeout(out connect), "ISearchCatalogManager::get_ConnectTimeout");
-                Check(catalog.get_DataTimeout(out data), "ISearchCatalogManager::get_DataTimeout");
-                return new uint[] { connect, data };
-            }
-            finally { Release(catalog); Release(manager); }
-        }
-
         public static ScopeRuleInfo[] ReadRules()
         {
             ISearchManager manager = null;

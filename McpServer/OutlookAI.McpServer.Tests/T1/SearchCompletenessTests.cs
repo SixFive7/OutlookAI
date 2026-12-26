@@ -267,6 +267,19 @@ public sealed class SearchCompletenessTests
     }
 
     [Theory]
+    [InlineData(4, 120, 120_000, 960)]
+    [InlineData(1, 0, 20_000, 20)]
+    [InlineData(null, 120, 120_000, null)]
+    [InlineData(4, null, 120_000, null)]
+    [InlineData(4, 120, null, null)]
+    [InlineData(0, 120, 120_000, null)]
+    [InlineData(4, 120, 0, null)]
+    public void ThePatience_IsEveryTryTheIndexerGivesAnItem_AndNoneWhenASettingIsMissing(object? tries, object? wait, object? filter, int? seconds)
+    {
+        Assert.Equal(seconds, (int?)LiveWindowsSearch.PatienceOf(tries, wait, filter)?.TotalSeconds);
+    }
+
+    [Theory]
     [InlineData(99L, 100L, 50L)]
     [InlineData(100L, 101L, 50L)]
     [InlineData(100L, 100L, 51L)]

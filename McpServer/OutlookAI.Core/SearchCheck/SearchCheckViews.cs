@@ -40,7 +40,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Seconds without any progress while it had work, over the looks this server took.</summary>
         public long? SecondsWithoutProgress { get; set; }
 
-        /// <summary>Seconds the indexer itself waits for a mailbox; without progress for longer than this, it is stuck.</summary>
+        /// <summary>The longest one item can keep the indexer busy, in seconds; without progress for longer than this, it is stuck.</summary>
         public long? PatienceSeconds { get; set; }
 
         /// <summary>Why it did not answer.</summary>

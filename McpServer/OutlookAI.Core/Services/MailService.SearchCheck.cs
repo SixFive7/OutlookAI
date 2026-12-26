@@ -51,11 +51,12 @@ namespace OutlookAI.Core.Services
                 List<MailboxToJudge> mailboxes = DescribeMailboxes(listing, map, indexStores, counts, clock);
 
                 // Windows is looked at on both sides of the counting: a difference is only final when it was done
-                // before the first count and still is after the last.
+                // before the first count, still is after the last, and the index stood still in between. An idle
+                // status and an empty queue alone came too early on the indexed guest (runbook section 2.4).
                 WindowsSearchReading after = ReadWindowsSearch();
                 WindowsSearchCondition first = _searchWatch.Observe(before, counts.Total, MonotonicClock.UtcNow, out _);
                 WindowsSearchCondition last = _searchWatch.Observe(after, counts.Total, MonotonicClock.UtcNow, out TimeSpan standstill);
-                WindowsSearchCondition windows = last == WindowsSearchCondition.Done && first != WindowsSearchCondition.Done
+                WindowsSearchCondition windows = last == WindowsSearchCondition.Done && (first != WindowsSearchCondition.Done || before.ItemsInIndex != after.ItemsInIndex)
                     ? WindowsSearchCondition.Working
                     : last;
                 return DescribeSearchCheck(SearchCompleteness.Judge(mailboxes, counts, windows), after, windows, standstill, clock.ElapsedMilliseconds);
