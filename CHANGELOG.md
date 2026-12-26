@@ -3153,6 +3153,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A rewrite of a draft leaves its pictures, charts, Office objects and tables where they are.**
+  Until now every AI action in the pane, and `update_draft` in the mail server, cleared the whole
+  draft before writing the new text, and whatever you had pasted into it went along without a word.
+  Now only the text between those things is written, so nothing writes over them. The AI reads each
+  of them as a marker such as `[[picture:1]]`, a table with the text of its cells in it, and its
+  answer can put text above and below a marker. A thing the answer leaves out stays, and one it
+  names in another order stays where it was. `update_draft` with `body_html` still replaces a table,
+  because HTML brings tables of its own. A draft with a drawing that floats beside the text is not
+  rewritten, and the message says why. The kinds are counted again after the write, and a write that
+  lost one is reported as failed. The advice `update_draft` gives about a lost picture no longer
+  says that only an old signature picture can be one. Bold, lists and links are still lost. The
+  split is held by unit tests; it has not run in Outlook yet.
+
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
   off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the

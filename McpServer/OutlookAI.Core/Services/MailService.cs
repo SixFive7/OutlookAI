@@ -6188,10 +6188,11 @@ namespace OutlookAI.Core.Services
             + "attempt, so the draft is in the state the original request asked for. Nothing was applied twice.";
 
         internal const string InlineImagesDroppedAdvice =
-            "Inline image(s) the draft carried were lost by this revision: they were still linked to a file "
-            + "on disk rather than embedded, and re-rendering the document cannot preserve such a link. "
-            + "Only drafts composed before this was fixed are affected. Call update_draft again with the "
-            + "signature argument set to restore the signature (and its images) in embedded form.";
+            "The draft holds fewer inline images than before this revision. The usual cause is a signature image "
+            + "still linked to a file on disk, which re-rendering the document cannot keep: call update_draft again "
+            + "with the signature argument set to restore the signature (and its images) in embedded form. If the "
+            + "missing image was one the user pasted into the text, that does not bring it back: tell the user, who "
+            + "has to paste it again.";
 
         // ------------------------------------------------------------------ send (Phase 5, v3.MD L5/D4; Q257)
 

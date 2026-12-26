@@ -2324,10 +2324,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements the stored body LOST across this revision
-        /// (D47). Non-zero only for a draft whose inline image was still a
-        /// <c>file:///</c> LINK rather than an embedded <c>cid:</c> resource - Word cannot
-        /// re-serialize such a link and replaces it with a placeholder shape. Never
-        /// silent: the outcome reports it and names the remedy.
+        /// (D47), as a net count over the whole body. The usual cause is an inline image
+        /// that was still a <c>file:///</c> LINK rather than an embedded <c>cid:</c>
+        /// resource - Word cannot re-serialize such a link and replaces it with a
+        /// placeholder shape. Never silent: the outcome reports it and says what helps.
         /// </summary>
         public int InlineImagesDropped { get; }
 

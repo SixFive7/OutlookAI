@@ -1,0 +1,181 @@
+using System.Text;
+using OutlookAI.Core.AddIn;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// How a new text goes into a draft that holds objects (<see cref="DraftWritePlan"/>): no stretch that is written ever
+/// reaches into an object, an object the text does not name stays, and the text goes where its tokens say.
+/// </summary>
+public sealed class DraftWritePlanTests
+{
+    // "Hello,\r" picture "\rtext after\r": the picture at 7, the region's end at 20.
+    private static readonly IReadOnlyList<DraftObject> OnePicture =
+        DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Picture, 7, 8) });
+
+    private const int OnePictureEnd = 20;
+
+    private static string Assemble(DraftWritePlan plan, IReadOnlyList<DraftObject> objects)
+    {
+        StringBuilder text = new StringBuilder(plan.Gaps[0].Text);
+        for (int i = 0; i < objects.Count; i++)
+        {
+            text.Append('<').Append(objects[i].Number).Append('>').Append(plan.Gaps[i + 1].Text);
+        }
+
+        return text.ToString().Replace('\v', '|').Replace('\r', '$');
+    }
+
+    [Theory]
+    [InlineData("Dear all,\nNew text.", "Dear all,$New text.$<1>$")]
+    [InlineData("Dear all,\n[[picture:1]]\nBye", "Dear all,$<1>$Bye$")]
+    [InlineData("See [[picture:1]] here", "See <1> here$")]
+    [InlineData("[[picture:1]]", "<1>$")]
+    [InlineData("", "<1>$")]
+    [InlineData("Dear all,\r\n[[picture:1 the screenshot]]\r\nBye\r\n", "Dear all,$<1>$Bye$")]
+    public void OnePicture_TheTextGoesWhereItsTokenSays_AndAboveThePictureWithoutOne(string text, string expected)
+    {
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, text, '\r', "\r");
+
+        Assert.Equal(expected, Assemble(plan, OnePicture));
+        Assert.Empty(plan.UnknownTokens);
+        Assert.Empty(plan.OutOfOrder);
+        Assert.Equal(text.Contains("[[", StringComparison.Ordinal) ? 0 : 1, plan.NotNamed.Count);
+    }
+
+    [Fact]
+    public void TheServersLayout_WritesLineBreaks_AndEndsInItsOwnBlankParagraph()
+    {
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, "a\nb\n[[picture:1]]\nc\nd", '\v', "\r\r");
+
+        Assert.Equal("a|b|<1>|c|d$$", Assemble(plan, OnePicture));
+    }
+
+    [Fact]
+    public void NoStretchReachesIntoAnObject_AndTogetherTheyCoverTheRest()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[]
+        {
+            new DraftObject(DraftObjectKind.Table, 10, 40),
+            new DraftObject(DraftObjectKind.Picture, 3, 4),
+            new DraftObject(DraftObjectKind.EmbeddedObject, 45, 60),
+        });
+
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 70, "x [[object:3]] y", '\r', "\r");
+
+        Assert.Equal(new[] { (0, 3), (4, 10), (40, 45), (60, 70) }, plan.Gaps.Select(g => (g.Start, g.End)));
+        Assert.Equal(new[] { 1, 2 }, plan.NotNamed);
+    }
+
+    [Fact]
+    public void ATable_KeepsAParagraphOfTextAboveIt_AndTheLineBreakAfterItsTokenIsItsOwn()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Table, 7, 30) });
+
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 40, "The figures:\n[[table:1 holding: a | b]]\nBye", '\v', "\r\r");
+
+        Assert.Equal("The figures:$<1>Bye$$", Assemble(plan, objects));
+    }
+
+    [Fact]
+    public void ATableAtTheTopOfTheDocument_TakesTheTextBelowIt()
+    {
+        // Document position 0 is inside the table's first cell.
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Table, 0, 30) });
+
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 40, "Above\n[[table:1]]\nBelow", '\r', "\r");
+
+        Assert.Equal(1, plan.TextGap);
+        Assert.Equal("<1>Above$Below$", Assemble(plan, objects));
+    }
+
+    [Fact]
+    public void ObjectsNamedOutOfOrder_Stay_AndTheTextIsWhole()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[]
+        {
+            new DraftObject(DraftObjectKind.Picture, 2, 3),
+            new DraftObject(DraftObjectKind.Chart, 5, 6),
+            new DraftObject(DraftObjectKind.Picture, 8, 9),
+        });
+
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 12, "a[[picture:3]]b[[picture:1]]c[[chart:2]]d", '\r', "\r");
+
+        Assert.Equal(new[] { 3 }, plan.OutOfOrder);
+        Assert.Empty(plan.NotNamed);
+        Assert.Equal("ab<1>c<2>d$<3>$", Assemble(plan, objects));
+    }
+
+    [Theory]
+    [InlineData("a [[picture:7]]b", "[[picture:7]]")]
+    [InlineData("a [[table:1]]b", "[[table:1]]")]
+    [InlineData("a [[picture:99999999999]]b", "[[picture:99999999999]]")]
+    public void ATokenThatNamesNothing_IsLeftOutOfTheText_AndReported(string text, string token)
+    {
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, text, '\r', "\r");
+
+        Assert.Equal(new[] { token }, plan.UnknownTokens);
+        Assert.Equal("a b$<1>$", Assemble(plan, OnePicture));
+    }
+
+    [Fact]
+    public void ATokenGivenTwice_CountsOnce()
+    {
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, "a[[picture:1]]b[[picture:1]]c", '\r', "\r");
+
+        Assert.Equal("a<1>bc$", Assemble(plan, OnePicture));
+        Assert.Single(plan.UnknownTokens);
+    }
+
+    [Fact]
+    public void Arrange_CountsAPictureInATableAsTheTable_AndTakesAFieldsSpan()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[]
+        {
+            new DraftObject(DraftObjectKind.EmbeddedObject, 30, 31),
+            new DraftObject(DraftObjectKind.EmbeddedObject, 10, 32),
+            new DraftObject(DraftObjectKind.Picture, 45, 46),
+            new DraftObject(DraftObjectKind.Table, 40, 60),
+        });
+
+        Assert.Equal(
+            new[] { (1, DraftObjectKind.EmbeddedObject, 10, 32), (2, DraftObjectKind.Table, 40, 60) },
+            objects.Select(o => (o.Number, o.Kind, o.Start, o.End)));
+    }
+
+    [Fact]
+    public void Missing_CountsKindByKind_SoATableThatCameInHidesNoPictureThatWent()
+    {
+        DraftObject[] before = { new(DraftObjectKind.Picture, 1, 2), new(DraftObjectKind.Picture, 3, 4), new(DraftObjectKind.Chart, 5, 6) };
+        DraftObject[] after = { new(DraftObjectKind.Table, 1, 9), new(DraftObjectKind.Table, 10, 19), new(DraftObjectKind.Chart, 25, 26) };
+
+        IReadOnlyDictionary<DraftObjectKind, int> missing = DraftObject.Missing(before, after);
+
+        Assert.Equal("2 pictures", DraftObject.Describe(missing));
+        Assert.Empty(DraftObject.Missing(before, before));
+        Assert.Equal("2 pictures and 1 chart", DraftObject.Describe(DraftObject.Missing(before, Array.Empty<DraftObject>())));
+    }
+
+    [Theory]
+    [InlineData(1, DraftObjectKind.EmbeddedObject)]
+    [InlineData(2, DraftObjectKind.EmbeddedObject)]
+    [InlineData(3, DraftObjectKind.Picture)]
+    [InlineData(4, DraftObjectKind.Picture)]
+    [InlineData(12, DraftObjectKind.Chart)]
+    [InlineData(15, DraftObjectKind.Drawing)]
+    [InlineData(999, DraftObjectKind.Drawing)]
+    public void EveryInlineShapeHasAKind_AnUnknownOneToo(int wordType, DraftObjectKind expected)
+    {
+        Assert.Equal(expected, DraftObjectScan.KindOf(wordType));
+    }
+
+    [Fact]
+    public void ATablesNote_HoldsItsCells_AndCannotEndTheTokenEarly()
+    {
+        string token = ObjectTokens.Write(DraftObjectKind.Table, 2, ObjectTokens.TableNote("Item\r\aCost [EUR]\r\a\r\aRent\r\a100\r\a\r\a"));
+
+        Assert.Equal("[[table:2 holding: Item | Cost [EUR) / Rent | 100]]", token);
+        Assert.Equal(token, ObjectTokens.Any.Match("x" + token + "y").Value);
+    }
+}
