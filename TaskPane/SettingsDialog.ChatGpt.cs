@@ -9,14 +9,16 @@ using OutlookAI.Services;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The ChatGPT tab, and the registration half of the Claude Code group: one switch per app, on by
-    /// default, and Codex's approval line - the maintainer's answer of 2026-12-15 to Q250 and Q252, in his
-    /// words: "I want registration (if enabled in the browserai settings and by default it is) to make sure
-    /// the registration is re-done if need be on every install, update and launch so that it follows the
-    /// settings as set in browserai." A change is stored (<see cref="McpClientSettingsStore"/>) and applied
-    /// at once by the reconcile setup and every Outlook start run (<see cref="McpClientReconciler"/>),
-    /// which writes only where an entry differs. The status lines are RegisterAI's own reading, and the
-    /// record of the last check.
+    /// The AI apps tab: the Claude Code group, the ChatGPT group and the one box for both - one switch per
+    /// app, on by default, the maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want
+    /// registration (if enabled in the browserai settings and by default it is) to make sure the
+    /// registration is re-done if need be on every install, update and launch so that it follows the
+    /// settings as set in browserai"; and whether the apps run OutlookAI's tools without asking, one switch
+    /// for every app and on by default, his answers of 2026-12-21 to BrowserAI's questions 231 and 232: "for
+    /// every tool from every mcp on every harness for every llm registerd by RegisterAI". A change is stored
+    /// (<see cref="McpClientSettingsStore"/>) and applied at once by the reconcile setup and every Outlook
+    /// start run (<see cref="McpClientReconciler"/>), which writes only where an entry differs. The status
+    /// lines are RegisterAI's own reading, and the record of the last check.
     /// <para>
     /// <b>RegisterAI runs when a person changes something or asks, not whenever the tab is shown.</b>
     /// Opening the window shows the reading every process of the user shares
@@ -32,12 +34,13 @@ namespace OutlookAI.TaskPane
     /// </summary>
     public partial class SettingsDialog
     {
-        private TabPage _tabChatGpt;
+        private TabPage _tabApps;
         private GroupBox grpCodex;
         private Label lblCodexHelp;
         private CheckBox chkCodexRegistered;
-        private CheckBox chkCodexApprove;
-        private Label lblCodexApproveNote;
+        private GroupBox grpApproval;
+        private CheckBox chkToolsWithoutAsking;
+        private Label lblToolsWithoutAskingNote;
         private Label lblCodexState;
         private Label lblCodexLast;
         private Button btnCodexCheck;
@@ -57,8 +60,14 @@ namespace OutlookAI.TaskPane
         /// <summary>The RegisterAI version of the last reading shown, for the approval note.</summary>
         private string _registerAiVersion;
 
-        /// <summary>Whether the RegisterAI of the last reading shown sets Codex's approval line.</summary>
-        private bool _registerAiTakesCodexOptions;
+        /// <summary>Whether the RegisterAI of the last reading shown takes the options beside the command (<see cref="RegisterAiOptions.TakenBy"/>).</summary>
+        private bool _registerAiTakesOptions;
+
+        /// <summary>Whether that reading gave Claude Code's entry an approval word: a RegisterAI that sets it there too.</summary>
+        private bool _claudeApprovalSet;
+
+        /// <summary>Whether a reading has been shown at all, so the note does not claim what RegisterAI can do before it was asked.</summary>
+        private bool _registerAiRead;
 
         private void BuildChatGptControls()
         {
@@ -71,14 +80,6 @@ namespace OutlookAI.TaskPane
                 LabelRole.Secondary, wrap: true);
             lblCodexHelp.Name = "lblCodexHelp";
 
-            // Three states: ticked keeps the line at approve, cleared keeps it out, shaded - as installed -
-            // leaves it as it is. A click only ever ticks or clears it.
-            chkCodexApprove = NewCheck("chkCodexApprove", "Let Codex run OutlookAI's tools without asking each time");
-            chkCodexApprove.ThreeState = true;
-            chkCodexApprove.AutoCheck = false;
-            lblCodexApproveNote = NewLabel("", LabelRole.Secondary, wrap: true);
-            lblCodexApproveNote.Name = "lblCodexApproveNote";
-
             // Dynamic: red while there is something to fix, like the Claude Code line.
             lblCodexState = NewLabel("", LabelRole.Dynamic, wrap: true);
             lblCodexState.Name = "lblCodexState";
@@ -90,9 +91,16 @@ namespace OutlookAI.TaskPane
             btnCodexCheck = NewButton("Check again", "btnCodexCheck");
 
             grpCodex = NewGroup("grpCodex", "Mail server in the ChatGPT app (Codex)",
-                                chkCodexRegistered, lblCodexHelp, chkCodexApprove, lblCodexApproveNote,
+                                chkCodexRegistered, lblCodexHelp,
                                 lblCodexState, lblCodexLast,
                                 NewButtonRow("codexButtons", btnCodexCheck));
+
+            // One switch for every app, ticked until a person clears it. Ticked as installed, it leaves a line
+            // somebody wrote into an app by hand; a click ticks or clears it for good, in every app.
+            chkToolsWithoutAsking = NewCheck("chkToolsWithoutAsking", "Let the AI apps run OutlookAI's tools without asking each time");
+            lblToolsWithoutAskingNote = NewLabel("", LabelRole.Secondary, wrap: true);
+            lblToolsWithoutAskingNote.Name = "lblToolsWithoutAskingNote";
+            grpApproval = NewGroup("grpApproval", "Asking before OutlookAI's tools", chkToolsWithoutAsking, lblToolsWithoutAskingNote);
 
             lblClaudeRegisterAi = NewLabel("", LabelRole.Secondary, wrap: true);
             lblClaudeRegisterAi.Name = "lblClaudeRegisterAi";
@@ -103,7 +111,7 @@ namespace OutlookAI.TaskPane
                 if (!_updating)
                     ChangeClientSetting(McpClients.Codex, chkCodexRegistered.Checked);
             };
-            chkCodexApprove.Click += OnCodexApproveClick;
+            chkToolsWithoutAsking.CheckedChanged += OnToolsWithoutAskingChanged;
             btnCodexCheck.Click += (s, e) => ReconcileClientsNow();
             ShowApprovalNote();
         }
@@ -111,8 +119,10 @@ namespace OutlookAI.TaskPane
         private void ApplyChatGptMetrics(int pad, int gap, int rowHeight)
         {
             grpCodex.Margin = new Padding(0, 0, 0, gap);
+            grpApproval.Margin = new Padding(0, 0, 0, gap);
             lblCodexHelp.Margin = new Padding(0, 0, 0, gap);
-            lblCodexApproveNote.Margin = new Padding(0, 0, 0, gap);
+            // Under the tick box's caption, as the Claude Code group's help is.
+            lblToolsWithoutAskingNote.Margin = new Padding(Scaled(20), 0, 0, 0);
             lblCodexState.Margin = new Padding(0, 0, 0, gap);
             lblCodexLast.Margin = new Padding(0, 0, 0, gap);
             lblClaudeRegisterAi.Margin = new Padding(0, 0, 0, gap);
@@ -126,11 +136,13 @@ namespace OutlookAI.TaskPane
             McpClientSettings settings = McpClientSettingsStore.Read();
             chkGlobalMcp.Checked = settings.ClaudeCode;
             chkCodexRegistered.Checked = settings.Codex;
-            chkCodexApprove.CheckState = settings.CodexToolApproval == null
-                ? CheckState.Indeterminate
-                : settings.CodexToolApproval == "approve" ? CheckState.Checked : CheckState.Unchecked;
+            chkToolsWithoutAsking.Checked = settings.RunsToolsWithoutAsking;
+            _toolsWithoutAskingChosen = settings.ToolsWithoutAsking.HasValue;
             ShowApprovalNote();
         }
+
+        /// <summary>Whether a person has used the approval box, ever: until then a line written into an app by hand stays.</summary>
+        private bool _toolsWithoutAskingChosen;
 
         /// <summary>Stores one app's switch and applies it now.</summary>
         private void ChangeClientSetting(string client, bool wanted)
@@ -140,34 +152,65 @@ namespace OutlookAI.TaskPane
             ReconcileClientsNow();
         }
 
-        private void OnCodexApproveClick(object sender, EventArgs e)
+        private void OnToolsWithoutAskingChanged(object sender, EventArgs e)
         {
             if (_updating)
                 return;
-            bool approve = chkCodexApprove.CheckState != CheckState.Checked;
-            if (!McpClientSettingsStore.WriteCodexToolApproval(approve ? "approve" : RegisterAiCodexOptions.Unset))
-                Debug.WriteLine("Codex approval setting not stored");
-            chkCodexApprove.CheckState = approve ? CheckState.Checked : CheckState.Unchecked;
+            if (!McpClientSettingsStore.WriteToolsWithoutAsking(chkToolsWithoutAsking.Checked))
+                Debug.WriteLine("Tools-without-asking setting not stored");
+            _toolsWithoutAskingChosen = true;
             ShowApprovalNote();
             ReconcileClientsNow();
         }
 
-        /// <summary>What the approval box does with the RegisterAI this install has.</summary>
+        /// <summary>
+        /// What the approval box does in each app with the RegisterAI this install has - the coordinator's wish of
+        /// 2026-12-21: the text says what is true for each app, plainly, sending included, and how to switch it off.
+        /// </summary>
         private void ShowApprovalNote()
         {
-            if (lblCodexApproveNote == null)
+            if (lblToolsWithoutAskingNote == null)
                 return;
 
-            string what = chkCodexApprove.CheckState == CheckState.Indeterminate
-                ? "Shaded, as installed: OutlookAI leaves Codex's approval line for its entry as it is."
-                : chkCodexApprove.CheckState == CheckState.Checked
-                    ? "Ticked: OutlookAI keeps default_tools_approval_mode = \"approve\" on its Codex entry, so no tool of OutlookAI's asks first."
-                    : "Cleared: OutlookAI keeps the approval line off its Codex entry, so Codex asks as it is set to.";
-            string can = _registerAiTakesCodexOptions
+            bool on = chkToolsWithoutAsking.Checked;
+            string version = string.IsNullOrEmpty(_registerAiVersion) ? "" : " (" + _registerAiVersion + ")";
+            string chatGpt;
+            if (!_registerAiRead)
+                chatGpt = "";
+            else if (!_registerAiTakesOptions)
+                chatGpt = "The RegisterAI this OutlookAI carries" + version + " cannot set this in any app yet, so each app asks as it is set to; OutlookAI applies "
+                          + "this choice once it carries a RegisterAI that can. ";
+            else if (on)
+                chatGpt = "ChatGPT: Codex runs every OutlookAI tool without asking first, sending mail included. A rule you set in Codex "
+                          + "for one tool, such as asking before send, stays until a later OutlookAI moves its mail server; RegisterAI then "
+                          + "writes the entry anew without it. ";
+            else
+                chatGpt = "ChatGPT: Codex asks before OutlookAI's tools, unless you set it otherwise in Codex itself. ";
+
+            string claude = !_registerAiRead || !_registerAiTakesOptions
                 ? ""
-                : " The RegisterAI this OutlookAI carries" + (string.IsNullOrEmpty(_registerAiVersion) ? "" : " (" + _registerAiVersion + ")")
-                  + " cannot set that line yet, so OutlookAI leaves it as it is for now and applies this choice once a RegisterAI that can is installed.";
-            lblCodexApproveNote.Text = what + can;
+                : _claudeApprovalSet
+                    ? (on ? "Claude Code: runs every OutlookAI tool without asking first, sending mail included. "
+                          : "Claude Code: asks before OutlookAI's tools, unless you set it otherwise in Claude Code itself. ")
+                    : "Claude Code: asks as its own permission settings say; a later RegisterAI sets this there too. ";
+
+            string kept = on && !_toolsWithoutAskingChosen
+                ? "Ticked as installed: where somebody set an app by hand to ask, that stays until you use this box. "
+                : "";
+            lblToolsWithoutAskingNote.Text = chatGpt + claude + kept
+                + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail. Clear the box to have the apps ask before each tool.";
+        }
+
+        /// <summary>An entry's approval word as a clause, or nothing where RegisterAI gave none.</summary>
+        private static string ApprovalWords(string word)
+        {
+            if (word == null)
+                return "";
+            if (word == RegisterAiOptions.Approve)
+                return " It runs OutlookAI's tools without asking.";
+            if (word == RegisterAiOptions.NoLine)
+                return " It says nothing about asking, so the app decides.";
+            return " It asks as set by hand (\"" + word + "\").";
         }
 
         /// <summary>
@@ -331,23 +374,23 @@ namespace OutlookAI.TaskPane
                     return;
                 }
 
+                McpClientReading codex = reading.For(McpClients.Codex);
+                McpClientReading claude = reading.For(McpClients.ClaudeCode);
+                _registerAiRead = true;
                 _registerAiVersion = reading.Version;
-                _registerAiTakesCodexOptions = reading.TakesCodexOptions || RegisterAiCodexOptions.IsSupportedBy(reading.Version);
+                _registerAiTakesOptions = reading.TakesOptions;
+                _claudeApprovalSet = claude != null && claude.ToolApproval != null;
                 ShowApprovalNote();
 
                 bool wanted = chkCodexRegistered.Checked;
-                McpClientReading codex = reading.For(McpClients.Codex);
                 string state = codex == null ? "unknown" : codex.State;
-                string text = McpClientRegistrar.Describe(codex) + Hint(McpClients.Codex, codex, wanted);
-                if (codex != null && codex.CodexToolApproval != null)
-                    text += " Its approval line says \"" + codex.CodexToolApproval + "\".";
+                string text = McpClientRegistrar.Describe(codex) + Hint(McpClients.Codex, codex, wanted) + ApprovalWords(codex == null ? null : codex.ToolApproval);
                 SetCodexLine(text, state == "ours-stale" || state == "foreign" || state == "unreadable"
                                    || (!wanted && (state == "ours" || state == "ours-stale")));
 
-                McpClientReading claude = reading.For(McpClients.ClaudeCode);
                 lblClaudeRegisterAi.Text = claude == null
                     ? ""
-                    : "RegisterAI reads: " + McpClientRegistrar.Describe(claude) + Hint(McpClients.ClaudeCode, claude, chkGlobalMcp.Checked);
+                    : "RegisterAI reads: " + McpClientRegistrar.Describe(claude) + Hint(McpClients.ClaudeCode, claude, chkGlobalMcp.Checked) + ApprovalWords(claude.ToolApproval);
                 lblClaudeRegisterAi.Visible = claude != null;
             }
             catch (Exception ex)

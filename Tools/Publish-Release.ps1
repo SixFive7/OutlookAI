@@ -117,9 +117,10 @@
       * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
       * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
         and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
-        registrar setup runs for the ChatGPT app (Q246), which no workflow ever carried.
+        registrar that keeps the mail server registered in Claude Code and the ChatGPT app (Q246),
+        which no workflow ever carried.
 
-    WHAT THIS DOES THAT THE WORKFLOW DID NOT: the four guards, D7 (c), the security step and the
+    WHAT THIS DOES THAT THE WORKFLOW DID NOT: the six guards, D7 (c), the security step and the
     build VM's suite gate the release (CodeQL and the dependency review ran on GitHub, but beside a
     release, never in its way); signtool picks the certificate by thumbprint, where the runner's
     `/a` took the only one it had and this machine can hold more; the signature and the stamp diff

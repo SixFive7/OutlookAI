@@ -126,6 +126,7 @@ namespace OutlookAI.TaskPane
         private readonly Label lblModelNote;
         private readonly Label lblModelState;
 
+        // On the AI apps tab, beside the ChatGPT group (SettingsDialog.ChatGpt.cs).
         private readonly GroupBox grpClaude;
         private readonly CheckBox chkGlobalMcp;
 
@@ -471,11 +472,11 @@ namespace OutlookAI.TaskPane
             lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
             grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);
 
-            // --- ChatGPT tab (SettingsDialog.ChatGpt.cs) ---
+            // --- AI apps tab (SettingsDialog.ChatGpt.cs): the ChatGPT group and the one approval box for every app ---
             // First, because the Claude Code group below shows one line of the same reading.
             BuildChatGptControls();
 
-            // --- Claude Code tab: the mail server ---
+            // --- AI apps tab: the mail server in Claude Code ---
             chkGlobalMcp = NewCheck("chkGlobalMcp", "Keep OutlookAI registered in Claude Code");
             lblGlobalMcpHelp = NewLabel(
                 "Registers the mail server in Claude Code for your Windows user, through Claude Code's own "
@@ -515,10 +516,14 @@ namespace OutlookAI.TaskPane
             _tabOutlook = NewPage("Outlook", "tabOutlook",
                 NewScroller("outlookPage", NewStack("outlookStack",
                     lblHeader, chkMaster, grpSearch, grpCaching, grpOst, lblRestart)));
+            // The Claude Code tab is OutlookAI's own use of Claude Code, in the AI Assistant sidebar. Where the
+            // mail server is registered, and whether the apps ask before its tools, is one question for both
+            // apps, so it has a tab of its own: the coordinator's wish of 2026-12-21, one box for every app "in
+            // the place that fits both apps best".
             _tabClaude = NewPage("Claude Code", "tabClaude",
-                NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature, grpClaude)));
-            _tabChatGpt = NewPage("ChatGPT", "tabChatGpt",
-                NewScroller("chatgptPage", NewStack("chatgptStack", grpCodex)));
+                NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature)));
+            _tabApps = NewPage("AI apps", "tabApps",
+                NewScroller("appsPage", NewStack("appsStack", grpClaude, grpCodex, grpApproval)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
             _tabButtons = NewPage("Buttons", "tabButtons", BuildButtonsPage());
             _tabUpdates = NewPage("Updates", "tabUpdates",
@@ -532,7 +537,7 @@ namespace OutlookAI.TaskPane
             };
             _pageTabs.TabPages.Add(_tabOutlook);
             _pageTabs.TabPages.Add(_tabClaude);
-            _pageTabs.TabPages.Add(_tabChatGpt);
+            _pageTabs.TabPages.Add(_tabApps);
             _pageTabs.TabPages.Add(_tabPrompts);
             _pageTabs.TabPages.Add(_tabButtons);
             _pageTabs.TabPages.Add(_tabUpdates);
@@ -926,7 +931,7 @@ namespace OutlookAI.TaskPane
 
                 _root.Padding = new Padding(pad, gap, pad, gap);
 
-                foreach (string stackName in new[] { "outlookStack", "claudeStack", "chatgptStack", "updatesStack" })
+                foreach (string stackName in new[] { "outlookStack", "claudeStack", "appsStack", "updatesStack" })
                 {
                     Control found = FindByName(this, stackName);
                     if (found != null)
@@ -1718,7 +1723,7 @@ namespace OutlookAI.TaskPane
         }
 
         // Reads only what the last reconcile recorded, so opening the window runs nothing. Apply now,
-        // Check again on the ChatGPT tab and the switch above are what run the reconcile.
+        // Check again in the ChatGPT group and the switches on the AI apps tab are what run the reconcile.
         private void RefreshMcpLine()
         {
             try
@@ -1893,8 +1898,8 @@ namespace OutlookAI.TaskPane
 
         private void RefreshFromState()
         {
-            // The Claude Code tab first and in its own guarded block: a tuning snapshot that
-            // fails must not leave the registration controls unpainted.
+            // The registration controls first and in their own guarded block: a tuning snapshot that
+            // fails must not leave them unpainted.
             _updating = true;
             try
             {
@@ -1921,7 +1926,7 @@ namespace OutlookAI.TaskPane
 
             RefreshMcpLine();
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
-            // either repaints the ChatGPT tab and the Claude Code group's RegisterAI line.
+            // either repaints the AI apps tab: both groups' RegisterAI lines and the approval note.
             RefreshChatGpt(false);
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
@@ -1934,7 +1939,7 @@ namespace OutlookAI.TaskPane
             catch (Exception ex)
             {
                 Debug.WriteLine("Settings refresh: " + ex.Message);
-                // The Claude Code tab above was still repainted, so lay out around it.
+                // The tabs above were still repainted, so lay out around them.
                 RelayoutAfterTextChange();
                 return;
             }

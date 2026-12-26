@@ -60,7 +60,7 @@ written as underscores; the add-in's libraries are there a second time, with
   McpServer\System.Diagnostics.EventLog.Messages.dll                                              System.Diagnostics.EventLog 11.0.0                              MIT
   McpServer\System.Diagnostics.PerformanceCounter.dll                                             System.Diagnostics.PerformanceCounter 11.0.0                    MIT
   McpServer\System.Security.Cryptography.ProtectedData.dll                                        System.Security.Cryptography.ProtectedData 11.0.0               MIT
-  RegisterAI\RegisterAI.exe                                                                       RegisterAI 0.3.0                                                RegisterAI License: FSL 1.1, MIT after five years
+  RegisterAI\RegisterAI.exe                                                                       RegisterAI 0.4.0                                                RegisterAI License: FSL 1.1, MIT after five years
   RuntimeSetup\System.Data.OleDb.dll                                                              System.Data.OleDb 11.0.0                                        MIT
   RuntimeSetup\System.Reflection.DispatchProxy.dll                                                System.Reflection.DispatchProxy 4.7.1                           MIT
 
@@ -73,7 +73,7 @@ the same name beside it, is OutlookAI's.
 
 RegisterAI, by OutlookAI's author, keeps OutlookAI's mail server registered in
 Claude Code and in Codex, the ChatGPT app's agent, as OutlookAI Settings say:
-setup, the add-in and OutlookAI Settings run it. It is release 0.3.0 of
+setup, the add-in and OutlookAI Settings run it. It is release 0.4.0 of
 https://github.com/SixFive7/RegisterAI, under the RegisterAI License: the
 Functional Source License 1.1, which becomes the MIT License five years after
 each release. Its licence text travels inside the program: run
