@@ -369,6 +369,44 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-26 - Q253, Q258, Q259 and Q260: the index searches, a count proves it is complete, and search answers or refuses
+
+**What this is.** Q253 asked what replaces the full scan through Outlook, which kept Outlook busy for a long
+time. From 2026-12-23 to 26 it grew into the question how search works at all. His words are quoted word for word.
+
+- **His goal, 2026-12-25:** *"The goal is to get a simple system that always works perfectly or clearly refuses an
+  answer. We should aim for the guarantee that if an answer comes it is always correct. With clear errors in
+  refusals if search is not possible with automated fixes as offered tools."*
+- **Q253 - how search knows that it is complete.** He first chose (h) on 2026-12-25: the Windows index searches, the
+  number of mails per folder in Outlook and in the index is compared at every search, Outlook reads the missing
+  mails, and search refuses when that is too much - with *"I do not like magic numbers"*. Q260 made it simpler.
+- **Q258 - whose reading of a mail counts,** and **Q259 - when there is too much left to read.** Both withdrawn
+  unanswered. Measuring for them showed that Windows' HTML reader (`nlhtml.dll`) glues the first word of a link to
+  the link's address, a word to the name of the image before it, and lines with no white space between them, so
+  the index misses that word: on the maintainer's PC 1 random word in 60 of received mail. A rebuild does not help,
+  because mail indexed that month had the same fault. A word list of OutlookAI's own would have closed the gap. He
+  chose to live with it, *"because it's already in Outlook itself. And what I want to prevent is that you're
+  unable to find something using our code, but are able to find it in Outlook."*
+- **Q260 - which route search takes, and what it does with mails Windows cannot read.** Options at first: (a) the
+  index alone; (b) the index, Outlook for the newest mail only, and the count - recommended; (c) b, and the missing
+  mails read one by one; (d) a word list of our own. He leaned to (b), and asked of its line about unreadable mails
+  in every answer: *"Would that not confuse the calling agent and should that not instead be a refusal so that it
+  gets fixed?"* So the question came back with (b) that line; (e) a refusal with a fix that moves the unreadable
+  mails to a folder search leaves out - recommended; (f) a refusal once, after which OutlookAI remembers them.
+  **His answer: (e)** - *"but make sure the agent is instructed that it should get approval from the user before a
+  fix starts moving mail around."*
+
+**What follows from it.** Before every answer OutlookAI compares, per folder searched, the mails Outlook holds with
+those the index holds and those the freshness sweep read. Equal: it answers. Not equal: it refuses, says whether
+Windows Search is busy, stopped or stuck or is done and cannot read some mails, and offers the repair for that. A
+mailbox that is not fully kept on the PC, is still downloading, is an Online Archive or is missing from the index is
+refused by name. OutlookAI asks the index what Outlook's own search box asks. The full scan goes, with its cursors and
+its time limits; the fix for its filter order on the branch `stream/k2-filter-order` is not landed. The checks come
+first and only report, proven on a test machine whose index is broken on purpose; the refusals follow.
+
+**Still to be measured:** whether a clean PC has the glued words too; what the search box asks; whether Windows Search
+reports its state reliably; and what cures index entries of mails that are gone, which can hide a missing mail.
+
 ### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first, and Claude Code asks no more either
 
 **What this is.** The coordinating chat put the three questions of the entry below that were still open to
