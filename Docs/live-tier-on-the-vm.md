@@ -796,12 +796,13 @@ test rather than before it, the test failed. The pane test now moves the pointer
 corner, on the taskbar, before its compose window comes up and after it closes; at `d1e0b1b` it left only
 Outlook's main window on screen, and both headless tests counted 1 before and after, on `OutlookAI-Unindexed`
 and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
-of 51 each). The guard `48c7d6e` and
-`2973eb7` added stays - the pane leaves the Word editor of a compose window nobody sees alone - but it was not
-what the failing count was about. Since Q230 (a), decided on the maintainer's behalf on 2026-11-30, the count
-leaves out a tooltip and its shadow by their class - `tooltips_class32`, WinForms' copy of it and `SysShadow` - as
-the add-in's check before its registration question does, and the tests' window listing names what it left out. The
-pane test still moves the pointer, for a tooltip of a class the count does not know. Two runs on
+of 51 each). The guard `48c7d6e` and `2973eb7` added - the pane left the Word editor of a compose window nobody
+sees alone - was not what the failing count was about, and it is gone since 2026-12-21 (Q248): since Q225 the pane
+chooses only after a click in it, which the pane of a window nobody sees cannot get. Since Q230 (a), decided on the
+maintainer's behalf on 2026-11-30, the count leaves out a tooltip and its shadow by their class - `tooltips_class32`,
+WinForms' copy of it and `SysShadow` - as the add-in's check before its registration question does, and the tests'
+window listing names what it left out. The pane test still moves the pointer, for a tooltip of a class the count does
+not know. Two runs on
 `OutlookAI-Indexed` from `CP-24C-FROZEN-CLOCK` on 2026-12-15, with `-WithAddIn` and the same draft, signature,
 headless and pane tests, 53 of 53 each, show it. In `20261215-140404-indexed-c837a9f09a95` the pane test moved
 the pointer, no tooltip came up, and every listing left nothing out. `20261215-142142-indexed-c7b6d32a5743` ran a
@@ -5888,7 +5889,8 @@ guest's frozen checkpoint holds it installed and loading (`LoadBehavior` 3), and
 runtime it needs, `clr.dll`, in OUTLOOK.EXE, with 653 .NET exceptions thrown inside Outlook in the debugger's count.
 Inside Outlook the add-in hooks every new inspector and, when one is activated - every compose window the
 typed-text tests display - adds its "AI Assistant" task pane to it, which Office's own UI code hosts; it removes the
-pane when the inspector closes. So `-HuntWithoutAddIn` turns it off for a hunting run: `LoadBehavior` 0, written in
+pane when the inspector closes. So `-HuntWithoutAddIn` (`-WithoutAddIn` since 2026-12-21, for any run on an Outlook guest;
+the old name still works) turns it off for a hunting run: `LoadBehavior` 0, written in
 the session Outlook runs in before the Outlook the suite is handed starts, and the restore at REST brings the
 checkpoint's value back. Each round writes a `HUNT-OUTLOOK` line per OUTLOOK.EXE saying whether it holds `clr.dll`.
 Run `20261118-172844-unindexed-f62b99283e2c` (`OutlookAI-Unindexed`, `CP-18B-FROZEN-CLOCK`) turned it off -
@@ -6395,7 +6397,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   above, with the read, gained about 18.5 a call, and the control with the read and no signature 14.8, 2,523 to 31,028
   over 1,931 calls. The slowdown went on from leg to leg although each sweep emptied Deleted Items: on
   `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the end of the third.
-  Not looked into.
+  Taken apart in 4.18: Outlook keeps them, whoever makes the calls.
 
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
@@ -6422,6 +6424,333 @@ and takes the project folder from the testbed VMs that exist (`-ProjectPath` whe
 `Testbed/host/New-TestbedClone.ps1` puts a clone in a folder of its own beside its source's, and stages
 its export in the project folder's `_exports`. Neither asks the host for its default folders.
 `Testbed/testbed.json` names the Exchange VM's disk where it is now.
+
+
+### 4.17 Where the windows of OutlookAI's drafts open - the Outlook guests, 2026-12-21 (stream N3)
+
+**Why this section exists.** On 2026-12-21 the maintainer, who runs release 3.1.0.325 on Office LTSC 2021
+(16.0.14334), reported: *"when I use OutlookAI to draft an email and the agent is done drafting. I can see it in
+the taskbar, but the position is off-screen. So I always have to do right click move to get it back on screen."*
+Of the fix he wrote: *"I do not like these offscreen positions as it confuses the user when he presses on the icon
+in the taskbar and nothing shows."* So no window of Outlook's that has a taskbar button may stand off the screen,
+not even for a while.
+
+**How it was measured.** `T2/LiveWindowPlaceMeasurementTests`, in the compose-surface collection, so it runs only in
+a run that selects it alone. Each cell ends Outlook, puts back the two places Outlook keeps for its next windows -
+`Frame` under `HKCU\Software\Microsoft\Office\16.0\Outlook\Message` and under `...\Office Explorer`, a 4-byte number
+and a `WINDOWPLACEMENT` - starts Outlook with its window or leaves it to the server to start with none, and drives a
+server over stdio through the calls an agent makes: this commit's, or release 3.1.0.325's, which
+`Invoke-LiveTierOnGuest.ps1 -ReleasedServer v3.1.0.325` builds from its tag and stages beside the commit's (section 4c
+of `Testbed/README.md`). After every call it waits 2.5 s and reads each of Outlook's frames (`rctrl_renwnd32`) from
+outside, hidden ones too: its rectangle, show state, restored place and the monitor it lies on, judged by the monitors
+Windows names and not by the corner; a WinEvent watch logs every show, hide and move while the call runs. A mail of
+the person's own is a tagged draft opened by `Display()` from a client of the test's own - the call a double-click
+makes, not a double-click. The guests have one monitor, 1024 x 768 at 100 %, and Office LTSC 2024
+(16.0.17932.20996).
+
+| # | Run | Guest | Server | What |
+|---|---|---|---|---|
+| 1 | `20261221-070755-indexed-abd837eb31bb` | `OutlookAI-Indexed` | the commit's, before the fix | Outlook with its window |
+| 2 | `20261221-071557-indexed-bd26ef531148` | `OutlookAI-Indexed3` | release 3.1.0.325 | both kinds of Outlook, drafts shown and not |
+| 3 | `20261221-072729-indexed-762cb367cca5` | `OutlookAI-Indexed` | the commit's, before the fix | Outlook with no window |
+| 4 | `20261221-074546-indexed-3a5e5877314f` | `OutlookAI-Indexed3` | release 3.1.0.325; the commit's, before the fix | the ways back; Outlook minimized; Outlook with no window, drafts unshown (that cell ended at a race of the test's own, mended since) |
+| 5 | `20261221-081243-unindexed-49ffa2d2015b` | `OutlookAI-Unindexed` | the fix, without the promotion's second bring-back | `LiveDraftWindowPlaceTests` with the draft, headless, show-me and update tests: 25 of 25 |
+| 6 | `20261221-092758-indexed-163bead03bbe` | `OutlookAI-Indexed` | the fix | both kinds of Outlook, drafts shown and not (the two cells with no window stopped at an answer of update_draft's that the test did not retry, mended since) |
+| 7 | `20261221-092801-unindexed-163bead03bbe` | `OutlookAI-Unindexed` | the fix | `LiveDraftWindowPlaceTests` with the draft, headless, show-me and update tests: 25 of 25 |
+| 8 | `20261221-120611-indexed-1afeb5d7ce3e` | `OutlookAI-Indexed` | the fix | Outlook with no window, drafts shown and not, the test retrying what run 6 stopped at: 2 of 2 |
+
+**What was found, on Office LTSC 2024.**
+
+* **Outlook keeps the window of a closed mail and opens the next mail in it, where it stands.** A draft's window
+  closed by its inspector's `Close`, shown or never shown, stays as a hidden frame; the next mail opened - by a tool
+  or by the person - came up in one of those frames, at that frame's place, not at the place in the registry.
+* **The editor's promotion parked them, and nothing moved them back.** Until the fix, `PromoteForWordEditor` moved
+  every hidden frame of every OUTLOOK.EXE to (-32000,-32000), activated the draft's inspector, and hid what had
+  shown. Release 3.1.0.325 promoted at every update_draft, master only in an Outlook with no window, once per Outlook
+  process.
+* **Release 3.1.0.325, Outlook with no window, the tools at their defaults:** the first new_draft opened its window
+  shown at (-32000,-32000)-(-31232,-31481), on no monitor, in the taskbar and nowhere else; so did the update_draft
+  that showed it again, and the next new_draft after Outlook was restarted.
+* **Release 3.1.0.325, Outlook with its window, the drafts made with `display` off:** after update_draft the draft's
+  hidden frame stood at (-32000,-32000). open_in_outlook showed it there, update_draft with `display` on showed it
+  there, and a mail of the person's own opened in that frame there. With the drafts shown from the start everything
+  stood at (78,78): a shown window was never parked. So an Outlook with its window open, and the draft left open, did
+  not meet the fault on this Office.
+* **Master's server before the fix, Outlook with no window:** the first new_draft shown opened at (-32000,-32000)
+  too. `Activate()` showed the window at (25,25) for about 280 ms, the hide moved it to the corner and hid it, and
+  `Display()` then showed it in the corner. Unshown, the draft's frame, the pin and a helper frame stayed hidden in
+  the corner; open_in_outlook took another frame, at (26,26).
+* **The place in the registry.** Closing an inspector that was never shown writes its place to `Message\Frame`, so
+  closing a parked one stores the corner: the guest's own checkpoint held it there from earlier promotions. Outlook
+  opened its next new window on the monitor all the same, at (25,25) to (52,52). `SetWindowPlacement` moves a
+  placement that would leave a window entirely off every screen onto one (its documentation, read 2026-12-21), which
+  fits that; whether Outlook LTSC 2021 sets its windows' places that way was not measured. Outlook's main window
+  never stored the corner: (78,78) throughout, though the pin was parked.
+* **Outlook with no window ends when the person closes its last window,** though OutlookAI holds it - known since
+  2026-10-03 - and it does so also for update_draft with `display` on, on a draft whose window is open: the tool
+  closes that window to revise the draft, Outlook ends, the window it shows again lives 200 to 550 ms and goes with
+  the process, and the tool answers `displayed: true`. Seen in 5 of 5 such calls: release 3.1.0.325 twice, the
+  commit before the fix once and the fix twice (runs 6 and 8). With the commit's server no Outlook ran when the
+  windows were read 2.5 s later, and the next call met an Outlook starting; with the release's, a new Outlook
+  already ran by then. Not changed here.
+
+**Ways back for a person, release 3.1.0.325.** On a draft that had opened at (-32000,-32000), with another
+program in front, as a person meets it:
+
+* **Its taskbar button.** In an Outlook with no window the draft has a button of its own; a click made the draft
+  the active window, and it stayed at (-32000,-32000). In an Outlook with its window the button stands for both
+  windows, so a click offers the two; picked, the draft was the active window, still in the corner.
+* **Windows key + Left arrow**, the draft active: no move, in both kinds of Outlook. The keys came from the test,
+  through `SendInput`, and no step showed the same keys snapping a window that stood on the monitor: this shows
+  that they did not help here, not that Windows never snaps a window in the corner.
+* **Windows key + Shift + Left arrow**, the draft active: no move. The guests have one monitor, so this shows only
+  that the keys did not bring the window onto it; what they do with more than one monitor was not measured.
+* **Escape**, sent after the keys to close whatever Windows had offered, closed the draft itself in 2 of 3 cells,
+  and in an Outlook with no window that ended Outlook.
+* **The next time.** The same draft shown again by update_draft opened in the corner again, and so did the next
+  new draft. Only open_in_outlook, in an Outlook with no window, opened a draft on the monitor, in a new window at
+  (25,25).
+* **Outlook's own window minimized:** the first drafts opened on the monitor, at (78,78), as nothing had been
+  parked yet; once the person had closed the draft, the next update_draft, which promotes and so parked the
+  draft's closed window, showed it in the corner.
+
+So none of the three brought the window back here, with keys the test sent on a guest with one monitor, and none
+kept the next draft on the screen. The Move on the window's menu, which the maintainer uses, is what brings it
+back; the test drives no menu, so that was not measured here.
+
+**A mail the person opens after a promotion.** On master before the fix, in an Outlook with no window (1 trial),
+the person's own mail opened in a new window on the monitor, at (78,78), and the parked windows stayed hidden in
+the corner. With release 3.1.0.325 in an Outlook with its window, it opened in the draft's parked window, in the
+corner. With the fix it opened in the promoted draft's own window, at (128,100), on the monitor (run 5).
+
+**The fix (2026-12-21).** The promotion moves no window. It activates the draft's inspector and hides that one window
+again where it showed - the draft's window as its inspector names it (`IOleWindow`), else what showed during the
+activation - so a mail the person opens in that moment stays open. Every window OutlookAI opens for a person goes
+through `OpenedWindows` (`McpServer/OutlookAI.Core/Com/OpenedWindows.cs`): the drafts the draft tools show, the item
+open_in_outlook opens, and Outlook's main window for goto_folder and show_search_results. It first brings back every
+frame of Outlook's that stands on no monitor, shown or hidden - an older version's parked frames, or a monitor since
+unplugged - to the middle of the primary monitor, at its own size, and the same happens before a draft's editor is
+had, on both routes, and once more after the promotion hid the draft's window, before the draft is closed: on an
+Outlook that showed that window at a place kept from an older version's parking, the close would keep that place
+again. Then it opens the window, looks every 50 ms for up to 500 ms until a new frame shows, and once more after
+100 ms, and puts a frame that showed since then within reach when no person could take hold of its title bar:
+120 pixels of its top 32, or all of a smaller window, on the free part of one monitor (`WindowPlaces`). A minimized
+window is left alone - Windows keeps it at the same corner - and so is a window half off a screen that was not just
+opened. It asks Windows alone, never Outlook's object model: a further reference to a draft's inspector is what the
+crash of section 4.15 needs. Reads and moves are made per-monitor aware, so a scaled screen gives real pixels; the
+guests' screens, at 100 %, do not show that. T1 `WindowPlacesTests` and `OpenedWindowsTests` pin the rules, and read
+the sources: every `Display()` in Core goes through `OpenedWindows.Open`, one method in Core calls `SetWindowPos`, and
+nothing in Core names a place far off the screen. `T2/LiveDraftWindowPlaceTests` holds Outlook to it.
+
+**What could differ on Office LTSC 2021**, the maintainer's Office, which no guest runs (`Testbed/MEDIA.md`, "The
+Office version gap"):
+
+* The fault itself: that Outlook opens a mail in a frame it kept, where that frame stands, is measured on LTSC 2024
+  only; his report fits it. The July probe on his Outlook (`Docs/research/q149-draft-text/probe-2026-07-31`) shows
+  that Outlook 2021 reacts to a parked window: in 3 of 6 runs it cut the window's width from 2880 to 1440 pixels
+  while it stood in the corner. A frame brought back keeps the size it has then.
+* The fix asks Windows, not Outlook, for every place and every move, so it holds whichever Office draws the window.
+  A frame Outlook kept is brought back before any window is opened, so a mail it opens in one shows on the monitor;
+  a window Outlook makes anew is moved within reach once the call that showed it returns. Where 2021 puts a new
+  window while the place it kept is in the corner, from an older version's parking, was not measured: LTSC 2024
+  corrected such a place. If 2021 does not, that window could stand in the corner from its showing until the call
+  returns, once: closed on the monitor, it gives Outlook a new place to keep. A mail the person opens himself in
+  that state, with no call of OutlookAI's around it, would stay in the corner until he moves it: nothing watches
+  Outlook between calls.
+* The flash: on LTSC 2024 `Activate()` showed the window at its own place all along. On 2021 the corner may have kept
+  that moment off the screen, at the price of a taskbar button on no monitor; the window now shows for that moment
+  where Outlook keeps it, once per start of an Outlook with no window. The other half of Q223 is about that moment.
+* Whether an Outlook with no window ends when its last window closes: on his workstation the coordinator found
+  Outlook running with no window shown and four hidden mail windows, so there it did not end, at least once.
+
+**The fix, measured.** `T2/LiveDraftWindowPlaceTests`, in the lifecycle collection, drives the product the way an
+agent and a person do. In an Outlook with its window it moves Outlook's hidden windows where release 3.1.0.325 left
+them before each call, and once the draft's own open window; in an Outlook with no window it makes the promotion,
+opens the person's own mail right after it, lets the person's close of the last window end Outlook and the next
+draft start it again. A watch fails the test on any window of Outlook's shown on no monitor, also for a moment.
+
+* Run 5, the fix without the promotion's second bring-back, which on LTSC 2024 finds nothing to move, so that T1
+  pins only its order: every window the test had moved off came back to (128,100)-(896,619), the middle of the guest's
+  work area, before the call that could use it; open_in_outlook opened the draft whose open window the test had
+  moved off, at (128,100); a draft shown while Outlook's own windows were minimized opened at (128,100), and those
+  stayed minimized; the person's own mail right after the promotion opened at (128,100). No window of Outlook's
+  showed on no monitor at any step, and the draft, headless, show-me and update tests passed beside it.
+* Run 6, the measurement on the fix, with the place Outlook keeps for its next mail window put back in the corner at
+  each cell's start: in an Outlook with its window, drafts shown and not, every window of Outlook's stood on the
+  monitor after every call, between (26,26) and (156,156), and from the first draft on, the place in the registry
+  stood on the monitor too. In an Outlook with no window the first new_draft showed at (25,25), the promotion left
+  the draft's window hidden at (25,25), the person's own mail opened at (130,130) and open_in_outlook at (155,155).
+  Both of those cells then stopped at the call after Outlook had ended, by the update of the open draft or by the
+  person's close: update_draft answered that Outlook was starting inside a failure whose outcome it calls unknown,
+  where list_accounts answers `OutlookStarting`, and the test retried only `OutlookStarting`. It retries both since
+  (run 8); the product's answer is not changed here.
+* Run 7, the fix as it stands, the tests of run 5: 25 of 25, with the same places. In the Outlook with no window the
+  promotion left the draft's window hidden at (128,100), on the monitor, and every draft after it opened on the
+  monitor, also in the Outlook started again after the person's close had ended it.
+* Run 8, the measurement's two cells with no window again, the test now asking again where update_draft said that
+  Outlook was starting: 2 of 2. Every window of Outlook's stood on the monitor at every reading, between (25,25) and
+  (155,155), also in each Outlook started again after the update of the open draft or the person's close had ended
+  the one before; the promotion hid the draft's window at (25,25). Outlook's own window, which the person started
+  at the end, came up maximized on the monitor.
+
+**The promotion's one new call did not crash Outlook in 100 cold starts.** To find the draft's window the promotion
+now asks the inspector it already holds for one more interface, `IOleWindow`, and a further reference to an
+inspector is what the crash of section 4.15 needs. So it was hunted as the 100 cold starts of 2026-11-20 were, with
+the same switches: `-HuntVariant ColdStarts`, one leg of up to 95 minutes, the checkpoint's add-in, no signature.
+Run `20261221-144907-indexed-b0e81c533378` (`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at b0e81c5) made 100 starts
+in 49 minutes, each a new OUTLOOK.EXE with `-Embedding` and no window shown. In each the product promoted its
+reply, that process's first draft (100 of 100), and made the forward after it through the direct route (100 of
+100): 200 drafts, none failed, every one deleted, and after each start's drafts no window of Outlook's showed (100
+of 100). The debugger was on all 104 OUTLOOK.EXE of the run: the 100 starts, the run's windowed Outlook before
+them, the windowed one the leg ends with, and two that lived under half a second. None had an access violation and
+none was dumped; the 103 that ended exited with 0, and the last still ran when the debugger let go. Outlook
+answered in a median 1.9 s; the promoted reply took a median 20.6 s and the forward 0.4 s. As in November, none in
+100 puts the rate under about 3 in 100 starts (95 %), and it does not rule out a risk as small as the loops', one
+crash in 47 to 291 promoted drafts. Not run again: the 251 starts of 2026-12-16 with the signature and the tested
+add-in. Whether Outlook answered the new call with the window in these 100 was not recorded; on the same Outlook,
+Q149's cell W4 found an inspector's window through `IOleWindow` in 40 of 40 (`Docs/research/q149-draft-text/results`,
+2026-11-17). Office LTSC 2021 has never been hunted this way.
+
+### 4.18 What Outlook keeps of every reply, forward and compose - the Outlook test guests, 2026-12-21 (stream H)
+
+**Why this section exists.** The hunt of 2026-12-16 (4.15, its Handles bullet) saw OUTLOOK.EXE gain 12 to 17 handles
+with every drafting call, with no plateau, while the calls slowed down from leg to leg. Question 256 (a), decided by
+the maintainer on 2026-12-21: measure the growth per tool on the test guests, with and without the add-in, and fix
+it if OutlookAI causes it. OutlookAI does not cause it: Outlook keeps the handles itself, whoever makes the calls,
+so nothing in OutlookAI was changed.
+
+**How it was read.** `T2/ProcessHandleCensus.cs` reads Outlook's handle table from the test process with Windows'
+own calls: `NtQueryInformationProcess` (`ProcessHandleInformation`) for each handle's value and type,
+`NtQueryObject` (`ObjectTypesInformation`) for the types' names, and `GetGuiResources` for the GDI and USER objects.
+A name is read from a duplicate of the handle by `NtQueryObject` (`ObjectNameInformation`), on a thread of its own
+with a time limit of 300 ms, because that call can wait for ever on a pipe, and it is folded before it is written: a
+GUID, a user's folder, a SID, a long hex number and every digit. `T1/ProcessHandleCensusTests` pins the parsing, the
+fold and the time limit on the test process's own handles. `T2/LiveOutlookHandleGrowthTests` reads Outlook before
+and after 10 to 1,000 calls of one kind, two seconds after the last call and two garbage collections of the test
+process, in an Outlook of its own for each test, so the growth over the count is what one call leaves behind. Its
+legs: every plain Outlook call alone, made by test code that lets go of each reference at once; every tool of the
+real server alone, over stdio, then the server and its COM host ended and Outlook read ten seconds and four minutes
+later; every way to open a mail; the calls that grow, and every tool that shows no window, in an Outlook started by
+COM without a window, as OutlookAI's server starts one when no Outlook runs; and how fast the same calls are before
+and after 10,000 more events. An Outlook without a window ends at the close of an inspector (Q149's cell L2, 10 of
+10 on each guest), so those legs hold the lifetime pin the product makes in one, an Explorer never displayed
+(`ComposeSurface.TryPinProcess`), and the product then makes none of its own. The tests run only in a run that
+selects the compose collection alone. `Invoke-LiveTierOnGuest.ps1 -WithoutAddIn`, until now the hunt's
+`-HuntWithoutAddIn`, turns OutlookAI's add-in off for any run on an Outlook guest.
+
+**What grows is events, left by a few kinds of Outlook call.** Events a call, in an Outlook with a window. With the
+add-in - the build the guest's frozen checkpoint holds, not this branch's - in
+`20261221-074024-unindexed-d15cfe3c8fbb` (`OutlookAI-Unindexed`) and `20261221-074023-indexed-d15cfe3c8fbb`
+(`OutlookAI-Indexed`); without it in `20261221-082327-unindexed-b5c424a84ef1` (`OutlookAI-Unindexed`, `ADDIN-OFF`,
+every leg's first line reading the add-in "not connected"); 10 to 30 calls each:
+
+| Call | With the add-in | Without it |
+|---|---|---|
+| `Reply()` or `Forward()`, the result released unsaved | 3.85 to 4.10 | 3.90, 4.05 |
+| `Reply()` or `Forward()`, saved | 4.00 to 4.10 | 3.90, 4.00 |
+| `GetInspector` on a saved draft, `Close(olDiscard)` | 4.40, 4.40 | 4.10 |
+| the same with `ModifiedFormPages.Add("Message")` | 7.05, 7.10 | 8.30 |
+| the same and Word's editor read | 8.00, 8.00 | 7.80 |
+| the same, a line written in Word, `Close(olSave)` | 8.00, 8.00 | 8.05 |
+| `Display()`, `Close(olDiscard)` | 4.50, 4.30 | 4.20 |
+| `GetConversation` and its table | 1.30, 1.15 | 1.30 |
+| `reply_draft`, `replyall_draft`, `forward_draft` | 11.90 to 12.15 | 12.00 to 12.65 |
+| `new_draft` | 7.25, 7.80 | 8.60 |
+| `update_draft` of the text | 8.20, 8.00 | 8.10 |
+| `reply_draft` naming a signature | 13.25, 13.25 | 13.45 |
+| `reply_draft` shown, its window closed | 17.20, 17.30 | 16.40 |
+| `open_in_outlook`, its window closed | 3.10, 3.00 | 3.10 |
+| `thread` | 0.93, 0.83 | 0.60 |
+
+Under 0.4 a call, with the add-in and without, in all but two readings - `list_folders` at 0.80 once without the
+add-in and 0.30 or less in the four runs with it, and a search of one folder through Outlook at 0.50 once, in
+`20261221-111108-indexed-b309c46ccfb9`, and 0.20 or less in the other four: opening a mail by its EntryID, with or
+without its store, held or not, 1,000 times at 1 to 3 ms each and no slope
+(`20261221-075913-unindexed-0bc458fb18e7`, `OutlookAI-Unindexed3`); reading its subject, body, HTML, recipients,
+folder or a property; a table; ten items; `CreateItem`, saved or not; opening or saving a saved reply;
+`GetFolderFromID`, `GetStoreFromID`, `Find` and `Restrict`; deleting a draft by the tested helper; and the tools
+`outlook_health`, `list_accounts`, `list_folders`, `find_folder`, `search` three ways, `read` of mails and of
+drafts, `list_signatures`, `update_draft` of the importance alone, `discard_draft` and `move_mail`. Test code that
+walked every store and its top folders left 2.2 to 2.5 events a walk on `OutlookAI-Unindexed`, with the add-in and
+without, and 0 to 0.6 on `OutlookAI-Indexed`; that was not taken further. The draft tools are the sums of their
+calls: a reply or forward is `Reply()` or `Forward()`, about 4, and a compose in an inspector that is never shown,
+about 8; `new_draft` and `update_draft` are the compose alone. Naming a signature adds one: an object of `mso.dll`
+that the dumps of 4.15 hold one event in per signature. `20261221-085357-indexed-aa54f770852a` (`OutlookAI-Indexed`)
+took the compose apart: an inspector leaves about 4 whether Word's editor is read or not - 4.00 with the editor and
+no form page - and the form page adds the other 3 to 4; a saved reply's HTML rewritten and saved with no inspector
+leaves 0.10, and a new mail with an HTML body 0.00; and closing a reply nobody saved, discarding, gives nothing
+back, 3.90 a call. Beside the events, files grew 0.2 to 0.5 a reply or forward - Word's `~WRS{guid}.tmp` in
+`INetCache\Content.Word` - and a draft naming a signature added 1.0 to 1.2 registry keys and 0.55 to 0.75 ETW
+registrations, with the add-in and without. A shown draft also added handles of other types, mostly sections,
+composition objects and registry keys: 7.3 to 7.5 a shown `reply_draft` with the add-in and 5.3 without it, and 5.0
+to 5.5 a draft displayed by test code with the add-in and 2.65 without it; some of its sections and composition
+objects came back during the calls after it. Every other type stayed flat.
+
+**Outlook keeps them, whoever makes the calls.**
+
+* Ending the server and its COM host gave back nothing. Events above the leg's first reading before, ten seconds
+  after and four idle minutes after: 1,623, 1,623 and 1,604 on `OutlookAI-Unindexed`; 1,653, 1,647 and 1,632 on
+  `OutlookAI-Indexed`; 1,643, 1,642 and 1,615 there again in `20261221-085357-indexed-aa54f770852a`, and 1,642,
+  1,642 and 1,623 in `20261221-111108-indexed-b309c46ccfb9`; and 1,691, 1,691 and 1,657 without the add-in.
+* Test code that is not OutlookAI's, letting go of each reference at once, leaves the same 4 a `Reply()` and 8 a
+  compose as the product's tools. When it then let go of Outlook altogether, Outlook held 4,017 handles just before
+  and 4,017 just after (`20261221-085357-indexed-aa54f770852a`).
+* Without OutlookAI's add-in every call leaves the same, within 1.4 a call.
+* The crash dumps of 4.15 name the holder: objects of `OLMAPI32.DLL`, Outlook's own MAPI, each with two events - its
+  own and one in an object of `OUTLOOK.EXE` - in one list that keeps every one that was closed. The dumps after 22
+  to 271 cycles of the hunt (a reply, its update and a forward, each read again at once) held exactly 22 more of
+  them, 44 events, a cycle. Nothing of another process points at them. Microsoft publishes no symbols for this build
+  of `OLMAPI32.DLL` (the symbol server answers 404), so the objects stay unnamed.
+* Four idle minutes gave back 1.2 to 2.0 % of them.
+
+**Without a window**, in an Outlook started by COM and held up by the pin, as OutlookAI's server starts one when no
+Outlook runs: every way to open a mail left nothing but one, `GetItemFromID` and then `Close(olDiscard)` on the
+item, which left 2.13 a call where an Outlook with a window kept 0.10 (`20261221-075913-unindexed-0bc458fb18e7`,
+`OutlookAI-Unindexed3`). The calls that grow left what they leave with a window in
+`20261221-092042-unindexed-2c474796323e` (`OutlookAI-Unindexed`, the add-in connected): `Reply()` 4.10 and
+`Forward()` 3.80 released unsaved, an inspector closed discarding 4.60 and with its form page 6.85, the HTML rewrite
+none - but a reply saved left 6.55, 2.5 more than with a window, which was not taken apart. On `OutlookAI-Indexed`,
+in `20261221-111108-indexed-b309c46ccfb9`, the same calls left 4.00, 4.00, 4.85, 7.45, none and 6.70. Every tool
+that shows no window left there what it leaves with one: `reply_draft` 12.25, `replyall_draft` 12.10,
+`forward_draft` 12.00, `new_draft` 7.70, `update_draft` of the text 8.00, a reply naming a signature 13.25, and
+under 0.4 a call the rest but two - a search of one folder through Outlook, 1.40 a call (at most 0.50 with a
+window), and `move_mail`, 0.60 (0.00 to 0.35). Ending the server gave back nothing there either: 1,696, 1,695 and
+1,659 events above the leg's first reading before, ten seconds after and four idle minutes after.
+
+**What it costs: the calls that leave events get slower as the events grow, and a call that leaves none does not.**
+Measured in one leg in each of `20261221-085357-indexed-aa54f770852a` and `20261221-111108-indexed-b309c46ccfb9`
+(`OutlookAI-Indexed`, a host shared with other runs): 2,500 replies nobody saved left 3.95 to 4.01 events each,
+10,000 in all, and took 50, 43, 51, 50 and 72 ms a call in five parts of 500 in the first run and 34, 30, 36, 48 and
+45 in the second. Across them a saved reply went from 44 to 87 ms and from 39 to 75 ms. A write that leaves nothing,
+a saved reply's HTML rewritten and saved, took 9 to 11 ms in three rounds half a minute apart with nothing growing
+and 9 to 13 ms after each part of 500 (the second run alone), and reading a mail's HTML took 2 to 4 ms before and
+after. An inspector with its form page went from 376 to 266 ms in the first run and from 196 to 373 ms in the
+second, so it says nothing either way. Every saved reply also joins its source's conversation, which was not held
+still. Fitted from the hunt's hour-long run (`20261216-012636-indexed-13c229da7e7a`, 44 stretches of 100 drafts in
+one Outlook): a draft took 427 ms plus 9.5 ms for every 1,000 handles, from 474 ms at 5,000 handles to 1,000 ms at
+60,000, and private bytes rose by about 24 KB a call - time against handles, with everything else that grew in that
+hour beside them. The hunt's own numbers follow from the table: a reply and a forward naming the signature and the
+update between them come to 12.3 handles a call, where the hunt measured 12.3 to 12.6. Its 18.5 a call with each
+draft read directly after were not taken apart by type: that read is an inspector and Word's editor without the form
+page, and its layout walked, and the plain leg's inspector with Word's editor leaves 4.00, about 4 of the 6 more.
+Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
+when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
+
+**What OutlookAI could do**, each with its price; the maintainer's choice is the item in `TODO.md`:
+
+* Leave it. Nothing to build; Outlook keeps about 12 handles a reply or forward and 8 a compose until it ends.
+* End an idle Outlook without a window that OutlookAI's pin holds, once its handles pass a bound, so that the next
+  call starts it again. Each time a cold start - 3.7 s to `CreateObject` and 4.4 s to a full bind, the one timed in
+  `Docs/magic-numbers.md` - and the one promotion of a new Outlook's first draft, which showed the compose window
+  for 130 to 646 ms and took the foreground (Q149's L1 and L1c); and every start by COM is one more chance at the
+  start-up race of the hang of 2026-11-15, which Q175 (a) narrows and cannot close.
+* Compose drafts without an inspector, by the HTML splice the product keeps as its fallback (`ComposeByHtmlSplice`).
+  A reply would leave about 4 instead of 12, and `new_draft` and `update_draft` about none instead of 8 - an
+  estimate from plain test code, where a saved reply's HTML rewritten leaves 0.10 - but the splice carries no
+  signature, and no HTML-only draft looked like today's (Q149 (d)), which is why Q208 B kept Word; Q223's research
+  into drafts written without Outlook's editor covers the same ground.
+* Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
+  doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
 
 ## 5. Which tests are in which bucket, and how to find out
 

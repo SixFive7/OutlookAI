@@ -2541,7 +2541,7 @@ namespace OutlookAI.Core.Com
         /// The descend/stop decision of the folder-scoped sweep walk, as a PURE function
         /// so its bounds can be pinned in T1 - the walk itself only exists over live COM
         /// folders and cannot be exercised there (same reason
-        /// <c>ComposeSurface.SelectWindowsToPark</c> is pure).
+        /// <c>ComposeSurface.SelectWindowsToHide</c> is pure).
         /// <para>
         /// <paramref name="foldersVisited"/> counts folders REACHED, mail, non-mail and
         /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root;
@@ -3774,7 +3774,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// open_in_outlook backbone: opens the item by REAL EntryID and calls
-        /// MailItem.Display() so it appears in an Inspector window on screen. Works with
+        /// MailItem.Display() so it appears in an Inspector window on screen, within reach on
+        /// a monitor (<see cref="OpenedWindows"/>). Works with
         /// or without an Explorer window (a headless COM-started Outlook can still show
         /// Inspectors). Returns the displayed item's snapshot, or null with a
         /// content-free error (S4).
@@ -3810,7 +3811,8 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComOpenResult snapshot = Snapshot(itemObject);
-                    ((dynamic)itemObject!).Display();
+                    object item = itemObject!;
+                    OpenedWindows.Open(() => ((dynamic)item).Display());
                     return snapshot;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
@@ -4346,7 +4348,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: returns the active Explorer, creating and displaying one (on
         /// <paramref name="preferredFolder"/>, else the default Inbox) when Outlook runs
-        /// headless. The window is un-minimized and activated so show-me results are
+        /// headless. The window is un-minimized, activated and put on a monitor when it stands on
+        /// none (<see cref="OpenedWindows"/>), so show-me results are
         /// actually on screen. Returns an Explorer RCW (CALLER must Release) or null.
         /// </summary>
         private object? EnsureVisibleExplorer(object? preferredFolder, out string? error)
@@ -4410,7 +4413,8 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    ((dynamic)explorer!).Display();
+                    object opened = explorer;
+                    OpenedWindows.Open(() => ((dynamic)opened).Display());
                     if (rerouted)
                     {
                         ((dynamic)explorer!).CurrentFolder = target;
@@ -4430,24 +4434,27 @@ namespace OutlookAI.Core.Com
             }
 
             dynamic e = explorer!;
-            try
+            OpenedWindows.Raise(() =>
             {
-                if ((int)e.WindowState == 1) // olMinimized
+                try
                 {
-                    e.WindowState = 2; // olNormalWindow
+                    if ((int)e.WindowState == 1) // olMinimized
+                    {
+                        e.WindowState = 2; // olNormalWindow
+                    }
                 }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
 
-            try
-            {
-                e.Activate();
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+                try
+                {
+                    e.Activate();
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
+            });
 
             return explorer;
         }
@@ -4694,7 +4701,8 @@ namespace OutlookAI.Core.Com
 
                     if (display)
                     {
-                        ((dynamic)mail!).Display();
+                        object draftToShow = mail!;
+                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
                     }
 
                     string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
@@ -4969,7 +4977,8 @@ namespace OutlookAI.Core.Com
 
                     if (display)
                     {
-                        ((dynamic)mail!).Display();
+                        object draftToShow = mail!;
+                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
                     }
 
                     string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
@@ -6299,10 +6308,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Sendable-state snapshot for the high-friction send flow (Phase 5, v3.MD D4):
-        /// opens the item, requires it to be a mail item, and captures subject, Sent
-        /// flag, recipients, plain-text body (content-hash input) and the account whose
-        /// delivery store contains it. Read-only - nothing is modified.
+        /// Sendable-state snapshot for the send tool (Phase 5, v3.MD D4; Q257): opens the item,
+        /// requires it to be a mail item, and captures subject, whether it reads as sent or
+        /// submitted (<see cref="ReadsSentOrSubmitted"/>), recipients, plain-text body
+        /// (content-hash input) and the account whose delivery store contains it. Read-only -
+        /// nothing is modified.
         /// </summary>
         public ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error)
         {
@@ -6330,15 +6340,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComDraftInfo info = SnapshotDraft(item!);
-                    bool isSent = true; // fail CLOSED: unknown state is treated as not sendable
-                    try
-                    {
-                        isSent = (bool)((dynamic)item!).Sent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-
+                    bool isSent = ReadsSentOrSubmitted(item!);
                     string? body = TryGetString(() => (string?)((dynamic)item!).Body);
 
                     string? accountSmtp = null;
@@ -6390,7 +6392,7 @@ namespace OutlookAI.Core.Com
         /// workstation are read-only.
         /// <para>
         /// A blank request writes nothing at all. A non-blank one is written exactly as given:
-        /// the service layer has already trimmed it, and the content hash the confirm token is
+        /// the service layer has already trimmed it, and the content hash the confirm code is
         /// bound to compares it case-insensitively (<see cref="SendContentHash"/>), so the
         /// spelling is the caller's and is not this layer's to change.
         /// </para>
@@ -6401,17 +6403,18 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Executes the CONFIRMED send of a saved draft (Phase 5, v3.MD D4/L5) as ONE
+        /// Executes the APPROVED send of a saved draft (Phase 5, v3.MD D4/L5; Q257) as ONE
         /// STA operation so nothing can change between the checks and <c>Send()</c>:
-        /// re-opens the draft, re-verifies it is unsent mail, RECOMPUTES the content
-        /// hash against <paramref name="expectedContentHash"/> (token binding covers the
-        /// validate-to-send gap), resolves the sending account FROM THE DRAFT'S OWN
+        /// re-opens the draft, re-verifies it is unsent mail (neither sent nor submitted),
+        /// RECOMPUTES the content hash against <paramref name="expectedContentHash"/> (which
+        /// covers the validate-to-send gap), resolves the sending account FROM THE DRAFT'S OWN
         /// STORE (never from caller input - the send can never touch another account),
         /// pins it via the PROPERTYPUTREF accessor and HARD-VERIFIES the getter readback
         /// in-session (Phase-4 footgun - abort on mismatch), applies the optional
         /// SentOnBehalfOfName, and only then calls <c>Send()</c>. Every refusal happens
         /// BEFORE transport; a failure of the Send call itself is reported as
-        /// "SendCallFailed:..." (state then unknown - the mail may sit in the Outbox).
+        /// "SendCallFailed:..." (state then unknown - the mail may sit in the Outbox), or as
+        /// "SendCallFailedDraftUnsent:..." when the draft still reads as neither sent nor submitted.
         /// </summary>
         public ComSendResult? TrySendDraft(
             string entryIdHex,
@@ -6446,16 +6449,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    bool isSent = true;
-                    try
-                    {
-                        isSent = (bool)((dynamic)item!).Sent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-
-                    if (isSent)
+                    if (ReadsSentOrSubmitted(item!))
                     {
                         capturedError = "AlreadySent";
                         return null;
@@ -6545,7 +6539,11 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                        capturedError = "SendCallFailed:" + DescribeComFailure(ex);
+                        // What Outlook refused to send is read again on the spot: a draft that still
+                        // reads as neither sent nor submitted was not handed to the transport, and the
+                        // caller can say so - and name the usual causes - instead of only "unknown".
+                        capturedError = (ReadsSentOrSubmitted(item!) ? SendCallFailedPrefix : SendCallFailedDraftUnsentPrefix)
+                            + DescribeComFailure(ex);
                         return null;
                     }
 
@@ -6565,6 +6563,32 @@ namespace OutlookAI.Core.Com
 
             error = capturedError;
             return result;
+        }
+
+        /// <summary>The error a failed <c>Send()</c> reports when the draft no longer reads as unsent, or would not read.</summary>
+        public const string SendCallFailedPrefix = "SendCallFailed:";
+
+        /// <summary>The error a failed <c>Send()</c> reports when the draft still reads as neither sent nor submitted.</summary>
+        public const string SendCallFailedDraftUnsentPrefix = "SendCallFailedDraftUnsent:";
+
+        /// <summary>
+        /// Whether an item reads as already on its way, the one test both send methods use (Q257):
+        /// <c>Sent</c> - sent, or a received mail - or <c>Submitted</c> - handed to the transport and
+        /// usually waiting in the Outbox. Until Q257 only <c>Sent</c> was read, so a mail queued in the
+        /// Outbox still read as a sendable draft. FAIL CLOSED: a flag that would not read counts as set,
+        /// because an item whose state is unknown is never sent.
+        /// </summary>
+        private static bool ReadsSentOrSubmitted(object item)
+        {
+            try
+            {
+                dynamic mail = item;
+                return (bool)mail.Sent || (bool)mail.Submitted;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return true;
+            }
         }
 
         // ------------------------------------------------------------------ update / discard drafts (D46, soak fix 19)
@@ -6881,7 +6905,7 @@ namespace OutlookAI.Core.Com
                     {
                         try
                         {
-                            draft.Display();
+                            OpenedWindows.Open(() => draft.Display());
                             displayed = true;
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -7278,8 +7302,8 @@ namespace OutlookAI.Core.Com
                 //  - DIRECT, whenever Outlook shows a window, and in a window-less Outlook once it has been promoted:
                 //    no Activate at all, the form page, the editor read, the edit, Close(olSave) (B3; W7, 60 of 60);
                 //  - PROMOTE, once per Outlook process: in a window-less Outlook the editor is refused until a compose
-                //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft parks, activates
-                //    and hides its window - the one moment a window can show - and commits the old way.
+                //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft activates its
+                //    window and hides it again - the one moment a window can show - and commits the old way.
                 // The per-user registry records the promotion, so every OutlookAI process of the user reads directly
                 // after it, and makes the decision under its lock (ComposeSurface.ObtainWordEditor).
                 document = ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out bool windowless, out string? editorError);

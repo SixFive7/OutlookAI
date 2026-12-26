@@ -399,7 +399,7 @@ namespace OutlookAI.Core.Services
 
         private readonly Lazy<IndexSearchService> _index;
         private readonly IComGateway _gateway;
-        private readonly SendConfirmationTokens _sendTokens;
+        private readonly ISendHistory _sendHistory;
         private readonly ServerDraftRegistry _draftRegistry = new ServerDraftRegistry();
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
@@ -454,11 +454,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Creates the service with an explicit send-confirmation token store (tests
-        /// inject short-TTL stores; production uses the 120 s default).
+        /// Creates the service with an explicit send history - what a repeated send reads about earlier
+        /// sends of a draft; null is the audit log (<see cref="SendHistory"/>). T1 passes its own for the
+        /// repeats a test cannot otherwise produce, such as a server that ended with a send in hand.
         /// </summary>
-        public MailService(IComGateway gateway, SendConfirmationTokens? sendTokens)
-            : this(gateway, sendTokens, null)
+        public MailService(IComGateway gateway, ISendHistory? sendHistory)
+            : this(gateway, sendHistory, null)
         {
         }
 
@@ -474,10 +475,10 @@ namespace OutlookAI.Core.Services
         /// attached lazily on first use so nothing touches Windows Search until a search does.
         /// </para>
         /// </summary>
-        public MailService(IComGateway gateway, SendConfirmationTokens? sendTokens, IIndexClient? indexClient)
+        public MailService(IComGateway gateway, ISendHistory? sendHistory, IIndexClient? indexClient)
         {
             _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-            _sendTokens = sendTokens ?? new SendConfirmationTokens();
+            _sendHistory = sendHistory ?? new SendHistory();
             _index = indexClient == null
                 ? new Lazy<IndexSearchService>(
                     () => IndexSearchService.CreateDefault(out _providerReport),
@@ -4669,7 +4670,7 @@ namespace OutlookAI.Core.Services
         /// about a mistake almost none of them make. That is only a fair trade while the
         /// error is one a model can self-correct from without a second question, which is
         /// what <see cref="BuildOverlongSubjectMessage"/> owes it - the same contract as
-        /// the writing-rules gate, send's confirm-token refusal and the fail-closed
+        /// the writing-rules gate, send's confirm-code refusal and the fail-closed
         /// attachment validation, and it is pinned in T1 and over the wire in T3.
         /// </para>
         /// </summary>
@@ -6192,19 +6193,61 @@ namespace OutlookAI.Core.Services
             + "Only drafts composed before this was fixed are affected. Call update_draft again with the "
             + "signature argument set to restore the signature (and its images) in embedded form.";
 
-        // ------------------------------------------------------------------ send (Phase 5, v3.MD L5/D4)
+        // ------------------------------------------------------------------ send (Phase 5, v3.MD L5/D4; Q257)
 
         /// <summary>
-        /// High-friction two-step send (D4). WITHOUT a valid <paramref name="confirmToken"/>
-        /// nothing is sent: the call returns a warning plus a one-time token bound to the
-        /// draft's EntryID and current content hash. WITH the token (single-use, short
-        /// TTL, invalidated by any draft change) the send executes: identity is resolved
-        /// from the draft's own store, pinned via the Phase-4 putref path and getter-
-        /// verified in-session immediately before <c>Send()</c> - a mismatch aborts.
-        /// Every step (token issued / send / refusal) writes an audit line; refusals
-        /// throw <see cref="SendRefusedException"/>.
+        /// How much of the mail's text a preview shows. The model shows it to the user before asking, so it
+        /// is the length of a mail and not of a thread: a longer text says so (bodyTruncated), and read gives
+        /// the rest.
         /// </summary>
-        public SendOutcome Send(string id, string? confirmToken = null, string? sentOnBehalfOf = null)
+        public const int SendPreviewBodyChars = 4_000;
+
+        /// <summary>
+        /// What a preview tells the model (Q257). It names no way round the question: when the user has
+        /// told the AI up front to send without asking, the tool's text says what to do, and a preview the
+        /// model asked for anyway is sent with its code.
+        /// </summary>
+        public const string SendPreviewWarning =
+            "NOT SENT. Unless the user has already told you to send without asking, show them the recipients, the subject "
+            + "and the text below, ask whether to send it, and wait for the answer. Then call send again with this id and "
+            + "confirm_token. It has no time limit, fits the draft as it is now, and works once.";
+
+        /// <summary>What a preview adds when its text was cut.</summary>
+        public const string SendPreviewBodyCutNote =
+            " The text below is only the start of the mail (bodyTotalChars is its length): read the draft for the rest.";
+
+        /// <summary>What a code given for this draft, before it changed, is answered with.</summary>
+        internal const string DraftChangedSinceCodeMessage =
+            "The draft has changed since this confirm_token was given, so it no longer fits. Nothing was sent. Call send "
+            + "with only the id: that shows the mail as it is now, with a new confirm_token.";
+
+        /// <summary>What a code that was not given for this draft is answered with.</summary>
+        internal const string WrongConfirmCodeMessage =
+            "This confirm_token was not given for this draft. Nothing was sent. Call send with only the id: that shows the "
+            + "mail with the confirm_token that fits it.";
+
+        /// <summary>
+        /// Sends a saved, unsent draft, one of two ways (Q257, decided by the maintainer 2026-12-21, in his
+        /// words: "if the user gives explicit directions to the llm that it should mail something
+        /// autonomously upfront then it should never be blocked on something mechanical"):
+        /// <list type="number">
+        /// <item>Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent:
+        /// the answer shows what would go out - recipients, subject, text, attachments - with the confirm
+        /// code that sends it (<see cref="SendApproval"/>). The code has no clock and nothing to use up; it
+        /// fits for as long as the draft is unchanged.</item>
+        /// <item>With <paramref name="userDirection"/> - the user's own words, telling the AI to send without
+        /// asking - one call sends, and the words go into the audit log. The words decide: a
+        /// <paramref name="confirmToken"/> passed beside them that no longer fits is set aside, not refused,
+        /// and the audit lines name why (<c>confirmTokenIgnored</c>).</item>
+        /// </list>
+        /// What protects the mail itself is the same either way: the sending account is the one delivering
+        /// into the draft's store, pinned and read back right before <c>Send()</c>; the content is hashed
+        /// again inside that same STA call; an item that reads as sent or submitted is never sent; and
+        /// <c>send_started</c> is written before Outlook is asked. A call repeated with the same id after an
+        /// answer that never came back finds the draft gone or reading as sent, and says so: it never sends
+        /// twice. Refusals throw <see cref="SendRefusedException"/>.
+        /// </summary>
+        public SendOutcome Send(string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null)
         {
             if (string.IsNullOrWhiteSpace(id))
             {
@@ -6213,12 +6256,15 @@ namespace OutlookAI.Core.Services
             }
 
             sentOnBehalfOf = string.IsNullOrWhiteSpace(sentOnBehalfOf) ? null : sentOnBehalfOf!.Trim();
+            string? code = string.IsNullOrWhiteSpace(confirmToken) ? null : confirmToken!.Trim();
+            string? direction = SendApproval.NormaliseUserDirection(userDirection);
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
             // Snapshot the draft's sendable state (across-store retry for direct
             // EntryIDs, same pattern as read/reply).
-            ComSendableDraftState state = _gateway.Run(s =>
+            string? openError = null;
+            ComSendableDraftState? found = _gateway.Run(s =>
             {
                 string? error = null;
                 ComSendableDraftState? st = s.TryGetSendableDraftState(entryId, storeId, out error);
@@ -6239,15 +6285,46 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return st ?? throw new InvalidOperationException(
-                    "The draft could not be opened (" + (error ?? "unknown")
-                    + "). It may have been deleted, moved, or already sent - re-check with read or re-run search.");
+                openError = error;
+                return st;
             });
 
+            // What earlier calls did with this draft, asked once and before anything else decides. A draft
+            // whose EntryID has a "send" line went out, whatever the item reads at this moment - so a call
+            // repeated after a lost answer cannot send it again, even in the instant before Outlook marks the
+            // item submitted. On Exchange a sent draft's EntryID stops resolving at all.
+            SendHistoryEntry? earlier = _sendHistory.Latest(found?.EntryId ?? entryId);
+            if (earlier != null && earlier.WasSent)
+            {
+                return AlreadySent(found?.EntryId ?? entryId, found?.StoreDisplayName, found?.ResolvedAccountSmtp, found, hitId, earlier);
+            }
+
+            if (found == null)
+            {
+                if (earlier != null && string.Equals(openError, ItemNotFoundToken, StringComparison.Ordinal))
+                {
+                    AuditSendRepeat(entryId, null, null, hitId, "earlier_send_unconfirmed");
+                    throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeEarlierSendUnconfirmed(earlier));
+                }
+
+                throw new InvalidOperationException(
+                    "The draft could not be opened (" + (openError ?? "unknown")
+                    + "). It may have been deleted, moved, or already sent - re-check with read or re-run search.");
+            }
+
+            ComSendableDraftState state = found;
             if (state.IsSent)
             {
+                // Sent, received, or waiting in the Outbox. When an earlier send of OURS handed this very
+                // draft to Outlook, that is the mail the caller is asking about: it went, once.
+                if (earlier != null)
+                {
+                    return AlreadySent(state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, state, hitId, earlier);
+                }
+
                 throw RefuseSend("not_an_unsent_draft", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                    "This item has already been sent (or is not a saved draft). Only saved, unsent drafts can be sent.");
+                    "This item has already been sent, is waiting in the Outbox, or is not a saved draft. Only saved, unsent "
+                    + "drafts can be sent.");
             }
 
             if (state.ResolvedAccountSmtp == null)
@@ -6260,53 +6337,82 @@ namespace OutlookAI.Core.Services
             string contentHash = SendContentHash.Compute(
                 state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
 
-            if (string.IsNullOrWhiteSpace(confirmToken))
+            if (code == null && direction == null)
             {
-                return IssueSendToken(state, contentHash, hitId, sentOnBehalfOf);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf);
             }
 
-            SendTokenDecision decision = _sendTokens.Consume(confirmToken!.Trim(), state.EntryId, contentHash);
-            if (decision != SendTokenDecision.Valid)
+            // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
+            // they decide (Q257, decided on the maintainer's behalf 2026-12-21, on his words that such a call "should
+            // never be blocked on something mechanical"): the words send the draft as it is now, and a code beside
+            // them that no longer fits - the draft changed since it was given, or it was never given for this draft -
+            // is set aside, and both audit lines say so with the reason.
+            string? codeSetAside = null;
+            if (code != null)
             {
-                throw RefuseSend(DescribeTokenDecision(decision), state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                    BuildTokenRefusalMessage(decision));
+                SendCodeFit fit = SendApproval.Check(code, state.EntryId, contentHash);
+                if (fit != SendCodeFit.Fits)
+                {
+                    string reason = fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token";
+                    if (direction == null)
+                    {
+                        throw RefuseSend(
+                            reason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                            fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                    }
+
+                    codeSetAside = reason;
+                }
             }
 
-            // Confirmed: execute as ONE STA operation (re-verify content INSIDE, pin +
-            // hard-verify identity, then Send) - v3.MD section 12 Phase-4/5 rules.
+            bool codeApproved = code != null && codeSetAside == null;
+            string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
+                : codeApproved ? "confirm_token"
+                : "user_direction";
+            AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
+
+            // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
+            // Send) - v3.MD section 12 Phase-4/5 rules.
             string? sendError = null;
             ComSendResult? sent;
             try
             {
                 sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
             }
-            catch (TimeoutException ex)
+            catch (OperationCanceledException ex)
             {
-                // THE ONE PATH THAT MOST NEEDS THE OUTBOX WARNING WAS THE ONE NOT GETTING
-                // IT. A deadline expiry here kills the COM host somewhere between
-                // MailItem.Send() executing inside Outlook and the answer reaching us, so
-                // the mail may already have been submitted - Outlook creates and submits a
-                // message in a folder, usually the Outbox - and the draft's EntryID is gone
-                // with it. The neighbouring SendCallFailed branch has said "The mail MAY be
-                // sitting in the Outbox - verify before retrying" since it was written; the
-                // kill path handed back the generic "Outlook did not respond ... the COM
-                // host was restarted" instead, which says nothing about mail at all.
-                //
-                // The confirm token is already consumed at this point (it is consumed in
-                // this process, before the child is even asked), so the friction is
-                // pointing the wrong way too: re-confirming after an unknown-outcome send
-                // is exactly how a duplicate gets sent. Hence the explicit instruction to
-                // look before re-sending.
+                // The CLIENT stopped waiting (Q179 (b)): the COM host goes on serving the call, so the mail may
+                // still go out after this - and nothing on this side will hear of it. The record says so, and
+                // the cancellation goes on up, because the protocol answers a cancelled request with nothing.
+                _ = AuditSendOutcomeUnknown(state, hitId, ex.GetType().Name, ex.Message);
+                throw;
+            }
+            catch (Exception ex) when (IsSendRoundTripFailure(ex))
+            {
+                // THE ONE PATH THAT MOST NEEDS THE OUTBOX WARNING. A deadline expiry kills the COM host
+                // somewhere between MailItem.Send() executing inside Outlook and the answer reaching us; a host
+                // that dies, or an answer that cannot be read, leaves the same doubt. The mail may already have
+                // been submitted. Until Q257 only a TimeoutException was caught here, and a lost host reached
+                // the agent as a generic COM-host failure that said nothing about the mail at all.
                 throw new OperationOutcomeException(
-                    Com.MutationOutcome.Unknown, AuditSendOutcomeUnknown(state, hitId, ex), ex);
+                    Com.MutationOutcome.Unknown, AuditSendOutcomeUnknown(state, hitId, ex.GetType().Name, ex.Message), ex);
+            }
+            catch (Exception)
+            {
+                // Raised before anything reached Outlook - the gate in front of each request, a connection that is
+                // gone, a refusal of the arguments. Nothing was sent; the line says so, so that a call repeated later
+                // does not read the start above as a mail that may be on its way.
+                AuditSendRepeat(
+                    state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, hitId, "send_not_dispatched", sendStarted: true);
+                throw;
             }
 
             if (sent == null)
             {
-                throw MapSendFailure(sendError, state);
+                throw MapSendFailure(sendError, state, hitId);
             }
 
-            AuditSend(sent, hitId);
+            AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
             {
@@ -6322,13 +6428,86 @@ namespace OutlookAI.Core.Services
                 Recipients = sentRecipients,
                 RecipientsTruncated = sentTruncated ? true : (bool?)null,
                 RecipientsTotal = sentTruncated ? sentTotal : (int?)null,
+                UserDirection = direction,
+                ConfirmTokenIgnored = codeSetAside,
             };
         }
 
-        private SendOutcome IssueSendToken(ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf)
+        /// <summary>
+        /// What a caller is told when a send was handed to Outlook and its answer never came back - a
+        /// deadline, a lost COM host, an answer that could not be read. Pure and public so T1 pins it: the
+        /// whole point of this message is a set of words that must be present, and the path it belongs to
+        /// cannot be exercised without wedging a real Outlook mid-send.
+        /// <para>
+        /// Until Q257 it said "Do NOT simply send again" and "only re-create and re-send" if the mail was in
+        /// neither Sent Items nor the Outbox. A re-created mail is the one way a mail goes out twice; the
+        /// same id cannot, because a draft that went out reads as sent or is gone, and the call says so.
+        /// </para>
+        /// </summary>
+        public static string DescribeSendOutcomeUnknown(string causeMessage)
         {
-            string token = _sendTokens.Issue(state.EntryId, contentHash);
-            double ttlSeconds = _sendTokens.TimeToLive.TotalSeconds;
+            return "WHETHER THE MAIL WAS SENT IS UNKNOWN: the send was handed to Outlook and its answer never came back. "
+                + "It may have gone out, or MAY BE SITTING IN THE OUTBOX and go out when Outlook next runs. Call send again "
+                + "with the SAME id: if the mail went out, or is in the Outbox, that call says so and sends nothing; if the "
+                + "draft is still unsent, it sends it, once. If that call cannot tell either, look in Sent Items and the "
+                + "Outbox. Never write the mail again as a new draft. (Underlying failure: " + causeMessage + ")";
+        }
+
+        /// <summary>
+        /// What a caller is told when Outlook answered <c>Send()</c> with an error and the draft still reads
+        /// as unsent (Q257). Public so T1 pins it: the causes it names are the ones that stop a mail the
+        /// user asked for, and only one of them is the agent's to fix.
+        /// </summary>
+        public static string DescribeRefusedSendCall(string failure)
+        {
+            return "Outlook refused to send the mail (" + failure + "). The draft still reads as unsent - neither sent nor "
+                + "waiting in the Outbox - so the mail most probably did not go out, though that is not certain. The usual "
+                + "causes: a recipient Outlook cannot resolve to an address; Outlook's own warning that a program is trying "
+                + "to send mail, denied or left unanswered at this PC; or another add-in that stops the send. Tell the user, "
+                + "fix what you can, and then call send again with the SAME id: if the mail did go out, that call says so "
+                + "and sends nothing. Do not write the mail again.";
+        }
+
+        /// <summary>
+        /// What a repeated call is told when the draft is gone and an earlier send of it was handed to
+        /// Outlook without an outcome being recorded. Public so T1 pins it.
+        /// </summary>
+        public static string DescribeEarlierSendUnconfirmed(SendHistoryEntry earlier)
+        {
+            if (earlier == null)
+            {
+                throw new ArgumentNullException(nameof(earlier));
+            }
+
+            return "Nothing was sent by this call. An earlier send call handed this draft to Outlook at "
+                + earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                + " UTC and its answer never came back, and the draft can no longer be found, as happens to a draft once "
+                + "it is sent: the mail very probably went out. Look for it in Sent Items and the Outbox (search) and tell "
+                + "the user what you find. Do not write or send the mail again.";
+        }
+
+        /// <summary>
+        /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
+        /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
+        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one not
+        /// responding, a refusal - and so is the client's own cancellation, which has an arm of its own.
+        /// Core cannot see the COM host's own types, so the host's two refusals raised before dispatch, while
+        /// it starts and while it is unresponsive, still read as unknown here: the safe side, and the advice
+        /// that goes with it - the same id again - settles them in one call.
+        /// </summary>
+        private static bool IsSendRoundTripFailure(Exception ex)
+        {
+            return !(ex is OperationCanceledException
+                || ex is OutlookUnavailableException
+                || ex is OutlookNotRespondingException
+                || ex is SendRefusedException
+                || ex is OperationOutcomeException
+                || ex is ArgumentException);
+        }
+
+        private static SendOutcome PreviewSend(ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf)
+        {
+            string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
             {
                 Audit.AuditLog.Append(
@@ -6337,30 +6516,25 @@ namespace OutlookAI.Core.Services
                     ("store", state.StoreDisplayName),
                     ("account", state.ResolvedAccountSmtp),
                     ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("expiresInSeconds", ttlSeconds.ToString("F0", CultureInfo.InvariantCulture)),
                     ("onBehalfOf", sentOnBehalfOf),
-                    ("token", token));
+                    ("token", code));
             }
             catch (InvalidOperationException ex)
             {
-                // No token without its audit line (D4 discipline).
-                _sendTokens.Invalidate(token);
+                // No code without its audit line (D4 discipline).
                 throw new InvalidOperationException(
-                    "The send confirmation token could not be audit-logged and was NOT issued: " + ex.Message, ex);
+                    "The send confirmation code could not be audit-logged and was NOT given: " + ex.Message, ex);
             }
 
+            string text = state.BodyText ?? string.Empty;
+            (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
+            IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             return new SendOutcome
             {
                 Status = "confirmation_required",
                 Sent = false,
-                Warning = "NOT SENT (step 1 of 2). Automatic sending is a high-friction opt-in action; the default OutlookAI "
-                    + "workflow is drafting and letting the user press Send themselves. Re-confirm with the user that THIS draft "
-                    + "(check subject and recipients below) should be sent automatically. Only if that is explicitly wanted, call "
-                    + "send again with confirm_token within " + ttlSeconds.ToString("F0", CultureInfo.InvariantCulture)
-                    + " seconds. The token works exactly once, is bound to this draft and its current content, and becomes invalid "
-                    + "if the draft changes.",
-                ConfirmToken = token,
-                TokenExpiresInSeconds = ttlSeconds,
+                Warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning,
+                ConfirmToken = code,
                 Id = hitId,
                 EntryId = state.EntryId,
                 Store = state.StoreDisplayName,
@@ -6371,48 +6545,124 @@ namespace OutlookAI.Core.Services
                 Recipients = CapRecipients(state.Recipients, out int total, out bool truncated),
                 RecipientsTruncated = truncated ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
+                Body = window,
+                BodyTotalChars = text.Length,
+                BodyTruncated = cut ? true : (bool?)null,
+                Attachments = attachments.Count > 0 ? attachments : null,
+                AttachmentsTruncated = attachmentsCut ? true : (bool?)null,
+                AttachmentsTotal = attachmentsCut ? attachmentTotal : (int?)null,
             };
         }
 
-        /// <summary>Audit-logs a refusal and builds the exception (nothing was sent).</summary>
-        private static SendRefusedException RefuseSend(string reason, string? entryId, string? store, string? account, string message)
+        /// <summary>
+        /// The answer to a call repeated after an earlier one sent the draft: nothing is sent, and the
+        /// answer says when the mail went - from the audit line, when it was recorded. Its own audit line is
+        /// best effort: nothing is sent either way.
+        /// </summary>
+        private static SendOutcome AlreadySent(
+            string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
+        {
+            AuditSendRepeat(entryId, store, account, hitId, "already_sent");
+            string when = earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+            return new SendOutcome
+            {
+                Status = "already_sent",
+                Sent = true,
+                Warning = earlier.WasSent
+                    ? "ALREADY SENT: this draft went out at " + when + ", by an earlier send call. Nothing was sent by this "
+                        + "call. Do not write or send the mail again."
+                    : "ALREADY SENT: an earlier send call handed this draft to Outlook at " + when + ", and it now reads as "
+                        + "sent or waiting in the Outbox. Nothing was sent by this call. Do not write or send the mail again.",
+                Id = hitId,
+                EntryId = entryId,
+                Store = store,
+                Account = account,
+                Subject = state?.Subject,
+                Recipients = state == null ? null : CapRecipients(state.Recipients, out int _, out bool _),
+                SentAtUtc = earlier.WasSent ? earlier.TimestampUtc : (DateTime?)null,
+            };
+        }
+
+        /// <summary>
+        /// Audit-logs a refusal and builds the exception (nothing was sent). <paramref name="sendStarted"/> marks a
+        /// refusal after <c>send_started</c>: the COM layer stopped the send before Outlook was asked, which
+        /// <see cref="SendHistory"/> reads as the end of that start.
+        /// </summary>
+        private static SendRefusedException RefuseSend(
+            string reason, string? entryId, string? store, string? account, string message, bool sendStarted = false)
         {
             Audit.AuditLog.Append(
-                "send_refused",
+                SendHistory.Refused,
                 ("entryId", entryId),
                 ("store", store),
                 ("account", account),
-                ("reason", reason));
+                ("reason", reason),
+                (SendHistory.SendStartedField, sendStarted ? "true" : null));
             return new SendRefusedException(reason, message);
         }
 
-        private static string DescribeTokenDecision(SendTokenDecision decision)
+        /// <summary>
+        /// The line a call that sent nothing leaves when it is no refusal of the request: best effort.
+        /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
+        /// </summary>
+        private static void AuditSendRepeat(
+            string entryId, string? store, string? account, string? hitId, string reason, bool sendStarted = false)
         {
-            return decision switch
+            try
             {
-                SendTokenDecision.Expired => "token_expired",
-                SendTokenDecision.DraftMismatch => "token_draft_mismatch",
-                SendTokenDecision.ContentChanged => "draft_changed",
-                _ => "unknown_or_used_token",
-            };
+                Audit.AuditLog.Append(
+                    SendHistory.Refused,
+                    ("entryId", entryId),
+                    ("store", store),
+                    ("account", account),
+                    ("reason", reason),
+                    ("hitId", hitId),
+                    (SendHistory.SendStartedField, sendStarted ? "true" : null));
+            }
+            catch (InvalidOperationException)
+            {
+                // The answer says nothing was sent, which is true whether or not this line was written. An
+                // unwritable audit log is reported by outlook_health, and the next send refuses on it.
+            }
         }
 
-        private static string BuildTokenRefusalMessage(SendTokenDecision decision)
+        /// <summary>
+        /// The line written BEFORE Outlook is asked to send (Q257): how the send was approved - the code, the
+        /// user's words, or both - and the words themselves. It is what a repeated call reads when the
+        /// answer to this one never comes back, and the record of why a mail went out without a question
+        /// to the user. <paramref name="codeSetAside"/> is the reason a code passed beside the words did not
+        /// fit and was set aside (<c>draft_changed</c> or <c>wrong_confirm_token</c>), written as
+        /// <c>confirmTokenIgnored</c>; null when no code came, or it fitted. Fail closed: no send without it.
+        /// </summary>
+        private static void AuditSendStarted(
+            ComSendableDraftState state, string? hitId, string? sentOnBehalfOf, string approvedBy, string? direction,
+            string? codeSetAside)
         {
-            return decision switch
+            try
             {
-                SendTokenDecision.Expired =>
-                    "The confirm_token has expired (tokens are short-lived by design). Nothing was sent.",
-                SendTokenDecision.DraftMismatch =>
-                    "The confirm_token was issued for a DIFFERENT draft and has now been invalidated. Nothing was sent.",
-                SendTokenDecision.ContentChanged =>
-                    "The draft changed after the confirm_token was issued, so the token is no longer valid. Nothing was sent - review the current draft first.",
-                _ =>
-                    "The confirm_token is unknown, already used, or from a previous server session (tokens work exactly once). Nothing was sent.",
-            };
+                Audit.AuditLog.Append(
+                    SendHistory.Started,
+                    ("entryId", state.EntryId),
+                    ("store", state.StoreDisplayName),
+                    ("account", state.ResolvedAccountSmtp),
+                    ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
+                    ("onBehalfOf", sentOnBehalfOf),
+                    ("approvedBy", approvedBy),
+                    ("confirmTokenIgnored", codeSetAside),
+                    ("userDirection", direction),
+                    ("hitId", hitId));
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new OperationOutcomeException(
+                    Com.MutationOutcome.Unchanged,
+                    "The send could not be audit-logged, so it was not started: " + ex.Message + " Nothing was sent. "
+                    + "outlook_health shows the audit log's state.",
+                    ex);
+            }
         }
 
-        private static Exception MapSendFailure(string? sendError, ComSendableDraftState state)
+        private static Exception MapSendFailure(string? sendError, ComSendableDraftState state, string? hitId)
         {
             string entryId = state.EntryId;
             string? store = state.StoreDisplayName;
@@ -6420,19 +6670,24 @@ namespace OutlookAI.Core.Services
             if (sendError == "ContentChangedSinceToken")
             {
                 return RefuseSend("draft_changed", entryId, store, account,
-                    "The draft changed between token validation and the send, so the send was aborted. Nothing was sent.");
+                    "The draft changed while it was being sent, so the send was stopped before Outlook was asked. Nothing was "
+                    + "sent. Call send with only the id: that shows the mail as it is now.",
+                    sendStarted: true);
             }
 
             if (sendError == "AlreadySent" || sendError == "NotAMailItem")
             {
                 return RefuseSend("not_an_unsent_draft", entryId, store, account,
-                    "The item is no longer a saved, unsent draft. Nothing was sent.");
+                    "The item is no longer a saved, unsent draft: it has been sent, is waiting in the Outbox, or is not a "
+                    + "mail. Nothing was sent by this call.",
+                    sendStarted: true);
             }
 
             if (sendError == "NoSendingAccountForStore")
             {
                 return RefuseSend("no_sending_account", entryId, store, null,
-                    "No profile account delivers into the draft's store, so a verified send identity cannot be established. Nothing was sent.");
+                    "No profile account delivers into the draft's store, so a verified send identity cannot be established. Nothing was sent.",
+                    sendStarted: true);
             }
 
             if (sendError == "SendIdentityVerificationFailed")
@@ -6446,15 +6701,29 @@ namespace OutlookAI.Core.Services
                     "The sending identity could not be verified on the draft (SendUsingAccount readback mismatch) - the send was "
                     + "aborted to avoid sending from the wrong account. Nothing was sent. NOTE: this attempt WROTE the draft's "
                     + "send-account pin before the check failed and did not restore it, so open the draft and confirm the From "
-                    + "account before doing anything else with it.");
+                    + "account before doing anything else with it.",
+                    sendStarted: true);
             }
 
-            if (sendError != null && sendError.StartsWith("SendCallFailed:", StringComparison.Ordinal))
+            if (sendError != null && sendError.StartsWith(OutlookComSession.SendCallFailedDraftUnsentPrefix, StringComparison.Ordinal))
             {
+                // Outlook answered Send() with an error, and the draft still reads as neither sent nor
+                // submitted. That is what a refused send looks like, but it is not a proof, so the outcome
+                // stays unknown - and the same id again settles it either way.
+                string failure = sendError.Substring(OutlookComSession.SendCallFailedDraftUnsentPrefix.Length);
+                _ = AuditSendOutcomeUnknown(state, hitId, "SendCallFailed", failure);
+                return new OperationOutcomeException(Com.MutationOutcome.Unknown, DescribeRefusedSendCall(failure));
+            }
+
+            if (sendError != null && sendError.StartsWith(OutlookComSession.SendCallFailedPrefix, StringComparison.Ordinal))
+            {
+                string failure = sendError.Substring(OutlookComSession.SendCallFailedPrefix.Length);
+                _ = AuditSendOutcomeUnknown(state, hitId, "SendCallFailed", failure);
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unknown,
-                    "Outlook's Send call failed (" + sendError.Substring("SendCallFailed:".Length)
-                    + "). The mail MAY be sitting in the Outbox - verify before retrying.");
+                    "Outlook's Send call failed (" + failure + "), and the draft no longer reads as unsent. The mail MAY be "
+                    + "sitting in the Outbox or already sent. Call send again with the SAME id: if the mail went out, that "
+                    + "call says so and sends nothing. Do not write the mail again.");
             }
 
             // "Could not be re-opened" named one step out of the whole sequence and named the
@@ -6462,6 +6731,7 @@ namespace OutlookAI.Core.Services
             // open and the moment before Send(). "Nothing was sent" survives the audit
             // unchanged and is why the outcome is unchanged - Send() has its own catch above,
             // which is what makes the negative provable here rather than hoped for.
+            AuditSendRepeat(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unchanged,
                 "The send was abandoned before Outlook was asked to send (" + (sendError ?? "unknown")
@@ -6474,11 +6744,10 @@ namespace OutlookAI.Core.Services
         /// gets. Both halves, in one place, because they are one fact.
         /// <para>
         /// The audit trail was one line away from being a real detector here. Its ordering
-        /// is mutate-then-record, so a kill produces a MISSING line, never a corrupt one -
-        /// which meant a killed send left <c>send_token_issued</c> with no matching
-        /// <c>send</c> and no <c>send_refused</c>, and nothing in the product looked for
-        /// that shape. <c>send_outcome_unknown</c> turns the gap into a record: the same
-        /// diagnosis, stated rather than inferred.
+        /// is mutate-then-record, so a kill produces a MISSING line, never a corrupt one;
+        /// <c>send_started</c> (Q257) now stands before the call, and <c>send_outcome_unknown</c>
+        /// turns the gap after it into a record: the same diagnosis, stated rather than
+        /// inferred, and what a repeated call reads.
         /// </para>
         /// <para>
         /// The audit write is best-effort here, unlike everywhere else in the send path. A
@@ -6488,17 +6757,17 @@ namespace OutlookAI.Core.Services
         /// message about a log file.
         /// </para>
         /// </summary>
-        private static string AuditSendOutcomeUnknown(ComSendableDraftState state, string? hitId, Exception cause)
+        private static string AuditSendOutcomeUnknown(ComSendableDraftState state, string? hitId, string reason, string causeMessage)
         {
             try
             {
                 Audit.AuditLog.Append(
-                    "send_outcome_unknown",
+                    SendHistory.OutcomeUnknown,
                     ("entryId", state.EntryId),
                     ("store", state.StoreDisplayName),
                     ("account", state.ResolvedAccountSmtp),
                     ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("reason", cause.GetType().Name),
+                    ("reason", reason),
                     ("hitId", hitId));
             }
             catch (InvalidOperationException)
@@ -6507,46 +6776,28 @@ namespace OutlookAI.Core.Services
                 // regardless. An unwritable audit log is reported by outlook_health.
             }
 
-            return DescribeSendOutcomeUnknown(cause.Message);
+            return DescribeSendOutcomeUnknown(causeMessage);
         }
 
         /// <summary>
-        /// What a caller is told when a send did not answer and the COM host was reclaimed.
-        /// Pure and public so T1 pins it: the whole point of this message is a set of words
-        /// that must be present, and the path it belongs to cannot be exercised without
-        /// wedging a real Outlook mid-send.
-        /// <para>
-        /// It says what the <c>SendCallFailed</c> branch beside it has always said - "the
-        /// mail MAY be sitting in the Outbox" - because the two describe the same state.
-        /// Only one of them used to say it, and it was the branch that fires when Outlook
-        /// ANSWERS with an error; the kill path, where the caller knows least, got the
-        /// generic "Outlook did not respond ... the COM host was restarted", which mentions
-        /// no mail at all.
-        /// </para>
+        /// Send audit (load-bearing, D4): a failure surfaces with the send already executed. Carries the same
+        /// <c>approvedBy</c>, <c>confirmTokenIgnored</c> and <c>userDirection</c> as its <c>send_started</c> line.
         /// </summary>
-        public static string DescribeSendOutcomeUnknown(string causeMessage)
-        {
-            return "Outlook did not answer the send within its budget, and the COM host was restarted to reclaim the call. "
-                + "WHETHER THE MAIL WAS SENT IS UNKNOWN: the send may have executed inside Outlook without the answer "
-                + "reaching us, in which case the mail is on its way or MAY BE SITTING IN THE OUTBOX and will go out when "
-                + "Outlook next runs. Do NOT simply send again - check Sent Items and the Outbox for this message first, "
-                + "and only re-create and re-send if it is in neither. The confirm token is spent either way. (Underlying "
-                + "failure: " + causeMessage + ")";
-        }
-
-        /// <summary>Send audit (load-bearing, D4): a failure surfaces with the send already executed.</summary>
-        private static void AuditSend(ComSendResult sent, string? hitId)
+        private static void AuditSend(ComSendResult sent, string? hitId, string approvedBy, string? direction, string? codeSetAside)
         {
             try
             {
                 Audit.AuditLog.Append(
-                    "send",
+                    SendHistory.Sent,
                     ("entryId", sent.EntryIdAtSend),
                     ("store", sent.StoreDisplayName),
                     ("account", sent.AccountSmtp),
                     ("accountVerified", "true"),
                     ("recipients", sent.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
                     ("onBehalfOf", sent.SentOnBehalfOfName),
+                    ("approvedBy", approvedBy),
+                    ("confirmTokenIgnored", codeSetAside),
+                    ("userDirection", direction),
                     ("hitId", hitId));
             }
             catch (InvalidOperationException ex)

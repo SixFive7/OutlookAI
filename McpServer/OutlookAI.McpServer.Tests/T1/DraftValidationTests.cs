@@ -64,7 +64,7 @@ public sealed class DraftValidationTests : IDisposable
     // new_draft does not advertise the 255-character cap on its subject argument, unlike
     // the three derived tools: an over-long subject is rare, and the established pattern
     // here is a refusal the model can self-correct from without asking - the same shape as
-    // the writing-rules gate, send's confirm-token refusal and the fail-closed attachment
+    // the writing-rules gate, send's confirm-code refusal and the fail-closed attachment
     // validation. That trade only holds while the error carries everything the retry needs,
     // so what the description does not say is pinned here instead. The message used to be
     // "subject is too long (max 255 characters)." - the limit but not the breach, so a

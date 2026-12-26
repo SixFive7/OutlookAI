@@ -242,53 +242,57 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string? TryReadExcerpt(string? textPath, string? htmlPath, string? rtfPath = null)
         {
-            try
+            string? plain = TryReadPlainText(new[] { textPath, htmlPath, rtfPath }.FirstOrDefault(path => path != null && File.Exists(path)));
+            if (string.IsNullOrWhiteSpace(plain))
             {
-                string? plain = null;
-                if (textPath != null && File.Exists(textPath))
-                {
-                    plain = SignatureText.ReadText(textPath).Text;
-                }
-                else if (htmlPath != null && File.Exists(htmlPath))
-                {
-                    plain = HtmlToText.Convert(SignatureText.ReadHtml(htmlPath).Text);
-                }
-                else if (rtfPath != null && File.Exists(rtfPath))
-                {
-                    plain = SignatureRtf.ToPlainText(SignatureText.ReadRtf(rtfPath).Text);
-                }
+                return null;
+            }
 
-                if (string.IsNullOrWhiteSpace(plain))
+            List<string> lines = new List<string>(2);
+            foreach (string rawLine in plain!.Split('\n'))
+            {
+                string line = rawLine.Trim().Trim('\uFEFF', '\uFFFE');
+                if (line.Length > 0)
                 {
-                    return null;
-                }
-
-                List<string> lines = new List<string>(2);
-                foreach (string rawLine in plain!.Split('\n'))
-                {
-                    string line = rawLine.Trim().Trim('\uFEFF', '\uFFFE');
-                    if (line.Length > 0)
+                    lines.Add(line);
+                    if (lines.Count == 2)
                     {
-                        lines.Add(line);
-                        if (lines.Count == 2)
-                        {
-                            break;
-                        }
+                        break;
                     }
                 }
+            }
 
-                if (lines.Count == 0)
+            if (lines.Count == 0)
+            {
+                return null;
+            }
+
+            string excerpt = string.Join(" / ", lines);
+            return excerpt.Length > ExcerptMaxChars ? excerpt.Substring(0, ExcerptMaxChars) : excerpt;
+        }
+
+        /// <summary>
+        /// One rendition's whole text, decoded the way it was written (<see cref="SignatureText"/>): the .txt as it is,
+        /// the HTML and the RTF converted. Null when the file is absent or cannot be read.
+        /// </summary>
+        public static string? TryReadPlainText(string? path)
+        {
+            try
+            {
+                if (path == null || !File.Exists(path))
                 {
                     return null;
                 }
 
-                string excerpt = string.Join(" / ", lines);
-                if (excerpt.Length > ExcerptMaxChars)
+                switch (Path.GetExtension(path).ToLowerInvariant())
                 {
-                    excerpt = excerpt.Substring(0, ExcerptMaxChars);
+                    case ".txt":
+                        return SignatureText.ReadText(path).Text;
+                    case ".rtf":
+                        return SignatureRtf.ToPlainText(SignatureText.ReadRtf(path).Text);
+                    default:
+                        return HtmlToText.Convert(SignatureText.ReadHtml(path).Text);
                 }
-
-                return excerpt;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
             {

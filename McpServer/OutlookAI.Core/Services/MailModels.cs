@@ -2840,43 +2840,41 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// send-tool outcome (v3.MD L5/D4 - high-friction two-step flow). Status
-    /// "confirmation_required": NOTHING was sent; a one-time confirm token was issued.
-    /// Status "sent": the mail went out with the verified identity reported here.
+    /// send-tool outcome (Q257). Status "confirmation_required": NOTHING was sent - the preview, with
+    /// what would go out and the confirm code that sends it. Status "sent": the mail went out with the
+    /// verified identity reported here. Status "already_sent": nothing was sent by this call, because an
+    /// earlier call already sent this draft.
     /// </summary>
     public sealed class SendOutcome
     {
-        /// <summary>"confirmation_required" (step 1 - nothing sent) or "sent" (step 2 - transport accepted).</summary>
+        /// <summary>"confirmation_required" (nothing sent), "sent", or "already_sent" (nothing sent by this call).</summary>
         public string Status { get; set; } = "confirmation_required";
 
-        /// <summary>True only when the mail was actually handed to the transport.</summary>
+        /// <summary>True when the mail has gone out - by this call ("sent") or an earlier one ("already_sent").</summary>
         public bool Sent { get; set; }
 
-        /// <summary>Strong policy warning (step 1): confirm with the user before using the token.</summary>
+        /// <summary>What the caller must do with this answer (the preview, and a mail already sent).</summary>
         public string? Warning { get; set; }
 
-        /// <summary>One-time token for the confirming send call (step 1 only).</summary>
+        /// <summary>The confirm code that sends this draft as it is now (preview only).</summary>
         public string? ConfirmToken { get; set; }
-
-        /// <summary>Seconds until the token expires (step 1 only).</summary>
-        public double? TokenExpiresInSeconds { get; set; }
 
         /// <summary>The hit id the draft was referenced by (when one was used).</summary>
         public string? Id { get; set; }
 
-        /// <summary>Draft EntryID this flow operated on (invalid after a successful send - sent items get a new EntryID).</summary>
+        /// <summary>Draft EntryID this call worked on (on Exchange it stops resolving once the mail is sent).</summary>
         public string EntryId { get; set; } = string.Empty;
 
         /// <summary>Store the draft lives/lived in.</summary>
         public string? Store { get; set; }
 
-        /// <summary>Folder the draft was in when the token was issued (step 1 only).</summary>
+        /// <summary>Folder the draft is in (preview only).</summary>
         public string? Folder { get; set; }
 
         /// <summary>SmtpAddress of the sending identity - always the account owning the draft's store.</summary>
         public string? Account { get; set; }
 
-        /// <summary>True when the SendUsingAccount getter readback matched right before Send() (step 2).</summary>
+        /// <summary>True when the SendUsingAccount getter readback matched right before Send() (status "sent").</summary>
         public bool? AccountVerified { get; set; }
 
         /// <summary>SentOnBehalfOfName applied to the outgoing mail, when requested.</summary>
@@ -2885,7 +2883,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Draft subject (so the model can restate to the user WHAT would be / was sent).</summary>
         public string? Subject { get; set; }
 
-        /// <summary>Recipients the mail would go / went to (confirm these with the user in step 1; capped - check RecipientsTruncated).</summary>
+        /// <summary>Recipients the mail would go / went to (capped - check RecipientsTruncated).</summary>
         public IReadOnlyList<RecipientView>? Recipients { get; set; }
 
         /// <summary>True when Recipients was capped at the payload limit (present only then; the mail still goes to ALL recipients).</summary>
@@ -2893,6 +2891,36 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Real recipient count before capping (present only when capped).</summary>
         public int? RecipientsTotal { get; set; }
+
+        /// <summary>The mail's text as it would go out, plain text, signature and quoted mail included (preview only; capped).</summary>
+        public string? Body { get; set; }
+
+        /// <summary>Length of the whole text, of which Body is the start (preview only).</summary>
+        public int? BodyTotalChars { get; set; }
+
+        /// <summary>True when Body was cut (present only then): read gives the rest.</summary>
+        public bool? BodyTruncated { get; set; }
+
+        /// <summary>The files the mail would carry (preview only; present only when there are any).</summary>
+        public IReadOnlyList<AttachmentView>? Attachments { get; set; }
+
+        /// <summary>True when Attachments was capped (present only then; the mail still carries every file).</summary>
+        public bool? AttachmentsTruncated { get; set; }
+
+        /// <summary>Real attachment count before capping (present only when capped).</summary>
+        public int? AttachmentsTotal { get; set; }
+
+        /// <summary>The user's words this send went out on, as the audit log keeps them (present only when given).</summary>
+        public string? UserDirection { get; set; }
+
+        /// <summary>
+        /// Why a confirm_token passed beside the user's words was set aside - "draft_changed" or
+        /// "wrong_confirm_token" - when the words sent the mail anyway (Q257; present only then).
+        /// </summary>
+        public string? ConfirmTokenIgnored { get; set; }
+
+        /// <summary>When an earlier call sent this draft, UTC (status "already_sent", when the audit log recorded it).</summary>
+        public DateTime? SentAtUtc { get; set; }
     }
 
     /// <summary>Outlook block of the health report (Phase 7).</summary>
@@ -3299,9 +3327,10 @@ namespace OutlookAI.Core.Services
         public bool Registered { get; set; }
 
         /// <summary>
-        /// Codex only: the approval mode OutlookAI keeps Codex's <c>default_tools_approval_mode</c> line at,
-        /// or <c>unset</c> to keep it out; null when OutlookAI leaves the line as it is. Applied only by a
-        /// RegisterAI that can set it.
+        /// Whether OutlookAI lets the app run its tools without asking - one switch for every app:
+        /// <c>approve</c> where a person turned it on, <c>unset</c> where a person turned it off, and
+        /// <c>default</c> while nobody used it, which is on: RegisterAI approves where the entry says nothing of
+        /// it, and a line somebody wrote there stays. It reaches the apps the installed RegisterAI sets it in.
         /// </summary>
         public string? ToolApproval { get; set; }
     }
@@ -3334,7 +3363,11 @@ namespace OutlookAI.Core.Services
         /// <summary>RegisterAI's advice codes for the entry, or null when there are none.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
 
-        /// <summary>Codex only: the entry's approval line, from a RegisterAI that reads it; null otherwise.</summary>
+        /// <summary>
+        /// Whether the app asks before the entry's tools, in RegisterAI's word: <c>approve</c>, another word as
+        /// it stands, or <c>none</c> where the entry has no line; null where the installed RegisterAI says
+        /// nothing of it - an app it does not set it in, or an entry that is not OutlookAI's.
+        /// </summary>
         public string? ToolApproval { get; set; }
     }
 

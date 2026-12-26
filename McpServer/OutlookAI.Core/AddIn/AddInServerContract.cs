@@ -178,10 +178,10 @@ namespace OutlookAI.Core.AddIn
         // One subkey per app, named by RegisterAI's id for it (claude-code, codex). Two kinds of value:
         //
         // The SETTINGS a person chose in OutlookAI Settings (the maintainer's answer of 2026-12-15, Q250
-        // and Q252): whether OutlookAI keeps itself registered in that app, and for Codex its approval
-        // line. Read by McpClientSettingsStore wherever the registration is reconciled - setup's helper at
-        // install and update, the add-in at every Outlook start, Settings when one changes - and by
-        // outlook_health.
+        // and Q252): whether OutlookAI keeps itself registered in that app, and, on the Clients key itself,
+        // the one for every app, whether they run OutlookAI's tools without asking. Read by
+        // McpClientSettingsStore wherever the registration is reconciled - setup's helper at install and
+        // update, the add-in at every Outlook start, Settings when one changes - and by outlook_health.
         //
         // The RECORD of the last pass, written by McpClientRecord after every reconcile, and read by
         // OutlookAI Settings and by HealthReporting for outlook_health's registration.registerAi. A record
@@ -199,13 +199,21 @@ namespace OutlookAI.Core.AddIn
         public const string McpClientRegisteredValueName = "Registered";
 
         /// <summary>
-        /// String on the codex subkey: the approval mode OutlookAI keeps Codex's
-        /// <c>default_tools_approval_mode</c> line at - <c>approve</c>, <c>prompt</c>, <c>writes</c> or
-        /// <c>auto</c> - or <c>unset</c> to keep the line out. ABSENT leaves the line as it is: what the
-        /// default is waits on the maintainer's answer to BrowserAI's question 231, and a line written by
-        /// hand stays. Applied only by a RegisterAI that can set it (<c>RegisterAiCodexOptions</c>).
+        /// DWORD on the Clients key, one for every app: 1 lets the apps run OutlookAI's tools without asking,
+        /// 0 takes that approval away again. ABSENT is on, and nobody used the switch: RegisterAI approves
+        /// where an app's entry says nothing of it, and a line somebody wrote there stays
+        /// (<c>McpClientDefaults.ToolsWithoutAsking</c>). It reaches the apps the installed RegisterAI sets it
+        /// in (<c>RegisterAiOptions</c>).
         /// </summary>
-        public const string McpClientToolApprovalValueName = "ToolApproval";
+        public const string McpToolsWithoutAskingValueName = "ToolsWithoutAsking";
+
+        /// <summary>
+        /// String on a client's subkey, neither a setting nor the record: the entry as it read when a register
+        /// last left one of its settings as it was, with the RegisterAI and the app's executable, so that an
+        /// Outlook start does not make the same register again (<c>McpClientReconciler</c>). Absent when the
+        /// last one took.
+        /// </summary>
+        public const string McpClientSettingsNotTakenValueName = "SettingsNotTaken";
 
         /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
         public const string McpClientLastPassValueName = "LastPass";
@@ -245,8 +253,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: the version that RegisterAI gave in its answer, or empty.</summary>
         public const string McpClientsStatusVersionValueName = "StatusVersion";
 
-        /// <summary>DWORD: 1 when that RegisterAI takes Codex's approval line and timeouts.</summary>
-        public const string McpClientsStatusTakesCodexOptionsValueName = "StatusTakesCodexOptions";
+        /// <summary>DWORD: 1 when that RegisterAI takes the options beside the entry (<c>RegisterAiOptions.TakenBy</c>).</summary>
+        public const string McpClientsStatusTakesOptionsValueName = "StatusTakesOptions";
 
         // And on each client's subkey, what the reading found for that client:
 
@@ -268,7 +276,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: RegisterAI's advice codes, ';'-joined, or empty.</summary>
         public const string McpClientStatusAdviceValueName = "StatusAdvice";
 
-        /// <summary>String: Codex's approval line for the entry, as a RegisterAI that reads it says, or empty.</summary>
+        /// <summary>String: whether the app asks before the entry's tools, in RegisterAI's word (<c>RegisterAiOptions.ToolApprovalMember</c>), or empty when it says nothing.</summary>
         public const string McpClientStatusToolApprovalValueName = "StatusToolApproval";
 
         // ===== Claude Code's configuration =====

@@ -46,6 +46,13 @@
 .PARAMETER Configuration
     Release by default. A Debug payload is fine for diagnosis but do not measure with one.
 
+.PARAMETER Framework
+    The target framework to publish for: this repository's own. host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer
+    names an older one when it publishes a released version, whose projects target it.
+
+.PARAMETER Only
+    One of the two payloads: McpServer or Tools. Both without it.
+
 .PARAMETER SkipBuild
     Zip whatever a previous run already staged, without publishing again.
 
@@ -66,6 +73,8 @@ param(
     [string] $RepoRoot,
     [string] $OutDir,
     [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
+    [ValidatePattern('^net[0-9]+\.[0-9]+(-windows[0-9.]*)?$')] [string] $Framework = 'net11.0-windows',
+    [ValidateSet('McpServer', 'Tools')] [string] $Only,
     [switch] $SkipBuild
 )
 # Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
@@ -89,6 +98,8 @@ $payloads = @(
     @{ Zip = 'McpServer.zip'; Project = 'McpServer\OutlookAI.McpServer\OutlookAI.McpServer.csproj';           Guest = 'C:\OutlookAI-Q5\server' }
     @{ Zip = 'Tools.zip';     Project = 'McpServer\OutlookAI.RemediationTools\OutlookAI.RemediationTools.csproj'; Guest = 'C:\OutlookAI-Q5\tools'  }
 )
+
+if ($Only) { $payloads = @($payloads | Where-Object { $_.Zip -eq "$Only.zip" }) }
 
 $staging = Join-Path $OutDir 'staging'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -114,7 +125,7 @@ foreach ($p in $payloads) {
         # which looks beside itself first. Either property on this command line reaches the COM host's
         # project too, and the publish then leaves OutlookAI.ComHost.exe out (measured 2026-11-20);
         # Tools/Checks/check-pinned-constants.ps1 (8) refuses both.
-        Invoke-NativeCommand { & dotnet publish $proj -c $Configuration -f net11.0-windows -r win-x64 --self-contained true -o $dest 2>&1 } |
+        Invoke-NativeCommand { & dotnet publish $proj -c $Configuration -f $Framework -r win-x64 --self-contained true -o $dest 2>&1 } |
             Out-File -LiteralPath $log
         if ($LASTEXITCODE -ne 0) {
             Write-Host (Get-Content -LiteralPath $log -Tail 40 | Out-String)

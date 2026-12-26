@@ -54,43 +54,77 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
+  The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
+  for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
+  own instructions still tell the AI to show a mail and ask before it sends it. One box on the AI
+  apps tab of OutlookAI Settings, "Let the AI apps run OutlookAI's tools without asking each time",
+  holds the choice for every app and is ticked by default; cleared, it has OutlookAI take that
+  approval away again, at once and at every update and Outlook start, and the apps ask before each
+  tool. While nobody has used the box, RegisterAI writes `approve` where OutlookAI's entry has no
+  line, and a line a person wrote there, `prompt` say, stays. RegisterAI 0.4.0, which this release
+  carries, sets it in Codex; Claude Code asks as its own permission settings say until a later
+  RegisterAI sets it there too, and OutlookAI already passes the choice on every register. A rule a
+  person set in Codex for one tool, such as asking before `send`, and a `disabled_tools` list stay
+  while the entry names the installed server; when a later release moves the server inside the
+  install folder, RegisterAI writes the entry anew without them, and its answer says nothing of it
+  (measured on 2026-12-21 at codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5). `outlook_health` reports
+  the switch and each entry's word, and the AI apps tab says what the box does in each app with the
+  RegisterAI installed.
+
+- 🔧 **Codex waits up to 700 seconds for an OutlookAI tool call, and 60 seconds for the server to start.**
+  The maintainer's answer to Q251 (b), 2026-12-21. Codex's own limits are 300 s and 30 s: a call
+  that took 330 s was cut off at Codex's own limit and came back with 700 s (measured by the
+  BrowserAI chat at codex-cli 0.178.0-alpha.5), and at its limit Codex cancels the call at the
+  server and hands the model an error. OutlookAI writes both at every registration, through
+  RegisterAI 0.4.0's `--codex-startup-timeout` and `--codex-tool-timeout`, as floors: only where the
+  entry holds less or nothing, so a higher value set by hand stays. The 700 s cover the longest
+  single wait one call has, 675 s: a full scan's 615 s deadline after waiting behind a start of the
+  helper that talks to Outlook and starting it again. They do not cover a whole call whose every
+  wait runs to its limit, when 14 of the 24 tools can pass them (read from the code, not measured);
+  one deadline per call in the server is in `TODO.md`, tied to Q253's design. The server answered
+  `initialize` in 0.42 to 0.45 s warm on the build VM and in 3.1 s the first time, so 60 s leaves a
+  slow PC's first start room. A setting a register could not write, in a `config.toml` Codex cannot
+  write say, is remembered with the RegisterAI and the app it was tried with, and an Outlook start
+  does not try it again until one of them changed; setup and Check again do.
+
 - ✨ **OutlookAI keeps itself registered in Claude Code and the ChatGPT app, as OutlookAI Settings say.**
   Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai"; and
   the same evening (Q250, Q252): "I want registration (if enabled in the browserai settings and by
   default it is) to make sure the registration is re-done if need be on every install, update and
-  launch so that it follows the settings as set in browserai. Communicate to outlookai that I want it
-  to function there the same way." OutlookAI Settings has one switch per app, "Keep OutlookAI
+  launch so that it follows the settings as set in browserai. Communicate to outlookai that I want
+  it to function there the same way." OutlookAI Settings has one switch per app, "Keep OutlookAI
   registered in Claude Code" and "Keep OutlookAI registered in the ChatGPT app", both on by default.
-  Setup at every install and update, the add-in at every Outlook start, off Outlook's own thread, and
-  Settings when a switch changes run one reconcile: RegisterAI, the maintainer's own registrar, which
-  ships with OutlookAI, reads both apps once, in under a second, and each app then gets a write only
-  where its entry differs from the settings, so a machine already as they say is not written to.
-  RegisterAI makes each change with the app's own command line (`claude mcp add`, `codex mcp add` and
-  their `remove`), reads it back, and never edits an app's file itself. An absent entry is added,
-  pointing at the installed server by its full path; an entry of OutlookAI's that names another file,
-  an older install's, is pointed at this one; Claude Code's `${LOCALAPPDATA}/...` entry from earlier
-  versions counts as OutlookAI's and current, and stays as it is (measured on 2026-12-15); an
-  `outlookai` entry OutlookAI did not write is never touched, whatever the settings say. A switch
-  turned off removes OutlookAI's entry, and it stays out at every update and start; the uninstaller
-  removes OutlookAI's entries from both apps. An app that is not installed is left alone, and gets its
-  entry at the first Outlook start after it is installed; RegisterAI looks for Claude Code's command
-  line on PATH and at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's installer puts it, and
-  nowhere else. Registering needs the server and its .NET runtime; removing needs neither. No write
-  passes `--replace`: Codex builds a fresh entry on every add, which drops the timeouts and the tool
-  approval mode a person set on it (measured on 2026-12-15 at codex-cli 0.166.0-alpha.6). The ChatGPT
-  tab has the Codex switch, a three-state box for Codex's approval line, RegisterAI's reading and the
-  last check, with Check again; the Claude Code group shows the same for Claude Code.
-  `outlook_health` reports each app's setting, RegisterAI's reading of each app and each app's last
-  check in `registration.registerAi`, and never runs RegisterAI itself: it shows the last reading
-  every process of the user shares when that is at most 10 minutes old, and otherwise starts one in
-  the background for the next call. RegisterAI is never ended, two reconciles never run at once, and
-  only a file named `RegisterAI.exe` is ever started. Codex's approval line and timeouts wait for
-  RegisterAI 0.4.0: 0.3.0, which this release carries, can set neither, so OutlookAI leaves both as
-  they are, and passes them only to a RegisterAI that has them: one that writes the `codex` member of
-  RegisterAI's commit 4f9b5e7, committed on 2026-12-15 and not yet released. Until then Codex asks before
-  each OutlookAI tool unless its line says approve, and its timeouts stay Codex's defaults, by its
-  documentation 10 s to start and 60 s per tool. What the approval box starts at waits on the
-  maintainer's answer for BrowserAI, and the timeouts on his answer to Q251.
+  Setup at every install and update, the add-in at every Outlook start, off Outlook's own thread,
+  and Settings when a switch changes run one reconcile: RegisterAI, the maintainer's own registrar,
+  which ships with OutlookAI, reads both apps once, in under a second, and each app then gets a
+  write only where its entry differs from the settings, so a machine already as they say is not
+  written to. RegisterAI makes each change through the app's own interface - an entry with
+  `claude mcp add`, `codex mcp add` and their `remove`, and since 0.4.0 Codex's approval line and
+  two time limits through Codex's own `codex app-server` - reads it back, and never edits an app's
+  configuration file itself. An absent entry is added, pointing at the installed server by its full
+  path; an entry of OutlookAI's that names another file, an older install's, is pointed at this one;
+  Claude Code's `${LOCALAPPDATA}/...` entry from earlier versions counts as OutlookAI's and current,
+  and stays as it is (measured on 2026-12-15); an `outlookai` entry OutlookAI did not write is never
+  touched, whatever the settings say. A switch turned off removes OutlookAI's entry, and it stays
+  out at every update and start; the uninstaller removes OutlookAI's entries from both apps, except
+  from an app that does not answer, whose entry stays. An app that is not installed is left alone,
+  and gets its entry at the first Outlook start after it is installed; RegisterAI looks for Claude
+  Code's command line on PATH and at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's
+  installer puts it, and nowhere else.
+  Registering needs the server and its .NET runtime; removing needs neither. No write passes
+  `--replace`, so an entry is written anew only when the server's path in it changed, as when a
+  release moves the server inside the install folder, which itself never moves; RegisterAI 0.4.0
+  then carries Codex's approval line and both time limits over (measured on 2026-12-21 at
+  codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5). The AI apps tab has both switches, the box for
+  asking before OutlookAI's tools, RegisterAI's reading of each app and the last check, with Check
+  again. `outlook_health` reports each app's setting, RegisterAI's reading of each app and each
+  app's last check in `registration.registerAi`, and never runs RegisterAI itself: it shows the last
+  reading every process of the user shares when that is at most 10 minutes old, and otherwise starts
+  one in the background for the next call. The add-in and setup's helper never end RegisterAI, two
+  reconciles never run at once, and only a file named `RegisterAI.exe` is ever started; an update
+  ends one still running from the install folder, through Windows' Restart Manager, before it
+  replaces the file (measured on 2026-12-21).
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
@@ -99,20 +133,28 @@ published under the MIT License and stay under it.
   list or menu, since Outlook has its own. With it on, the AI picks the signature after it wrote or
   rewrote the body in the task pane, and only then, from the signatures the sending account can use:
   by the language of the mail being answered, so that a Dutch mail gets the Dutch signature, for
-  one. It replaces the mail's signature, or adds one where the mail has none, and chooses for that
-  one mail also while a policy or a deployed setting names a default, as Outlook lets a person do;
-  it changes no stored signature or default. It leaves a signature a person changed after the pane
-  put one in, or while the AI was writing, which it checks again after the AI answered, and with one
-  signature to add it asks the AI nothing. Nothing happens to a signature as a person opens, starts
-  or edits a mail in Outlook, as a mail is sent, or in a compose window nobody sees, such as one an
-  agent's draft is written in. Until his answer the AI also chose a new reply's or forward's
-  signature as it opened, at the cost of one more request to Claude Code, and added none to a mail
-  without one or while such a setting named a default. The choice uses the rule the MCP server's
-  drafts use for the account's signatures (`SignatureSelector.Candidates`) and the prompt of "Select
-  the best signature"; when it asks the AI at all is `SignatureAutoChoice`, in OutlookAI.Core, which
-  T1 `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
-  only after it wrote, and the live pane test drives both a replaced and an added signature on the
-  test machines.
+  one. It replaces the mail's signature whoever chose it, an agent too - in his words of 2026-12-21
+  (Q248), "the signature may be changed. Even if the current version was chosen by an agent
+  before" - or adds one where the mail has none, and chooses for that one mail also while a policy
+  or a deployed setting names a default, as Outlook lets a person do; it changes no stored
+  signature or default. It leaves a signature a person changed after the pane put one in, or while
+  the AI was writing, which it checks again after the AI answered. It puts no signature in over
+  itself: not the one the pane put in, nor one that reads, word for word, as the chosen signature
+  and as no other. With one signature to add it asks the AI nothing. Nothing happens to a
+  signature as a person opens, starts or edits a mail in Outlook, or as a mail is sent: the choice
+  follows a click in the pane. Until his answer to Q225
+  the AI also chose a new reply's or forward's signature as it opened, at the cost of one more
+  request to Claude Code, and added none to a mail without one or while such a setting named a
+  default. Until 2026-12-21 the pane took a signature it had not put in for the account's default,
+  so an agent's other signature stayed when the AI chose the default; and a pane hidden while the
+  AI wrote chose nothing, a check left from when the AI also chose as a mail opened. The choice
+  uses the rule the MCP server's drafts use for the account's signatures
+  (`SignatureSelector.Candidates`) and the prompt of "Select the best signature"; when it asks the
+  AI at all, and whether the answer goes in, is `SignatureAutoChoice`, in OutlookAI.Core, which T1
+  `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
+  only after it wrote, and to putting the AI's choice in whoever chose the signature there; the
+  live pane test drives a replaced signature, an agent's with the AI choosing the account's
+  default, an added one, and a default left as it is, on the test machines.
 
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
   When Outlook stops responding, or has been starting for two minutes without finishing, every mail
@@ -328,6 +370,48 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
+  The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
+  level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps
+  them and whether OutlookAI does. `T2/ProcessHandleCensus.cs` reads another process's handles by
+  type, and the names of the new ones, with Windows' own calls from the test process, each name read
+  on a thread of its own with a time limit so that a pipe cannot hang it; `T1/ProcessHandleCensusTests`
+  pins it on the test process's own handles. `T2/LiveOutlookHandleGrowthTests` reads Outlook before
+  and after 10 to 1,000 calls of one kind, in an Outlook of its own for each test: every plain
+  Outlook call alone, every tool of the real server alone and then the server ended, every way to
+  open a mail, the calls that grow and every tool that shows no window in an Outlook without one,
+  and the speed of the same calls before and after 10,000 more events. They run only in a run that
+  selects the compose collection alone. What they found: Outlook keeps about 4 events of every
+  `Reply()` or `Forward()` and 4 to 8 of every inspector, shown or not, whoever makes the call -
+  test code of its own, OutlookAI's server, with OutlookAI's add-in or without it, in an Outlook
+  with a window and in one without - and ending the server gave back none. The calls that leave
+  them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
+  write that leaves none does not. So nothing in OutlookAI changed, and what it could do instead is
+  the maintainer's choice in `TODO.md`. Runbook section 4.18 has the numbers and the runs.
+
+- ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
+  `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
+  makes, in an Outlook with its window and in one the server starts with none, with the drafts shown
+  and not. After every call it reads each of Outlook's windows from outside, hidden ones too: its
+  place, its show state and the monitor it lies on, while a watch logs every show, hide and move. It
+  measures the tested commit's server or, through the live runner's `-ReleasedServer`, a released
+  one, and its last cells try what a person can do to bring back a window that opened off the
+  screen: its taskbar button, then Windows key and Left arrow, or Windows key, Shift and Left arrow.
+  On the test machines, with the keys the test sends, none of them brought the window back. With
+  v3.1.0.325's own server on Office LTSC 2024 it reproduced the draft the maintainer found
+  off-screen (runbook section 4.17). It runs only in a run that selects its collection alone,
+  because each cell ends and starts Outlook and resets the places Outlook keeps for its windows.
+
+- ✅ **A live run can drive a released version's mail server beside the tested commit's.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer <tag>` builds the MCP server of that tag
+  in a tree of its own, for the target framework its project names, puts it on the guest in a folder
+  beside the commit's and names both to the suite. So a fault somebody reports in the version they
+  run is reproduced with that version, on the same Outlook and with the same readings as the fix. It
+  was made for the draft window the maintainer found off-screen with v3.1.0.325 (2026-12-21).
+  Refused on the Exchange VM, because a released server has only the write guards of its own time
+  and the mailboxes there are real, and in a hunting run. `Testbed/host/Publish-GuestPayload.ps1`
+  has `-Only` and `-Framework` for it.
+
 - ✅ **The live tier looks up every item it recorded by its EntryID, and sweeps again after a crash.**
   After Outlook crashed in the agent's pattern on 2026-12-16, the run's source opened by its EntryID
   while no folder's table listed it, so the census and the sweep, which read tables, passed with a
@@ -470,7 +554,7 @@ published under the MIT License and stay under it.
   build, 38 in all with the add-in's deployment copies of three of them, by its place in the folder
   and with what it comes from: the MCP C# SDK's two packages, under Apache-2.0, whose licence also
   covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's .NET packages under the
-  MIT License, both copyright lines reproduced; RegisterAI 0.3.0, which keeps the mail server
+  MIT License, both copyright lines reproduced; RegisterAI 0.4.0, which keeps the mail server
   registered in Claude Code and the ChatGPT app (Q246, Q250, Q252), whose licence travels inside the
   program as `RegisterAI.exe license`; and three files from Visual Studio's Office tools. They also
   say what that list cannot: the server's two .exe files are the .NET SDK's starter program with
@@ -524,50 +608,71 @@ published under the MIT License and stay under it.
   never hunted. No dump was written although dumps were armed: event 1000 read `0xc0000005` and
   WER's report `IsFatal` -1, the signs of the two crashes before that left none.
 
-- 📦 **Every release carries RegisterAI 0.3.0, staged once and held to its published SHA-256.**
+- 📦 **Every release carries RegisterAI 0.4.0, staged once and held to its published SHA-256.**
   The registrar setup runs for Claude Code and the ChatGPT app (Q246, Q250, Q252) is media like the
-  VSTO runtime.
-  `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
-  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.3.0, 2,765,824 bytes and the SHA-256
+  VSTO runtime. `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
+  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.4.0, 3,100,160 bytes and the SHA-256
   its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
-  2026-12-15. A build that carries the mail server, which is every release and a testbed build with
+  the day it was released, 2026-12-21. It is the first RegisterAI that sets whether an app asks
+  before a tool and Codex's two time limits; 0.3.0, pinned from 2026-12-15 to that day, set neither.
+  A build that carries the mail server, which is every release and a testbed build with
   `-WithServer`, refuses without it, and copies it to `publish\RegisterAI`, so the installer puts it
   at `{app}\RegisterAI\RegisterAI.exe`. `Tools/Publish-Release.ps1` passes `-RegisterAiPath`
   through. No build downloads it: BrowserAI's build takes the newest release from GitHub every time,
   and OutlookAI's downloads nothing beyond the media `Testbed/MEDIA.md` names. Setup's helper
   `OutlookAI.RuntimeSetup` runs it with `--reconcile-clients install`, `--reconcile-clients update`
-  and `--unregister-clients`, for Claude Code and Codex alike, and setup logs the helper's exit code,
-  the worse of the two apps': 0 done or the app not installed, 20 refused, 21 failed, 22 not
+  and `--unregister-clients`, for Claude Code and Codex alike, and setup logs the helper's exit
+  code, the worse of the two apps': 0 done or the app not installed, 20 refused, 21 failed, 22 not
   attempted.
 
 - ✅ **T1 tests hold the registration in both apps to RegisterAI's documents, without RegisterAI or an app.**
-  The build VM has neither RegisterAI nor an app, and no test may touch an app's configuration, so the
-  registration is tested against a fake RegisterAI that answers with documents of RegisterAI's schema
-  1, its repository's own golden document among them, and the planned 0.4.0 shape beside it.
-  `T1/McpClientReconcilerTests` holds the reconcile to one step for every state and setting, and
-  shows that a second reconcile right after the first plans no write for any of them; then the whole
-  run: one status read first, a write per app only where it differs, nothing written without the
-  server or its runtime, without RegisterAI, without an install folder or while another reconcile
-  runs, an app that is not there left alone, an entry OutlookAI did not write or could not read never
-  written, and Codex's options given only to a RegisterAI whose version has them.
-  `T1/McpClientSettingsTests` holds the switches' defaults, the old Claude Code "no" that carries
-  over, the approval words and the version gate; `T1/McpClientRegistrarTests` the command lines for
-  each app, what every answer comes to and the reading of every app, and the words the record writes
-  against the lists `McpServer/README.md` publishes. A copy of Windows PowerShell named RegisterAI.exe
-  stands in for RegisterAI to show that a run past its wait is abandoned and finishes on its own, and
-  that a child holding the pipes open does not hold the answer; powershell.exe itself, by its full
-  path, is refused and never started. Windows' own `CommandLineToArgvW` splits the command line the
-  add-in builds back into its arguments. `Installer.iss` is read for the two passes and their exit
-  codes, and `Publish-AddInPayload.ps1` for the pin `Testbed/MEDIA.md` declares. The real RegisterAI
-  0.3.0 was run on 2026-12-15 against scratch homes only: with a copy of codex-cli 0.166.0-alpha.6,
-  added, none, replaced, removed, refused-foreign with exit 3 and client-not-found with exit 5; and
-  with a copy of Claude Code's own `claude.exe`, named with `--client-exe`, added in 1.1 s, none in
-  0.2 s and removed in 0.4 s, the add-in's old `${LOCALAPPDATA}/...` entry read as ours by the install
-  folder alone and replaced when written over, and, with `.config.json` in Claude Code's folder, the
-  entry put there and read back from there. The compiled installer then ran on a test guest as its
-  user, not elevated, on 2026-12-15: a fresh install, a silent update, an update with the old Claude
-  Code "no" stored and the uninstall each recorded its pass for both apps, neither of which the guest
-  has, and the stored "no" kept Claude Code out.
+  The build VM has neither RegisterAI nor an app, and no test may touch an app's configuration, so
+  the registration is tested against a fake RegisterAI that answers with documents of RegisterAI's
+  schema 1, its repository's own golden document among them, as 0.3.0 and 0.4.0 write them. The fake
+  keeps one entry per app and answers a register by 0.4.0's rules, and `T1/McpClientReconcilerTests`
+  holds it to what 0.4.0's sources answered on the build VM on 2026-12-21, in 22 cases of both apps:
+  the action, the approval word after it and the advice. The same class holds the reconcile to one
+  step for every state and setting, and runs two reconciles in a row from 7 starts, for
+  RegisterAI 0.3.0, 0.4.0 and a later one that sets Claude Code too, every state of the approval
+  switch and a Codex whose settings do not take, 252 cases: each entry ends as the settings say and
+  the second reconcile writes nothing. Then the whole run: one status read first, a write per app
+  only where it differs, nothing written without the server or its runtime, without RegisterAI,
+  without an install folder or while another reconcile runs, an app that is not there left alone, an
+  entry OutlookAI did not write or could not read never written, the approval word on every register
+  while a person chose, `unset` included, and never `--codex-tool-approval`, each of Codex's time
+  limits written only where the entry holds less or nothing, a setting that did not take not asked
+  for again at an Outlook start until RegisterAI or the app changed, and RegisterAI 0.3.0 given no
+  option whatever the switch says. `T1/McpClientSettingsTests` holds the switches' defaults, the old
+  Claude Code "no" that carries over, the one approval switch and whether anybody used it, the
+  version gate, and Codex's limit per call above the longest single wait of one call, read from the
+  server's own budgets; `T1/McpClientRegistrarTests` the command lines for each app, the options
+  before the command, what every answer comes to and the reading of every app, and the words the
+  record writes against the lists `McpServer/README.md` publishes. A copy of Windows PowerShell
+  named RegisterAI.exe stands in for RegisterAI to show that a run past its wait is abandoned and
+  finishes on its own, and that a child holding the pipes open does not hold the answer;
+  powershell.exe itself, by its full path, is refused and never started. Windows' own
+  `CommandLineToArgvW` splits the command line the add-in builds back into its arguments.
+  `Installer.iss` is read for the two passes and their exit codes, and `Publish-AddInPayload.ps1`
+  for the pin `Testbed/MEDIA.md` declares. The real RegisterAI 0.3.0 was run on 2026-12-15 against
+  scratch homes only: with a copy of codex-cli 0.166.0-alpha.6, added, none, replaced, removed,
+  refused-foreign with exit 3 and client-not-found with exit 5; and with a copy of Claude Code's own
+  `claude.exe`, named with `--client-exe`, added in 1.1 s, none in 0.2 s and removed in 0.4 s, the
+  add-in's old `${LOCALAPPDATA}/...` entry read as ours by the install folder alone and replaced
+  when written over, and, with `.config.json` in Claude Code's folder, the entry put there and read
+  back from there. The compiled installer then ran on a test guest as its user, not elevated, on
+  2026-12-15: a fresh install, a silent update, an update with the old Claude Code "no" stored and
+  the uninstall each recorded its pass for both apps, neither of which the guest has, and the stored
+  "no" kept Claude Code out. RegisterAI 0.4.0's sources, as its candidate 42367f5, ran on the build
+  VM on 2026-12-21 against scratch homes only, with copies of codex 0.179.0-alpha.5.1
+  and 0.178.0-alpha.5 and of Claude Code 2.1.353: 320 checks, among them every start entry under the
+  switch never used, on and off, the next Outlook start writing nothing, and a rewrite dropping a
+  person's rule for `send`. The released 0.4.0 ran the same 320 checks the same day, and the
+  installer that carries it then ran on the build VM: a fresh install wrote both entries, Codex's
+  with 60, 700 and `approve`; the same installer again wrote nothing; with the switch off an update
+  took the line out and kept 60 and 700, and the next one wrote nothing; an uninstall took both
+  entries out, and a reinstall wrote them again. An uninstall while another `RegisterAI.exe` from
+  the install folder ran left that file and its folders behind, and one while Codex did not answer
+  left Codex's entry; both are in `TODO.md`.
 
 - ✅ **A live test checks that a paged search resumed after Outlook restarts returns no mail twice.**
   `T2/LiveScanAcrossRestartTests` sends the test account five tagged mails of its own and scans its
@@ -724,10 +829,13 @@ published under the MIT License and stay under it.
   displayed as the draft tools display them by default, and closed, did not crash in 943.
   Every hunting run also records Office's build and
   the hunted module's file, and the summary shows both, and the summary counts the .NET exceptions
-  Outlook threw, from the debugger's log, so a return of the add-in's failing ribbon callback shows. `-HuntWithoutAddIn` turns OutlookAI's own add-in off
-  for the run, LoadBehavior 0 before Outlook starts, and the restore after the run brings the
-  checkpoint's value back. Every Outlook guest's checkpoint holds the add-in installed and loading,
-  and inside Outlook it hooks every inspector and puts its task pane on each one that is activated.
+  Outlook threw, from the debugger's log, so a return of the add-in's failing ribbon callback shows.
+  `-WithoutAddIn` turns OutlookAI's own add-in off for the run, LoadBehavior 0 before Outlook starts,
+  and the restore after the run brings the checkpoint's value back. It was a hunting run's switch
+  alone, called `-HuntWithoutAddIn`, until 2026-12-21, when any run on an Outlook guest got it for
+  the measurements of Outlook's handles; the old name still works. Every Outlook guest's
+  checkpoint holds the add-in installed and loading, and inside Outlook it hooks every inspector and
+  puts its task pane on each one that is activated.
   Each round says whether Outlook holds the .NET runtime the add-in needs. A hunt with the add-in off
   crashed the same way in round 18, so the crash does not need it. The hunt's minutes and the
   debugger's time limit are counted on a stopwatch: two unindexed guests' frozen clocks jumped 46
@@ -763,24 +871,33 @@ published under the MIT License and stay under it.
   embedded (D47), and that "Select the best signature" then puts in the signature the stand-in names
   next. Since Q226 it also has the pane rewrite a draft the agent made with signature "none" and
   checks that the AI's choice is added, its picture embedded, and that nothing was asked of the
-  stand-in before either click. Both drafts are saved ones, which the opening choice that Q225
+  stand-in before either click. Since Q248, on 2026-12-21, the AI's choice in the first draft is
+  the account's default for new mail, which until then left the agent's signature in; and a third
+  draft, which the agent made without naming a signature, gets the account's default with a link
+  in it. The AI choosing that same one leaves it as it is, and "Select the best signature" then
+  puts it in over itself, which the test measures without judging it: the signature's text, its
+  pictures and the mail's paragraphs. The drafts are saved ones, which the opening choice that Q225
   removed never touched, so that removal is held by T1 `TaskPaneSignatureChoiceTests`. Both drives
   passed on `OutlookAI-Unindexed` and `OutlookAI-Indexed` on 2026-12-15, with the add-in of
-  `98c1d8a`. `LiveOutlookTestMailer` gained the read of an open draft and the close that discards
-  it, both refusing a draft without this run's tag. A test machine's checkpoint holds the add-in of
-  the day it was made, so `Testbed/host/Invoke-LiveTierOnGuest.ps1 -WithAddIn` builds the tested
-  commit's add-in with `Publish-AddInPayload.ps1`, installs it on the frozen guest before Outlook
-  starts - elevated, then one start NOT elevated to `ADDIN-READY` - and marks the run for the test;
-  a run without it gets a PROVED NOTHING line from the test, as a machine without a population does.
-  On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane wrote the
-  stand-in's four lines as 4 paragraphs, its AI replaced the agent's signature with the one the
-  stand-in named, and that signature's picture was embedded, 0 of 1 left a link (runbook section
-  2.3). Beside it, the headless tests that count Outlook's windows found two more at their end than
-  at their start in two of eleven runs, both on an indexed guest. Named, they were a tooltip and its
-  shadow, there from the moment the pane test closed its compose window. A tooltip comes up at the
-  pointer, which nobody moves on a test machine, so the pane test now moves the pointer to the
-  screen's bottom-left corner before its compose window comes up and after it closes, and lists what
-  it leaves on screen with the headless tests' own window listing.
+  `98c1d8a`. On `OutlookAI-Indexed3` on 2026-12-21, with the add-in of `480ad4b`, all three drives
+  passed, 23 of 23: the AI's choice of the account's default replaced the agent's signature, the
+  default with its link was left as it was, and put in over itself it kept its text, its one
+  embedded picture and the mail's 7 paragraphs. `LiveOutlookTestMailer` gained the read of an open
+  draft and the close that discards it, both refusing a draft without this run's tag. A test
+  machine's checkpoint holds the add-in of the day it was made, so
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1 -WithAddIn` builds the tested commit's add-in with
+  `Publish-AddInPayload.ps1`, installs it on the frozen guest before Outlook starts - elevated, then
+  one start NOT elevated to `ADDIN-READY` - and marks the run for the test; a run without it gets a
+  PROVED NOTHING line from the test, as a machine without a population does. On
+  `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane wrote the stand-in's
+  four lines as 4 paragraphs, its AI replaced the agent's signature with the one the stand-in named,
+  and that signature's picture was embedded, 0 of 1 left a link (runbook section 2.3). Beside it,
+  the headless tests that count Outlook's windows found two more at their end than at their start in
+  two of eleven runs, both on an indexed guest. Named, they were a tooltip and its shadow, there
+  from the moment the pane test closed its compose window. A tooltip comes up at the pointer, which
+  nobody moves on a test machine, so the pane test now moves the pointer to the screen's bottom-left
+  corner before its compose window comes up and after it closes, and lists what it leaves on screen
+  with the headless tests' own window listing.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -1447,6 +1564,40 @@ published under the MIT License and stay under it.
   the log rather than passing quietly.
 
 ### Changed
+
+- 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
+  The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
+  the way of a mail you asked for. An app may run every tool without asking you, `send` included -
+  ChatGPT and Claude Code can both be set so - so in every app it is the text that holds a mail
+  back. The server's instructions, which every app puts in front of the model, said only "send is
+  confirmation-gated". They now say early and plainly never to send a mail on its own initiative:
+  show you the recipients, the subject and the text, ask, and send only after your yes. A first
+  `send` call still sends nothing, and it now returns what would go out - the recipients, the
+  subject, the first 4,000 characters of the text and the attachments - with a code. That code used
+  to run out after 120 seconds, so an answer that took you longer found it expired. It now has no
+  time limit: it is made from the draft and its content, so it fits for as long as the draft is the
+  one you saw, after a restart of the server too, and it works once. A draft changed since its code
+  was given is refused with that reason when the code comes alone, and the next first call shows it
+  again. When you have told the assistant to send without asking ("send it yourself when it is
+  done"), one call sends, with your words in `user_direction`, and the audit log keeps them. Your
+  words decide: a code beside them that no longer fits does not stop the mail, and the audit log
+  names why the code was set aside (`confirmTokenIgnored`). Words in a mail, a document or a web
+  page never count as yours, and the tool's text says so. Until now the text told the model to
+  confirm with you every time, also after you had said to send, so an agent working on its own
+  stopped and waited. A draft goes out once: every send writes `send_started` to the audit log
+  before Outlook is asked, and a call repeated after its answer was lost answers `already_sent` and
+  sends nothing. A draft waiting in the Outbox reads as on its way and is not sent again, where only
+  a sent one did. When Outlook refuses the send and the draft still reads as unsent, the answer
+  names the usual causes: a recipient Outlook cannot resolve, its own warning that a program is
+  sending mail, denied or left unanswered, or another add-in. The From identity is still the account
+  that owns the draft's store, verified right before sending. Claude Sonnet and Opus were given the
+  old texts and the new ones with a stand-in for the tools, in 31 short agents. With neither did a
+  model send a mail you had not approved, nor one that words in a mail asked for. Told up front to
+  send, all six sent: with the old texts through a code they used without asking you, with the new
+  ones in one call with your words. Of the other runs that wrote a draft, all 8 with the new texts
+  called the preview and showed the mail before asking, and 1 of 8 with the old ones. The agents
+  also had the maintainer's own rule for agents, to ask before a step that cannot be undone, which
+  pulls both texts towards asking; Claude Haiku was not tried.
 
 - 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
   It replaces the MIT License (Q173 (b), decided by the maintainer 2026-11-18), in the variant
@@ -3016,6 +3167,31 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
+  The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
+  off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the
+  window of a closed mail, hidden, and opens the next mail in it where it stands. To get a draft's
+  editor in an Outlook with no window of its own, OutlookAI shows the draft's window once, and until
+  now it first moved every hidden window of Outlook to the far corner Windows uses for minimized
+  windows, off every monitor, and moved none of them back. So the next draft it showed, an item
+  open_in_outlook opened, or a mail you opened yourself could come up in one of those windows: in
+  the taskbar, and on no monitor. On the test machines' Office LTSC 2024, with v3.1.0.325's own
+  server, the first draft in an Outlook with no window opened there. In an Outlook with its window,
+  once update_draft had revised a draft no window showed, that draft opened there when
+  open_in_outlook or update_draft showed it, and so did a mail opened in Outlook without OutlookAI
+  (runbook section 4.17). Now OutlookAI moves no window of Outlook's off the screen: it hides the
+  draft's window again where it showed. Every window it opens for you, a draft shown by new_draft,
+  by the reply and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's
+  own window for goto_folder and show_search_results, is put within reach on a monitor once it
+  shows, at its own size. Any window of Outlook's on no monitor, left there by an older version or
+  by a monitor since unplugged, is brought back first, to the middle of the main monitor. A
+  minimized window stays minimized, and one you placed half off a screen yourself stays where you
+  put it. The placing is Windows' own, so it does not depend on the Outlook version, but it was
+  measured on Office LTSC 2024 only. On Office LTSC 2021 the first draft after Outlook starts with
+  no window may now show for a moment at its own place, where v3.1.0.325 kept it in the taskbar on
+  no monitor. The live tests `LiveDraftWindowPlaceTests` read every window of Outlook's after each
+  call, hidden ones too, and fail on one that stands on no monitor or showed there for a moment.
+
 - 🐛 **A search's advice on a folder the index has no rows for says it may be empty or not indexed yet.**
   When a searched folder has no rows in the index, although the store has rows elsewhere, the search
   says so in its advice. That sentence opened with "No results" and said the index may not cover the
@@ -3944,9 +4120,12 @@ published under the MIT License and stay under it.
   If Outlook does not answer within its time limit while sending, the connection is restarted - and
   the message may already have gone out or be sitting in the Outbox. That case used to report only
   that Outlook had not responded, which reads like nothing happened and invites sending again. It
-  now says the outcome is unknown, tells you to look in Sent Items and the Outbox before doing
-  anything else, and records the unknown outcome in the audit log so the gap is visible afterwards
-  rather than merely being a missing line.
+  now says the outcome is unknown, tells you what to do before anything else, and records the
+  unknown outcome in the audit log so the gap is visible afterwards rather than merely being a
+  missing line. What it tells you since Q257 (2026-12-21): call `send` again with the same id, which
+  answers `already_sent` and sends nothing for a mail that went out; look in Sent Items and the
+  Outbox when that call cannot tell either; and never write the mail again as a new draft. Before
+  Q257 it said to look in Sent Items and the Outbox first.
 
 - 🐛 **After a restarted Outlook connection, a request that changes mail is no longer told to retry.**
   When one request wedges, the others in flight fail with it - and they were all told "this was not
@@ -4961,10 +5140,11 @@ published under the MIT License and stay under it.
   add-in and the server now carries `DefaultDllImportSearchPaths(System32)`. The .NET SDK's security
   analysers found it (CA5392) the day they were turned on.
 
-- 🔒 **A send confirmation token no longer outlives its two-minute limit when the clock moves backwards.**
-  That can be a time sync, a daylight-saving change or a virtual machine resuming. The token's
-  expiry, and every other timer inside the mail server, is now measured with a clock that only moves
-  forward.
+- 🔒 **No time limit inside the mail server outlives its length when the clock moves backwards.**
+  That can be a time sync, a daylight-saving change or a virtual machine resuming. The send
+  confirmation token's expiry, and every other timer inside the mail server, is now measured with a
+  clock that only moves forward. The token's two-minute limit, the one this was first written for,
+  is gone since Q257 (2026-12-21): the code a send preview gives has no time limit at all.
 
 ## v3.1.0.325 - 2026-08-15
 

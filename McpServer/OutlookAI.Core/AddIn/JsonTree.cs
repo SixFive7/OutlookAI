@@ -121,6 +121,12 @@ namespace OutlookAI.Core.AddIn
             return null;
         }
 
+        /// <summary>The member <paramref name="name"/> when it is a number, whole or not, else null.</summary>
+        public static double? Number(object? value, string name)
+        {
+            return Member(value, name) as double?;
+        }
+
         /// <summary>The member <paramref name="name"/> when it is an array, else an empty list.</summary>
         public static IReadOnlyList<object?> Items(object? value, string name)
         {

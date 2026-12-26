@@ -191,9 +191,9 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What RegisterAI reads one app to hold under OutlookAI's name.</summary>
     public sealed class McpClientReading
     {
-        public McpClientReading(string client, string state, string? command, string? resolvesTo, string? clientPath, string? config, string? error, IReadOnlyList<string> adviceCodes, string? codexToolApproval = null)
+        public McpClientReading(string client, string state, string? command, string? resolvesTo, string? clientPath, string? config, string? error, IReadOnlyList<string> adviceCodes, string? toolApproval = null)
         {
-            CodexToolApproval = codexToolApproval;
+            ToolApproval = toolApproval;
             Client = client;
             State = state;
             Command = command;
@@ -222,17 +222,21 @@ namespace OutlookAI.Core.AddIn
 
         public IReadOnlyList<string> AdviceCodes { get; }
 
-        /// <summary>Codex's approval line on an own entry, from a RegisterAI that reads it; null otherwise, and when the line is absent.</summary>
-        public string? CodexToolApproval { get; }
+        /// <summary>
+        /// Whether the app asks before the entry's tools, in RegisterAI's word - <c>approve</c>, another word as
+        /// it stands, <c>none</c> for no line - or null where RegisterAI says nothing of it
+        /// (<see cref="RegisterAiEntry.ToolApproval"/>).
+        /// </summary>
+        public string? ToolApproval { get; }
     }
 
     /// <summary>One <c>status</c> run of RegisterAI: every app's reading, or why there is none.</summary>
     public sealed class McpClientStatusReading
     {
-        public McpClientStatusReading(string registerAi, bool answered, string? problem, IReadOnlyList<McpClientReading> readings, string? version = null, bool takesCodexOptions = false)
+        public McpClientStatusReading(string registerAi, bool answered, string? problem, IReadOnlyList<McpClientReading> readings, string? version = null, bool takesOptions = false)
         {
             Version = version;
-            TakesCodexOptions = takesCodexOptions;
+            TakesOptions = takesOptions;
             RegisterAi = registerAi;
             Answered = answered;
             Problem = problem;
@@ -245,8 +249,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The version it gave for itself, or null.</summary>
         public string? Version { get; }
 
-        /// <summary>Whether that RegisterAI takes Codex's approval line and timeouts (<see cref="RegisterAiCodexOptions.TakenBy"/>).</summary>
-        public bool TakesCodexOptions { get; }
+        /// <summary>Whether that RegisterAI takes the options beside the entry (<see cref="RegisterAiOptions.TakenBy"/>).</summary>
+        public bool TakesOptions { get; }
 
         /// <summary>Whether it answered. When it did not, nothing is known about any app - which is not "nothing registered".</summary>
         public bool Answered { get; }
@@ -362,18 +366,18 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// <c>register</c> for one app, at user scope, naming the installed server; for Codex with the
-        /// <paramref name="codexOptions"/> a RegisterAI that takes them is given (<see cref="RegisterAiCodexOptions"/>).
+        /// <c>register</c> for one app, at user scope, naming the installed server, with the
+        /// <paramref name="options"/> a RegisterAI that takes them is given (<see cref="RegisterAiOptions"/>).
         /// </summary>
-        public static List<string> RegisterArguments(string client, string installDir, IReadOnlyList<string>? codexOptions = null)
+        public static List<string> RegisterArguments(string client, string installDir, IReadOnlyList<string>? options = null)
         {
             var arguments = new List<string>
             {
                 "register", "--name", ServerName, "--client", client, "--scope", "user", "--owned-root", installDir,
                 "--timeout", PassTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
             };
-            if (client == McpClients.Codex && codexOptions != null)
-                arguments.AddRange(codexOptions);
+            if (options != null)
+                arguments.AddRange(options);
             arguments.Add("--");
             arguments.Add(ServerPathUnder(installDir));
             return arguments;
@@ -444,10 +448,10 @@ namespace OutlookAI.Core.AddIn
                     result.Config,
                     result.Error,
                     result.Advice.Select(a => a.Code).ToList(),
-                    result.Before.Codex?.ToolApproval));
+                    result.Before.ToolApproval));
             }
 
-            return new McpClientStatusReading(executable, true, null, readings, document.Version, RegisterAiCodexOptions.TakenBy(document));
+            return new McpClientStatusReading(executable, true, null, readings, document.Version, RegisterAiOptions.TakenBy(document));
         }
 
         /// <summary>One sentence about one app's reading, for OutlookAI Settings.</summary>
@@ -491,7 +495,7 @@ namespace OutlookAI.Core.AddIn
                         app + "'s entry for OutlookAI named '" + (result.Before.Command ?? "<none>") + "', which is gone or is not this install's mail server; "
                         + "it now points at '" + server + "'. " + NewSessionNote(client) + settingsNote,
                         result.After.Command ?? server, result.ClientPath, utc);
-                case RegisterAiCodexOptions.UpdatedAction:
+                case RegisterAiOptions.UpdatedAction:
                     return new McpClientPassReport(pass, McpClientOutcome.SettingsUpdated, result.Action,
                         app + "'s entry for OutlookAI was already this install's; only its settings were brought to OutlookAI Settings'. " + NewSessionNote(client) + settingsNote,
                         result.After.Command ?? result.Before.Command ?? server, result.ClientPath, utc);
@@ -603,7 +607,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>RegisterAI's advice that a Codex setting did not take, as a sentence, or nothing.</summary>
         private static string SettingsNotSet(RegisterAiResult result)
         {
-            RegisterAiAdvice? advice = result.Advice.FirstOrDefault(a => a.Code == RegisterAiCodexOptions.SettingsNotSetAdvice);
+            RegisterAiAdvice? advice = result.Advice.FirstOrDefault(a => a.Code == RegisterAiOptions.SettingsNotSetAdvice);
             return advice == null ? "" : " " + (string.IsNullOrWhiteSpace(advice.Text) ? "A Codex setting did not take; the entry itself stands." : advice.Text.Trim());
         }
 

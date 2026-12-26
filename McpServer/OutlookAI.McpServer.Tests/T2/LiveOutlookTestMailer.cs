@@ -926,7 +926,7 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Appends text to the BODY of one draft this run created (Phase-5 negative test:
-    /// a modified draft must invalidate its send confirm-token). Refuses unless the
+    /// a modified draft must no longer fit its send confirm code). Refuses unless the
     /// item's subject carries BOTH the tag and <paramref name="uniqueMarker"/> (S3
     /// double-match - only artifacts of this run are ever touched) and the item is
     /// still unsent. Saves the draft after the change.
@@ -4927,8 +4927,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// <see cref="ReadDraftLook"/> with the editor had through the product's promotion,
-    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - parked off screen, activated, hidden
-    /// (B0: 40 of 40 in a windowed Outlook).
+    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - activated, and hidden again
+    /// (B0: 40 of 40 in a windowed Outlook, when the promotion still parked the window off screen first).
     /// <para>
     /// PROMOTED ON PURPOSE, for <c>LiveDraftTests</c>' one test of the promoted read: the product promotes the first
     /// draft of every Outlook that has no window, and this keeps that route exercised where the readers no longer take
@@ -5014,9 +5014,10 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// What a tagged draft's OPEN compose window holds now (Q168 (b), the task pane tests): the window's
     /// handle, the draft and signature regions as <see cref="ComposeDocument"/> reads them - the code the
-    /// add-in and the server share - the paragraphs of the draft region, and the pictures in the signature
-    /// region and how many of them are still links to a file (D47). Null when no open window shows it.
-    /// Read only: nothing is saved, closed or changed.
+    /// add-in and the server share - the paragraphs of the draft region, the pictures in the signature
+    /// region and how many of them are still links to a file (D47), and the paragraphs and pictures of the
+    /// whole mail, which tell a signature put in twice or a picture left behind. Null when no open window
+    /// shows it. Read only: nothing is saved, closed or changed.
     /// </summary>
     public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -5047,13 +5048,27 @@ public static class LiveOutlookTestMailer
             }
 
             (int pictures, int linked) = CountSignaturePictures(document);
-            return new OpenDraftReading(
-                window,
-                ComposeDocument.ReadDraftText(document),
-                ComposeDocument.ReadSignatureText(document),
-                paragraphs,
-                pictures,
-                linked);
+            object? allParagraphs = null;
+            object? allPictures = null;
+            try
+            {
+                allParagraphs = ((dynamic)document).Paragraphs;
+                allPictures = ((dynamic)document).InlineShapes;
+                return new OpenDraftReading(
+                    window,
+                    ComposeDocument.ReadDraftText(document),
+                    ComposeDocument.ReadSignatureText(document),
+                    paragraphs,
+                    pictures,
+                    linked,
+                    (int)((dynamic)allParagraphs!).Count,
+                    (int)((dynamic)allPictures!).Count);
+            }
+            finally
+            {
+                Release(allPictures);
+                Release(allParagraphs);
+            }
         }));
     }
 
@@ -5397,4 +5412,11 @@ public sealed record TestFolderChange(
 
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(
-    IntPtr Window, string DraftText, string SignatureText, int DraftParagraphs, int SignaturePictures, int SignaturePicturesLinked);
+    IntPtr Window,
+    string DraftText,
+    string SignatureText,
+    int DraftParagraphs,
+    int SignaturePictures,
+    int SignaturePicturesLinked,
+    int MailParagraphs,
+    int MailPictures);

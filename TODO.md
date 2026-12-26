@@ -1,35 +1,119 @@
 # TODO
 
-- [ ] **Move to the RegisterAI release that sets Codex's approval line and timeouts (planned as 0.4.0),
-  once it is out.** OutlookAI registers itself in Claude Code and the ChatGPT app as OutlookAI Settings
-  say (Q246, Q250, Q252), and RegisterAI 0.3.0, which it carries, cannot set Codex's
-  `default_tools_approval_mode` or its timeouts. The seam is `RegisterAiCodexOptions` in
-  `McpServer/OutlookAI.Core/AddIn/McpClientSettings.cs`: the options go only to a RegisterAI whose
-  version has them, and only for a value that is set. When the coordinating chat names the release:
-  1. Stage it and move the pin in `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md` to
-     its version, length and the SHA-256 its own `SHA256SUMS` lists.
-  2. Check the release against RegisterAI's commit 4f9b5e7, whose shape the seam and the fake in
-     `McpServer/OutlookAI.McpServer.Tests/Support/RegisterAiFake.cs` follow: the option names, the
-     `codex` member's fields, the action `updated` and the advice `codex-settings-not-set`.
-  3. The approval line: RegisterAI 0.4.0 writes `approve` itself where Codex's entry has no line, for
-     every program it registers (the maintainer's answer to BrowserAI's question 231, 2026-12-21), so
-     OutlookAI leaves the option out until a person has used the switch on its ChatGPT tab. The two
-     timeouts come from his answer to Q251 (b), the same day: 60 s to start, and per tool a value above
-     the longest call OutlookAI can make, 700 s as asked; a timeout is left out where the entry already
-     holds that value or more (`QUESTIONS.md` decision log).
-  4. Run the scratch measurement with the real release and a copy of codex-cli, as on 2026-12-15, and
-     a guest probe of setup's passes.
+- [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
+  and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
+  2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
+  answer to BrowserAI's question 232 (b), 2026-12-21, wants every tool of every server RegisterAI registers
+  run without asking in every app: *"again, for every tool from every mcp on every harness for every llm
+  registerd by RegisterAI."* What the next release is meant to add, and OutlookAI then takes up:
+  1. Claude Code's approval, `mcp__outlookai__*` in the person's own Claude Code settings: OutlookAI
+     already passes `--tool-approval` on every register while a person has used the switch, and reads the
+     `toolApproval` member, so a release that sets it there needs the pin in
+     `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md`, the texts that say Claude Code follows
+     its own permission settings (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`, the AI apps tab),
+     and the measurement of 2026-12-21 again. That release writes the line into the person's own Claude
+     Code settings itself, for which Claude Code has no command (BrowserAI's question 232 (b), in
+     `AGENTS.md`'s RegisterAI exception), so the texts that say RegisterAI never edits an app's
+     configuration file itself change with it: the registration entry in `CHANGELOG.md` while it is
+     unreleased, and a new entry once it is, `README.md`'s "Registered for you" paragraph, the first
+     paragraph of "Registration follows OutlookAI Settings" in `McpServer/README.md`, and
+     `Testbed/MEDIA.md`'s RegisterAI section.
+  2. Approvals at project scope, and then the project button: **Add to a specific project...** writes
+     `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`); it goes through RegisterAI once
+     RegisterAI sets the approval there.
+  3. A person's rule for one tool kept across a rewrite, with an advice that names what it could not keep.
+     Until then: a rule set by hand in Codex for one OutlookAI tool - `approval_mode = "prompt"` under
+     `[mcp_servers.outlookai.tools.send]`, say - and a `disabled_tools` list stay through every
+     registration while the entry names the installed server. RegisterAI 0.4.0 writes the entry anew
+     only when the command it names changed, that is when a release moves the server inside the install
+     folder (`{localappdata}\OutlookAI\Setup`, which itself does not move); the new entry then has neither,
+     and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
+     nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
+  4. What OutlookAI's own code changes with it, read from the code at `edb31a07` against the contract of
+     that release's candidate `5125db9` on 2026-12-21, nothing run: `NewSessionNote` adds "a session
+     already open does not see the change" to Claude Code's `updated` text, where under that release a
+     running session takes the new rule at its next turn; `SettingsNotSet` reads only
+     `codex-settings-not-set`, so Claude Code's `claude-settings-not-set` never reaches the report;
+     `ApprovalWords` shows Claude Code's `deny` as "It asks as set by hand"; and the AI apps tab's
+     sentence that a rule set for one tool lasts only until the server moves
+     (`TaskPane/SettingsDialog.ChatGpt.cs`) stops being true with the rewrite in place, as do point 3 and
+     the security entry in `CHANGELOG.md`. The tab's Claude Code note already switches once `toolApproval`
+     carries a word.
+  5. Before a build with it runs on the maintainer's workstation, tell him that its registration writes
+     `mcp__outlookai__*` into his own Claude Code settings.
 
-- [ ] **A draft an agent has finished opens off-screen on the maintainer's PC: reproduce it, then fix
-  it** (reported 2026-12-21, with his answer to Q223; `QUESTIONS.md` decision log). The window has its
-  taskbar button and has to be moved back by hand. He runs 3.1.0.325 on Office LTSC 2021. Read in the
-  code, not seen happening: `ComposeSurface.PromoteForWordEditor` moves every invisible Outlook window
-  to (-32000,-32000) before `Activate()` and moves none of them back. 3.1.0.325 did that on every
-  `update_draft`; master does it only while Outlook shows no window, once per Outlook process. Wanted:
-  every window a promotion moved goes back, and any window OutlookAI opens for a person is on a
-  visible monitor by construction, so that it holds on Outlook 2021 too. His word the same morning: no
-  window that has a taskbar button may stand off-screen, not for a moment, so the parking itself goes.
-  Stream N.
+- [ ] **A RegisterAI.exe still running at uninstall stays behind with its folders, and nothing removes it
+  later.** Measured on the build VM on 2026-12-21, with the installer that carries RegisterAI 0.4.0: while
+  a second `RegisterAI.exe` from `{app}\RegisterAI` ran - the trial's own, a status with `--timeout 150`
+  against a Codex that never answers, where one the add-in or OutlookAI Settings starts ends within its
+  30 s - the uninstaller's unregister ran and said done, and the uninstall ended 0 in 1.9 s, but the
+  running file could not be deleted. Its log, with the user's folder written as `{localappdata}`:
+  ```
+  Deleting file: {localappdata}\OutlookAI\Setup\RegisterAI\RegisterAI.exe
+  Failed to delete the file; it may be in use (5).
+  Deleting directory: {localappdata}\OutlookAI\Setup\RegisterAI
+  Failed to delete directory (32). Will retry later.
+  Deleting directory: {localappdata}\OutlookAI\Setup
+  Failed to delete directory (145). Will retry later.
+  Deleting directory: {localappdata}\OutlookAI
+  Failed to delete directory (145). Will retry later.
+  Uninstallation process succeeded.
+  Removed all? No
+  ```
+  The file was still there once that RegisterAI had ended, and nothing was scheduled to remove it:
+  `PendingFileRenameOperations` was empty before and after. The next install wrote the pinned file over
+  it and registered both apps as usual. But the first install's log creates `{app}\RegisterAI` and the
+  later installs' logs do not, and Inno Setup removes only the folders an install created: the two
+  uninstalls after it, one with nothing running, each left `{app}\RegisterAI`, empty, and `{app}` around
+  it. Setup stops the mail servers that run from `{app}` before it installs (`StopRunningMcpServers`),
+  and the uninstaller does nothing of the kind for RegisterAI; an update, by contrast, ended a running
+  RegisterAI through Windows' Restart Manager (`CloseApplications=yes`), with exit 0xC000013A, the code
+  of a console program ended by Ctrl+C, before it replaced the file. Ways out: the uninstaller waits until
+  no RegisterAI.exe from `{app}\RegisterAI` runs, which OutlookAI's own runs reach within 30 s; it ends
+  them, as an update already does; or setup removes those two folders whenever they are empty. A related
+  leftover, the same day: an uninstall while Codex did not answer stopped reading Codex when RegisterAI's
+  10 s for a status ran out, and, as designed - OutlookAI changes nothing it could not read - Codex's
+  entry stayed, naming the server the uninstall had just removed; nothing takes it out later either.
+  After that uninstall, one of the trial's stand-in `codex.exe` processes still ran once every RegisterAI
+  had ended. Traced the same day (run `20261221-155306-setup-passes-traced-edb31a072514`): it was the
+  client of the RegisterAI the update's Restart Manager ended, and it still ran 22 s later, through the
+  uninstall, until the trial stopped it. A RegisterAI that ran out its own time instead - 150 s for the
+  trial's status, 10 s for the uninstall's - stopped its `codex.exe` before it ended itself: RegisterAI
+  0.4.0 ends a client only from its own code, and nothing ends one when RegisterAI is ended from
+  outside. Decided on the maintainer's behalf on 2026-12-21, from BrowserAI's measurement that a
+  RegisterAI ended inside the call that starts a client leaves that client suspended for good (10 of
+  10): setup ends no RegisterAI either, which also closes the one way a client was seen to outlive its
+  RegisterAI. At uninstall and at update it waits, up to 60 s, for every `RegisterAI.exe` from
+  `{app}\RegisterAI` to end before it removes or replaces a file, in place of Restart Manager ending it;
+  past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
+  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
+
+- [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
+  an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
+  `McpClientDefaults.CodexToolTimeoutSeconds`), and at its limit cancels the call at the server and hands
+  the model an error (RegisterAI's README). 700 s covers the longest single wait one call has - a full
+  scan's 615 s deadline after waiting behind a start of the helper that talks to Outlook and starting it
+  again, 675 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
+  on 2026-12-21, not measured: with every wait at its limit 14 of the 24 tools can pass 700 s, the worst
+  `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index; and
+  one fallback path of the index, the ADO one, has no limit of its own. Wanted: one deadline per call,
+  about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
+  takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
+  start and the start lock out of it, each index statement the smaller of 60 s and the rest, the scan's and
+  the sweep's work budgets cut at their start, and `move_mail` and `archive_mail` handed the rest. Not
+  checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
+  model's retry then does. Tied to Q253's design, which sets the scan's own deadline; T1
+  `McpClientSettingsTests` fails when one of those budgets passes 700 s.
+
+- [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
+  while landing the licence files (2026-12-21). `Get-UnnoticedPayloadFiles` in
+  `Testbed/host/Publish-AddInPayload.ps1` refuses a program file of another maker that
+  `THIRD-PARTY-NOTICES.txt` does not name by its place in OutlookAI's folder, and reads no version. So a
+  version bump of a bundled package - ModelContextProtocol, Microsoft.Extensions.AI.Abstractions, the
+  Microsoft.Extensions.* packages - builds with the old version still in the list. Only RegisterAI's line
+  is held to its version, by that script's self-test against `$RegisterAiVersion`. Wanted: the build
+  reads each listed package's version from what it restored (`project.assets.json`) and refuses a list
+  that names another.
 
 - [ ] **A full scan reads the store itself, on every store, and a scan that outlasts a client's time
   limit still ends well** (Q253 (a), decided by the maintainer 2026-12-21; `Docs/completeness-gaps.md`,
@@ -42,17 +126,25 @@
   background job (an MCP task) in Claude Code and in the ChatGPT app's agent, and whether Outlook stops
   answering during a scan; then Q253 goes back to him. Stream K2.
 
-- [ ] **`send` is guarded by instructions and never by something mechanical** (Q257, answered by the
-  maintainer 2026-12-21; `QUESTIONS.md` decision log). The server's instructions and the tool's text tell
-  the model to show the mail and ask the user first. Where the user has already told it to send by itself,
-  one call sends: no code, no clock, no approval. Today every first call is refused with a one-time code
-  that runs out after 120 s, and the text asks for a confirmation every time. Stream T.
+- [ ] **Decide whether `send` refuses a draft that lies in Deleted Items, which it would send
+  today** (found 2026-12-21 by stream T, beside Q257; read in the code, not tried on a guest).
+  `send` asks only whether the item reads as sent or submitted (`ReadsSentOrSubmitted` in
+  `McpServer/OutlookAI.Core/Com/OutlookComSession.cs`), never which folder holds it, so an unsent
+  draft moved to Deleted Items still reads as a draft to send: one `discard_draft` put there, whose
+  answer gives its new EntryID, or one the user deleted in Outlook. `update_draft` and
+  `discard_draft` refuse an item outside a Drafts folder (`not_in_drafts_folder`). Wanted: the
+  decision and, if `send` is to refuse such a draft, a live test that one in Deleted Items sends
+  nothing.
 
-- [ ] **With the automatic choice ticked, the pane's AI puts in the signature it picked, also when that is
-  the account's default** (Q248, decided 2026-12-21; `QUESTIONS.md` decision log). The pane takes any
-  signature it did not put in itself for the account's default, so when an agent chose another one and the
-  AI picks the default, nothing changes and the agent's stays. `IsOnScreen()` in `TaskPane/AITaskPane.cs`,
-  which only spared agents' drafts, goes too. Stream L.
+- [ ] **Measure what reading the whole audit log costs every `send` call** (found 2026-12-21 by
+  stream T, beside Q257; not measured). Since Q257 every `send` call, the preview included, asks the
+  audit log what earlier calls did with the draft (`SendHistory.Latest`), and `AuditLogReader.Read`
+  parses every line of the file from its start, once more when the draft's 32 newest send steps hold
+  no `send` line. Nothing in OutlookAI rotates `audit.log`: it grows until a person renames it, as
+  on 2026-10-03 at 8,883,282 bytes (`Docs/overnight-review-2026-10-03.md`). Wanted: the time one
+  read takes on a log of that size and of ten times it, and, if that matters, a read from the end of
+  the file. A rotation would hide an earlier send from the check that keeps a draft from going out
+  twice.
 
 - [ ] **Take the personal data out of the public history (Q183 to Q196): rewrite the history at a
   quiet point and force-push.**
@@ -250,22 +342,39 @@
   back: the runner now fetches and reads every dump. Directions: (1) wait for one; (2) run the compose
   classes in a loop on the indexed guest until one appears or 30 runs pass clean. Recommended: (1).
 
-- [ ] **Find out why Outlook's handle count grows by 12 to 17 with each of the product's calls and never
-  levels off** (stream K2, 2026-12-16; runbook 4.15, its Handles bullet; Q256 (a), decided by the
-  maintainer 2026-12-21: find the cause, and fix it if it is OutlookAI's. Stream H). One hour of the agent's
-  pattern on `OutlookAI-Indexed`, run 20261216-012636-indexed-13c229da7e7a - 4,865 calls, no
-  inspector open at any reading - took OUTLOOK.EXE from 2,729 handles to 63,583 and its private
-  bytes from 98 to 216 MB, and 100 calls that took 49 s at the start took 100 s at the end, although
-  each leg's sweep emptied Deleted Items. Every arm grew that way: 12.3 to 12.6 handles a call
-  without a display, 13.3 to 13.5 with the update inserting the signature again, 16.2 to 17.0 with
-  each draft displayed, 14.8 to 15.7 with the reply's window kept open through the update, whether
-  the product displayed it or `open_in_outlook` opened it, about 18.5 with each draft read directly
-  after, and 14.8 in the control with the read and no signature (2,523 to 31,028 over 1,931 calls on
-  `OutlookAI-Unindexed3`). Not looked into. Directions: (1) a leg of each tool alone - `reply_draft`, `forward_draft`, `update_draft` -
-  to find the call that keeps them; (2) the same pattern with OutlookAI's add-in off
-  (`-HuntWithoutAddIn`), to see whether the add-in keeps them or the server's calls do; (3) the
-  handles by type at a leg's start and end, read by the test's own process through Windows'
-  `NtQuerySystemInformation`. Recommended: (1) and (2), one hunting run each.
+- [ ] **Decide what OutlookAI does about the events Outlook keeps of every reply, forward and
+  compose** (question 256 (a), stream H, 2026-12-21; runbook 4.18). Outlook keeps about 4 events of
+  every `Reply()` or `Forward()` and 4 to 8 of every inspector, shown or not, whoever makes the
+  call: ending OutlookAI's server gave back none of them, and without OutlookAI's add-in every call
+  left the same. So `reply_draft`, `replyall_draft` and `forward_draft` leave about 12 events in
+  Outlook, `new_draft` and `update_draft` of the text about 8 and a shown reply about 17, until
+  Outlook ends, with a window and without one, and searches, reads and folder lists leave none, but
+  for a search of one folder through Outlook, 1.40 a call in an Outlook without a window. The calls
+  that leave events get slower as the events grow: over 10,000 more, a saved reply went from about
+  40 to about 80 ms and an unsaved one rose by about a third, in two runs, while a write that
+  leaves none stayed at 9 to 13 ms; a fit of the hunt's hour-long run puts a draft at 474 ms with
+  5,000 handles and 1,000 ms with 60,000. Directions: (1) leave it - Outlook gives them all back
+  when the user exits it, when Windows restarts, and, without a window, when the last OutlookAI
+  session ends and closes the pin; (2) end an idle Outlook without a window that OutlookAI's pin
+  holds once its handles pass a bound, so that the next call starts it again - each time a cold
+  start, the one promotion of a new Outlook's first draft, which shows the compose window for a
+  moment and takes the foreground, and one more chance at the start-up race of the hang of
+  2026-11-15; (3) compose drafts without an inspector, by the HTML splice the product keeps as its
+  fallback - a reply about 4 instead of 12 and a compose about none instead of 8, as estimated from
+  test code, but with no signature, and drafts no longer laid out by Word, which Q208 B kept;
+  Q223's research covers the same ground; (4) make replies and forwards with `CreateItem` instead
+  of `Reply()` and `Forward()` - a third less, and OutlookAI then doing what Outlook does in a
+  reply. Recommended: (1).
+
+- [ ] **Find out whether the add-in's pane leaves window objects in Outlook with each draft shown**
+  (stream H, 2026-12-21; runbook 4.18). A saved reply displayed and closed 20 times in a row left
+  21.8 USER objects and 6.7 GDI objects a time with OutlookAI's add-in, on both Outlook guests, and
+  5.0 and 1.8 without it, on the unindexed one, still there a minute later; the add-in puts its pane
+  on every compose window it sees activated and removes it at the close. Measured with the add-in
+  build the guests' frozen checkpoints hold, not this branch's. Windows lets a process hold 10,000
+  of each. Not measured: whether they are freed later, and which objects they are. Directions: (1) a
+  leg of 200 drafts shown, read an hour apart, with and without the add-in; (2) the same with the
+  pane's control disposed at the window's close. Recommended: (1).
 
 - [ ] **Find out why `LiveMoveArchiveTests.MoveChain` could not resolve the hub's new Archive folder
   on a guest that was not restarted** (seen once, 2026-10-03, `OutlookAI-Indexed`; `QUESTIONS.md`
@@ -441,6 +550,57 @@
   which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
   or with a Word that OutlookAI starts itself.
 
+- [ ] **update_draft with `display` on, on a draft whose window is open, ends an Outlook started with no
+  window, and still answers `displayed: true`** (found 2026-12-21 beside stream N3's part 1, on Office
+  LTSC 2024 only; runbook section 4.17). To revise the draft the tool closes that window, Outlook's last
+  visible one, and Outlook ends; the window the tool then shows again lives 196 to 543 ms and goes with
+  the process. A person's close of that window ends Outlook too, and that is decided: OutlookAI honours
+  the Quit Office LTSC 2024 raises then, so that File > Exit works (D117,
+  `Docs/overnight-review-2026-10-03.md`). Escape in the draft's window is such a close: once,
+  `20261221-074546-indexed-3a5e5877314f` line 43, the key sent by the test. The tool's own close is not
+  a person's. Seen in 5 of 5 such calls, each line a `Q149-ATTEMPT` record of the step "update_draft
+  shown" whose `tool` says `displayed=True` and whose `frames` hold no draft:
+  release 3.1.0.325 on `OutlookAI-Indexed3`, `20261221-071557-indexed-bd26ef531148` line 276 and
+  `20261221-074546-indexed-3a5e5877314f` line 151, a new Outlook already running 2.5 s later; the
+  commit before the fix on `OutlookAI-Indexed`, `20261221-072729-indexed-762cb367cca5` line 41; the fix
+  on `OutlookAI-Indexed`, `20261221-092758-indexed-163bead03bbe` line 221 and
+  `20261221-120611-indexed-1afeb5d7ce3e` line 41. With the commit's own server no Outlook ran 2.5 s
+  later, and the next call met one starting (the next item). The lines are of each run's
+  `results\<guest>\console.txt`, in UTF-16, kept in `.work\stream-n3-draft-windows\guest-live-runs\<run>\`
+  of the maintainer's checkout. Whether the revision itself was saved was not read back; the draft
+  still resolved by its id at the next call. Two ways to fix it: revise the open window in place,
+  without closing it; or see that Outlook ended, and say so instead of `displayed: true`.
+
+- [ ] **update_draft answers "Outlook is starting up" as an unknown outcome, where new_draft and
+  list_accounts answer it as `OutlookStarting`** (found 2026-12-21 beside stream N3's part 1). The COM
+  host's liveness gate refuses a call before anything is sent to Outlook
+  (`ComHostSupervisor.GateOutlookLiveness`, read in the code), and the tool layer answers its
+  `ComHostStartingException` as `OutlookStarting`, outcome `unchanged`, with `retryAfterSeconds`:
+  new_draft did, in `20261221-070755-indexed-abd837eb31bb` line 224, and list_accounts in
+  `20261221-092758-indexed-163bead03bbe` lines 219 and 276, asked again by a test that retried only
+  `OutlookStarting`, both on `OutlookAI-Indexed`. In update_draft the catch-all at about
+  `McpServer/OutlookAI.Core/Services/MailService.cs:5622` wraps it first, so the agent reads
+  `OperationFailed`, outcome `unknown`, "WHETHER IT WAS APPLIED IS UNKNOWN ... RE-ISSUE THIS EXACT
+  CALL", with the starting message in its last sentence: `20261221-072729-indexed-762cb367cca5` lines
+  43 and 103, `20261221-074546-indexed-3a5e5877314f` line 206 and `20261221-092758-indexed-163bead03bbe`
+  lines 223 and 284, all with the commit's own server; the consoles are kept as the item above says.
+  The advice works: asked again once, the call went through (`20261221-120611-indexed-1afeb5d7ce3e` line
+  43). But an agent that waits on `OutlookStarting` does not see it. The same catch-all wraps the gate's other refusals, `OutlookNotRespondingException` and
+  `ComHostUnresponsiveException` (read in the code, not seen). Direction: let them through before the
+  catch-all, settling an intent the call began and leaving one it resumed pending.
+  `ComHostStartingException` and `ComHostUnresponsiveException` are declared in `OutlookAI.ComHost`,
+  which Core does not reference, so they, or a base of theirs, move into Core first, where
+  `OutlookNotRespondingException` already is. The measurement's own retry on the exception's words,
+  `StartingFor` in `T2/LiveWindowPlaceMeasurementTests.cs`, then goes.
+
+- [ ] **A first look that fails in `OpenedWindows` can move a window the person placed half off a
+  screen** (found 2026-12-21 in stream N3's part 1, by reading the code). When Windows will not say
+  which of Outlook's frames show, `BringBackStranded` returns an empty set rather than "unknown", so
+  `Open` and `Raise` take every frame shown after the call for one the call opened, and move it within
+  reach when its title bar is not; a frame that was already shown is meant to move only when it stands
+  on no monitor. Return null for "unknown", and judge every frame then as one already shown, as
+  `SelectMoves` does when it is given null.
+
 - [ ] **Measure which store-hash input - and which name - a cached Exchange store is filed under
   (Q113 (b)), then remove the one open exception.** Every store that is not Exchange is now matched to
   the search index by its own name AND hash, never by a guess (Q113 (a), `McpServer/README.md`
@@ -580,13 +740,6 @@
         option and Exchange retention tags can both remove the item, and neither is visible from
         this codebase. The message says to look in Deleted Items, which is right in either case;
         what is unknown is how often looking will find anything.
-  - [ ] **`send` catches `TimeoutException` only** - noted by the audit and NOT part of the defect
-        it was auditing, so deliberately left alone in that pass. A child that dies for any other
-        reason raises `ComHostUnavailableException`, which is not a `TimeoutException`, so that
-        path is saved by `ComHostSupervisor.DescribeInterruption` instead. The outcome is right by
-        a different route rather than by this `catch`, which means the send path's own
-        `send_outcome_unknown` audit line is NOT written for it. Worth widening the filter, or at
-        least writing down that the audit line is conditional on which way the child died.
   - [ ] **`SendUsingAccount` is written to the user's draft before the identity readback and is
         never restored.** The "Nothing was sent" claims stay true, and the messages now SAY the pin
         may have been rewritten (rows 9 and 10) - but saying so is a smaller fix than restoring it.

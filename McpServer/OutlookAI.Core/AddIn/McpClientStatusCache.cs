@@ -18,6 +18,16 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Forgets the reading, after a write that may have changed what an app holds.</summary>
         void Forget();
+
+        /// <summary>
+        /// The entry in <paramref name="client"/> as it read when a register last left one of its settings as
+        /// it was, or null when the last one took. An Outlook start does not make the same register again
+        /// (<see cref="McpClientReconciler"/>).
+        /// </summary>
+        string? ReadNotTaken(string client);
+
+        /// <summary>Keeps that for <paramref name="client"/>, or with null forgets it.</summary>
+        void WriteNotTaken(string client, string? entry);
     }
 
     /// <summary>
@@ -46,7 +56,7 @@ namespace OutlookAI.Core.AddIn
                     string? problem = Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
                     string registerAi = key.GetValue(AddInServerContract.McpClientsStatusRegisterAiValueName) as string ?? "";
                     string? version = Blank(key.GetValue(AddInServerContract.McpClientsStatusVersionValueName) as string);
-                    bool takes = key.GetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName) is int o && o != 0;
+                    bool takes = key.GetValue(AddInServerContract.McpClientsStatusTakesOptionsValueName) is int o && o != 0;
                     var readings = new List<McpClientReading>();
                     foreach (string client in McpClients.All)
                     {
@@ -101,7 +111,7 @@ namespace OutlookAI.Core.AddIn
                             c.SetValue(AddInServerContract.McpClientStatusClientPathValueName, r?.ClientPath ?? "", RegistryValueKind.String);
                             c.SetValue(AddInServerContract.McpClientStatusErrorValueName, r?.Error ?? "", RegistryValueKind.String);
                             c.SetValue(AddInServerContract.McpClientStatusAdviceValueName, r == null ? "" : string.Join(";", r.AdviceCodes), RegistryValueKind.String);
-                            c.SetValue(AddInServerContract.McpClientStatusToolApprovalValueName, r?.CodexToolApproval ?? "", RegistryValueKind.String);
+                            c.SetValue(AddInServerContract.McpClientStatusToolApprovalValueName, r?.ToolApproval ?? "", RegistryValueKind.String);
                         }
                     }
 
@@ -109,7 +119,7 @@ namespace OutlookAI.Core.AddIn
                     key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusRegisterAiValueName, reading.RegisterAi ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusVersionValueName, reading.Version ?? "", RegistryValueKind.String);
-                    key.SetValue(AddInServerContract.McpClientsStatusTakesCodexOptionsValueName, reading.TakesCodexOptions ? 1 : 0, RegistryValueKind.DWord);
+                    key.SetValue(AddInServerContract.McpClientsStatusTakesOptionsValueName, reading.TakesOptions ? 1 : 0, RegistryValueKind.DWord);
                     // Last, so a reader that comes between the writes finds the older time, not a mix.
                     key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,
                         DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
@@ -143,6 +153,39 @@ namespace OutlookAI.Core.AddIn
             catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 System.Diagnostics.Debug.WriteLine("MCP client status invalidate: " + ex.Message);
+            }
+        }
+
+        /// <inheritdoc/>
+        public string? ReadNotTaken(string client)
+        {
+            try
+            {
+                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath + "\\" + client))
+                    return Blank(key?.GetValue(AddInServerContract.McpClientSettingsNotTakenValueName) as string);
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
+        public void WriteNotTaken(string client, string? entry)
+        {
+            try
+            {
+                using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(AddInServerContract.McpClientsKeyPath + "\\" + client))
+                {
+                    if (entry == null)
+                        key?.DeleteValue(AddInServerContract.McpClientSettingsNotTakenValueName, throwOnMissingValue: false);
+                    else
+                        key?.SetValue(AddInServerContract.McpClientSettingsNotTakenValueName, entry, RegistryValueKind.String);
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine("MCP client settings not taken: " + ex.Message);
             }
         }
 

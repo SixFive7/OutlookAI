@@ -182,9 +182,26 @@
     started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. A frozen-clock
     guest only. Adds about three minutes.
 
+.PARAMETER WithoutAddIn
+    Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
+    (LoadBehavior 3), off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook of the run
+    loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks
+    every inspector and puts its task pane on each one that is activated, so this is what tells its share of a
+    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so, and
+    each round of a hunting run says whether OUTLOOK.EXE has the .NET runtime the add-in needs. Until 2026-12-21
+    a hunting run's alone and called -HuntWithoutAddIn, which still works.
+
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
     of the main checkout, else its Redist\vstor_redist.exe.
+
+.PARAMETER ReleasedServer
+    A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
+    for the target framework that tree names, put on the guest in its own folder, and named to the suite in
+    OUTLOOKAI_LIVE_RELEASED_SERVER - so a test can drive the server a user reports a fault in, on the same Outlook as
+    the tested commit's (T2 LiveWindowPlaceMeasurementTests, 2026-12-21). Every other test keeps to the tested
+    commit's. Not with -HuntFirstChance, and never on the Exchange VM: a released server has only the write guards of
+    its own time.
 
 .PARAMETER ProveCrashDumps
     After arming the crash dumps, proves them once in the run's own conditions - session 1, NOT
@@ -306,13 +323,6 @@
     the runtime's rundown, which names every method each .NET process has compiled - and tracerpt's XML of both is
     fetched into results\<guest>\clr-events.xml. Windows' own logman and tracerpt; nothing is installed.
 
-.PARAMETER HuntWithoutAddIn
-    With -HuntFirstChance: OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and
-    loading (LoadBehavior 3), is turned off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook
-    of the run loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it
-    hooks every inspector and puts its task pane on each one that is activated. A frozen-clock Outlook guest only, and
-    refused with -WithAddIn. Each round of the suite says whether OUTLOOK.EXE has the .NET runtime the add-in needs.
-
 .PARAMETER SignatureSettings
     GroupPolicy (Q200 (a)), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for
     replies only) or NoSetting (the control - the hub's own defaults and no setting): makes that
@@ -364,7 +374,6 @@ param(
     [Parameter(ParameterSetName = 'Run')] [int] $HuntMinutes = 60,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('Legs', 'LegsOtherFolder', 'ProductLoop', 'OtherFolder', 'NoWindow', 'NoFormPage', 'BareCreators', 'PersonTyping', 'ColdStarts', 'AgentLoop')] [string] $HuntVariant = 'Legs',
     [Parameter(ParameterSetName = 'Run')] [int] $HuntLegMinutes = 10,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntWithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('', 'new', 'layout', 'signature', 'source')] [string] $HuntAblate = '',
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTraceClr,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntPromoteAfter,
@@ -379,7 +388,9 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $HuntTypeEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
+    [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
+    [Parameter(ParameterSetName = 'Run')] [string] $ReleasedServer = '',
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('ExpandString', 'String')] [string] $SignatureValueKind = 'ExpandString',
     [Parameter(ParameterSetName = 'Run')] [switch] $SignatureDialog,
@@ -465,7 +476,7 @@ $HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
 # -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
 $ClrTraceSession = 'OutlookAIHuntClr'
 $HuntLoopLeg = '&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveHuntDerivedDraftTests'
-# -HuntWithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
+# -WithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
 $AddInRegistryKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 # The -SignatureSettings step (Q200 (a), Q201): the guest script that makes the setting before Outlook starts, the
 # variable that tells the suite which it made, and the one test such a run is narrowed to.
@@ -478,6 +489,12 @@ $SignatureDialogTest = "$($SignatureSettingsTest)_TheSignaturesDialog"
 # Its reading of Outlook's own Signatures dialog, in the guest task before the suite (Q156, 2026-11-18).
 $SignatureDialogScript = 'Measure-SignatureDialog.ps1'
 $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
+# -ReleasedServer: where the suite finds the released server's exe and which release it is
+# (T2/LiveWindowPlaceMeasurementTests reads both), and its folder on the guest, beside the tested commit's 'server'.
+$ReleasedServerVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER'
+$ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
+$ReleasedServerFolder = 'released-server'
+$ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
 $SignatureDialogReading = 'signature-dialog.json'
 # The SDK a run's commit installs when its guest lacks it, and the SDK its verification looks for:
 # Install-DotnetSdk.ps1 -Execute and -Verify, the commit's own copy, told all three below, so that
@@ -572,9 +589,9 @@ function Merge-CrashCount {
 # and its rounds and minutes are bounded, inside the run's own time limit. Pure.
 function Get-HuntRefusal {
     param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
+    if ($WithoutAddIn -and $WithAddIn) { return '-WithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
     if (-not $Hunt) {
         if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
-        if ($WithoutAddIn) { return "-HuntWithoutAddIn is a hunting run's: give -HuntFirstChance with it." }
         if ($ShowEach) { return "-HuntShowEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
         if ($Ablate) { return "-HuntAblate is a hunting run's: give -HuntFirstChance with it." }
         if ($TraceClr) { return "-HuntTraceClr is a hunting run's: give -HuntFirstChance with it." }
@@ -605,7 +622,6 @@ function Get-HuntRefusal {
     if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
     if ($ShowEach -and $Variant -eq 'ColdStarts') { return '-HuntShowEach shows a window before each draft: ColdStarts makes its drafts in an Outlook with no window.' }
     if ($ShowEach -and -not (Test-HuntLoopVariant $Variant)) { return '-HuntShowEach shows a window before each draft of a loop: give a -HuntVariant other than Legs and LegsOtherFolder, whose typed-text tests show their own.' }
-    if ($WithoutAddIn -and $WithAddIn) { return '-HuntWithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
     if ($Exchange) { return '-HuntFirstChance attaches a debugger to Outlook and writes its whole memory to a dump: never on the Exchange VM, whose Outlook holds a real mailbox.' }
     if ($Filter -or $FilterSuffix) { return '-HuntFirstChance runs its own tests, the ones the crashes of 2026-11-18 struck in: give no -Filter or -FilterSuffix.' }
     if ($SignatureSettings -or $SignatureDialog) { return '-HuntFirstChance and a signature step together are two runs: give one.' }
@@ -616,7 +632,7 @@ function Get-HuntRefusal {
     return ''
 }
 
-# The guest task that turns OutlookAI's add-in off for a -HuntWithoutAddIn run: LoadBehavior 0 under the key the
+# The guest task that turns OutlookAI's add-in off for a -WithoutAddIn run: LoadBehavior 0 under the key the
 # installer registers it under, read back - "ADDIN-OFF 0 (was 3)" - or "ADDIN-OFF none" when there is no such key,
 # which the run takes for a failure: every Outlook guest's checkpoint holds the add-in installed. Pure.
 function Get-AddInOffScript {
@@ -809,6 +825,30 @@ function Get-SignatureDialogLines {
     $log = "$GuestRunDir\signature-dialog.log"
     return "try { & '$GuestRoot\$SignatureDialogScript' -OutPath '$reading' *> '$log' } catch { [System.IO.File]::AppendAllText('$log', 'SIGNATURE-DIALOG-THREW: ' + `$_.Exception.Message) }`r`n" +
         "`$env:$SignatureDialogVariable = '$reading'`r`n"
+}
+
+# Why a run may not have a released server beside the tested commit's, or '' when it may (or when none was asked for).
+function Get-ReleasedServerRefusal {
+    param([string] $Released, [bool] $Exchange, [bool] $Hunt)
+    if (-not $Released) { return '' }
+    if ($Released -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$') { return "-ReleasedServer takes a tag or a commit, not '$Released'." }
+    if ($Exchange) { return '-ReleasedServer on the Exchange VM: a released server has only the write guards of its own time, and the mailboxes there are real.' }
+    if ($Hunt) { return '-ReleasedServer with -HuntFirstChance: the hunt runs its own tests, and none of them drives a released server.' }
+    return ''
+}
+
+# The lines that name the released server to the suite, or '' without one.
+function Get-ReleasedServerLines {
+    param([string] $Released, [string] $GuestRoot)
+    if (-not $Released) { return '' }
+    return "`$env:$ReleasedServerVariable = '$GuestRoot\$ReleasedServerFolder\OutlookAI.McpServer.exe'`r`n`$env:$ReleasedServerRefVariable = '$Released'`r`n"
+}
+
+# The one target framework a project file names, or '' - a released server is published for its own.
+function Get-TargetFramework([string] $ProjectText) {
+    $m = [regex]::Match($ProjectText, '<TargetFramework>\s*([^<;\s]+)\s*</TargetFramework>')
+    if (-not $m.Success) { return '' }
+    return $m.Groups[1].Value
 }
 
 # Why a run may not take the -SignatureSettings step, or '' when it may (or when it was not asked for). The step
@@ -1522,6 +1562,20 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the probe is a guest script' $true (Test-Path -LiteralPath (Join-Path $repo "Testbed\guest\$SignatureDialogScript"))
     Assert-SelfTestEqual 'the dialog is read before the suite starts' $true ($runner.LastIndexOf('$($dialogLines)Set-Location') -gt 0 -and $runner.LastIndexOf('$($dialogLines)Set-Location') -lt $runner.LastIndexOf('& dotnet test McpServer'))
     Assert-SelfTestEqual 'and its reading is fetched with the results' $true $runner.Contains("-Include '*.trx', 'console.txt', 'signature-dialog.*'")
+
+    Write-Host '== a released server beside the tested commit''s (-ReleasedServer, 2026-12-21) =='
+    Assert-SelfTestEqual 'no released server asked for, nothing refused and nothing told the suite' '|' "$(Get-ReleasedServerRefusal '' $true $true)|$(Get-ReleasedServerLines '' 'C:\G')"
+    Assert-SelfTestEqual 'a tag is taken on an Outlook guest' '' (Get-ReleasedServerRefusal 'v3.1.0.325' $false $false)
+    Assert-SelfTestEqual 'never on the Exchange VM' $true (Get-ReleasedServerRefusal 'v3.1.0.325' $true $false).Contains('mailboxes there are real')
+    Assert-SelfTestEqual 'nor in a hunt' $true (Get-ReleasedServerRefusal 'v3.1.0.325' $false $true).Contains('-HuntFirstChance')
+    Assert-SelfTestEqual 'and nothing that is not a ref reaches the guest''s script' $true (Get-ReleasedServerRefusal "v3'; calc" $false $false).Contains('a tag or a commit')
+    $releasedLines = Get-ReleasedServerLines 'v3.1.0.325' 'C:\G'
+    Assert-SelfTestEqual 'the suite is told where the released server is' $true $releasedLines.Contains("`$env:$ReleasedServerVariable = 'C:\G\$ReleasedServerFolder\OutlookAI.McpServer.exe'")
+    Assert-SelfTestEqual 'and which release it is' $true $releasedLines.Contains("`$env:$ReleasedServerRefVariable = 'v3.1.0.325'")
+    $releasedCs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.McpServer.Tests\T2\LiveWindowPlaceMeasurementTests.cs'))
+    Assert-SelfTestEqual 'the suite reads both from the variables this sets' $true ($releasedCs.Contains("`"$ReleasedServerVariable`"") -and $releasedCs.Contains("`"$ReleasedServerRefVariable`""))
+    Assert-SelfTestEqual 'a project''s own target framework is read' 'net10.0-windows' (Get-TargetFramework "<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup></Project>")
+    Assert-SelfTestEqual 'a project that names several, or none, gives none' '|' "$(Get-TargetFramework '<TargetFrameworks>net48;net10.0-windows</TargetFrameworks>')|$(Get-TargetFramework '<Project />')"
     $hostStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 3, 21, 0, 0), [DateTimeKind]::Utc)
     Assert-SelfTestEqual 'crash events are searched from the GUEST''s clock - a frozen guest''s is hours behind the host''s' '2026-10-03T14:50:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '2026-10-03T14:51:00.0000000Z' -HostRunStartUtc $hostStart)
     Assert-SelfTestEqual 'and from the host''s only when the guest''s could not be read' '2026-10-03T20:59:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '' -HostRunStartUtc $hostStart)
@@ -1980,9 +2034,11 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and a console with no such line is no record' $true ($null -eq (Read-HuntOffice 'nothing here'))
     $fcLog = "2026-10-03T17:51:48.931Z  pid 7248: attached`r`n2026-10-03T17:52:39.817Z  pid 7132: exited with 0x00000000; 90 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x2`r`n2026-10-03T18:03:14.298Z  pid 7248: detached; 12152 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x3 0xE0434352x893`r`n2026-10-03T18:03:14.298Z  watch ended`r`n"
     Assert-SelfTestEqual 'the summary counts the .NET exceptions every Outlook threw, from the debugger''s log' '893|0|0|none' "$(Get-HuntClrExceptionCount $fcLog)|$(Get-HuntClrExceptionCount ($fcLog -replace ' 0xE0434352x893', ''))|$(Get-HuntClrExceptionCount 'pid 1: exited with 0x00000000; 9 debug event(s); exceptions by code: none')|$(if ($null -eq (Get-HuntClrExceptionCount 'watch ended')) { 'none' })"
-    $addInSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'HuntWithoutAddIn' })
-    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -HuntWithoutAddIn is given' 'switch|True' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)"
-    Assert-SelfTestEqual '-HuntWithoutAddIn is a hunting run''s, and not one that installs the add-in' 'hunt|both' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $true $false) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })"
+    $addInSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'WithoutAddIn' })
+    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -WithoutAddIn is given, by that name or by its first' 'switch|True|HuntWithoutAddIn' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)|$(@($addInSwitch[0].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' })[0].PositionalArguments[0].Value)"
+    Assert-SelfTestEqual '-WithoutAddIn is any run''s, but not one that installs the add-in' '||both|both' "$(Get-HuntRefusal $false $false '' '&FullyQualifiedName~X' '' $false 20 60 120 'Legs' 10 $true $false)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $false)|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })"
+    Assert-SelfTestEqual 'a guest whose start is not frozen turns no add-in off: refused before the run, and thrown once the guest of a -Kind run is taken' @($true, $true) @($runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused'), $runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw'))
+    Assert-SelfTestEqual 'the summary says when the add-in was off, a hunting run''s in its own line' $true ($runCode.Contains('if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI''s own $huntAddIn") }'))
     $off = Get-AddInOffScript 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
     $err = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($off, [ref]$null, [ref]$err)
@@ -2195,14 +2251,16 @@ if (-not $Kind) {
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
 # The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
-if ($HuntWithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-HuntWithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
+if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithAddIn installs the add-in on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 # With -Kind the guest is taken later, and every guest of a kind starts from its frozen checkpoint; it is checked
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$HuntWithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
+$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$WithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
 if ($huntRefusal) { Stop-Refused $huntRefusal }
+$releasedRefusal = Get-ReleasedServerRefusal $ReleasedServer ([bool]$facts.Exchange) ([bool]$HuntFirstChance)
+if ($releasedRefusal) { Stop-Refused $releasedRefusal }
 # A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
 # the leg's suffix.
 $huntFilters = $null
@@ -2233,6 +2291,11 @@ if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK inst
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve '$Ref' to a commit in $repo - $sha" }
 $subject = (@(Invoke-NativeCommand { & git -C $repo log -1 --format=%s $sha 2>&1 }) | Out-String).Trim()
+$releasedSha = $null
+if ($ReleasedServer) {
+    $releasedSha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$ReleasedServer^{commit}" 2>&1 }) | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $releasedSha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve -ReleasedServer '$ReleasedServer' to a commit in $repo - $releasedSha" }
+}
 # Stream K2, question 9 (a): whether the commit under test has the artifact ledger, whose sweep by EntryID PROVEN then
 # takes, and a whole run must show (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged as before.
 Invoke-NativeCommand { & git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs" 2>&1 } | Out-Null
@@ -2276,6 +2339,7 @@ if ($startIsFrozen) { Say "  clock     FROZEN - '$Checkpoint' has time sync off:
 Say "  revision  $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $repo are NOT in this run - it tests the commit. Commit first to test them." }
 Say "  filter    $runFilter"
+if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
 if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs to sweep by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' }) - ledger $ledgerPath" }
 Say "  results   $runDir"
 
@@ -2308,6 +2372,7 @@ $suiteExit = $null
 $touched = $false
 $credential = $null
 $tree = Join-Path $runDir 'tree'
+$releasedTree = Join-Path $runDir 'released-tree'
 $guestRunDir = Join-Path $GuestRunsRoot $runId
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 
@@ -2511,6 +2576,18 @@ try {
             & (Join-Path $PSScriptRoot 'Publish-AddInPayload.ps1') -RepoRoot $tree -Ref HEAD -OutDir (Join-Path $runDir 'addin') -VstoRuntimePath $VstoRuntimePath *> (Join-Path $runDir 'publish-addin.log')
             if ($LASTEXITCODE -ne 0) { throw "Publish-AddInPayload.ps1 failed ($LASTEXITCODE) - publish-addin.log" }
         }
+        if ($ReleasedServer) {
+            # The released server a test drives beside the tested commit's: a tree of its own, published as that one is, for
+            # the framework its project names. Zipped under its own name, since both reach the guest in one folder.
+            Invoke-NativeCommand { & git -C $repo worktree add --detach $releasedTree $releasedSha 2>&1 } | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $ReleasedServer ($LASTEXITCODE)" }
+            $releasedFramework = Get-TargetFramework ([System.IO.File]::ReadAllText((Join-Path $releasedTree $ReleasedServerProject)))
+            if (-not $releasedFramework) { throw "$ReleasedServerProject of $ReleasedServer names no single target framework" }
+            # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+            & (Join-Path $PSScriptRoot 'Publish-GuestPayload.ps1') -RepoRoot $releasedTree -OutDir (Join-Path $runDir 'released') -Only McpServer -Framework $releasedFramework *> (Join-Path $runDir 'publish-released.log')
+            if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed for $ReleasedServer ($LASTEXITCODE) - publish-released.log" }
+            Move-Item -LiteralPath (Join-Path $runDir 'released\McpServer.zip') -Destination (Join-Path $runDir 'released\ReleasedServer.zip')
+        }
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') *> (Join-Path $runDir 'settings.log')
@@ -2625,6 +2702,7 @@ try {
         }
         $files = @((Join-Path $runDir 'payload\McpServer.zip'), (Join-Path $runDir 'payload\Tools.zip'), (Join-Path $runDir 'livetier\Source.zip'), (Join-Path $runDir 'livetier\NuGet.zip'), (Join-Path $runDir 'live-test-settings.json'))
         if ($WithAddIn) { $files += (Join-Path $runDir 'addin\AddIn.zip') }
+        if ($ReleasedServer) { $files += (Join-Path $runDir 'released\ReleasedServer.zip') }
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $files -Destination $GuestPayloadDir *> (Join-Path $runDir 'copy.log')
         if ($WithAddIn) {
@@ -2667,6 +2745,7 @@ Expand-Archive -LiteralPath '$GuestPayloadDir\Tools.zip' -DestinationPath '$Gues
 Expand-Archive -LiteralPath '$GuestPayloadDir\Source.zip' -DestinationPath '$GuestRoot\src' -Force
 Expand-Archive -LiteralPath '$GuestPayloadDir\NuGet.zip' -DestinationPath '$GuestRoot\nuget-offline' -Force
 if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; Expand-Archive -LiteralPath '$GuestPayloadDir\AddIn.zip' -DestinationPath '$GuestRoot\addin' -Force }
+if (Test-Path -LiteralPath '$GuestPayloadDir\ReleasedServer.zip') { if (Test-Path -LiteralPath '$GuestRoot\$ReleasedServerFolder') { Remove-Item -LiteralPath '$GuestRoot\$ReleasedServerFolder' -Recurse -Force }; Expand-Archive -LiteralPath '$GuestPayloadDir\ReleasedServer.zip' -DestinationPath '$GuestRoot\$ReleasedServerFolder' -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$GuestSettingsPath') | Out-Null
 Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '$GuestSettingsPath' -Force
 "SWAP-DONE settings `$((Get-FileHash '$GuestSettingsPath').Hash)"
@@ -2700,6 +2779,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     try {
         Use-Lease 30
         if ($WithAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithAddIn installs the add-in on a frozen-clock Outlook guest only' }
+        if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only' }
         if ($facts.Exchange) {
             if (-not $exchangeCarry) {
                 # A restored checkpoint: its .ost files are older than the server. Outlook quits, Windows
@@ -2779,12 +2859,12 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 if (-not $signatureSettingsState['set']) { throw "the signature setting $SignatureSettings was not made before Outlook started - guest\signature-settings.log" }
                 Say "signature  $SignatureSettings made before Outlook starts, its values $($SignatureValueKind): the setting, its test signatures and the hub's own defaults (guest\signature-settings.log)"
             }
-            if ($HuntWithoutAddIn) {
-                # The hunt without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
+            if ($WithoutAddIn) {
+                # A run without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
                 # Outlook runs in and before it starts, so no Outlook of the run loads it. The restore at REST puts the
                 # checkpoint's value back.
                 $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120
-                if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for the hunt - guest\addin-off.log' }
+                if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
                 $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
                 Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
             }
@@ -2815,6 +2895,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     $markerLines = ''
     if ($SignatureSettings) { $markerLines = "`$env:$SignatureSettingsVariable = '$SignatureSettings'`r`n" }
     $dialogLines = Get-SignatureDialogLines $SignatureSettings $GuestRoot $guestRunDir ([bool]$SignatureDialog)
+    $markerLines += Get-ReleasedServerLines $ReleasedServer $GuestRoot
     if ($facts.Exchange) {
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
         # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
@@ -2967,18 +3048,19 @@ finally {
         }
     }
     catch { Say "releasing the lease failed: $($_.Exception.Message)" }
-    if (Test-Path -LiteralPath $tree) {
-        Invoke-NativeCommand { & git -C $repo worktree remove --force $tree 2>&1 } | Out-Null
+    foreach ($buildTree in @($tree, $releasedTree)) {
+        if (-not (Test-Path -LiteralPath $buildTree)) { continue }
+        Invoke-NativeCommand { & git -C $repo worktree remove --force $buildTree 2>&1 } | Out-Null
         # Measured 2026-10-04: git unregisters the tree but leaves its directory - about 180 MB of build
         # output a run - on every run (and on every run of the agent before). What it left goes here.
-        if (Test-Path -LiteralPath $tree) {
-            Remove-Item -LiteralPath $tree -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $buildTree) {
+            Remove-Item -LiteralPath $buildTree -Recurse -Force -ErrorAction SilentlyContinue
             Invoke-NativeCommand { & git -C $repo worktree prune 2>&1 } | Out-Null
-            if (Test-Path -LiteralPath $tree) { Say "NOTE      the commit's build tree could not be deleted: $tree" }
+            if (Test-Path -LiteralPath $buildTree) { Say "NOTE      a build tree could not be deleted: $buildTree" }
         }
     }
     # The payloads are the commit's, rebuilt by any later run; only what the run found is kept.
-    foreach ($built in 'payload', 'livetier') {
+    foreach ($built in 'payload', 'livetier', 'released') {
         $path = Join-Path $runDir $built
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -2990,7 +3072,9 @@ $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
+$summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
+$summary['releasedServer'] = $(if ($ReleasedServer) { [ordered]@{ ref = $ReleasedServer; sha = $releasedSha } } else { $null })
 $summary['indexRoots'] = $indexRoots
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
 $summary['clockHold'] = $null
@@ -3014,6 +3098,7 @@ if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOu
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)
+if ($ReleasedServer) { $lines.Add("released   the server of $ReleasedServer ($($releasedSha.Substring(0, 12))), staged beside it") }
 if ($null -ne $trx) {
     $suiteLine = "suite      $($trx.Counts['total']) total: $($trx.Counts['passed']) passed, $($trx.Counts['failed']) failed, $($trx.Counts['skipped']) skipped"
     if ($trx.Counts['other'] -gt 0) { $suiteLine += ", $($trx.Counts['other']) other" }
@@ -3049,6 +3134,7 @@ if ($HuntFirstChance) {
     if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
 }
 $lines.Add((Format-OutlookStartLine $outlookStart))
+if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI's own $huntAddIn") }
 if ($null -ne $signatureSettingsState) { $lines.Add("signature  $($signatureSettingsState['scenario']), values $($signatureSettingsState['valueKind']), made before Outlook started: $(if ($signatureSettingsState['set']) { 'SET' } else { 'NOT SET' }) ($($signatureSettingsState['log']))") }
 if ($indexRoots) { $lines.Add("index      $indexRoots") }
 $lines.Add((Format-GuestClockSummary $guestClockRecords.ToArray()))
