@@ -9,6 +9,15 @@
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
   mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
 
+- [ ] **Before the next release: three things on a clean machine that nobody has seen work.** Left over from the
+  clean-machine test of August 2026, handed over 2026-12-26 by the chat that ran it. (1) The updater's own last step on
+  an installed copy: it has polled, downloaded and checked the installer, and then installs silently after Outlook
+  closes; the test stopped there, because the Outlook in that VM would not close. Every installed copy reaches the
+  next release through that step. (2) One request from the pane to the end on an installed build; a loopback stand-in for
+  Claude's service does, so no login goes into a test machine. (3) The OutlookAI group on Outlook's Home tab, with its
+  Settings button, right after an install. Done when a test machine with 3.1.0.325 updates itself to the release
+  candidate and shows (2) and (3).
+
 - [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
   RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
   pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
