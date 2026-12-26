@@ -659,7 +659,7 @@ namespace OutlookAI.Core.Services
                     {
                         Client = client,
                         Registered = settings.Wants(client),
-                        ToolApproval = client == McpClients.Codex ? settings.CodexToolApproval : null,
+                        ToolApproval = settings.ToolApprovalWord,
                     })
                     .ToList(),
             };
@@ -720,7 +720,7 @@ namespace OutlookAI.Core.Services
                         ClientPath = r.ClientPath,
                         Error = r.Error,
                         Advice = r.AdviceCodes.Count > 0 ? r.AdviceCodes : null,
-                        ToolApproval = r.CodexToolApproval,
+                        ToolApproval = r.ToolApproval,
                     })
                     .ToList();
             }

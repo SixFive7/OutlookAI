@@ -187,8 +187,9 @@
       * so is the helper that sets up the server's private .NET runtime, OutlookAI.RuntimeSetup,
         into publish\RuntimeSetup - for .NET Framework 4.8, because it runs before any .NET 11 is on
         the machine - and its executable must carry the version too (Q172, 2026-11-18);
-      * and RegisterAI, the maintainer's own registrar, which that helper runs to register the
-        server in the ChatGPT app's Codex (Q246, 2026-12-15), is copied into publish\RegisterAI from
+      * and RegisterAI, the maintainer's own registrar, which that helper, the add-in and OutlookAI
+        Settings run to keep the server registered in Claude Code and in Codex, the ChatGPT app's agent
+        (Q246, Q250, Q252, 2026-12-15), is copied into publish\RegisterAI from
         the staged media -RegisterAiPath names, held to its pinned SHA-256 and length first;
       * it stops at the UNSIGNED installer: no guest manifest, no AddIn.zip. Signing the installer
         and publishing it are Tools/Publish-Release.ps1's.
@@ -312,14 +313,15 @@ $VstoRuntimeBytes  = 41828424
 $VstoRuntimeSource = 'https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe'
 
 # RegisterAI, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as browserai"):
-# setup's helper runs it to register the mail server in the ChatGPT app's Codex. Staged media like the
+# setup's helper, the add-in and OutlookAI Settings run it to keep the mail server registered in Claude
+# Code and in Codex, the ChatGPT app's agent (Q250, Q252). Staged media like the
 # VSTO runtime - never downloaded by a build - at the version and SHA-256 its release's own SHA256SUMS
-# lists, which GitHub's asset digest and the file itself matched on 2026-12-15 (Testbed/MEDIA.md). A new
+# lists, which GitHub's asset digest and the file itself matched on 2026-12-21 (Testbed/MEDIA.md). A new
 # version is a deliberate edit of these four values from that release's SHA256SUMS.
-$RegisterAiVersion = '0.3.0'
-$RegisterAiSha256  = '4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D'
-$RegisterAiBytes   = 2765824
-$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.3.0/RegisterAI.exe'
+$RegisterAiVersion = '0.4.0'
+$RegisterAiSha256  = 'ABB2E0564E16D8103088AAF5A8E789A9FCCC48A1001B6FEEB2868D12FB731994'
+$RegisterAiBytes   = 3100160
+$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.4.0/RegisterAI.exe'
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
 # RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
 $RegisterAiPublishFolder = 'RegisterAI'
@@ -953,8 +955,9 @@ function Get-RegisterAiMediaProblem {
 NOT STAGED: $Path
 
 This is a PRECONDITION, not an artefact - nothing here produces it and nothing here downloads it.
-It is RegisterAI $RegisterAiVersion, the maintainer's own registrar, which setup runs to register the
-mail server in the ChatGPT app's Codex (Q246). Get it from
+It is RegisterAI $RegisterAiVersion, the maintainer's own registrar, which setup, the add-in and OutlookAI
+Settings run to keep the mail server registered in Claude Code and in Codex, the ChatGPT app's agent
+(Q246). Get it from
     $RegisterAiSource
 check it against the SHA256SUMS published beside it, put it there (or pass -RegisterAiPath), and
 re-run. Testbed/MEDIA.md declares it.
