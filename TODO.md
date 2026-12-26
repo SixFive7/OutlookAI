@@ -62,12 +62,6 @@
   the file. A rotation would hide an earlier send from the check that keeps a draft from going out
   twice.
 
-- [ ] **With the automatic choice ticked, the pane's AI puts in the signature it picked, also when that is
-  the account's default** (Q248, decided 2026-12-21; `QUESTIONS.md` decision log). The pane takes any
-  signature it did not put in itself for the account's default, so when an agent chose another one and the
-  AI picks the default, nothing changes and the agent's stays. `IsOnScreen()` in `TaskPane/AITaskPane.cs`,
-  which only spared agents' drafts, goes too. Stream L.
-
 - [ ] **Take the personal data out of the public history (Q183 to Q196): rewrite the history at a
   quiet point and force-push.**
   The audit of 2026-11-17 and the maintainer's answers are in QUESTIONS.md's decision log; the

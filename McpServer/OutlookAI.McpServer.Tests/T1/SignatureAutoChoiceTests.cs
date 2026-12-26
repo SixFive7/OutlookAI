@@ -1,14 +1,15 @@
+using System.Text;
 using OutlookAI.Core.AddIn;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's own signature choice (Q158, Q162 (b), narrowed by Q225, Q226 and Q231): when its AI's
-/// choice goes into a draft, from which signatures, and how its answer is matched. The signatures it
-/// chooses among are <see cref="SignatureSelector.Candidates"/>'s, pinned by <c>SignatureSelectionTests</c>;
-/// what is pinned here is what only the add-in decides. That the pane asks only after it wrote the body
-/// is pinned by <c>TaskPaneSignatureChoiceTests</c>.
+/// The add-in's own signature choice (Q158, Q162 (b), narrowed by Q225, Q226 and Q231, and widened by Q248): when its
+/// AI's choice goes into a draft, from which signatures, and how its answer is matched. The signatures it chooses among
+/// are <see cref="SignatureSelector.Candidates"/>'s, pinned by <c>SignatureSelectionTests</c>; what is pinned here is
+/// what only the add-in decides. That the pane asks only after it wrote the body, and lets <see cref="SignatureAutoChoice.GoesIn"/>
+/// alone decide once the AI answered, is pinned by <c>TaskPaneSignatureChoiceTests</c>.
 /// </summary>
 public sealed class SignatureAutoChoiceTests
 {
@@ -23,7 +24,7 @@ public sealed class SignatureAutoChoiceTests
             list.Add(Signature("Sig" + i));
         }
 
-        return new SignatureCandidates("Outlook", list, "Sig0", "Sig0", disabled);
+        return new SignatureCandidates(list, disabled);
     }
 
     // ===== The tick box =====
@@ -38,7 +39,7 @@ public sealed class SignatureAutoChoiceTests
         Assert.Equal(expected, SignatureAutoChoice.IsOn(stored));
     }
 
-    // ===== A person's signature =====
+    // ===== A signature a person changed =====
 
     [Theory]
     [InlineData("Kind regards\r\nJane", null, false)]                    // nothing to compare with
@@ -47,7 +48,7 @@ public sealed class SignatureAutoChoiceTests
     [InlineData("Vriendelijke groeten\r\nJane", "Kind regards\r\nJane", true)]
     [InlineData("", "Kind regards\r\nJane", true)]                        // a person deleted it
     [InlineData("Kind regards\r\nJane", "", true)]                        // a person added one where there was none
-    public void ASignatureChangedSinceItWasPut_IsAPersons(string now, string? before, bool expected)
+    public void ASignatureChangedSinceItWasPut_WasChangedByAPerson(string now, string? before, bool expected)
     {
         Assert.Equal(expected, SignatureAutoChoice.ChangedByPerson(now, before));
     }
@@ -74,8 +75,8 @@ public sealed class SignatureAutoChoiceTests
         AssertLeft(SignatureAutoChoiceOutcome.SignaturesDisabled, SignatureAutoChoice.Plan(true, Candidates(disabled: true), true, false));
 
     [Fact]
-    public void APersonsSignature_IsNeverReplaced() =>
-        AssertLeft(SignatureAutoChoiceOutcome.ChosenByPerson, SignatureAutoChoice.Plan(true, Candidates(), true, changedByPerson: true));
+    public void ASignatureAPersonChanged_IsNeverReplaced() =>
+        AssertLeft(SignatureAutoChoiceOutcome.ChangedByPerson, SignatureAutoChoice.Plan(true, Candidates(), true, changedByPerson: true));
 
     [Fact]
     public void ADraftWithoutASignature_GetsTheAIsChoiceAdded()
@@ -151,7 +152,7 @@ public sealed class SignatureAutoChoiceTests
         FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
             .Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(address, newSignature: "Kind regards"));
         SignatureEnvironment environment = SignatureEnvironment.Read(settings, accounts, "16.0", folder.Root, folder.Directory);
-        return SignatureSelector.Candidates(environment, new SignatureSendingAccount(address, null), "Outlook");
+        return SignatureSelector.Candidates(environment, new SignatureSendingAccount(address, null));
     }
 
     private static void AssertLeft(SignatureAutoChoiceOutcome expected, SignatureAutoChoicePlan plan)
@@ -159,6 +160,119 @@ public sealed class SignatureAutoChoiceTests
         Assert.Equal(expected, plan.Outcome);
         Assert.Empty(plan.Candidates);
     }
+
+    // ===== Whether the AI's choice goes in, once it has answered (Q248) =====
+
+    /// <summary>
+    /// The maintainer's words of 2026-12-21: "If the user has "auto signature" swithced on the signature may be changed.
+    /// Even if the current version was chosen by an agent before." Until then the pane took any signature it had not put
+    /// in itself for the account's default, so when the AI chose the default, an agent's other signature stayed.
+    /// </summary>
+    [Fact]
+    public void AnAgentsSignature_GivesWayToTheAIsChoice_TheAccountsDefaultIncluded()
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder);
+        string agents = "Kind regards,\rAlex Example | Sales\r";
+
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), agents, agents, null, candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Agent"), DefaultAsWordShowsIt, DefaultAsWordShowsIt, null, candidates));
+    }
+
+    [Fact]
+    public void TheAIsChoice_IsNotPutInOverItself_WhoeverPutItThere()
+    {
+        // As Word shows the default it was given: its own spacing, the link's text, the accent from windows-1252.
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder);
+        string region = DefaultAsWordShowsIt;
+
+        Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), region, region, null, candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Agent"), region, region, null, candidates));
+    }
+
+    [Fact]
+    public void WhatThePanePut_IsNotPutInOverItself_ButAnotherChoiceGoesIn()
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder);
+        const string put = "Kind regards,\rAlex Example";
+
+        Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, "Agent"), put, put, "agent", candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), put, put, "Agent", candidates));
+    }
+
+    [Fact]
+    public void ASignatureAPersonChanged_Stays_WhateverTheAIChose()
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder);
+        string put = DefaultAsWordShowsIt;
+
+        foreach (string name in new[] { "Default", "Agent", "Logo" })
+        {
+            Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, name), put + "Ext. 12\r", put, "Default", candidates));
+            Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, name), string.Empty, put, null, candidates));
+        }
+    }
+
+    [Fact]
+    public void TwoSignaturesWithTheSameWords_CannotBeToldApart_SoTheAIsChoiceGoesIn()
+    {
+        // The same words, one with a banner: the draft's signature reads as both, so neither counts as in already.
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder, ("Default banner", DefaultHtml.Replace("</div>", "<p><img src=\"Default%20banner_files/image001.png\" alt=\"Banner\"></p></div>", StringComparison.Ordinal)));
+        string region = DefaultAsWordShowsIt;
+
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default banner"), region, region, null, candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), region, region, null, candidates));
+    }
+
+    [Theory]
+    [InlineData("")]        // no signature in the draft
+    [InlineData("\r/\r")]   // a picture alone, as Word shows it: nothing to read it by
+    public void ASignatureWithoutWords_IsNeverTakenForTheAIsChoice(string region)
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = WordSignatures(folder);
+
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Logo"), region, region, null, candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), region, region, null, candidates));
+    }
+
+    private const string DefaultHtml =
+        "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"><style><!-- p.MsoNormal {margin:0cm;} --></style></head>"
+        + "<body lang=NL><div class=WordSection1><p class=MsoNormal>Met vriendelijke groet,<o:p></o:p></p>"
+        + "<p class=MsoNormal>Jane&nbsp;Example | Caf\u00e9 de Buren<o:p></o:p></p>"
+        + "<p class=MsoNormal><a href=\"https://www.example.com/\"><span style='color:#0563C1'>www.example.com</span></a><o:p></o:p></p></div></body></html>";
+
+    /// <summary>
+    /// The account's default, an agent's and a picture alone, written as Word writes a signature: windows-1252, a
+    /// non-breaking space as an entity, the accent as its byte, a link. And any more, written the same way.
+    /// </summary>
+    private static IReadOnlyList<SignatureInfo> WordSignatures(TempSignatureFolder folder, params (string Name, string Html)[] more)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Encoding windows1252 = Encoding.GetEncoding(1252);
+        folder.Write("Default.htm", DefaultHtml, windows1252);
+        folder.Write("Agent.htm", "<html><head><meta charset=windows-1252></head><body><p>Kind regards,</p><p>Alex Example | Sales</p></body></html>", windows1252);
+        folder.Write("Logo.htm", "<html><body><p><img src=\"Logo_files/image001.png\" alt=\"Logo\"></p></body></html>", windows1252);
+        foreach ((string name, string html) in more)
+        {
+            folder.Write(name + ".htm", html, windows1252);
+        }
+
+        return SignatureCatalog.ListSignatures(folder.Directory);
+    }
+
+    /// <summary>
+    /// The default's signature region as Word shows it once put in from its file: its paragraph marks, the space it does
+    /// not break, and of the link the text it shows - the field's result, which is what the region's text holds of a
+    /// field. The live pane test reads that on a test machine, with a link in the default.
+    /// </summary>
+    private const string DefaultAsWordShowsIt = "Met vriendelijke groet,\rJane\u00a0Example | Caf\u00e9 de Buren\rwww.example.com\r";
+
+    private static SignatureInfo Named(IReadOnlyList<SignatureInfo> signatures, string name) => signatures.Single(s => s.Name == name);
 
     // ===== The AI's answer =====
 

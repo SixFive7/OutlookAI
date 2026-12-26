@@ -54,7 +54,7 @@ public sealed class LiveSignatureSettingsTests
         string running = _fixture.VerifySession.GetProfileName();
         SignaturesOutcome before = Service.ListSignatures();
         Assert.Equal(running, before.RunningProfile, ignoreCase: true);
-        SignatureDefaultsRow? hubRow = HubRow(running);
+        SignatureDefaultsRow? hubRow = _fixture.HubSignatureRow(running);
         if (hubRow == null)
         {
             _fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
@@ -65,12 +65,12 @@ public sealed class LiveSignatureSettingsTests
         string? other = before.Profiles.Select(p => p.Name).FirstOrDefault(n => !ProfileAccountEntries.ProfileEquals(n, running));
         RawRegistryValues recordedDefault = RawRegistryValues.Capture(
             OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName);
-        RawRegistryValues hubDefaults = HubDefaults(hubRow);
+        RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
         using TestSignature sig = TestSignature.Create(Marker, "G1");
         string? draftId = null;
         try
         {
-            SetDefault(sig.Name, running, hubRow.Account, "new");
+            _fixture.SetDefaultSignature(sig.Name, running, hubRow.Account, "new");
             if (other != null)
             {
                 RawRegistryValues.Write(OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName, other, RegistryValueKind.String);
@@ -121,7 +121,7 @@ public sealed class LiveSignatureSettingsTests
             hubDefaults.Restore();
         }
 
-        AssertHubDefaultsAre(hubRow);
+        LivePhase4Fixture.AssertDefaultsAre(hubRow);
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
@@ -132,7 +132,7 @@ public sealed class LiveSignatureSettingsTests
     public void G2_ADeployedDefault_GivesWayToTheAccountsOwn_AnotherChoiceStaysAllowed_AndOutlooksViewIsRecorded()
     {
         string running = _fixture.VerifySession.GetProfileName();
-        SignatureDefaultsRow? hubRow = HubRow(running);
+        SignatureDefaultsRow? hubRow = _fixture.HubSignatureRow(running);
         if (hubRow == null)
         {
             _fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
@@ -149,14 +149,14 @@ public sealed class LiveSignatureSettingsTests
             return;
         }
 
-        RawRegistryValues hubDefaults = HubDefaults(hubRow);
+        RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
         using TestSignature deployed = TestSignature.Create(Marker, "Pref");
         using TestSignature own = TestSignature.Create(Marker, "Own");
         List<string> drafts = new();
         try
         {
             // The account's own default, then a deployed one beside it, written while Outlook runs.
-            SetDefault(own.Name, running, hubRow.Account, "new");
+            _fixture.SetDefaultSignature(own.Name, running, hubRow.Account, "new");
             RawRegistryValues.Write(preferenceKey, SignaturePolicy.NewSignatureValueName, deployed.Name, RegistryValueKind.String);
 
             SignaturesOutcome listing = Service.ListSignatures();
@@ -172,7 +172,7 @@ public sealed class LiveSignatureSettingsTests
             Assert.Equal(own.Name, row.EffectiveNewMessage);
             Assert.Equal("account", row.DefaultsFrom);
             Assert.False(row.DefaultsEditable);
-            SignatureRefusedException locked = Assert.Throws<SignatureRefusedException>(() => SetDefault(own.Name, running, hubRow.Account, "new"));
+            SignatureRefusedException locked = Assert.Throws<SignatureRefusedException>(() => _fixture.SetDefaultSignature(own.Name, running, hubRow.Account, "new"));
             Assert.Equal("default_set_by_policy", locked.Reason);
 
             // Q228 (b): nor is anything else written while it names one - no signature created, changed or deleted, the
@@ -236,7 +236,7 @@ public sealed class LiveSignatureSettingsTests
             hubDefaults.Restore();
         }
 
-        AssertHubDefaultsAre(hubRow);
+        LivePhase4Fixture.AssertDefaultsAre(hubRow);
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
@@ -277,7 +277,7 @@ public sealed class LiveSignatureSettingsTests
         }
 
         string running = _fixture.VerifySession.GetProfileName();
-        SignatureDefaultsRow hubRow = HubRow(running)
+        SignatureDefaultsRow hubRow = _fixture.HubSignatureRow(running)
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
 
@@ -468,7 +468,7 @@ public sealed class LiveSignatureSettingsTests
         SignatureDialogReading dialog = LiveSignatureSettingsStep.ParseDialogReading(File.ReadAllText(path));
 
         string running = _fixture.VerifySession.GetProfileName();
-        SignatureDefaultsRow hubRow = HubRow(running)
+        SignatureDefaultsRow hubRow = _fixture.HubSignatureRow(running)
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
         SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry(), OutlookProfileRegistry.OfficeVersion);
@@ -680,39 +680,6 @@ public sealed class LiveSignatureSettingsTests
         }
 
         return name.StartsWith(SignatureCatalog.TestSignaturePrefix, StringComparison.Ordinal) ? name : "(not a test signature)";
-    }
-
-    private SignatureDefaultsRow? HubRow(string profile)
-    {
-        return new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
-            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Hub));
-    }
-
-    private void SetDefault(string name, string profile, string account, string scope)
-    {
-        Service.ManageSignature(new ManageSignatureRequest
-        {
-            Action = "set_default",
-            Name = name,
-            DefaultForProfile = profile,
-            DefaultForAccount = account,
-            DefaultForScope = scope,
-        });
-    }
-
-    /// <summary>The hub entry's two default values exactly as they stand - kind and data, or absent.</summary>
-    private static RawRegistryValues HubDefaults(SignatureDefaultsRow row)
-    {
-        return RawRegistryValues.Capture(row.AccountKey, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
-    }
-
-    /// <summary>After the restore, the product reads the hub's defaults as it did before the test.</summary>
-    private static void AssertHubDefaultsAre(SignatureDefaultsRow before)
-    {
-        SignatureDefaultsRow? now = new ProfileSignatureDefaultsStore().ReadAccounts()
-            .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.AccountKey, before.AccountKey));
-        Assert.Equal(before.NewMessage, now?.NewMessage);
-        Assert.Equal(before.ReplyForward, now?.ReplyForward);
     }
 
     private void DeleteDraft(string? entryId)

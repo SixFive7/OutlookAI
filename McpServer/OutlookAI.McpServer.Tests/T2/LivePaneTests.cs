@@ -19,7 +19,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// What it measures, for Q165 (c): the pane still writes one paragraph a line (its layout, which Core's writer
 /// keeps for it); the AI's own signature choice (Q162 (b)) follows the body it wrote and replaces the signature
-/// the agent put in, and on a draft the agent made without one adds it (Q226); nothing asked the AI anything
+/// the agent put in - also when the AI chooses the account's default, which until Q248 left the agent's in - and on
+/// a draft the agent made without one adds it (Q226); a draft whose signature is the AI's choice already, the
+/// account's default an agent's draft gets, keeps it as it is, and what putting it in over itself would show is
+/// measured through "Select the best signature"; nothing asked the AI anything
 /// before the click - on a saved draft, which the add-in's opening choice of before Q225 left alone too, so its
 /// removal is T1 <c>TaskPaneSignatureChoiceTests</c>' to hold; the chosen signature's picture is embedded, where the
 /// pane used to leave a link to the signature's folder (D47); the signature request lists the signatures with
@@ -73,6 +76,7 @@ public sealed class LivePaneTests
             _output.WriteLine("the add-in under test: " + commit);
             DriveThePane();
             DriveThePaneOnADraftWithoutASignature();
+            DriveThePaneOnADraftWithTheDefaultIn();
         }
     }
 
@@ -85,6 +89,10 @@ public sealed class LivePaneTests
         using TestSignature aisChoice = TestSignature.Create(Marker, "B");
         string body = "Stand-in draft, first line " + Marker + "\nStand-in draft, second line.\n\nStand-in draft, a paragraph of its own.";
         using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: aisChoice.Name, bodyAnswer: body);
+
+        // Q248: the AI's choice is the account's default for new mail, and the agent named another. Until 2026-12-21 the
+        // pane took any signature it had not put in for that default, and left the agent's in.
+        using HubNewMailDefault? hubDefault = HubNewMailDefault.Set(_fixture, aisChoice.Name, _output);
 
         // The test machine's pointer rests at the screen's centre, where this test's compose window comes up. Hovered
         // there, a tooltip and its shadow came up and stayed after the window closed, and the headless tests that run
@@ -100,6 +108,10 @@ public sealed class LivePaneTests
         try
         {
             Assert.True(draft.SignatureApplied, $"the agent's signature must apply (error: {draft.SignatureError ?? "-"})");
+            if (hubDefault != null)
+            {
+                Assert.Equal(aisChoice.Name, draft.SignatureSuggestion);
+            }
 
             // The compose window and its pane come up; the agent's signature is in it.
             OpenDraftReading opened = WaitFor(
@@ -166,7 +178,8 @@ public sealed class LivePaneTests
             Assert.DoesNotContain("\v", after.DraftText, StringComparison.Ordinal);
             Assert.True(after.DraftParagraphs >= 4, $"one paragraph a line: 4 lines, {after.DraftParagraphs} paragraph(s)");
 
-            // Q162 (b): the AI chose after it wrote the body, and replaced the signature the agent put in.
+            // Q162 (b), Q248: the AI chose after it wrote the body, and replaced the signature the agent put in with the
+            // account's default.
             Assert.DoesNotContain(agentsChoice.BodyMarker, after.SignatureText, StringComparison.Ordinal);
             Assert.Contains(prompts, p => p.Contains("Rewrite this mail. " + Marker, StringComparison.Ordinal));
             Assert.Contains(prompts, p => p.Contains("## Available Signatures", StringComparison.Ordinal)
@@ -326,6 +339,179 @@ public sealed class LivePaneTests
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>
+    /// Q248: a draft an agent made without naming a signature has the account's default, and when the AI chooses that one
+    /// the pane leaves it as it is - though it put in no signature itself, it reads the draft's as the AI's choice, link
+    /// and all: Word holds a link as a field. Then "Select the best signature", answered with the same signature, puts it
+    /// in over itself, as a person may ask it to: what that shows - the signature's text, its pictures and the mail's
+    /// paragraphs - is measured, not asserted.
+    /// </summary>
+    private void DriveThePaneOnADraftWithTheDefaultIn()
+    {
+        using TestSignature other = TestSignature.Create(Marker, "E");
+        using TestSignature byDefault = TestSignature.Create(Marker, "F", withLink: true);
+        string body = "Stand-in draft with the default " + Marker + "\nIts second line.";
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: byDefault.Name, bodyAnswer: body);
+        using HubNewMailDefault? hubDefault = HubNewMailDefault.Set(_fixture, byDefault.Name, _output);
+        if (hubDefault == null)
+        {
+            return;
+        }
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-default"),
+            "The agent's text " + Marker, display: true, signature: null);
+        try
+        {
+            Assert.Equal("accountDefault", draft.SignatureSource);
+            Assert.Equal(byDefault.Name, draft.Signature);
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window with the account's default",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(byDefault.BodyMarker, StringComparison.Ordinal));
+            _output.WriteLine("the default as the draft opened: " + Escaped(opened.SignatureText));
+            Assert.Contains(TestSignature.LinkText, opened.SignatureText, StringComparison.Ordinal);
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            Assert.Empty(standIn.Prompts());
+            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            PaneControls.Click(edit);
+
+            // The body, the signature request answered with the default, every Claude Code process ended - and then time for
+            // the pane to put the answer in, which would end in its word that it chose.
+            List<string> statuses = new List<string>();
+            OpenDraftReading written;
+            try
+            {
+                written = WaitFor(
+                    "the stand-in's body in the open window, its signature request answered and every Claude Code process ended",
+                    () =>
+                    {
+                        string now = PaneControls.ReadStatus(opened.Window);
+                        if (statuses.Count == 0 || statuses[^1] != now)
+                        {
+                            statuses.Add(now);
+                        }
+
+                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
+                    },
+                    r => r.DraftText.Contains("Stand-in draft with the default", StringComparison.Ordinal)
+                         && standIn.Prompts().Any(p => p.Contains("## Available Signatures", StringComparison.Ordinal))
+                         && standIn.RunningCount() == 0);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
+                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
+                    + "\nprompts the stand-in received: " + standIn.Prompts().Count, ex);
+            }
+
+            Thread.Sleep(5000);
+            string status = PaneControls.ReadStatus(opened.Window);
+            OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId) ?? written;
+            _output.WriteLine($"the default in, then: pane status \"{status}\", signature pictures {kept.SignaturePictures} "
+                + $"({kept.SignaturePicturesLinked} linked), {standIn.Prompts().Count} prompt(s) to the stand-in, the signature's text "
+                + (string.Equals(opened.SignatureText, kept.SignatureText, StringComparison.Ordinal) ? "as it opened" : "not as it opened"));
+            Assert.DoesNotContain("The AI chose the signature", status, StringComparison.Ordinal);
+            Assert.Contains(byDefault.BodyMarker, kept.SignatureText, StringComparison.Ordinal);
+            Assert.DoesNotContain(other.BodyMarker, kept.SignatureText, StringComparison.Ordinal);
+            Assert.Equal(opened.SignaturePictures, kept.SignaturePictures);
+            Assert.Contains(standIn.Prompts(), p => p.Contains("## Available Signatures", StringComparison.Ordinal)
+                                                    && p.Contains(other.Name, StringComparison.Ordinal)
+                                                    && p.Contains(byDefault.Name, StringComparison.Ordinal));
+
+            // What putting it in over itself shows: "Select the best signature", answered with the same signature.
+            IntPtr selectButton = WaitForWindow(
+                "the pane's Select the best signature button",
+                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            PaneControls.Click(selectButton);
+            _ = WaitFor<bool?>(
+                "the pane's word that it put the default in again through Select the best signature",
+                () => PaneControls.ReadStatus(opened.Window).Contains("Applied signature \"" + byDefault.Name + "\"", StringComparison.Ordinal) ? true : null,
+                applied => applied == true);
+
+            // Read once the pane has said so, which it does once the signature and its pictures are in.
+            OpenDraftReading again = WaitFor(
+                "the draft once the pane put the default in again", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId), _ => true);
+            bool sameText = string.Equals(again.SignatureText, kept.SignatureText, StringComparison.Ordinal);
+            _output.WriteLine($"MEASURED the default put in over itself: its text {(sameText ? "the same" : "changed")}, pictures in it "
+                + $"{kept.SignaturePictures} -> {again.SignaturePictures} ({kept.SignaturePicturesLinked} -> {again.SignaturePicturesLinked} linked), "
+                + $"in the whole mail {kept.MailPictures} -> {again.MailPictures}, the mail's paragraphs {kept.MailParagraphs} -> {again.MailParagraphs}");
+            if (!sameText)
+            {
+                _output.WriteLine("MEASURED before: " + Escaped(kept.SignatureText) + "\nMEASURED after:  " + Escaped(again.SignatureText));
+            }
+        }
+        finally
+        {
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            TryDeleteArtifact(draft.EntryId);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            PaneControls.ParkPointer();
+            _output.WriteLine(UserVisibleWindows.List(
+                "after the pane test with the default", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>A signature's text for the output, every control character shown as its code: a field's marks among them.</summary>
+    private static string Escaped(string text)
+    {
+        StringBuilder shown = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            _ = c == '\r' ? shown.Append("\\r") : c < ' ' ? shown.Append("\\u").Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)) : shown.Append(c);
+        }
+
+        return shown.ToString();
+    }
+
+    /// <summary>
+    /// A test signature made the hub account's default for new mail, through manage_signature in the profile Outlook runs,
+    /// until disposed: then both of the hub's defaults are put back exactly, and the Phase-4 fixture's registry snapshot
+    /// holds the run to that.
+    /// </summary>
+    private sealed class HubNewMailDefault : IDisposable
+    {
+        private readonly RawRegistryValues _before;
+
+        private HubNewMailDefault(RawRegistryValues before)
+        {
+            _before = before;
+        }
+
+        /// <summary>Null, said in <paramref name="output"/>, where the hub account is not in the running profile's account list: G1's rule.</summary>
+        public static HubNewMailDefault? Set(LivePhase4Fixture fixture, string signature, ITestOutputHelper output)
+        {
+            string profile = fixture.VerifySession.GetProfileName();
+            SignatureDefaultsRow? hub = fixture.HubSignatureRow(profile);
+            if (hub == null)
+            {
+                fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
+                output.WriteLine("PROVED NOTHING about the account's default: the hub account is not in the running profile's account list.");
+                return null;
+            }
+
+            HubNewMailDefault set = new HubNewMailDefault(LivePhase4Fixture.CaptureDefaults(hub));
+            try
+            {
+                fixture.SetDefaultSignature(signature, profile, hub.Account, "new");
+            }
+            catch
+            {
+                set.Dispose();
+                throw;
+            }
+
+            return set;
+        }
+
+        public void Dispose() => _before.Restore();
     }
 
     /// <summary>

@@ -29,7 +29,10 @@ internal sealed class TestSignature : IDisposable
     /// <summary>The font, size and colour the styled signature's first line carries (<see cref="Create"/>, <c>styled</c>).</summary>
     public const string StyledFirstLineFont = "Courier New";
 
-    private TestSignature(string name, string directory, bool second, bool styled, bool withPicture)
+    /// <summary>The link a signature made with <c>withLink</c> carries, to a reserved domain, as Word shows it.</summary>
+    public const string LinkText = "www.example.com";
+
+    private TestSignature(string name, string directory, bool second, bool styled, bool withPicture, bool withLink)
     {
         Name = name;
         _directory = directory;
@@ -48,9 +51,10 @@ internal sealed class TestSignature : IDisposable
             "<html><head><meta charset=\"utf-8\"></head><body>"
             + (styled ? "<p style=\"font-family:'" + StyledFirstLineFont + "';font-size:9.0pt;color:#C00000\">" : "<p>") + "Met vriendelijke groet,</p>"
             + "<p>" + BodyMarker + "</p>"
+            + (withLink ? "<p><a href=\"https://" + LinkText + "/\">" + LinkText + "</a></p>" : string.Empty)
             + (withPicture ? "<p><img width=\"1\" height=\"1\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>" : string.Empty)
             + "</body></html>");
-        File.WriteAllText(_txtPath, "Met vriendelijke groet,\r\n" + BodyMarker + "\r\n");
+        File.WriteAllText(_txtPath, "Met vriendelijke groet,\r\n" + BodyMarker + "\r\n" + (withLink ? LinkText + "\r\n" : string.Empty));
     }
 
     public string Name { get; }
@@ -70,11 +74,13 @@ internal sealed class TestSignature : IDisposable
     /// written above a signature takes the signature's font. <paramref name="withPicture"/> false leaves the
     /// picture out - no <c>_files</c> folder, no <c>img</c> - for the crash hunt's arm that asks whether the
     /// picture is what sets the crash off (runbook 4.15, <c>HuntPlan.SignatureWithoutPictureVariable</c>).
+    /// <paramref name="withLink"/> adds a line with a link (<see cref="LinkText"/>), as real signatures often have, and
+    /// Word holds as a field once the signature is in a draft.
     /// </summary>
-    public static TestSignature Create(string runMarker, string? label = null, bool styled = false, bool withPicture = true)
+    public static TestSignature Create(string runMarker, string? label = null, bool styled = false, bool withPicture = true, bool withLink = false)
     {
         string name = SignatureCatalog.TestSignaturePrefix + "Sig" + runMarker + (label ?? string.Empty);
-        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled, withPicture);
+        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled, withPicture, withLink);
     }
 
     public void Dispose()
