@@ -53,7 +53,8 @@ if ($Start) {
 
 if (-not $Serve) { throw 'Give -Start or -Serve.' }
 
-Add-Type -Path (Join-Path $PSScriptRoot 'SearchCrawlScope.cs')
+# Windows PowerShell 5.1's compiler rejects the file's '#nullable' line (Set-OutlookIndexingDisabled.ps1 strips it too).
+Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'SearchCrawlScope.cs')) -replace '(?m)^#nullable.*$', '')
 
 function Invoke-Request([string] $Verb) {
     switch ($Verb) {
