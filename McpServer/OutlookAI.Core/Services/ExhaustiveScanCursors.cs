@@ -157,7 +157,7 @@ namespace OutlookAI.Core.Services
     /// <c>folder</c> and <c>before</c>.
     /// </para>
     /// <para>
-    /// <b>Why per-process and unpersisted</b>, like <see cref="SendConfirmationTokens"/>,
+    /// <b>Why per-process and unpersisted</b>, like
     /// <see cref="ServerDraftRegistry"/> and <see cref="DraftUpdateIntents"/>: a fresh
     /// process never ran the earlier pages and cannot vouch for where they stopped. A caller
     /// whose token is gone gets a refusal that says so and names the way back, which is a
@@ -183,10 +183,9 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Concurrent paged scans held; the least recently served is evicted beyond it.
         /// <para>
-        /// Lower than <see cref="SendConfirmationTokens"/>'s 32 because a scan session is far
-        /// heavier - it carries a finished-folder set and a per-folder duplicate-suppression
-        /// set - and because paging four different exhaustive scans at once is already past
-        /// any real use of a mode that costs minutes per page.
+        /// Four, because a scan session is heavy - it carries a finished-folder set and a
+        /// per-folder duplicate-suppression set - and because paging four different exhaustive
+        /// scans at once is already past any real use of a mode that costs minutes per page.
         /// </para>
         /// </summary>
         public const int Capacity = 4;

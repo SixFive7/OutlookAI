@@ -1,34 +1,27 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
+using System.Text;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Services
 {
-    /// <summary>Outcome of one confirm-token consumption attempt (v3.MD D4 send policy).</summary>
-    public enum SendTokenDecision
+    /// <summary>Whether a confirm code given to <c>send</c> fits the draft it is sent with.</summary>
+    public enum SendCodeFit
     {
-        /// <summary>Token matched the draft and its unchanged content - the send may proceed.</summary>
-        Valid = 0,
+        /// <summary>The code was given for this draft, as it is now: the send may go ahead.</summary>
+        Fits = 0,
 
-        /// <summary>Token is unknown: never issued by this server process, already consumed, or replaced by a newer token.</summary>
-        UnknownOrUsed = 1,
+        /// <summary>The code was given for this draft, but the draft has changed since.</summary>
+        DraftChanged = 1,
 
-        /// <summary>Token existed but its time-to-live had elapsed.</summary>
-        Expired = 2,
-
-        /// <summary>Token was issued for a DIFFERENT draft than the one being sent.</summary>
-        DraftMismatch = 3,
-
-        /// <summary>The draft's content changed after the token was issued.</summary>
-        ContentChanged = 4,
+        /// <summary>The code was not given for this draft: another draft's, mistyped, or not a code at all.</summary>
+        NotForThisDraft = 2,
     }
 
     /// <summary>
-    /// Thrown when the high-friction send policy refuses to send (D4): missing/invalid/
-    /// expired token, changed draft, non-draft item, unverifiable identity. Nothing was
-    /// sent when this is thrown. <see cref="Reason"/> is a machine-readable code that is
-    /// also written to the audit log.
+    /// Thrown when <c>send</c> refuses to send: a confirm code that does not fit, an item that is not a
+    /// saved unsent draft, an identity that cannot be verified. Nothing was sent when this is thrown.
+    /// <see cref="Reason"/> is a machine-readable code that is also written to the audit log.
     /// </summary>
     public sealed class SendRefusedException : Exception
     {
@@ -39,75 +32,46 @@ namespace OutlookAI.Core.Services
             Reason = reason;
         }
 
-        /// <summary>Machine-readable refusal code (e.g. "unknown_or_used_token", "draft_changed").</summary>
+        /// <summary>Machine-readable refusal code (e.g. "draft_changed", "not_an_unsent_draft").</summary>
         public string Reason { get; }
     }
 
     /// <summary>
-    /// In-memory one-time confirm-token store for the high-friction send flow (v3.MD
-    /// D4/L5): <c>send(id)</c> without a token refuses and issues a token bound to that
-    /// draft's EntryID + content hash; <c>send(id, confirm_token)</c> consumes it.
-    /// Tokens are single-use (consumed by ANY attempt that references them, whatever the
-    /// outcome), expire after <see cref="TimeToLive"/>, and at most one token is pending
-    /// per draft (re-issuing replaces the previous one). Host-neutral and per-process:
-    /// a server restart invalidates all tokens, exactly like hit ids.
+    /// The two things that let <c>send</c> send (Q257, decided by the maintainer 2026-12-21): the confirm
+    /// code a preview gives, for a mail the user said yes to after seeing it, and the user's own words, for
+    /// a mail the user told the AI up front to send without asking.
+    /// <para>
+    /// <b>The code is a fingerprint, not a ticket.</b> It is worked out from the draft's EntryID and the
+    /// content hash (<see cref="Com.SendContentHash"/>), so it needs no list, no clock and nothing to use
+    /// up: it fits for as long as the draft is what the user was shown - an hour later, after a server
+    /// restart - and it cannot send a mail twice, because a draft that has gone out reads as sent or is
+    /// gone. Until Q257 it was a random token held in memory for 120 s, used up by any attempt, and an
+    /// agent working on its own waited for a confirmation it had already been given, while a user who took
+    /// longer than two minutes to answer found it expired.
+    /// </para>
+    /// <para>
+    /// It is no secret, and need not be one: whoever can call <c>send</c> can pass the user's words
+    /// instead, and what stands between a model and a mail the user did not want is the steering in the
+    /// tool's text, not this code. The code ties a yes to the content it was given for. Its first part is
+    /// the draft's own, so a code of another draft is told apart from a draft that changed.
+    /// </para>
     /// </summary>
-    public sealed class SendConfirmationTokens
+    public static class SendApproval
     {
-        /// <summary>Default token time-to-live: short by design (D4 friction).</summary>
-        public static readonly TimeSpan DefaultTimeToLive = TimeSpan.FromSeconds(120);
-
-        private const int MaxPendingTokens = 32;
-        private const string TokenPrefix = "confirm-";
-
-        private readonly object _lock = new object();
-        private readonly Dictionary<string, PendingToken> _tokens =
-            new Dictionary<string, PendingToken>(StringComparer.Ordinal);
-        private readonly Func<DateTime> _utcNow;
-
-        /// <summary>Creates a store with the default 120 s time-to-live.</summary>
-        public SendConfirmationTokens()
-            : this(DefaultTimeToLive, null)
-        {
-        }
+        /// <summary>What every confirm code starts with.</summary>
+        public const string CodePrefix = "confirm-";
 
         /// <summary>
-        /// Creates a store with an explicit time-to-live and optional test clock. The default
-        /// is <see cref="MonotonicClock"/>, not <see cref="DateTime.UtcNow"/>: a token's whole
-        /// purpose is that it expires, and on the wall clock a backwards jump would keep every
-        /// pending send token valid for the size of the jump.
+        /// How much of the user's words the audit log keeps. A direction to send is a sentence; a longer
+        /// value is a quote of something else, and the log keeps its start.
         /// </summary>
-        public SendConfirmationTokens(TimeSpan timeToLive, Func<DateTime>? utcNowProvider = null)
-        {
-            if (timeToLive <= TimeSpan.Zero)
-            {
-                throw new ArgumentOutOfRangeException(nameof(timeToLive), "Token time-to-live must be positive.");
-            }
+        public const int UserDirectionMaxChars = 500;
 
-            TimeToLive = timeToLive;
-            _utcNow = utcNowProvider ?? (() => MonotonicClock.UtcNow);
-        }
+        private const int DraftPartLength = 8;
+        private const int ContentPartLength = 16;
 
-        /// <summary>How long an issued token stays valid.</summary>
-        public TimeSpan TimeToLive { get; }
-
-        /// <summary>Number of pending (unconsumed, possibly expired) tokens - test/diagnostic aid.</summary>
-        public int PendingCount
-        {
-            get
-            {
-                lock (_lock)
-                {
-                    return _tokens.Count;
-                }
-            }
-        }
-
-        /// <summary>
-        /// Issues a new one-time token bound to the draft's EntryID and current content
-        /// hash. Any previously pending token for the same draft is invalidated.
-        /// </summary>
-        public string Issue(string draftEntryId, string contentHash)
+        /// <summary>The confirm code for this draft with this content.</summary>
+        public static string CodeFor(string draftEntryId, string contentHash)
         {
             if (string.IsNullOrWhiteSpace(draftEntryId))
             {
@@ -119,110 +83,95 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("Content hash must not be blank.", nameof(contentHash));
             }
 
-            string token = TokenPrefix + Hex.NewRandom(16);
-            DateTime now = _utcNow();
-            lock (_lock)
+            return CodePrefix + DraftPart(draftEntryId) + "-" + ContentPart(draftEntryId, contentHash);
+        }
+
+        /// <summary>Whether <paramref name="code"/> fits this draft with this content.</summary>
+        public static SendCodeFit Check(string? code, string draftEntryId, string contentHash)
+        {
+            string given = (code ?? string.Empty).Trim();
+            string expected = CodeFor(draftEntryId, contentHash);
+            if (string.Equals(given, expected, StringComparison.OrdinalIgnoreCase))
             {
-                PruneLocked(now);
-
-                // One pending token per draft: a re-issue replaces the older token.
-                List<string> replaced = _tokens
-                    .Where(p => string.Equals(p.Value.DraftEntryId, draftEntryId, StringComparison.OrdinalIgnoreCase))
-                    .Select(p => p.Key)
-                    .ToList();
-                foreach (string key in replaced)
-                {
-                    _tokens.Remove(key);
-                }
-
-                // Bound store: evict the oldest pending token when full.
-                if (_tokens.Count >= MaxPendingTokens)
-                {
-                    string oldest = _tokens.OrderBy(p => p.Value.IssuedUtc).First().Key;
-                    _tokens.Remove(oldest);
-                }
-
-                _tokens[token] = new PendingToken(draftEntryId, contentHash, now);
+                return SendCodeFit.Fits;
             }
 
-            return token;
+            string draftPrefix = CodePrefix + DraftPart(draftEntryId) + "-";
+            return given.StartsWith(draftPrefix, StringComparison.OrdinalIgnoreCase)
+                ? SendCodeFit.DraftChanged
+                : SendCodeFit.NotForThisDraft;
         }
 
         /// <summary>
-        /// Consumes a token for a send attempt. SINGLE-USE IS STRICT: when the token is
-        /// found it is removed from the store no matter the outcome - a mismatching or
-        /// expired attempt burns it and a fresh token must be requested.
+        /// The user's words as the audit log keeps them: null when blank - a blank value is no direction -
+        /// and otherwise on one line, every run of white space one space, other control characters left
+        /// out, and at most <see cref="UserDirectionMaxChars"/> characters, a cut one ending in "...".
         /// </summary>
-        public SendTokenDecision Consume(string token, string draftEntryId, string contentHash)
+        public static string? NormaliseUserDirection(string? words)
         {
-            if (string.IsNullOrWhiteSpace(token))
+            if (string.IsNullOrWhiteSpace(words))
             {
-                return SendTokenDecision.UnknownOrUsed;
+                return null;
             }
 
-            lock (_lock)
+            StringBuilder line = new StringBuilder(words!.Length);
+            bool pendingSpace = false;
+            foreach (char c in words)
             {
-                if (!_tokens.TryGetValue(token, out PendingToken? pending))
+                if (char.IsWhiteSpace(c))
                 {
-                    return SendTokenDecision.UnknownOrUsed;
+                    pendingSpace = line.Length > 0;
+                    continue;
                 }
 
-                _tokens.Remove(token);
-                if (_utcNow() - pending.IssuedUtc > TimeToLive)
+                if (char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format)
                 {
-                    return SendTokenDecision.Expired;
+                    continue;
                 }
 
-                if (!string.Equals(pending.DraftEntryId, draftEntryId, StringComparison.OrdinalIgnoreCase))
+                if (pendingSpace)
                 {
-                    return SendTokenDecision.DraftMismatch;
+                    line.Append(' ');
+                    pendingSpace = false;
                 }
 
-                if (!string.Equals(pending.ContentHash, contentHash, StringComparison.Ordinal))
-                {
-                    return SendTokenDecision.ContentChanged;
-                }
-
-                return SendTokenDecision.Valid;
+                line.Append(c);
             }
+
+            if (line.Length == 0)
+            {
+                return null;
+            }
+
+            if (line.Length > UserDirectionMaxChars)
+            {
+                int keep = UserDirectionMaxChars - 3;
+                if (char.IsHighSurrogate(line[keep - 1]))
+                {
+                    keep--;
+                }
+
+                line.Length = keep;
+                line.Append("...");
+            }
+
+            return line.ToString();
         }
 
-        /// <summary>Removes a pending token (e.g. when its audit line could not be written).</summary>
-        public void Invalidate(string token)
+        private static string DraftPart(string draftEntryId)
         {
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                return;
-            }
-
-            lock (_lock)
-            {
-                _tokens.Remove(token);
-            }
+            return Fingerprint("draft|" + draftEntryId.Trim().ToUpperInvariant()).Substring(0, DraftPartLength);
         }
 
-        private void PruneLocked(DateTime now)
+        private static string ContentPart(string draftEntryId, string contentHash)
         {
-            foreach (string key in ExpiringEntries.ExpiredKeys(_tokens, t => t.IssuedUtc, now, TimeToLive))
-            {
-                _tokens.Remove(key);
-            }
+            return Fingerprint("content|" + draftEntryId.Trim().ToUpperInvariant() + "|" + contentHash.Trim())
+                .Substring(0, ContentPartLength);
         }
 
-        private sealed class PendingToken
+        private static string Fingerprint(string value)
         {
-            public PendingToken(string draftEntryId, string contentHash, DateTime issuedUtc)
-            {
-                DraftEntryId = draftEntryId;
-                ContentHash = contentHash;
-                IssuedUtc = issuedUtc;
-            }
-
-            public string DraftEntryId { get; }
-
-            public string ContentHash { get; }
-
-            public DateTime IssuedUtc { get; }
+            return Hex.Sha256Lower(Encoding.UTF8.GetBytes(value));
         }
     }
 }

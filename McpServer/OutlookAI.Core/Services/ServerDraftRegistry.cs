@@ -22,7 +22,7 @@ namespace OutlookAI.Core.Services
     /// registration is always by the id the item carries AFTER the operation settled.
     /// </para>
     /// Deliberately in-memory and unpersisted: a server restart empties it, exactly like
-    /// hit ids and send tokens - a fresh process must not inherit deletion rights over
+    /// hit ids - a fresh process must not inherit deletion rights over
     /// items it cannot vouch for.
     /// </summary>
     public sealed class ServerDraftRegistry

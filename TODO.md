@@ -42,11 +42,25 @@
   background job (an MCP task) in Claude Code and in the ChatGPT app's agent, and whether Outlook stops
   answering during a scan; then Q253 goes back to him. Stream K2.
 
-- [ ] **`send` is guarded by instructions and never by something mechanical** (Q257, answered by the
-  maintainer 2026-12-21; `QUESTIONS.md` decision log). The server's instructions and the tool's text tell
-  the model to show the mail and ask the user first. Where the user has already told it to send by itself,
-  one call sends: no code, no clock, no approval. Today every first call is refused with a one-time code
-  that runs out after 120 s, and the text asks for a confirmation every time. Stream T.
+- [ ] **Decide whether `send` refuses a draft that lies in Deleted Items, which it would send
+  today** (found 2026-12-21 by stream T, beside Q257; read in the code, not tried on a guest).
+  `send` asks only whether the item reads as sent or submitted (`ReadsSentOrSubmitted` in
+  `McpServer/OutlookAI.Core/Com/OutlookComSession.cs`), never which folder holds it, so an unsent
+  draft moved to Deleted Items still reads as a draft to send: one `discard_draft` put there, whose
+  answer gives its new EntryID, or one the user deleted in Outlook. `update_draft` and
+  `discard_draft` refuse an item outside a Drafts folder (`not_in_drafts_folder`). Wanted: the
+  decision and, if `send` is to refuse such a draft, a live test that one in Deleted Items sends
+  nothing.
+
+- [ ] **Measure what reading the whole audit log costs every `send` call** (found 2026-12-21 by
+  stream T, beside Q257; not measured). Since Q257 every `send` call, the preview included, asks the
+  audit log what earlier calls did with the draft (`SendHistory.Latest`), and `AuditLogReader.Read`
+  parses every line of the file from its start, once more when the draft's 32 newest send steps hold
+  no `send` line. Nothing in OutlookAI rotates `audit.log`: it grows until a person renames it, as
+  on 2026-10-03 at 8,883,282 bytes (`Docs/overnight-review-2026-10-03.md`). Wanted: the time one
+  read takes on a log of that size and of ten times it, and, if that matters, a read from the end of
+  the file. A rotation would hide an earlier send from the check that keeps a draft from going out
+  twice.
 
 - [ ] **With the automatic choice ticked, the pane's AI puts in the signature it picked, also when that is
   the account's default** (Q248, decided 2026-12-21; `QUESTIONS.md` decision log). The pane takes any
@@ -588,13 +602,6 @@
         option and Exchange retention tags can both remove the item, and neither is visible from
         this codebase. The message says to look in Deleted Items, which is right in either case;
         what is unknown is how often looking will find anything.
-  - [ ] **`send` catches `TimeoutException` only** - noted by the audit and NOT part of the defect
-        it was auditing, so deliberately left alone in that pass. A child that dies for any other
-        reason raises `ComHostUnavailableException`, which is not a `TimeoutException`, so that
-        path is saved by `ComHostSupervisor.DescribeInterruption` instead. The outcome is right by
-        a different route rather than by this `catch`, which means the send path's own
-        `send_outcome_unknown` audit line is NOT written for it. Worth widening the filter, or at
-        least writing down that the audit line is conditional on which way the child died.
   - [ ] **`SendUsingAccount` is written to the user's draft before the identity readback and is
         never restored.** The "Nothing was sent" claims stay true, and the messages now SAY the pin
         may have been rewritten (rows 9 and 10) - but saying so is a smaller fix than restoring it.
