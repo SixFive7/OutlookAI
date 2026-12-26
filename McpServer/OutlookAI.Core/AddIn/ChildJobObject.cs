@@ -1,13 +1,14 @@
+using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
+using System.Threading;
 
-namespace OutlookAI.ComHost.Supervision
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// A Windows Job Object with KILL_ON_JOB_CLOSE, used to guarantee the COM child dies
-    /// with its parent.
+    /// with its parent, and a pane request's Claude Code with Outlook.
     /// <para>
     /// This closes a leak observed in the field on 2026-08-15: 18 orphaned
     /// OutlookAI.McpServer processes were found on one machine, one of them wedged
@@ -24,8 +25,7 @@ namespace OutlookAI.ComHost.Supervision
     /// the child's own orphan check.
     /// </para>
     /// </summary>
-    [SupportedOSPlatform("windows")]
-    internal sealed class ChildJobObject : IDisposable
+    public sealed class ChildJobObject : IDisposable
     {
         private IntPtr _handle;
         private bool _disposed;
@@ -36,13 +36,13 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>True when a real job object backs this instance.</summary>
-        internal bool IsActive => _handle != IntPtr.Zero;
+        public bool IsActive => _handle != IntPtr.Zero;
 
         /// <summary>
         /// Creates a kill-on-close job, or an inert instance when the OS refuses. Never
         /// throws: losing the job must not prevent the server from working.
         /// </summary>
-        internal static ChildJobObject CreateOrInert()
+        public static ChildJobObject CreateOrInert()
         {
             try
             {
@@ -52,28 +52,10 @@ namespace OutlookAI.ComHost.Supervision
                     return new ChildJobObject(IntPtr.Zero);
                 }
 
-                NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = default;
-                info.BasicLimitInformation.LimitFlags = NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-
-                int length = Marshal.SizeOf<NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
-                IntPtr buffer = Marshal.AllocHGlobal(length);
-                try
+                if (!SetLimit(handle, NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE))
                 {
-                    Marshal.StructureToPtr(info, buffer, fDeleteOld: false);
-                    bool ok = NativeMethods.SetInformationJobObject(
-                        handle,
-                        NativeMethods.JobObjectExtendedLimitInformation,
-                        buffer,
-                        (uint)length);
-                    if (!ok)
-                    {
-                        _ = NativeMethods.CloseHandle(handle);
-                        return new ChildJobObject(IntPtr.Zero);
-                    }
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(buffer);
+                    _ = NativeMethods.CloseHandle(handle);
+                    return new ChildJobObject(IntPtr.Zero);
                 }
 
                 return new ChildJobObject(handle);
@@ -90,9 +72,10 @@ namespace OutlookAI.ComHost.Supervision
         /// Puts <paramref name="process"/> in the job. Returns false when the process
         /// could not be assigned, which is informational only.
         /// </summary>
-        internal bool TryAssign(Process process)
+        public bool TryAssign(Process process)
         {
-            ArgumentNullException.ThrowIfNull(process);
+            if (process == null)
+                throw new ArgumentNullException(nameof(process));
 
             if (!IsActive)
             {
@@ -111,6 +94,41 @@ namespace OutlookAI.ComHost.Supervision
             {
                 // The process exited between spawn and assignment.
                 return false;
+            }
+        }
+
+        /// <summary>Ends every process in the job now. False when there is no job or Windows refused.</summary>
+        public bool End()
+        {
+            return IsActive && NativeMethods.TerminateJobObject(_handle, 1);
+        }
+
+        /// <summary>
+        /// Takes the kill-on-close limit off, so that what is still in the job outlives this instance: a pane request that
+        /// answered leaves what a person's own hook started alone.
+        /// </summary>
+        public void LetGo()
+        {
+            if (IsActive)
+                _ = SetLimit(_handle, 0);
+        }
+
+        private static bool SetLimit(IntPtr handle, uint limitFlags)
+        {
+            NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = default;
+            info.BasicLimitInformation.LimitFlags = limitFlags;
+
+            int length = Marshal.SizeOf<NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+            IntPtr buffer = Marshal.AllocHGlobal(length);
+            try
+            {
+                Marshal.StructureToPtr(info, buffer, fDeleteOld: false);
+                return NativeMethods.SetInformationJobObject(
+                    handle, NativeMethods.JobObjectExtendedLimitInformation, buffer, (uint)length);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
             }
         }
 
@@ -182,6 +200,10 @@ namespace OutlookAI.ComHost.Supervision
             [DllImport("kernel32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]
             internal static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
 
             [DllImport("kernel32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]

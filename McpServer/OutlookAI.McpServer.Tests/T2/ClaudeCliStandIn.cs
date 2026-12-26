@@ -287,7 +287,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
         }
     }
 
-    private static void Compile(string sourcePath, string exePath)
+    internal static void Compile(string sourcePath, string exePath)
     {
         string csc = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");

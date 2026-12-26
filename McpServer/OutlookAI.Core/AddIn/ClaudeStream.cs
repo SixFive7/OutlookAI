@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace OutlookAI.Core.AddIn
+{
+    /// <summary>
+    /// What Claude Code prints with <c>--output-format stream-json</c>, one JSON document a line, read as it comes. Every
+    /// line is a sign of life; only the last document, <c>"type":"result"</c>, is the answer. The assistant's own
+    /// documents are never taken for it: they also carry "API Error: ..." and text the model withdrew. Pure, and not
+    /// thread-safe: one reader feeds it.
+    /// </summary>
+    public sealed class ClaudeStream
+    {
+        private const int RawKept = 500;
+
+        private readonly StringBuilder _raw = new StringBuilder();
+        private object? _result;
+
+        /// <summary>What Claude Code is doing, in a few words, or null.</summary>
+        public string? Detail { get; private set; }
+
+        /// <summary>What Claude Code said about answering with another model than the one asked for, or null.</summary>
+        public string? ModelNotice { get; private set; }
+
+        /// <summary>Whether the result document has come.</summary>
+        public bool HasResult
+        {
+            get { return _result != null; }
+        }
+
+        /// <summary>Takes one line.</summary>
+        public void Read(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                return;
+
+            object? document;
+            try
+            {
+                document = JsonTree.Parse(line!);
+            }
+            catch (FormatException)
+            {
+                // Not a document: a hook or an old version printed it. Kept for the message when no answer comes.
+                KeepRaw(line!);
+                return;
+            }
+
+            switch (JsonTree.Text(document, "type"))
+            {
+                case "result":
+                    _result = document;
+                    break;
+                case "system":
+                    ReadSystem(document);
+                    break;
+                case "stream_event":
+                    ReadEvent(JsonTree.Member(document, "event"));
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// The answer, or why there is none. Every rule the pane has had since it read one JSON document stands: a run
+        /// Claude Code marks as failed is never an answer, whatever its exit code - its text would otherwise go into the
+        /// mail - and neither is an empty one, which would empty the draft.
+        /// </summary>
+        public ClaudeAnswer Answer(string? stderr, int? exitCode)
+        {
+            if (_result == null)
+                return ClaudeAnswer.Failed(ClaudeFailure.WithoutResult(stderr, exitCode, _raw.ToString()));
+
+            string? text = JsonTree.Text(_result, "result") ?? JsonTree.Text(_result, "text");
+            string? subtype = JsonTree.Text(_result, "subtype");
+            bool failed = JsonTree.Member(_result, "is_error") is bool isError && isError;
+            if (!failed && subtype != null && subtype.StartsWith("error", StringComparison.Ordinal))
+                failed = true;
+            if (!failed && string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal))
+                return ClaudeAnswer.Failed("Claude declined this request, so your draft is unchanged.");
+            if (!failed && exitCode.HasValue && exitCode.Value != 0)
+                failed = true;
+            if (failed)
+                return ClaudeAnswer.Failed(ClaudeFailure.OfResult(subtype, text, stderr));
+            if (string.IsNullOrWhiteSpace(text))
+                return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft is unchanged. Please try again.");
+            return ClaudeAnswer.Of(text!);
+        }
+
+        private void ReadSystem(object? document)
+        {
+            switch (JsonTree.Text(document, "subtype"))
+            {
+                case "status":
+                    Detail = "waiting for Claude";
+                    break;
+                case "api_retry":
+                    int? attempt = JsonTree.Integer(document, "attempt");
+                    int? most = JsonTree.Integer(document, "max_retries");
+                    Detail = "no answer from Claude yet, trying again"
+                        + (attempt.HasValue && most.HasValue
+                            ? ", " + attempt.Value.ToString(CultureInfo.InvariantCulture) + " of " + most.Value.ToString(CultureInfo.InvariantCulture)
+                            : "");
+                    break;
+                case "thinking_tokens":
+                    Detail = "thinking";
+                    break;
+                case "model_fallback":
+                    ModelNotice = JsonTree.Text(document, "content");
+                    break;
+            }
+        }
+
+        private void ReadEvent(object? item)
+        {
+            if (!string.Equals(JsonTree.Text(item, "type"), "content_block_start", StringComparison.Ordinal))
+                return;
+            switch (JsonTree.Text(JsonTree.Member(item, "content_block"), "type"))
+            {
+                case "thinking":
+                    Detail = "thinking";
+                    break;
+                case "text":
+                    Detail = "writing";
+                    break;
+            }
+        }
+
+        private void KeepRaw(string line)
+        {
+            if (_raw.Length < RawKept)
+                _raw.Append(line.Length > RawKept ? line.Substring(0, RawKept) : line).Append('\n');
+        }
+    }
+
+    /// <summary>What a request came to: the text for the mail, or the words for the person.</summary>
+    public sealed class ClaudeAnswer
+    {
+        private ClaudeAnswer(string? text, string? error)
+        {
+            Text = text;
+            Error = error;
+        }
+
+        /// <summary>The answer; null when there is none.</summary>
+        public string? Text { get; }
+
+        /// <summary>Why there is none; null when there is one.</summary>
+        public string? Error { get; }
+
+        /// <summary>An answer.</summary>
+        public static ClaudeAnswer Of(string text)
+        {
+            return new ClaudeAnswer(text, null);
+        }
+
+        /// <summary>No answer.</summary>
+        public static ClaudeAnswer Failed(string error)
+        {
+            return new ClaudeAnswer(null, error);
+        }
+    }
+
+    /// <summary>Claude Code's failures in the person's terms. Pure.</summary>
+    public static class ClaudeFailure
+    {
+        private const int Excerpt = 300;
+
+        /// <summary>How to install Claude Code and sign in.</summary>
+        public const string InstallInstructions =
+            "Install it by running this in PowerShell:\n" +
+            "  irm https://claude.ai/install.ps1 | iex\n\n" +
+            "Then sign in by running:\n" +
+            "  claude\n\n" +
+            "Then try again.";
+
+        private static readonly string[] SignInWords =
+        {
+            "unauthorized", "not logged in", "auth required", "not authenticated", "please login", "please run /login",
+            "authentication failed", "api key", "invalid key",
+        };
+
+        private static readonly string[] MissingWords = { "not recognized", "not found", "no such file" };
+
+        /// <summary>Claude Code is not where OutlookAI looks for it.</summary>
+        public static string NotInstalled(string path)
+        {
+            return "Claude Code CLI was not found at " + path + ".\n\n" + InstallInstructions;
+        }
+
+        /// <summary>A Claude Code that does not know an option a request cannot do without.</summary>
+        public static string TooOld(string option)
+        {
+            return "Your Claude Code is too old for OutlookAI: it does not know " + option + ".\n\n"
+                + "Update it by running this in a terminal:\n  claude update\n\nThen try again.";
+        }
+
+        /// <summary>A run whose result document says it failed.</summary>
+        public static string OfResult(string? subtype, string? detail, string? stderr)
+        {
+            if (subtype == "error_max_turns")
+                return "Claude stopped before finishing (turn limit reached). Please simplify or rephrase the request and try again.";
+            if (ContainsAny(detail, SignInWords))
+                return NotSignedIn;
+            if (!string.IsNullOrWhiteSpace(detail))
+                return "Claude could not complete the request: " + Cut(detail!.Trim());
+            if (!string.IsNullOrWhiteSpace(stderr))
+                return OfStderr(stderr!);
+            return string.IsNullOrWhiteSpace(subtype)
+                ? "Claude could not complete the request."
+                : "Claude could not complete the request (" + subtype + ").";
+        }
+
+        /// <summary>A run that ended without a result document.</summary>
+        public static string WithoutResult(string? stderr, int? exitCode, string? raw)
+        {
+            if (!string.IsNullOrWhiteSpace(stderr))
+                return OfStderr(stderr!);
+            if (exitCode.HasValue && exitCode.Value != 0)
+                return "Claude Code exited with code " + exitCode.Value.ToString(CultureInfo.InvariantCulture) + ".";
+            if (!string.IsNullOrWhiteSpace(raw))
+                return "Could not read Claude's response. Raw output:\n" + raw!.Trim();
+            return "Claude returned an empty response.";
+        }
+
+        /// <summary>The start of a text that is too long to show.</summary>
+        public static string Cut(string text)
+        {
+            return text.Length <= Excerpt ? text : text.Substring(0, Excerpt) + "...";
+        }
+
+        private const string NotSignedIn =
+            "Claude Code is not authenticated.\n\n" +
+            "Run this command in a terminal:\n" +
+            "  claude\n\n" +
+            "Then sign in with your Claude subscription in the browser and try again.";
+
+        private static string OfStderr(string stderr)
+        {
+            if (stderr.IndexOf("node", StringComparison.OrdinalIgnoreCase) >= 0
+                && (ContainsAny(stderr, new[] { "not recognized", "not found" })))
+                return "Node.js is required for Claude Code CLI but was not found.\n\n" +
+                       "Install Node.js from https://nodejs.org\n\n" +
+                       "Then restart Outlook.";
+            if (ContainsAny(stderr, MissingWords))
+                return "Claude Code CLI is not installed or not on PATH.\n\n" + InstallInstructions;
+            if (ContainsAny(stderr, SignInWords))
+                return NotSignedIn;
+            if (ContainsAny(stderr, new[] { "rate limit", "too many" }))
+                return "Rate limit reached. Please wait a moment and try again.";
+            if (ContainsAny(stderr, new[] { "overloaded", "capacity" }))
+                return "Claude is currently overloaded. Please try again in a moment.";
+            return "Claude Code error: " + Cut(stderr.Trim());
+        }
+
+        private static bool ContainsAny(string? text, IEnumerable<string> words)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+            foreach (string word in words)
+            {
+                if (text!.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+
+            return false;
+        }
+    }
+}

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Services;
@@ -34,7 +35,24 @@ namespace OutlookAI.TaskPane
 
         private readonly bool _isInlineResponse;
         private Outlook.Inspector _owningInspector;
-        private readonly Timer _versionTimer;
+        private readonly System.Windows.Forms.Timer _versionTimer;
+
+        /// <summary>Ends the request that runs, or null while none does. Only the UI thread sets it.</summary>
+        private CancellationTokenSource _stop;
+
+        /// <summary>Whether the last request ended because the person pressed Stop.</summary>
+        private bool _stoppedByPerson;
+
+        /// <summary>How long the running request has been going, and what Claude Code last said it was doing.</summary>
+        private readonly Stopwatch _requestClock = new Stopwatch();
+        private volatile string _requestDetail;
+        private readonly System.Windows.Forms.Timer _requestTimer;
+
+        /// <summary>"Draft new email" on a draft that holds something asks first; the timer takes the question back.</summary>
+        private readonly DraftReplacement _draftReplacement = new DraftReplacement();
+        private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+        private readonly System.Windows.Forms.Timer _draftQuestionTimer;
+        private readonly string _draftButtonText;
         private ToolTip _toolTip;
         private bool _disposed;
 
@@ -127,7 +145,12 @@ namespace OutlookAI.TaskPane
             // Every state change arrives on the event; the timer is only here for the one thing
             // no event can announce, the "checked 4m ago" rollover. See VersionLineTickMs.
             UpdateService.StateChanged += OnUpdateStateChanged;
-            _versionTimer = new Timer();
+            _requestTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _requestTimer.Tick += (s, ev) => ShowProgress();
+            _draftButtonText = btnDraft.Text;
+            _draftQuestionTimer = new System.Windows.Forms.Timer { Interval = (int)DraftReplacement.Window.TotalMilliseconds };
+            _draftQuestionTimer.Tick += (s, ev) => ResetDraftQuestion();
+            _versionTimer = new System.Windows.Forms.Timer();
             _versionTimer.Interval = UpdateService.VersionLineTickMs;
             _versionTimer.Tick += (s, ev) => UpdateVersionLabel();
             _versionTimer.Start();
@@ -283,6 +306,9 @@ namespace OutlookAI.TaskPane
 
         public void ResetForNewEmail()
         {
+            // The request belongs to the mail before this one.
+            StopRequest();
+            ResetDraftQuestion();
             txtPrompt.Text = "";
             lblStatus.Visible = false;
             _editHistory.Clear();
@@ -505,6 +531,7 @@ namespace OutlookAI.TaskPane
 
             grpInstruction.Location = new Point(pad, grpQuickActions.Bottom + gap);
             lblStatus.Location = new Point(pad, grpInstruction.Bottom + gap);
+            btnStop.Location = new Point(pad, lblStatus.Bottom + gap);
         }
 
         /// <summary>
@@ -697,6 +724,8 @@ namespace OutlookAI.TaskPane
                     ShowStatus("Please enter instructions for the email you want to draft.", true);
                     return;
                 }
+                if (!MayReplaceDraft())
+                    return;
                 _editHistory.Clear();
                 _freshDraft = true;
                 await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text));
@@ -789,8 +818,8 @@ namespace OutlookAI.TaskPane
                     else
                     {
                         ShowStatus("Selecting the best signature...", false);
-                        string answer = await ClaudeService.SelectSignatureAsync(
-                            signatures, draftText, threadText, recipientsText);
+                        string answer = await RunRequestAsync((stop, progress) => ClaudeService.SelectSignatureAsync(
+                            signatures, draftText, threadText, recipientsText, stop, progress));
                         chosen = SignatureAutoChoice.FindNamed(signatures, answer);
                         if (chosen == null)
                         {
@@ -960,7 +989,8 @@ namespace OutlookAI.TaskPane
                 else
                 {
                     string recipientsText = GetRecipientSummary();
-                    string answer = await ClaudeService.SelectSignatureAsync(candidates, draftText, threadText, recipientsText);
+                    string answer = await RunRequestAsync((stop, progress) => ClaudeService.SelectSignatureAsync(
+                        candidates, draftText, threadText, recipientsText, stop, progress), showsProgress: false);
                     chosen = SignatureAutoChoice.FindNamed(candidates, answer);
                     DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                 }
@@ -988,6 +1018,11 @@ namespace OutlookAI.TaskPane
                 {
                     ThisAddIn.ReleaseCom(doc);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                if (_stoppedByPerson)
+                    InvokeOnUI(() => ShowStatus("Stopped. The text is in your draft; its signature is unchanged.", false));
             }
             catch (Exception ex)
             {
@@ -1138,9 +1173,9 @@ namespace OutlookAI.TaskPane
                     DebugLog("Sending to Claude", extra:
                         $"draftText ({draftText.Length} chars), sigText ({signatureText.Length} chars), threadText ({threadText.Length} chars)");
 
-                    string result = await ClaudeService.ProcessEmailAsync(
+                    string result = await RunRequestAsync((stop, progress) => ClaudeService.ProcessEmailAsync(
                         actionLabel, _editHistory,
-                        draftText, signatureText, threadText, selectedText);
+                        draftText, signatureText, threadText, selectedText, stop, progress));
 
                     DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
 
@@ -1186,6 +1221,7 @@ namespace OutlookAI.TaskPane
             string name, Func<bool> ready, Func<object, bool> read, Func<Task<Func<object, bool>>> ask)
         {
             if (_isProcessing) return false;
+            ResetDraftQuestion();
             _isProcessing = true;
             object preAsyncDoc = null;
             bool applied = false;
@@ -1227,6 +1263,12 @@ namespace OutlookAI.TaskPane
                     applied = apply(capturedDoc);
                 });
             }
+            catch (OperationCanceledException ex)
+            {
+                // Stopped because the draft closed or another mail came: this pane has nobody to tell.
+                if (_stoppedByPerson)
+                    InvokeOnUI(() => ShowStatus(ex.Message, false));
+            }
             catch (Exception ex)
             {
                 InvokeOnUI(() =>
@@ -1247,6 +1289,123 @@ namespace OutlookAI.TaskPane
             }
 
             return applied;
+        }
+
+        // === The running request: its clock, its Stop, its end ===
+
+        /// <summary>
+        /// Runs one request with the Stop button and the running time on. The signature choice that follows a body the
+        /// pane wrote has no line of its own to show the time on, and stays under Stop all the same.
+        /// </summary>
+        private async Task<string> RunRequestAsync(
+            Func<CancellationToken, Action<string>, Task<string>> request, bool showsProgress = true)
+        {
+            StopRequest();
+            var stop = new CancellationTokenSource();
+            _stop = stop;
+            _stoppedByPerson = false;
+            _requestDetail = null;
+            _requestClock.Restart();
+            btnStop.Visible = true;
+            btnStop.Enabled = true;
+            if (showsProgress)
+            {
+                ShowProgress();
+                _requestTimer.Start();
+            }
+
+            try
+            {
+                string answer = await request(stop.Token, detail => _requestDetail = detail);
+                // Stopped as the answer came: the person said no.
+                if (stop.IsCancellationRequested)
+                    throw new OperationCanceledException(ClaudeProgressText.Stopped);
+                return answer;
+            }
+            finally
+            {
+                InvokeOnUI(() =>
+                {
+                    if (_stop != stop)
+                        return;
+                    _stop = null;
+                    _requestTimer.Stop();
+                    btnStop.Visible = false;
+                });
+                stop.Dispose();
+            }
+        }
+
+        private void ShowProgress()
+        {
+            if (_stop != null && !_disposed && !IsDisposed)
+                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail), false);
+        }
+
+        /// <summary>
+        /// Ends the request that runs, if one does. It only says so: the process is ended on the request's own thread,
+        /// so Outlook's never waits.
+        /// </summary>
+        internal void StopRequest()
+        {
+            CancellationTokenSource stop = _stop;
+            if (stop == null)
+                return;
+            try { stop.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void btnStop_Click(object sender, EventArgs e)
+        {
+            btnStop.Enabled = false;
+            _stoppedByPerson = true;
+            _requestTimer.Stop();
+            ShowStatus("Stopping...", false);
+            StopRequest();
+        }
+
+        // === "Draft new email" on a draft that holds something ===
+
+        /// <summary>Whether the draft may be started over: at once when it is empty, else on a second press.</summary>
+        private bool MayReplaceDraft()
+        {
+            object doc = null;
+            try
+            {
+                doc = GetWordDocument();
+                // No document: the action itself says so.
+                if (doc == null || _draftReplacement.Press(_draftClock.Elapsed, ComposeDocument.ReadDraftContent(doc)))
+                {
+                    ResetDraftQuestion();
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // Not readable is not empty: the text alone decides nothing, so it is asked about.
+                Debug.WriteLine("Draft content: " + ex.Message);
+                if (_draftReplacement.Press(_draftClock.Elapsed, new DraftContent("?", 0, 0)))
+                {
+                    ResetDraftQuestion();
+                    return true;
+                }
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(doc);
+            }
+
+            btnDraft.Text = DraftReplacement.Question;
+            _draftQuestionTimer.Stop();
+            _draftQuestionTimer.Start();
+            return false;
+        }
+
+        private void ResetDraftQuestion()
+        {
+            _draftQuestionTimer.Stop();
+            _draftReplacement.Reset();
+            btnDraft.Text = _draftButtonText;
         }
 
         // === Word Object Model helpers ===
@@ -1374,6 +1533,7 @@ namespace OutlookAI.TaskPane
         {
             _toolTip = new ToolTip();
             _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nClears any previous AI draft.");
+            _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as it is.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
             _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched.");
@@ -1437,8 +1597,7 @@ namespace OutlookAI.TaskPane
                 txt.ForeColor = ThemeService.Text;
             }
 
-            foreach (Control ctrl in this.Controls)
-                ApplyThemeToButtons(ctrl);
+            ApplyThemeToButtons(this);
         }
 
         private void ApplyThemeToButtons(Control parent)
@@ -1487,6 +1646,8 @@ namespace OutlookAI.TaskPane
         {
             SetInputEnabled(this, enabled);
             btnSelectSignature.Enabled = enabled && _signaturesAvailable;
+            // The one button that is for while a request runs.
+            btnStop.Enabled = _stop != null && !_stop.IsCancellationRequested;
         }
 
         private void SetInputEnabled(Control parent, bool enabled)
@@ -1503,6 +1664,10 @@ namespace OutlookAI.TaskPane
         partial void DisposeCustomResources()
         {
             _disposed = true;
+            // The draft's window is gone: nobody waits for the answer, and no Claude Code may be left running.
+            StopRequest();
+            _requestTimer?.Dispose();
+            _draftQuestionTimer?.Dispose();
             ThemeService.ThemeChanged -= OnThemeChanged;
             // Static event, so this is not optional: left hooked, it roots this pane - and the
             // compose window behind it - for the life of the Outlook process, once per window

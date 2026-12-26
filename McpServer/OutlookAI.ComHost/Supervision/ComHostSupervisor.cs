@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using OutlookAI.Core.AddIn;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
 

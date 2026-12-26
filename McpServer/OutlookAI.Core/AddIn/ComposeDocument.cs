@@ -97,6 +97,42 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>
+        /// What the draft region holds that a new draft would replace: its text, its pictures and other objects, its
+        /// tables. The signature and the quoted mail are not part of it.
+        /// </summary>
+        public static DraftContent ReadDraftContent(object document)
+        {
+            dynamic doc = document;
+            int draftEnd = FindDraftEnd(document);
+            object? range = null;
+            try
+            {
+                range = doc.Range(0, draftEnd);
+                dynamic draft = (dynamic)range!;
+                return new DraftContent(
+                    (string?)draft.Text,
+                    CountOf((object)draft.InlineShapes) + CountOf((object)draft.ShapeRange),
+                    CountOf((object)draft.Tables));
+            }
+            finally
+            {
+                ComObjects.Release(range);
+            }
+        }
+
+        private static int CountOf(object collection)
+        {
+            try
+            {
+                return (int)((dynamic)collection).Count;
+            }
+            finally
+            {
+                ComObjects.Release(collection);
+            }
+        }
+
         /// <summary>The signature region's text, or empty when the draft has none.</summary>
         public static string ReadSignatureText(object document) => ReadBookmarkText(document, SignatureBookmark);
 

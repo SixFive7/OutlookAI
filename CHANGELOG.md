@@ -54,6 +54,21 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
+  Until now it said "Processing..." until the answer came, and nothing could end a request but its
+  time limit. The status line now counts - "Working... 3 min 20 s" - and says what Claude Code last
+  reported: waiting, thinking, writing, or trying again after an error. Stop ends Claude Code and
+  every program it started, and the draft stays as it was. A request also ends when its draft or
+  inline reply closes or the pane moves on to another mail, so a late answer or signature no longer
+  reaches the wrong mail, and Windows ends it when Outlook closes or crashes. None of that ended
+  one before.
+
+- ✨ **"Draft new email" asks before it replaces a draft that holds something.**
+  It starts over from your instruction and sends Claude neither the draft nor the earlier turns,
+  which is its job, but one press by accident lost the draft. When there is text, a picture or a
+  table above the signature, the first press now only changes the button to "Replace the draft?
+  Press again" for 5 seconds. An empty draft starts at once, as before.
+
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
@@ -1564,6 +1579,21 @@ published under the MIT License and stay under it.
   the log rather than passing quietly.
 
 ### Changed
+
+- 🔧 **AI pane requests ask for the newest Opus at the highest effort.**
+  The maintainer's words of 2026-12-26: "outlookai should run under the latest opus with the max
+  effort". With no model chosen, OutlookAI asks for `opus`, the alias Claude Code resolves to its
+  newest Opus, where the last release asked for Opus 4.6. A model you chose stays. "Let Claude Code
+  decide" is a choice of its own in OutlookAI Settings. The effort is sent so that it also outranks
+  `CLAUDE_CODE_EFFORT_LEVEL` in your own Claude Code settings, which outranks `--effort`: measured
+  on Claude Code 2.1.358 against a stand-in for the API, by reading what it sent.
+
+- 🔧 **AI pane requests may take as long as they need.**
+  A request was ended after 2 minutes, also while Claude was still working on it. Now only silence
+  ends one: 15 minutes without a sign of life from Claude Code, the maintainer's number, and the
+  message says so. In the measurements Claude Code itself gave up on a silent API after about 5
+  minutes and reported it, so a request that works stays well under the limit. The registry value
+  `RequestTimeoutSeconds` still works and is now the limit on silence, 10 to 3600 seconds.
 
 - 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
   The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
@@ -3152,6 +3182,11 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **An empty or refused answer from Claude no longer empties your draft.**
+  An answer without text was written into the mail as it came. It is now an error message and the
+  draft stays. A request Claude Code reports as failed also shows Claude Code's own reason, such as
+  not being signed in, where the pane said only "Claude Code exited with code 1."
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
@@ -5038,6 +5073,14 @@ published under the MIT License and stay under it.
   would be worse than a gap.
 
 ### Security
+
+- 🔒 **AI pane requests run without tools, servers or a transcript, in an empty folder.**
+  A request holds the text of mail that others wrote, and Claude Code ran it with the tools, the
+  registered servers and the folder settings it would have for you. It now gets no tool and no
+  server, whatever your own Claude Code settings allow, saves no transcript, and runs in a folder of
+  OutlookAI's own that holds nothing. A Claude Code too old to be started that way is refused, with
+  the command that updates it. Your own instructions, hooks and model settings for Claude Code still
+  apply.
 
 - 🔒 **The draft tools refuse an attachment path that crashes Outlook or that Outlook will not attach.**
   They used to hand Outlook any absolute path to a readable file, and a `\\?\` path crashes
