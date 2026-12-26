@@ -114,9 +114,9 @@ namespace OutlookAI.Core.AddIn
         /// How long Codex waits for one tool call of OutlookAI's, in seconds: the maintainer's answer to Q251,
         /// (b) 700 s, against Codex's own 300 s, which cut off a call answered after 330 s (measured by the
         /// BrowserAI chat at codex-cli 0.178.0-alpha.5; with 700 s the same call came back). It covers the
-        /// longest single wait one call can have: a full scan's deadline, 615 s
-        /// (<c>ComOperationBudgets.ExhaustiveScanDeadlineMs</c>), after waiting behind a start of the helper
-        /// that talks to Outlook and starting it again, up to 30 s each (<c>HandshakeBudgetMs</c>) - 675 s. It
+        /// longest single wait one call can have: the freshness sweep's budget, 600 s
+        /// (<c>ComOperationBudgets.FreshnessSweepBudgetMs</c>), after waiting behind a start of the helper
+        /// that talks to Outlook and starting it again, up to 30 s each (<c>HandshakeBudgetMs</c>) - 660 s. It
         /// does not cover a whole call whose steps each run to their limit: nothing bounds one, and then 14 of
         /// the 24 tools pass 700 s (<c>TODO.md</c>, one deadline per call, with Q253's design). T1
         /// <c>McpClientSettingsTests</c> holds it above those budgets. Written only where the entry has less.

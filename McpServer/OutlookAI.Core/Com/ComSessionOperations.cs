@@ -56,7 +56,6 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.ListFolderPaths),
             nameof(IOutlookSession.FindFolderPathsByLeafName),
             nameof(IOutlookSession.SweepFoldersNewerThan),
-            nameof(IOutlookSession.ExhaustiveScan),
             nameof(IOutlookSession.TryReadItem),
             nameof(IOutlookSession.TryGetConversationItems),
             nameof(IOutlookSession.SnapshotAttachmentsById),

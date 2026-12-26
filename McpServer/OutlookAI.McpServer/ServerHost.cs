@@ -76,7 +76,7 @@ internal static class ServerHost
             .WithStdioServerTransport()
             .WithToolsFromAssembly()
 
-            // Arguments retired by Q135 (i) are refused, never ignored: see Tools.RetiredArguments.
+            // Retired arguments (Q135 (i), 260) are refused, never ignored: see Tools.RetiredArguments.
             .WithRequestFilters(filters => filters.AddCallToolFilter(Tools.RetiredArguments.Filter));
 
         return builder;
