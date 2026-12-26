@@ -24,10 +24,33 @@ public sealed class ClaudeServiceProcessTests
         string[] lines = ServiceLines();
         string code = SourceText.CodeOnly(string.Join("\n", lines));
 
-        // One declaration and one call, and the call is the request's own.
-        Assert.Equal(2, Occurrences(code, "SpawnProcess("));
+        // One call, and it is the request's own; Core's ClaudeProcess is the only class the build lets start it.
+        Assert.Equal(1, Occurrences(code, "new ClaudeProcess("));
+        Assert.DoesNotContain("Process.Start(", code, StringComparison.Ordinal);
         string request = SourceText.CodeOnly(SourceText.MemberBody(lines, "private static string ExecutePrompt(", "        ", ServicePath));
-        Assert.Equal(1, Occurrences(request, "SpawnProcess("));
+        Assert.Equal(1, Occurrences(request, "new ClaudeProcess("));
+        Assert.Contains("ClaudeWorkFolder.Prepare()", request, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// "Draft new email" starts over: the maintainer's words of 2026-12-26 are that what is in the draft "would poison
+    /// the context". So neither the draft nor the earlier turns go into its request, and a draft that holds something is
+    /// asked about before anything is cleared.
+    /// </summary>
+    [Fact]
+    public void ANewDraftSendsNeitherTheDraftNorTheEarlierTurns_AndAsksBeforeItClearsThem()
+    {
+        const string panePath = "TaskPane/AITaskPane.cs";
+        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string click = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async void btnDraft_Click(", "        ", panePath));
+        int asks = click.IndexOf("if (!MayReplaceDraft())", StringComparison.Ordinal);
+        int clears = click.IndexOf("_editHistory.Clear();", StringComparison.Ordinal);
+        int marks = click.IndexOf("_freshDraft = true;", StringComparison.Ordinal);
+        Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
+
+        string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
+        int blanks = action.IndexOf("draftText = ", action.IndexOf("if (freshDraft)", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.True(blanks > 0 && blanks < action.IndexOf("ClaudeService.ProcessEmailAsync(", StringComparison.Ordinal), action);
     }
 
     [Fact]
@@ -39,10 +62,6 @@ public sealed class ClaudeServiceProcessTests
         Assert.DoesNotContain("WarmUp", service, StringComparison.Ordinal);
         Assert.DoesNotContain("_warmProcess", service, StringComparison.Ordinal);
         Assert.DoesNotContain("ClaudeService.WarmUp", addIn, StringComparison.Ordinal);
-
-        // The model setting only rebuilds the arguments the next request starts with.
-        string refresh = SourceText.CodeOnly(SourceText.MemberBody(ServiceLines(), "private static void RefreshCliArgs(", "        ", ServicePath));
-        Assert.DoesNotContain("SpawnProcess(", refresh, StringComparison.Ordinal);
     }
 
     private static int Occurrences(string text, string what)
