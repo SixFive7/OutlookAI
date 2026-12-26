@@ -3164,7 +3164,9 @@ published under the MIT License and stay under it.
   rewritten, and the message says why. The kinds are counted again after the write, and a write that
   lost one is reported as failed. The advice `update_draft` gives about a lost picture no longer
   says that only an old signature picture can be one. Bold, lists and links are still lost. The
-  split is held by unit tests; it has not run in Outlook yet.
+  split has unit tests; it has not run in Outlook yet. A new live test,
+  `LiveDraftObjectProbeTests`, writes down what each of these things is to Word in Outlook's
+  compose window, what one undo brings back, and what is left after the mail is saved.
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is

@@ -5087,6 +5087,28 @@ public static class LiveOutlookTestMailer
         }) ?? false);
     }
 
+    /// <summary>
+    /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
+    /// question 262): the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is stored unless
+    /// <paramref name="saveAndClose"/> closes the window with olSave. False when no open window shows the draft.
+    /// </summary>
+    internal static bool WorkInOpenDraft(
+        string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object> work, bool saveAndClose = false)
+    {
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkInOpenDraft));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            work(document);
+            if (saveAndClose)
+            {
+                ((dynamic)inspector).Close(0); // olSave
+            }
+
+            return true;
+        }) ?? false);
+    }
+
     private static void RequireStrongMarker(string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
