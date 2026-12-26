@@ -1,0 +1,492 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
+
+namespace OutlookAI.McpServer.Tests.T2;
+
+/// <summary>
+/// One mail as it goes over the wire, for <see cref="LiveSearchTruthMeasurementTests"/>: what a sender writes, header by
+/// header, so that a sender's name, a recipient's name, an attachment and raw HTML are exactly what the test says.
+/// </summary>
+internal sealed record WireMail(string Label, string Subject)
+{
+    public string FromName { get; init; } = "Sender Person";
+
+    public string FromAddress { get; init; } = "sender@example.com";
+
+    public string? ToName { get; init; }
+
+    public string? CcName { get; init; }
+
+    public string? CcAddress { get; init; }
+
+    public string? Text { get; init; }
+
+    public string? Html { get; init; }
+
+    public IReadOnlyList<(string Name, string Content)> Attachments { get; init; } = Array.Empty<(string, string)>();
+
+    /// <summary>The whole message, every body base64 in UTF-8, so no line-length rule can touch the HTML.</summary>
+    public string ToMime(string hubAddress, DateTime utcNow)
+    {
+        var sb = new StringBuilder();
+        sb.Append("From: ").Append(Word(FromName)).Append(" <").Append(FromAddress).Append(">\r\n");
+        sb.Append("To: ").Append(ToName == null ? string.Empty : Word(ToName) + " ").Append('<').Append(hubAddress).Append(">\r\n");
+        if (CcAddress != null)
+        {
+            sb.Append("Cc: ").Append(CcName == null ? string.Empty : Word(CcName) + " ").Append('<').Append(CcAddress).Append(">\r\n");
+        }
+
+        sb.Append("Subject: ").Append(Word(Subject)).Append("\r\n");
+        sb.Append("Date: ").Append(utcNow.ToString("ddd, dd MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)).Append(" +0000\r\n");
+        sb.Append("Message-ID: <").Append(Guid.NewGuid().ToString("N")).Append("@example.com>\r\n");
+        sb.Append("MIME-Version: 1.0\r\n");
+        const string Boundary = "=_search_truth_boundary";
+        string type = Html != null ? "text/html" : "text/plain";
+        string body = Html ?? Text ?? string.Empty;
+        if (Attachments.Count == 0)
+        {
+            AppendPart(sb, type, null, body);
+            return sb.ToString();
+        }
+
+        sb.Append("Content-Type: multipart/mixed; boundary=\"").Append(Boundary).Append("\"\r\n\r\n");
+        sb.Append("--").Append(Boundary).Append("\r\n");
+        AppendPart(sb, type, null, body);
+        foreach ((string name, string content) in Attachments)
+        {
+            sb.Append("--").Append(Boundary).Append("\r\n");
+            AppendPart(sb, "text/plain", name, content);
+        }
+
+        sb.Append("--").Append(Boundary).Append("--\r\n");
+        return sb.ToString();
+    }
+
+    private static void AppendPart(StringBuilder sb, string type, string? fileName, string content)
+    {
+        sb.Append("Content-Type: ").Append(type).Append("; charset=utf-8");
+        if (fileName != null)
+        {
+            sb.Append("; name=\"").Append(fileName).Append('"');
+        }
+
+        sb.Append("\r\nContent-Transfer-Encoding: base64\r\n");
+        if (fileName != null)
+        {
+            sb.Append("Content-Disposition: attachment; filename=\"").Append(fileName).Append("\"\r\n");
+        }
+
+        sb.Append("\r\n");
+        sb.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(content), Base64FormattingOptions.InsertLineBreaks));
+        sb.Append("\r\n");
+    }
+
+    private static string Word(string value) =>
+        "=?utf-8?B?" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value)) + "?=";
+}
+
+/// <summary>
+/// Hands raw mail to the guest's own loopback sink over SMTP, from where Outlook fetches it over POP3 like any mail from
+/// outside. Loopback only, to the hub only, and only with the live tier's subject tag and the run's marker on it, so the
+/// tagged sweep takes back every mail this makes.
+/// </summary>
+internal static class SinkInjector
+{
+    public static void Submit(MailSinkSettings sink, string hubAddress, string marker, IReadOnlyList<WireMail> mails)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(mails);
+        string? refusal = Refuse(sink.SubmitHost, hubAddress, marker, mails.Select(m => m.Subject).ToList());
+        if (refusal != null)
+        {
+            throw new InvalidOperationException(refusal);
+        }
+
+        LiveStoreWriteGuard.Assert(hubAddress, StoreWriteKind.Send, nameof(SinkInjector));
+        LiveRecipientGuard.Assert(new[] { hubAddress }, nameof(SinkInjector));
+        using var client = new TcpClient();
+        client.Connect(sink.SubmitHost, sink.SubmitPort);
+        using NetworkStream stream = client.GetStream();
+        stream.ReadTimeout = 60_000;
+        using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
+        Expect(reader, "220");
+        Say(stream, reader, "HELO localhost", "250");
+        foreach (WireMail mail in mails)
+        {
+            Say(stream, reader, "MAIL FROM:<" + mail.FromAddress + ">", "250");
+            Say(stream, reader, "RCPT TO:<" + hubAddress + ">", "250");
+            Say(stream, reader, "DATA", "354");
+            string data = mail.ToMime(hubAddress, DateTime.UtcNow).Replace("\r\n.", "\r\n..", StringComparison.Ordinal);
+            byte[] bytes = Encoding.ASCII.GetBytes(data + "\r\n.\r\n");
+            stream.Write(bytes, 0, bytes.Length);
+            Expect(reader, "250");
+        }
+
+        Say(stream, reader, "QUIT", "221");
+    }
+
+    /// <summary>Why a submission is refused, or null. Pure.</summary>
+    internal static string? Refuse(string host, string hubAddress, string marker, IReadOnlyList<string> subjects)
+    {
+        if (!IPAddress.TryParse(host, out IPAddress? address) || !IPAddress.IsLoopback(address))
+        {
+            return "Raw mail goes to a loopback sink only.";
+        }
+
+        if (!hubAddress.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Raw mail goes to a test guest's hub only, whose address ends in .invalid.";
+        }
+
+        if (string.IsNullOrWhiteSpace(marker) || marker.Length < 12)
+        {
+            return "Marker too weak for the sweep that takes the mail back (S3).";
+        }
+
+        return subjects.All(s => LiveOutlookTestMailer.CarriesSubjectTag(s) && s.Contains(marker, StringComparison.Ordinal))
+            ? null
+            : "Every raw mail's subject carries the test tag and this run's marker (S3).";
+    }
+
+    private static void Say(NetworkStream stream, StreamReader reader, string line, string code)
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes(line + "\r\n");
+        stream.Write(bytes, 0, bytes.Length);
+        Expect(reader, code);
+    }
+
+    private static void Expect(StreamReader reader, string code)
+    {
+        string? line;
+        do
+        {
+            line = reader.ReadLine() ?? throw new IOException("the sink closed the connection");
+        }
+        while (line.Length > 3 && line[3] == '-');
+
+        if (!line.StartsWith(code, StringComparison.Ordinal))
+        {
+            throw new IOException("the sink answered '" + line + "' where " + code + " was due");
+        }
+    }
+}
+
+/// <summary>What Outlook's search box shows, read off its own window: the rows it lists, selected and counted.</summary>
+internal sealed record BoxReading(IReadOnlyList<string> Subjects, int Rows, int SettledMs, int? TableRows, string? Error);
+
+/// <summary>
+/// Outlook asked from outside, read only: the search box driven through <c>Explorer.Search</c> - the call that types into
+/// it - and its list read through <c>SelectAllItems</c>; a folder's own mail count; what each store says about itself.
+/// </summary>
+internal static class OutlookAsks
+{
+    /// <summary>Types <paramref name="query"/> into the box of the window, in the folder shown, and reads the settled list.</summary>
+    public static BoxReading Box(string storeName, string query, int olSearchScope, int settleMs = 3000, int maxMs = 25_000)
+    {
+        return Sta(() =>
+        {
+            dynamic app = Application();
+            dynamic? explorer = null;
+            dynamic? ns = null;
+            dynamic? inbox = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                inbox = Inbox(ns, storeName);
+                explorer = app.ActiveExplorer();
+                if (explorer == null)
+                {
+                    return new BoxReading(Array.Empty<string>(), 0, 0, null, "no window");
+                }
+
+                explorer.CurrentFolder = inbox;
+                explorer.ClearSearch();
+                Thread.Sleep(400);
+                var clock = Stopwatch.StartNew();
+                explorer.Search(query, olSearchScope);
+                int last = -1;
+                long since = 0;
+                while (clock.ElapsedMilliseconds < maxMs)
+                {
+                    Thread.Sleep(400);
+                    int rows = SelectAll(explorer);
+                    if (rows != last)
+                    {
+                        last = rows;
+                        since = clock.ElapsedMilliseconds;
+                    }
+                    else if (clock.ElapsedMilliseconds - since >= settleMs)
+                    {
+                        break;
+                    }
+                }
+
+                var subjects = new List<string>();
+                dynamic selection = explorer.Selection;
+                try
+                {
+                    int count = (int)selection.Count;
+                    for (int i = 1; i <= Math.Min(count, 400); i++)
+                    {
+                        dynamic item = selection[i];
+                        try
+                        {
+                            subjects.Add((string?)item.Subject ?? string.Empty);
+                        }
+                        finally
+                        {
+                            ComObjects.Release((object?)item);
+                        }
+                    }
+                }
+                finally
+                {
+                    ComObjects.Release((object?)selection);
+                }
+
+                int? tableRows = null;
+                dynamic? view = null;
+                dynamic? table = null;
+                try
+                {
+                    view = explorer.CurrentView;
+                    table = view.GetTable();
+                    tableRows = (int)table.GetRowCount();
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    tableRows = null;
+                }
+                finally
+                {
+                    ComObjects.Release((object?)table);
+                    ComObjects.Release((object?)view);
+                }
+
+                explorer.ClearSearch();
+                return new BoxReading(subjects, last, (int)since, tableRows, null);
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return new BoxReading(Array.Empty<string>(), 0, 0, null, ex.GetType().Name + " 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture));
+            }
+            finally
+            {
+                ComObjects.Release((object?)inbox);
+                ComObjects.Release((object?)explorer);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>PR_CONTENT_COUNT of the store's folders, by name, the Inbox and Deleted Items first of all: Outlook's side of the count.</summary>
+    public static IReadOnlyDictionary<string, int> FolderCounts(string storeName)
+    {
+        return Sta(() =>
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? store = null;
+            dynamic? root = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = Q149Drafts.FindStore(ns, storeName);
+                root = store!.GetRootFolder();
+                Walk(root, string.Empty, counts);
+                return (IReadOnlyDictionary<string, int>)counts;
+            }
+            finally
+            {
+                ComObjects.Release((object?)root);
+                ComObjects.Release((object?)store);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>One line a store: its type and whether Outlook says instant search is on for it.</summary>
+    public static IReadOnlyList<string> Stores()
+    {
+        return Sta(() =>
+        {
+            var lines = new List<string>();
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            try
+            {
+                lines.Add("Outlook " + (string)app.Version);
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                int count = (int)stores.Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic store = stores[i];
+                    try
+                    {
+                        lines.Add("store '" + (string)store.DisplayName + "' type " + (int)store.ExchangeStoreType
+                            + " data file " + (bool)store.IsDataFileStore + " instant search " + (bool)store.IsInstantSearchEnabled);
+                    }
+                    finally
+                    {
+                        ComObjects.Release((object?)store);
+                    }
+                }
+
+                return (IReadOnlyList<string>)lines;
+            }
+            finally
+            {
+                ComObjects.Release((object?)stores);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
+    internal static T Sta<T>(Func<T> work)
+    {
+        T result = default!;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = work();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "OutlookAI.SearchTruth.Sta",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(TimeSpan.FromMinutes(3)))
+        {
+            throw new TimeoutException("Outlook did not answer within 3 minutes.");
+        }
+
+        return failure == null ? result : throw new InvalidOperationException("Outlook call failed.", failure);
+    }
+
+    internal static dynamic Application() =>
+        Activator.CreateInstance(Type.GetTypeFromProgID("Outlook.Application", throwOnError: true)!)!;
+
+    private static dynamic Inbox(dynamic ns, string storeName)
+    {
+        dynamic? store = Q149Drafts.FindStore(ns, storeName);
+        try
+        {
+            return store!.GetDefaultFolder(6);
+        }
+        finally
+        {
+            ComObjects.Release((object?)store);
+        }
+    }
+
+    private static int SelectAll(dynamic explorer)
+    {
+        dynamic? selection = null;
+        try
+        {
+            explorer.SelectAllItems();
+            selection = explorer.Selection;
+            return (int)selection.Count;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return 0;
+        }
+        finally
+        {
+            ComObjects.Release((object?)selection);
+        }
+    }
+
+    private static void Walk(dynamic folder, string path, Dictionary<string, int> counts)
+    {
+        dynamic? folders = null;
+        try
+        {
+            folders = folder.Folders;
+            int count = (int)folders.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic child = folders[i];
+                dynamic? accessor = null;
+                try
+                {
+                    string name = path + "/" + (string)child.Name;
+                    accessor = child.PropertyAccessor;
+                    counts[name] = (int)accessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/0x36020003");
+                    Walk(child, name, counts);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    counts[path + "/?" + i.ToString(CultureInfo.InvariantCulture)] = -1;
+                }
+                finally
+                {
+                    ComObjects.Release((object?)accessor);
+                    ComObjects.Release((object?)child);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release((object?)folders);
+        }
+    }
+}
+
+/// <summary>The Windows index asked in its own SQL, with the statement's time and its error as the reading.</summary>
+internal static class IndexAsks
+{
+    private static readonly OleDbIndexClient Client = new();
+
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(string sql, int max = 5000) => Client.ExecuteRows(sql, max, 60);
+
+    public static string Quote(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
+    public static string Text(IReadOnlyDictionary<string, object?> row, string column) =>
+        row.TryGetValue(column, out object? value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty : string.Empty;
+
+    /// <summary>The mails of <paramref name="scope"/> - rows with a message class, so no attachment - whose condition holds.</summary>
+    public static IReadOnlyList<string> Urls(string scope, string condition)
+    {
+        return Rows("SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + Quote(scope) + "' AND " + condition)
+            .Select(r => Text(r, "System.ItemUrl")).ToList();
+    }
+
+    /// <summary>Per folder path, the mails the index holds in <paramref name="scope"/>.</summary>
+    public static IReadOnlyDictionary<string, int> MailsPerFolder(string scope)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (IReadOnlyDictionary<string, object?> row in Rows(
+            "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (SELECT System.ItemFolderPathDisplay, System.ItemUrl FROM SystemIndex WHERE SCOPE='"
+            + Quote(scope) + "' AND System.Message.MessageClass IS NOT NULL)"))
+        {
+            string path = row.Where(p => !p.Key.Equals("Total", StringComparison.OrdinalIgnoreCase) && p.Value is string)
+                .Select(p => (string)p.Value!).FirstOrDefault() ?? "?";
+            counts[path] = Convert.ToInt32(row.First(p => p.Key.Equals("Total", StringComparison.OrdinalIgnoreCase)).Value, CultureInfo.InvariantCulture);
+        }
+
+        return counts;
+    }
+}
