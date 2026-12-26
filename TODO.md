@@ -1,5 +1,18 @@
 # TODO
 
+- [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
+  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Four parts, on branches of their own: what the index, Outlook's
+  search box and Windows Search's state really do, measured on a test machine; the check, which first only reports in
+  `outlook_health`; the full scan taken out; then the refusals, with the fix that moves unreadable mails to a folder
+  "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
+  get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
+  mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
+  mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
+
+- [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
+  RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
+  pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
+
 - [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
   and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
   2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
