@@ -95,8 +95,8 @@
   check of recent mail's 600 s after waiting behind a start of the helper that talks to Outlook and
   starting it again, 660 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
   on 2026-12-21, not measured: with every wait at its limit 14 of the 24 tools can pass 700 s, the worst
-  `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index; and
-  one fallback path of the index, the ADO one, has no limit of its own. Wanted: one deadline per call,
+  `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index.
+  Wanted: one deadline per call,
   about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
   takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
   start and the start lock out of it, each index statement the smaller of 60 s and the rest, the

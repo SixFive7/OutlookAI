@@ -3092,6 +3092,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
+  When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
+  part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
+  30 seconds stood for all of them: a search gave up at half of its 60, and `outlook_health`, which
+  allows 4, could wait 30. Each question now carries its own limit there too. Found by reading the
+  code. ADO's 30 seconds is what Microsoft documents, and a test reads the limit back from ADO. How
+  Windows Search acts on a limit set this way was not measured, because no index here needs this way
+  in.
+
 - 🐛 **A draft whose app gave up waiting is still registered and logged.**
   When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while Outlook
   was making the draft, the mail server stopped waiting too. Outlook finished the draft, and it stood
