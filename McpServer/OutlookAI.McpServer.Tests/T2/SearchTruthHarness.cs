@@ -414,7 +414,7 @@ internal static class OutlookAsks
             var lines = new List<string>();
             dynamic app = Application();
             dynamic? ns = null;
-            dynamic? stores = null;
+            object? stores = null;
             try
             {
                 lines.Add("Outlook " + (string)app.Version);
@@ -437,7 +437,7 @@ internal static class OutlookAsks
             }
             finally
             {
-                ComObjects.Release((object?)stores);
+                ComObjects.Release(stores);
                 ComObjects.Release((object?)ns);
                 ComObjects.Release((object?)app);
             }
