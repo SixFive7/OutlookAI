@@ -3042,8 +3042,10 @@ published under the MIT License and stay under it.
   would have taken an ordinary search for a complete one. `exhaustive: false` still passes, and
   `audit_log` keeps its own `resume_token`. A mailbox Windows Search does not hold, such as a data
   file it has not indexed, could be searched only that way. A search of it now begins its advice with
-  "NOT IN THE SEARCH INDEX - TELL THE USER": it read only the mail of the last seven days, finding
-  nothing does not mean there is no such mail, and how to have the mailbox indexed. The fields
+  "NOT IN THE SEARCH INDEX - TELL THE USER". The advice says what was read instead: the mail of the
+  last seven days, or nothing at all when the search asked for older mail or Outlook could not be
+  read. It adds that finding nothing does not mean there is no such mail, and how to have the mailbox
+  indexed. The fields
   `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too, as before. With the scan
   went its cursors, its time limits, its result block `exhaustive`, its tests and its measurements;
   what was unreleased about it is out of this list as well.
@@ -3073,7 +3075,8 @@ published under the MIT License and stay under it.
   path used to make the missing folders before that check, and could leave a new folder in Deleted
   Items. The `store` and `folder` arguments of `search`, `thread`, `list_folders`, `goto_folder` and
   `show_search_results` are gone too, replaced by `store_id` and `folder_id`. A call that still
-  passes one is refused, naming what replaced it.
+  passes one is refused, naming what replaced it. The two answers that advised narrowing a search
+  with `store` or `folder` name the new arguments.
 
 - 🗑️ **The pinned-constants guard's check 7 is retired with the add-in's status codes.**
   It held `McpRegistrationService`'s status codes to the list `McpServer/README.md` published for
@@ -3474,6 +3477,14 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **The live test that closes Outlook waits until Outlook says it quits.**
+  It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the
+  next call starts it again. Whether Outlook had stayed was read from the list of running programs 3
+  seconds after the close. On a busy host on 2026-12-26 Outlook had said it quit and was still
+  ending, so the test took it for one that stays, asked it something, which started a new Outlook,
+  and then waited 45 seconds for that one to go. The test now waits up to 15 seconds for Outlook's
+  own word and then for that program to end. The product did what it should.
 
 - ✅ **A live test that restarts Outlook no longer stops the Exchange machine's next run at staging.**
   Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
