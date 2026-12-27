@@ -44,8 +44,8 @@
          summary.txt and summary.json.
       8. When it passed, removes its copies of what the commit can make again - the archive and the
          staged package feed - and says in the summary how much that freed. A run that did not pass
-         keeps everything; the next run in the checkout clears its copies once it ended 60 minutes ago
-         or more, and every run does that before it starts (RunCopies.ps1, 2026-12-26).
+         keeps everything; the next run in any checkout of the repository clears its copies once it
+         ended 60 minutes ago or more: every run does that before it starts (RunCopies.ps1, 2026-12-26).
 
     FRESH STATE: A CHECKPOINT PER RUN, NOT A WORK DIRECTORY RESET - decided here, and why. Every
     run starts from the base checkpoint, restored by Hyper-V, and the run's changes are thrown away
@@ -1791,9 +1791,9 @@ if (-not $SkipSelfTests) {
 }
 Say "  results   $runDir"
 
-# The copies earlier runs of this checkout left, before this one makes its own.
+# The copies earlier runs left, in every checkout of the repository, before this one makes its own.
 $earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
-if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s) of this checkout" }
+if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $t0 = Get-Date
 Invoke-NativeCommand { & git -C $repo archive --format=zip -o $archive $sha 2>&1 } | Out-Null

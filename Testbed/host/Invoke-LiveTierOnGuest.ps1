@@ -54,9 +54,9 @@
       8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that
                    passed first removes its copies of what the commit can make again - payloads, package
                    feed, add-in build, build trees, about 1.1 GB - and its summary says how much that freed.
-                   One that did not pass keeps everything, for whoever looks at it, and the next run in the
-                   checkout clears its copies once it ended 60 minutes ago or more (RunCopies.ps1,
-                   2026-12-26). A crash that left several dumps keeps the first of them (Select-SpareDump).
+                   One that did not pass keeps everything, for whoever looks at it, and the next run in any
+                   checkout of the repository clears its copies once it ended 60 minutes ago or more
+                   (RunCopies.ps1, 2026-12-26). A crash that left several dumps keeps the first of them (Select-SpareDump).
 
     THE EXCHANGE VM (2026-10-08). OutlookAI-Exchange runs here too, with its own STAGE, PREPARE and
     REST and two things a real mailbox adds. ITS STATE IS CARRIED FORWARD: no checkpoint is restored
@@ -2388,9 +2388,9 @@ Say "  filter    $runFilter"
 if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
 if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs to sweep by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' }) - ledger $ledgerPath" }
 Say "  results   $runDir"
-# The copies earlier runs of this checkout left, before this one makes its own.
+# The copies earlier runs left, in every checkout of the repository, before this one makes its own.
 $earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
-if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s) of this checkout" }
+if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $timings = [ordered]@{}
 $checkpointActions = [ordered]@{ start = $Checkpoint; resting = $RestingCheckpoint; green = $null; restedOn = $null; settingsStaged = $false; saved = $false }
