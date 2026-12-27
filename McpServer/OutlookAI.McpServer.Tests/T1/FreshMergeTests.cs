@@ -614,7 +614,7 @@ public sealed class FreshMergeTests
         string line = Assert.Single(MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped));
 
         Assert.StartsWith(
-            "NOT IN THE SEARCH INDEX - TELL THE USER: Windows Search holds no mail for Archive Old.pst, so of that mail this search "
+            "NOT IN THE SEARCH INDEX - TELL THE USER: Windows Search holds no mail for store(s) Archive Old.pst, so of that mail this search "
                 + expected,
             line,
             StringComparison.Ordinal);
