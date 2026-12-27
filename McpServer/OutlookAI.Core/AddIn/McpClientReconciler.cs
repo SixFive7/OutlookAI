@@ -60,12 +60,12 @@ namespace OutlookAI.Core.AddIn
         public const string ClaimName = @"Local\OutlookAI.McpClientReconcile";
 
         /// <summary>
-        /// How long a pass waits for another to finish: the six runs of RegisterAI the longest one makes with the three
-        /// apps of today - <c>describe</c>, <c>register</c>, the old time limits and an <c>unregister</c> per app - each at
-        /// <see cref="McpClientRegistrar.RunWait"/>, and a margin. One that is still not done by then is let be, and
-        /// this one changes nothing.
+        /// How long a pass waits for another to finish: the five runs of RegisterAI the longest one makes with the three
+        /// apps of today - <c>describe</c>, <c>register</c>, and one more per app, which takes our entry out of it or the old
+        /// time limits off it - each at <see cref="McpClientRegistrar.RunWait"/>, and a margin. One that is still not
+        /// done by then is let be, and this one changes nothing.
         /// </summary>
-        public static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(200);
+        public static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(180);
 
         /// <summary>
         /// THE ONE PLACE THE SWITCHES PER APP BECOME ARGUMENTS of a <c>register</c>: nothing while every app is on, so that
