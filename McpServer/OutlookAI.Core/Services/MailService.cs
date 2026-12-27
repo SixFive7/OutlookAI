@@ -6859,6 +6859,7 @@ namespace OutlookAI.Core.Services
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
             // gateway would wait out the settle inside this report.
             bool comProbeFailed = false;
+            bool outlookBusy = false;
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
@@ -6898,6 +6899,14 @@ namespace OutlookAI.Core.Services
                     // The connection found Outlook not responding while it waited: its report is the problem.
                     comProbeFailed = true;
                     problems.Add(ex.Message);
+                }
+                catch (Com.OutlookBusyException ex)
+                {
+                    // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
+                    // answer, and nothing further down may read it as "not connected".
+                    comProbeFailed = true;
+                    outlookBusy = true;
+                    problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -7162,7 +7171,7 @@ namespace OutlookAI.Core.Services
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.
-                    ComConnected = _gateway.ProbeConnected(),
+                    ComConnected = outlookBusy ? null : _gateway.ProbeConnected(),
                     Responding = liveness == OutlookLivenessState.NotRunning
                         ? (bool?)null
                         : liveness == OutlookLivenessState.Responsive && start.State != OutlookStartState.NotResponding,

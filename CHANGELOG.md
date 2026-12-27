@@ -3130,7 +3130,8 @@ published under the MIT License and stay under it.
   reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in the server for its turn
   and its limit starts when Outlook gets it. One whose time is up before that gives up on its own
   wait, says which request it waited for and that nothing was changed (`OutlookBusy`), and the
-  request in front goes on. A request that hangs is still ended at its own limit. The tests in
+  request in front goes on. `outlook_health` names that request too, and then leaves out
+  `comConnected`, which it could not ask. A request that hangs is still ended at its own limit. The tests in
   `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that answers after a set
   time.
 

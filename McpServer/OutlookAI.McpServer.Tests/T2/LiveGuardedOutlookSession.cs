@@ -494,7 +494,7 @@ public sealed class LiveGuardedGateway : IComGateway
     public bool? QuitSinkActive => _inner.QuitSinkActive;
 
     /// <inheritdoc/>
-    public bool ProbeConnected() => _inner.ProbeConnected();
+    public bool? ProbeConnected() => _inner.ProbeConnected();
 
     /// <inheritdoc/>
     public T Run<T>(Func<IOutlookSession, T> operation)

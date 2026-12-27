@@ -2588,8 +2588,11 @@ namespace OutlookAI.Core.Services
         /// <summary>True while the add-in installer holds the OutlookAISetup mutex (D17: COM tools retry later).</summary>
         public bool InstallerMutexHeld { get; set; }
 
-        /// <summary>True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1).</summary>
-        public bool ComConnected { get; set; }
+        /// <summary>
+        /// True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1). Null
+        /// when Outlook was not asked, because an earlier call still had it; problems then names that call.
+        /// </summary>
+        public bool? ComConnected { get; set; }
 
         /// <summary>
         /// Whether Outlook is servicing its message queue, according to Windows itself -

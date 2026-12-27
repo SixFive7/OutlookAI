@@ -204,7 +204,7 @@ public sealed class LiveDisconnectRecoveryTests
             // one that had finished would START Outlook again (D17), the opposite of this step. So
             // the pin is released only on a session that is still alive. With none there is no pin
             // left to release, and the wait below is what proves Outlook exited.
-            if (independentGateway.ProbeConnected())
+            if (independentGateway.ProbeConnected() == true)
             {
                 try
                 {

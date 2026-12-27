@@ -62,7 +62,7 @@ namespace OutlookAI.ComHost.Client
         public string? LastFailureMessage => _supervisor.LastFailureMessage;
 
         /// <inheritdoc />
-        public bool ProbeConnected()
+        public bool? ProbeConnected()
         {
             if (_disposed)
             {
@@ -88,6 +88,11 @@ namespace OutlookAI.ComHost.Client
                     _ = _session.GetProfileName();
                     return true;
                 }
+            }
+            catch (OutlookBusyException)
+            {
+                // An earlier request has the host, so Outlook was not asked: neither yes nor no.
+                return null;
             }
             catch (Exception)
             {

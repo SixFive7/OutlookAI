@@ -63,6 +63,24 @@ public sealed class ComHostTurnTests
     }
 
     [Fact]
+    public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
+    {
+        // "Not connected" was the answer here, over an Outlook that was at work for this very server.
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        Assert.True(gateway.ProbeConnected());
+
+        Task<ComHostInvocationResult> longer = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Assert.Null(gateway.ProbeConnected());
+        Assert.False(longer.IsCompleted, "the longer request should still be running; without that this test proves nothing");
+
+        _ = await longer;
+        Assert.True(gateway.ProbeConnected());
+    }
+
+    [Fact]
     public async Task ARequestThatHangs_IsEndedAtItsOwnDeadline_AndTheOneBehindItGetsANewHost()
     {
         using ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);

@@ -124,7 +124,7 @@ namespace OutlookAI.Core.Com
         /// session is released immediately (never reconnects - probing must not start
         /// Outlook).
         /// </summary>
-        public bool ProbeConnected()
+        public bool? ProbeConnected()
         {
             if (_disposed)
             {
