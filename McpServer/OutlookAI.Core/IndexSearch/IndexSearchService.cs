@@ -461,9 +461,11 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// The number of items per folder under <paramref name="scope"/>, by whole folder path, in one statement
         /// (<see cref="WsSqlBuilder.BuildFolderCounts"/>). <paramref name="cut"/> is true when the index holds more than
-        /// <paramref name="maxFolders"/> folders, and the counts are then not all there.
+        /// <paramref name="maxFolders"/> folders, and the counts are then not all there. Items that arrived at
+        /// <paramref name="arrivedBeforeUtc"/> or later are left out when it is given.
         /// </summary>
-        public IReadOnlyList<IndexFolderCount> CountItemsPerFolder(string scope, int maxFolders, out bool cut, int? commandTimeoutSeconds = null)
+        public IReadOnlyList<IndexFolderCount> CountItemsPerFolder(
+            string scope, int maxFolders, out bool cut, int? commandTimeoutSeconds = null, DateTime? arrivedBeforeUtc = null)
         {
             if (maxFolders < 1)
             {
@@ -471,7 +473,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope), maxFolders + 1, commandTimeoutSeconds);
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
             cut = rows.Count > maxFolders;
             List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)
@@ -486,18 +488,6 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             return counts;
-        }
-
-        /// <summary>
-        /// When the items under a scope arrived, from a moment on, by the folder path the index files them under
-        /// (<see cref="WsSqlBuilder.BuildArrivals"/>). A row without a folder path stands under the empty one.
-        /// </summary>
-        public ILookup<string, DateTime> ReadArrivals(string scope, DateTime sinceUtc, int? commandTimeoutSeconds = null)
-        {
-            return _client.ExecuteRows(WsSqlBuilder.BuildArrivals(scope, sinceUtc), int.MaxValue, commandTimeoutSeconds)
-                .Select(row => (Path: row.TryGetValue("System.ItemFolderPathDisplay", out object? path) ? path as string : null, Received: UtcOf(row, "System.Message.DateReceived")))
-                .Where(row => row.Received.HasValue)
-                .ToLookup(row => row.Path ?? string.Empty, row => row.Received!.Value, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>

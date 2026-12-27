@@ -78,22 +78,24 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Counts every folder under <paramref name="userRoot"/> and files each under one of <paramref name="stores"/> -
         /// every store root the index lists (<see cref="IndexSearchService.ListStoreRoots"/>), so that a name two of
-        /// them share is seen.
+        /// them share is seen. With <paramref name="arrivedBeforeUtc"/> it leaves out what arrived from then on.
         /// </summary>
         public static IndexFolderCounts Read(
-            IndexSearchService index, string userRoot, IReadOnlyList<StoreScopeInfo> stores, int maxFolders, int? commandTimeoutSeconds = null)
+            IndexSearchService index, string userRoot, IReadOnlyList<StoreScopeInfo> stores, int maxFolders, int? commandTimeoutSeconds = null,
+            DateTime? arrivedBeforeUtc = null)
         {
             if (index == null)
             {
                 throw new ArgumentNullException(nameof(index));
             }
 
-            IReadOnlyList<IndexFolderCount> all = index.CountItemsPerFolder(userRoot, maxFolders, out bool cut, commandTimeoutSeconds);
+            IReadOnlyList<IndexFolderCount> all = index.CountItemsPerFolder(userRoot, maxFolders, out bool cut, commandTimeoutSeconds, arrivedBeforeUtc);
             List<StoreScopeInfo> sharedNames = SharingAName(stores);
             var apart = new Dictionary<string, IReadOnlyList<IndexFolderCount>>(StringComparer.OrdinalIgnoreCase);
             foreach (StoreScopeInfo store in sharedNames)
             {
-                apart[store.StorePrefix] = index.CountItemsPerFolder(store.StorePrefix, maxFolders, out bool storeCut, commandTimeoutSeconds);
+                apart[store.StorePrefix] = index.CountItemsPerFolder(
+                    store.StorePrefix, maxFolders, out bool storeCut, commandTimeoutSeconds, arrivedBeforeUtc);
                 cut |= storeCut;
             }
 

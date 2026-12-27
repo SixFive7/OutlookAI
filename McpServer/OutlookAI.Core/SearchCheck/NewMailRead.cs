@@ -9,7 +9,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// The mails a search's new-mail check read from Outlook itself, by folder: when each arrived, and from when on the
     /// check read everything. The search finds those mails whatever the index holds, so the search check compares only
-    /// the mails before that moment (<see cref="ReadBesidesTheIndex"/>).
+    /// the older ones with the index.
     /// </summary>
     public sealed class NewMailRead
     {
@@ -20,15 +20,13 @@ namespace OutlookAI.Core.SearchCheck
             _byFolder = byFolder;
         }
 
-        /// <summary>The earliest moment from which on a folder was read whole; null when none was.</summary>
-        public DateTime? EarliestUtc => _byFolder.Count == 0 ? (DateTime?)null : _byFolder.Values.Min(f => f.WholeFromUtc);
-
         /// <summary>
         /// Reads what a sweep handed back. <paramref name="sinceUtc"/> gives the moment the sweep looked back to in a
         /// mailbox, by its name. A folder in which the sweep stopped at <paramref name="perFolderCap"/> mails, newest
         /// first, was read whole from the oldest of those on; one Outlook would not sort was not, and is left out.
+        /// <paramref name="toUtc"/> turns the wall-clock time Outlook gives a mail into UTC.
         /// </summary>
-        public static NewMailRead Of(ComSweepResult sweep, Func<string, DateTime> sinceUtc, int perFolderCap)
+        public static NewMailRead Of(ComSweepResult sweep, Func<string, DateTime> sinceUtc, int perFolderCap, Func<DateTime?, DateTime?> toUtc)
         {
             if (sweep == null)
             {
@@ -40,10 +38,15 @@ namespace OutlookAI.Core.SearchCheck
                 throw new ArgumentNullException(nameof(sinceUtc));
             }
 
+            if (toUtc == null)
+            {
+                throw new ArgumentNullException(nameof(toUtc));
+            }
+
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
-                List<DateTime> arrived = folder.Where(m => m.ReceivedTime.HasValue).Select(m => m.ReceivedTime!.Value).OrderBy(t => t).ToList();
+                List<DateTime> arrived = folder.Select(m => toUtc(m.ReceivedTime)).Where(t => t.HasValue).Select(t => t!.Value).OrderBy(t => t).ToList();
                 if (folder.Key == null || arrived.Count == 0)
                 {
                     continue;
@@ -67,55 +70,54 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// The number to add to the index's count of a folder so that it can be compared with Outlook's: the mails read
-        /// from Outlook, less the index's own entries of the same time, which would count them twice - or count a mail
-        /// that has just left the folder. Zero when the new-mail check read nothing in one of these folders.
-        /// <para>
-        /// <paramref name="folderEntryIds"/> are the Outlook folders the index files as one,
-        /// <paramref name="indexArrivalsUtc"/> the arrival times it holds for them since <see cref="EarliestUtc"/>.
-        /// </para>
+        /// The moment that parts the mails the check read from the ones to look up in the index, for the folders of one
+        /// mailbox; null when the check read nothing in them. From then on every folder it read was read whole, and no
+        /// mail arrived within a second of it: Outlook and the index write one arrival down with different fractions of
+        /// a second, and a mail must not be new on one side and old on the other. A whole second, as the index's
+        /// statement takes no less.
         /// </summary>
-        public long ReadBesidesTheIndex(IReadOnlyList<string> folderEntryIds, IReadOnlyCollection<DateTime> indexArrivalsUtc)
+        public DateTime? BorderUtc(IEnumerable<string?> folderEntryIds)
         {
-            if (folderEntryIds == null)
-            {
-                throw new ArgumentNullException(nameof(folderEntryIds));
-            }
-
-            if (indexArrivalsUtc == null)
-            {
-                throw new ArgumentNullException(nameof(indexArrivalsUtc));
-            }
-
-            List<FolderArrivals> read = new List<FolderArrivals>(folderEntryIds.Count);
-            foreach (string id in folderEntryIds)
-            {
-                if (!_byFolder.TryGetValue(id, out FolderArrivals? folder))
-                {
-                    return 0;
-                }
-
-                read.Add(folder);
-            }
-
+            List<FolderArrivals> read = Read(folderEntryIds).Where(f => f != null).Select(f => f!).ToList();
             if (read.Count == 0)
             {
-                return 0;
+                return null;
             }
 
-            // Outlook and the index write one arrival down with different fractions of a second, so the border between
-            // "read by the check" and "looked up in the index" is moved to a moment with no mail within a second of it.
             TimeSpan apart = TimeSpan.FromSeconds(1);
-            DateTime border = read.Max(f => f.WholeFromUtc);
-            foreach (DateTime moment in read.SelectMany(f => f.ArrivedUtc).Concat(indexArrivalsUtc).OrderBy(t => t))
+            DateTime border = WholeSecond(read.Max(f => f.WholeFromUtc) + apart);
+            foreach (DateTime arrived in read.SelectMany(f => f.ArrivedUtc).OrderBy(t => t))
             {
-                if ((moment - border).Duration() <= apart)
+                if ((arrived - border).Duration() <= apart)
                 {
-                    border = moment + apart + TimeSpan.FromTicks(1);
+                    border = WholeSecond(arrived + apart);
                 }
             }
 
-            return read.Sum(f => f.ArrivedUtc.Count(t => t >= border)) - indexArrivalsUtc.Count(t => t >= border);
+            return border;
+        }
+
+        /// <summary>
+        /// How many mails the check read since <paramref name="borderUtc"/> in the folders the index files as one. Null
+        /// when it read nothing in one of them: whether it looked there at all is then not known.
+        /// </summary>
+        public long? CountSince(IReadOnlyCollection<string?> folderEntryIds, DateTime borderUtc)
+        {
+            IReadOnlyList<FolderArrivals?> read = Read(folderEntryIds);
+            return read.Count == 0 || read.Contains(null) ? (long?)null : read.Sum(f => (long)f!.ArrivedUtc.Count(t => t >= borderUtc));
+        }
+
+        private IReadOnlyList<FolderArrivals?> Read(IEnumerable<string?> folderEntryIds)
+        {
+            return (folderEntryIds ?? throw new ArgumentNullException(nameof(folderEntryIds)))
+                .Select(id => id != null && _byFolder.TryGetValue(id, out FolderArrivals? folder) ? folder : null)
+                .ToList();
+        }
+
+        /// <summary>The first whole second after this moment.</summary>
+        private static DateTime WholeSecond(DateTime moment)
+        {
+            return new DateTime(((moment.Ticks / TimeSpan.TicksPerSecond) + 1) * TimeSpan.TicksPerSecond, moment.Kind);
         }
 
         private sealed class FolderArrivals

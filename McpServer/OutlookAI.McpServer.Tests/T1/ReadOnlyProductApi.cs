@@ -114,6 +114,8 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.SearchCheck.FolderCheckView"] = Data,
         ["OutlookAI.Core.SearchCheck.MissingMailsView"] = Data,
         ["OutlookAI.Core.SearchCheck.MissingMailView"] = Data,
+        ["OutlookAI.Core.SearchCheck.SearchCheckScope"] = Data,
+        ["OutlookAI.Core.SearchCheck.NewMailRead"] = Data,
 
         // The corpus freshness check the Phase-1 fixture runs (LiveCorpusFreshness): parses a manifest
         // file and plans against it. Planning only - the corpus tool's write commands live elsewhere.
@@ -169,6 +171,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.Health"] = "the outlook_health tool: reads state; its audit check opens the log for append and writes nothing",
         ["OutlookAI.Core.Services.MailService.CheckSearch"] =
             "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state (question 260)",
+        ["OutlookAI.Core.Services.MailService.NewMailOf"] = "turns a sweep already made into arrival times per folder, for the search check",
         ["OutlookAI.Core.Services.MailService.FindMissingMails"] =
             "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them (question 260)",
         ["OutlookAI.Core.Com.OutlookProcesses.InThisSession"] =

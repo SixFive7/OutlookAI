@@ -35,13 +35,13 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class OutlookFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public OutlookFolderCount(string path, string name, string? entryId, long? items, long readBesidesTheIndex = 0)
+        public OutlookFolderCount(string path, string name, string? entryId, long? items, long? foundWithNewMail = null)
         {
             Path = path ?? throw new ArgumentNullException(nameof(path));
             Name = name ?? throw new ArgumentNullException(nameof(name));
             EntryId = entryId;
             Items = items;
-            ReadBesidesTheIndex = readBesidesTheIndex;
+            FoundWithNewMail = foundWithNewMail;
         }
 
         /// <summary>Path below the store: <c>Inbox/Sub</c>.</summary>
@@ -57,11 +57,11 @@ namespace OutlookAI.Core.SearchCheck
         public long? Items { get; }
 
         /// <summary>
-        /// What a search's new-mail check adds to the index's count of this folder
-        /// (<see cref="NewMailRead.ReadBesidesTheIndex"/>); it can be below zero. Zero where no such check ran, as in
-        /// outlook_health.
+        /// What a search finds in this folder: the index's older mails and the newer ones its new-mail check read from
+        /// Outlook itself (<see cref="NewMailRead"/>). Null where no such check read anything in the folder, as in
+        /// outlook_health: then a search finds what the index holds.
         /// </summary>
-        public long ReadBesidesTheIndex { get; }
+        public long? FoundWithNewMail { get; }
     }
 
     /// <summary>One mailbox to judge.</summary>
@@ -203,10 +203,10 @@ namespace OutlookAI.Core.SearchCheck
 
             // How long the numbers stood goes by what the index itself holds, so that a search and outlook_health, which
             // reads no new mail, watch the same two numbers.
-            FolderVerdict Compare(string key, string path, IReadOnlyList<string> entryIds, long? inOutlook, long held, long readBesidesTheIndex)
+            FolderVerdict Compare(string key, string path, IReadOnlyList<string> entryIds, long? inOutlook, long held, long? foundWithNewMail)
             {
                 TimeSpan stood = inOutlook.HasValue ? stoodFor(key, inOutlook.Value, held) : TimeSpan.Zero;
-                long found = held + readBesidesTheIndex;
+                long found = foundWithNewMail ?? held;
                 SearchVerdict verdict = index.Cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
                 return new FolderVerdict(path, entryIds, inOutlook, found, verdict, stood);
             }
@@ -246,7 +246,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     IndexedFolder sum = sums[key];
                     held.TryGetValue(indexPath, out long inIndex);
-                    folders.Add(Compare(key, folder.Path, sum.EntryIds, sum.Items, inIndex, sum.ReadBesidesTheIndex));
+                    folders.Add(Compare(key, folder.Path, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail));
                 }
 
                 if (mailbox.WholeMailbox)
@@ -255,7 +255,7 @@ namespace OutlookAI.Core.SearchCheck
                     {
                         if (BelongsTo(mailbox, mailboxes, gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
-                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, Array.Empty<string>(), 0, gone.Value, 0));
+                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, Array.Empty<string>(), 0, gone.Value, null));
                         }
                     }
                 }
@@ -332,14 +332,14 @@ namespace OutlookAI.Core.SearchCheck
 
             internal long? Items { get; private set; } = 0;
 
-            internal long ReadBesidesTheIndex { get; private set; }
+            internal long? FoundWithNewMail { get; private set; }
 
             internal IReadOnlyList<string> EntryIds => _entryIds;
 
             internal void Add(OutlookFolderCount folder)
             {
                 Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
-                ReadBesidesTheIndex += folder.ReadBesidesTheIndex;
+                FoundWithNewMail ??= folder.FoundWithNewMail;
                 if (folder.EntryId != null)
                 {
                     _entryIds.Add(folder.EntryId);

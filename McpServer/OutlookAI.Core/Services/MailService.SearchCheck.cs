@@ -47,6 +47,12 @@ namespace OutlookAI.Core.Services
             return CheckSearch(new SearchCheckScope(), HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs);
         }
 
+        /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>: a sweep of this class's own shape.</summary>
+        internal static NewMailRead NewMailOf(ComSweepResult sweep, Func<string, DateTime> sinceUtc)
+        {
+            return NewMailRead.Of(sweep, sinceUtc, SweepPerFolderCap, ToUtc);
+        }
+
         /// <summary>
         /// Compares the folders one search covers with the index, together with what its new-mail check read: counted in
         /// Outlook are those folders and no others, because listing every folder of a large profile took 17 to 37 s.
@@ -75,9 +81,9 @@ namespace OutlookAI.Core.Services
                 step = "Outlook's count per folder";
                 List<MailboxToJudge> mailboxes = DescribeMailboxes(
                     listing, map, indexStores, counts, scope, folder, outlookMs, () => foldersMs.HasValue && clock.ElapsedMilliseconds > foldersMs.Value);
-                if (scope.NewMail?.EarliestUtc != null)
+                if (scope.NewMail != null)
                 {
-                    step = "the index's list of new mail";
+                    step = "the index's count of older mail";
                     foreach (MailboxToJudge mailbox in mailboxes)
                     {
                         AddNewMail(mailbox, scope.NewMail, indexSeconds);
@@ -149,27 +155,27 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Adds what the search's new-mail check read to each folder of one mailbox. The index is asked for its own
-        /// entries of that time, which are few, and folders it files as one are taken as one.
+        /// Says for each folder of one mailbox in which the search's new-mail check read something what the search finds
+        /// there: the mails the check read, and the older ones the index holds. The index is asked for those in one
+        /// statement of their own, so that a mail it takes in meanwhile is counted on one side only.
         /// </summary>
         private void AddNewMail(MailboxToJudge mailbox, NewMailRead newMail, int indexSeconds)
         {
-            if (mailbox.IndexStore == null || mailbox.Folders.Count == 0)
+            DateTime? border = newMail.BorderUtc(mailbox.Folders.Select(f => f.EntryId));
+            if (mailbox.IndexStore == null || border == null)
             {
                 return;
             }
 
-            // Two seconds early: the statement's own date is a whole second, and the two sides differ by up to one.
-            ILookup<string, DateTime> arrivals = _index.Value.ReadArrivals(
-                mailbox.IndexStore.StorePrefix, newMail.EarliestUtc!.Value.AddSeconds(-2), indexSeconds);
+            IReadOnlyDictionary<string, long> older = IndexFolderCounts.Read(
+                _index.Value, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
             mailbox.Folders = mailbox.Folders
                 .GroupBy(mailbox.IndexPathOf, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(together =>
                 {
-                    long read = newMail.ReadBesidesTheIndex(
-                        together.Select(f => f.EntryId ?? string.Empty).ToList(),
-                        arrivals["/" + mailbox.IndexStore.StoreDisplayName + "/" + together.Key].ToList());
-                    return together.Select((f, i) => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items, i == 0 ? read : 0));
+                    long? read = newMail.CountSince(together.Select(f => f.EntryId).ToList(), border.Value);
+                    older.TryGetValue(together.Key, out long held);
+                    return together.Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items, held + read));
                 })
                 .ToList();
         }

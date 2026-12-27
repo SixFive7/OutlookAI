@@ -43,9 +43,10 @@ public sealed class SearchCheckTests
 
         internal string? RowsAskedOf { get; private set; }
 
-        internal List<(string Path, DateTime Received)> Arrivals { get; } = new();
+        /// <summary>What the folders hold when new mail is left out, and the statement that asked for it.</summary>
+        internal Dictionary<string, int> Older { get; } = new();
 
-        internal string? ArrivalsAskedOf { get; private set; }
+        internal string? OlderAskedBy { get; private set; }
 
         internal Exception? CountFailure { get; set; }
 
@@ -61,7 +62,9 @@ public sealed class SearchCheckTests
                     throw CountFailure;
                 }
 
-                return Folders.Select(f => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", f.Key), (WsSqlBuilder.FolderCountColumn, f.Value))).ToList();
+                bool older = sql.Contains("System.Message.DateReceived", StringComparison.Ordinal);
+                OlderAskedBy = older ? sql : OlderAskedBy;
+                return (older ? Older : Folders).Select(f => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", f.Key), (WsSqlBuilder.FolderCountColumn, f.Value))).ToList();
             }
 
             if (sql.Contains("DIRECTORY=", StringComparison.Ordinal))
@@ -74,12 +77,6 @@ public sealed class SearchCheckTests
                 RowsAskedOf = sql;
                 return Rows.Select(r => Columns(
                     ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
-            }
-
-            if (sql.StartsWith("SELECT System.ItemFolderPathDisplay, System.Message.DateReceived", StringComparison.Ordinal))
-            {
-                ArrivalsAskedOf = sql;
-                return Arrivals.Select(a => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", a.Path), ("SYSTEM.MESSAGE.DATERECEIVED", a.Received))).ToList();
             }
 
             return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
@@ -334,30 +331,37 @@ public sealed class SearchCheckTests
     [Trait("TimeZone", "Machine")]
     public void MailTheNewMailCheckRead_MakesUpForWhatTheIndexDoesNotHoldYet()
     {
-        // Eight in the Inbox, seven in the index: the eighth came at noon and the check read it, with one the index holds too.
+        // Eight in the Inbox, seven in the index. The check read the eighth, and one the index holds too: six are older.
         ComSweepResult sweep = new(
             new[] { Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-5)) }, foldersSwept: 1, foldersSkipped: 0);
         CountedIndex index = TwoIndexedFiles();
-        index.Arrivals.Add(("/" + Mail + "/Inbox", Noon.AddMinutes(-5).AddMilliseconds(400)));
+        index.Older["/" + Mail + "/Inbox"] = 6;
         SearchCheckScope scope = new()
         {
             StoreEntryId = DataFileId(Mail),
-            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), MailService.SweepPerFolderCap),
+            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), MailService.SweepPerFolderCap, FromTwoHoursAhead),
         };
         using MailService service = Service(TwoDataFiles(inbox: 8), index, new FakeWindowsSearch(Idle()));
 
+        // The subfolder, in which the check read nothing, goes by the index's whole count.
         MailboxCheckView mailbox = Assert.Single(service.CheckSearch(scope).Mailboxes!);
         Assert.Equal(("complete", 10L, 10L), (mailbox.Verdict, mailbox.InOutlook, mailbox.InIndex));
-        Assert.Contains("SCOPE='" + PrefixOf(Mail), index.ArrivalsAskedOf, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SCOPE='" + PrefixOf(Mail), index.OlderAskedBy, StringComparison.OrdinalIgnoreCase);
 
         // Nine in the Inbox: one more than both together, and that one is missing.
         using MailService another = Service(TwoDataFiles(inbox: 9), index, new FakeWindowsSearch(Idle()));
-        Assert.Equal(1L, Assert.Single(CheckTwice(another, s => s.CheckSearch(scope)).Mailboxes!).Missing);
+        MailboxCheckView short1 = Assert.Single(CheckTwice(another, s => s.CheckSearch(scope)).Mailboxes!);
+        Assert.Equal(("unreadableMails", 1L), (short1.Verdict, short1.Missing));
     }
 
-    private static ComMailBrief Swept(string folder, DateTime received) => new(
-        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, received, null, null, null, null,
+    /// <summary>A mail that arrived at this moment, as Outlook gives it: in the wall-clock time of a zone two hours ahead.</summary>
+    private static ComMailBrief Swept(string folder, DateTime receivedUtc) => new(
+        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, DateTime.SpecifyKind(receivedUtc.AddHours(2), DateTimeKind.Unspecified),
+        null, null, null, null,
         folderEntryId: TestFolders.FolderEntryId(Mail, folder), folderPath: folder);
+
+    private static DateTime? FromTwoHoursAhead(DateTime? wallClock)
+        => wallClock == null ? null : DateTime.SpecifyKind(wallClock.Value.AddHours(-2), DateTimeKind.Utc);
 
     [Fact]
     public void TheNewMailCheck_IsBelievedFromWhereItReadAFolderWhole()
@@ -365,33 +369,31 @@ public sealed class SearchCheckTests
         string inbox = TestFolders.FolderEntryId(Mail, "Inbox"), sub = TestFolders.FolderEntryId(Mail, "Sub");
         DateTime from = Noon.AddMinutes(-10);
         NewMailRead Read(int cap, bool sorted, params ComMailBrief[] items) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, itemCappedFoldersUnsorted: sorted ? null : new[] { Mail + "/Inbox" }), _ => from, cap);
-        long Besides(NewMailRead read, string[] folders, params DateTime[] inIndex) => read.ReadBesidesTheIndex(folders, inIndex);
+            new ComSweepResult(items, 1, 0, itemCappedFoldersUnsorted: sorted ? null : new[] { Mail + "/Inbox" }), _ => from, cap, FromTwoHoursAhead);
 
+        // From two seconds after the moment it looked back to: a mail of that very second can be on either side of it.
         NewMailRead two = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));
-        Assert.Equal(from, two.EarliestUtc);
-        Assert.Equal(2, Besides(two, new[] { inbox }));
-        Assert.Equal(1, Besides(two, new[] { inbox }, Noon.AddMinutes(-1)));
+        DateTime border = two.BorderUtc(new[] { inbox, sub })!.Value;
+        Assert.Equal((from.AddSeconds(2), DateTimeKind.Utc), (border, border.Kind));
+        Assert.Equal(2, two.CountSince(new[] { inbox }, border));
 
-        // An entry of a mail that has just left the folder counts against the index, not for it.
-        Assert.Equal(-1, Besides(two, new[] { inbox }, Noon, Noon.AddMinutes(-1), Noon.AddMinutes(-2)));
+        // A folder it read nothing in, alone or filed together with one it did, is left to the index.
+        Assert.Null(two.BorderUtc(new[] { sub, null }));
+        Assert.Null(two.CountSince(new[] { sub }, border));
+        Assert.Null(two.CountSince(new[] { inbox, sub }, border));
+        Assert.Null(Read(200, true).BorderUtc(new[] { inbox }));
 
-        // Older than the check looked back to: both sides leave it to the counts.
-        Assert.Equal(2, Besides(two, new[] { inbox }, from.AddMinutes(-1)));
+        // Mails within a second of the border move it on, one after the other, and are then the index's to hold.
+        NewMailRead crowded = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", from.AddSeconds(2)), Swept("Inbox", from.AddSeconds(4.5)));
+        DateTime moved = crowded.BorderUtc(new[] { inbox })!.Value;
+        Assert.Equal(from.AddSeconds(6), moved);
+        Assert.Equal(1, crowded.CountSince(new[] { inbox }, moved));
 
-        // Right on the border, a fraction of a second apart on the two sides: on neither side, not on one.
-        NewMailRead border = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", from));
-        Assert.Equal(1, Besides(border, new[] { inbox }, from.AddMilliseconds(-300)));
-
-        // Stopped at its limit, newest first: whole from the oldest it read; unsorted, whole nowhere.
+        // Stopped at its limit, newest first: whole only after the oldest it read. Unsorted: whole nowhere.
         ComMailBrief[] newest = { Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)) };
-        Assert.Equal(1, Besides(Read(2, true, newest), new[] { inbox }, Noon.AddMinutes(-1), Noon.AddMinutes(-3)));
-        Assert.Null(Read(2, false, newest).EarliestUtc);
-
-        // A folder it read nothing in, alone or filed together with one it did, is left to the counts.
-        Assert.Equal(0, Besides(two, new[] { sub }, Noon));
-        Assert.Equal(0, Besides(two, new[] { inbox, sub }, Noon));
-        Assert.Null(Read(200, true).EarliestUtc);
+        NewMailRead capped = Read(2, true, newest);
+        Assert.Equal(1, capped.CountSince(new[] { inbox }, capped.BorderUtc(new[] { inbox })!.Value));
+        Assert.Null(Read(2, false, newest).BorderUtc(new[] { inbox }));
     }
 
     private sealed class FailingIndex : IIndexClient

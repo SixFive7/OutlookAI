@@ -16,8 +16,8 @@ public sealed class SearchCompletenessTests
         folders.Select(f => new IndexFolderCount(f.Path, f.Items)).ToList(), new[] { Alice, Archive },
         new Dictionary<string, IReadOnlyList<IndexFolderCount>>());
 
-    private static OutlookFolderCount Folder(string path, long? items, long readBesidesTheIndex = 0)
-        => new(path, path.Split('/')[^1], "id:" + path, items, readBesidesTheIndex);
+    private static OutlookFolderCount Folder(string path, long? items, long? foundWithNewMail = null)
+        => new(path, path.Split('/')[^1], "id:" + path, items, foundWithNewMail);
 
     private static MailboxToJudge Mailbox(string name, StoreScopeInfo? store, params OutlookFolderCount[] folders)
         => new() { Name = name, IndexStore = store, Folders = folders };
@@ -103,10 +103,10 @@ public sealed class SearchCompletenessTests
     public void WhatASweepReadFromOutlook_CountsAsFound()
     {
         IndexFolderCounts index = Index(("/alice@example.com/Inbox", 8));
-        Assert.Equal(SearchVerdict.Complete, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 2)), index, WindowsSearchCondition.Done).Verdict);
+        Assert.Equal(SearchVerdict.Complete, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 10)), index, WindowsSearchCondition.Done).Verdict);
 
         // A sweep that stopped at its own cap read one of the two: the numbers differ, and that is what says so.
-        Assert.Equal(SearchVerdict.UnreadableMails, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 1)), index, WindowsSearchCondition.Done).Verdict);
+        Assert.Equal(SearchVerdict.UnreadableMails, JudgeOne(Mailbox("alice@example.com", Alice, Folder("Inbox", 10, 9)), index, WindowsSearchCondition.Done).Verdict);
     }
 
     [Fact]

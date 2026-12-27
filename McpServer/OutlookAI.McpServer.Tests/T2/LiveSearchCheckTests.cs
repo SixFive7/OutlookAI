@@ -45,6 +45,33 @@ public sealed class LiveSearchCheckTests
         }
     }
 
+    /// <summary>
+    /// Runs on every guest, the one without an index included: there it says of every mailbox that holds mail why it
+    /// cannot be judged, and never that its searches are complete.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "PstStore")]
+    [Trait("Writes", "Nothing")]
+    public void AMailboxTheIndexDoesNotHold_IsNotJudged_AndTheReasonIsSaid()
+    {
+        _ = _fixture.Service.ListAccounts();
+        SearchCheckView check = Settled();
+
+        Assert.True(check.Mailboxes is { Count: > 0 }, check.Message);
+        foreach (MailboxCheckView mailbox in check.Mailboxes!)
+        {
+            if (_fixture.Settings.IndexedStores.Contains(mailbox.Store, StringComparer.OrdinalIgnoreCase))
+            {
+                Assert.Equal("complete", mailbox.Verdict);
+            }
+            else if (mailbox.InOutlook > 0)
+            {
+                Assert.Equal("cannotJudge", mailbox.Verdict);
+                Assert.NotEmpty(mailbox.Obstacles!);
+            }
+        }
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "PstStore")]
@@ -99,7 +126,11 @@ public sealed class LiveSearchCheckTests
     {
         WindowsSearchView? windows = check.WindowsSearch;
         _output.WriteLine($"verdict={check.Verdict} ms={check.ElapsedMs} windows={windows?.Condition}/{windows?.Status} waiting={windows?.Waiting} "
-            + $"patience={windows?.PatienceSeconds}s error={windows?.Error} message={check.Message}");
+            + $"patience={windows?.PatienceSeconds}s error={windows?.Error} askAgainIn={check.AskAgainInSeconds} message={check.Message}");
+        if (check.Failure != null)
+        {
+            _output.WriteLine(check.Failure.ToString());
+        }
         foreach (MailboxCheckView mailbox in check.Mailboxes ?? Array.Empty<MailboxCheckView>())
         {
             _output.WriteLine($"  {mailbox.Verdict}: folders={mailbox.FoldersCompared} outlook={mailbox.InOutlook} index={mailbox.InIndex} "

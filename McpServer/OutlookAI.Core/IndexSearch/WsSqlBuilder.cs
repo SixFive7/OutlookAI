@@ -439,11 +439,16 @@ namespace OutlookAI.Core.IndexSearch
         /// (<c>System.ItemFolderPathDisplay</c>), in one pass over the index: measured at 0.16 to 0.30 s for
         /// 270,000 mails (question 260). An attachment is a row of its own without a message class, so the
         /// class is what keeps a mail counted once. The grouping column has to be in the inner SELECT.
+        /// With <paramref name="arrivedBeforeUtc"/> - a whole second - it leaves out what arrived from then on; an item
+        /// without an arrival time counts either way.
         /// </summary>
-        public static string BuildFolderCounts(string scope)
+        public static string BuildFolderCounts(string scope, DateTime? arrivedBeforeUtc = null)
         {
+            string older = arrivedBeforeUtc == null
+                ? string.Empty
+                : " AND (" + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(arrivedBeforeUtc.Value) + "' OR " + DateReceivedColumn + " IS NULL)";
             return "GROUP ON " + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
-                + ", System.ItemUrl FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + MessageClassPresent + ")";
+                + ", System.ItemUrl FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + MessageClassPresent + older + ")";
         }
 
         /// <summary>
@@ -456,16 +461,6 @@ namespace OutlookAI.Core.IndexSearch
             return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
                 + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath })
                 + " AND " + MessageClassPresent;
-        }
-
-        /// <summary>
-        /// Statement listing when the items under a scope arrived, with the folder of each, from a moment on: what the
-        /// index holds of the time a search's new-mail check read from Outlook itself (question 260).
-        /// </summary>
-        public static string BuildArrivals(string scope, DateTime sinceUtc)
-        {
-            return "SELECT " + FolderPathColumn + ", " + DateReceivedColumn + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope)
-                + "' AND " + DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(sinceUtc) + "' AND " + MessageClassPresent;
         }
 
         /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>
