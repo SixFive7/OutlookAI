@@ -105,13 +105,13 @@ public static class LiveOutlookTestMailer
     /// Rows the tripwire census asks a folder table for in one <c>Table.GetArray</c> call.
     /// <para>
     /// This is the number that turned the census from unaffordable into cheap, so it is
-    /// worth saying what it trades. Upwards it saves round trips and there are barely any
-    /// left to save: at 200 the whole 3,000-item per-store budget costs about fifteen calls,
-    /// and the per-folder overhead already dominates. Downwards it bounds what one call
-    /// materialises in this process - up to 200 rows of EntryIDs and SUBJECTS at a time,
-    /// which is the only moment another mailbox's subjects exist here at all (they are
-    /// projected to one boolean each and dropped; S3/S4). 200 keeps that transient small
-    /// while leaving the round-trip saving essentially complete.
+    /// worth saying what it trades. Upwards it saves round trips: at 200 the whole
+    /// 25,000-item per-store budget (QUESTIONS.md Q9 (b); 3,000 until 2026-12-21) costs about
+    /// 125 calls, where the old item-by-item walk spent 15,000 on 3,000 items. Downwards it
+    /// bounds what one call materialises in this process - up to 200 rows of EntryIDs and
+    /// SUBJECTS at a time, which is the only moment another mailbox's subjects exist here at
+    /// all (they are projected to one boolean each and dropped; S3/S4). 200 keeps that
+    /// transient small while leaving the round-trip saving essentially complete.
     /// </para>
     /// </summary>
     public const int CensusTableRowBatch = 200;
@@ -3583,7 +3583,7 @@ public static class LiveOutlookTestMailer
         catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
         {
             // An unusable map, which the caller turns into a count-only folder.
-            return new CensusColumnMap(-1, -1, -1, -1, 0);
+            return new CensusColumnMap(-1, -1, -1, -1, 0, null);
         }
         finally
         {

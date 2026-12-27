@@ -582,7 +582,10 @@ defect, was settled today by `03a0857` on the real profile, and see 4.3 for why 
 `[R]` `live-tier-on-the-vm.md` section 6 already works this out: a corpus store is the **wrong shape**
 for the identity half of the guard. All four populated corpus folders (Inbox 10,912 / Sent 4,964 /
 Deleted 2,467 / Junk 1,663) exceed the 500-items-per-folder identity budget and fall back to counts,
-and Deleted Items and Junk are excluded from identity anyway. **The bystander store is the only place
+and Deleted Items and Junk are excluded from identity anyway. *(2026-12-21: the budget is 5,000 items
+per folder and 25,000 per store since `QUESTIONS.md` Q9 (b), so this corpus's Sent Items would now
+be walked item by item. The indexed guest's corpus is now the 160,000-item one, whose four folders
+each hold more than 5,000.)* **The bystander store is the only place
 the rewritten half of the guard runs at all, so it must have a few hundred items in it, not zero.**
 `[R]` And what broke the guard in the first place - a per-store census exceeding the 3-minute STA
 budget - is an Exchange delegate-store cost that the VM cannot reproduce even in principle.
