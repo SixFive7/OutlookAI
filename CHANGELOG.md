@@ -1523,6 +1523,13 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 📝 **`list_folders` asks the agent to name one mailbox.**
+  The tool lists every mailbox of the profile when none is named, and Outlook walks each folder tree to
+  do it. In this PC's logs of v3.1.0.325 all 9 calls without a mailbox took 17 to 37 seconds. With one
+  named, 27 of 38 took half a second to 2 seconds and the longest 19. The description now says so and
+  asks for `store_id`, and its argument says to leave it out only when every mailbox's tree is needed.
+  `find_folder` walks the same trees, and its `store_id` now says that naming one is quicker.
+
 - 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
   The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
   the way of a mail you asked for. An app may run every tool without asking you, `send` included -
