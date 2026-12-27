@@ -146,7 +146,7 @@ function Remove-RunTree {
     }
     $gitFolder = [System.IO.File]::ReadAllText((Get-LongPath $marker)).Trim() -replace '^gitdir:\s*', ''
     if ([System.IO.File]::Exists((Join-Path $gitFolder 'locked'))) { $Tally.Left.Add("$Tree - somebody locked it (git worktree lock)"); return }
-    $status = & $Git @('--no-optional-locks', '-C', $Tree, 'status', '--porcelain', '--ignored')
+    $status = & $Git @('--no-optional-locks', '-C', $Tree, 'status', '--porcelain', '--ignored=matching')
     if ($status.ExitCode -ne 0) { $Tally.Left.Add("$Tree - git cannot say whether it holds work: $($status.Text)"); return }
     # Only the lines that name a change, not git's warnings beside them; a file that is only missing is no
     # work - a removal that was stopped half-way leaves those - and nor is what a build made.
