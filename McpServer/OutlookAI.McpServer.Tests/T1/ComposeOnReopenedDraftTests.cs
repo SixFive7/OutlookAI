@@ -197,6 +197,14 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(direct >= 0 && closeSave > direct, "the direct route must commit with Close(olSave)");
         Assert.True(currentItemSave > closeSave, "the promoted route's CurrentItem.Save() follows the direct route's commit");
         Assert.Equal(1, Count(body, ".Close(ComposeSurface.OlSave)"));
+
+        // Both saves are marked before they are called: a failure above the mark is reported as "changed nothing".
+        int firstMark = body.IndexOf("saveStarted = true;", StringComparison.Ordinal);
+        int secondMark = body.LastIndexOf("saveStarted = true;", StringComparison.Ordinal);
+        int save = body.IndexOf(".Save();", StringComparison.Ordinal);
+        Assert.True(firstMark > direct && firstMark < closeSave, "Close(olSave) must be marked as the start of the save");
+        Assert.True(secondMark > closeSave && secondMark < save, "CurrentItem.Save() must be marked as the start of the save");
+        Assert.Equal(2, Count(body, "saveStarted = true;"));
     }
 
     [Fact]

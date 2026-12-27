@@ -90,6 +90,15 @@ namespace OutlookAI.Core.Com
         public const string ActivateFailed = "ActivateFailed";
 
         /// <summary>
+        /// update_draft's edit failed or was refused BEFORE anything of it was saved: the inspector was closed with
+        /// olDiscard, and the text is the first thing the call writes, so the saved draft is as it was - its
+        /// recipients, subject and attachments too. Written as <c>RevisionNotSaved:&lt;why&gt;</c>; the detail is a
+        /// sentence for the agent or a COM failure, never mail content. The line it marks is the save: from there on a
+        /// failure keeps the catch-all's "whether it was applied is unknown".
+        /// </summary>
+        public const string RevisionNotSaved = "RevisionNotSaved";
+
+        /// <summary>
         /// A draft tool's signature request was refused in the COM host - the one place the sending
         /// account of a reply, forward or revised draft is known (Q157 (a): only a signature the account
         /// can use; Q156: policy). Set BEFORE anything that can save a draft, so no draft exists and

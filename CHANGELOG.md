@@ -3161,7 +3161,9 @@ published under the MIT License and stay under it.
   answer can put text above and below a marker. A thing the answer leaves out stays, and one it
   names in another order stays where it was. `update_draft` with `body_html` still replaces a table,
   because HTML brings tables of its own. A draft with a drawing that floats beside the text is not
-  rewritten, and the message says why. The kinds are counted again after the write, and a write that
+  rewritten, and the message says why; `update_draft` then says that the call changed nothing,
+  where any failed edit used to be reported as "whether it was applied is unknown", also one that
+  ended before anything was saved. The kinds are counted again after the write, and a write that
   lost one is reported as failed. The advice `update_draft` gives about a lost picture no longer
   says that only an old signature picture can be one. Bold, lists and links are still lost. The
   split has unit tests; it has not run in Outlook yet. A new live test,

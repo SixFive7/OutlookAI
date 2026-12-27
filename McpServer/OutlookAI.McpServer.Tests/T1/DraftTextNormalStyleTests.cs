@@ -20,8 +20,8 @@ public sealed class DraftTextNormalStyleTests
     {
         string body = MemberCode("private static (bool Inserted, string? Error) WriteDraftRegion(");
         int restored = body.IndexOf("restoredMark = bm.Add(boundary, restoreRange);", StringComparison.Ordinal);
-        int styled = body.IndexOf("GiveTheWrittenTextTheNormalStyle(document, writtenEnd);", StringComparison.Ordinal);
-        int done = body.IndexOf("return (true, null);", StringComparison.Ordinal);
+        int styled = body.IndexOf("GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);", StringComparison.Ordinal);
+        int done = body.IndexOf("(true, null)", StringComparison.Ordinal);
         Assert.True(restored > 0, "WriteDraftRegion no longer puts the signature's marker back where this test expects it");
         Assert.True(styled > restored, "the text must take the Normal style after the signature's marker is back over the signature");
         Assert.True(done > styled, "the Normal style must be given before the write reports success");

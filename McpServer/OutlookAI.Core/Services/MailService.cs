@@ -5990,6 +5990,8 @@ namespace OutlookAI.Core.Services
                 case string refused when Com.ComErrorTokens.TryRead(refused, Com.ComErrorTokens.SignatureRefused, out string why):
                     // Q157 (a): decided before the editor was touched, so the draft is as it was.
                     return RefuseDraft("signature_not_usable", operation, entryId, why + " The draft is unchanged.");
+                case string unsaved when Com.ComErrorTokens.TryRead(unsaved, Com.ComErrorTokens.RevisionNotSaved, out string cause):
+                    return RefuseDraft("revision_not_applied", operation, entryId, DescribeRevisionNotSaved(cause));
                 case "ItemNotFound":
                     return new InvalidOperationException(
                         "The draft could not be opened - it may have been deleted, moved or already sent. "
@@ -6013,6 +6015,14 @@ namespace OutlookAI.Core.Services
                             : "Outlook failed part-way through the revision (" + (comError ?? "unknown")
                                 + "). Check outlook_health.");
             }
+        }
+
+        /// <summary>What update_draft says when its edit ended before anything was saved. Pure.</summary>
+        public static string DescribeRevisionNotSaved(string cause)
+        {
+            string why = (cause ?? string.Empty).Trim().TrimEnd('.');
+            return "THIS CALL CHANGED NOTHING: the draft's text and everything else are as they were. Why: "
+                + (why.Length == 0 ? "unknown" : why) + ".";
         }
 
         /// <summary>

@@ -719,7 +719,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Why a draft with a floating drawing is not rewritten.</summary>
         internal const string FloatingDrawingRefusal =
-            "The draft holds a drawing that floats beside the text, and a rewrite could remove it, so nothing was changed. "
+            "the draft holds a drawing that floats beside the text, and a rewrite could remove it. "
             + "Set the drawing to In Line with Text, or take it out, and try again";
 
         /// <summary>

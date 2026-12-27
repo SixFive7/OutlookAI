@@ -3,6 +3,7 @@ using System.Reflection;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
+using OutlookAI.McpServer.Tools;
 
 using Xunit;
 
@@ -475,6 +476,42 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         _ = service.UpdateDraft(DraftId, subject: "New subject");
 
         Assert.Null(session.LastResume);
+    }
+
+    [Fact]
+    public void ARefusalBeforeAnythingWasSaved_SaysThisCallChangedNothing_AndWhy()
+    {
+        // The night of 2026-12-26: a draft with a floating drawing was refused with "nothing was changed", and the
+        // catch-all wrapped that in "WHETHER IT WAS APPLIED IS UNKNOWN - re-issue this exact call".
+        RecordingSession session = new RecordingSession
+        {
+            UpdateRefusal = OutlookComSession.RevisionFailure(saveStarted: false, ComposeDocument.FloatingDrawingRefusal),
+        };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
+            () => service.UpdateDraft(DraftId, subject: "New subject"));
+        Assert.Equal("revision_not_applied", refusal.Reason);
+        Assert.StartsWith("THIS CALL CHANGED NOTHING", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("floats beside the text", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+
+        session.UpdateRefusal = null;
+        _ = service.UpdateDraft(DraftId, subject: "New subject");
+        Assert.Null(session.LastResume);
+    }
+
+    [Theory]
+    [InlineData(false, "COMException 0x80004005", "RevisionNotSaved:COMException 0x80004005")]
+    [InlineData(true, "COMException 0x80004005", "COMException 0x80004005")]
+    [InlineData(false, "NoWordEditor:COMException 0x80004005", "NoWordEditor:COMException 0x80004005")]
+    [InlineData(false, "ActivateFailed:COMException 0x80004005", "ActivateFailed:COMException 0x80004005")]
+    [InlineData(false, "SignatureFileMissing", "SignatureFileMissing")]
+    [InlineData(false, "NoInspector", "NoInspector")]
+    public void AFailedRevision_IsUnknownOnlyFromTheSaveOn(bool saveStarted, string error, string expected)
+    {
+        Assert.Equal(expected, OutlookComSession.RevisionFailure(saveStarted, error));
     }
 
     [Fact]

@@ -6750,10 +6750,10 @@ namespace OutlookAI.Core.Com
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate());
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), out bool saveStarted);
                         if (!ok)
                         {
-                            capturedError = composeError ?? "BodyReplaceFailed";
+                            capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
                             return null;
                         }
 
@@ -7201,6 +7201,19 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// The error update_draft answers a failed <see cref="ReviseHeldDocument"/> with: marked
+        /// <see cref="ComErrorTokens.RevisionNotSaved"/> while nothing had been saved, unless it is one that already says
+        /// the draft is unchanged; as it stands once the save had begun. Pure.
+        /// </summary>
+        internal static string RevisionFailure(bool saveStarted, string error)
+        {
+            bool saysSoItself = error == "SignatureFileMissing" || error == "NoInspector"
+                || ComErrorTokens.TryRead(error, ComErrorTokens.NoWordEditor, out _)
+                || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _);
+            return saveStarted || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
+        }
+
+        /// <summary>
         /// The held-Inspector revision every compose goes through (update_draft, and the creators by
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
         /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), optionally swap the signature
@@ -7230,8 +7243,10 @@ namespace OutlookAI.Core.Com
             bool removeSignature,
             out bool signatureRemoved,
             out bool promotedWindowless,
-            DraftEditorGate editorGate)
+            DraftEditorGate editorGate,
+            out bool saveStarted)
         {
+            saveStarted = false;
             textBeforeTouch = 0;
             textAfterTouch = 0;
             accountDefaultApplied = false;
@@ -7360,6 +7375,7 @@ namespace OutlookAI.Core.Com
                     // form page was added before the editor was read (ComposeSurface.ReadEditorDirectly) - cell B3,
                     // 40 of 40; W7, 60 of 60. Without the form page the same close keeps nothing (B2, 0 of 40), and
                     // neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
+                    saveStarted = true;
                     try
                     {
                         ((dynamic)inspector!).Close(ComposeSurface.OlSave);
@@ -7388,6 +7404,7 @@ namespace OutlookAI.Core.Com
                         currentItem = ((dynamic)inspector!).CurrentItem;
                         if (currentItem != null)
                         {
+                            saveStarted = true;
                             ((dynamic)currentItem!).Save();
                             flushed = true;
                         }
@@ -8054,7 +8071,7 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate());
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), out bool _);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
