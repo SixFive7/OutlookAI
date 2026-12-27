@@ -4915,10 +4915,11 @@ namespace OutlookAI.Core.Services
                 _updateIntents.Settle(intentKey);
                 throw;
             }
-            catch (Com.OutlookBusyException)
+            catch (Exception ex) when (ex is Com.OutlookBusyException || ex is OperationCanceledException)
             {
-                // The update was never sent: it waited for an earlier request until its time was up. An intent this
-                // call recorded has nothing to finish; one from an earlier attempt still does.
+                // The update was never sent: it waited for an earlier request until its time was up, or the client
+                // cancelled before that. An intent this call recorded has nothing to finish; one from an earlier
+                // attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -5685,14 +5686,6 @@ namespace OutlookAI.Core.Services
             {
                 sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
             }
-            catch (OperationCanceledException ex)
-            {
-                // The CLIENT stopped waiting (Q179 (b)): the COM host goes on serving the call, so the mail may
-                // still go out after this - and nothing on this side will hear of it. The record says so, and
-                // the cancellation goes on up, because the protocol answers a cancelled request with nothing.
-                _ = AuditSendOutcomeUnknown(state, hitId, ex.GetType().Name, ex.Message);
-                throw;
-            }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
                 // THE ONE PATH THAT MOST NEEDS THE OUTBOX WARNING. A deadline expiry kills the COM host
@@ -5706,7 +5699,8 @@ namespace OutlookAI.Core.Services
             catch (Exception)
             {
                 // Raised before anything reached Outlook - the gate in front of each request, a connection that is
-                // gone, a refusal of the arguments. Nothing was sent; the line says so, so that a call repeated later
+                // gone, a refusal of the arguments, a client that cancelled: once the send is with Outlook it is
+                // waited for, whoever has left. Nothing was sent; the line says so, so that a call repeated later
                 // does not read the start above as a mail that may be on its way.
                 AuditSendRepeat(
                     state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, hitId, "send_not_dispatched", sendStarted: true);
@@ -5796,7 +5790,7 @@ namespace OutlookAI.Core.Services
         /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
         /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
         /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one not
-        /// responding, one busy with an earlier request, a refusal - and so is the client's own cancellation, which has an arm of its own.
+        /// responding, one busy with an earlier request, a refusal, the client's own cancellation.
         /// Core cannot see the COM host's own types, so the host's two refusals raised before dispatch, while
         /// it starts and while it is unresponsive, still read as unknown here: the safe side, and the advice
         /// that goes with it - the same id again - settles them in one call.

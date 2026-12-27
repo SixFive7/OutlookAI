@@ -300,6 +300,32 @@ public sealed class ComHostSupervisionCiTests
         Assert.True(PayloadOf(signatures).TryGetProperty("signatures", out _));
     }
 
+    /// <summary>
+    /// A write that Outlook does not answer does not keep a server whose client has left. The server waits for
+    /// a write to its deadline whoever gives up, so the draft it makes is registered and logged; here that
+    /// deadline is two minutes and the client closes the connection at once.
+    /// </summary>
+    [Fact]
+    public async Task AWriteInFlight_DoesNotHoldUpTheShutdown()
+    {
+        Dictionary<string, string> environment = Fault("hang:TryCreateNewDraft");
+        environment["OUTLOOKAI_COMHOST_DEADLINE_MS"] = "120000";
+        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
+            TimeSpan.FromSeconds(180), environment, McpStdioClient.OutlookReachingToolsAllowed);
+
+        _ = await client.SendRequestAsync(
+            "tools/call",
+            new { name = "new_draft", arguments = new { account = "me@example.com", to = "you@example.com", subject = "A subject", body = "A body" } });
+        _ = await ComHostOfAsync(client.ServerProcess.Id, TimeSpan.FromSeconds(60));
+        await Task.Delay(TimeSpan.FromSeconds(5));
+
+        Stopwatch shutdown = Stopwatch.StartNew();
+        Assert.True(
+            await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(60)),
+            "the server is still there 60 s after its client left: a write in flight holds it");
+        Assert.True(shutdown.Elapsed < TimeSpan.FromSeconds(20), $"shutdown took {shutdown.Elapsed.TotalSeconds:F1} s");
+    }
+
     /// <summary>The server's COM host child, found by its parent process id; waits for it to appear.</summary>
     private static async Task<int> ComHostOfAsync(int serverProcessId, TimeSpan timeout)
     {

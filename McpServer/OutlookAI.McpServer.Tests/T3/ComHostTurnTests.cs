@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T3;
@@ -111,5 +114,50 @@ public sealed class ComHostTurnTests
 
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         Assert.Equal(host, supervisor.ChildProcessId);
+    }
+
+    /// <summary>
+    /// A draft whose app gave up while Outlook was making it is still this server's: registered, so
+    /// discard_draft can reach it, and in the audit log. Until 2026-12-28 the cancel ended the service's own
+    /// wait, and the draft stood in Drafts with nobody knowing it.
+    /// </summary>
+    [Theory]
+    [InlineData("new_draft", nameof(IOutlookSession.TryCreateNewDraft))]
+    [InlineData("reply_draft", nameof(IOutlookSession.TryCreateDerivedDraft))]
+    [InlineData("forward_draft", nameof(IOutlookSession.TryCreateDerivedDraft))]
+    public async Task ADraftTheAppGaveUpOn_IsStillRegisteredAndLogged(string tool, string operation)
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":4000:" + operation + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        using MailService service = new(new RemoteComGateway(supervisor));
+        string source = new('A', 96);
+        int before = DraftLines(tool);
+
+        using CancellationTokenSource gaveUp = new(1_500);
+        Stopwatch took = Stopwatch.StartNew();
+        _ = await OutlookTools.GuardAsync(gaveUp.Token, () => tool switch
+        {
+            "new_draft" => service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body"),
+            "reply_draft" => service.ReplyDraft(source, "A body"),
+            _ => service.ForwardDraft(source, "A body", "you@example.com"),
+        });
+        Assert.True(took.Elapsed > TimeSpan.FromSeconds(3), "the draft was made before the app gave up; this proves nothing");
+
+        Assert.Equal(before + 1, DraftLines(tool));
+
+        // Not this server's draft would be refused by name; this one is asked of the stand-in, which has none.
+        DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
+            () => service.DiscardDraft(ComHostFaultInjection.AnsweredDraftEntryId));
+        Assert.NotEqual("not_created_by_this_server", refusal.Reason);
+    }
+
+    private static int DraftLines(string tool)
+    {
+        string log = Path.Combine(AuditIsolation.ThrowawayDirectory, "audit.log");
+        return File.Exists(log)
+            ? File.ReadAllLines(log).Count(line => line.Contains(" op=" + tool + " ", StringComparison.Ordinal)
+                && line.Contains(ComHostFaultInjection.AnsweredDraftEntryId, StringComparison.Ordinal))
+            : 0;
     }
 }

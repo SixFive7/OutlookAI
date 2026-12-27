@@ -3092,6 +3092,18 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A draft whose app gave up waiting is still registered and logged.**
+  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while Outlook
+  was making the draft, the mail server stopped waiting too. Outlook finished the draft, and it stood
+  in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had not made,
+  and a repeated call made a second one. Moves and edits lost their line in the same way. Now a
+  cancel ends the wait of a call that only reads, and of any call Outlook does not have yet, which
+  then never happens. A change Outlook has is waited for to its answer or its time limit. A `send`
+  cancelled before Outlook had it is written down as not sent, where the log used to say the outcome
+  was unknown. v3.1.0.325 does not have this fault: it did not stop at a cancelled call. The tests
+  cancel a new draft, a reply and a forward half way, with a stand-in for Outlook behind the real
+  helper, and one closes the server while a draft hangs.
+
 - 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
   The mail server hands Outlook one request at a time, through a helper process. Requests that came
   in meanwhile were passed on at once and waited there with their time limits running, and when a
@@ -3099,7 +3111,7 @@ published under the MIT License and stay under it.
   to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during a
   longer call. That happens when agents of one chat work side by side: of 19,188 calls in this PC's
   logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found by
-  reading the code; no such cut was found in a log. Now a request waits in the server for its turn
+  reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in the server for its turn
   and its limit starts when Outlook gets it. One whose time is up before that gives up on its own
   wait, says which request it waited for and that nothing was changed (`OutlookBusy`), and the
   request in front goes on. A request that hangs is still ended at its own limit. The tests in

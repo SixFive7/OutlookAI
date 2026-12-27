@@ -347,6 +347,13 @@ cancelled request now stays registered with its deadline armed; an answer, the d
 host each clear it. `ComHostPolicy.DecideInFlight` says so and the watchdog acts on it, so it is no
 longer a decision nothing calls.
 
+**A write is waited for, whoever has left (2026-12-28).** The cancel stops the waiting of a request
+that only reads, and of any request that was not sent yet, which then never is. Once a request that
+changes something is with Outlook, the server waits for its answer or its deadline: the draft it makes
+is registered for `discard_draft` and written to the audit log, and a move keeps its audit line. The
+app hears nothing of it, as the protocol wants. Until then a draft whose app had given up stood in
+Drafts, `discard_draft` refused it, and a repeat made a second one.
+
 **The rebuild only attaches (Q179 (c)).** The child's one-shot rebuild of a read after a
 disconnect used to reconnect with starting allowed. On 2026-11-15 it started Outlook 67 ms after
 the hung one was ended, for a client that had left twelve minutes before. It now attaches or reports

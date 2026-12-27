@@ -100,9 +100,9 @@
   about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
   takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
   start and the start lock out of it, each index statement the smaller of 60 s and the rest, the
-  sweep's work budget cut at its start, and `move_mail` and `archive_mail` handed the rest. Not
-  checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
-  model's retry then does. T1
+  sweep's work budget cut at its start, and `move_mail` and `archive_mail` handed the rest. A write that
+  Outlook has when Codex gives up is finished, registered and logged since 2026-12-28. Not settled: what
+  the model's retry then does. T1
   `McpClientSettingsTests` fails when one of those budgets passes 700 s.
 
 - [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S

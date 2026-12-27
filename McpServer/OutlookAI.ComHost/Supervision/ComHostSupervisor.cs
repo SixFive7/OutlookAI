@@ -13,7 +13,7 @@ namespace OutlookAI.ComHost.Supervision
     /// and kills it when a request exceeds its budget.
     /// <para>
     /// The deadline watchdog is armed per request and runs INDEPENDENTLY of whoever is
-    /// awaiting the result. That matters: if the MCP client cancels, the caller stops
+    /// awaiting the result. That matters: if the MCP client cancels a read, the caller stops
     /// waiting, but the operation may still be wedged inside Outlook. Because the child
     /// serves requests serially, an abandoned-but-wedged operation would block every
     /// later one. Keeping the watchdog armed means the wedge is still reclaimed, even
@@ -455,8 +455,7 @@ namespace OutlookAI.ComHost.Supervision
                 }
 
                 // How long the CALLER still waits, its time in the queue counted: a request that only reads never takes
-                // longer than its budget - outlook_health's 5 s are 5 s of health. One that changes something, once
-                // sent, is waited for to the end of its deadline: giving up on it would leave nobody knowing what it did.
+                // longer than its budget - outlook_health's 5 s are 5 s of health.
                 bool readsOnly = ComSessionOperations.IsRetryable(operation);
                 long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queuedMilliseconds);
                 if (patience <= 0)
@@ -474,6 +473,13 @@ namespace OutlookAI.ComHost.Supervision
                 await EnsureStartedAsync(
                         ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget), cancellationToken)
                     .ConfigureAwait(false);
+
+                // The last point where a cancel means it never happened. After it, a request that changes something
+                // is waited for to its answer or its deadline, whoever has left: the service still has to register
+                // the draft, write the audit line and keep the new ids. Until 2026-12-28 a draft whose app had given
+                // up was made and then belonged to nobody - discard_draft refused it, and a repeat made a second.
+                cancellationToken.ThrowIfCancellationRequested();
+                CancellationToken stopsTheWait = readsOnly ? cancellationToken : CancellationToken.None;
 
                 long id = Interlocked.Increment(ref _nextId);
                 PendingRequest pending = new PendingRequest(
@@ -511,7 +517,7 @@ namespace OutlookAI.ComHost.Supervision
                     response = await pending.Completion.Task
                         .WaitAsync(
                             patience < deadline ? TimeSpan.FromMilliseconds(patience) : Timeout.InfiniteTimeSpan,
-                            cancellationToken)
+                            stopsTheWait)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!pending.Completion.Task.IsCompleted && (ex is OperationCanceledException || ex is TimeoutException))
