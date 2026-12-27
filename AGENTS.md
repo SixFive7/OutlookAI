@@ -333,11 +333,12 @@ the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
 `Testbed/host/RunCopies.ps1` says why each rule is as it is). One that passed removes its copies of what
 its commit can make again - archives, package feed, payloads, add-in build, build trees - and keeps every
 log, result, TRX file, summary, screenshot and crash dump. One that failed or was not tested keeps
-everything, so look at it before you start another run there: the next run in the same checkout clears its
-copies once it ended 60 minutes ago or more. So never delete a run's files by hand after it, and copy out
-of a run's folder what you still need of its build. When a worktree's work is done, clear what its last
-failed runs still hold with `pwsh -File Testbed/host/Clear-RunCopies.ps1 -RepoPath <worktree>
--KeepMinutes 0 -Execute`; without `-Execute` it only says what would go.
+everything for an hour, so look at it within that hour: **the next run in any checkout of this repository,
+yours or another agent's, clears the copies of every run that ended 60 minutes ago or more** (all checkouts
+since 2026-12-28). It never touches a run that still goes, nor a build tree that holds uncommitted work.
+So never delete a run's files by hand after it, and copy out of a run's folder what you still need of its
+build. `Testbed/host/Clear-RunCopies.ps1` does the same without a run, and says what would go when it has
+no `-Execute`; `-RepoPath <worktree> -KeepMinutes 0` clears a worktree whose work is done at once.
 
 **What stays on this workstation - this, and nothing else:**
 

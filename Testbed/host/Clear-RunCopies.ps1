@@ -221,6 +221,9 @@ function Invoke-SelfTest {
         [System.IO.File]::WriteAllText((Join-Path $scratch 'admin\20261226-030007-aaaaaaaaaaaa\locked'), '')
         $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit
         Assert-SelfTestEqual 'one somebody locked is left' @($true, 1, 0) @((Test-Path -LiteralPath (Join-Path $dir 'tree\src\a.cs')), $t.Left.Count, $script:gitCalls.Count)
+        [System.IO.File]::WriteAllText((Join-Path $scratch 'admin\20261226-030007-aaaaaaaaaaaa\locked'), "initializing`n")
+        $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit
+        Assert-SelfTestEqual 'but not one git itself was still making when the run was stopped' @($false, 0) @((Test-Path -LiteralPath (Join-Path $dir 'tree')), $t.Left.Count)
         $dir = New-TestTree '20261226-030008-aaaaaaaaaaaa' -NoGitFile
         New-TestFile (Join-Path $dir 'tree\.git\HEAD')
         $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit
@@ -235,7 +238,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'and when it cannot be saved, the tree stays' @($true, 1) @((Test-Path -LiteralPath (Join-Path $dir 'tree\src\a.cs')), $t.Left.Count)
         $dir = New-TestTree '20261226-030005-aaaaaaaaaaaa' -NoGitFile
         [void](Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit)
-        Assert-SelfTestEqual 'the rest of a tree without its .git file goes, and git is asked nothing in it, only to let go of it' @($false, "-C $scratch worktree remove --force $(Join-Path $dir 'tree')") @((Test-Path -LiteralPath (Join-Path $dir 'tree')), ($script:gitCalls -join '; '))
+        Assert-SelfTestEqual 'the rest of a tree without its .git file goes, and git is asked nothing in it, only to let go of it' @($false, "-C $scratch worktree remove --force --force $(Join-Path $dir 'tree')") @((Test-Path -LiteralPath (Join-Path $dir 'tree')), ($script:gitCalls -join '; '))
         $dir = New-TestTree '20261226-030006-aaaaaaaaaaaa'
         $script:gitSays = @{ 'worktree remove' = [pscustomobject]@{ ExitCode = 255; Text = 'failed to delete' } }
         $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit

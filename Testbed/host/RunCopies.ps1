@@ -137,7 +137,7 @@ function Remove-RunTree {
     if (Test-IsLink $Tree) { $Tally.Left.Add("$Tree - it is a link, not this run's tree"); return }
     $marker = Join-Path $Tree '.git'
     if ([System.IO.Directory]::Exists((Get-LongPath $marker))) { $Tally.Left.Add("$Tree - it holds a repository of its own"); return }
-    $unregister = @('-C', $Repo, 'worktree', 'remove', '--force', $Tree)
+    $unregister = @('-C', $Repo, 'worktree', 'remove', '--force', '--force', $Tree)
     # No .git file: what an earlier removal left behind. git, asked here, would answer for the checkout around it.
     if (-not [System.IO.File]::Exists((Get-LongPath $marker))) {
         Remove-RunPath -Path $Tree -Tally $Tally
@@ -145,7 +145,9 @@ function Remove-RunTree {
         return
     }
     $gitFolder = [System.IO.File]::ReadAllText((Get-LongPath $marker)).Trim() -replace '^gitdir:\s*', ''
-    if ([System.IO.File]::Exists((Join-Path $gitFolder 'locked'))) { $Tally.Left.Add("$Tree - somebody locked it (git worktree lock)"); return }
+    $lock = Join-Path $gitFolder 'locked'
+    # 'initializing' is git's own, from a git worktree add that was stopped before it ended.
+    if ([System.IO.File]::Exists($lock) -and [System.IO.File]::ReadAllText($lock).Trim() -ne 'initializing') { $Tally.Left.Add("$Tree - somebody locked it (git worktree lock)"); return }
     $status = & $Git @('--no-optional-locks', '-C', $Tree, 'status', '--porcelain', '--ignored=matching')
     if ($status.ExitCode -ne 0) { $Tally.Left.Add("$Tree - git cannot say whether it holds work: $($status.Text)"); return }
     # Only the lines that name a change, not git's warnings beside them; a file that is only missing is no
