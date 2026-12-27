@@ -49,8 +49,8 @@ public sealed class ClaudeServiceProcessTests
         Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
-        int blanks = action.IndexOf("draftText = ", action.IndexOf("if (freshDraft)", StringComparison.Ordinal), StringComparison.Ordinal);
-        Assert.True(blanks > 0 && blanks < action.IndexOf("ClaudeService.ProcessEmailAsync(", StringComparison.Ordinal), action);
+        Assert.Contains("string sentDraft = freshDraft ? \"\" : draftText;", action, StringComparison.Ordinal);
+        Assert.Matches(@"ClaudeService\.ProcessEmailAsync\(\s*actionLabel, _editHistory,\s*sentDraft, signatureText, threadText, selectedText, stop, progress\)", action);
     }
 
     [Fact]

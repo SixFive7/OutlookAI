@@ -1165,44 +1165,47 @@ namespace OutlookAI.TaskPane
                 },
                 ask: async () =>
                 {
-                    if (freshDraft)
-                    {
-                        draftText = "";
-                    }
+                    // "Draft new email" sends nothing of the draft it replaces; draftText stays what was read.
+                    string sentDraft = freshDraft ? "" : draftText;
 
                     DebugLog("Sending to Claude", extra:
-                        $"draftText ({draftText.Length} chars), sigText ({signatureText.Length} chars), threadText ({threadText.Length} chars)");
+                        $"draftText ({sentDraft.Length} chars), sigText ({signatureText.Length} chars), threadText ({threadText.Length} chars)");
 
                     string result = await RunRequestAsync((stop, progress) => ClaudeService.ProcessEmailAsync(
                         actionLabel, _editHistory,
-                        draftText, signatureText, threadText, selectedText, stop, progress));
+                        sentDraft, signatureText, threadText, selectedText, stop, progress));
 
                     DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
 
-                    return doc =>
+                    return doc => PutAnswerIntoDraft(doc, new EditTurn
                     {
-                        if (!WriteDraftToDocument(result, doc))
-                            return false;
-
-                        _editHistory.Add(new EditTurn
-                        {
-                            Label = actionLabel,
-                            SelectedText = selectedText,
-                            Result = result
-                        });
-
-                        // A model warning the CLI printed on an otherwise successful run: the
-                        // request DID work, so this is not an error - but it is the one thing a
-                        // successful reply can be hiding, and ClaudeService only hands it over
-                        // once per session per distinct warning.
-                        string modelNotice = ClaudeService.TakeModelNotice();
-                        ShowStatus(modelNotice == null ? "Done!" : "Done - " + modelNotice, false);
-                        return true;
-                    };
+                        Label = actionLabel,
+                        SelectedText = selectedText,
+                        Result = result
+                    });
                 });
 
             if (bodyWritten)
                 await ChooseSignatureAutomaticallyAsync(signatureText);
+        }
+
+        /// <summary>
+        /// The one place an edit's answer goes into the draft: the text, the turn the next request is told about, and
+        /// the pane's word that it is done. On the UI thread; false, having said why, when the text did not go in.
+        /// </summary>
+        private bool PutAnswerIntoDraft(object doc, EditTurn turn)
+        {
+            if (!WriteDraftToDocument(turn.Result, doc))
+                return false;
+
+            _editHistory.Add(turn);
+
+            // A model warning the CLI printed on an otherwise successful run: the request DID work,
+            // so this is not an error - but it is the one thing a successful reply can be hiding, and
+            // ClaudeService only hands it over once per session per distinct warning.
+            string modelNotice = ClaudeService.TakeModelNotice();
+            ShowStatus(modelNotice == null ? "Done!" : "Done - " + modelNotice, false);
+            return true;
         }
 
         /// <summary>
@@ -1338,7 +1341,8 @@ namespace OutlookAI.TaskPane
 
         private void ShowProgress()
         {
-            if (_stop != null && !_disposed && !IsDisposed)
+            // A request that is being ended has nothing more to say: the mail in the pane may be another one by now.
+            if (_stop != null && !_stop.IsCancellationRequested && !_disposed && !IsDisposed)
                 ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail), false);
         }
 

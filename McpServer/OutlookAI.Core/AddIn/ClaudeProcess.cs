@@ -88,8 +88,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Sends <paramref name="prompt"/> and waits for the answer. A Claude Code that does not know the effort option is
-        /// asked again without it; one that does not know another option is too old to be asked safely.
+        /// Sends <paramref name="prompt"/> and waits for the answer. A Claude Code that does not know an option the
+        /// request can do without is asked again without it; any other is too old to be asked safely.
         /// </summary>
         /// <param name="model">The model, or null to let Claude Code decide.</param>
         /// <param name="prompt">The whole prompt.</param>
@@ -101,12 +101,16 @@ namespace OutlookAI.Core.AddIn
             if (!MayStart(_executable) || !File.Exists(_executable))
                 return new ClaudeRun(ClaudeAnswer.Failed(ClaudeFailure.NotInstalled(_executable)), false, null, "");
 
-            ClaudeRun run = RunOnce(ClaudeCommand.Arguments(model), prompt, silence, stop, progress, out string? unknown);
-            if (unknown != null && ClaudeCommand.MayRunWithout(unknown))
-                run = RunOnce(ClaudeCommand.Arguments(model, withEffort: false), prompt, silence, stop, progress, out unknown);
-            return unknown == null
-                ? run
-                : new ClaudeRun(ClaudeAnswer.Failed(ClaudeFailure.TooOld(unknown)), false, null, run.Error);
+            var without = new List<string>();
+            while (true)
+            {
+                ClaudeRun run = RunOnce(ClaudeCommand.Arguments(model, without), prompt, silence, stop, progress, out string? unknown);
+                if (unknown == null)
+                    return run;
+                if (!ClaudeCommand.MayRunWithout(unknown) || without.Contains(unknown))
+                    return new ClaudeRun(ClaudeAnswer.Failed(ClaudeFailure.TooOld(unknown)), false, null, run.Error);
+                without.Add(unknown);
+            }
         }
 
         private ClaudeRun RunOnce(

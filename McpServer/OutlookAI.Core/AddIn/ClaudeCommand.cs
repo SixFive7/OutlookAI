@@ -35,7 +35,17 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The effort of every request.</summary>
         public const string Effort = "max";
 
-        private const string EffortOption = "--effort";
+        /// <summary>
+        /// The options a request can do without, each with its value. The effort is asked for in <c>--settings</c> too,
+        /// and with no tools there is nothing to take a second turn for. <c>--max-turns</c> is here because Claude Code
+        /// 2.1.358 takes it and no longer names it in its help, and it updates itself: one that dropped it would
+        /// otherwise end every request.
+        /// </summary>
+        private static readonly string[][] Dispensable =
+        {
+            new[] { "--max-turns", "1" },
+            new[] { "--effort", Effort },
+        };
 
         /// <summary>
         /// The model a request asks for, from the stored setting: the default when nothing usable is stored, null -
@@ -50,8 +60,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Every argument of a request, in order.</summary>
         /// <param name="model">The model, or null for none; an id that is not well formed is refused.</param>
-        /// <param name="withEffort">False only for a Claude Code that does not know <c>--effort</c>.</param>
-        public static IReadOnlyList<string> Arguments(string? model, bool withEffort = true)
+        /// <param name="without">The options this Claude Code said it does not know (<see cref="MayRunWithout"/>), or null.</param>
+        public static IReadOnlyList<string> Arguments(string? model, ICollection<string>? without = null)
         {
             if (model != null && !ModelCatalog.IsWellFormedModelId(model))
                 throw new ArgumentException("Not a model id.", nameof(model));
@@ -60,16 +70,15 @@ namespace OutlookAI.Core.AddIn
             {
                 "-p",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                "--max-turns", "1",
                 "--tools", "",
                 "--strict-mcp-config",
                 "--no-session-persistence",
                 "--settings", "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\"}}",
             };
-            if (withEffort)
+            foreach (string[] option in Dispensable)
             {
-                arguments.Add(EffortOption);
-                arguments.Add(Effort);
+                if (without == null || !without.Contains(option[0]))
+                    arguments.AddRange(option);
             }
 
             if (model != null)
@@ -99,12 +108,18 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether a request may run again without the option Claude Code does not know. Only the effort: without the
-        /// others the run would have tools, servers or a transcript, so it is refused instead.
+        /// Whether a request may run again without the option Claude Code does not know. Without any but these two the run
+        /// would have tools, servers or a transcript, or its events could not be read, so it is refused instead.
         /// </summary>
         public static bool MayRunWithout(string? unknownOption)
         {
-            return string.Equals(unknownOption, EffortOption, StringComparison.Ordinal);
+            foreach (string[] option in Dispensable)
+            {
+                if (string.Equals(unknownOption, option[0], StringComparison.Ordinal))
+                    return true;
+            }
+
+            return false;
         }
     }
 }

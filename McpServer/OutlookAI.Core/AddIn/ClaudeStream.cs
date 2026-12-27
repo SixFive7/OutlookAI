@@ -192,7 +192,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>A Claude Code that does not know an option a request cannot do without.</summary>
         public static string TooOld(string option)
         {
-            return "Your Claude Code is too old for OutlookAI: it does not know " + option + ".\n\n"
+            return "Your Claude Code does not know " + option + ", which OutlookAI needs. It is probably too old.\n\n"
                 + "Update it by running this in a terminal:\n  claude update\n\nThen try again.";
         }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 
 using OutlookAI.Core.AddIn;
@@ -43,43 +44,39 @@ public sealed class ClaudeRequestTests
         Assert.Contains(ModelCatalog.BuildChoices(), c => c.Kind == ModelChoiceKind.ClaudeCodeDecides && c.Alias == ClaudeCommand.ClaudeCodeDecides);
     }
 
-    [Theory]
-    [InlineData("opus")]
-    [InlineData(null)]
-    public void EveryRequest_HasNoTools_NoServers_NoTranscript_AndTheHighestEffortTwice(string? model)
+    /// <summary>
+    /// The whole line, spelled out: no tools, no servers, no transcript, the highest effort twice, and the events. The
+    /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeProcessTests</c> and the live
+    /// pane tests read it back from the program that was started with it.
+    /// </summary>
+    internal static readonly string[] TheLine =
     {
-        IReadOnlyList<string> arguments = ClaudeCommand.Arguments(model);
-
-        Assert.Equal("", arguments[IndexOf(arguments, "--tools") + 1]);
-        Assert.Contains("--strict-mcp-config", arguments);
-        Assert.DoesNotContain("--mcp-config", arguments);
-        Assert.Contains("--no-session-persistence", arguments);
-        Assert.Equal("1", arguments[IndexOf(arguments, "--max-turns") + 1]);
-        Assert.Equal("max", arguments[IndexOf(arguments, "--effort") + 1]);
-        object? settings = JsonTree.Parse(arguments[IndexOf(arguments, "--settings") + 1]);
-        Assert.Equal("max", JsonTree.Text(JsonTree.Member(settings, "env"), "CLAUDE_CODE_EFFORT_LEVEL"));
-        Assert.Equal(model != null, arguments.Contains("--model"));
-        Assert.Contains("--include-partial-messages", arguments);
-    }
+        "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}""",
+        "--max-turns", "1", "--effort", "max",
+    };
 
     [Fact]
-    public void WithoutTheEffortOption_EverythingElseStays()
+    public void TheArgumentsAreExactlyThese_AndTheModelIsAskedForOnlyWhenThereIsOne()
     {
-        Assert.Equal(
-            ClaudeCommand.Arguments("opus").Where(a => a != "--effort" && a != "max"),
-            ClaudeCommand.Arguments("opus", withEffort: false));
+        Assert.Equal(TheLine.Concat(new[] { "--model", "opus" }), ClaudeCommand.Arguments("opus"));
+        Assert.Equal(TheLine, ClaudeCommand.Arguments(null));
         Assert.Throws<ArgumentException>(() => ClaudeCommand.Arguments("a\" --x \""));
     }
 
     [Fact]
-    public void AnUnknownOption_IsReadFromStderr_AndOnlyTheEffortMayBeLeftOut()
+    public void AnOptionClaudeCodeDoesNotKnow_IsLeftOutOnlyWhenTheRequestIsAsSafeWithoutIt()
     {
         Assert.Equal("--effort", ClaudeCommand.UnknownOption("error: unknown option '--effort'\r\n"));
         Assert.Null(ClaudeCommand.UnknownOption("something else"));
-        Assert.True(ClaudeCommand.MayRunWithout("--effort"));
-        Assert.False(ClaudeCommand.MayRunWithout("--tools"));
-        Assert.False(ClaudeCommand.MayRunWithout("--strict-mcp-config"));
-        Assert.False(ClaudeCommand.MayRunWithout("--no-session-persistence"));
+        Assert.Equal(TheLine.SkipLast(2), ClaudeCommand.Arguments(null, new[] { "--effort" }));
+        Assert.Equal(TheLine.SkipLast(4), ClaudeCommand.Arguments(null, new[] { "--effort", "--max-turns" }));
+
+        Assert.Equal(
+            new[] { "--max-turns", "--effort" },
+            TheLine.Where(a => a.StartsWith('-') && ClaudeCommand.MayRunWithout(a)));
+        Assert.False(ClaudeCommand.MayRunWithout("--model"));
         Assert.False(ClaudeCommand.MayRunWithout(null));
     }
 
@@ -227,13 +224,6 @@ public sealed class ClaudeRequestTests
             Directory.Delete(root, recursive: true);
         }
     }
-
-    private static int IndexOf(IReadOnlyList<string> arguments, string option)
-    {
-        int at = arguments.ToList().IndexOf(option);
-        Assert.True(at >= 0 && at + 1 < arguments.Count, option + " must be there, with a value");
-        return at;
-    }
 }
 
 /// <summary>
@@ -249,6 +239,100 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     public ClaudeProcessTests(ClaudeStub stub)
     {
         _stub = stub;
+    }
+
+    /// <summary>A prompt that a shell, a wrong encoding or a wrong quote would change.</summary>
+    private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\";
+
+    /// <summary>
+    /// The end of the road: what the program started for a request was given, read back from that program - every argument,
+    /// the empty one after <c>--tools</c> among them, the folder it runs in, and the prompt, byte for byte, on stdin.
+    /// </summary>
+    [Theory]
+    [InlineData("opus")]
+    [InlineData(null)]
+    public void WhatClaudeCodeIsGiven_IsTheLineTheFolderAndThePromptOnStdin(string? model)
+    {
+        string folder = _stub.EmptyFolder();
+        ClaudeRun run = new ClaudeProcess(_stub.Executable, folder).Ask(model, AwkwardPrompt, Long, CancellationToken.None, null);
+
+        Assert.Equal("the answer", run.Answer.Text);
+        AssertGiven(_stub.Given(), model, folder);
+    }
+
+    /// <summary>The same from the .NET Framework, which the add-in runs on and which starts and feeds a process in code of its own.</summary>
+    [Fact]
+    public void OnTheNetFramework_ClaudeCodeIsGivenTheSame()
+    {
+        string folder = _stub.EmptyFolder();
+        using Process host = StartFrameworkHost(folder, AwkwardPrompt);
+        string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
+        Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
+
+        Assert.Equal("the answer", said.Trim());
+        AssertGiven(_stub.Given(), "opus", folder);
+    }
+
+    /// <summary>
+    /// Outlook ends, crashes or is killed while Claude works: nothing in it runs any more, and Windows ends Claude Code
+    /// with everything it started. The host here is a .NET Framework process that is killed in the middle of a request.
+    /// </summary>
+    [Fact]
+    public void WhenTheHostIsKilled_ClaudeCodeAndTheProcessItStartedAreGone()
+    {
+        _stub.ForgetProcesses();
+        using Process host = StartFrameworkHost(_stub.EmptyFolder(), "silent");
+        string? ids = _stub.WaitForProcesses(TimeSpan.FromSeconds(60));
+        host.Kill();
+        Assert.True(host.WaitForExit(30000), "the host is still running");
+
+        Assert.False(ids == null, "the stub never said it started");
+        AssertGone(ids!);
+    }
+
+    private static void AssertGiven(ClaudeStub.Call given, string? model, string folder)
+    {
+        Assert.Equal(model == null ? ClaudeRequestTests.TheLine : ClaudeRequestTests.TheLine.Concat(new[] { "--model", model }), given.Arguments);
+        Assert.Equal(Path.GetFullPath(folder), given.Folder, ignoreCase: true);
+        Assert.Equal(new UTF8Encoding(false).GetBytes(AwkwardPrompt), given.StandardInput);
+    }
+
+    /// <summary>
+    /// Windows PowerShell, which is the .NET Framework, making one request with the build of OutlookAI.Core the add-in
+    /// carries; it prints the answer.
+    /// </summary>
+    private Process StartFrameworkHost(string folder, string prompt)
+    {
+        string core = Path.Combine(
+            typeof(ClaudeProcessTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
+            "net48", "OutlookAI.Core.dll");
+        Assert.True(File.Exists(core), core + " is not there");
+        string promptFile = Path.Combine(_stub.Folder, "host-prompt.txt");
+        File.WriteAllText(promptFile, prompt, new UTF8Encoding(false));
+        string script = Path.Combine(_stub.Folder, "host.ps1");
+        File.WriteAllText(script, """
+            param($Core, $Claude, $Folder, $PromptFile)
+            $ErrorActionPreference = 'Stop'
+            [void][Reflection.Assembly]::LoadFrom($Core)
+            $prompt = [IO.File]::ReadAllText($PromptFile)
+            $process = [OutlookAI.Core.AddIn.ClaudeProcess]::new($Claude, $Folder, $null)
+            $run = $process.Ask('opus', $prompt, [TimeSpan]::FromMinutes(5), [Threading.CancellationToken]::None, $null)
+            if ($run.Answer.Text) { $run.Answer.Text } else { $run.Answer.Error }
+            """, new UTF8Encoding(false));
+
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Core", core, "-Claude", _stub.Executable, "-Folder", folder, "-PromptFile", promptFile })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(start)!;
     }
 
     private ClaudeRun Ask(string prompt, TimeSpan silence, CancellationToken stop = default, Action<string?>? progress = null) =>
@@ -274,7 +358,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         Assert.Null(run.Answer.Text);
         Assert.False(run.Stopped);
         Assert.StartsWith("Claude Code gave no sign of life for 2 seconds", run.Answer.Error, StringComparison.Ordinal);
-        AssertGone(run);
+        AssertGone(run.Error);
     }
 
     [Fact]
@@ -287,7 +371,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         Assert.True(run.Stopped);
         Assert.Equal(ClaudeProgressText.Stopped, run.Answer.Error);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "Stop took " + clock.Elapsed);
-        AssertGone(run);
+        AssertGone(run.Error);
     }
 
     [Fact]
@@ -300,9 +384,12 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     }
 
     [Fact]
-    public void AClaudeCodeWithoutTheEffortOption_IsAskedAgainWithoutIt_AndOneWithoutToolsOptionIsRefused()
+    public void AClaudeCodeWithoutAnOptionTheRequestCanDoWithout_IsAskedAgain_AndOneWithoutTheToolsOptionIsRefused()
     {
         Assert.Equal("the answer", Ask("no---effort", Long).Answer.Text);
+        Assert.Equal("the answer", Ask("no---max-turns no---effort", Long).Answer.Text);
+        Assert.DoesNotContain("--max-turns", _stub.Given().Arguments);
+        Assert.DoesNotContain("--effort", _stub.Given().Arguments);
 
         ClaudeRun old = Ask("no---tools", Long);
         Assert.Null(old.Answer.Text);
@@ -321,9 +408,9 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     }
 
     /// <summary>The stub says on stderr which processes it is: itself and the one it started.</summary>
-    private static void AssertGone(ClaudeRun run)
+    private static void AssertGone(string processes)
     {
-        string[] ids = run.Error.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] ids = processes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, ids.Length);
         foreach (string id in ids)
         {
@@ -358,11 +445,20 @@ public sealed class ClaudeStub : IDisposable
             private static int Main(string[] args)
             {
                 if (args.Length == 1 && args[0] == "sleep") { Thread.Sleep(60000); return 0; }
-                string prompt = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8).ReadToEnd();
+                MemoryStream given = new MemoryStream();
+                Console.OpenStandardInput().CopyTo(given);
+                string prompt = Encoding.UTF8.GetString(given.ToArray());
+                string here = AppDomain.CurrentDomain.BaseDirectory;
+                StringBuilder call = new StringBuilder(Encode(Encoding.UTF8.GetBytes(Environment.CurrentDirectory)) + "\n" + Encode(given.ToArray()));
+                foreach (string arg in args) call.Append("\n" + Encode(Encoding.UTF8.GetBytes(arg)));
+                File.WriteAllText(Path.Combine(here, "given.txt"), call.ToString());
                 if (prompt.StartsWith("no-"))
                 {
-                    string option = prompt.Substring(3);
-                    if (Array.IndexOf(args, option) >= 0) { Console.Error.WriteLine("error: unknown option '" + option + "'"); return 1; }
+                    foreach (string word in prompt.Split(' '))
+                    {
+                        string option = word.Substring(3);
+                        if (Array.IndexOf(args, option) >= 0) { Console.Error.WriteLine("error: unknown option '" + option + "'"); return 1; }
+                    }
                 }
                 Console.WriteLine("{\"type\":\"system\",\"subtype\":\"status\"}");
                 if (prompt == "silent")
@@ -370,7 +466,11 @@ public sealed class ClaudeStub : IDisposable
                     ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "sleep");
                     start.UseShellExecute = false;
                     start.CreateNoWindow = true;
-                    Console.Error.WriteLine(Process.GetCurrentProcess().Id + " " + Process.Start(start).Id);
+                    string ids = Process.GetCurrentProcess().Id + " " + Process.Start(start).Id;
+                    Console.Error.WriteLine(ids);
+                    File.Delete(Path.Combine(here, "ids.txt"));
+                    File.WriteAllText(Path.Combine(here, "ids.tmp"), ids);
+                    File.Move(Path.Combine(here, "ids.tmp"), Path.Combine(here, "ids.txt"));
                     Thread.Sleep(60000);
                 }
                 if (prompt == "slow")
@@ -385,6 +485,8 @@ public sealed class ClaudeStub : IDisposable
                 Console.WriteLine("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"the answer\"}");
                 return 0;
             }
+
+            private static string Encode(byte[] bytes) { return "=" + Convert.ToBase64String(bytes); }
         }
         """;
 
@@ -400,6 +502,38 @@ public sealed class ClaudeStub : IDisposable
     public string Folder { get; }
 
     public string Executable => Path.Combine(Folder, "claude.exe");
+
+    /// <summary>What the stub was started with: its arguments, its folder and its stdin.</summary>
+    public sealed record Call(IReadOnlyList<string> Arguments, string Folder, byte[] StandardInput);
+
+    /// <summary>The last start, as the stub itself wrote it down.</summary>
+    public Call Given()
+    {
+        byte[][] lines = File.ReadAllText(Path.Combine(Folder, "given.txt")).Split('\n').Select(l => Convert.FromBase64String(l.Substring(1))).ToArray();
+        return new Call(lines.Skip(2).Select(l => Encoding.UTF8.GetString(l)).ToList(), Encoding.UTF8.GetString(lines[0]), lines[1]);
+    }
+
+    /// <summary>A folder to run it in.</summary>
+    public string EmptyFolder() => Directory.CreateDirectory(Path.Combine(Folder, "work")).FullName;
+
+    private string Processes => Path.Combine(Folder, "ids.txt");
+
+    /// <summary>Before a "silent" request whose processes are asked for.</summary>
+    public void ForgetProcesses() => File.Delete(Processes);
+
+    /// <summary>The process ids a "silent" stub and the one it started have, once it runs; null when it does not in time.</summary>
+    public string? WaitForProcesses(TimeSpan time)
+    {
+        for (Stopwatch clock = Stopwatch.StartNew(); clock.Elapsed < time; Thread.Sleep(100))
+        {
+            if (File.Exists(Processes))
+            {
+                return File.ReadAllText(Processes);
+            }
+        }
+
+        return null;
+    }
 
     public void Dispose()
     {
