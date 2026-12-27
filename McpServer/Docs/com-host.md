@@ -99,6 +99,18 @@ for the check of recent mail and `thread`'s walk, and **5 s for the health probe
 short, because health must answer while Outlook is wedged and that is exactly when it is
 asked. Exceeding the probe budget degrades the report rather than failing it.
 
+**A request's deadline starts when it is sent, and one request is with the child at a time**
+(2026-12-28). The others wait in the server for their turn, for as long as their own deadline.
+Until then every request was sent at once and its clock ran while it waited in the pipe, and at
+a deadline the child is ended whatever it is doing: `outlook_health`'s 5 s probe, asked during a
+longer call, could end a move or a draft in the middle. A request whose time is up before its
+turn now gives up on its own wait (`OutlookBusyException`, `OutlookBusy` to the agent) and was
+never sent; the request in front goes on. A request that only reads counts its wait as part of
+its budget, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
+or at its deadline. A request that changes something is waited for to the end once it is sent. A
+child that hangs is still ended, at the deadline of the request that hangs in it, and the next
+request gets a new child.
+
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
 not give every other tool ten minutes: its budget expiry is a documented partial answer
 rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real
@@ -144,7 +156,7 @@ No store is left half-written by it.
 What the kill does cost is caller certainty, and that is handled where the caller can act
 on it rather than by a grace period:
 
-- an interrupted sibling request is told whether ITS operation is safe to repeat, from the
+- a request the child took down with it is told whether ITS operation is safe to repeat, from the
   same `ComSessionOperations` classification the disconnect-rebuild uses. Reads are told
   retrying is safe; anything that changes mail is told the outcome is UNKNOWN and to check
   first. It used to say "retry it" to all of them alike, which over a killed `TrySendDraft`

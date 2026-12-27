@@ -4915,6 +4915,17 @@ namespace OutlookAI.Core.Services
                 _updateIntents.Settle(intentKey);
                 throw;
             }
+            catch (Com.OutlookBusyException)
+            {
+                // The update was never sent: it waited for an earlier request until its time was up. An intent this
+                // call recorded has nothing to finish; one from an earlier attempt still does.
+                if (!resumed)
+                {
+                    _updateIntents.Settle(intentKey);
+                }
+
+                throw;
+            }
             catch (Exception ex) when (ex is not ArgumentException)
             {
                 // Everything else - the deadline expiring and the COM host being killed, the
@@ -5785,7 +5796,7 @@ namespace OutlookAI.Core.Services
         /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
         /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
         /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one not
-        /// responding, a refusal - and so is the client's own cancellation, which has an arm of its own.
+        /// responding, one busy with an earlier request, a refusal - and so is the client's own cancellation, which has an arm of its own.
         /// Core cannot see the COM host's own types, so the host's two refusals raised before dispatch, while
         /// it starts and while it is unresponsive, still read as unknown here: the safe side, and the advice
         /// that goes with it - the same id again - settles them in one call.
@@ -5795,6 +5806,7 @@ namespace OutlookAI.Core.Services
             return !(ex is OperationCanceledException
                 || ex is OutlookUnavailableException
                 || ex is OutlookNotRespondingException
+                || ex is Com.OutlookBusyException
                 || ex is SendRefusedException
                 || ex is OperationOutcomeException
                 || ex is ArgumentException);
@@ -6352,6 +6364,11 @@ namespace OutlookAI.Core.Services
             catch (OutlookUnavailableException)
             {
                 throw;
+            }
+            catch (Com.OutlookBusyException ex)
+            {
+                // Never sent: this item waited for an earlier request until its time was up.
+                return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
             {
@@ -8184,6 +8201,12 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeStoreProbeFailure(Exception ex, int budgetMs)
         {
+            if (ex is Com.OutlookBusyException busy)
+            {
+                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; search still "
+                    + "returns indexed results meanwhile.";
+            }
+
             switch (SortStoreListFailure(ex, out string cause))
             {
                 case StoreListFailure.NoAnswer:

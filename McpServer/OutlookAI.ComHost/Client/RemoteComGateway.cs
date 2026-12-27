@@ -27,8 +27,14 @@ namespace OutlookAI.ComHost.Client
 
         /// <summary>Creates the gateway and its supervisor. The child starts lazily, on first use.</summary>
         public RemoteComGateway(bool allowStartingOutlook = true)
+            : this(new ComHostSupervisor(allowStartingOutlook))
         {
-            _supervisor = new ComHostSupervisor(allowStartingOutlook);
+        }
+
+        /// <summary>Creates the gateway over an explicit supervisor, which it then owns. Test seam.</summary>
+        internal RemoteComGateway(ComHostSupervisor supervisor)
+        {
+            _supervisor = supervisor;
             _session = RemoteSessionProxy.Create(_supervisor);
             _supervisor.OutlookGone += () => OutlookGone?.Invoke();
         }

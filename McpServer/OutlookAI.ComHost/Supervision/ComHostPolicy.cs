@@ -563,6 +563,20 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
+        /// How long a caller still waits for its request once it has its turn, given how long it waited for it.
+        /// A request that only reads takes no longer than its deadline in all, and with less than
+        /// <see cref="MinimumDispatchDeadlineMilliseconds"/> left it is not worth sending: 0. One that changes
+        /// something is never given up on once it is sent, so it keeps the whole deadline. The deadline that ends
+        /// the child is a separate clock, and starts when the request is sent.
+        /// </summary>
+        internal static long PatienceAfterQueue(bool readsOnly, long deadlineMilliseconds, long queuedMilliseconds)
+        {
+            return readsOnly && queuedMilliseconds > 0
+                ? EffectiveDeadlineMilliseconds(deadlineMilliseconds, deadlineMilliseconds - queuedMilliseconds)
+                : deadlineMilliseconds;
+        }
+
+        /// <summary>
         /// The deadline for an operation, honouring an explicit per-call override.
         /// Non-positive overrides fall back to the default rather than meaning "instant"
         /// - a zero deadline would make every call fail before it began.

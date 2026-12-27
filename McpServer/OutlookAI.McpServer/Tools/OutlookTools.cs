@@ -1295,6 +1295,12 @@ public static partial class OutlookTools
                 outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.RetryAfterSeconds);
         }
+        catch (OutlookBusyException ex)
+        {
+            // An earlier request had Outlook until this one's time was up. A request that changes something raises
+            // it only before it was sent, so "unchanged" is provable.
+            return Error("OutlookBusy", ex.Message, OutlookBusyException.AgentAdvice, outcome: MutationOutcome.Unchanged);
+        }
         catch (ComHostUnresponsiveException ex)
         {
             return Error("OutlookUnresponsive", ex.Message,

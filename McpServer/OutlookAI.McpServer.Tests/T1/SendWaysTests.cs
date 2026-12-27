@@ -382,6 +382,21 @@ public sealed class SendWaysTests
     }
 
     [Fact]
+    public void ASendThatNeverGotItsTurn_IsNotReadAsAMailThatWentOut()
+    {
+        // It waited behind an earlier request until its time was up and was never sent, so the draft that is
+        // gone afterwards is a draft somebody deleted.
+        Draft draft = new Draft { SendThrows = () => new OutlookBusyException(nameof(IOutlookSession.TrySendDraft), null, 5_000) };
+        using MailService service = draft.Service();
+        _ = Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        draft.Gone = true;
+        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ARepeat_AfterALostAnswer_WhenTheDraftIsGone_SaysTheMailVeryProbablyWentOut()
     {
         // On Exchange a sent draft's EntryID stops resolving at all. With a send of ours handed to Outlook

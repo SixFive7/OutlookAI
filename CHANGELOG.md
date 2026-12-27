@@ -3092,6 +3092,20 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
+  The mail server hands Outlook one request at a time, through a helper process. Requests that came
+  in meanwhile were passed on at once and waited there with their time limits running, and when a
+  limit was reached the helper was ended, whatever it was doing. So `outlook_health`, whose question
+  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during a
+  longer call. That happens when agents of one chat work side by side: of 19,188 calls in this PC's
+  logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found by
+  reading the code; no such cut was found in a log. Now a request waits in the server for its turn
+  and its limit starts when Outlook gets it. One whose time is up before that gives up on its own
+  wait, says which request it waited for and that nothing was changed (`OutlookBusy`), and the
+  request in front goes on. A request that hangs is still ended at its own limit. The tests in
+  `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that answers after a set
+  time.
+
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
   off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the
