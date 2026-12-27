@@ -126,16 +126,13 @@ namespace OutlookAI.TaskPane
         private readonly Label lblModelNote;
         private readonly Label lblModelState;
 
-        // On the AI apps tab, beside the ChatGPT group (SettingsDialog.ChatGpt.cs).
+        // On the AI apps tab, below the switches of every app (SettingsDialog.AiApps.cs).
         private readonly GroupBox grpClaude;
-        private readonly CheckBox chkGlobalMcp;
 
         // The AI's own signature choice (Q158, Q162 (b)).
         private readonly GroupBox grpSignature;
         private readonly CheckBox chkAutoSignature;
         private readonly Label lblAutoSignatureHelp;
-        private readonly Label lblGlobalMcpHelp;
-        private readonly Label lblMcp;
         private readonly Button btnAddProject;
         private readonly Button btnCopyCommand;
 
@@ -472,27 +469,14 @@ namespace OutlookAI.TaskPane
             lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
             grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);
 
-            // --- AI apps tab (SettingsDialog.ChatGpt.cs): the ChatGPT group, every other app and the one approval box ---
-            // First, because the Claude Code group below shows one line of the same reading.
-            BuildChatGptControls();
+            // --- AI apps tab (SettingsDialog.AiApps.cs): a switch for every app and the one approval box ---
+            BuildAiAppsControls();
 
-            // --- AI apps tab: the mail server in Claude Code ---
-            chkGlobalMcp = NewCheck("chkGlobalMcp", "Keep OutlookAI registered in Claude Code");
-            lblGlobalMcpHelp = NewLabel(
-                "Registers the mail server in Claude Code for your Windows user, so every project you open "
-                + "can use it. While this is on, OutlookAI checks the "
-                + "entry at every install, update and Outlook start and puts it back if need be; turned off, "
-                + "OutlookAI removes its own entry and keeps it out. It never changes an entry it did not write.",
-                LabelRole.Secondary, wrap: true);
-            lblGlobalMcpHelp.Name = "lblGlobalMcpHelp";
-            // Always visible: what the last check found is worth stating, not just a problem.
-            // Dynamic, because its colour says whether it is a problem and RefreshMcpLine owns that.
-            lblMcp = NewLabel("", LabelRole.Dynamic, wrap: true);
-            lblMcp.Name = "lblMcp";
+            // --- AI apps tab: the mail server in one Claude Code project ---
             btnAddProject = NewButton("Add to a specific project…", "btnAddProject");
             btnCopyCommand = NewButton("Copy CLI command", "btnCopyCommand");
-            grpClaude = NewGroup("grpClaude", "Mail server in Claude Code",
-                                 chkGlobalMcp, lblGlobalMcpHelp, lblMcp, lblClaudeRegisterAi,
+            grpClaude = NewGroup("grpClaude", "Mail server in one Claude Code project",
+                                 lblProjectHelp,
                                  NewButtonRow("claudeButtons", btnAddProject, btnCopyCommand));
 
             // --- Updates tab ---
@@ -523,7 +507,7 @@ namespace OutlookAI.TaskPane
             _tabClaude = NewPage("Claude Code", "tabClaude",
                 NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature)));
             _tabApps = NewPage("AI apps", "tabApps",
-                NewScroller("appsPage", NewStack("appsStack", grpClaude, grpCodex, grpOtherApps, grpApproval)));
+                NewScroller("appsPage", NewStack("appsStack", grpApps, grpApproval, grpClaude)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
             _tabButtons = NewPage("Buttons", "tabButtons", BuildButtonsPage());
             _tabUpdates = NewPage("Updates", "tabUpdates",
@@ -580,7 +564,6 @@ namespace OutlookAI.TaskPane
             }
             // Deliberately NOT OnToggleChanged: this one owns a different service, and
             // toggling it must not drag the Outlook tuning reconcile along with it.
-            chkGlobalMcp.CheckedChanged += OnGlobalMcpChanged;
             chkAutoSignature.CheckedChanged += OnAutoSignatureChanged;
             cmbModel.SelectedIndexChanged += OnModelChoiceChanged;
             cmbModel.DrawItem += OnDrawModelChoice;
@@ -971,10 +954,6 @@ namespace OutlookAI.TaskPane
                 lblExistingAccounts.Margin = new Padding(0, gap, 0, 0);
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
 
-                // Indented to sit under the tick box's caption, the way it always has. The reflow
-                // subtracts the margin, so an indented label wraps at the width it really has.
-                lblGlobalMcpHelp.Margin = new Padding(Scaled(20), 0, 0, gap);
-                lblMcp.Margin = new Padding(0, 0, 0, gap);
                 lblUpdateError.Margin = new Padding(0, gap, 0, 0);
 
                 SizeButton(btnAddProject, Scaled(176), rowHeight);
@@ -990,7 +969,7 @@ namespace OutlookAI.TaskPane
                 }
 
                 ApplyPromptMetrics(pad, gap, rowHeight);
-                ApplyChatGptMetrics(pad, gap, rowHeight);
+                ApplyAiAppsMetrics(pad, gap, rowHeight);
             }
             catch (Exception ex)
             {
@@ -1348,30 +1327,13 @@ namespace OutlookAI.TaskPane
             lblExistingAccounts.Text = CachedModeSettings.ExistingAccountAdvice(periodSource);
         }
 
-        // The signature tick box (Q158, Q162 (b)) applies at once, like the mail server's: there is
+        // The signature tick box (Q158, Q162 (b)) applies at once, like the AI apps' switches: there is
         // nothing for Apply now to wait for, and the next draft should already follow it.
         private void OnAutoSignatureChanged(object sender, EventArgs e)
         {
             if (_updating)
                 return;
             ClaudeService.SetAutoChooseSignature(chkAutoSignature.Checked);
-        }
-
-        // Claude Code's switch. Ticking or unticking it applies at once rather than waiting for
-        // Apply now - a user who unticks it expects the entry gone now - through the same reconcile
-        // setup and every Outlook start run (Q250, Q252), on the thread pool.
-        private void OnGlobalMcpChanged(object sender, EventArgs e)
-        {
-            if (_updating)
-                return;
-            try
-            {
-                ChangeClientSetting(McpClients.ClaudeCode, chkGlobalMcp.Checked);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("MCP toggle: " + ex.Message);
-            }
         }
 
         // ===== Model =====
@@ -1706,7 +1668,7 @@ namespace OutlookAI.TaskPane
                     "Copied to the clipboard. Run it from the project folder:" + Environment.NewLine
                         + Environment.NewLine + command + Environment.NewLine + Environment.NewLine
                         + "Use --scope user instead of --scope project to cover every project, which is what "
-                        + "the tick box above does." + Environment.NewLine + Environment.NewLine
+                        + "Claude Code's switch on this tab does." + Environment.NewLine + Environment.NewLine
                         + "This names the real path so it works in any shell. The \"Add to a specific project…\" "
                         + "button writes the portable ${LOCALAPPDATA} form instead, which is the one to keep if "
                         + "the file goes into source control.",
@@ -1719,36 +1681,6 @@ namespace OutlookAI.TaskPane
                 // The clipboard belongs to whatever grabbed it last; losing that race is not
                 // worth a crash dialog.
                 Debug.WriteLine("Copy command: " + ex.Message);
-            }
-        }
-
-        // Reads only what the last reconcile recorded, so opening the window runs nothing. Apply now,
-        // Check again in the ChatGPT group and the switches on the AI apps tab are what run the reconcile.
-        private void RefreshMcpLine()
-        {
-            try
-            {
-                McpClientPassReport last = McpClientRecord.Read(McpClients.ClaudeCode);
-                McpClientPassReport problem = McpClientRecord.ReadProblem();
-                string text = LastCheckText(last);
-                if (text.Length == 0)
-                    text = "OutlookAI has not checked its entry in Claude Code yet; it does at the next Outlook start, or now with Apply now.";
-
-                if (!string.IsNullOrEmpty(_preferredCommand) && (last == null || last.Outcome != McpClientOutcome.AlreadyRegistered))
-                {
-                    // Labelled: an unadorned path under "not registered" reads like a claim
-                    // that it IS registered.
-                    text += Environment.NewLine + "Server: " + _resolvedServerPath;
-                }
-
-                lblMcp.Text = text;
-                lblMcp.ForeColor = (last != null && !last.IsWhatWasAskedFor) || (problem != null && !problem.IsWhatWasAskedFor)
-                    ? ThemeService.StatusError
-                    : ThemeService.SecondaryText;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("MCP line refresh: " + ex.Message);
             }
         }
 
@@ -1927,10 +1859,9 @@ namespace OutlookAI.TaskPane
             // leave the model picker showing a choice nobody made. It manages _updating itself.
             LoadModelFromStore();
 
-            RefreshMcpLine();
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
-            // either repaints the AI apps tab: a line for every app.
-            RefreshChatGpt(false);
+            // either repaints the AI apps tab: a switch and a line for every app.
+            RefreshApps(false);
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 
@@ -2030,11 +1961,10 @@ namespace OutlookAI.TaskPane
                 foreach (Label label in _warningLabels)
                     label.ForeColor = ThemeService.StatusError;
 
-                // The two dynamic lines keep their meaning across a theme switch: the
-                // mail-server line is red only while there is a problem, and the footer status
+                // The dynamic lines keep their meaning across a theme switch: a line of the AI
+                // apps tab is red only while there is a problem, and the footer status
                 // is green after a save and red after a failed one.
-                RefreshMcpLine();
-                PaintChatGptLines();
+                PaintAppLines();
                 _lblStatus.ForeColor = StatusColour();
 
                 // The tab strip and the page frame are painted, not coloured, so the flip has to

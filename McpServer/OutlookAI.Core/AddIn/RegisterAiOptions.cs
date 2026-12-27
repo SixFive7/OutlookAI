@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// RegisterAI's options and words that OutlookAI uses beside the command, in one place, as its contract for
-    /// 1.0.0 has them.
+    /// 1.0.1 has them.
     /// <para>
     /// <b>The approval is one question, the same for every app.</b> Left out, RegisterAI lets the app run the
     /// server's tools without asking where the entry says nothing of it; <c>approve</c> also writes over a
@@ -22,6 +22,13 @@ namespace OutlookAI.Core.AddIn
         /// <summary>One app by RegisterAI's id for it. Left out, RegisterAI does every app it knows.</summary>
         public const string HarnessOption = "--harness";
 
+        /// <summary>
+        /// One app a <c>register</c> leaves out, by RegisterAI's id for it: it reads that app's entry and changes
+        /// nothing in it. <c>status</c> and <c>unregister</c> do not take it, and an id RegisterAI does not know is a
+        /// usage error that registers nothing.
+        /// </summary>
+        public const string ExceptHarnessOption = "--except-harness";
+
         /// <summary>The option for the approval.</summary>
         public const string ToolApprovalOption = "--tool-approval";
 
@@ -33,6 +40,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The entry's word where it says nothing about asking.</summary>
         public const string NoLine = "none";
+
+        /// <summary>The advice of a <c>register</c> that kept an entry with other arguments or variables than it was given.</summary>
+        public const string EntryDiffers = "entry-differs";
 
         /// <summary>The option for how long an app waits for the server to start. OutlookAI passes it <see cref="Unset"/> alone.</summary>
         public const string StartupTimeoutOption = "--startup-timeout";

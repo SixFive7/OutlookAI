@@ -163,7 +163,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// The add-in's old tri-state DWORD opt-in for Claude Code: 1 on, 0 off, ABSENT never asked.
         /// Nothing writes it since 2026-12-15; <c>McpClientSettingsStore</c> reads its 0, so a user who
-        /// said no to the old question keeps that no while Claude Code's own switch was never set.
+        /// said no to the old question keeps that no while Claude Code's own switch was never set, and
+        /// deletes it when Claude Code is switched on.
         /// </summary>
         public const string McpGlobalRegistrationValueName = "GlobalRegistrationEnabled";
 
@@ -175,13 +176,15 @@ namespace OutlookAI.Core.AddIn
         public const string InstallDirValueName = "InstallDir";
 
         // ===== HKCU\Software\OutlookAI\Mcp\Clients\<client> =====
-        // One subkey per app RegisterAI has answered about, named by RegisterAI's id for it. Two kinds of value:
+        // One subkey per app RegisterAI has answered about, named by RegisterAI's id for it. Three kinds of value:
         //
         // The SETTINGS a person chose in OutlookAI Settings (the maintainer's answer of 2026-12-15, Q250
-        // and Q252): whether OutlookAI keeps itself registered in that app, and, on the Clients key itself,
+        // and Q252): that OutlookAI keeps itself out of that app, and, on the Clients key itself,
         // the one for every app, whether they run OutlookAI's tools without asking. Read by
         // McpClientSettingsStore wherever the registration is reconciled - setup's helper at install and
         // update, the add-in at every Outlook start, Settings when one changes - and by outlook_health.
+        //
+        // What a pass still OWES an app that is off: RemovalOwed, below.
         //
         // The RECORD of the last pass, written by McpClientRecord after every reconcile, and read by
         // OutlookAI Settings and by HealthReporting for outlook_health's registration.registerAi. The same
@@ -192,12 +195,20 @@ namespace OutlookAI.Core.AddIn
         public const string McpClientsKeyPath = McpKeyPath + @"\Clients";
 
         /// <summary>
-        /// DWORD on a client's subkey: 1 keeps OutlookAI registered in that app, 0 keeps it out. ABSENT
-        /// is on - the default, in the maintainer's words "if enabled ... and by default it is" - except
-        /// for Claude Code where the add-in's old <see cref="McpGlobalRegistrationValueName"/> says 0: a
-        /// user who said no to the old question keeps that no.
+        /// DWORD on a client's subkey: 0 keeps OutlookAI out of that app. ABSENT is on - the default, in the
+        /// maintainer's words "if enabled ... and by default it is" - except for Claude Code where the
+        /// add-in's old <see cref="McpGlobalRegistrationValueName"/> says 0: a user who said no to the old
+        /// question keeps that no. Only what is off is kept, so switching an app on deletes it; builds of
+        /// December 2026 wrote a 1 for that, which is on as well.
         /// </summary>
         public const string McpClientRegisteredValueName = "Registered";
+
+        /// <summary>
+        /// DWORD on a client's subkey: 1 while OutlookAI still has to take its entry out of an app that is off,
+        /// whatever RegisterAI reads there. Set when a person switches the app off, and kept while the removal
+        /// failed or left the approval behind (RegisterAI's exit codes 1 and 6) - the entry can be gone then.
+        /// </summary>
+        public const string McpClientRemovalOwedValueName = "RemovalOwed";
 
         /// <summary>
         /// DWORD on the Clients key, one for every app: 1 lets the apps run OutlookAI's tools without asking,
@@ -222,6 +233,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: the sentence a person reads about it.</summary>
         public const string McpClientLastDetailValueName = "LastDetail";
 
+        /// <summary>String: the same as setup's log and outlook_health have it, where that says more than a person is shown; else absent.</summary>
+        public const string McpClientLastLogValueName = "LastLog";
+
         /// <summary>String: the command the entry names afterwards, or that would have been registered.</summary>
         public const string McpClientLastCommandValueName = "LastCommand";
 
@@ -241,6 +255,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>String: why RegisterAI gave no answer, or empty.</summary>
         public const string McpClientsStatusProblemValueName = "StatusProblem";
+
+        /// <summary>String: the same as outlook_health has it, where that says more than a person is shown; else empty.</summary>
+        public const string McpClientsStatusLogValueName = "StatusLog";
 
         /// <summary>String: the RegisterAI that was asked.</summary>
         public const string McpClientsStatusRegisterAiValueName = "StatusRegisterAi";

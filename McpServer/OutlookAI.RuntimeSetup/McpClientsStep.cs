@@ -84,7 +84,7 @@ namespace OutlookAI.RuntimeSetup
             {
                 try
                 {
-                    output.WriteLine((report.Name.Length > 0 ? report.Name + ": " : "") + McpClientPassReport.Word(report.Outcome) + ": " + report.Detail);
+                    output.WriteLine((report.Name.Length > 0 ? report.Name + ": " : "") + McpClientPassReport.Word(report.Outcome) + ": " + report.Log);
                 }
                 catch (IOException)
                 {

@@ -40,7 +40,7 @@ internal sealed class FakeRegisterAi : IRegisterAi
 }
 
 /// <summary>
-/// RegisterAI's documents, built for a test in the form its contract for 1.0.0 gives them
+/// RegisterAI's documents, built for a test in the form its contract for 1.0.1 gives them
 /// (docs/reference/output.md in its repository). No test starts RegisterAI or an app: the build VM has neither,
 /// and no test may touch a real app's configuration. Every path is under the placeholder profile,
 /// <c>C:\Users\</c> and then the word user in angle brackets, the one the personal-data guard asks for.
@@ -59,7 +59,7 @@ internal static class RegisterAiDocuments
     }
 
     /// <summary>A whole document. The two keys at the end are of no contract: what is not known is read past.</summary>
-    public static string Document(string verb, int exitCode, IEnumerable<object> results, string? error = null, string version = "1.0.0")
+    public static string Document(string verb, int exitCode, IEnumerable<object> results, string? error = null, string version = "1.0.1")
     {
         return JsonSerializer.Serialize(new Dictionary<string, object?>
         {
@@ -76,16 +76,30 @@ internal static class RegisterAiDocuments
         }, new JsonSerializerOptions { WriteIndented = true });
     }
 
+    /// <summary>What <c>describe</c> prints, as far as anything here reads it. It has no exit code of its own.</summary>
+    public static RegisterAiRun Described(IEnumerable<(string Id, string Name)> harnesses)
+    {
+        return new RegisterAiRun(0, JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["tool"] = "registerai",
+            ["version"] = "1.0.1",
+            ["schema"] = 1,
+            ["verb"] = "describe",
+            ["harnesses"] = harnesses.Select(h => new { id = h.Id, name = h.Name, executable = h.Id + ".exe" }),
+            ["exitCodes"] = new object[] { new { code = 0 }, new { code = 2 } },
+        }), "", false, null);
+    }
+
     /// <summary>The document of <paramref name="text"/>, read as the product reads it.</summary>
     public static RegisterAiDocument Read(string text)
     {
-        return RegisterAiDocument.TryRead(Ran(text), out RegisterAiDocument? document, out string problem) ? document! : throw new InvalidOperationException(problem);
+        return RegisterAiDocument.TryRead(Ran(text), out RegisterAiDocument? document, out RegisterAiProblem? problem) ? document! : throw new InvalidOperationException(problem!.Log);
     }
 }
 
 /// <summary>
-/// RegisterAI played with state, by the rules of its contract for 1.0.0 (docs/reference/commands.md, output.md
-/// and rules.md, and a page per app, as its preview of 2026-12-26 has them): each app's entry, and what a call does
+/// RegisterAI played with state, by the rules of its contract for 1.0.1 (docs/reference/commands.md, output.md
+/// and rules.md, and a page per app) and with the sentences of its code: each app's entry, and what a call does
 /// to it. A pass runs against it as against the real one, so a test sees what an app's entry ends at and what the
 /// next pass makes of that. A command line it does not know is refused with exit code 2 and nothing is run, as the
 /// real one does, so an option RegisterAI dropped fails every test it is passed in.
@@ -123,8 +137,14 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         /// <summary>The command the entry names, or null while there is none.</summary>
         public string? Command { get; set; }
 
-        /// <summary>The approval the entry has, or null.</summary>
+        /// <summary>The approval the entry has, or null. It can outlive the entry: <see cref="SettingsFail"/>.</summary>
         public string? Line { get; set; }
+
+        /// <summary>Arguments a person added to the entry, which RegisterAI keeps and names.</summary>
+        public string[] Added { get; set; } = Array.Empty<string>();
+
+        /// <summary>RegisterAI's sentence after a change in this app.</summary>
+        public string AfterChange { get; init; } = "";
 
         public double? StartupTimeout { get; set; }
 
@@ -136,27 +156,25 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         /// <summary>Why a write of the entry fails, or null.</summary>
         public string? WriteFails { get; set; }
 
-        /// <summary>Why an approval or a limit that is written does not take, or null.</summary>
+        /// <summary>Why an approval or a limit that is written, or an approval that is taken out with its entry, does not take, or null.</summary>
         public string? SettingsFail { get; set; }
 
         /// <summary>An advice every answer about the app carries, or null.</summary>
         public string? Standing { get; set; }
     }
 
-    private const string RestartAdvice = "Sessions already open do not see this change until they are restarted.";
-
     private static readonly string[] Everywhere = { "--name", "--owned-root", "--timeout", "--harness", "--harness-exe" };
 
-    private static readonly string[] OfRegister = { "--env", "--tool-approval", "--startup-timeout", "--tool-timeout" };
+    private static readonly string[] OfRegister = { "--env", "--tool-approval", "--startup-timeout", "--tool-timeout", "--except-harness" };
 
     private static readonly string[] Flags = { "--replace", "--take-over", "--dry-run" };
 
-    /// <summary>The apps RegisterAI 1.0.0 knows, in its order. A test adds one to play a later version.</summary>
+    /// <summary>The apps RegisterAI 1.0.1 knows, in its order. A test adds one to play a later version.</summary>
     public List<App> Apps { get; } = new()
     {
-        new App(McpClients.ClaudeCode, "Claude Code"),
-        new App(McpClients.Codex, "Codex") { HasLimits = true, ReadsAFile = false },
-        new App("deepseek-harness", "DeepSeek Harness") { HasLimits = true, CanAsk = false, HasCommand = false },
+        new App(McpClients.ClaudeCode, "Claude Code") { AfterChange = "Start a new Claude Code session to use the change." },
+        new App(McpClients.Codex, "Codex") { HasLimits = true, ReadsAFile = false, AfterChange = "Start a new Codex thread to use the change." },
+        new App("deepseek-harness", "DeepSeek Harness") { HasLimits = true, CanAsk = false, HasCommand = false, AfterChange = "Start a new DeepSeek Harness session to use the change." },
     };
 
     public App Claude => Apps[0];
@@ -183,6 +201,12 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
     public RegisterAiRun Run(IReadOnlyList<string> arguments, TimeSpan wait)
     {
         Calls.Add(arguments.ToList());
+        if (arguments.Count == 1 && arguments[0] == "describe")
+        {
+            ExitCodes.Add(0);
+            return RegisterAiDocuments.Described(Apps.Select(a => (a.Id, a.Name)));
+        }
+
         string document = Answer(arguments);
         RegisterAiRun run = RegisterAiDocuments.Ran(document);
         ExitCodes.Add(run.ExitCode!.Value);
@@ -193,7 +217,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
     {
         string verb = arguments[0];
         if (verb != "status" && verb != "register" && verb != "unregister")
-            return Usage(null, "'" + verb + "' is not a command.");
+            return Usage(null, "'" + verb + "' is not a command. Run 'registerai help'.");
 
         var options = new List<(string Name, string Value)>();
         string? command = null;
@@ -208,7 +232,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             if (Flags.Contains(arguments[i]))
                 continue;
             if (!Everywhere.Contains(arguments[i]) && !(verb == "register" && OfRegister.Contains(arguments[i])))
-                return Usage(verb, "'" + arguments[i] + "' is not an option of " + verb + ".");
+                return Usage(verb, arguments[i] + " is not an option of " + verb + ". Run 'registerai help " + verb + "'.");
             if (i + 1 == arguments.Count)
                 return Usage(verb, arguments[i] + " needs a value.");
             options.Add((arguments[i], arguments[++i]));
@@ -223,8 +247,14 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             return Usage(verb, "--tool-approval: '" + approval + "' is not a word every harness has.");
 
         List<string> named = options.Where(o => o.Name == "--harness" && o.Value != "all").Select(o => o.Value).ToList();
+        string words = string.Join(", ", Apps.Select(a => a.Id));
         if (named.FirstOrDefault(id => Apps.All(a => a.Id != id)) is { } unknown)
-            return Usage(verb, "--harness: '" + unknown + "' is not a harness.");
+            return Usage(verb, "'" + unknown + "' is not a harness. Use " + words + " or all.");
+        List<string> excepted = options.Where(o => o.Name == "--except-harness").Select(o => o.Value).ToList();
+        if (excepted.FirstOrDefault(id => Apps.All(a => a.Id != id)) is { } left)
+            return Usage(verb, "'" + left + "' is not a harness that can be left out. Use " + words + ".");
+        if (excepted.Count > 0 && options.Any(o => o.Name == "--harness"))
+            return Usage(verb, "--except-harness and --harness do not go together. Pass one of the two.");
         List<App> apps = Apps.Where(a => named.Count == 0 || named.Contains(a.Id)).ToList();
         if (named.Count > 0 && (One("--startup-timeout") ?? One("--tool-timeout")) != null && apps.Any(a => !a.HasLimits))
             return Usage(verb, "A time limit is not for a harness without one.");
@@ -235,12 +265,14 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         foreach (App app in apps)
         {
             Dictionary<string, object?> result = new() { ["harness"] = app.Id, ["harnessName"] = app.Name, ["harnessPath"] = app.Found ? @"C:\Users\<user>\apps\" + app.Id + ".exe" : null, ["config"] = @"C:\Users\<user>\." + app.Id };
-            codes.Add(verb == "status" ? Status(app, root, command, result) : Change(verb, app, root, command, approval, One, named.Count > 0, result));
+            codes.Add(verb == "status" ? Status(app, root, command, result)
+                : excepted.Contains(app.Id) ? LeaveOut(app, root, command, result)
+                : Change(verb, app, root, command, approval, One, result));
             results.Add(result);
         }
 
-        // 5 where every app is missing, or where any is that was named; never for a status or unregister about all.
-        bool five = named.Count > 0 ? codes.Contains(5) : verb == "register" && codes.All(c => c == 5);
+        // 5 where an app that was named is missing; in a call for all of them, only where every one is.
+        bool five = named.Count > 0 ? codes.Contains(5) : codes.All(c => c == 5);
         int code = new[] { 1, 4, 3 }.FirstOrDefault(codes.Contains);
         return RegisterAiDocuments.Document(verb, code != 0 ? code : five ? 5 : codes.Contains(6) ? 6 : 0, results);
     }
@@ -251,11 +283,25 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             result[member.Key] = member.Value;
         string state = (string)result["state"]!;
         result["advice"] = Advice(app.Standing == null ? null : ("entry-disabled", app.Standing));
-        result["error"] = state == "unreadable" ? app.Unreadable : state == "unknown" ? NotFound(app) : null;
-        return state == "unreadable" ? 4 : 0;
+        result["error"] = state == "unreadable" ? app.Unreadable : state == "unknown" ? NotFound(app, "what " + app.Name + " has registered is not known") : null;
+        return state == "unreadable" ? 4 : state == "unknown" ? 5 : 0;
     }
 
-    private int Change(string verb, App app, string root, string? command, string? approval, Func<string, string?> one, bool named, Dictionary<string, object?> result)
+    /// <summary>An app <c>--except-harness</c> left out: its entry is read, and whatever is there is no error.</summary>
+    private int LeaveOut(App app, string root, string? command, Dictionary<string, object?> result)
+    {
+        result["before"] = Entry(app, root, command);
+        result["action"] = "excepted";
+        result["after"] = result["before"];
+        result["ran"] = Array.Empty<object>();
+        result["said"] = null;
+        result["advice"] = Advice();
+        result["manual"] = null;
+        result["error"] = null;
+        return app.Found ? 0 : 5;
+    }
+
+    private int Change(string verb, App app, string root, string? command, string? approval, Func<string, string?> one, Dictionary<string, object?> result)
     {
         Dictionary<string, object?> before = Entry(app, root, command);
         string state = (string)before["state"]!;
@@ -274,6 +320,8 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             return code;
 
         var advice = new List<(string, string)>();
+        if (action == "none" && verb == "register" && app.Added.Length > 0)
+            advice.Add(("entry-differs", "The entry in " + app.Name + " was kept as it is, and differs from what was asked: other arguments."));
         if (action != "none")
         {
             if (app.WriteFails != null)
@@ -284,15 +332,26 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
             }
 
             Written++;
-            advice.Add(("restart-session", RestartAdvice));
+            advice.Add(("restart-session", app.AfterChange));
         }
 
-        if (action == "removed")
+        if (verb == "unregister")
         {
             app.Command = null;
-            app.Line = null;
+            app.Added = Array.Empty<string>();
             app.StartupTimeout = null;
             app.ToolTimeout = null;
+            // The approval goes with the entry, also one that an earlier call left behind.
+            if (app.Line != null && app.SettingsFail != null)
+            {
+                result["error"] = app.SettingsFail;
+                code = 6;
+            }
+            else if (app.Line != null)
+            {
+                app.Line = null;
+                Written++;
+            }
         }
         else if (action is "added" or "replaced")
         {
@@ -302,7 +361,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         if (app.Standing != null && app.Command != null)
             advice.Add(("entry-disabled", app.Standing));
         if (verb == "register")
-            code = Settle(app, approval, one, named, advice, result);
+            code = Settle(app, approval, one, advice, result);
         result["after"] = Entry(app, root, command);
         result["advice"] = Advice(advice.Select(a => ((string, string)?)a).ToArray());
         return code;
@@ -313,24 +372,24 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         switch (state)
         {
             case "foreign":
-                return ("refused-foreign", 3, "The entry names '" + app.Command + "', which is not under an owned root and is not the command given. Nothing was changed.");
+                return ("refused-foreign", 3, app.Name + " has an entry named 'outlookai' that starts '" + app.Command + "'. It is not known to belong to this server. Nothing was changed.");
             case "unreadable":
                 return ("refused-unreadable", 4, app.Unreadable + " Nothing was changed.");
             case "unknown":
-                return ("harness-not-found", 5, NotFound(app));
+                return ("harness-not-found", 5, NotFound(app, "nothing was run for " + app.Name));
             case "absent" when verb == "unregister":
                 return ("none", 0, null);
         }
 
         string action = verb == "unregister" ? "removed" : state == "absent" ? "added" : state == "ours-stale" && app.Command != command ? "replaced" : "none";
-        return action != "none" && !app.Found ? ("harness-not-found", 5, NotFound(app)) : (action, 0, null);
+        return action != "none" && !app.Found ? ("harness-not-found", 5, NotFound(app, "nothing was run for " + app.Name)) : (action, 0, null);
     }
 
     /// <summary>The approval and the limits of an entry that is there, written where they differ from what is asked.</summary>
-    private int Settle(App app, string? approval, Func<string, string?> one, bool named, List<(string, string)> advice, Dictionary<string, object?> result)
+    private int Settle(App app, string? approval, Func<string, string?> one, List<(string, string)> advice, Dictionary<string, object?> result)
     {
         if (!app.CanAsk && approval == "unset")
-            advice.Add(("settings-not-set", app.Name + " runs the tools of a server without asking, and has no setting for it."));
+            advice.Add(("settings-not-set", app.Name + " runs a server's tools without asking, and has no setting per server for that."));
 
         string? line = !app.CanAsk ? app.Line : approval switch
         {
@@ -342,7 +401,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         if (!app.HasLimits)
         {
             if (startup != app.StartupTimeout || tool != app.ToolTimeout)
-                advice.Add(("settings-not-set", app.Name + " has no time limits."));
+                advice.Add(("settings-not-set", "RegisterAI sets no time limit in " + app.Name + "."));
             startup = tool = null;
         }
 
@@ -362,7 +421,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         if ((string?)result["action"] == "none")
         {
             result["action"] = "updated";
-            advice.Insert(0, ("restart-session", RestartAdvice));
+            advice.Insert(0, ("restart-session", app.AfterChange));
         }
 
         return 0;
@@ -373,7 +432,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         return asked == null ? now : asked == "unset" ? null : double.Parse(asked, CultureInfo.InvariantCulture);
     }
 
-    private static string NotFound(App app) => app.Id + ".exe was not found on the PATH, so its entry was not looked at. Install it, or name it with --harness-exe " + app.Id + "=<path>.";
+    private static string NotFound(App app, string so) => app.Id + ".exe was not found on PATH, in 'C:\\Users\\<user>\\apps' or as an app of Windows, so " + so + ".";
 
     private static object[] Advice(params (string Code, string Text)?[] items)
     {
@@ -395,7 +454,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         {
             ["state"] = state,
             ["command"] = there ? app.Command : null,
-            ["args"] = Array.Empty<string>(),
+            ["args"] = there ? app.Added : Array.Empty<string>(),
             ["env"] = Array.Empty<string>(),
             ["resolvesTo"] = there ? app.Command : null,
             ["enabled"] = null,

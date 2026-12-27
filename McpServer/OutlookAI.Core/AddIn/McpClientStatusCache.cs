@@ -44,11 +44,12 @@ namespace OutlookAI.Core.AddIn
 
                     string registerAi = key.GetValue(AddInServerContract.McpClientsStatusRegisterAiValueName) as string ?? "";
                     string? problem = Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
+                    string? log = Blank(key.GetValue(AddInServerContract.McpClientsStatusLogValueName) as string);
                     RegisterAiDocument? document = null;
                     if (problem == null && !RegisterAiDocument.TryParse(key.GetValue(AddInServerContract.McpClientsStatusDocumentValueName) as string ?? "", out document, out _))
                         return false;
 
-                    reading = new McpClientStatusReading(registerAi, document, problem);
+                    reading = new McpClientStatusReading(registerAi, document, problem == null ? null : new RegisterAiProblem(problem, log));
                     return true;
                 }
             }
@@ -71,6 +72,7 @@ namespace OutlookAI.Core.AddIn
                         return;
                     key.SetValue(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
+                    key.SetValue(AddInServerContract.McpClientsStatusLogValueName, reading.Log == reading.Problem ? "" : reading.Log ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusRegisterAiValueName, reading.RegisterAi, RegistryValueKind.String);
                     // Last, so a reader that comes between the writes finds the older time, not a mix.
                     key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,

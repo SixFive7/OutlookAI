@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// How OutlookAI reads RegisterAI and talks to it (Q246): the JSON reader the add-in and the server
 /// share (<see cref="JsonTree"/>), the command line it builds on .NET Framework, where there is no
 /// ArgumentList (<see cref="WindowsCommandLine"/>), and the schema-1 document reader
-/// (<see cref="RegisterAiDocument"/>) - against the whole document RegisterAI's contract for 1.0.0 shows, and
+/// (<see cref="RegisterAiDocument"/>) - against a document RegisterAI's own tests hold 1.0.1 to, and
 /// against documents built the way RegisterAI writes them.
 /// </summary>
 public sealed class RegisterAiReadingTests
@@ -163,11 +163,14 @@ public sealed class RegisterAiReadingTests
 
     // ===== RegisterAiDocument =====
 
-    /// <summary>The whole document RegisterAI's docs/reference/output.md shows for 1.0.0, word for word.</summary>
+    /// <summary>
+    /// The register document RegisterAI's tests hold 1.0.1 to (tests/RegisterAI.Tests/Golden/register.json), its Claude
+    /// Code result, with a version and paths of a profile where that file has marks for them.
+    /// </summary>
     private const string Published = """
         {
           "tool": "registerai",
-          "version": "1.0.0",
+          "version": "1.0.1",
           "schema": 1,
           "verb": "register",
           "dryRun": false,
@@ -222,7 +225,7 @@ public sealed class RegisterAiReadingTests
               "advice": [
                 {
                   "code": "restart-session",
-                  "text": "Claude Code reads its MCP configuration when a session starts. Sessions already open do not see this change until they are restarted."
+                  "text": "Start a new Claude Code session to use the change."
                 }
               ],
               "manual": "claude mcp add demo --scope user --env 'DEMO_HOME=<value>' '--' 'C:\\Apps\\Demo\\demo-mcp.exe' --stdio",
@@ -235,10 +238,11 @@ public sealed class RegisterAiReadingTests
     [Fact]
     public void TheDocumentRegisterAisContractShowsIsRead_EveryFieldOutlookAIUses()
     {
-        Assert.True(RegisterAiDocument.TryRead(new RegisterAiRun(0, Published, "", false, null), out RegisterAiDocument? document, out string problem), problem);
+        Assert.True(RegisterAiDocument.TryRead(new RegisterAiRun(0, Published, "", false, null), out RegisterAiDocument? document, out RegisterAiProblem? problem), problem?.Log);
 
+        Assert.Null(problem);
         Assert.Equal(0, document!.ExitCode);
-        Assert.Equal("1.0.0", document.Version);
+        Assert.Equal("1.0.1", document.Version);
         Assert.Equal(Published, document.Text);
         RegisterAiResult claude = document.For("claude-code")!;
         Assert.Equal("Claude Code", claude.Name);
@@ -249,6 +253,8 @@ public sealed class RegisterAiReadingTests
         Assert.Equal("added", claude.Action);
         Assert.Equal(("ours", "approve"), (claude.After.State, claude.After.ToolApproval));
         Assert.Null(claude.After.Settings);
+        Assert.True(claude.After.HasMore);
+        Assert.False(claude.Before.HasMore);
         Assert.Equal(@"C:\Apps\Demo\demo-mcp.exe", claude.After.Command);
         Assert.StartsWith("Added stdio MCP server demo", claude.Said, StringComparison.Ordinal);
         Assert.Equal("restart-session", Assert.Single(claude.Advice).Code);
@@ -292,39 +298,56 @@ public sealed class RegisterAiReadingTests
     [Fact]
     public void ARunThatGaveNoDocumentIsAnAnswerSayingWhy_NeverAnException()
     {
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "", "", false, "'X' is not there"), out _, out string notThere));
-        Assert.Equal("it could not be started: 'X' is not there", notThere);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "", "", false, "'X' is not there"), out _, out RegisterAiProblem? notThere));
+        Assert.Equal("it could not be started: 'X' is not there", notThere!.Text);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "{\"tool\":", "", true, null), out _, out string late));
-        Assert.Contains("did not answer in time", late, StringComparison.Ordinal);
-        Assert.Contains("left to finish on its own", late, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "{\"tool\":", "", true, null), out _, out RegisterAiProblem? late));
+        Assert.Contains("did not answer in time", late!.Text, StringComparison.Ordinal);
+        Assert.Contains("left to finish on its own", late.Text, StringComparison.Ordinal);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(1, "not json", "boom", false, null), out _, out string garbage));
-        Assert.Contains("exited 1, and it printed no document", garbage, StringComparison.Ordinal);
-        Assert.Contains("not json | boom", garbage, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(1, "not json", "boom", false, null), out _, out RegisterAiProblem? garbage));
+        Assert.Contains("exited 1, and it printed no document", garbage!.Text, StringComparison.Ordinal);
+        Assert.Contains("not json | boom", garbage.Text, StringComparison.Ordinal);
+        Assert.All(new[] { notThere, late, garbage }, problem => Assert.Equal(problem.Text, problem.Log));
     }
 
     [Fact]
     public void ADocumentOfAnotherToolOrAnotherSchemaIsRefused()
     {
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"other\",\"schema\":1,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out string other));
-        Assert.Contains("not a RegisterAI document", other, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"other\",\"schema\":1,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out RegisterAiProblem? other));
+        Assert.Contains("not a RegisterAI document", other!.Text, StringComparison.Ordinal);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out string schema));
-        Assert.Equal("it exited 0, and it writes schema 2, and this OutlookAI reads schema 1", schema);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out RegisterAiProblem? schema));
+        Assert.Equal("it exited 0, and it writes schema 2, and this OutlookAI reads schema 1", schema!.Text);
     }
 
     [Fact]
     public void ARunThatStoppedOrWasNotUnderstoodIsNoAnswer()
     {
-        static string Problem(string text) => RegisterAiDocument.TryRead(RegisterAiDocuments.Ran(text), out _, out string problem) ? "" : problem;
+        static RegisterAiProblem Read(string text) => RegisterAiDocument.TryRead(RegisterAiDocuments.Ran(text), out _, out RegisterAiProblem? problem) ? new RegisterAiProblem("") : problem!;
+        static string Problem(string text) => Read(text).Text;
 
-        Assert.Equal("it exited 2, and it did not understand the command line OutlookAI gave it: '--client' is not an option of register.",
-            Problem(RegisterAiDocuments.Document("register", 2, Array.Empty<object>(), "'--client' is not an option of register.")));
+        // Its words are options, so they are for the log; a person reads what to do.
+        RegisterAiProblem usage = Read(RegisterAiDocuments.Document("register", 2, Array.Empty<object>(), "--client is not an option of register."));
+        Assert.Equal("it exited 2, and it did not understand the command line OutlookAI gave it: --client is not an option of register.", usage.Log);
+        Assert.StartsWith("it did not understand what this OutlookAI asked, so the two do not belong together. ", usage.Text, StringComparison.Ordinal);
         Assert.Equal("it exited 1, and it stopped: Windows gave no profile folder.",
             Problem(RegisterAiDocuments.Document("register", 1, Array.Empty<object>(), "Windows gave no profile folder.")));
         Assert.Contains("about no app at all", Problem(RegisterAiDocuments.Document("status", 0, Array.Empty<object>())), StringComparison.Ordinal);
         Assert.Contains("it is version 0.4.0, and this OutlookAI needs 1.0.0 or later",
             Problem(RegisterAiDocuments.Document("status", 0, new object[] { new { client = "codex", state = "ours" } }, version: "0.4.0")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatDescribePrintsGivesTheIdsOfTheAppsThisRegisterAiKnows()
+    {
+        Assert.True(RegisterAiDocument.TryReadHarnesses(RegisterAiDocuments.Described(new[] { ("claude-code", "Claude Code"), ("lumen-9", "Lumen Nine") }), out IReadOnlyList<string>? known, out _));
+        Assert.Equal(new[] { "claude-code", "lumen-9" }, known);
+
+        static string Problem(RegisterAiRun run) => RegisterAiDocument.TryReadHarnesses(run, out _, out RegisterAiProblem? problem) ? "" : problem!.Log;
+        Assert.Contains("does not say which apps it knows", Problem(RegisterAiDocuments.Described(Array.Empty<(string, string)>())), StringComparison.Ordinal);
+        Assert.Contains("'describe' is not a command.", Problem(RegisterAiDocuments.Ran(RegisterAiDocuments.Document("", 2, Array.Empty<object>(), "'describe' is not a command."))), StringComparison.Ordinal);
+        Assert.Contains("did not answer in time", Problem(new RegisterAiRun(null, "", "", true, null)), StringComparison.Ordinal);
+        Assert.Contains("writes schema 2", Problem(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"harnesses\":[{\"id\":\"codex\"}]}", "", false, null)), StringComparison.Ordinal);
     }
 }

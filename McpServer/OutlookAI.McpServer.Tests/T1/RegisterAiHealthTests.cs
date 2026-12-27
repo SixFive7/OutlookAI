@@ -122,7 +122,7 @@ public sealed class RegisterAiHealthTests
     [Fact]
     public void AReadingWhoseRegisterAiGaveNoAnswerListsNoApp_SoNothingReadsAsNotRegistered()
     {
-        var unanswered = new McpClientStatusReading(Docs.Tool, null, "RegisterAI at 'x' gave no answer: it could not be started");
+        var unanswered = new McpClientStatusReading(Docs.Tool, null, new RegisterAiProblem("RegisterAI at 'x' gave no answer: it could not be started"));
 
         RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(unanswered, ReadAt, true, false), Defaults, NoPasses, null);
 

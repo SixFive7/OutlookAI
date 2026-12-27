@@ -682,7 +682,7 @@ namespace OutlookAI.Core.Services
             }
 
             view.Answered = reading.Document != null;
-            view.Problem = reading.Problem;
+            view.Problem = reading.Log;
             view.Clients = reading.Document?.Results
                 .Select(r => new RegisterAiClientHealthView
                 {
@@ -709,7 +709,7 @@ namespace OutlookAI.Core.Services
                 Pass = McpClientPassReport.Word(last.Pass),
                 Outcome = McpClientPassReport.Word(last.Outcome),
                 Action = last.Action,
-                Detail = last.Detail,
+                Detail = last.Log,
                 Command = last.Command,
                 Utc = last.Utc == default(DateTime) ? null : DateTime.SpecifyKind(last.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
             };

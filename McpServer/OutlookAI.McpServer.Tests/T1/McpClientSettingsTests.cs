@@ -46,7 +46,7 @@ public sealed class McpClientSettingsTests
         Assert.True(settings.Wants("an-app-nobody-here-has-heard-of"));
     }
 
-    /// <summary>A switch is found by the app's id, whichever app it is, so one the window grows later needs nothing here.</summary>
+    /// <summary>A switch is found by the app's id, whichever app it is, so one a later RegisterAI adds needs nothing here.</summary>
     [Fact]
     public void ASwitchOfAnyAppCounts()
     {
@@ -54,6 +54,16 @@ public sealed class McpClientSettingsTests
 
         Assert.False(settings.Wants("lumen-9"));
         Assert.True(settings.Wants(McpClients.Codex));
+    }
+
+    /// <summary>A removal is owed only to an app that is off: one that is on again has its entry put back.</summary>
+    [Fact]
+    public void ARemovalIsOwedOnlyToAnAppThatIsOff()
+    {
+        McpClientSettings settings = McpClientSettingsStore.From(new Dictionary<string, int> { ["lumen-9"] = 0, ["codex"] = 1 }, 0, null, new[] { "codex", "lumen-9", "gone" });
+
+        Assert.Equal(new[] { "lumen-9", "claude-code" }, settings.SwitchedOff);
+        Assert.Equal("lumen-9", Assert.Single(settings.RemovalOwed));
     }
 
     /// <summary>

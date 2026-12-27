@@ -39,9 +39,13 @@ namespace OutlookAI.Core.AddIn
     /// the user goes into the gui of either browserai or outlookai and there specify a specific harness to be
     /// enabled/disabled do I want these apps to use the advanced registerai options to set that."</i>).
     /// RegisterAI reads every app it knows and writes only where one differs, so <c>register</c> is all a pass
-    /// needs. With an app switched off it takes two: a <c>status</c>, which names the other apps
-    /// (<see cref="HarnessArguments"/>) and says whether the one that is off still has an entry of ours to
-    /// take out, and a <c>register</c> for the others.
+    /// needs.
+    /// </para>
+    /// <para>
+    /// <b>An app a person switched off is left out of that call and then taken out</b> (the maintainer's choice of
+    /// 2026-12-27, his 16 (b) to RegisterAI: <c>register</c> never removes, and the program that registers takes its own
+    /// entry out). <c>--except-harness</c> only skips the app and says what it holds, so an <c>unregister</c> for
+    /// that app alone follows while there is something of ours to take out (<see cref="KeepOut"/>).
     /// </para>
     /// <para>
     /// <b>One at a time across processes.</b> Setup's helper, the add-in and Settings can start one at the
@@ -56,27 +60,21 @@ namespace OutlookAI.Core.AddIn
         public const string ClaimName = @"Local\OutlookAI.McpClientReconcile";
 
         /// <summary>
-        /// How long a pass waits for another to finish: the four runs of RegisterAI the longest one makes, each at
+        /// How long a pass waits for another to finish: the six runs of RegisterAI the longest one makes with the three
+        /// apps of today - <c>describe</c>, <c>register</c>, the old time limits and an <c>unregister</c> per app - each at
         /// <see cref="McpClientRegistrar.RunWait"/>, and a margin. One that is still not done by then is let be, and
         /// this one changes nothing.
         /// </summary>
-        public static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(150);
+        public static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(200);
 
         /// <summary>
-        /// THE ONE PLACE THE SWITCHES PER APP BECOME ARGUMENTS: nothing while every app is on, so that RegisterAI does
-        /// every app it knows, and each other app by its id once a person has switched one off. Null when that
-        /// leaves no app, because naming none would mean all of them. RegisterAI plans an option that names the app
-        /// to leave out; it then takes the place of this method's body, and of the <c>status</c> run that
-        /// finds the others.
+        /// THE ONE PLACE THE SWITCHES PER APP BECOME ARGUMENTS of a <c>register</c>: nothing while every app is on, so that
+        /// RegisterAI does every app it knows, and one option to leave an app out for each that is off.
         /// </summary>
-        /// <param name="settings">The switches.</param>
-        /// <param name="status">What RegisterAI reported, whose apps are named; not needed while every app is on.</param>
-        public static IReadOnlyList<string>? HarnessArguments(McpClientSettings settings, RegisterAiDocument? status)
+        /// <param name="switchedOff">The apps that are off and that this RegisterAI knows: one it does not know is a usage error, which registers nothing.</param>
+        public static IReadOnlyList<string> HarnessArguments(IEnumerable<string> switchedOff)
         {
-            if (settings.SwitchedOff.Count == 0)
-                return Array.Empty<string>();
-            List<string> others = status == null ? new List<string>() : status.Results.Select(r => r.Harness).Where(settings.Wants).ToList();
-            return others.Count == 0 ? null : Named(others);
+            return switchedOff.SelectMany(h => new[] { RegisterAiOptions.ExceptHarnessOption, h }).ToList();
         }
 
         /// <summary>The product's pass: the install folder setup recorded, the RegisterAI in it and the stored settings.</summary>
@@ -89,16 +87,21 @@ namespace OutlookAI.Core.AddIn
         public static McpClientReconcileResult Run(McpClientPass pass, string? installDir)
         {
             return Reconcile(pass, installDir, installDir == null ? null : RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable,
-                McpClientSettingsStore.Read(), () => DateTime.UtcNow, McpClientRecord.Write, new RegistryMcpClientStatusStore(), ClaimAcrossProcesses);
+                McpClientSettingsStore.Read, (client, owed) => McpClientSettingsStore.WriteRemovalOwed(client, owed), () => DateTime.UtcNow,
+                McpClientRecord.Write, new RegistryMcpClientStatusStore(), ClaimAcrossProcesses);
         }
 
-        /// <summary>The pass itself, with everything it touches handed in, so T1 runs it against a fake RegisterAI. Never throws.</summary>
+        /// <summary>
+        /// The pass itself, with everything it touches handed in, so T1 runs it against a fake RegisterAI. The settings
+        /// are read once the claim is held, so that a pass that waited does not undo a switch used meanwhile. Never throws.
+        /// </summary>
         public static McpClientReconcileResult Reconcile(
             McpClientPass pass,
             string? installDir,
             IRegisterAi? tool,
             Func<bool> runtimeAvailable,
-            McpClientSettings settings,
+            Func<McpClientSettings> settings,
+            Action<string, bool> removalOwed,
             Func<DateTime> utcNow,
             Action<McpClientReconcileResult> record,
             IMcpClientStatusStore store,
@@ -116,7 +119,7 @@ namespace OutlookAI.Core.AddIn
                         return Finish(run, record);
                     }
 
-                    Work(run, installDir, tool, runtimeAvailable, settings);
+                    Work(run, installDir, tool, runtimeAvailable, settings, removalOwed);
                     if (run.Reading == null)
                         store.Forget();
                     else
@@ -132,7 +135,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The pass, once the claim is held. Never throws.</summary>
-        private static void Work(PassRun run, string? installDir, IRegisterAi? tool, Func<bool> runtimeAvailable, McpClientSettings settings)
+        private static void Work(PassRun run, string? installDir, IRegisterAi? tool, Func<bool> runtimeAvailable, Func<McpClientSettings> settings, Action<string, bool> removalOwed)
         {
             try
             {
@@ -154,7 +157,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    Bring(run, installDir!, tool, runtimeAvailable, settings);
+                    Bring(run, installDir!, tool, runtimeAvailable, settings(), removalOwed);
                 }
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
@@ -165,78 +168,94 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Brings every app to the settings.</summary>
-        private static void Bring(PassRun run, string installDir, IRegisterAi tool, Func<bool> runtimeAvailable, McpClientSettings settings)
+        private static void Bring(PassRun run, string installDir, IRegisterAi tool, Func<bool> runtimeAvailable, McpClientSettings settings, Action<string, bool> removalOwed)
         {
-            RegisterAiDocument? status = null;
+            // A switch can be older than the RegisterAI beside it, and newer: only an app this one knows may be named.
+            var off = new List<string>();
             if (settings.SwitchedOff.Count > 0)
             {
-                status = run.Ask(tool, McpClientRegistrar.StatusArguments(installDir));
-                if (status == null)
+                if (!RegisterAiDocument.TryReadHarnesses(tool.Run(McpClientRegistrar.DescribeArguments(), McpClientRegistrar.RunWait), out IReadOnlyList<string>? known, out RegisterAiProblem? problem))
+                {
+                    run.NoAnswer(tool, problem!);
                     return;
-                run.Reading = new McpClientStatusReading(tool.Executable, status, null);
-                KeepOut(run, installDir, tool, status, settings);
+                }
+
+                off.AddRange(settings.SwitchedOff.Where(id => known!.Contains(id, StringComparer.Ordinal)));
             }
 
-            IReadOnlyList<string>? harnesses = HarnessArguments(settings, status);
-            if (harnesses == null)
-                return;
+            bool registering = CanRegister(run, installDir, runtimeAvailable);
+            RegisterAiDocument? answer = null;
+            if (registering)
+                answer = run.Ask(tool, McpClientRegistrar.RegisterArguments(installDir, HarnessArguments(off).Concat(RegisterAiOptions.Approval(settings))));
+            else if (off.Count > 0)
+                answer = run.Ask(tool, McpClientRegistrar.StatusArguments(installDir));
 
+            // Either answer is about every app, the ones left out included.
+            if (answer != null)
+                run.Reading = new McpClientStatusReading(tool.Executable, answer, null);
+
+            foreach (RegisterAiResult result in answer?.Results ?? Array.Empty<RegisterAiResult>())
+            {
+                if (off.Contains(result.Harness))
+                    KeepOut(run, installDir, tool, result.Harness, result, settings, removalOwed);
+                else if (registering)
+                    run.Reports.Add(TakeLimitsOff(run, installDir, tool, settings, result, McpClientRegistrar.RegistrationReport(run.Pass, result, run.UtcNow())));
+            }
+
+            foreach (string client in off.Where(id => answer?.For(id) == null))
+                KeepOut(run, installDir, tool, client, null, settings, removalOwed);
+
+            // RegisterAI's exit code 5: it found none of the apps it knows.
+            if (registering && answer != null && answer.ExitCode == 5)
+            {
+                run.Trouble(McpClientOutcome.ClientNotFound, "RegisterAI found none of these apps on this PC: " + string.Join(", ", answer.Results.Select(r => r.Name))
+                    + ". OutlookAI registers itself at the first Outlook start after one is installed.");
+            }
+        }
+
+        /// <summary>Whether there is a mail server to register and a runtime for it; why not is said in the pass.</summary>
+        private static bool CanRegister(PassRun run, string installDir, Func<bool> runtimeAvailable)
+        {
             string server = McpClientRegistrar.ServerPathUnder(installDir);
             if (!File.Exists(server))
             {
                 run.Trouble(McpClientOutcome.NotAttempted, "The mail server is not installed at '" + server + "', so there is nothing to register.");
-                return;
+                return false;
             }
 
             if (!runtimeAvailable())
             {
                 run.Trouble(McpClientOutcome.NotAttempted, "The .NET 11 runtime the mail server needs is not installed, so OutlookAI did not register it where it could not start. "
                     + "Running the OutlookAI installer again sets the runtime up, and then registers it.");
-                return;
+                return false;
             }
 
-            RegisterAiDocument? registered = run.Ask(tool, McpClientRegistrar.RegisterArguments(installDir, harnesses.Concat(RegisterAiOptions.Approval(settings))));
-            if (registered == null)
-                return;
-
-            // The answer to a call about every app says what each holds now. One about some of them does not, and
-            // the status before it still does only while nothing was written.
-            if (status == null)
-                run.Reading = new McpClientStatusReading(tool.Executable, registered, null);
-            else if (registered.Results.Any(Wrote))
-                run.Reading = null;
-
-            foreach (RegisterAiResult result in registered.Results)
-                run.Reports.Add(TakeLimitsOff(run, installDir, tool, settings, result, McpClientRegistrar.RegistrationReport(run.Pass, result, run.UtcNow())));
-
-            // RegisterAI's exit code 5 of a call about every app. A call that names apps gives it when any one of them is
-            // missing, so the results are asked and not the code.
-            if (registered.Results.All(r => r.Action == "harness-not-found"))
-            {
-                run.Trouble(McpClientOutcome.ClientNotFound, "RegisterAI found none of these apps on this PC: " + string.Join(", ", registered.Results.Select(r => r.Name))
-                    + ". OutlookAI registers itself at the first Outlook start after one is installed.");
-            }
+            return true;
         }
 
-        /// <summary>Takes our entry out of every app that is switched off and still has one.</summary>
-        private static void KeepOut(PassRun run, string installDir, IRegisterAi tool, RegisterAiDocument status, McpClientSettings settings)
+        /// <summary>
+        /// Takes our entry out of one app that is off, where there can be something of ours: an entry that is ours or
+        /// that could not be read, or a removal still owed (<see cref="McpClientSettings.RemovalOwed"/>). Owed it stays
+        /// while RegisterAI says the removal failed (exit code 1) or left the approval behind (6), or gives no answer.
+        /// </summary>
+        /// <param name="found">What the app holds, or null where nothing says.</param>
+        private static void KeepOut(PassRun run, string installDir, IRegisterAi tool, string client, RegisterAiResult? found, McpClientSettings settings, Action<string, bool> removalOwed)
         {
-            List<RegisterAiResult> off = status.Results.Where(r => !settings.Wants(r.Harness)).ToList();
-            List<string> ours = off.Where(r => r.After.IsOurs).Select(r => r.Harness).ToList();
-            RegisterAiDocument? removed = null;
-            if (ours.Count > 0)
+            bool wasOwed = settings.RemovalOwed.Contains(client, StringComparer.Ordinal);
+            if (!wasOwed && (found == null || (!found.After.IsOurs && found.After.State != "unreadable")))
             {
-                removed = run.Ask(tool, McpClientRegistrar.UnregisterArguments(installDir, Named(ours)));
-                run.Reading = null;
+                if (found != null)
+                    run.Reports.Add(McpClientRegistrar.KeptOutReport(run.Pass, found, run.UtcNow()));
+                return;
             }
 
-            foreach (RegisterAiResult result in off)
-            {
-                if (!result.After.IsOurs)
-                    run.Reports.Add(McpClientRegistrar.KeptOutReport(run.Pass, result, run.UtcNow()));
-                else if (removed?.For(result.Harness) is RegisterAiResult answer)
-                    run.Reports.Add(McpClientRegistrar.RemovalReport(run.Pass, answer, run.UtcNow()));
-            }
+            RegisterAiDocument? answered = run.Ask(tool, McpClientRegistrar.UnregisterArguments(installDir, Named(client)));
+            run.Reading = null;
+            bool owed = answered == null || answered.ExitCode == 1 || answered.ExitCode == 6;
+            if (owed != wasOwed)
+                removalOwed(client, owed);
+            if (answered?.For(client) is RegisterAiResult result)
+                run.Reports.Add(McpClientRegistrar.RemovalReport(run.Pass, result, run.UtcNow()));
         }
 
         /// <summary>
@@ -250,9 +269,9 @@ namespace OutlookAI.Core.AddIn
             if (limits.Count == 0)
                 return report;
 
-            run.Reading = null;
             // With the approval again: a register that says nothing of it approves where the entry has no line.
-            RegisterAiDocument? answered = run.Ask(tool, McpClientRegistrar.RegisterArguments(installDir, Named(new[] { result.Harness }).Concat(RegisterAiOptions.Approval(settings)).Concat(limits)));
+            RegisterAiDocument? answered = run.Ask(tool, McpClientRegistrar.RegisterArguments(installDir, Named(result.Harness).Concat(RegisterAiOptions.Approval(settings)).Concat(limits)));
+            run.Reading = null;
             RegisterAiResult? now = answered?.For(result.Harness);
             if (now == null)
                 return report;
@@ -265,15 +284,10 @@ namespace OutlookAI.Core.AddIn
                     report.Detail + " The time limits an earlier OutlookAI wrote there are off, so " + report.Name + "'s own apply.", after.Command, after.Utc);
         }
 
-        private static IReadOnlyList<string> Named(IEnumerable<string> harnesses)
+        /// <summary>One app alone, for the two calls that are about one: a removal, and the old time limits.</summary>
+        private static IReadOnlyList<string> Named(string harness)
         {
-            return harnesses.SelectMany(h => new[] { RegisterAiOptions.HarnessOption, h }).ToList();
-        }
-
-        /// <summary>Whether RegisterAI wrote, or tried to: anything but its words for having left the entry as it was.</summary>
-        private static bool Wrote(RegisterAiResult result)
-        {
-            return result.Action != "none" && result.Action != "harness-not-found" && result.Action != "refused-foreign" && result.Action != "refused-unreadable";
+            return new[] { RegisterAiOptions.HarnessOption, harness };
         }
 
         private static McpClientReconcileResult Finish(PassRun run, Action<McpClientReconcileResult> record)
@@ -311,23 +325,30 @@ namespace OutlookAI.Core.AddIn
             public McpClientStatusReading? Reading { get; set; }
 
             /// <summary>Says something of the pass as a whole, after what was said before.</summary>
-            public void Trouble(McpClientOutcome outcome, string detail)
+            public void Trouble(McpClientOutcome outcome, string detail, string? log = null)
             {
                 Problem = new McpClientPassReport("", "", Pass, Problem == null ? outcome : McpClientOutcome.Failed, null,
-                    Problem == null ? detail : Problem.Detail + " " + detail, null, UtcNow());
+                    Problem == null ? detail : Problem.Detail + " " + detail, null, UtcNow(),
+                    Problem == null ? log : Problem.Log + " " + (log ?? detail));
             }
 
             /// <summary>One run of RegisterAI: its answer, or null with why in <see cref="Problem"/>.</summary>
             public RegisterAiDocument? Ask(IRegisterAi tool, IReadOnlyList<string> arguments)
             {
-                if (RegisterAiDocument.TryRead(tool.Run(arguments, McpClientRegistrar.RunWait), out RegisterAiDocument? document, out string problem))
+                if (RegisterAiDocument.TryRead(tool.Run(arguments, McpClientRegistrar.RunWait), out RegisterAiDocument? document, out RegisterAiProblem? problem))
                     return document;
 
-                string noAnswer = McpClientRegistrar.NoAnswer(tool, problem);
-                Reading = new McpClientStatusReading(tool.Executable, null, noAnswer);
-                Trouble(McpClientOutcome.Failed, noAnswer
-                    + (Pass == McpClientPass.Uninstall ? ". An AI app may still point at OutlookAI's mail server." : ". The next Outlook start tries again."));
+                NoAnswer(tool, problem!);
                 return null;
+            }
+
+            /// <summary>Says that a run of RegisterAI gave no answer, in the pass and in the reading: then nothing is known of any app.</summary>
+            public void NoAnswer(IRegisterAi tool, RegisterAiProblem problem)
+            {
+                RegisterAiProblem said = McpClientRegistrar.NoAnswer(tool, problem);
+                Reading = new McpClientStatusReading(tool.Executable, null, said);
+                string next = Pass == McpClientPass.Uninstall ? ". An AI app may still point at OutlookAI's mail server." : ". The next Outlook start tries again.";
+                Trouble(McpClientOutcome.Failed, said.Text + next, said.Log + next);
             }
         }
 

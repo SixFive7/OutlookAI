@@ -8,8 +8,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The registrar over RegisterAI (Q246, decided by the maintainer 2026-12-15: "do it the same as
-/// browserai"): the command lines, which name no app (his decision of 2026-12-26), and what each of
-/// RegisterAI's answers is in a person's words, one with a word OutlookAI has never seen included. When to
+/// browserai"): the command lines, which name no app (his decision of 2026-12-26), what each of
+/// RegisterAI's answers is in a person's words, one with a word OutlookAI has never seen included, and the line
+/// OutlookAI Settings show for every app. When to
 /// run what is the pass's, <see cref="McpClientReconcilerTests"/>; the real RegisterAI against real apps, in
 /// scratch homes on the build VM, is the measurement the CHANGELOG records.
 /// </summary>
@@ -17,13 +18,15 @@ public sealed class McpClientRegistrarTests
 {
     private static readonly DateTime Now = new DateTime(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
 
-    private static Dictionary<string, object?> Entry(string state, string? command = null, string? toolApproval = null) => new()
+    private static Dictionary<string, object?> Entry(string state, string? command = null, string? toolApproval = null, params string[] args) => new()
     {
         ["state"] = state,
         ["command"] = command,
         ["resolvesTo"] = command,
         ["toolApproval"] = toolApproval,
         ["settings"] = null,
+        ["args"] = args,
+        ["env"] = Array.Empty<string>(),
     };
 
     /// <summary>One app's result: a register's or unregister's with an <paramref name="action"/>, a status's without.</summary>
@@ -64,6 +67,7 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(new[] { "register", "--name", "outlookai", "--owned-root", Docs.InstallDir, "--", Docs.Server }, McpClientRegistrar.RegisterArguments(Docs.InstallDir, Array.Empty<string>()));
         Assert.Equal(new[] { "register", "--name", "outlookai", "--owned-root", Docs.InstallDir, "--tool-approval", "unset", "--", Docs.Server }, McpClientRegistrar.RegisterArguments(Docs.InstallDir, options));
         Assert.Equal(new[] { "unregister", "--name", "outlookai", "--owned-root", Docs.InstallDir }, McpClientRegistrar.UnregisterArguments(Docs.InstallDir, Array.Empty<string>()));
+        Assert.Equal(new[] { "describe" }, McpClientRegistrar.DescribeArguments());
     }
 
     // ===== What a register came to =====
@@ -80,6 +84,7 @@ public sealed class McpClientRegistrarTests
     [InlineData("added", "ours-stale", null, McpClientOutcome.Failed)]
     [InlineData("none", "ours-stale", null, McpClientOutcome.Failed)]
     [InlineData("failed", "ours-stale", "It ran out of time.", McpClientOutcome.Failed)]
+    [InlineData("failed", "absent", "It ran out of time.", McpClientOutcome.Failed)]
     [InlineData("refused-foreign", "foreign", "It names another.", McpClientOutcome.Refused)]
     [InlineData("refused-unreadable", "unreadable", "It is not TOML.", McpClientOutcome.Refused)]
     [InlineData("harness-not-found", "absent", "It was not found anywhere.", McpClientOutcome.ClientNotFound)]
@@ -98,7 +103,8 @@ public sealed class McpClientRegistrarTests
         bool shown = outcome != McpClientOutcome.ClientNotFound;
         Assert.Equal(shown && error != null, error != null && report.Detail.Contains(error, StringComparison.Ordinal));
         Assert.Equal(shown, report.Detail.Contains("Start a new session. Look at its settings.", StringComparison.Ordinal));
-        Assert.Equal(outcome == McpClientOutcome.Failed, report.Detail.Contains("By hand, in PowerShell: lumen mcp add outlookai", StringComparison.Ordinal));
+        // The line adds a new entry: over an old one it loses what a person set there.
+        Assert.Equal(outcome == McpClientOutcome.Failed && state == "absent", report.Detail.Contains("By hand, in PowerShell: lumen mcp add outlookai", StringComparison.Ordinal));
         if (action is "adopted" or "postponed")
             Assert.Contains("'" + action + "'", report.Detail, StringComparison.Ordinal);
     }
@@ -109,7 +115,9 @@ public sealed class McpClientRegistrarTests
     [InlineData("removed", null, McpClientOutcome.Unregistered)]
     [InlineData("removed", "The approval is still there.", McpClientOutcome.SettingsNotSet)]
     [InlineData("none", null, McpClientOutcome.NothingToUnregister)]
-    [InlineData("refused-foreign", "It names another.", McpClientOutcome.Refused)]
+    [InlineData("none", "The approval is still there.", McpClientOutcome.SettingsNotSet)]
+    // It was never OutlookAI's, so there was nothing to remove.
+    [InlineData("refused-foreign", "It names another.", McpClientOutcome.NothingToUnregister)]
     [InlineData("refused-unreadable", "It is not TOML.", McpClientOutcome.Refused)]
     [InlineData("harness-not-found", null, McpClientOutcome.ClientNotFound)]
     [InlineData("failed", "It ran out of time.", McpClientOutcome.Failed)]
@@ -137,6 +145,20 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(said, McpClientRegistrar.Describe(result, true));
     }
 
+    /// <summary>RegisterAI's own sentence about somebody else's entry names the app and the command, and is not said twice. What to do is for an app that is wanted.</summary>
+    [Fact]
+    public void SomebodyElsesEntryIsSaidOnce_AndWhatToDoAboutItOnlyWhereTheAppIsOn()
+    {
+        const string said = @"Lumen Nine has an entry named 'outlookai' that starts 'C:\Tools\wrapper.exe'. It is not known to belong to this server. Nothing was changed.";
+        const string instead = " To use this install instead, take that entry out of Lumen Nine; OutlookAI registers itself at the next Outlook start.";
+        Dictionary<string, object?> foreign = Entry("foreign", @"C:\Tools\wrapper.exe");
+
+        Assert.Equal(said + instead, McpClientRegistrar.RegistrationReport(McpClientPass.Launch, Result("refused-foreign", foreign, said), Now).Detail);
+        Assert.Equal(said, McpClientRegistrar.RemovalReport(McpClientPass.Settings, Result("refused-foreign", foreign, said), Now).Detail);
+        Assert.EndsWith(instead, McpClientRegistrar.Describe(Result(null, foreign), true), StringComparison.Ordinal);
+        Assert.DoesNotContain("instead", McpClientRegistrar.Describe(Result(null, foreign), false), StringComparison.Ordinal);
+    }
+
     // ===== What an app holds, for the window =====
 
     [Theory]
@@ -145,10 +167,11 @@ public sealed class McpClientRegistrarTests
     [InlineData("ours", true, true, "It could not read the approval.", "It could not read the approval.", true)]
     [InlineData("ours-stale", true, true, null, "points it at this install", true)]
     [InlineData("foreign", true, true, null, "that OutlookAI did not write", true)]
+    [InlineData("foreign", true, false, null, "that OutlookAI did not write", false)]
     [InlineData("absent", true, true, null, "The next check registers it.", false)]
     [InlineData("absent", true, false, null, "has no OutlookAI entry for this user.", false)]
     [InlineData("absent", false, true, null, "was not found for this user.", false)]
-    [InlineData("unknown", false, true, "lumen.exe was not found on the PATH.", "was not found for this user.", false)]
+    [InlineData("unknown", false, true, "lumen.exe was not found on PATH.", "was not found for this user.", false)]
     [InlineData("unreadable", true, true, "What Lumen Nine has registered is not known: it cannot read line 2 of its file.", "cannot read line 2 of its file.", true)]
     [InlineData("unreadable", true, false, null, "What Lumen Nine has registered is not known.", false)]
     [InlineData("half-there", true, true, null, "reads 'half-there'", false)]
@@ -164,7 +187,91 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(text.IndexOf("is not known", StringComparison.Ordinal), text.LastIndexOf("is not known", StringComparison.Ordinal));
         Assert.Equal(found, text.Contains("Look at its settings.", StringComparison.Ordinal));
         Assert.Equal(problem, McpClientRegistrar.IsProblem(result, wanted));
-        Assert.DoesNotContain("on the PATH", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("on PATH", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>OutlookAI gives no argument and no variable, so one on its entry is a person's. RegisterAI's register says so in an advice; a status does not.</summary>
+    [Fact]
+    public void WhatAPersonAddedToTheEntryIsSaidOnce_AndIsNoProblem()
+    {
+        RegisterAiResult status = Result(null, Entry("ours", Docs.Server, "approve", "--verbose"));
+        RegisterAiResult register = Docs.Read(Docs.Document("register", 0, new object[]
+        {
+            new { harness = "lumen-9", harnessName = "Lumen Nine", harnessPath = @"C:\Tools\lumen.exe", action = "none", after = Entry("ours", Docs.Server, "approve", "--verbose"),
+                advice = new[] { new { code = "entry-differs", text = "The entry in Lumen Nine was kept as it is, and differs from what was asked: other arguments." } } },
+        })).Results[0];
+
+        Assert.Contains("Somebody added arguments or variables to that entry, and OutlookAI leaves them there.", McpClientRegistrar.Describe(status, true), StringComparison.Ordinal);
+        Assert.Contains("differs from what was asked: other arguments.", McpClientRegistrar.Describe(register, true), StringComparison.Ordinal);
+        Assert.DoesNotContain("Somebody added", McpClientRegistrar.Describe(register, true), StringComparison.Ordinal);
+        Assert.False(McpClientRegistrar.IsProblem(status, true));
+        Assert.False(McpClientRegistrar.IsProblem(register, true));
+
+        McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClientPass.Launch, register, Now);
+        Assert.Equal(McpClientOutcome.AlreadyRegistered, report.Outcome);
+        Assert.Contains("other arguments.", report.Detail, StringComparison.Ordinal);
+    }
+
+    // ===== The window's line per app =====
+
+    private static McpClientPassReport Last(string client, McpClientOutcome outcome, string detail) =>
+        new McpClientPassReport(client, client + "'s name", McpClientPass.Launch, outcome, null, detail, null, Now);
+
+    /// <summary>The switches are RegisterAI's results, in its order and by its names; an app that is not on this PC has one too.</summary>
+    [Fact]
+    public void TheWindowHasALineForEveryResult_InRegisterAisOrder_OneNobodyHereHasHeardOfIncluded()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Apps.Insert(1, new SimulatedRegisterAi.App("lumen-9", "Lumen Nine") { Command = Docs.Server, Line = "approve" });
+        tool.Claude.Command = Docs.Server;
+        tool.DeepSeek.Found = false;
+        RegisterAiDocument document = McpClientRegistrar.ReadStatus(Docs.InstallDir, tool).Document!;
+
+        IReadOnlyList<McpClientLine> lines = McpClientRegistrar.Lines(document, Array.Empty<McpClientPassReport>(), new McpClientSettings(new[] { "lumen-9" }));
+
+        Assert.Equal(new[] { ("claude-code", "Claude Code", true, true, false), ("lumen-9", "Lumen Nine", true, false, true), ("codex", "Codex", true, true, false), ("deepseek-harness", "DeepSeek Harness", false, true, false) },
+            lines.Select(l => (l.Client, l.Name, l.Found, l.Wanted, l.Problem)));
+        Assert.Equal(document.Results.Select((r, i) => McpClientRegistrar.Describe(r, i != 1)), lines.Select(l => l.Text));
+    }
+
+    /// <summary>What a check met is shown once: in place of what the app holds while that is still so, and no longer once it is as asked.</summary>
+    [Theory]
+    // Wanted, and the last check could not register it.
+    [InlineData(true, false, "absent", null, McpClientOutcome.Failed, true)]
+    [InlineData(true, false, "ours", "approve", McpClientOutcome.Failed, false)]
+    // The entry is there, and the approval did not take.
+    [InlineData(true, false, "ours", "none", McpClientOutcome.SettingsNotSet, true)]
+    [InlineData(true, false, "ours", "approve", McpClientOutcome.SettingsNotSet, false)]
+    // Off, and the last check could not take it out; or only the approval is left, which no entry shows.
+    [InlineData(false, true, "ours", null, McpClientOutcome.Failed, true)]
+    [InlineData(false, true, "absent", null, McpClientOutcome.SettingsNotSet, true)]
+    [InlineData(false, false, "absent", null, McpClientOutcome.SettingsNotSet, false)]
+    // A check that came to what was asked is never shown in place of what the app holds.
+    [InlineData(true, false, "absent", null, McpClientOutcome.Registered, false)]
+    public void WhatTheLastCheckMetIsShownWhileItIsStillSo(bool wanted, bool owed, string state, string? approval, McpClientOutcome outcome, bool shown)
+    {
+        RegisterAiDocument document = Docs.Read(Docs.Document("status", 0, new object[]
+        {
+            new Dictionary<string, object?>(Entry(state, state == "ours" ? Docs.Server : null, approval)) { ["harness"] = "lumen-9", ["harnessName"] = "Lumen Nine", ["harnessPath"] = @"C:\Tools\lumen.exe" },
+        }));
+        var settings = new McpClientSettings(wanted ? null : new[] { "lumen-9" }, null, owed ? new[] { "lumen-9" } : null);
+
+        McpClientLine line = Assert.Single(McpClientRegistrar.Lines(document, new[] { Last("lumen-9", outcome, "What the check met.") }, settings));
+
+        Assert.Equal(shown, line.Text == "What the check met.");
+        Assert.Equal(shown ? "What the check met." : McpClientRegistrar.Describe(document.Results[0], wanted), line.Text);
+        Assert.True(!shown || line.Problem);
+    }
+
+    /// <summary>Without an answer the switches stay, from the last check of each app.</summary>
+    [Fact]
+    public void WithoutAnAnswerTheLastChecksAreTheLines()
+    {
+        IReadOnlyList<McpClientLine> lines = McpClientRegistrar.Lines(null,
+            new[] { Last("codex", McpClientOutcome.Failed, "It failed."), Last("lumen-9", McpClientOutcome.ClientNotFound, "It is not here.") }, new McpClientSettings(new[] { "codex" }));
+
+        Assert.Equal(new[] { ("codex", "codex's name", true, false, "It failed.", true), ("lumen-9", "lumen-9's name", false, true, "It is not here.", false) },
+            lines.Select(l => (l.Client, l.Name, l.Found, l.Wanted, l.Text, l.Problem)));
     }
 
     [Theory]
