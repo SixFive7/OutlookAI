@@ -136,7 +136,8 @@ function Invoke-SelfTest {
         $dir = New-TestRun '20261226-010104-aaaaaaaaaaaa' 'PASS'
         $held = [System.IO.File]::Open((Join-Path $dir 'livetier\source\sub\file.bin'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
         try { $t = Remove-RunCopies -RunDir $dir -Repo $scratch -Git $fakeGit } finally { $held.Dispose() }
-        Assert-SelfTestEqual 'a file in use is left and named, once, and the rest goes' @(1, ($RunCopyPaths.Count - 1), $true) @($t.Left.Count, $t.Files, $t.Left[0].StartsWith((Join-Path $dir 'livetier\source\sub\file.bin') + ' - '))
+        Assert-SelfTestEqual 'a file in use is left and named, once, and the rest goes' @(1, ($RunCopyPaths.Count - 1), $true) @($t.Left.Count, $t.Files, ([string]($t.Left -join '; ')).StartsWith((Join-Path $dir 'livetier\source\sub\file.bin') + ' - '))
+        Write-Host "  what was left: '$($t.Left -join '; ')'; in $dir; the file is there: $(Test-Path -LiteralPath (Join-Path $dir 'livetier\source\sub\file.bin'))"
 
         Write-Host ''
         Write-Host '== which earlier runs are cleared =='
