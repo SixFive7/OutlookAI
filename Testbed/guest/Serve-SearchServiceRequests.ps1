@@ -18,6 +18,12 @@
       kill          ends SearchIndexer.exe, as a crash would
       reset         throws the index away, as Indexing Options > Rebuild does (ISearchCatalogManager::Reset)
       gather        the newest lines of the indexer's own log that carry a failure code
+      hang-filter, hang-protocol             freezes every SearchFilterHost (reads a mail's text) or SearchProtocolHost
+                    (fetches mails) the moment it exists, as a reader that hangs would be, until hang-off
+      hang-filter-once, hang-protocol-once   freezes the first one only
+      hang-off      freezes no more, lets go of what is still frozen and says how long each was, and how it ended
+      fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB at which the indexer stops
+      free-disk     takes that file away
       trace-start   an ETW session of Windows Search's own providers
       trace-stop    ends it and writes the queries it saw to trace.txt in -Folder
 
@@ -56,6 +62,107 @@ if (-not $Serve) { throw 'Give -Start or -Serve.' }
 # Windows PowerShell 5.1's compiler rejects the file's '#nullable' line (Set-OutlookIndexingDisabled.ps1 strips it too).
 Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'SearchCrawlScope.cs')) -replace '(?m)^#nullable.*$', '')
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace OutlookAI.Testbed
+{
+    /// <summary>Freezes processes by name the moment they exist, as one that hangs would be, and notes when each ended.</summary>
+    public static class Freezer
+    {
+        [DllImport("ntdll.dll")] private static extern int NtSuspendProcess(IntPtr process);
+        [DllImport("ntdll.dll")] private static extern int NtResumeProcess(IntPtr process);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
+        private static readonly object Gate = new object();
+        private static readonly List<string> Notes = new List<string>();
+        private static readonly Dictionary<int, Stopwatch> Held = new Dictionary<int, Stopwatch>();
+        private static Thread _thread;
+        private static volatile bool _run;
+
+        public static void Start(string name, bool once)
+        {
+            Stop();
+            Process.EnterDebugMode();
+            _run = true;
+            _thread = new Thread(delegate() { Loop(name, once); });
+            _thread.IsBackground = true;
+            _thread.Start();
+        }
+
+        private static void Loop(string name, bool once)
+        {
+            bool any = false;
+            while (_run)
+            {
+                Process[] all = Process.GetProcessesByName(name);
+                lock (Gate)
+                {
+                    HashSet<int> alive = new HashSet<int>();
+                    foreach (Process p in all)
+                    {
+                        alive.Add(p.Id);
+                        if (Held.ContainsKey(p.Id) || (once && any)) { continue; }
+                        int answer = Send(p.Id, true);
+                        Held[p.Id] = Stopwatch.StartNew();
+                        any = true;
+                        Notes.Add(Now() + " froze " + name + " " + p.Id + (answer == 0 ? "" : " REFUSED 0x" + answer.ToString("X8")));
+                    }
+
+                    foreach (int id in new List<int>(Held.Keys))
+                    {
+                        if (!alive.Contains(id))
+                        {
+                            Notes.Add(Now() + " " + id + " was ended after " + Held[id].Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s frozen");
+                            Held.Remove(id);
+                        }
+                    }
+                }
+
+                foreach (Process p in all) { p.Dispose(); }
+                Thread.Sleep(10);
+            }
+        }
+
+        public static string Stop()
+        {
+            _run = false;
+            if (_thread != null) { _thread.Join(5000); _thread = null; }
+            lock (Gate)
+            {
+                foreach (KeyValuePair<int, Stopwatch> one in Held)
+                {
+                    Send(one.Key, false);
+                    Notes.Add(Now() + " let go of " + one.Key + " after " + one.Value.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s frozen");
+                }
+
+                Held.Clear();
+                string text = Notes.Count == 0 ? "nothing was frozen" : string.Join("; ", Notes.ToArray());
+                Notes.Clear();
+                return text;
+            }
+        }
+
+        private static string Now() { return DateTime.Now.ToString("HH:mm:ss.f", CultureInfo.InvariantCulture); }
+
+        private static int Send(int id, bool freeze)
+        {
+            // 0x0800 is PROCESS_SUSPEND_RESUME.
+            IntPtr handle = OpenProcess(0x0800, false, id);
+            if (handle == IntPtr.Zero) { return Marshal.GetLastWin32Error(); }
+            try { return freeze ? NtSuspendProcess(handle) : NtResumeProcess(handle); }
+            finally { CloseHandle(handle); }
+        }
+    }
+}
+'@
+
 function Invoke-Request([string] $Verb) {
     switch ($Verb) {
         'state' {
@@ -67,6 +174,17 @@ function Invoke-Request([string] $Verb) {
         'pause' { return ((& sc.exe pause WSearch 2>&1 | Out-String).Trim() -replace '\s+', ' ') }
         'kill' { $p = @(Get-Process SearchIndexer -ErrorAction SilentlyContinue); $p | Stop-Process -Force; return "ended $($p.Count) SearchIndexer.exe" }
         'reset' { [OutlookAI.Testbed.SearchScope.CrawlScope]::ResetCatalog(); return 'reset' }
+        'hang-filter' { [OutlookAI.Testbed.Freezer]::Start('SearchFilterHost', $false); return 'freezing every SearchFilterHost' }
+        'hang-filter-once' { [OutlookAI.Testbed.Freezer]::Start('SearchFilterHost', $true); return 'freezing the first SearchFilterHost' }
+        'hang-protocol' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $false); return 'freezing every SearchProtocolHost' }
+        'hang-protocol-once' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $true); return 'freezing the first SearchProtocolHost' }
+        'hang-off' { return [OutlookAI.Testbed.Freezer]::Stop() }
+        'fill-disk' {
+            $free = (Get-PSDrive C).Free
+            $o = & fsutil.exe file createnew (Join-Path $Folder 'fill.bin') ($free - 500MB) 2>&1 | Out-String
+            return "$($o.Trim() -replace '\s+', ' '); free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB, before $([math]::Round($free / 1MB)) MB"
+        }
+        'free-disk' { Remove-Item -LiteralPath (Join-Path $Folder 'fill.bin') -Force; return "free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB" }
         'gather' {
             $logs = @(Get-ChildItem 'C:\ProgramData\Microsoft\Search\Data\Applications\Windows\GatherLogs\SystemIndex' -Filter '*.gthr' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2)
             $lines = foreach ($log in $logs) {

@@ -230,14 +230,16 @@ internal static class SearchServiceRequests
 }
 
 /// <summary>
-/// One line a second, printed when it differs from the last: the service, the catalog, the index's count of the hub's
-/// Inbox and what Outlook counts there.
+/// Reading after reading, one printed when it differs from the last: the service, the catalog, and folder by folder what
+/// Outlook counts in the hub against what the index holds. It ends when the two agree - but for what already differed
+/// when <see cref="Settle"/> was called - and says how long that took and how the catalog called itself meanwhile.
 /// </summary>
 internal sealed class StateWatch
 {
     private readonly string _hub;
     private readonly string _scope;
     private readonly Action<string> _say;
+    private Dictionary<string, int> _atRest = new(StringComparer.OrdinalIgnoreCase);
 
     public StateWatch(string hub, string scope, Action<string> say)
     {
@@ -253,47 +255,107 @@ internal sealed class StateWatch
 
     public int LastIndex { get; private set; }
 
-    /// <summary>Watches until <paramref name="done"/> says so - given the index's and Outlook's count - or the budget is spent; true when done.</summary>
+    /// <summary>True when every folder of the hub held as many mails in the index as in Outlook at the last reading.</summary>
+    public bool Even { get; private set; }
+
+    /// <summary>From Outlook's count changing to the counts agreeing, in the last watch; null when either did not happen.</summary>
+    public double? CaughtUpAfter { get; private set; }
+
+    /// <summary>Takes what differs now, folder by folder, as the state of rest, and says it.</summary>
+    public void Settle()
+    {
+        IReadOnlyDictionary<string, int> outlook = OutlookAsks.FolderCounts(_hub);
+        IReadOnlyDictionary<string, int> index = Hub(IndexAsks.MailsPerFolder(_scope));
+        _atRest = Differences(outlook, index);
+        LastOutlook = At(outlook, "/Inbox");
+        LastIndex = At(index, "/Inbox");
+        _say("at rest: " + outlook.Count + " folders and " + outlook.Values.Sum() + " items in Outlook, " + index.Values.Sum() + " in the index; "
+            + (_atRest.Count == 0 ? "no folder differs" : "differing: " + Text(_atRest)));
+    }
+
+    /// <summary>Watches until <paramref name="done"/> says so - given the index's and Outlook's count of the Inbox - or the budget is spent; true when done.</summary>
     public bool Watch(string phase, TimeSpan budget, Func<int, int, CatalogReading, bool>? done = null, bool askCatalog = true, bool askIndex = true, int everyMs = 1000)
     {
-        _say("Q3 == " + phase);
+        _say("== " + phase);
         var clock = Stopwatch.StartNew();
         string last = string.Empty;
+        long lastPrinted = 0;
         int printed = 0;
         int samples = 0;
         int differedWhileIdle = 0;
+        long idleSince = -1, longestIdle = 0, stillSince = 0, longestStill = 0, changedAt = -1, evenAt = -1;
+        string stillKey = string.Empty, stillStatus = string.Empty;
         double worstQuery = 0;
+        Dictionary<string, int>? first = null;
         while (true)
         {
             long started = clock.ElapsedMilliseconds;
-            int outlook = Outlook();
+            IReadOnlyDictionary<string, int> outlook = Outlook();
             CatalogReading catalog = CatalogAsks.Read(askCatalog);
-            string index = askIndex ? Index(out int inbox, out int ms) : Skip(out inbox, out ms);
+            IReadOnlyDictionary<string, int>? index = askIndex ? Index(out string indexText, out int ms) : Skip(out indexText, out ms);
+            long now = clock.ElapsedMilliseconds;
             worstQuery = Math.Max(worstQuery, ms);
             samples++;
-            LastOutlook = outlook;
-            LastIndex = inbox;
-            if (catalog.Status == "IDLE" && catalog.Queue == "0/0/0" && inbox != outlook)
+            first ??= new Dictionary<string, int>(outlook, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> differs = index == null ? new(StringComparer.OrdinalIgnoreCase) : Differences(outlook, index);
+            Even = index != null && Differences(differs, _atRest).Count == 0;
+            LastOutlook = At(outlook, "/Inbox");
+            LastIndex = index == null ? -1 : At(index, "/Inbox");
+            if (Differences(outlook, first).Count > 0)
             {
-                differedWhileIdle++;
+                changedAt = changedAt < 0 ? started : changedAt;
             }
 
-            string key = catalog.Key + "|" + index + "|" + outlook;
-            if (key != last && printed < 90)
+            evenAt = !Even ? -1 : evenAt < 0 ? now : evenAt;
+
+            // How long the catalog called itself idle, with nothing waiting, while the counts did not agree.
+            if (index != null && !Even && catalog.Status == "IDLE" && catalog.Queue == "0/0/0")
+            {
+                differedWhileIdle++;
+                idleSince = idleSince < 0 ? started : idleSince;
+                longestIdle = Math.Max(longestIdle, now - idleSince);
+            }
+            else
+            {
+                idleSince = -1;
+            }
+
+            // How long nothing moved - neither a queue, nor the number of items, nor the address in work - while work waited.
+            string moving = catalog.Queue + "|" + catalog.Items + "|" + catalog.Url;
+            bool waiting = askCatalog && (catalog.Queue != "0/0/0" || catalog.Status is not ("IDLE" or "PAUSED"));
+            if (moving != stillKey || !waiting)
+            {
+                stillKey = moving;
+                stillSince = started;
+            }
+            else if (now - stillSince > longestStill)
+            {
+                longestStill = now - stillSince;
+                stillStatus = catalog.Status + " " + catalog.Queue;
+            }
+
+            string text = indexText + (index == null ? string.Empty : Even ? "even" : "differs " + Text(Differences(differs, _atRest)));
+            string key = catalog.Key + "|" + catalog.Items + "|" + text + "|" + LastOutlook;
+            if (key != last && (printed < 40 || started - lastPrinted > 15_000) && printed < 200)
             {
                 printed++;
                 last = key;
-                string url = catalog.Url.Length > 70 ? "..." + catalog.Url[^70..] : catalog.Url;
-                _say("Q3   +" + (started / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s | service " + catalog.Service + " | " + catalog.Status
-                    + " paused " + catalog.Paused + " | to index " + catalog.Queue + " | items " + catalog.Items + " | Inbox: index " + index + ", Outlook " + outlook
-                    + " | asked in " + catalog.Ms + "+" + ms + " ms" + (url.Length == 0 ? string.Empty : " | at " + url));
+                lastPrinted = started;
+                _say("  +" + (started / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s | service " + catalog.Service + " | " + catalog.Status
+                    + " paused " + catalog.Paused + " | to index " + catalog.Queue + " | items " + catalog.Items + " | Inbox: Outlook " + LastOutlook + ", index " + LastIndex
+                    + " | " + text + " | asked in " + catalog.Ms + "+" + ms + " ms");
             }
 
-            bool finished = done != null && done(inbox, outlook, catalog);
+            bool finished = done != null && done(LastIndex, LastOutlook, catalog);
             if (finished || clock.Elapsed >= budget)
             {
-                _say("Q3   " + (done == null ? "watched" : finished ? "DONE" : "NOT DONE") + " after " + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)
-                    + " s, " + samples + " readings; IDLE with an empty queue while the counts differed: " + differedWhileIdle + "; slowest count " + worstQuery + " ms");
+                CaughtUpAfter = changedAt >= 0 && evenAt >= changedAt ? (evenAt - changedAt) / 1000.0 : null;
+                _say("  " + (done == null ? "watched" : finished ? "DONE" : "NOT DONE") + " after " + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)
+                    + " s, " + samples + " readings | Outlook's count changed at " + Seconds(changedAt) + ", the counts agreed from " + Seconds(evenAt)
+                    + (CaughtUpAfter is double lag ? " = " + lag.ToString("0.0", CultureInfo.InvariantCulture) + " s later" : string.Empty)
+                    + " | IDLE with nothing waiting while they differed: " + differedWhileIdle + " readings, at longest " + Seconds(longestIdle)
+                    + " | nothing moved while work waited: at longest " + Seconds(longestStill) + (stillStatus.Length > 0 ? " (" + stillStatus + ")" : string.Empty)
+                    + " | slowest count " + worstQuery + " ms");
                 return finished;
             }
 
@@ -305,41 +367,77 @@ internal sealed class StateWatch
         }
     }
 
-    private int Outlook()
+    /// <summary>Folder by folder, how many more <paramref name="a"/> holds than <paramref name="b"/>; a folder where they agree is left out. Pure.</summary>
+    internal static Dictionary<string, int> Differences(IReadOnlyDictionary<string, int> a, IReadOnlyDictionary<string, int> b)
+    {
+        var differs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in a.Keys.Concat(b.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            int by = At(a, folder) - At(b, folder);
+            if (by != 0)
+            {
+                differs[folder] = by;
+            }
+        }
+
+        return differs;
+    }
+
+    /// <summary>The index's folder paths without their first part, which names the store: <c>/store/Inbox</c> is <c>/Inbox</c>. Pure.</summary>
+    internal static IReadOnlyDictionary<string, int> Hub(IReadOnlyDictionary<string, int> byPath)
+    {
+        var folders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, int> one in byPath)
+        {
+            int cut = one.Key.Length > 1 ? one.Key.IndexOf('/', 1) : -1;
+            folders[cut < 0 ? one.Key : one.Key[cut..]] = one.Value;
+        }
+
+        return folders;
+    }
+
+    private static int At(IReadOnlyDictionary<string, int> counts, string folder) => counts.TryGetValue(folder, out int n) ? n : 0;
+
+    private static string Seconds(long ms) => ms < 0 ? "never" : (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+
+    private static string Text(Dictionary<string, int> differs) =>
+        string.Join(", ", differs.OrderBy(d => d.Key, StringComparer.Ordinal).Take(8).Select(d => d.Key + " " + d.Value.ToString("+0;-0", CultureInfo.InvariantCulture)));
+
+    private IReadOnlyDictionary<string, int> Outlook()
     {
         try
         {
-            return OutlookAsks.FolderCounts(_hub).TryGetValue("/Inbox", out int n) ? n : -1;
+            return OutlookAsks.FolderCounts(_hub);
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
         {
-            return -2;
+            return new Dictionary<string, int> { ["/Outlook did not answer"] = 1 };
         }
     }
 
-    private static string Skip(out int inbox, out int ms)
+    private static IReadOnlyDictionary<string, int>? Skip(out string text, out int ms)
     {
-        inbox = -1;
+        text = "index not asked";
         ms = 0;
-        return "not asked";
+        return null;
     }
 
-    private string Index(out int inbox, out int ms)
+    private IReadOnlyDictionary<string, int>? Index(out string text, out int ms)
     {
         var clock = Stopwatch.StartNew();
-        inbox = -1;
         try
         {
-            IReadOnlyDictionary<string, int> folders = IndexAsks.MailsPerFolder(_scope);
-            inbox = folders.Where(f => f.Key.EndsWith("/Inbox", StringComparison.OrdinalIgnoreCase)).Sum(f => f.Value);
+            IReadOnlyDictionary<string, int> folders = Hub(IndexAsks.MailsPerFolder(_scope));
             string others = string.Concat(OtherScopes.Select(o => " " + o.Key + " " + IndexAsks.MailsPerFolder(o.Value).Sum(f => f.Value)));
+            text = others.Length == 0 ? string.Empty : "(mails of" + others + ") ";
             ms = (int)clock.ElapsedMilliseconds;
-            return inbox.ToString(CultureInfo.InvariantCulture) + (others.Length == 0 ? string.Empty : " (mails of" + others + ")");
+            return folders;
         }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or COMException)
         {
             ms = (int)clock.ElapsedMilliseconds;
-            return "ERROR " + CatalogAsks.Code(ex.HResult);
+            text = "index ERROR " + CatalogAsks.Code(ex.HResult);
+            return null;
         }
     }
 }

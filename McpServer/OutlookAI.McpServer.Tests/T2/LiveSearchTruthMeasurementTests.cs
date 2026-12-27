@@ -24,13 +24,13 @@ namespace OutlookAI.McpServer.Tests.T2;
 [Collection(LiveCollections.Phase3)]
 [TestCaseOrderer("OutlookAI.McpServer.Tests.T2.SearchTruthOrder", "OutlookAI.McpServer.Tests")]
 [Trait("Category", "Live")]
-public sealed class LiveSearchTruthMeasurementTests
+public sealed partial class LiveSearchTruthMeasurementTests
 {
     /// <summary>
     /// No new state is made after this many minutes of a measurement. Question 4's runs before question 3's, which throws
     /// the whole index away at its end.
     /// </summary>
-    private int _cutoffMinutes = 14;
+    private int _cutoffMinutes = 45;
 
     private readonly LivePhase3Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -277,7 +277,7 @@ public sealed class LiveSearchTruthMeasurementTests
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
         Say("Q3 hub scope " + scope);
         var watch = new StateWatch(Hub, scope, Say);
-        bool Even(int inIndex, int inOutlook, CatalogReading c) => inIndex == inOutlook;
+        bool Even(int inIndex, int inOutlook, CatalogReading c) => watch.Even;
         try
         {
             Phase("timeouts", () => Say("Q3 catalog timeouts: " + CatalogAsks.With(c =>
@@ -286,19 +286,23 @@ public sealed class LiveSearchTruthMeasurementTests
                 int hr2 = c.get_DataTimeout(out uint data);
                 return "connect " + connect + " (" + CatalogAsks.Code(hr1) + "), data " + data + " (" + CatalogAsks.Code(hr2) + ")";
             })));
-            Phase("idle", () => watch.Watch("idle", TimeSpan.FromSeconds(20)));
+            Phase("idle", () =>
+            {
+                watch.Settle();
+                watch.Watch("idle", TimeSpan.FromSeconds(20));
+            });
             Phase("one mail", () =>
             {
                 int before = watch.LastOutlook;
                 Submit(Batch("one", 1));
-                watch.Watch("one mail arrives", TimeSpan.FromSeconds(120), (i, o, c) => o > before && i == o, everyMs: 500);
+                watch.Watch("one mail arrives", TimeSpan.FromSeconds(120), (i, o, c) => o > before && watch.Even, everyMs: 500);
                 watch.Watch("after one mail", TimeSpan.FromSeconds(10));
             });
             Phase("300 mails", () =>
             {
                 int want = watch.LastOutlook + 300;
                 Submit(Batch("many", 300));
-                watch.Watch("300 mails arrive", TimeSpan.FromMinutes(5), (i, o, c) => o >= want && i == o);
+                watch.Watch("300 mails arrive", TimeSpan.FromMinutes(5), (i, o, c) => o >= want && watch.Even);
                 watch.Watch("after 300 mails", TimeSpan.FromSeconds(10));
             });
             Phase("one large mail", () =>
@@ -307,7 +311,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 string words = string.Concat(Enumerable.Range(0, 1_200_000).Select(n => "word" + (n * 7919 % 1_000_003).ToString(CultureInfo.InvariantCulture) + " "));
                 Say("Q3 the large mail's attachment: " + words.Length + " characters of text");
                 Submit(new[] { new WireMail("large", LiveOutlookTestMailer.TaggedSubject(_marker, "large")) { Text = "large", Attachments = new[] { ("large.txt", words) } } });
-                watch.Watch("one mail with a large attachment", TimeSpan.FromMinutes(3), (i, o, c) => o > before && i == o && c.Status == "IDLE", everyMs: 500);
+                watch.Watch("one mail with a large attachment", TimeSpan.FromMinutes(3), (i, o, c) => o > before && watch.Even && c.Status == "IDLE", everyMs: 500);
                 Say("Q3 its attachment's words in the index: " + Hits(scope, "System.Search.Contents", "word7919", false));
             });
             Phase("pause", () =>
@@ -328,7 +332,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 Submit(Batch("whilestopped", 5));
                 watch.Watch("five mails arrive while it is stopped", TimeSpan.FromSeconds(25), askCatalog: false, askIndex: false);
                 Say("Q3 " + SearchServiceRequests.Ask("start"));
-                watch.Watch("service started again", TimeSpan.FromMinutes(2.5), (i, o, c) => o >= before + 5 && i == o && c.Status == "IDLE");
+                watch.Watch("service started again", TimeSpan.FromMinutes(2.5), (i, o, c) => o >= before + 5 && watch.Even && c.Status == "IDLE");
             });
             Phase("ended", () =>
             {
@@ -336,7 +340,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 Submit(Batch("whileending", 100));
                 watch.Watch("100 mails arrive", TimeSpan.FromSeconds(90), (i, o, c) => o >= want - 60);
                 Say("Q3 " + SearchServiceRequests.Ask("kill"));
-                watch.Watch("the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => o >= want && i == o && c.Status == "IDLE");
+                watch.Watch("the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => o >= want && watch.Even && c.Status == "IDLE");
             });
             Phase("unreadable", () => UnreadableMails(scope, watch));
             Phase("left out", () =>
@@ -374,7 +378,7 @@ public sealed class LiveSearchTruthMeasurementTests
                     Say("Q3 reset, elevated: " + SearchServiceRequests.Ask("reset"));
                 }
 
-                watch.Watch("the index being built again", TimeSpan.FromMinutes(6), (i, o, c) => i == o && i > 0 && c.Status == "IDLE" && c.Queue == "0/0/0", everyMs: 3000);
+                watch.Watch("the index being built again", TimeSpan.FromMinutes(25), (i, o, c) => watch.Even && c.Status == "IDLE" && c.Queue == "0/0/0", everyMs: 5000);
             });
         }
         finally
@@ -418,15 +422,15 @@ public sealed class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void Q4_EntriesOfMailsThatAreGone()
     {
-        _cutoffMinutes = 9;
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         var watch = new StateWatch(Hub, scope, Say);
         try
         {
-            int want = OutlookAsks.FolderCounts(Hub)["/Inbox"] + 60;
+            watch.Settle();
+            int want = watch.LastOutlook + 60;
             Submit(Batch("gone", 60));
-            watch.Watch("60 mails arrive", TimeSpan.FromMinutes(4), (i, o, c) => o >= want && i == o);
+            watch.Watch("60 mails arrive", TimeSpan.FromMinutes(4), (i, o, c) => o >= want && watch.Even);
             List<string> ids = OutlookAsks.Marked(Hub, 6, _marker).Select(m => m.Id).ToList();
             var urls = IndexAsks.Urls(scope, "CONTAINS(System.Subject, '\"" + _marker + "\"') AND System.Message.MessageClass IS NOT NULL").ToList();
             Say("Q4 mails " + ids.Count + ", entries " + urls.Count);
@@ -434,7 +438,7 @@ public sealed class LiveSearchTruthMeasurementTests
             Phase("delete with everything running", () =>
             {
                 Delete(ids, 5);
-                watch.Watch("five deleted, everything running", TimeSpan.FromSeconds(60), (i, o, c) => i == o, everyMs: 500);
+                watch.Watch("five deleted, everything running", TimeSpan.FromSeconds(60), (i, o, c) => watch.Even, everyMs: 500);
                 Compare(scope, "deleted while running");
             });
             Phase("delete while stopped", () =>
@@ -442,14 +446,14 @@ public sealed class LiveSearchTruthMeasurementTests
                 Say("Q4 " + SearchServiceRequests.Ask("stop"));
                 Delete(ids, 5);
                 Say("Q4 " + SearchServiceRequests.Ask("start"));
-                watch.Watch("five deleted while the service was stopped", TimeSpan.FromMinutes(3), (i, o, c) => i == o && c.Status == "IDLE");
+                watch.Watch("five deleted while the service was stopped", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
                 Compare(scope, "deleted while the service was stopped");
             });
             Phase("delete, then the indexer ended", () =>
             {
                 Delete(ids, 10);
                 Say("Q4 " + SearchServiceRequests.Ask("kill"));
-                watch.Watch("ten deleted, then the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => i == o && c.Status == "IDLE");
+                watch.Watch("ten deleted, then the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
                 Compare(scope, "deleted, then the indexer ended");
             });
             Phase("indexer ended again and again during deletes", () =>
@@ -460,7 +464,7 @@ public sealed class LiveSearchTruthMeasurementTests
                     SearchServiceRequests.Ask("kill");
                 }
 
-                watch.Watch("twelve deleted, the indexer ended three times", TimeSpan.FromMinutes(3), (i, o, c) => i == o && c.Status == "IDLE");
+                watch.Watch("twelve deleted, the indexer ended three times", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
                 Compare(scope, "deleted, the indexer ended three times");
             });
 
@@ -473,7 +477,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 watch.Watch("left so", TimeSpan.FromSeconds(20));
                 Say("Q4 state of its address: " + CatalogAsks.UrlState(url) + "; of one that is there: " + CatalogAsks.UrlState(LiveUrls(scope).Last()));
                 Say("Q4 told the indexer it was added: " + CatalogAsks.Notify(0, url));
-                watch.Watch("its entry asked back", TimeSpan.FromSeconds(60), (i, o, c) => i == o, everyMs: 500);
+                watch.Watch("its entry asked back", TimeSpan.FromSeconds(60), (i, o, c) => watch.Even, everyMs: 500);
             });
             Phase("rows taken out, a folder read again", () =>
             {
@@ -485,7 +489,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 watch.Watch("three entries taken out", TimeSpan.FromSeconds(40), (i, o, c) => i <= o - 3, everyMs: 500);
                 string folder = scope + (scope.EndsWith('/') ? string.Empty : "/") + "Inbox/*";
                 Say("Q4 ReindexMatchingURLs, NOT elevated: " + CatalogAsks.With(c => CatalogAsks.Code(c.ReindexMatchingURLs(folder))) + " for " + folder);
-                watch.Watch("the folder read again", TimeSpan.FromMinutes(2), (i, o, c) => i == o);
+                watch.Watch("the folder read again", TimeSpan.FromMinutes(2), (i, o, c) => watch.Even);
                 Compare(scope, "after ReindexMatchingURLs");
             });
             Phase("the mailbox left out and taken in again", () =>
@@ -498,7 +502,7 @@ public sealed class LiveSearchTruthMeasurementTests
                 CrawlScope.SetUserRule(scope, false, false, 0);
                 bool empty = watch.Watch("scope left out", TimeSpan.FromMinutes(5), (i, o, c) => i == 0);
                 CrawlScope.RemoveUserRule(scope);
-                bool full = watch.Watch("scope taken in again" + (empty ? string.Empty : " though not empty"), TimeSpan.FromMinutes(3), (i, o, c) => i == o);
+                bool full = watch.Watch("scope taken in again" + (empty ? string.Empty : " though not empty"), TimeSpan.FromMinutes(3), (i, o, c) => watch.Even);
                 Compare(scope, "after leaving the mailbox out and in; full " + full);
             });
             Phase("the whole root read again", () =>
@@ -511,7 +515,7 @@ public sealed class LiveSearchTruthMeasurementTests
 
                 watch.Watch("three entries taken out", TimeSpan.FromSeconds(40), (i, o, c) => i <= o - 3, everyMs: 500);
                 Say("Q4 ReindexSearchRoot, NOT elevated: " + CatalogAsks.With(c => CatalogAsks.Code(c.ReindexSearchRoot(root))) + " for the user's root");
-                watch.Watch("the root read again", TimeSpan.FromMinutes(3), (i, o, c) => i == o && c.Status == "IDLE");
+                watch.Watch("the root read again", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
                 Compare(scope, "after ReindexSearchRoot");
             });
         }
@@ -736,7 +740,7 @@ public sealed class LiveSearchTruthMeasurementTests
         _output.WriteLine((_clock.ElapsedMilliseconds / 1000.0).ToString("000.0", CultureInfo.InvariantCulture) + " " + line);
 }
 
-/// <summary>Questions 1, 2, 4 and then 3, which ends by throwing the index away.</summary>
+/// <summary>Question 3 last: it ends by throwing the index away.</summary>
 public sealed class SearchTruthOrder : ITestCaseOrderer
 {
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)

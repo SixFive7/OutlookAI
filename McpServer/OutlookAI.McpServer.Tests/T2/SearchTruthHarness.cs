@@ -1,4 +1,7 @@
+using System.Data;
+using System.Data.OleDb;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -417,19 +420,17 @@ internal static class OutlookAsks
                 lines.Add("Outlook " + (string)app.Version);
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
-                int count = (int)stores.Count;
-                for (int i = 1; i <= count; i++)
+                foreach (StoreSlot slot in StoreWalker.Walk(stores))
                 {
-                    dynamic store = stores[i];
-                    try
+                    if (!slot.Opened)
                     {
-                        lines.Add("store '" + (string)store.DisplayName + "' type " + (int)store.ExchangeStoreType
-                            + " data file " + (bool)store.IsDataFileStore + " instant search " + (bool)store.IsInstantSearchEnabled);
+                        lines.Add("store " + slot.Position + " would not open: " + slot.OpenFailure);
+                        continue;
                     }
-                    finally
-                    {
-                        ComObjects.Release((object?)store);
-                    }
+
+                    dynamic store = slot.Store!;
+                    lines.Add("store '" + (string)store.DisplayName + "' type " + (int)store.ExchangeStoreType
+                        + " data file " + (bool)store.IsDataFileStore + " instant search " + (bool)store.IsInstantSearchEnabled);
                 }
 
                 return (IReadOnlyList<string>)lines;
@@ -562,19 +563,147 @@ internal static class IndexAsks
             .Select(r => Text(r, "System.ItemUrl")).ToList();
     }
 
-    /// <summary>Per folder path, the mails the index holds in <paramref name="scope"/>.</summary>
+    /// <summary>The clause every count goes by: a mail is a row with a message class, and an attachment's row has none.</summary>
+    private static string MailsOf(string scope) =>
+        "SELECT System.ItemFolderPathDisplay, System.ItemUrl FROM SystemIndex WHERE SCOPE='" + Quote(scope) + "' AND System.Message.MessageClass IS NOT NULL";
+
+    /// <summary>The statement that lets the index count per folder itself.</summary>
+    private static string GroupOn(string scope) =>
+        "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (" + MailsOf(scope) + ")";
+
+    /// <summary>
+    /// Per folder path, the mails the index holds in <paramref name="scope"/>: one row a mail, counted here. The index's
+    /// own GROUP ON answered 0x80040E25 (DB_E_ROWSNOTRELEASED) through this client in the run of 2026-12-26;
+    /// <see cref="CountWays"/> holds the ways that were tried after it.
+    /// </summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "A measurement on a test guest: the statement is written here round a scope the index itself gave, its quotes doubled, and Search.CollatorDSO takes no parameters.")]
     public static IReadOnlyDictionary<string, int> MailsPerFolder(string scope)
     {
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (IReadOnlyDictionary<string, object?> row in Rows(
-            "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (SELECT System.ItemFolderPathDisplay, System.ItemUrl FROM SystemIndex WHERE SCOPE='"
-            + Quote(scope) + "' AND System.Message.MessageClass IS NOT NULL)"))
+        using var connection = new OleDbConnection(OleDbIndexClient.ConnectionString);
+        connection.Open();
+        using OleDbCommand command = connection.CreateCommand();
+        command.CommandText = MailsOf(scope);
+        command.CommandTimeout = 120;
+        using OleDbDataReader reader = command.ExecuteReader();
+        while (reader.Read())
         {
-            string path = row.Where(p => !p.Key.Equals("Total", StringComparison.OrdinalIgnoreCase) && p.Value is string)
-                .Select(p => (string)p.Value!).FirstOrDefault() ?? "?";
-            counts[path] = Convert.ToInt32(row.First(p => p.Key.Equals("Total", StringComparison.OrdinalIgnoreCase)).Value, CultureInfo.InvariantCulture);
+            string path = reader.IsDBNull(0) ? "?" : reader.GetString(0);
+            counts[path] = counts.TryGetValue(path, out int n) ? n + 1 : 1;
         }
 
         return counts;
+    }
+
+    /// <summary>The ways to have the index count per folder in one statement, each to be tried and timed on its own.</summary>
+    public static IReadOnlyList<(string Name, Func<string, IReadOnlyDictionary<string, int>> Count)> CountWays { get; } = new (string, Func<string, IReadOnlyDictionary<string, int>>)[]
+    {
+        ("one row a mail, counted here", MailsPerFolder),
+        ("OLE DB, the groups' own rows never read", s => ThroughOleDb(GroupOn(s), CommandBehavior.Default, false)),
+        ("OLE DB, each group's rows opened and closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.Default, true)),
+        ("OLE DB, column by column", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, false)),
+        ("OLE DB, column by column, each group's rows closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, true)),
+        ("ADODB, server cursor", s => ThroughAdodb(GroupOn(s), 2)),
+        ("ADODB, client cursor", s => ThroughAdodb(GroupOn(s), 3)),
+    };
+
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "A measurement on a test guest: the statement is written here round a scope the index itself gave, its quotes doubled, and Search.CollatorDSO takes no parameters.")]
+    private static IReadOnlyDictionary<string, int> ThroughOleDb(string sql, CommandBehavior behavior, bool closeGroups)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        using var connection = new OleDbConnection(OleDbIndexClient.ConnectionString);
+        connection.Open();
+        using OleDbCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.CommandTimeout = 120;
+        using OleDbDataReader reader = command.ExecuteReader(behavior);
+        while (reader.Read())
+        {
+            string path = "?";
+            int total = -1;
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                if (typeof(IDataReader).IsAssignableFrom(reader.GetFieldType(i)))
+                {
+                    if (closeGroups)
+                    {
+                        reader.GetData(i).Dispose();
+                    }
+                }
+                else if (reader.GetName(i).Equals("Total", StringComparison.OrdinalIgnoreCase))
+                {
+                    total = Convert.ToInt32(reader.GetValue(i), CultureInfo.InvariantCulture);
+                }
+                else if (reader.GetValue(i) is string text)
+                {
+                    path = text;
+                }
+            }
+
+            counts[path] = total;
+        }
+
+        return counts;
+    }
+
+    private static IReadOnlyDictionary<string, int> ThroughAdodb(string sql, int cursorLocation)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        dynamic connection = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Connection", throwOnError: true)!)!;
+        dynamic rows = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Recordset", throwOnError: true)!)!;
+        dynamic? fields = null;
+        try
+        {
+            connection.CommandTimeout = 120;
+            connection.Open(OleDbIndexClient.ConnectionString);
+            rows.CursorLocation = cursorLocation;
+            rows.Open(sql, connection);
+            fields = rows.Fields;
+            while (!(bool)rows.EOF)
+            {
+                string path = "?";
+                int total = -1;
+                for (int i = 0; i < (int)fields.Count; i++)
+                {
+                    dynamic field = fields.Item(i);
+                    try
+                    {
+                        // 136 is adChapter, the column of the group's own rows.
+                        if ((int)field.Type == 136)
+                        {
+                            continue;
+                        }
+
+                        if (((string)field.Name).Equals("Total", StringComparison.OrdinalIgnoreCase))
+                        {
+                            total = Convert.ToInt32((object)field.Value, CultureInfo.InvariantCulture);
+                        }
+                        else if ((object)field.Value is string text)
+                        {
+                            path = text;
+                        }
+                    }
+                    finally
+                    {
+                        ComObjects.Release((object?)field);
+                    }
+                }
+
+                counts[path] = total;
+                rows.MoveNext();
+            }
+
+            rows.Close();
+            connection.Close();
+            return counts;
+        }
+        finally
+        {
+            ComObjects.Release((object?)fields);
+            ComObjects.Release((object?)rows);
+            ComObjects.Release((object?)connection);
+        }
     }
 }
