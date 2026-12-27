@@ -32,8 +32,8 @@ namespace OutlookAI.Core.Com
             if (Mentions(token, "StoreNotFound"))
             {
                 return "The mailbox that held it is not open in this Outlook profile, so the search index is serving "
-                    + "rows for a store Outlook cannot reach. Open or reconnect that mailbox, or restrict the search "
-                    + "with store= to a mailbox list_accounts reports.";
+                    + "rows for a store Outlook cannot reach. Open or reconnect that mailbox, or search one that "
+                    + "is open: pass its storeId from list_accounts as store_id.";
             }
 
             if (Mentions(token, "FolderNotFound"))
