@@ -82,6 +82,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
 
+        /// <summary>Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>); null when they were.</summary>
+        public string? FoldersNotReadBecause { get; set; }
+
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
         public string? NotEstablished { get; set; }
 

@@ -288,6 +288,18 @@ public sealed class SearchCheckTests
         Assert.Equal("done", check.WindowsSearch!.Condition);
     }
 
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AMailboxOutlookDoesNotCount_SaysWhy_AndTheOtherIsJudged()
+    {
+        IOutlookSession session = Session(
+            new[] { DataFile(Mail), DataFile(Archive) }, new Dictionary<string, ComFolderInfo[]> { [DataFileId(Archive)] = new[] { Folder(Archive, "Inbox", 5) } });
+        using MailService service = Service(session, TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+        SearchCheckView check = service.CheckSearch();
+        Assert.Equal(new[] { "cannotJudge", "complete" }, check.Mailboxes!.Select(m => m.Verdict));
+        Assert.Contains(nameof(KeyNotFoundException), Assert.Single(check.Mailboxes![0].Obstacles!), StringComparison.Ordinal);
+    }
+
     // ================================================================ what one search covers
 
     [Fact]

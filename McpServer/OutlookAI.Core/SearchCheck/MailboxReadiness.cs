@@ -195,8 +195,11 @@ namespace OutlookAI.Core.SearchCheck
             Connected,
         }
 
-        /// <summary>The obstacle in words, for a mailbox called <paramref name="mailbox"/>.</summary>
-        public static string Describe(MailboxObstacle obstacle, string mailbox)
+        /// <summary>
+        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="foldersNotReadBecause"/>
+        /// is the reason that goes with <see cref="MailboxObstacle.FoldersNotAllRead"/>.
+        /// </summary>
+        public static string Describe(MailboxObstacle obstacle, string mailbox, string? foldersNotReadBecause = null)
         {
             string name = "'" + mailbox + "'";
             switch (obstacle)
@@ -224,7 +227,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
-                    return "Not all folders of " + name + " could be read.";
+                    return "Not all folders of " + name + " could be read" + (foldersNotReadBecause == null ? "." : ": " + foldersNotReadBecause + ".");
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }

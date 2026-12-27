@@ -208,9 +208,9 @@ namespace OutlookAI.Core.Services
             // Every Outlook folder the index files under the same path is read, or a namesake's mail would look like a leftover.
             string joined = FolderScopeResolver.JoinNames(folder.PathSegments);
             string indexPath = mailbox.IndexPathOf(new OutlookFolderCount(joined, folder.Name, folder.EntryId, folder.ItemCount));
-            List<string> together = _gateway.Run(s => s.ListFolders(store.StoreId, FolderWalkAbsoluteCap)).Folders
+            List<string> together = _gateway.Run(s => s.CountFolders(store.StoreId, null, includeSubfolders: true, FolderWalkAbsoluteCap)).Folders
                 .Where(f => f.EntryId != null && string.Equals(
-                    mailbox.IndexPathOf(new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.ItemCount)), indexPath, StringComparison.OrdinalIgnoreCase))
+                    mailbox.IndexPathOf(new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items)), indexPath, StringComparison.OrdinalIgnoreCase))
                 .Select(f => f.EntryId!)
                 .ToList();
             if (together.Count == 0)
@@ -342,6 +342,7 @@ namespace OutlookAI.Core.Services
                     if (outOfTime())
                     {
                         facts.FoldersAllRead = false;
+                        mailbox.FoldersNotReadBecause = "the time outlook_health has was used up by the mailboxes before it";
                     }
                     else
                     {
@@ -376,10 +377,12 @@ namespace OutlookAI.Core.Services
                     .ToList();
                 facts.HoldsItems = mailbox.Folders.Any(f => f.Items != 0);
                 facts.FoldersAllRead = read.AllRead;
+                mailbox.FoldersNotReadBecause = read.AllRead ? null : "Outlook did not open every folder";
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 facts.FoldersAllRead = false;
+                mailbox.FoldersNotReadBecause = ComObjects.DescribeFailure(ex) + ": " + ex.Message;
             }
         }
 
@@ -471,7 +474,7 @@ namespace OutlookAI.Core.Services
                 Verdict = NameOf(verdict.Verdict),
                 Obstacles = verdict.Mailbox.Obstacles.Count == 0
                     ? null
-                    : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name)).ToList(),
+                    : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name, verdict.Mailbox.FoldersNotReadBecause)).ToList(),
                 NotEstablished = verdict.Mailbox.NotEstablished,
                 FoldersCompared = verdict.Folders.Count,
                 InOutlook = verdict.InOutlook,
