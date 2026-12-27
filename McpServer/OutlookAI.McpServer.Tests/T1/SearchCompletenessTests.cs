@@ -16,14 +16,17 @@ public sealed class SearchCompletenessTests
         folders.Select(f => new IndexFolderCount(f.Path, f.Items)).ToList(), new[] { Alice, Archive },
         new Dictionary<string, IReadOnlyList<IndexFolderCount>>());
 
-    private static OutlookFolderCount Folder(string path, long? items, long readByOutlookOnly = 0)
-        => new(path, path.Split('/')[^1], "id:" + path, items, readByOutlookOnly);
+    private static OutlookFolderCount Folder(string path, long? items, long readBesidesTheIndex = 0)
+        => new(path, path.Split('/')[^1], "id:" + path, items, readBesidesTheIndex);
 
     private static MailboxToJudge Mailbox(string name, StoreScopeInfo? store, params OutlookFolderCount[] folders)
         => new() { Name = name, IndexStore = store, Folders = folders };
 
     private static MailboxVerdict JudgeOne(MailboxToJudge mailbox, IndexFolderCounts index, WindowsSearchCondition windows)
-        => Assert.Single(SearchCompleteness.Judge(new[] { mailbox }, index, windows));
+        => Assert.Single(SearchCompleteness.Judge(new[] { mailbox }, index, windows, AtRest));
+
+    /// <summary>Every difference has stood for as long as an announcement can take.</summary>
+    private static TimeSpan AtRest(string folder, long inOutlook, long inIndex) => DifferenceWatch.AnnouncementTime;
 
     // ================================================================ the six verdicts
 
@@ -45,7 +48,40 @@ public sealed class SearchCompletenessTests
     [InlineData(null, 0L, WindowsSearchCondition.Working, SearchVerdict.CannotJudge)]
     public void TwoNumbersAndWindowsState_GiveOneVerdict(long? outlook, long index, WindowsSearchCondition windows, SearchVerdict expected)
     {
-        Assert.Equal(expected, SearchCompleteness.Judge(outlook, index, windows));
+        Assert.Equal(expected, SearchCompleteness.Judge(outlook, index, windows, DifferenceWatch.AnnouncementTime));
+    }
+
+    [Theory]
+    [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.Behind)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.Behind)]
+    [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
+    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
+    public void AnIdleWindowsSearch_IsNotDone_UntilItCanHaveHeardOfTheChange(
+        long outlook, long index, WindowsSearchCondition windows, SearchVerdict expected)
+    {
+        Assert.Equal(expected, SearchCompleteness.Judge(outlook, index, windows, DifferenceWatch.AnnouncementTime - TimeSpan.FromTicks(1)));
+    }
+
+    [Fact]
+    public void ADifference_StandsFromTheFirstLookAtTheseTwoNumbers_WhileWindowsIsIdle()
+    {
+        DifferenceWatch watch = new();
+        TimeSpan Look(long outlook, long index, bool idle, int second) => watch.StoodFor("Inbox", outlook, index, idle, Start.AddSeconds(second));
+
+        Assert.Equal(TimeSpan.Zero, Look(5, 3, true, 0));
+        Assert.Equal(TimeSpan.FromSeconds(30), Look(5, 3, true, 30));
+        Assert.Equal(TimeSpan.FromSeconds(30), watch.StoodFor("INBOX", 5, 3, true, Start.AddSeconds(30)));
+
+        // Either number moving, work for Windows Search and equal numbers each start it again.
+        Assert.Equal(TimeSpan.Zero, Look(6, 3, true, 40));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 50));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, false, 60));
+        Assert.Equal(TimeSpan.FromSeconds(10), Look(6, 4, true, 70));
+        Assert.Equal(TimeSpan.Zero, Look(6, 6, true, 80));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 90));
+
+        // Another folder is another clock.
+        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(95)));
     }
 
     [Fact]
@@ -102,7 +138,7 @@ public sealed class SearchCompletenessTests
     {
         IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
             new[] { Mailbox("alice@example.com", Alice, Folder("Inbox", 3)), Mailbox("Archive", Archive, Folder("Inbox", 5)) },
-            Index(("/alice@example.com/Inbox", 5), ("/Archive/Inbox", 3)), WindowsSearchCondition.Done);
+            Index(("/alice@example.com/Inbox", 5), ("/Archive/Inbox", 3)), WindowsSearchCondition.Done, AtRest);
         Assert.Equal(new[] { SearchVerdict.MoreInIndex, SearchVerdict.UnreadableMails }, verdicts.Select(v => v.Verdict));
     }
 
@@ -116,7 +152,7 @@ public sealed class SearchCompletenessTests
         IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
             new[] { account, shared },
             Index(("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/2026", 5)),
-            WindowsSearchCondition.Done);
+            WindowsSearchCondition.Done, AtRest);
 
         Assert.All(verdicts, v => Assert.Equal(SearchVerdict.Complete, v.Verdict));
 

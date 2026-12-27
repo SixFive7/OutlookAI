@@ -489,6 +489,18 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
+        /// When the items under a scope arrived, from a moment on, by the folder path the index files them under
+        /// (<see cref="WsSqlBuilder.BuildArrivals"/>). A row without a folder path stands under the empty one.
+        /// </summary>
+        public ILookup<string, DateTime> ReadArrivals(string scope, DateTime sinceUtc, int? commandTimeoutSeconds = null)
+        {
+            return _client.ExecuteRows(WsSqlBuilder.BuildArrivals(scope, sinceUtc), int.MaxValue, commandTimeoutSeconds)
+                .Select(row => (Path: row.TryGetValue("System.ItemFolderPathDisplay", out object? path) ? path as string : null, Received: UtcOf(row, "System.Message.DateReceived")))
+                .Where(row => row.Received.HasValue)
+                .ToLookup(row => row.Path ?? string.Empty, row => row.Received!.Value, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Every item the index holds of one folder (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
         /// </summary>
         public IReadOnlyList<IndexFolderRow> ReadFolderRows(string scope, string folderPath, int? commandTimeoutSeconds = null)

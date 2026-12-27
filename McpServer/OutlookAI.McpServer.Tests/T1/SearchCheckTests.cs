@@ -43,6 +43,12 @@ public sealed class SearchCheckTests
 
         internal string? RowsAskedOf { get; private set; }
 
+        internal List<(string Path, DateTime Received)> Arrivals { get; } = new();
+
+        internal string? ArrivalsAskedOf { get; private set; }
+
+        internal Exception? CountFailure { get; set; }
+
         internal int Counts { get; private set; }
 
         public override IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
@@ -50,6 +56,11 @@ public sealed class SearchCheckTests
             if (sql.StartsWith("GROUP ON", StringComparison.Ordinal))
             {
                 Counts++;
+                if (CountFailure != null)
+                {
+                    throw CountFailure;
+                }
+
                 return Folders.Select(f => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", f.Key), (WsSqlBuilder.FolderCountColumn, f.Value))).ToList();
             }
 
@@ -63,6 +74,12 @@ public sealed class SearchCheckTests
                 RowsAskedOf = sql;
                 return Rows.Select(r => Columns(
                     ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
+            }
+
+            if (sql.StartsWith("SELECT System.ItemFolderPathDisplay, System.Message.DateReceived", StringComparison.Ordinal))
+            {
+                ArrivalsAskedOf = sql;
+                return Arrivals.Select(a => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", a.Path), ("SYSTEM.MESSAGE.DATERECEIVED", a.Received))).ToList();
             }
 
             return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
@@ -100,11 +117,17 @@ public sealed class SearchCheckTests
 
     private static IOutlookSession Session(
         IReadOnlyList<ComStoreDetail> stores, IReadOnlyDictionary<string, ComFolderInfo[]> folders, ComConnectionModes? connection = null,
-        IReadOnlyDictionary<string, ComFolderRow[]>? rows = null)
+        IReadOnlyDictionary<string, ComFolderRow[]>? rows = null, List<string?>? counted = null)
     {
         return StandInSession.Create(stores, null, s =>
         {
             s.Answering(nameof(IOutlookSession.ListFolders), args => new ComFolderTree(folders[(string)args![0]!]));
+            s.Answering(nameof(IOutlookSession.CountFolders), args =>
+            {
+                counted?.Add((string?)args![1]);
+                return Count(folders[(string)args![0]!], (string?)args[1], (bool)args[2]!);
+            });
+            s.Answering(nameof(IOutlookSession.TryDescribeFolder), args => TestFolders.Describe(args, stores[0].StoreId));
             if (connection != null)
             {
                 s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => connection);
@@ -112,7 +135,6 @@ public sealed class SearchCheckTests
 
             if (rows != null)
             {
-                s.Answering(nameof(IOutlookSession.TryDescribeFolder), args => TestFolders.Describe(args, stores[0].StoreId));
                 s.Answering(nameof(IOutlookSession.ReadFolderRows), args =>
                 {
                     // One row at a time, so a folder of two needs a second call.
@@ -124,16 +146,39 @@ public sealed class SearchCheckTests
         });
     }
 
+    /// <summary>What Outlook answers to a count: a whole store, or one folder with or without what is below it, by paths from there.</summary>
+    private static ComFolderCounts Count(ComFolderInfo[] folders, string? folderEntryId, bool below)
+    {
+        string? top = folderEntryId == null ? null : folders.Single(f => f.EntryId == folderEntryId).Path;
+        return new ComFolderCounts(
+            folders
+                .Where(f => top == null || f.Path == top || (below && f.Path.StartsWith(top + "/", StringComparison.Ordinal)))
+                .Select(f => new ComFolderCount(top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.ItemCount))
+                .ToList(),
+            allRead: true);
+    }
+
     private static MailService Service(IOutlookSession session, IIndexClient index, IWindowsSearch windows, MailboxOfflinePeriods? periods = null)
         => new(new DirectGateway(session), null, index) { WindowsSearch = windows, ReadOfflinePeriods = () => periods };
 
-    private static IOutlookSession TwoDataFiles(long inbox = 7) => Session(
+    /// <summary>The check after a difference has stood for as long as an announcement can take: a second look, that much later.</summary>
+    private static SearchCheckView CheckTwice(MailService service, Func<MailService, SearchCheckView>? check = null)
+    {
+        DateTime now = Noon;
+        service.SearchCheckClock = () => now;
+        _ = (check ?? (s => s.CheckSearch()))(service);
+        now += DifferenceWatch.AnnouncementTime;
+        return (check ?? (s => s.CheckSearch()))(service);
+    }
+
+    private static IOutlookSession TwoDataFiles(long inbox = 7, List<string?>? counted = null) => Session(
         new[] { DataFile(Mail), DataFile(Archive) },
         new Dictionary<string, ComFolderInfo[]>
         {
             [DataFileId(Mail)] = new[] { Folder(Mail, "Inbox", inbox), Folder(Mail, "Inbox/Sub", 2) },
             [DataFileId(Archive)] = new[] { Folder(Archive, "Inbox", 5) },
-        });
+        },
+        counted: counted);
 
     private static CountedIndex TwoIndexedFiles() => new(PrefixOf(Mail), PrefixOf(Archive))
     {
@@ -164,9 +209,10 @@ public sealed class SearchCheckTests
     {
         using MailService service = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
 
-        SearchCheckView check = service.CheckSearch();
+        SearchCheckView check = CheckTwice(service);
 
         Assert.Equal("unreadableMails", check.Verdict);
+        Assert.Null(check.AskAgainInSeconds);
         MailboxCheckView mailbox = check.Mailboxes![0];
         Assert.Equal((1L, null, 1), (mailbox.Missing!.Value, mailbox.Leftover, mailbox.FoldersDiffering!.Value));
         FolderCheckView folder = Assert.Single(mailbox.Folders!);
@@ -178,22 +224,25 @@ public sealed class SearchCheckTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void TheSameDifference_IsBehind_WhileWindowsWorks_AlsoWhenItWasDoneOnlyAfterwards()
+    public void TheSameDifference_IsBehind_WhileWindowsWorks_AndWhileItMayNotHaveHeardOfIt()
     {
         using MailService busy = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy()));
-        SearchCheckView check = busy.CheckSearch();
+        SearchCheckView check = CheckTwice(busy);
         Assert.Equal("behind", check.Verdict);
         Assert.Equal((40L, 60L), (check.WindowsSearch!.Waiting!.Value, check.WindowsSearch.PatienceSeconds!.Value));
         Assert.Null(check.Mailboxes![0].Folders);
+        Assert.Null(check.AskAgainInSeconds);
 
+        // Idle at the first look: Windows Search may not have heard of the mail yet, and the answer says when to ask again.
+        using MailService idle = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+        SearchCheckView first = idle.CheckSearch();
+        Assert.Equal(("behind", "done"), (first.Verdict, first.WindowsSearch!.Condition));
+        Assert.Equal((int)DifferenceWatch.AnnouncementTime.TotalSeconds, first.AskAgainInSeconds);
+        Assert.Equal("Inbox", Assert.Single(first.Mailboxes![0].Folders!).Folder);
+
+        // It worked at the first look, so the time it stood still starts at the second.
         using MailService justDone = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy(), Idle()));
-        Assert.Equal("behind", justDone.CheckSearch().Verdict);
-
-        // Idle both times, and the index grew in between: not done either.
-        WindowsSearchReading grown = Idle();
-        grown.ItemsInIndex++;
-        using MailService growing = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle(), grown));
-        Assert.Equal("behind", growing.CheckSearch().Verdict);
+        Assert.Equal("behind", CheckTwice(justDone).Verdict);
     }
 
     [Fact]
@@ -225,6 +274,124 @@ public sealed class SearchCheckTests
         SearchCheckView check = service.CheckSearch();
         Assert.Equal("cannotJudge", check.Verdict);
         Assert.Contains("the index is broken", check.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void ACountThatFails_SaysWhichStepItWas_AndKeepsTheWholeFailure()
+    {
+        CountedIndex index = TwoIndexedFiles();
+        index.CountFailure = new NullReferenceException("Object reference not set to an instance of an object.");
+        using MailService service = Service(TwoDataFiles(), index, new FakeWindowsSearch(Idle()));
+        SearchCheckView check = service.CheckSearch();
+        Assert.Equal("cannotJudge", check.Verdict);
+        Assert.Contains("the index's count per folder", check.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(NullReferenceException), check.Message, StringComparison.Ordinal);
+        Assert.Same(index.CountFailure, check.Failure);
+        Assert.Equal("done", check.WindowsSearch!.Condition);
+    }
+
+    // ================================================================ what one search covers
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void ASearchOfOneFolder_CountsThatFolderAndNoOther()
+    {
+        // The Inbox misses a mail and its subfolder does not.
+        List<string?> counted = new();
+        SearchCheckScope scope = new() { StoreEntryId = DataFileId(Mail), FolderEntryId = TestFolders.FolderEntryId(Mail, "Inbox/Sub") };
+        using MailService service = Service(TwoDataFiles(inbox: 8, counted), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+
+        MailboxCheckView sub = Assert.Single(service.CheckSearch(scope).Mailboxes!);
+        Assert.Equal((Mail, "complete", 1, 2L), (sub.Store, sub.Verdict, sub.FoldersCompared, sub.InOutlook));
+
+        scope.FolderEntryId = TestFolders.FolderEntryId(Mail, "Inbox");
+        MailboxCheckView below = Assert.Single(service.CheckSearch(scope).Mailboxes!);
+        Assert.Equal(("behind", 2, 10L), (below.Verdict, below.FoldersCompared, below.InOutlook));
+
+        scope.IncludeSubfolders = false;
+        MailboxCheckView alone = Assert.Single(service.CheckSearch(scope).Mailboxes!);
+        Assert.Equal(("behind", 1, 8L), (alone.Verdict, alone.FoldersCompared, alone.InOutlook));
+
+        // Outlook was asked for those folders alone, and the other mailbox not at all.
+        Assert.Equal(new[] { TestFolders.FolderEntryId(Mail, "Inbox/Sub"), TestFolders.FolderEntryId(Mail, "Inbox"), TestFolders.FolderEntryId(Mail, "Inbox") }, counted);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void ASearchOfOneMailbox_LeavesTheOthersAlone_AndAnUnknownOneIsAReason()
+    {
+        using MailService service = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+        MailboxCheckView archive = Assert.Single(service.CheckSearch(new SearchCheckScope { StoreEntryId = DataFileId(Archive) }).Mailboxes!);
+        Assert.Equal((Archive, "complete"), (archive.Store, archive.Verdict));
+
+        SearchCheckView unknown = service.CheckSearch(new SearchCheckScope { StoreEntryId = "AA99" });
+        Assert.Equal("cannotJudge", unknown.Verdict);
+        Assert.Contains("no mailbox open", unknown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void MailTheNewMailCheckRead_MakesUpForWhatTheIndexDoesNotHoldYet()
+    {
+        // Eight in the Inbox, seven in the index: the eighth came at noon and the check read it, with one the index holds too.
+        ComSweepResult sweep = new(
+            new[] { Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-5)) }, foldersSwept: 1, foldersSkipped: 0);
+        CountedIndex index = TwoIndexedFiles();
+        index.Arrivals.Add(("/" + Mail + "/Inbox", Noon.AddMinutes(-5).AddMilliseconds(400)));
+        SearchCheckScope scope = new()
+        {
+            StoreEntryId = DataFileId(Mail),
+            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), MailService.SweepPerFolderCap),
+        };
+        using MailService service = Service(TwoDataFiles(inbox: 8), index, new FakeWindowsSearch(Idle()));
+
+        MailboxCheckView mailbox = Assert.Single(service.CheckSearch(scope).Mailboxes!);
+        Assert.Equal(("complete", 10L, 10L), (mailbox.Verdict, mailbox.InOutlook, mailbox.InIndex));
+        Assert.Contains("SCOPE='" + PrefixOf(Mail), index.ArrivalsAskedOf, StringComparison.OrdinalIgnoreCase);
+
+        // Nine in the Inbox: one more than both together, and that one is missing.
+        using MailService another = Service(TwoDataFiles(inbox: 9), index, new FakeWindowsSearch(Idle()));
+        Assert.Equal(1L, Assert.Single(CheckTwice(another, s => s.CheckSearch(scope)).Mailboxes!).Missing);
+    }
+
+    private static ComMailBrief Swept(string folder, DateTime received) => new(
+        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, received, null, null, null, null,
+        folderEntryId: TestFolders.FolderEntryId(Mail, folder), folderPath: folder);
+
+    [Fact]
+    public void TheNewMailCheck_IsBelievedFromWhereItReadAFolderWhole()
+    {
+        string inbox = TestFolders.FolderEntryId(Mail, "Inbox"), sub = TestFolders.FolderEntryId(Mail, "Sub");
+        DateTime from = Noon.AddMinutes(-10);
+        NewMailRead Read(int cap, bool sorted, params ComMailBrief[] items) => NewMailRead.Of(
+            new ComSweepResult(items, 1, 0, itemCappedFoldersUnsorted: sorted ? null : new[] { Mail + "/Inbox" }), _ => from, cap);
+        long Besides(NewMailRead read, string[] folders, params DateTime[] inIndex) => read.ReadBesidesTheIndex(folders, inIndex);
+
+        NewMailRead two = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));
+        Assert.Equal(from, two.EarliestUtc);
+        Assert.Equal(2, Besides(two, new[] { inbox }));
+        Assert.Equal(1, Besides(two, new[] { inbox }, Noon.AddMinutes(-1)));
+
+        // An entry of a mail that has just left the folder counts against the index, not for it.
+        Assert.Equal(-1, Besides(two, new[] { inbox }, Noon, Noon.AddMinutes(-1), Noon.AddMinutes(-2)));
+
+        // Older than the check looked back to: both sides leave it to the counts.
+        Assert.Equal(2, Besides(two, new[] { inbox }, from.AddMinutes(-1)));
+
+        // Right on the border, a fraction of a second apart on the two sides: on neither side, not on one.
+        NewMailRead border = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", from));
+        Assert.Equal(1, Besides(border, new[] { inbox }, from.AddMilliseconds(-300)));
+
+        // Stopped at its limit, newest first: whole from the oldest it read; unsorted, whole nowhere.
+        ComMailBrief[] newest = { Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)) };
+        Assert.Equal(1, Besides(Read(2, true, newest), new[] { inbox }, Noon.AddMinutes(-1), Noon.AddMinutes(-3)));
+        Assert.Null(Read(2, false, newest).EarliestUtc);
+
+        // A folder it read nothing in, alone or filed together with one it did, is left to the counts.
+        Assert.Equal(0, Besides(two, new[] { sub }, Noon));
+        Assert.Equal(0, Besides(two, new[] { inbox, sub }, Noon));
+        Assert.Null(Read(200, true).EarliestUtc);
     }
 
     private sealed class FailingIndex : IIndexClient

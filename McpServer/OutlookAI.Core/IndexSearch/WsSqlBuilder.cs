@@ -458,6 +458,16 @@ namespace OutlookAI.Core.IndexSearch
                 + " AND " + MessageClassPresent;
         }
 
+        /// <summary>
+        /// Statement listing when the items under a scope arrived, with the folder of each, from a moment on: what the
+        /// index holds of the time a search's new-mail check read from Outlook itself (question 260).
+        /// </summary>
+        public static string BuildArrivals(string scope, DateTime sinceUtc)
+        {
+            return "SELECT " + FolderPathColumn + ", " + DateReceivedColumn + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope)
+                + "' AND " + DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(sinceUtc) + "' AND " + MessageClassPresent;
+        }
+
         /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>
         private const string MessageClassPresent = "System.Message.MessageClass IS NOT NULL";
 

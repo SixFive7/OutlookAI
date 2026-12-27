@@ -5,7 +5,7 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
-    // What the search check asks Outlook beyond its folder list (question 260). Both calls only read.
+    // What the search check asks Outlook (question 260). Every call here only reads.
     public sealed partial class OutlookComSession
     {
         /// <summary>The longest text a folder table hands over; Outlook cuts a longer subject off there (Table object, Microsoft).</summary>
@@ -136,7 +136,7 @@ namespace OutlookAI.Core.Com
                     if (folderEntryId != null)
                     {
                         FolderFacts own = ReadFolderFacts(start);
-                        counts.Add(new ComFolderCount(string.Empty, folderEntryId, own.Items));
+                        counts.Add(new ComFolderCount(string.Empty, own.Name, folderEntryId, own.Items));
                     }
 
                     if (folderEntryId == null || includeSubfolders)
@@ -181,7 +181,7 @@ namespace OutlookAI.Core.Com
                         child = ((dynamic)children!)[i];
                         FolderFacts facts = ReadFolderFacts(child!);
                         string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                        counts.Add(new ComFolderCount(childPath, facts.EntryId, facts.Items));
+                        counts.Add(new ComFolderCount(childPath, facts.Name, facts.EntryId, facts.Items));
                         if (facts.HasFolders)
                         {
                             allRead &= CountFoldersBelow(child!, childPath, depth + 1, maxFolders, counts);

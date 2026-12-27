@@ -21,7 +21,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Windows is done, and mails are missing: it cannot read them.</summary>
         UnreadableMails = 2,
 
-        /// <summary>The numbers differ and Windows is still working on it.</summary>
+        /// <summary>The numbers differ, and Windows is still working on it or may not have heard of it yet.</summary>
         Behind = 3,
 
         /// <summary>The numbers differ and Windows Search has stopped, is stuck or does not answer.</summary>
@@ -35,13 +35,13 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class OutlookFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public OutlookFolderCount(string path, string name, string? entryId, long? items, long readByOutlookOnly = 0)
+        public OutlookFolderCount(string path, string name, string? entryId, long? items, long readBesidesTheIndex = 0)
         {
             Path = path ?? throw new ArgumentNullException(nameof(path));
             Name = name ?? throw new ArgumentNullException(nameof(name));
             EntryId = entryId;
             Items = items;
-            ReadByOutlookOnly = readByOutlookOnly;
+            ReadBesidesTheIndex = readBesidesTheIndex;
         }
 
         /// <summary>Path below the store: <c>Inbox/Sub</c>.</summary>
@@ -57,10 +57,11 @@ namespace OutlookAI.Core.SearchCheck
         public long? Items { get; }
 
         /// <summary>
-        /// Mails a search read from Outlook itself because the index does not hold them yet - the freshness sweep's.
-        /// Zero where no sweep ran, as in outlook_health.
+        /// What a search's new-mail check adds to the index's count of this folder
+        /// (<see cref="NewMailRead.ReadBesidesTheIndex"/>); it can be below zero. Zero where no such check ran, as in
+        /// outlook_health.
         /// </summary>
-        public long ReadByOutlookOnly { get; }
+        public long ReadBesidesTheIndex { get; }
     }
 
     /// <summary>One mailbox to judge.</summary>
@@ -103,8 +104,9 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One folder's verdict.</summary>
     public sealed class FolderVerdict
     {
-        internal FolderVerdict(string path, IReadOnlyList<string> folderEntryIds, long? inOutlook, long inIndex, SearchVerdict verdict)
+        internal FolderVerdict(string path, IReadOnlyList<string> folderEntryIds, long? inOutlook, long inIndex, SearchVerdict verdict, TimeSpan stood)
         {
+            Stood = stood;
             Path = path;
             FolderEntryIds = folderEntryIds;
             InOutlook = inOutlook;
@@ -126,6 +128,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Items in the index, and those a search read from Outlook itself.</summary>
         public long InIndex { get; }
+
+        /// <summary>How long the two numbers have stood apart like this while Windows Search was idle.</summary>
+        public TimeSpan Stood { get; }
 
         /// <summary>The verdict.</summary>
         public SearchVerdict Verdict { get; }
@@ -173,9 +178,13 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public static class SearchCompleteness
     {
-        /// <summary>One verdict per mailbox, in the order given.</summary>
+        /// <summary>
+        /// One verdict per mailbox, in the order given. <paramref name="stoodFor"/> says for a folder - by a key of its
+        /// own, with its number in Outlook and in the index - how long the two have stood apart like this while Windows
+        /// Search was idle (<see cref="DifferenceWatch"/>).
+        /// </summary>
         public static IReadOnlyList<MailboxVerdict> Judge(
-            IReadOnlyList<MailboxToJudge> mailboxes, IndexFolderCounts index, WindowsSearchCondition windows)
+            IReadOnlyList<MailboxToJudge> mailboxes, IndexFolderCounts index, WindowsSearchCondition windows, Func<string, long, long, TimeSpan> stoodFor)
         {
             if (mailboxes == null)
             {
@@ -185,6 +194,21 @@ namespace OutlookAI.Core.SearchCheck
             if (index == null)
             {
                 throw new ArgumentNullException(nameof(index));
+            }
+
+            if (stoodFor == null)
+            {
+                throw new ArgumentNullException(nameof(stoodFor));
+            }
+
+            // How long the numbers stood goes by what the index itself holds, so that a search and outlook_health, which
+            // reads no new mail, watch the same two numbers.
+            FolderVerdict Compare(string key, string path, IReadOnlyList<string> entryIds, long? inOutlook, long held, long readBesidesTheIndex)
+            {
+                TimeSpan stood = inOutlook.HasValue ? stoodFor(key, inOutlook.Value, held) : TimeSpan.Zero;
+                long found = held + readBesidesTheIndex;
+                SearchVerdict verdict = index.Cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
+                return new FolderVerdict(path, entryIds, inOutlook, found, verdict, stood);
             }
 
             // What the index files as one folder is compared as one folder, whichever Outlook folders are behind it.
@@ -222,9 +246,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     IndexedFolder sum = sums[key];
                     held.TryGetValue(indexPath, out long inIndex);
-                    inIndex += sum.ReadByOutlookOnly;
-                    folders.Add(new FolderVerdict(
-                        folder.Path, sum.EntryIds, sum.Items, inIndex, index.Cut ? SearchVerdict.CannotJudge : Judge(sum.Items, inIndex, windows)));
+                    folders.Add(Compare(key, folder.Path, sum.EntryIds, sum.Items, inIndex, sum.ReadBesidesTheIndex));
                 }
 
                 if (mailbox.WholeMailbox)
@@ -233,8 +255,7 @@ namespace OutlookAI.Core.SearchCheck
                     {
                         if (BelongsTo(mailbox, mailboxes, gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
-                            folders.Add(new FolderVerdict(
-                                gone.Key, Array.Empty<string>(), 0, gone.Value, index.Cut ? SearchVerdict.CannotJudge : Judge(0, gone.Value, windows)));
+                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, Array.Empty<string>(), 0, gone.Value, 0));
                         }
                     }
                 }
@@ -248,8 +269,12 @@ namespace OutlookAI.Core.SearchCheck
             return verdicts;
         }
 
-        /// <summary>One folder's verdict from its two numbers and what Windows Search is doing.</summary>
-        public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows)
+        /// <summary>
+        /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
+        /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
+        /// the change, so an idle Windows Search is not yet a finished one.
+        /// </summary>
+        public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
         {
             if (inOutlook == null)
             {
@@ -266,7 +291,9 @@ namespace OutlookAI.Core.SearchCheck
                 case WindowsSearchCondition.Working:
                     return SearchVerdict.Behind;
                 case WindowsSearchCondition.Done:
-                    return inOutlook.Value > inIndex ? SearchVerdict.UnreadableMails : SearchVerdict.MoreInIndex;
+                    return stood < DifferenceWatch.AnnouncementTime
+                        ? SearchVerdict.Behind
+                        : inOutlook.Value > inIndex ? SearchVerdict.UnreadableMails : SearchVerdict.MoreInIndex;
                 default:
                     return SearchVerdict.Stopped;
             }
@@ -305,14 +332,14 @@ namespace OutlookAI.Core.SearchCheck
 
             internal long? Items { get; private set; } = 0;
 
-            internal long ReadByOutlookOnly { get; private set; }
+            internal long ReadBesidesTheIndex { get; private set; }
 
             internal IReadOnlyList<string> EntryIds => _entryIds;
 
             internal void Add(OutlookFolderCount folder)
             {
                 Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
-                ReadByOutlookOnly += folder.ReadByOutlookOnly;
+                ReadBesidesTheIndex += folder.ReadBesidesTheIndex;
                 if (folder.EntryId != null)
                 {
                     _entryIds.Add(folder.EntryId);

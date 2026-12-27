@@ -12,6 +12,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What that means, in a sentence.</summary>
         public string Message { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Seconds after which a difference that still stands is final, while Windows Search is idle and may not have
+        /// heard of the latest changes yet. Absent when nothing is waited for.
+        /// </summary>
+        public int? AskAgainInSeconds { get; set; }
+
         /// <summary>What Windows Search is doing.</summary>
         public WindowsSearchView? WindowsSearch { get; set; }
 
@@ -74,7 +80,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Items Outlook counts in them.</summary>
         public long InOutlook { get; set; }
 
-        /// <summary>Items the index counts in them.</summary>
+        /// <summary>Items the index counts in them, and those a search read from Outlook itself.</summary>
         public long InIndex { get; set; }
 
         /// <summary>Items the index misses, summed per folder.</summary>

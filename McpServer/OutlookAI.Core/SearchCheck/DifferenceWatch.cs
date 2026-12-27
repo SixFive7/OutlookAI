@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Generic;
+
+namespace OutlookAI.Core.SearchCheck
+{
+    /// <summary>
+    /// Remembers since when a folder's two numbers have stood apart as they are now while Windows Search was idle.
+    /// <para>
+    /// "Idle, with nothing waiting" does not yet mean that Windows Search knows of every change: Outlook announces its
+    /// changes a while after it made them, and until then the catalog says it is done. So a difference counts as final
+    /// only once it has stood still, with Windows Search idle, for longer than an announcement was seen to take.
+    /// </para>
+    /// </summary>
+    public sealed class DifferenceWatch
+    {
+        /// <summary>
+        /// How long a difference has to stand. The longest wait that was measured between the last change in Outlook and
+        /// Windows Search starting on it, doubled (Docs/magic-numbers.md). Too long only keeps saying "not yet"; too
+        /// short would call a mail unreadable that is on its way in.
+        /// </summary>
+        public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(20);
+
+        private readonly object _lock = new object();
+        private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// How long this folder's numbers have been what they are now, over the looks this server took; zero at the first
+        /// look, after a change of either number, and whenever Windows Search has work. <paramref name="nowUtc"/> comes
+        /// from a clock that never goes back.
+        /// </summary>
+        public TimeSpan StoodFor(string folder, long inOutlook, long inIndex, bool windowsIdle, DateTime nowUtc)
+        {
+            if (folder == null)
+            {
+                throw new ArgumentNullException(nameof(folder));
+            }
+
+            lock (_lock)
+            {
+                if (inOutlook == inIndex)
+                {
+                    _standing.Remove(folder);
+                    return TimeSpan.Zero;
+                }
+
+                if (!windowsIdle || !_standing.TryGetValue(folder, out Standing? seen) || seen.InOutlook != inOutlook || seen.InIndex != inIndex)
+                {
+                    _standing[folder] = new Standing(inOutlook, inIndex, nowUtc);
+                    return TimeSpan.Zero;
+                }
+
+                return nowUtc - seen.SinceUtc;
+            }
+        }
+
+        private sealed class Standing
+        {
+            internal Standing(long inOutlook, long inIndex, DateTime sinceUtc)
+            {
+                InOutlook = inOutlook;
+                InIndex = inIndex;
+                SinceUtc = sinceUtc;
+            }
+
+            internal long InOutlook { get; }
+
+            internal long InIndex { get; }
+
+            internal DateTime SinceUtc { get; }
+        }
+    }
+}

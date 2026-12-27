@@ -62,15 +62,19 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public ComFolderCount(string path, string? entryId, long? items)
+        public ComFolderCount(string path, string name, string? entryId, long? items)
         {
             Path = path;
+            Name = name;
             EntryId = entryId;
             Items = items;
         }
 
         /// <summary>The folder's path below the store, or below the folder that was asked for, which itself is the empty path.</summary>
         public string Path { get; }
+
+        /// <summary>The folder's own name.</summary>
+        public string Name { get; }
 
         /// <summary>The folder's entry id.</summary>
         public string? EntryId { get; }
