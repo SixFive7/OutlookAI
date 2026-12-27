@@ -23,7 +23,8 @@ public sealed class SearchCheckTests
 
     private static string DataFileId(string name) => Convert.ToHexString(TestFolders.PstStoreEntryId(@"C:\Data\" + name + ".pst"));
 
-    private static ComStoreDetail DataFile(string name) => new(name, DataFileId(name), 3, false);
+    /// <summary>A data file as Outlook lists it: its own name is what ties it to the index, together with the hash of its ID.</summary>
+    private static ComStoreDetail DataFile(string name) => new(name, DataFileId(name), 3, false, ownName: name);
 
     /// <summary>The store's place in the index: its name and the hash of its ID, as Windows Search writes it.</summary>
     private static string PrefixOf(string name) => IndexSearchService.CurrentUserMapiRoot() + name + "($"
@@ -140,6 +141,7 @@ public sealed class SearchCheckTests
     };
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void EqualCounts_AreComplete_AndOneStatementServesBothMailboxes()
     {
         CountedIndex index = TwoIndexedFiles();
@@ -157,6 +159,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AMissingMail_IsUnreadable_WhenWindowsIsDone_AndItsFolderIsNamed()
     {
         using MailService service = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
@@ -174,6 +177,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void TheSameDifference_IsBehind_WhileWindowsWorks_AlsoWhenItWasDoneOnlyAfterwards()
     {
         using MailService busy = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy()));
@@ -193,6 +197,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AWindowsSearchThatDoesNotAnswer_IsStopped_AndTheReasonIsPassedOn()
     {
         using MailService service = Service(
@@ -203,6 +208,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AMailboxWindowsSearchLeavesOut_CannotBeJudged_WhateverItsNumbers()
     {
         using MailService service = Service(TwoDataFiles(), TwoIndexedFiles(), new FakeWindowsSearch(Idle()) { InScope = false });
@@ -212,6 +218,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AnIndexThatFails_IsAVerdict_NotAnException()
     {
         using MailService service = Service(TwoDataFiles(), new FailingIndex(), new FakeWindowsSearch(Idle()));
@@ -249,6 +256,7 @@ public sealed class SearchCheckTests
     private static MailboxOfflinePeriods Policy(int months, bool sharedKeptWhole = false) => new(Array.Empty<ProfileSection>(), months, 0, sharedKeptWhole);
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AnExchangeMailboxAndItsSharedOne_AreCompared_AndTheOneNotKeptHereIsRefusedByName()
     {
         using MailService service = Service(Exchange(700), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(0));
@@ -263,6 +271,7 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AMailboxKeptInPart_OrNotConnected_CannotBeJudged()
     {
         using MailService partly = Service(Exchange(700), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(12));
@@ -306,6 +315,7 @@ public sealed class SearchCheckTests
     // ================================================================ the lookup, and what crosses to the Outlook helper
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void TheLookup_ReadsTheWholeFolderPageByPage_AndNamesTheMailTheIndexMisses()
     {
         string inbox = TestFolders.FolderEntryId(Mail, "Inbox");

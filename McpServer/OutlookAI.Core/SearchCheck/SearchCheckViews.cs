@@ -20,6 +20,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>How long the whole check took.</summary>
         public long ElapsedMs { get; set; }
+
+        /// <summary>What ended the check, whole: <see cref="Message"/> says it in a sentence. Not part of the tool's answer.</summary>
+        internal Exception? Failure { get; set; }
     }
 
     /// <summary>Windows Search's own state.</summary>

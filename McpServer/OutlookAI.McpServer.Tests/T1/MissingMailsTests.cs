@@ -86,6 +86,7 @@ public sealed class MissingMailsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void APageOfTheFolderTable_IsReadInUtc_AndAMissingValueStaysEmpty()
     {
         // As Outlook hands it over: rows by columns, a date by its MAPI tag in UTC without saying so.

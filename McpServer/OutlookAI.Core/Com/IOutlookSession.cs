@@ -330,6 +330,14 @@ namespace OutlookAI.Core.Com
         ComConnectionModes ReadConnectionModes();
 
         /// <summary>
+        /// Counts the items of the folders a search covers (question 260): one folder, with or without the folders below
+        /// it, or a whole store when <paramref name="folderEntryId"/> is null. It opens no item, and it asks for each
+        /// folder's name, count and id in one call where the folder list (<see cref="ListFolders"/>) takes ten. Throws
+        /// when the store or the folder does not open.
+        /// </summary>
+        ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders);
+
+        /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
         /// <paramref name="skipRows"/> rows are passed over, then at most <paramref name="maxRows"/> are read. No item
         /// is opened. Throws when no folder has the id.

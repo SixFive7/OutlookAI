@@ -87,6 +87,171 @@ namespace OutlookAI.Core.Com
             });
         }
 
+        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id.</summary>
+        private static readonly object[] FolderCountProperties =
+        {
+            "http://schemas.microsoft.com/mapi/proptag/0x3001001F", // PR_DISPLAY_NAME_W
+            "http://schemas.microsoft.com/mapi/proptag/0x36020003", // PR_CONTENT_COUNT
+            "http://schemas.microsoft.com/mapi/proptag/0x360A000B", // PR_SUBFOLDERS
+            "http://schemas.microsoft.com/mapi/proptag/0x0FFF0102", // PR_ENTRYID
+        };
+
+        /// <inheritdoc />
+        public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(storeEntryId))
+            {
+                throw new ArgumentException("A store's entry id is required.", nameof(storeEntryId));
+            }
+
+            if (maxFolders < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxFolders));
+            }
+
+            return _runner.Run(() =>
+            {
+                object? store = null;
+                object? start = null;
+                try
+                {
+                    if (folderEntryId == null)
+                    {
+                        store = ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
+                        start = ((dynamic)store!).GetRootFolder();
+                    }
+                    else
+                    {
+                        start = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId);
+                    }
+
+                    if (start == null)
+                    {
+                        throw new InvalidOperationException("Outlook opens no folder with this id.");
+                    }
+
+                    List<ComFolderCount> counts = new List<ComFolderCount>();
+                    bool allRead = true;
+                    if (folderEntryId != null)
+                    {
+                        FolderFacts own = ReadFolderFacts(start);
+                        counts.Add(new ComFolderCount(string.Empty, folderEntryId, own.Items));
+                    }
+
+                    if (folderEntryId == null || includeSubfolders)
+                    {
+                        allRead = CountFoldersBelow(start, string.Empty, 1, maxFolders, counts);
+                    }
+
+                    return new ComFolderCounts(counts, allRead);
+                }
+                finally
+                {
+                    Release(start);
+                    Release(store);
+                }
+            });
+        }
+
+        /// <summary>STA-side: counts every folder below this one. False when one would not open or the walk's bounds ended it.</summary>
+        private static bool CountFoldersBelow(object folder, string path, int depth, int maxFolders, List<ComFolderCount> counts)
+        {
+            if (depth > FolderWalkDepthGuard)
+            {
+                return false;
+            }
+
+            bool allRead = true;
+            object? children = null;
+            try
+            {
+                children = ((dynamic)folder).Folders;
+                int count = ((dynamic)children!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    if (counts.Count >= maxFolders)
+                    {
+                        return false;
+                    }
+
+                    object? child = null;
+                    try
+                    {
+                        child = ((dynamic)children!)[i];
+                        FolderFacts facts = ReadFolderFacts(child!);
+                        string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
+                        counts.Add(new ComFolderCount(childPath, facts.EntryId, facts.Items));
+                        if (facts.HasFolders)
+                        {
+                            allRead &= CountFoldersBelow(child!, childPath, depth + 1, maxFolders, counts);
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        allRead = false;
+                    }
+                    finally
+                    {
+                        Release(child);
+                    }
+                }
+            }
+            finally
+            {
+                Release(children);
+            }
+
+            return allRead;
+        }
+
+        /// <summary>
+        /// STA-side: <see cref="FolderCountProperties"/> of one folder. A property the folder does not have comes back as
+        /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
+        /// that nothing below it is missed.
+        /// </summary>
+        private static FolderFacts ReadFolderFacts(object folder)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)folder).PropertyAccessor;
+                Array values = (Array)((dynamic)accessor!).GetProperties(FolderCountProperties);
+                int first = values.GetLowerBound(0);
+                string name = values.GetValue(first) as string ?? (string)((dynamic)folder).Name;
+                byte[]? entryId = BinaryValue(values.GetValue(first + 3));
+                return new FolderFacts(
+                    name,
+                    values.GetValue(first + 1) is int items && items >= 0 ? items : (long?)null,
+                    !(values.GetValue(first + 2) is bool hasFolders) || hasFolders,
+                    entryId == null || entryId.Length == 0 ? TryReadFolderEntryId(folder) : Hex.Upper(entryId));
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        }
+
+        /// <summary>One folder's answer to <see cref="FolderCountProperties"/>.</summary>
+        private sealed class FolderFacts
+        {
+            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId)
+            {
+                Name = name;
+                Items = items;
+                HasFolders = hasFolders;
+                EntryId = entryId;
+            }
+
+            internal string Name { get; }
+
+            internal long? Items { get; }
+
+            internal bool HasFolders { get; }
+
+            internal string? EntryId { get; }
+        }
+
         /// <inheritdoc />
         public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
         {

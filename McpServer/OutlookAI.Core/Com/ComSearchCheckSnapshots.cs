@@ -41,6 +41,44 @@ namespace OutlookAI.Core.Com
         public int? Mode { get; }
     }
 
+    /// <summary>The folders a search covers, each with the number of items in it (COM-free data).</summary>
+    public sealed class ComFolderCounts
+    {
+        /// <summary>Creates the list.</summary>
+        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead)
+        {
+            Folders = folders ?? Array.Empty<ComFolderCount>();
+            AllRead = allRead;
+        }
+
+        /// <summary>The folders, each before the folders below it.</summary>
+        public IReadOnlyList<ComFolderCount> Folders { get; }
+
+        /// <summary>False when a folder would not open, or there are more or deeper ones than are read: then nothing can be said of the whole.</summary>
+        public bool AllRead { get; }
+    }
+
+    /// <summary>One folder and the number of items in it.</summary>
+    public sealed class ComFolderCount
+    {
+        /// <summary>Creates a count.</summary>
+        public ComFolderCount(string path, string? entryId, long? items)
+        {
+            Path = path;
+            EntryId = entryId;
+            Items = items;
+        }
+
+        /// <summary>The folder's path below the store, or below the folder that was asked for, which itself is the empty path.</summary>
+        public string Path { get; }
+
+        /// <summary>The folder's entry id.</summary>
+        public string? EntryId { get; }
+
+        /// <summary>Items in the folder itself (PR_CONTENT_COUNT); null when Outlook does not say.</summary>
+        public long? Items { get; }
+    }
+
     /// <summary>One page of a folder's own table (COM-free data).</summary>
     public sealed class ComFolderRows
     {

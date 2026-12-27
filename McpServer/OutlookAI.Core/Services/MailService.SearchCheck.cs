@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -41,13 +42,17 @@ namespace OutlookAI.Core.Services
         {
             Stopwatch clock = Stopwatch.StartNew();
             WindowsSearchReading before = ReadWindowsSearch();
+            string step = "Outlook's list of mailboxes";
             try
             {
                 IReadOnlyList<ComStoreDetail> listing = _gateway.Run(GetStoreListing, HealthProbeBudgetMs);
+                step = "the index's list of mailboxes";
                 StoreIndexMap? map = TryGetStoreIndexMap(HealthIndexTimeoutSeconds, HealthProbeBudgetMs);
                 IReadOnlyList<StoreScopeInfo> indexStores = IndexStoresOf(map);
+                step = "the index's count per folder";
                 IndexFolderCounts counts = IndexFolderCounts.Read(
                     _index.Value, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, HealthIndexTimeoutSeconds);
+                step = "Outlook's count per folder";
                 List<MailboxToJudge> mailboxes = DescribeMailboxes(listing, map, indexStores, counts, clock);
 
                 // Windows is looked at on both sides of the counting: a difference is only final when it was done
@@ -66,7 +71,9 @@ namespace OutlookAI.Core.Services
                 return new SearchCheckView
                 {
                     Verdict = NameOf(SearchVerdict.CannotJudge),
-                    Message = "Whether searches find every mail could not be checked: " + ex.Message,
+                    Message = "Whether searches find every mail could not be checked: " + step + " did not come (" + ComObjects.DescribeFailure(ex)
+                        + ": " + ex.Message + ").",
+                    Failure = ex,
                     WindowsSearch = DescribeWindowsSearch(before, WindowsSearchWatch.ConditionOf(before, TimeSpan.Zero), TimeSpan.Zero),
                     ElapsedMs = clock.ElapsedMilliseconds,
                 };
