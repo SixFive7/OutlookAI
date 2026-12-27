@@ -619,21 +619,27 @@ published under the MIT License and stay under it.
 
 - ✅ **T1 tests hold the registration to RegisterAI's contract, without RegisterAI or an app.**
   The build VM has neither RegisterAI nor an app, and no test may touch an app's configuration, so
-  the registration is tested against a fake RegisterAI that answers by the contract of 1.0.0, with
-  the example document of its own reference among the texts it is held to. The fake keeps an entry
-  per app for a list of apps, one of them an app nothing in OutlookAI has heard of.
-  `T1/McpClientReconcilerTests` holds the pass to one call that names no app while every switch is
-  on, and that unknown app to being registered, reported by RegisterAI's name for it and unregistered
-  like the others. It holds the switches to the one method that turns them into arguments, a call
-  about the others while one is off, no call when every app is off, and no app registered only to be
-  taken out again; every call to naming no time limit but `unset`, and `unset` only for a Codex entry
-  that holds exactly 60 or 700; the approval's word to every register while a person chose; nothing
-  written without the server or its runtime, without RegisterAI, without an install folder or while
-  another reconcile runs; and two passes in a row to the second one writing nothing.
+  the registration is tested against a fake RegisterAI that answers by the contract of 1.0.1 and in
+  its own sentences, with the example document of its own reference among the texts it is held to.
+  The fake keeps an entry per app for a list of apps, one of them an app nothing in OutlookAI has
+  heard of.
+  `T1/McpClientReconcilerTests` holds a pass with every switch on to one call that names no app, and
+  that unknown app to being registered, reported by RegisterAI's name for it and unregistered like
+  the others. It holds the switches to the one method that turns them into arguments: one
+  `register` leaves out every app that is off, also when all of them are; a switch turned off brings
+  one `unregister` for that app whatever is there, and later starts bring another one only while our
+  entry is there or the last try did not get done; a saved id this RegisterAI does not list stands
+  in no call; a `describe` without an answer registers nothing; and the settings are read once the
+  pass has its turn. No call names a time limit but `unset`, and `unset` only for a Codex entry that
+  holds exactly 60 or 700; the approval's word goes with every register while a person chose;
+  nothing is registered without the server or its runtime, without RegisterAI, without an install
+  folder or while another reconcile runs; and of two passes in a row the second writes nothing.
   `T1/McpClientRegistrarTests` holds what every answer comes to, exit code 6 and a word a later
-  RegisterAI may add included, and the words the record writes against the lists
-  `McpServer/README.md` publishes; `T1/McpClientSettingsTests` the switches' defaults, the old Claude
-  Code "no" that carries over and the approval switch. A copy of Windows PowerShell named
+  RegisterAI may add included, the lines the AI apps tab shows, the hand-made command to standing
+  there only where no entry is, and the words the record writes against the lists
+  `McpServer/README.md` publishes. A usage error's own words are held to the log and `outlook_health`,
+  and a plain sentence to the person. `T1/McpClientSettingsTests` holds the switches' defaults, the
+  old Claude Code "no" that carries over and the approval switch. A copy of Windows PowerShell named
   RegisterAI.exe stands in for RegisterAI to show that a run past its wait is abandoned and finishes
   on its own, and that a child holding the pipes open does not hold the answer; powershell.exe
   itself, by its full path, is refused and never started. Windows' own `CommandLineToArgvW` splits
