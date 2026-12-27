@@ -1,14 +1,13 @@
 # Question 260: what the new search rests on, measured
 
 Four questions about Windows Search and Outlook's own search box, for the search that either answers correctly or refuses
-(question 260, option (e)). Written 2026-12-26. Every statement below says where it was measured; what was not measured is
-in its own section, and it is most of questions 1, 2 and 4: **no test guest ran that night.** The testbed's
-gate starts no run while the host's processors are 70 % busy or more. It let one build through at 02:20, at 64 %; from
-02:37 to 03:36 every reading was 91 to 100 %, and no run got a guest.
+(question 260, option (e)). Every statement below says where it was measured; what was not measured is named in its section.
 
-"This workstation" is Windows 11 build 26300 with Outlook 16.0.14334. What ran there was read only and not elevated: two
-scripts in this folder, which read HTML files they wrote themselves and ask Windows Search about its own state. Neither
-queries the index for mail or starts Outlook.
+- **"The guest"** is the indexed test guest, from its frozen checkpoint: a clean Windows 11 25H2 (build 26200.8037) with
+  Outlook 16.0.17932, `nlhtml.dll` 2008.0.26100.1 and 181,013 items in the index. The mails were made there by the test
+  itself, handed to the guest's own loopback mail server and fetched by Outlook over POP3, or saved as drafts.
+- **"This workstation"** is Windows 11 build 26300 with Outlook 16.0.14334. What ran there was read only: two scripts in this
+  folder, which read HTML files they wrote themselves and ask Windows Search about its own state.
 
 ## 1. Glued words: the fault is in Windows' own HTML reader
 
@@ -32,25 +31,56 @@ the words together itself:
 | `<div>`, headings or cells with a line break in the source between them | white space between the words | no |
 | `<p>` after `<p>`, `<br>`, `<li>` with nothing between | separated | no |
 
-These are the three kinds of glued word found in mail on this workstation - a link's first word, a word after an image,
-lines without white space - and they come out of an unchanged file of Windows. So **a clean PC with the same file has the
-fault: inferred, not measured on one.** The live test that measures it on the indexed guest, with mail received over POP3 and
-drafts, is written and compiles (`Q1_GluedWords_OnThisMachine`); it also prints the guest's version of `nlhtml.dll`.
+**Measured on the guest** (`guest-q1-glued-words.txt`, run 20261226-061356): a clean PC has the fault. 21 fragments, each once
+as a received mail and once as a draft: **22 of the 42 mails lost a word, the same 11 fragments both ways.** Outlook's own box
+was asked for the first word of 12 of the received mails and missed exactly the mails the index missed, 12 of 12.
 
-Not established: that Outlook's part of the index passes a mail's HTML to this reader unchanged. The match of all three
-kinds says so; no trace does.
+| In the mail | First word | Second word |
+| --- | --- | --- |
+| a link whose address ends in a letter, a digit, `.html`, a query, a bare host, or is a `mailto:` | missed | found |
+| a link whose text stands in a `<span>`; a word right after a link's text | missed | found |
+| `<div>`, table cells, or headings with no white space between | missed | missed |
+| a link whose address ends in a slash; a link with a space before its text | found | found |
+| an image at the start of a paragraph, then a word, with or without alternative text | found | found |
+| `<p>`, `<br>`, `<li>` with no white space between | found | found |
 
-## 2. What Outlook's search box asks: not measured
+The index's own text of each mail shows the join (`https://example.com/abcqrabwordone`), and each missed first word is found under its
+glued form. A slash is no loss because the index cuts words there. So a search that asks the index what Outlook's box asks
+misses these words as the box does, and a rebuild brings none of them back.
 
-Nothing was measured. The live test is written and compiles (`Q2_WhatTheSearchBoxShows_AgainstTheIndexsSql`): 30 mails that
-each hold the word in one place, 32 queries, the box's list against seven SQL conditions, and Outlook's own queries as
-Windows Search logs them.
+## 2. What Outlook's search box asks
 
-[Microsoft's help](https://support.microsoft.com/en-us/office/how-to-search-in-outlook-d824d1e9-a255-4c8a-8553-276fb895a8da)
-says the box finds words that BEGIN with what is typed ("ray" finds "Raymond", not "disarray"), that "365" does not find
-"Microsoft365", and that quotes round one word change nothing. Documented, not measured, and written for no
-version in particular. OutlookAI asks whole words, so by that text it misses mail the box shows. The candidate condition, one `CONTAINS(*, '"word*"')` for
-each word joined with `AND`, is a guess until this test has run.
+**Measured on the guest** (`guest-q2-search-box.txt`, run 20261226-063727): 30 mails that each hold the word in one place, 32
+queries typed into the box in one folder, the list it showed against conditions in the index's SQL, and Outlook's own
+statements as Windows Search logged them. 27 of the 32 queries have a condition to compare; the other five use `OR`, `NOT` or a
+field such as `from:`.
+
+| The condition, for 27 queries | the same list | more than the box | misses mail the box shows |
+| --- | --- | --- | --- |
+| **today's: subject or text, whole words** | 9 | 1 | **17** |
+| subject or text, word beginnings | 7 | 3 | 17 (one of them also gives more) |
+| every property, whole words | 12 | 1 | 14 |
+| **every property, word beginnings** | **21** | 4 | 2 |
+
+Today's condition misses a mail for two reasons: the word stands in a sender, a recipient or another field it does not look in,
+or the mail holds a longer word that begins with the one typed.
+
+**The statement Outlook sends** for words typed into the box, word for word but for the seven properties without a name, which
+are for sharing and voice mail:
+
+    WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName,
+        System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName,
+        System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress,
+        System.Search.Contents, <attachment extension, MAPI property 0x3703>, System.Message.AttachmentNames, System.Keywords,
+        System.Calendar.Location, System.Message.ToDoTitle, ...) AS #G0
+      (Directory='<the folder>')
+      AND (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192))
+      AND NOT (CONTAINS(<MAPI property 0x0EAA>, '"NNOLKNotInCurrentFolder"', 1033))
+
+- **Typed words:** one `CONTAINS` a word, each with a star, all of them required, each in any of the properties.
+- **Words in quotes:** one `CONTAINS` with the whole phrase and **no star**. That is three of the four queries where "every
+  property, word beginnings" gave more: with whole words all three gave the box's list.
+- **`from:`** is the same over the sender's four properties alone.
 
 ## 3. How Windows Search reports its state
 
