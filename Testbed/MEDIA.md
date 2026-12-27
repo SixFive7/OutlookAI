@@ -18,7 +18,7 @@ been unrebuildable. Hence the rule at the bottom of this file.
 | .NET SDK | The .NET 11 SDK, and a .NET 10 SDK beside it, **win-x64**, as `.exe` installers | **STAGED 2026-11-18** (Q172): `.work/media/dotnet-sdk-11.0.100-win-x64.exe` (236,244,816 bytes) and `.work/media/dotnet-sdk-10.0.404-win-x64.exe` (218,476,784 bytes), gitignored, each SHA-512 **matched against Microsoft's published hash**. The checkpoints made before that day hold `.work/media/dotnet-sdk-10.0.401-win-x64.exe` (215,437,248 bytes, staged 2026-09-17), kept for the branches whose runners still name them. They are what let a guest run `dotnet test` at all - see "The .NET SDK" below for the versions, the sources and the hashes. |
 | Mail sink | Inbucket **3.1.1**, the Windows x64 release zip | **STAGED 2026-09-24**: `.work/media/inbucket_3.1.1_windows_amd64.zip` (11,444,052 bytes, gitignored), SHA-256 **matched three ways** - the maintainers' own checksums file, GitHub's asset digest, and the file itself. The one third-party program on the guests, by the maintainer's decision - see "The mail sink" below. `Testbed/host/Get-MailSinkMedia.ps1` stages it. |
 | VSTO runtime | `vstor_redist.exe` 10.0.60917.00, the Visual Studio 2010 Tools for Office runtime redistributable — **the same file every release compiles into its installer** | **Declared 2026-09-24; its home is `.work/media/vstor_redist.exe`.** On this machine an identical copy (same SHA-256, Microsoft-signed) sits at `Redist/vstor_redist.exe`, where a local release build expects it, and that is what the first host builds used. See "The add-in" below. |
-| RegisterAI | `RegisterAI.exe` **0.4.0**, the maintainer's own registrar, which setup, the add-in and OutlookAI Settings run to keep the mail server registered in the AI apps on the PC (Q246, Q250, Q252) - **every release carries it** | **Declared 2026-12-15, at 0.4.0 since 2026-12-21; its home is `.work/media/RegisterAI.exe`** (3,100,160 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
+| RegisterAI | `RegisterAI.exe` **1.0.1**, the maintainer's own registrar, which setup, the add-in and OutlookAI Settings run to keep the mail server registered in the AI apps on the PC (Q246, Q250, Q252) - **every release carries it** | **Declared 2026-12-15, at 1.0.1 since 2026-12-28; its home is `.work/media/RegisterAI.exe`** (3,994,624 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
 
 ### Windows — staged, and it is NOT the edition the old guest ran
 
@@ -586,16 +586,16 @@ tools without asking, in its `settings.json`, and DeepSeek Harness' entry, in it
 every Outlook start, and OutlookAI Settings' AI apps tab and `outlook_health` run it too
 (`McpServer/OutlookAI.Core/AddIn/McpClientRegistrar.cs`, `McpClientReconciler.cs`).
 
-**The calls are 1.0.0's.** This OutlookAI names no app, or names one by `--harness`, and 0.4.0, pinned
-below, refuses both. So nothing is released from it before 1.0.0 is pinned here (`TODO.md`).
+**Not below 1.0.0.** This OutlookAI names no app in its calls, and an older RegisterAI refuses a call
+without one. 1.0.0 and 1.0.1 have the same options, words and exit codes, and 1.0.1 is the one to use.
 
 | | Value |
 | --- | --- |
 | Product | RegisterAI, one NativeAOT executable for Windows x64, no runtime needed |
-| File | `RegisterAI.exe`, version **0.4.0** (`RegisterAI.exe --version`), **3,100,160 bytes**, not Authenticode-signed |
-| SHA-256 | `ABB2E0564E16D8103088AAF5A8E789A9FCCC48A1001B6FEEB2868D12FB731994` |
-| Where it comes from | `https://github.com/SixFive7/RegisterAI/releases/download/v0.4.0/RegisterAI.exe`, with `SHA256SUMS` beside it on the same release, published 2026-12-21 |
-| Hash provenance | **Three-way match, 2026-12-21**: the line for `RegisterAI.exe` in the release's own `SHA256SUMS`; GitHub's asset `digest` in the release API; the SHA-256 of the file as staged. Before it, 0.3.0 (2,765,824 bytes, `4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D`), matched the same three ways on 2026-12-15 |
+| File | `RegisterAI.exe`, version **1.0.1** (`RegisterAI.exe --version`), **3,994,624 bytes** - 1.0.0 has the same length, so the hash is what tells them apart - not Authenticode-signed |
+| SHA-256 | `4DA1960787B9F906E2FCE7F7A454AFB27B49C194BED8F66DC2368EA3093DA7D6` |
+| Where it comes from | `https://github.com/SixFive7/RegisterAI/releases/download/v1.0.1/RegisterAI.exe`, with `SHA256SUMS` beside it on the same release, published 2026-12-27 |
+| Hash provenance | **Three-way match, 2026-12-28**: the line for `RegisterAI.exe` in the release's own `SHA256SUMS`; GitHub's asset `digest` in the release API; the SHA-256 of the file as staged. Before it, matched the same three ways: 0.4.0 on 2026-12-21 (3,100,160 bytes, `ABB2E0564E16D8103088AAF5A8E789A9FCCC48A1001B6FEEB2868D12FB731994`) and 0.3.0 on 2026-12-15 (2,765,824 bytes, `4200388652296856EDB94C81F25C92A4CF8502AC202803248B754BDB5400431D`) |
 | Licence | The RegisterAI License, FSL 1.1 with an MIT future licence after five years, the maintainer's own. Its terms travel inside the executable: `RegisterAI.exe license` prints them |
 | Staged at | `.work/media/RegisterAI.exe` on the host - per checkout, as every file under `.work` is |
 | Pinned in | `Testbed/host/Publish-AddInPayload.ps1` (`$RegisterAiVersion`, `$RegisterAiSha256`, `$RegisterAiBytes`), which builds every release; `Tools/Publish-Release.ps1 -RegisterAiPath` passes another place through |

@@ -79,22 +79,32 @@ published under the MIT License and stay under it.
   supports and reports it if there is any issue." So setup at every install and update, the add-in at
   every Outlook start, off Outlook's own thread, and Settings when a switch changes make one call to
   RegisterAI, the maintainer's own registrar, which ships with OutlookAI, and that call names no app.
-  RegisterAI 1.0.0 knows Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness; an app
+  RegisterAI 1.0.1 knows Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness; an app
   a later one learns gets OutlookAI without a change here. It writes only where an app's entry
   differs, so a machine already as the settings say is not written to. It uses the app's own command,
   `claude mcp add` or `codex mcp add`, writes the one line itself in DeepSeek Harness'
   `cordis.patch.yml`, which has no command for it, and reads every change back. An `outlookai` entry
   OutlookAI did not write is never touched, whatever the settings say. The `${LOCALAPPDATA}/...`
   entry earlier versions wrote in Claude Code is replaced once by the server's full path.
-  Claude Code and the ChatGPT app each have a switch, "Keep OutlookAI registered in Claude Code" and
-  "Keep OutlookAI registered in the ChatGPT app", both on by default. A switch turned off removes
-  OutlookAI's entry, and it stays out at every update and start; OutlookAI then asks RegisterAI which
-  apps there are and names the others. The uninstaller removes OutlookAI's entries from every app,
+  The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in Claude
+  Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI adds
+  has one by itself. Every switch is on by default, and only what is off is kept. A switch turned off
+  removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that app
+  out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice of
+  2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and again
+  at every start while a removal failed or left the app's approval behind. A "no" to the question
+  earlier versions asked about Claude Code still keeps it off, until its switch is turned on.
+  The uninstaller removes OutlookAI's entries from every app,
   except from one that does not answer, whose entry stays. An app that is not installed is left
   alone, and gets its entry at the first Outlook start after it is installed. Registering needs the
   server and its .NET runtime; removing needs neither.
-  The AI apps tab shows a line per app, one without a switch included, with RegisterAI's own error
-  and advice and the last check, and Check again. Setup's log has the same line per app.
+  Under each switch stands one line: what the app holds, or what the last check met while that is
+  still so, with RegisterAI's own error and advice. The tab also has the time of the last check, and
+  Check again. An argument a person added to the entry stays, and the line says so. The PowerShell
+  line to make a failed change by hand stands there only where the app has no entry, because over an
+  old one it would lose what a person set in it. A call RegisterAI does not understand is told in
+  plain words, and in RegisterAI's own, which name options, in setup's log and `outlook_health`.
+  Setup's log has a line per app too.
   `outlook_health` reports them in `registration.registerAi`, and never runs RegisterAI itself: it
   shows the last reading every process of the user shares when that is at most 10 minutes old, and
   otherwise starts one in the background for the next call. An app that has the entry as asked but
@@ -536,7 +546,7 @@ published under the MIT License and stay under it.
   build, 38 in all with the add-in's deployment copies of three of them, by its place in the folder
   and with what it comes from: the MCP C# SDK's two packages, under Apache-2.0, whose licence also
   covers MIT and CC-BY-4.0 parts, and is reproduced whole; 26 of Microsoft's .NET packages under the
-  MIT License, both copyright lines reproduced; RegisterAI 0.4.0, which keeps the mail server
+  MIT License, both copyright lines reproduced; RegisterAI 1.0.1, which keeps the mail server
   registered in the AI apps on the PC (Q246, Q250, Q252), whose licence travels inside the
   program as `RegisterAI.exe license`; and three files from Visual Studio's Office tools. They also
   say what that list cannot: the server's two .exe files are the .NET SDK's starter program with
@@ -590,13 +600,13 @@ published under the MIT License and stay under it.
   never hunted. No dump was written although dumps were armed: event 1000 read `0xc0000005` and
   WER's report `IsFatal` -1, the signs of the two crashes before that left none.
 
-- 📦 **Every release carries RegisterAI 0.4.0, staged once and held to its published SHA-256.**
+- 📦 **Every release carries RegisterAI 1.0.1, staged once and held to its published SHA-256.**
   The registrar setup runs for the AI apps (Q246, Q250, Q252) is media like the VSTO runtime.
   `Testbed/MEDIA.md` declares it at `.work/media/RegisterAI.exe`, and
-  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 0.4.0, 3,100,160 bytes and the SHA-256
+  `Testbed/host/Publish-AddInPayload.ps1` holds it to version 1.0.1, 3,994,624 bytes and the SHA-256
   its release's own `SHA256SUMS` lists, which GitHub's asset digest and the file itself matched on
-  the day it was released, 2026-12-21. The calls OutlookAI makes are those of 1.0.0, which 0.4.0
-  refuses, so 1.0.0 takes its place here before the first release that carries it (`TODO.md`).
+  2026-12-28, the day after it was released. 1.0.0 has the same length, so the hash is what tells
+  them apart.
   A build that carries the mail server, which is every release and a testbed build with
   `-WithServer`, refuses without it, and copies it to `publish\RegisterAI`, so the installer puts it
   at `{app}\RegisterAI\RegisterAI.exe`. `Tools/Publish-Release.ps1` passes `-RegisterAiPath`

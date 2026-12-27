@@ -503,9 +503,11 @@ RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries i
   by the add-in at every Outlook start and by OutlookAI Settings;
 - **no code of OutlookAI's names an app to decide where it registers** (2026-12-26): *"If at a later date we add more
   providers and harnesses to registerai I do not want to have to change the code of browserai or outlookai other than
-  including the latest registerai."* An app is named only once a person switched one off in OutlookAI Settings, in
-  `McpClientReconciler.HarnessArguments` alone, and by a name RegisterAI reported; and to take off Codex's entry the two
-  time limits OutlookAI's own builds wrote there from 2026-12-21 to 2026-12-26 (`RegisterAiOptions.LimitsToTakeOff`);
+  including the latest registerai."* The switches in OutlookAI Settings are RegisterAI's own results too. An app is named
+  only by an id that came from RegisterAI: one a person switched off, to leave it out of a `register`
+  (`McpClientReconciler.HarnessArguments` alone) and to take OutlookAI's entry out of it (his choice of 2026-12-27:
+  `register` never removes); and Codex, to take off its entry the two time limits OutlookAI's own builds wrote there from
+  2026-12-21 to 2026-12-26 (`RegisterAiOptions.LimitsToTakeOff`);
 - **it changes an app's configuration only through that app's own command**, with two exceptions, each a line
   RegisterAI writes itself because the app has no command for it, and takes out again when OutlookAI is unregistered:
   - decided by the maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the

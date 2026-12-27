@@ -132,12 +132,12 @@ The Cached Mode settings are written as your own Outlook settings (`HKCU\Softwar
 
 An **OutlookAI Settings** button on the main Mail ribbon opens a small dialog (light/dark theme aware) where each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
-The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working - in Claude Code, in the ChatGPT app (Codex), and in every other AI app OutlookAI registers itself in:
+The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
-- **Keep OutlookAI registered in Claude Code** and **… in the ChatGPT app** — on by default; OutlookAI checks each app at every install, update and Outlook start and puts its entry back if need be. Unticking one removes OutlookAI's entry from that app and keeps it out. See [Setup and Registration](#setup-and-registration).
+- **Keep OutlookAI registered in …** — a switch for every AI app OutlookAI knows how to register in: Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness. Each is on by default; OutlookAI checks the apps at every install, update and Outlook start and puts its entry back if need be. Unticking one removes OutlookAI's entry from that app and keeps it out. Under each switch a line says what the app holds, with what went wrong or is left for you to do. See [Setup and Registration](#setup-and-registration).
+- **Check again** — checks the apps now, with the time of the last check beside it. When the mail server or its .NET 11 runtime is missing, it says so and what to do about it.
 - **Add to a specific project…** — pick a folder and the server is registered for that project alone, via its `.mcp.json`. See [Registering for a Single Project](#registering-for-a-single-project).
 - **Copy CLI command** — the same registration as a `claude mcp add` line, for when you would rather type it.
-- a line per app: what it holds, with what went wrong or is left for you to do, and what the last check found and did. When the mail server or its .NET 11 runtime is missing, it says so and what to do about it.
 
 **Apply now** re-runs the tuning reconcile *and* the registration check, so something you have just fixed is picked up without restarting Outlook.
 
@@ -210,8 +210,7 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 
 | In [OutlookAI Settings](#outlook-tuning-and-settings) | What it does |
 |---|---|
-| **Keep OutlookAI registered in Claude Code** (AI apps tab, on by default) | keeps `outlookai` in your Claude Code user configuration, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out |
-| **Keep OutlookAI registered in the ChatGPT app** (AI apps tab, on by default) | the same for Codex. Any other app has no switch of its own; the tab shows a line for each |
+| **Keep OutlookAI registered in …** (AI apps tab, one switch per app, on by default) | keeps `outlookai` in that app's configuration for your user, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out. An app a later RegisterAI learns gets a switch of its own |
 | **Let the AI apps run OutlookAI's tools without asking each time** (AI apps tab, ticked by default) | one box for every app (below) |
 | **Add to a specific project…** (button, AI apps tab) | `.mcp.json` in the folder you pick: that one project, and, since that file is normally committed, your teammates too |
 
@@ -359,7 +358,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 3. If .NET Framework 4.8 or the VSTO Runtime is missing, the installer downloads and installs it automatically (admin elevation is prompted only for these system-level prerequisites). The mail server's .NET 11 runtime it downloads into your profile, without elevation
 4. Open Outlook. The first time it starts after installing, Office shows a **Microsoft Office Customization Installer** dialog headed *"Publisher cannot be verified"* — click **Install**. This is expected, not an error: OutlookAI is signed with its own certificate rather than a commercial one, so Office cannot vouch for the publisher. You are asked once per machine; **Don't Install** leaves the add-in permanently unloaded. [Troubleshooting](#troubleshooting) explains the prompt in full, with the certificate thumbprint if you want to verify it before clicking.
 5. The **AI Assistant** button appears in the ribbon on compose windows
-6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings** on the Mail ribbon shows each one on its **AI apps** tab, where you can switch Claude Code or the ChatGPT app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
+6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings** on the Mail ribbon shows each one on its **AI apps** tab, where you can switch an app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
 
 The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. Everything lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder — and no admin rights are needed for the install itself. To uninstall, use Add/Remove Programs. Uninstalling leaves your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
 

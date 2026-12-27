@@ -316,12 +316,12 @@ $VstoRuntimeSource = 'https://download.microsoft.com/download/5/d/2/5d24f8f8-efb
 # setup's helper, the add-in and OutlookAI Settings run it to keep the mail server registered in the AI
 # apps on the PC (Q250, Q252). Staged media like the
 # VSTO runtime - never downloaded by a build - at the version and SHA-256 its release's own SHA256SUMS
-# lists, which GitHub's asset digest and the file itself matched on 2026-12-21 (Testbed/MEDIA.md). A new
+# lists, which GitHub's asset digest and the file itself matched on 2026-12-28 (Testbed/MEDIA.md). A new
 # version is a deliberate edit of these four values from that release's SHA256SUMS.
-$RegisterAiVersion = '0.4.0'
-$RegisterAiSha256  = 'ABB2E0564E16D8103088AAF5A8E789A9FCCC48A1001B6FEEB2868D12FB731994'
-$RegisterAiBytes   = 3100160
-$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v0.4.0/RegisterAI.exe'
+$RegisterAiVersion = '1.0.1'
+$RegisterAiSha256  = '4DA1960787B9F906E2FCE7F7A454AFB27B49C194BED8F66DC2368EA3093DA7D6'
+$RegisterAiBytes   = 3994624
+$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v1.0.1/RegisterAI.exe'
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
 # RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
 $RegisterAiPublishFolder = 'RegisterAI'

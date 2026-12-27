@@ -18,15 +18,10 @@
   Settings button, right after an install. Done when a test machine with 3.1.0.325 updates itself to the release
   candidate and shows (2) and (3).
 
-- [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
-  RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
-  pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
-  With it land, from the branch `stream/registerai-calls`, the calls that name no app and pass no time limit (decided by
-  the maintainer 2026-12-26; `QUESTIONS.md` decision log), and never without the fast tool calls of the next item: without
-  the 700 seconds Codex gives up after 300, and the strictest app after 60. That branch was tried on the build VM with
-  the preview of 1.0.0; the same trial is run again with the release itself before OutlookAI is released. Before a build
-  with it runs on the maintainer's workstation, tell him that its registration writes `mcp__outlookai__*` into his own
-  Claude Code settings.
+- [ ] **No OutlookAI release with RegisterAI 1.0.1 built in without the fast tool calls of the next item.** OutlookAI
+  sets no time limit in the AI apps any more (decided by the maintainer 2026-12-26; `QUESTIONS.md` decision log), so
+  without the 700 seconds Codex gives up after 300, and the strictest app after 60. Before a build with it runs on the
+  maintainer's workstation, tell him that its registration writes `mcp__outlookai__*` into his own Claude Code settings.
 
 - [ ] **Every tool call answers fast; slow work goes on in the background and is asked for by its id** (decided by the
   maintainer 2026-12-26: *"make everything either fast or async for slow calls so they become fast as well"*). The strictest

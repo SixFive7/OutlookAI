@@ -22,9 +22,8 @@ namespace OutlookAI.TaskPane
     ///                 existing account's own offline period. Nothing on it needs an
     ///                 administrator (Q145 (a)).
     ///   Claude Code - which model requests run on, and the signature a draft gets.
-    ///   AI apps     - the mail server's entry in Claude Code, in Codex, the ChatGPT app's agent, and in every
-    ///                 other AI app RegisterAI knows, and whether they ask before its tools (Q246, Q250,
-    ///                 Q252), in SettingsDialog.ChatGpt.cs.
+    ///   AI apps     - a switch for the mail server's entry in every AI app RegisterAI knows, and one for
+    ///                 whether they ask before its tools (Q246, Q250, Q252), in SettingsDialog.AiApps.cs.
     ///   Prompts     - the five prompt sections every request is assembled from.
     ///   Buttons     - the quick buttons the compose sidebar shows, in order.
     ///   Updates     - the version line, the last check's error, and "Check for updates".
