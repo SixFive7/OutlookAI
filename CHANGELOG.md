@@ -1856,6 +1856,20 @@ published under the MIT License and stay under it.
   it (2026-12-28). One clause that names both types was right in 400 of 400 calls.
   `Tools/Checks/check-powershell-51.ps1` now fails on the shape, and no other script had it.
 
+- ✅ **The live tier's count tripwire identifies up to 5,000 items per folder and 25,000 per store.**
+  It was 500 and 3,000. Before and after every live run the tripwire takes a census of every store
+  the suite must not change: it counts every folder, and walks a folder inside this budget item by
+  item, which is what lets it say which items left and tell mail that was filed from mail that was
+  deleted. The budget was set when the walk cost five cross-process calls per item; since 2026-08-20
+  it is a table read of 200 rows per call, so 25,000 items cost about 125 calls. The live runs of
+  2026-12-16 measured each store's census at 179 to 774 ms, in stores where it walked 300 items at
+  most, and on 2026-12-21 the root chat decided `QUESTIONS.md`'s Q9 on the maintainer's behalf as
+  option (b). A 100,000-item Archive and every folder of the 160,000-item test corpus are still only
+  counted, the census still stops walking a store after 120 s and counts the rest, and its time limit
+  stays as it is (Q10 (a)). T1 holds the new numbers at their edges: a folder of 5,000 is walked and
+  one of 5,001 counted, a store stops at 25,000, and a folder walked before the run is walked again
+  after it up to 20,000.
+
 - ✅ **The draft tests open a draft themselves only after the product's last call on it.**
   Hunts on 2026-12-16 crashed Outlook in 8 of 8 runs when a draft carried a signature and the test
   opened it a second time, directly, between OutlookAI's calls, each time in the product's own
@@ -3615,6 +3629,17 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **The count tripwire reads a mail's received time in the zone its table column reports it in.**
+  Outlook reports a received time in local time under the column name the census asks for first,
+  `ReceivedTime`, and in UTC under its second spelling, `urn:schemas:httpmail:datereceived` (Q11,
+  measured 2026-10-03). The complete search has read it by its spelling since then; the census read
+  every value as UTC. Its two readings of a store still agreed with each other, but the received
+  time it prints beside an item that left was off by the machine's distance from UTC, and the same
+  mail read under one spelling in one folder and under the other in another got two fingerprints, so
+  a filing between them could not be told from a loss. The census now hands the spelling it found to
+  the shared date reading. T1 pins both spellings in a zone of the test's own, the row Q11 measured,
+  a filing read through the two spellings, and that the live census passes the machine's zone.
 
 - ✅ **A live test that restarts Outlook no longer stops the Exchange machine's next run at staging.**
   Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
