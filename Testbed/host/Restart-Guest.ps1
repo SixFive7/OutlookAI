@@ -215,6 +215,8 @@ $script:QuitCodes = @{
 # Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why. Say appends to
 # $LogPath when there is one.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+# Whether Hyper-V has the guest, and its state.
+. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 # `query session` output -> the console row, or $null. Pure, so -SelfTest can pin it.
 # Active console with a user looks like: " console           vmadmin                   1  Active"
@@ -720,9 +722,9 @@ finally { "`$code" | Out-File -FilePath '$exitFile' -Encoding utf8 }
 $t0 = Get-Date
 Say "== Restart-Guest: $VMName ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
 
-$vm = Get-VM -Name $VMName -ErrorAction SilentlyContinue
-if (-not $vm) { Say "REFUSING: no VM named '$VMName' on this host."; exit 2 }
-if ($vm.State -ne 'Running') { Say "REFUSING: '$VMName' is $($vm.State), not Running. Start or resume it first."; exit 2 }
+$vm = @(Get-TestbedVms -Name @($VMName))
+if ($vm.Count -ne 1) { Say "REFUSING: $($vm.Count) VMs named '$VMName' on this host, not one."; exit 2 }
+if ($vm[0].State -ne 'Running') { Say "REFUSING: '$VMName' is $($vm[0].State), not Running. Start or resume it first."; exit 2 }
 $hb = Get-VmHeartbeatStatus $VMName
 if ($hb -ne 'OK') { Say "REFUSING: the heartbeat reads '$hb', not OK - the guest is not in a state to be restarted cleanly."; exit 2 }
 
