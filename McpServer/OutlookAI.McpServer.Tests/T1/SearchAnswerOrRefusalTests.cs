@@ -1041,21 +1041,22 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void WhatThisServerChanged_IsLookedForAnew_WhereACheckOfNewMailIsUsedAgainOtherwise()
+    public void ADraftThatComesRightAfterDraftsWasReadEmpty_IsFound_AlthoughAnOldEntryStandsForIt()
     {
+        // The index still holds a draft that was sent, so one draft and one entry: only what was read there tells them apart.
         SearchWorld world = OneDataFile(out Folder inbox);
-        Folder projects = inbox.Mailbox.Holding(world, "Projects", 0);
-        Mail mail = world.PutIndexed(inbox, "a mail", Noon.AddDays(-2));
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        world.Leftover(drafts, "a draft that was sent");
+        world.Before = (step, nth) =>
+        {
+            if (step == "folders" && nth == 1)
+            {
+                world.Put(drafts, "invoice that is just being written");
+            }
+        };
         using MailService service = world.Service();
-        service.Search(Request());
-        service.Search(Request());
-        Assert.Equal(1, world.Times("sweep"));
-
-        Assert.Equal(1, service.MoveMail(new[] { mail.EntryId }, projects.Id).Moved);
-
-        // Anew, and once more before it refuses: the index knows nothing of the move yet.
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
-        Assert.Equal(3, world.Times("sweep"));
+        Assert.Equal(new[] { "invoice that is just being written" }, Subjects(service.Search(Request())));
+        Assert.Equal(2, world.Times("sweep"));
     }
 
     [Fact]

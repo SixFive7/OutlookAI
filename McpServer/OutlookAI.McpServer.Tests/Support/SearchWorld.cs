@@ -485,6 +485,7 @@ internal sealed class SearchWorld
             .ToList();
         List<ComMailBrief> read = new();
         List<string> capped = new();
+        List<string> readWhole = new();
         foreach (Folder folder in folders)
         {
             bool whole = OutlookComSession.IsReadWhole(KindOf(folder));
@@ -495,13 +496,18 @@ internal sealed class SearchWorld
             {
                 capped.Add(folder.Mailbox.Name + "/" + folder.Path);
             }
+            else if (whole)
+            {
+                readWhole.Add(folder.EntryId);
+            }
 
             read.AddRange(found.Select(m => BriefOf(folder, m)));
         }
 
         return new ComSweepResult(
             read, folders.Count, 0, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(), itemCappedFolders: capped,
-            perStore: folders.GroupBy(f => f.Mailbox.Name).Select(g => new ComStoreSweepCounters(g.Key, g.Count(), 0, 0, 0)).ToList());
+            perStore: folders.GroupBy(f => f.Mailbox.Name).Select(g => new ComStoreSweepCounters(g.Key, g.Count(), 0, 0, 0)).ToList(),
+            foldersReadWhole: readWhole);
     }
 
     private static ComMailBrief BriefOf(Folder folder, Mail mail) => new(
