@@ -191,7 +191,7 @@ namespace OutlookAI.Core.Services
         /// name holding one of those characters - a folder called <c>50% off</c> is filed as
         /// <c>.../0/50%25 off</c> - so the search answered from the freshness sweep alone and
         /// the zero-row guard blamed the path. <see cref="FolderScopeResolution.RequestedFolder"/>
-        /// keeps the raw name, which is what the sweep and the exhaustive scan look the folder
+        /// keeps the raw name, which is what the sweep looks the folder
         /// up by in Outlook.
         /// </para>
         /// </summary>
@@ -328,9 +328,9 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// ⚠ THIS EXISTS BECAUSE STORE SCOPE WAS RESOLVED AGAINST THE INDEX RATHER THAN
         /// AGAINST OUTLOOK (measured 2026-08-18, clean machine, single PST profile not in
-        /// the Windows Search index). The store answered <c>list_folders</c>, answered an
-        /// exhaustive search and was swept by an UNSCOPED search - which degraded honestly
-        /// and said so - yet every non-exhaustive search naming it failed outright with
+        /// the Windows Search index). The store answered <c>list_folders</c> and was swept by
+        /// an UNSCOPED search - which degraded honestly
+        /// and said so - yet every search naming it failed outright with
         /// "Store 'X' was not found in the local index. Known stores: ", an empty
         /// enumeration whose remedy pointed at <c>list_accounts</c>, which returns the very
         /// name that just failed. A whole feature dead on an ordinary configuration.
@@ -541,8 +541,7 @@ namespace OutlookAI.Core.Services
             return "Delegate mailboxes are indexed by folder NAME only (nesting is dropped), and this mailbox has "
                 + "more than one folder named " + string.Join(", ", Quote(names))
                 + " - the index cannot tell them apart, so these results can OVER-RETURN: they may include mail "
-                + "from the same-named folder elsewhere in the mailbox. Use exhaustive:true to scan the exact "
-                + "folder through Outlook.";
+                + "from the same-named folder elsewhere in the mailbox. read gives a hit's own folder and folderId.";
         }
 
         /// <summary>
@@ -551,9 +550,7 @@ namespace OutlookAI.Core.Services
         /// cover yet both explain that, so the sentence names both and ranks neither (question 11 (b), decided
         /// 2026-12-16). It does not say the search found nothing: the guard is judged on the index tier's own
         /// rows, so the freshness sweep may have found mail in the folder (gap G5), which is why the first cause
-        /// is "no mail other than what this answer lists". And the remedy drops the query terms: a scan with them
-        /// that finds nothing says only that no mail matched, and on a store with Instant Search it matches them
-        /// through this same index as well (Docs/completeness-gaps.md F6).
+        /// is "no mail other than what this answer lists".
         /// </summary>
         public static string DescribeUnresolvedFolder(string? folder, string store)
         {
@@ -561,8 +558,7 @@ namespace OutlookAI.Core.Services
                 + "', although it has rows elsewhere in that store. The folder may hold no mail other than what this "
                 + "answer lists, or the index may not cover it yet: a folder created, renamed or moved a moment ago is "
                 + "re-filed within seconds, and one that has never held indexed mail has no rows at all. To tell the two "
-                + "apart, search with exhaustive:true and no query terms to scan the folder through Outlook directly, "
-                + "or retry shortly.";
+                + "apart, look at the folder's item count in list_folders, or retry shortly.";
         }
 
         private static IEnumerable<string> Quote(IReadOnlyList<string> names)

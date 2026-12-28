@@ -6919,13 +6919,11 @@ Six guards arm themselves; none needs remembering.
 * `PROVED NOTHING:` - a test that ran but found no population to test. On a machine declaring
   `machineProfile: "Portable"`
   that is expected for the handful of tests that discover their own population; on a Production
-  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes all four
-  `LiveResumableScanTests`**, on a hub whose exhaustive scan fits one page of two: they need a
-  chain of pages, so at least five mail items in the hub, which the rebuilt hub population has -
-  on a guest, read it first as a hub nobody rebuilt. It also includes `LiveStaleIndexRowTests`
+  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes `LiveStaleIndexRowTests`**
   when the delegate's folder tree does not list the probe folder nested at that moment, a
-  delegate test and so in practice a refusal on a Production machine. Both used to return green
-  with a line that did not say so.
+  delegate test and so in practice a refusal on a Production machine. It used to return green
+  with a line that did not say so. (The four `LiveResumableScanTests` that were part of it went with
+  the full scan on 2026-12-26, question 260.)
 * **A non-empty Outbox fails `LiveDisconnectRecoveryTests` on every profile** - not a skip and
   not a `PROVED NOTHING:` (Q76, 2026-09-27). The test closes Outlook, which S7 forbids while
   anything is queued, and on a guest nothing but a test ever queues mail, so a count above zero

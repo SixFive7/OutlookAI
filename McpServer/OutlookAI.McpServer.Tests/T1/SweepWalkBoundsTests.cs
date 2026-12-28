@@ -36,8 +36,7 @@ public sealed class SweepWalkBoundsTests
         Assert.Equal(40, OutlookComSession.MaxScopedSweepFolders);
         Assert.Equal(2_000, OutlookComSession.ScopedSweepTimeBudgetMs);
 
-        // Two orders of magnitude below the opt-in exhaustive scan's 120 s budget: this
-        // walk is not opt-in, it runs as part of an ordinary search.
+        // This walk is not opt-in: it runs as part of an ordinary search.
         Assert.True(OutlookComSession.ScopedSweepTimeBudgetMs <= 5_000);
     }
 
@@ -94,8 +93,7 @@ public sealed class SweepWalkBoundsTests
     [Fact]
     public void TimeBudget_FiresOnlyAfterTheBudgetIsPassed()
     {
-        // Same boundary as ExhaustiveScanState.CheckDeadline (`Clock.Elapsed <= Budget`
-        // is still inside): exactly at the budget is not yet spent.
+        // Exactly at the budget is not yet spent.
         Assert.Equal(
             OutlookComSession.SweepWalkVerdict.Visit,
             OutlookComSession.DecideSweepWalk(foldersVisited: 1, depth: 1, elapsed: Budget));

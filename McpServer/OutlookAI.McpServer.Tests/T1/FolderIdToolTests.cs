@@ -284,7 +284,7 @@ public sealed class FolderIdToolTests
         Assert.NotEqual(found.Candidates[0].FolderId, found.Candidates[1].FolderId);
         Assert.Contains(found.Advice!, a => a.Contains("side by side", StringComparison.Ordinal)
             && a.Contains("'" + Name + "' in 'Work'", StringComparison.Ordinal));
-        Assert.Contains("exhaustive:true", MailService.DescribeSharedFolderPath(Name), StringComparison.Ordinal);
+        Assert.Contains("read gives a hit's folderId", MailService.DescribeSharedFolderPath(Name), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class FolderIdToolTests
         Assert.Contains("($9b7b502)", refusal, StringComparison.Ordinal);
         Assert.Contains("($b37770e)", refusal, StringComparison.Ordinal);
         Assert.Contains(".ost", refusal, StringComparison.Ordinal);
-        Assert.Contains("exhaustive:true", refusal, StringComparison.Ordinal);
+        Assert.Contains("Rebuilding the Windows Search index", refusal, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the store an ID names
@@ -543,6 +543,30 @@ public sealed class FolderIdToolTests
         Assert.NotNull(refusal);
         Assert.StartsWith(tool + " no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
         Assert.Contains(argument == "store" ? "store_id" : argument == "folder" ? "folder_id" : "create_folder(parent_id, name)", refusal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("exhaustive")]
+    [InlineData("resume_token")]
+    public void AskingForTheFullScan_IsRefused_NeverAnsweredAsAnOrdinarySearch(string argument)
+    {
+        // The MCP server ignores an argument no tool has, so without the refusal a caller that asks for the
+        // full scan gets an ordinary search and takes it for a complete one (question 260).
+        object value = argument == "exhaustive" ? true : "scan-0123456789abcdef";
+        string refusal = RetiredArguments.Refusal("search", Arguments(new Dictionary<string, object> { ["query"] = "x", [argument] = value }))!;
+
+        Assert.StartsWith("search no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
+        Assert.Contains("the full scan was removed", refusal, StringComparison.Ordinal);
+        Assert.Contains("Nothing was searched", refusal, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExhaustiveFalse_AskedForAnOrdinarySearch_AndAuditLogKeepsItsOwnToken()
+    {
+        Assert.Null(RetiredArguments.Refusal("search", Arguments(new { query = "x", exhaustive = false })));
+        Assert.NotNull(RetiredArguments.Refusal("search", Arguments(new { query = "x", exhaustive = "false" })));
+        Assert.Null(RetiredArguments.Refusal("audit_log", Arguments(new { resume_token = "t" })));
     }
 
     [Fact]

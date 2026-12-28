@@ -244,20 +244,6 @@ $script:Catalogue = @(
     (New-Metric -Id 'sweep.itemsBodyCapped' -Unit 'items' -Group 'freshness sweep' `
         -Description 'items whose body was cut at SweepBodyCharsCap. Moves with the correspondents, not with the code, which is why it is reported rather than pinned.'),
 
-    # ------------------------------------------------------------------ exhaustive scan ----
-    # 6.4(2): "Inbox-only and Inbox-with-subfolders exhaustive scan elapsed; a 60-day
-    # whole-store scan's foldersScanned and elapsedMs".
-    (New-Metric -Id 'scan.inboxOnly.elapsedMs' -Unit 'ms' -Group 'exhaustive scan' `
-        -Description 'exhaustive.elapsedMs, Inbox only, no subfolders.'),
-    (New-Metric -Id 'scan.inboxWithSubfolders.elapsedMs' -Unit 'ms' -Group 'exhaustive scan' `
-        -Description 'exhaustive.elapsedMs, Inbox with subfolders. 66.5 s here is the other half of the OperationDeadlineMs derivation.'),
-    (New-Metric -Id 'scan.wholeStore60Day.elapsedMs' -Unit 'ms' -Group 'exhaustive scan' `
-        -Description 'exhaustive.elapsedMs for a 60-day whole-store scan. Use a term that matches nothing, so the scan runs to the end of its budget instead of stopping at SearchTopCap.'),
-    (New-Metric -Id 'scan.wholeStore60Day.foldersScanned' -Unit 'folders' -Group 'exhaustive scan' -Direction 'coverage' `
-        -Description 'exhaustive.foldersScanned for that scan. 3 of 32 in 105 s is why ExhaustiveScanDeadlineMs is 615 s; this is the number that says whether it is enough now.'),
-    (New-Metric -Id 'scan.wholeStore60Day.itemsPerSecond' -Unit 'items/s' -Group 'exhaustive scan' `
-        -Description 'throughput for that scan. Step 5 of corpus-measurement-plan.md, which has never been run on either machine - so ExhaustiveTimeBudgetMs has no throughput measurement behind it at all. Expect NO BASELINE until somebody runs it.'),
-
     # ------------------------------------------------------------------ tripwire census ----
     # 6.4(2): "the census elapsed per store and folders fell back to counting".
     (New-Metric -Id 'census.elapsedMs.total' -Unit 'ms' -Group 'tripwire census' `
@@ -345,8 +331,6 @@ $script:Catalogue = @(
         -Description 'COM host pipe handshake, both ends.'),
     (New-SourceConstant -Id 'source.ResultReturnHeadroomMs' -File $Budgets -Pattern 'ResultReturnHeadroomMs\s*=\s*([0-9_]+)' `
         -Description 'reserved for handing the result back rather than for doing work.'),
-    (New-SourceConstant -Id 'source.ExhaustiveScanDeadlineMs' -File $Budgets -Pattern 'ExhaustiveScanDeadlineMs\s*=\s*([0-9_]+)' `
-        -Description 'exhaustive scan hard deadline, its own class.'),
     (New-SourceConstant -Id 'source.SweepBudgetMs' -File $Budgets -Pattern 'FreshnessSweepBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'freshness sweep budget. The one that was derived from a measurement taken while the sort was failing; 600 s since 2026-08-24 is a CEILING awaiting that re-measurement, and it moved to ComOperationBudgets with the sweep''s own deadline class.'),
     (New-SourceConstant -Id 'source.FreshnessSweepDeadlineMs' -File $Budgets -Pattern 'FreshnessSweepDeadlineMs\s*=\s*([0-9_]+)' `
@@ -928,11 +912,6 @@ function Show-Template {
     "sweep.sortRefusedFolders": 0,
     "sweep.itemCappedFolders": 0,
     "sweep.itemsBodyCapped": 0,
-    "scan.inboxOnly.elapsedMs": 0,
-    "scan.inboxWithSubfolders.elapsedMs": 0,
-    "scan.wholeStore60Day.elapsedMs": 0,
-    "scan.wholeStore60Day.foldersScanned": 0,
-    "scan.wholeStore60Day.itemsPerSecond": 0,
     "census.elapsedMs.total": 0,
     "census.elapsedMs.maxStore": 0,
     "census.storesWalked": 0,
@@ -997,7 +976,7 @@ function Invoke-SelfTest {
                 $null = $problems.Add("metric '$($m.Id)' is gated but not documented in Docs/measurement-gate.md")
             }
         }
-        $documented = @([regex]::Matches($doc, '`((?:sweep|scan|census|index|search|storeIndexProbe|comHost|connect|move|transport|suite|invariants|source)\.[A-Za-z0-9_.]+)`') |
+        $documented = @([regex]::Matches($doc, '`((?:sweep|census|index|search|storeIndexProbe|comHost|connect|move|transport|suite|invariants|source)\.[A-Za-z0-9_.]+)`') |
             ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
         if ($documented.Count -eq 0) {
             $null = $problems.Add("found no metric ids in Docs/measurement-gate.md - the document changed shape and this check no longer proves anything.")
@@ -1281,9 +1260,6 @@ $corpusWindowMetrics = @{
     'sweep.foldersSwept'                  = 7
     'sweep.itemCappedFolders'             = 7
     'sweep.itemsBodyCapped'               = 7
-    'scan.wholeStore60Day.elapsedMs'      = 60
-    'scan.wholeStore60Day.foldersScanned' = 60
-    'scan.wholeStore60Day.itemsPerSecond' = 60
 }
 
 foreach ($m in $script:Catalogue) {

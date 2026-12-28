@@ -17,11 +17,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The budgets NEST, and the prose that quotes them tells the truth.
 /// <para>
 /// Every assertion here exists because the relationship it checks was previously carried by
-/// two literals that happened to agree, or by a comment. Both fail silently: the exhaustive
-/// scan's soft budget was written as its own <c>120_000</c>, equalled the COM host's hard
-/// deadline exactly, and so could never produce the partial-results answer its own tool
-/// description promises - the caller got a timeout and a killed host instead. Nothing
-/// failed. Nothing could have.
+/// two literals that happened to agree, or by a comment. Both fail silently: a scan's soft budget
+/// was once written as its own <c>120_000</c>, equalled the COM host's hard deadline exactly, and
+/// so could never produce the partial answer it promised - the caller got a timeout and a killed
+/// host instead. Nothing failed. Nothing could have.
 /// </para>
 /// <para>
 /// The tool-description assertions are the other half. Those strings are attribute literals
@@ -33,101 +32,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class BudgetCompositionTests
 {
-    /// <summary>
-    /// The inner scan budget is strictly INSIDE the hard deadline of its OWN class, by the
-    /// declared headroom. Equality is the defect: the scan stops only once elapsed has
-    /// PASSED its budget, then still has to serialize its results back over the pipe, while
-    /// the watchdog fires at &gt;=.
-    /// <para>
-    /// The class is the second half of what this pins. The scan is the one operation whose
-    /// budget expiry is a documented ANSWER, so it is allowed to be long - and every OTHER
-    /// tool must keep the ordinary hang detector, which is only true while the two numbers
-    /// are different. A future change that "simplified" this by dropping the class and
-    /// raising the shared deadline would give <c>read</c> and <c>move_mail</c> a ten-minute
-    /// wait to discover a wedged Outlook, and nothing else would notice.
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void ExhaustiveScanBudget_LeavesHeadroomInsideItsOwnDeadlineClass()
-    {
-        Assert.True(
-            MailService.ExhaustiveTimeBudgetMs < ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            $"the exhaustive scan's soft budget ({MailService.ExhaustiveTimeBudgetMs} ms) must be strictly inside the COM "
-            + $"host's hard deadline for that class ({ComOperationBudgets.ExhaustiveScanDeadlineMs} ms); equal means the "
-            + "documented partial-results outcome is unreachable and a long scan becomes a timeout plus a host kill");
-
-        Assert.Equal(
-            ComOperationBudgets.ExhaustiveScanDeadlineMs - ComOperationBudgets.ResultReturnHeadroomMs,
-            MailService.ExhaustiveTimeBudgetMs);
-
-        Assert.True(
-            ComOperationBudgets.ResultReturnHeadroomMs > 0,
-            "the return-trip headroom must be positive - it is the whole mechanism");
-
-        // The class exists and carries that deadline, rather than the number living only in
-        // the one call site that passes it.
-        Assert.Equal(
-            ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            (int)ComHostPolicy.DeadlineFor(ComHostOperationClass.ExhaustiveScan, null));
-
-        // And it is a class of its OWN: the long scan must not be the price every other
-        // tool pays for its hang detection.
-        Assert.True(
-            ComOperationBudgets.ExhaustiveScanDeadlineMs > ComOperationBudgets.OperationDeadlineMs,
-            $"the exhaustive class ({ComOperationBudgets.ExhaustiveScanDeadlineMs} ms) exists precisely because it is "
-            + $"longer than the ordinary operation deadline ({ComOperationBudgets.OperationDeadlineMs} ms); equal or "
-            + "shorter means the class buys nothing and should not exist");
-    }
-
-    /// <summary>
-    /// A continuation token has to outlive the page that issues it, with room to spare.
-    /// <para>
-    /// The relationship, not the number: a time-to-live shorter than one full-budget page is
-    /// unusable BY CONSTRUCTION - the caller receives a handle that expired while the scan
-    /// that produced it was still running - and nothing else in the system would notice,
-    /// because every refusal it produces is a well-formed, correctly worded answer. The
-    /// margin is deliberate too: a caller who lets one full page run and then spends as long
-    /// again deciding what to do with it still has a whole page of slack.
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void AScanContinuationOutlivesTheScanPageThatIssuesIt()
-    {
-        double ttlMs = ExhaustiveScanCursors.DefaultTimeToLive.TotalMilliseconds;
-
-        Assert.True(
-            ttlMs > ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            $"the continuation time-to-live ({ttlMs} ms) must exceed one page's own deadline "
-            + $"({ComOperationBudgets.ExhaustiveScanDeadlineMs} ms); at or below it, a token can expire before the "
-            + "page that issued it has even returned");
-
-        Assert.True(
-            ttlMs >= 2 * ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            $"the continuation time-to-live ({ttlMs} ms) is meant to cover a full page plus as long again to think "
-            + $"about the answer, i.e. at least 2x {ComOperationBudgets.ExhaustiveScanDeadlineMs} ms");
-
-        Assert.True(
-            ExhaustiveScanCursors.Capacity > 0 && ExhaustiveScanCursors.Capacity <= 32,
-            "concurrent paged scans are bounded, and lower than the send path's 32 pending tokens because a scan "
-            + "session carries a finished-folder set and a suppression set rather than one hash");
-    }
-
-    /// <summary>
-    /// The exhaustive advice text and the tool description quote the SAME number the
-    /// constant holds. Both are rendered as whole seconds.
-    /// </summary>
-    [Fact]
-    public void ExhaustiveBudget_IsQuotedTruthfullyInTheToolSurface()
-    {
-        string expected = (MailService.ExhaustiveTimeBudgetMs / 1000).ToString(CultureInfo.InvariantCulture) + " s";
-        string exhaustiveParameter = ParameterDescription(nameof(OutlookTools.Search), "exhaustive");
-
-        Assert.Contains(
-            expected,
-            exhaustiveParameter,
-            System.StringComparison.Ordinal);
-    }
-
     /// <summary>
     /// The subject cap is ONE number, and the tool surface quotes THAT number.
     /// <para>
@@ -167,8 +71,7 @@ public sealed class BudgetCompositionTests
     /// <para>
     /// <c>"1-100, default 25"</c> is prose in an attribute literal while the enforcement is
     /// <see cref="MailService.SearchTopCap"/> and <see cref="MailService.SearchTopDefault"/>
-    /// - the same unguarded shape the exhaustive budget and the subject cap were in when
-    /// each of them drifted. A wire pin exists (T3 SearchSchemaCiTests) but it asserts the
+    /// - the same unguarded shape the subject cap was in when it drifted. A wire pin exists (T3 SearchSchemaCiTests) but it asserts the
     /// LITERAL "1-100", so raising the cap would leave that test green over a description
     /// that lies. This one fails the moment the numbers stop agreeing, and names both.
     /// </para>
@@ -442,11 +345,6 @@ public sealed class BudgetCompositionTests
         // short explicit budget expiring is the answer rather than a work limit.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.HealthProbe, ComOperationBudgets.HealthProbeDeadlineMs));
-
-        // The exhaustive scan asks for its own class deadline, and its INNER budget stops it
-        // gracefully long before - so reaching the outer one really is a wedge.
-        Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
-            ComHostOperationClass.ExhaustiveScan, ComOperationBudgets.ExhaustiveScanDeadlineMs));
     }
 
     /// <summary>Both ends of the pipe handshake are ONE number, not two that agree today.</summary>

@@ -45,8 +45,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <b>A second question rides along</b> (<c>ATableDate_IsEitherUtcOrLocal_AndTheRunSaysWhich</c>),
 /// because it is answerable from the same read and one live run is what is scarce here: whether
 /// an Outlook <c>Table</c> reports date-time values in UTC or in local time. That one decides
-/// whether a resumed exhaustive scan's date bound lands one local offset early, which would skip
-/// the mail in that window and report the scan complete.
+/// whether a date read from a table row is one local offset wrong.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase3)]
@@ -175,12 +174,9 @@ public sealed class LiveTableSortProbeTests
     /// whether the reading they share is the right one.
     /// </para>
     /// <para>
-    /// <b>Why it is not cosmetic.</b> That value becomes a resumed exhaustive scan's
-    /// inclusive "at or before" bound. A bound one local offset too EARLY skips the mail
-    /// received in that window and reports the scan complete, in the one search mode a caller
-    /// picks because completeness matters. Too LATE only re-reads rows the chain already
-    /// suppresses by EntryID, which is why the shipped helper takes the later of the two
-    /// readings while this run is outstanding.
+    /// <b>Why it is not cosmetic.</b> Everything that compares a table's date with an index row's or an
+    /// item's own reads it through that helper, and one local offset is far more than the seconds such a
+    /// comparison allows.
     /// </para>
     /// <para>
     /// <b>What makes it conclusive.</b> All three readings are of ONE item, found by the
@@ -325,8 +321,8 @@ public sealed class LiveTableSortProbeTests
 
         // Since Q11 was settled (2026-10-03) the question has an answer the product relies on: the
         // shipped helper must turn the table's value into the item's own UTC instant on every
-        // store that could be read with a non-zero offset. A wrong reading puts a resumed
-        // exhaustive scan's bound one offset off - a duplicate east of UTC, SKIPPED mail west of it.
+        // store that could be read with a non-zero offset. A wrong reading is
+        // one offset off, the size of the zone.
         int conclusive = read - inconclusive;
         Assert.True(
             conclusive == 0 || helperWrong == 0,
@@ -350,7 +346,7 @@ public sealed class LiveTableSortProbeTests
         string helper = helperWrong == 0
             ? " The shipped helper (ComDateValue.FromTableValue, by column spelling) reads every one correctly."
             : " The shipped helper reads " + helperWrong.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " of them WRONGLY - a resumed exhaustive scan's bound is one offset off there.";
+                + " of them WRONGLY - a table date is one offset off there.";
         if (saysUtc > 0 && saysLocal == 0 && saysNeither == 0)
         {
             return "a Table reports UTC for the column this probe added (the explicit name ReceivedTime) - which "
@@ -414,7 +410,7 @@ public sealed class LiveTableSortProbeTests
 
         return "SORT REFUSED ENTIRELY on this store - neither spelling is accepted, so the property name is not the "
             + "cause and the table simply will not order by received date. The sweep's cap cuts arbitrarily here "
-            + "whatever it passes, and the resumable scan's date rung is unavailable on this store.";
+            + "whatever it passes.";
     }
 
     private static string Answer(int probed, int explicitWorked, int namespaceWorked, int bothRefused)
@@ -427,15 +423,14 @@ public sealed class LiveTableSortProbeTests
         if (explicitWorked == probed && namespaceWorked == 0)
         {
             return "the namespace reference is the whole story. Change the sweep's Sort call to the explicit "
-                + "property name; the resumable scan's date rung becomes the normal path rather than the lucky one, "
+                + "property name, "
                 + "and gap H2's advice sentence becomes true for the first time.";
         }
 
         if (bothRefused == probed)
         {
             return "the property name is NOT the cause - no spelling sorts anywhere on this profile. The sweep's "
-                + "cap really does cut arbitrarily, item_cap_unsorted is correct as it stands, and the resumable "
-                + "scan will live on its ordinal and restart rungs here.";
+                + "cap really does cut arbitrarily, and item_cap_unsorted is correct as it stands.";
         }
 
         if (namespaceWorked == probed)

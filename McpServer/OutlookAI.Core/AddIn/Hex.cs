@@ -128,7 +128,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// <paramref name="byteCount"/> random bytes from the system's cryptographic generator,
         /// written as lowercase hexadecimal - twice as many characters. What a send confirmation
-        /// and a resumable scan's tokens are made of.
+        /// is made of.
         /// </summary>
         public static string NewRandom(int byteCount)
         {

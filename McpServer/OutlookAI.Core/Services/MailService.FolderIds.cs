@@ -577,41 +577,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// An exhaustive scan's scope from IDs: a folder ID is opened in Outlook first - the scan opens it
-        /// again by its entry id, and this read refuses a stale ID before a scan of minutes starts - and a
-        /// store ID is looked up in the profile's list. A store scan finds its store by display name in
-        /// Outlook, so a store whose name another store shares is refused: scan a folder of it instead.
-        /// </summary>
-        private void ResolveExhaustiveScope(SearchRequest request)
-        {
-            if (request.FolderId != null)
-            {
-                string entryId = DecodeFolderIdOrThrow(request.FolderId, "folder_id");
-                CheckFolderInRequestedStore(request.StoreId, OutlookIds.ProviderUidHexOf(entryId), request.FolderId);
-                ComFolderDetail detail = DescribeFolderOrThrow(request.FolderId, entryId, "folder_id");
-                request.ScopeFolderEntryId = detail.EntryId;
-                request.ScopeStoreName = detail.StoreDisplayName;
-                request.ScopeFolderPath = FolderScopeResolver.JoinNames(detail.PathSegments);
-                return;
-            }
-
-            ComStoreDetail store = ResolveStoreId(request.StoreId!, "store_id");
-            IReadOnlyList<ComStoreDetail> sameName = (TryGetStoreDetailsForIds() ?? Array.Empty<ComStoreDetail>())
-                .Where(d => string.Equals(d.DisplayName, store.DisplayName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (sameName.Count > 1)
-            {
-                throw new ArgumentException(
-                    sameName.Count.ToString(CultureInfo.InvariantCulture) + " stores in this Outlook profile are named '"
-                    + store.DisplayName + "', and a whole-store exhaustive scan finds its store by that name in Outlook. Scan "
-                    + "one folder of it by folder_id instead (find_folder, list_folders), or rename one of the stores.",
-                    "store_id");
-            }
-
-            request.ScopeStoreName = store.DisplayName;
-        }
-
-        /// <summary>
         /// Refuses a <c>store_id</c> that names another store than the <c>folder_id</c> beside it - a
         /// folder ID names its own store, so the two can only agree or contradict. Compared by provider
         /// UID when the store ID carries one; a store ID built from a store's own entry id is checked
@@ -722,8 +687,8 @@ namespace OutlookAI.Core.Services
         {
             return "Another folder of this store has the same path as '" + folderPath + "' (a folder of the same name "
                 + "beside it, or beside a folder above it). The search index files both under that one path, so the "
-                + "indexed results can include mail from the other folder. The freshness sweep and exhaustive:true open "
-                + "this exact folder by its ID - use exhaustive:true when only this folder's mail may come back.";
+                + "indexed results can include mail from the other folder. read gives a hit's folderId, which tells the "
+                + "two apart.";
         }
 
         /// <summary>The display name Outlook gives the store whose items carry <paramref name="providerUidHex"/>, when its list has exactly one.</summary>
@@ -917,8 +882,8 @@ namespace OutlookAI.Core.Services
                 + "' (" + string.Join(", ", roots.Select(r => r.StoreSegment)) + ") and nothing ties this mailbox to one of "
                 + "them: after an Outlook data file (.ost) is rebuilt, Windows Search keeps the old copy beside the new one, "
                 + "with the same folders. A search scoped to it is refused rather than answered from a copy that may no "
-                + "longer change. exhaustive:true reads the mailbox through Outlook; rebuilding the Windows Search index "
-                + "removes the old copy; outlook_health lists the index's stores.";
+                + "longer change. Rebuilding the Windows Search index removes the old copy; outlook_health lists the "
+                + "index's stores.";
         }
 
         /// <summary>
