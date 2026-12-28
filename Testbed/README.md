@@ -1212,7 +1212,9 @@ debugger on every OUTLOOK.EXE (`guest/Watch-OutlookFirstChance.ps1`) while the s
 crashes of 2026-11-18 struck in, up to `-HuntRounds` rounds in `-HuntMinutes` minutes (runbook section 4.15); and then, on
 every path, restores the resting checkpoint, stages the settings on it, SAVES the guest and releases
 the lease. The exit code is the verdict - 0 pass, 1 a test or a safety proof failed, 2 the commit
-did not build or stage, 3 not tested, 4 refused - and `summary.txt` and `summary.json` in
+did not build or stage, 3 not tested, 4 refused, which a run is too when Hyper-V has none of its guests or
+not their checkpoint; a question Hyper-V does not answer is no refusal, and is asked again on the next turn
+(2026-12-28) - and `summary.txt` and `summary.json` in
 `.work\guest-live-runs\<run>\` say why. A run that passed drops its payloads, feed, add-in build and build
 trees, about 1.1 GB; one that did not keeps them, as section 1c says. When one crash left several dumps -
 the hunt's debugger writes one at the first chance and one at the second, and WER one of its own - the

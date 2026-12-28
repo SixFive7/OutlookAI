@@ -104,6 +104,13 @@ namespace OutlookAI.Core.Com
         public const string DraftNotAsAsked = "DraftNotAsAsked";
 
         /// <summary>
+        /// The text written in Word did not reach the saved draft: the draft, opened again, held what it held before
+        /// (<see cref="DraftEdit.WasKept"/>, 2026-12-28). update_draft refuses on it as <c>edit_not_kept</c>, the draft being
+        /// as it was; a new draft falls back to the HTML splice and reports it.
+        /// </summary>
+        public const string EditNotKept = "EditNotKept";
+
+        /// <summary>
         /// A draft tool's signature request was refused in the COM host - the one place the sending
         /// account of a reply, forward or revised draft is known (Q157 (a): only a signature the account
         /// can use; Q156: policy). Set BEFORE anything that can save a draft, so no draft exists and

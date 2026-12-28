@@ -467,6 +467,14 @@ namespace OutlookAI.Core.Com
             return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
         }
 
+        /// <summary>
+        /// What a call is told that needs Outlook while setup runs and Outlook is closed (D17). One text for the
+        /// two places that refuse: the gate in front of the COM host, and the connect inside it.
+        /// </summary>
+        public const string BeingUpdatedMessage =
+            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
+            + "setup has finished.";
+
         private static bool MutexExists(string name)
         {
             Mutex? mutex = null;
@@ -647,8 +655,7 @@ namespace OutlookAI.Core.Com
         {
             if (IsInstallerMutexHeld())
             {
-                throw new InvalidOperationException(
-                    "Outlook is not running and the OutlookAISetup installer mutex is held - retry after the add-in update completes (D17).");
+                throw new InvalidOperationException(BeingUpdatedMessage);
             }
 
             if (!allowStartingOutlook)
@@ -6376,7 +6383,6 @@ namespace OutlookAI.Core.Com
 
                     ComDraftInfo info = SnapshotDraft(item!);
                     bool isSent = ReadsSentOrSubmitted(item!);
-                    string? body = TryGetString(() => (string?)((dynamic)item!).Body);
 
                     string? accountSmtp = null;
                     if (info.StoreId != null || info.StoreDisplayName != null)
@@ -6388,18 +6394,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    return new ComSendableDraftState(
-                        info.EntryId,
-                        info.StoreId,
-                        info.StoreDisplayName,
-                        info.ParentFolderName,
-                        info.Subject,
-                        isSent,
-                        body,
-                        accountSmtp,
-                        info.Recipients,
-                        SnapshotAttachments(item!),
-                        SendContentHash.DigestHtml(TryGetString(() => (string?)((dynamic)item!).HTMLBody)));
+                    return ReadSendable(item!, info, isSent, accountSmtp);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -6416,6 +6411,59 @@ namespace OutlookAI.Core.Com
             error = capturedError;
             return result;
         }
+
+        /// <summary>
+        /// What a send shows and what its content hash covers, read from a draft: the one read behind the preview
+        /// and the send itself, which also says what Outlook did not give (<see cref="ComSendableDraftState.UnreadPart"/>).
+        /// </summary>
+        internal static ComSendableDraftState ReadSendable(object item, ComDraftInfo info, bool isSent, string? accountSmtp)
+        {
+            // Not SnapshotDraft's subject: that reads a refused one as none. The text is what the preview shows and the
+            // HTML the hash covers, and a refusal of either is the text's.
+            bool subjectRead = TryReadString(() => (string?)((dynamic)item).Subject, out string? subject);
+            bool textRead = TryReadString(() => (string?)((dynamic)item).Body, out string? body)
+                & TryReadString(() => (string?)((dynamic)item).HTMLBody, out string? html);
+            IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete);
+            return new ComSendableDraftState(
+                info.EntryId,
+                info.StoreId,
+                info.StoreDisplayName,
+                info.ParentFolderName,
+                subject,
+                isSent,
+                body,
+                accountSmtp,
+                info.Recipients,
+                attachments,
+                SendContentHash.DigestHtml(html),
+                info.RecipientsComplete,
+                attachmentsComplete,
+                subjectRead,
+                textRead);
+        }
+
+        /// <summary>
+        /// The error that stops an approved send of <paramref name="now"/>, the draft as it reads right before
+        /// <c>Send()</c>, or null. A draft Outlook does not give whole is stopped before its hash is compared:
+        /// two reads that miss the same recipient, or the text, give the same hash, and the mail goes out whole all
+        /// the same. The hash covers the attachments and the HTML body too (D46), so a file added or removed, or
+        /// an edit of the markup alone, after the code was given stops it as well.
+        /// </summary>
+        internal static string? WhatStopsTheSend(ComSendableDraftState now, string expectedContentHash, string? sentOnBehalfOfName)
+        {
+            string? unread = now.UnreadPart();
+            if (unread != null)
+            {
+                return DraftNotReadWholePrefix + unread;
+            }
+
+            string currentHash = SendContentHash.Compute(
+                now.Subject, now.Recipients, now.BodyText, sentOnBehalfOfName, now.Attachments, now.BodyHtmlDigest);
+            return string.Equals(currentHash, expectedContentHash, StringComparison.Ordinal) ? null : "ContentChangedSinceToken";
+        }
+
+        /// <summary>The error of a send stopped because Outlook did not give the whole draft; the part it did not give follows.</summary>
+        public const string DraftNotReadWholePrefix = "DraftNotReadWhole:";
 
         /// <summary>
         /// The <c>SentOnBehalfOfName</c> a confirmed send writes onto the draft - null to write
@@ -6490,23 +6538,12 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // Read again right here, inside the STA, immediately before Send().
                     ComDraftInfo info = SnapshotDraft(item!);
-                    string? body = TryGetString(() => (string?)((dynamic)item!).Body);
-
-                    // D46: the attachment set and an HTML-body digest are hash inputs too,
-                    // so a file added/removed - or a markup-only edit the plain text cannot
-                    // show - after the token was issued invalidates it right here, inside
-                    // the STA, immediately before Send().
-                    string currentHash = SendContentHash.Compute(
-                        info.Subject,
-                        info.Recipients,
-                        body,
-                        sentOnBehalfOfName,
-                        SnapshotAttachments(item!),
-                        SendContentHash.DigestHtml(TryGetString(() => (string?)((dynamic)item!).HTMLBody)));
-                    if (!string.Equals(currentHash, expectedContentHash, StringComparison.Ordinal))
+                    ComSendableDraftState now = ReadSendable(item!, info, isSent: false, accountSmtp: null);
+                    capturedError = WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
+                    if (capturedError != null)
                     {
-                        capturedError = "ContentChangedSinceToken";
                         return null;
                     }
 
@@ -6565,8 +6602,8 @@ namespace OutlookAI.Core.Com
                         info.StoreDisplayName,
                         accountSmtp!,
                         onBehalfOf,
-                        info.Subject,
-                        info.Recipients);
+                        now.Subject,
+                        now.Recipients);
 
                     try
                     {
@@ -7277,11 +7314,13 @@ namespace OutlookAI.Core.Com
         /// The held-Inspector revision every compose goes through (update_draft, and the creators by
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
         /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark a quoted mail and a signature Outlook
-        /// marked nothing at (<see cref="UnmarkedQuote"/>, <see cref="UnmarkedSignature"/>), refuse an update whose
+        /// marked nothing at (<see cref="UnmarkedQuote"/>, <see cref="UnmarkedSignature"/>; <paramref name="justDerived"/>: a
+        /// reply or forward Outlook has just made, with nothing of the person's in it yet), refuse an update whose
         /// document still does not show where one of them is (<see cref="DraftBefore.NotShownIn"/>), optionally swap the signature
         /// region, optionally REPLACE the draft region with the new body, then commit the way that route
-        /// was measured to keep the edit - <c>Close(olSave)</c> after the form page (direct), or
-        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted). Any failure closes the
+        /// was measured to keep the edit - the open mail changed and <c>Close(olSave)</c> (direct), or
+        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted) - and open the draft again to see
+        /// that it did (<see cref="DraftEdit.WasKept"/>). Any failure closes the
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
         /// <para>
@@ -7298,7 +7337,7 @@ namespace OutlookAI.Core.Com
         /// above is not read as unconditional at the place it is written.
         /// </para>
         /// </summary>
-        private static (bool Ok, string? Error) ReviseHeldDocument(
+        private (bool Ok, string? Error) ReviseHeldDocument(
             object draftObject,
             ComDraftBody? body,
             ComSignatureOverride? signatureOverride,
@@ -7328,6 +7367,9 @@ namespace OutlookAI.Core.Com
             bool flushed = false;
             bool openOnScreen = false;
             bool changed = false;
+            string? storedBefore = null;
+            string wordBefore = string.Empty;
+            string wordAfter = string.Empty;
             DraftEditorRoute route = DraftEditorRoute.Promote;
             try
             {
@@ -7354,6 +7396,9 @@ namespace OutlookAI.Core.Com
                 {
                     textBeforeTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
                 }
+
+                // What the draft holds now, for the look at the end whether the edit was kept.
+                storedBefore = (string?)draft.Body;
 
                 try
                 {
@@ -7387,11 +7432,10 @@ namespace OutlookAI.Core.Com
                 // THE EDITOR, BY ONE OF TWO MEASURED ROUTES (Q208 B, decided 2026-11-18 on Q149 (d)'s measurement).
                 // On an ALREADY-SAVED draft - every compose since 2026-10-04 - an edit made through an inspector that
                 // was never activated went nowhere when it was committed the old way (D46: 3 of 3; runbook 4.6
-                // variant m30c: 400 of 400 on Office LTSC 2024; cells B1 and B2, 0 of 80). It is kept when the
-                // "Message" form page is added before the read and the inspector closed with olSave (cell B3, 40 of
-                // 40, no message class or form property changed). So:
+                // variant m30c: 400 of 400 on Office LTSC 2024; cells B1 and B2, 0 of 80). It is kept when a
+                // property of the inspector's own item is changed before Close(olSave) (DraftEdit.MarkChanged). So:
                 //  - DIRECT, whenever Outlook shows a window, and in a window-less Outlook once it has been promoted:
-                //    no Activate at all, the form page, the editor read, the edit, Close(olSave) (B3; W7, 60 of 60);
+                //    no Activate at all, the editor read, the edit, the item changed, Close(olSave);
                 //  - PROMOTE, once per Outlook process: in a window-less Outlook the editor is refused until a compose
                 //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft activates its
                 //    window and hides it again - the one moment a window can show - and commits the old way.
@@ -7407,14 +7451,19 @@ namespace OutlookAI.Core.Com
                     // What the audit line's composeSurface means by "wordEditorPromoted": Outlook had no
                     // window a person could see, and the promotion is what produced the editor.
                     promotedWindowless = route == DraftEditorRoute.Promote && windowless;
+                    wordBefore = ComposeDocument.ReadWholeText(document!);
                 }
 
+                // Outlook marks no quoted mail in a plain-text draft, and without a mark all of it counts as the text that is
+                // replaced below. A mail that was written in Outlook brings Outlook's marks along in its HTML, which are not
+                // the draft's. In a reply or forward Outlook has just made, all there is is the quoted mail; in a saved draft
+                // the person's text stands above it, so only the line Outlook puts above a quote tells, and a signature is
+                // known by its words. Before the first write.
                 if (error == null && justDerived)
                 {
                     _ = UnmarkedQuote.MarkWhatIsThere(document!);
-                    ComposeDocument.ForgetSignatureInTheQuote(document!);
                 }
-                else if (error == null && DraftFormat.Of(draftObject) != DraftFormat.Html)
+                else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)
                 {
                     _ = UnmarkedQuote.MarkFromItsHeader(document!);
                     _ = UnmarkedSignature.Mark(document!, UnmarkedSignature.ReadInstalled());
@@ -7473,18 +7522,22 @@ namespace OutlookAI.Core.Com
                     // override above) is embedded now, so this re-render is the last one
                     // that could drop it.
                     _ = ComposeDocument.EmbedLinkedPictures(document!);
+                    wordAfter = ComposeDocument.ReadWholeText(document!);
                 }
 
                 if (error == null && route == DraftEditorRoute.Direct)
                 {
-                    // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the "Message"
-                    // form page was added before the editor was read (ComposeSurface.ReadEditorDirectly) - cell B3,
-                    // 40 of 40; W7, 60 of 60. Without the form page the same close keeps nothing (B2, 0 of 40), and
-                    // neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
+                    // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the inspector's own
+                    // item was changed first (DraftEdit.MarkChanged). Without that the same close keeps nothing (B2,
+                    // 0 of 40), and neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
                     try
                     {
-                        ((dynamic)inspector!).Close(ComposeSurface.OlSave);
-                        flushed = true;
+                        error = DraftEdit.MarkChanged(inspector!);
+                        if (error == null)
+                        {
+                            ((dynamic)inspector!).Close(ComposeSurface.OlSave);
+                            flushed = true;
+                        }
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
@@ -7538,6 +7591,16 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
+                if (flushed && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
+                {
+                    if (route == DraftEditorRoute.Direct)
+                    {
+                        ComposeSurface.DirectEditNotKept(editorGate);
+                    }
+
+                    return (false, ComErrorTokens.EditNotKept);
+                }
+
                 if (!flushed && openOnScreen && changed && document != null)
                 {
                     // A write that was refused before it did anything has cost nothing: the window stays then too.
@@ -7546,8 +7609,11 @@ namespace OutlookAI.Core.Com
 
                 return (flushed, flushed || !(openOnScreen && changed) ? error : error + OpenWindowLost);
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
+                // Only while nothing is saved: past that, the one step left is reading the draft back, and when that fails
+                // nobody knows whether the text is in it. The caller then answers with an error; "not placed" would have a
+                // creator put the text in a second time.
                 return (false, DescribeComFailure(ex) + (openOnScreen && changed ? OpenWindowLost : string.Empty));
             }
             finally
@@ -7580,6 +7646,21 @@ namespace OutlookAI.Core.Com
         /// <summary>What a failed revision adds when it had to close the window the draft was open in, changed halfway.</summary>
         private const string OpenWindowLost =
             "; the draft was open in a window, which had to be closed, without what was typed there since it was last saved";
+
+        /// <summary>The text of <paramref name="item"/>'s saved draft, from the item opened again by its EntryID - never from the held object.</summary>
+        private string? ReadStoredText(object item)
+        {
+            object? stored = null;
+            try
+            {
+                stored = OpenItem((string)((dynamic)item).EntryID, TryGetItemStoreId(item));
+                return (string?)((dynamic)stored!).Body;
+            }
+            finally
+            {
+                Release(stored);
+            }
+        }
 
         /// <summary>
         /// REPLACE semantics for one recipient class (D46/C1): every existing recipient of
@@ -7820,12 +7901,22 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Attachment snapshot of an item (name + size, 1-based index) - the shape
-        /// <c>read</c> already reports, reused by the draft tools' result and by the send
+        /// <c>read</c> reports, reused by the draft tools' result and by the send
         /// content hash.
         /// </summary>
-        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject)
+        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject) => SnapshotAttachments(itemObject, out _);
+
+        /// <summary>
+        /// The same, and whether it is all of them, as <see cref="MailRecipients.Read(object, out bool)"/> says it
+        /// of the recipients: <paramref name="complete"/> when Outlook gave its count and every attachment it
+        /// counted, with a name or a size. One it refuses is left out, and the rest keep their index; one of the
+        /// two that will not read stays null, for some attachments have no file name.
+        /// </summary>
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete)
         {
             List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
+            int unread = 0;
+            complete = false;
             object? attachments = null;
             try
             {
@@ -7850,15 +7941,26 @@ namespace OutlookAI.Core.Com
                         }
 
                         infos.Add(new ComAttachmentInfo(i, fileName, size));
+                        if (fileName == null && size == null)
+                        {
+                            unread++;
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        unread++;
                     }
                     finally
                     {
                         Release(attachment);
                     }
                 }
+
+                complete = unread == 0;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
+                complete = attachments == null && MailRecipients.IsNoMail(itemObject);
             }
             finally
             {
@@ -8113,7 +8215,7 @@ namespace OutlookAI.Core.Com
         /// object being released - and composed there the way update_draft revises a draft
         /// (<see cref="ReviseHeldDocument"/>: one held inspector, its editor read directly or through the one
         /// promotion of the Outlook process, the signature and the body placed in Word, and the route's commit -
-        /// <c>Close(olSave)</c> after the form page, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
+        /// the item changed and <c>Close(olSave)</c>, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
         /// the Word path cannot be had, the body goes in by the HTML splice instead, on the same re-opened item.
         /// Either way the draft has the recipients afterwards that it had before (<see cref="DraftBefore.RestoreRecipients"/>).
         /// <para>
@@ -8709,7 +8811,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side identity/threading snapshot of a mail item.</summary>
-        private ComDraftInfo SnapshotDraft(object itemObject, string? fallbackStoreName = null, string? fallbackStoreId = null, string? fallbackFolderName = null, string? fallbackFolderEntryId = null, string? fallbackSendUsingSmtp = null)
+        internal static ComDraftInfo SnapshotDraft(object itemObject, string? fallbackStoreName = null, string? fallbackStoreId = null, string? fallbackFolderName = null, string? fallbackFolderEntryId = null, string? fallbackSendUsingSmtp = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -8797,7 +8899,7 @@ namespace OutlookAI.Core.Com
             folderEntryId ??= fallbackFolderEntryId;
             sendUsingSmtp ??= fallbackSendUsingSmtp; // Only passed when the caller PINNED the identity.
 
-            List<ComRecipientInfo> recipients = MailRecipients.Read((object)item);
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
 
             return new ComDraftInfo(
                 entryId,
@@ -8812,7 +8914,8 @@ namespace OutlookAI.Core.Com
                 recipients,
                 conversationTopic,
                 importance,
-                readReceiptRequested);
+                readReceiptRequested,
+                recipientsComplete);
         }
 
         /// <summary>STA-side: the profile account with the given SmtpAddress (caller releases), or null.</summary>
@@ -9651,51 +9754,8 @@ namespace OutlookAI.Core.Com
             string? htmlBody = includeHtml ? (TryGetString(() => (string?)item.HTMLBody) ?? string.Empty) : null;
 
             // Recipients with SMTP resolution (PR_SMTP_ADDRESS via PropertyAccessor).
-            List<ComRecipientInfo> recipients = MailRecipients.Read((object)item);
-
-            // Attachments.
-            List<ComAttachmentInfo> attachmentInfos = new List<ComAttachmentInfo>();
-            object? attachmentsObject = null;
-            try
-            {
-                attachmentsObject = item.Attachments;
-                dynamic attachmentCollection = (dynamic)attachmentsObject!;
-                int attachmentCount = attachmentCollection.Count;
-                for (int i = 1; i <= attachmentCount; i++)
-                {
-                    object? attachment = null;
-                    try
-                    {
-                        attachment = attachmentCollection[i];
-                        dynamic a = (dynamic)attachment!;
-                        string? fileName = TryGetString(() => (string?)a.FileName);
-                        long? attachmentSize = null;
-                        try
-                        {
-                            attachmentSize = (long)(int)a.Size;
-                        }
-                        catch (COMException)
-                        {
-                        }
-
-                        attachmentInfos.Add(new ComAttachmentInfo(i, fileName, attachmentSize));
-                    }
-                    finally
-                    {
-                        Release(attachment);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-            finally
-            {
-                Release(attachmentsObject);
-            }
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
+            IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(itemObject, out bool attachmentsComplete);
 
             // Folder + store.
             string? folderPath = null;
@@ -9755,7 +9815,9 @@ namespace OutlookAI.Core.Com
                 internetMessageId,
                 headers,
                 htmlBody,
-                folderEntryId);
+                folderEntryId,
+                recipientsComplete,
+                attachmentsComplete);
         }
 
         /// <summary>
@@ -11005,6 +11067,21 @@ namespace OutlookAI.Core.Com
         {
             string? value = TryGetString(getter);
             return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        /// <summary>A text and whether Outlook gave it, for a caller to whom a refused one is not an empty one.</summary>
+        private static bool TryReadString(Func<string?> getter, out string? value)
+        {
+            try
+            {
+                value = getter();
+                return true;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                value = null;
+                return false;
+            }
         }
 
         internal static string? TryGetString(Func<string?> getter)

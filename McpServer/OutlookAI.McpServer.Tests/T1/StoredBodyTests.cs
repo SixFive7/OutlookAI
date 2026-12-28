@@ -34,6 +34,18 @@ public sealed class StoredBodyTests
         Assert.Equal("ONE", bare.All);
     }
 
+    /// <summary>As <see cref="OutlookAI.Core.AddIn.ComposeDocument"/> has it in the open document: the mark of a sender's signature is not the draft's.</summary>
+    [Fact]
+    public void ASignatureInTheQuotedMail_IsNotTheDrafts()
+    {
+        StoredBody senders = StoredBody.OfHtml("<body><p>One</p>" + QuoteAnchor + SignatureAnchor + "</body>");
+        Assert.Equal((true, false, true, "ONE"), (senders.Marked, senders.Signature, senders.Quote, senders.Before));
+
+        // OutlookAI put its signature at the very start of the quoted mail until version 3.1.0.325, with either mark first.
+        StoredBody old = StoredBody.OfHtml("<body><p>One</p><p><a name=\"_MailOriginal\"></a><a name=\"_MailAutoSig\">Sig</a></p>" + QuoteAnchor + "</body>");
+        Assert.True(old.Signature && old.Quote);
+    }
+
     [Theory]
     [InlineData("a < b and c > d", "ABANDCD")] // bare signs are text
     [InlineData("<p title=\"x > y\">z</p>", "Z")] // a sign inside a value does not end the tag

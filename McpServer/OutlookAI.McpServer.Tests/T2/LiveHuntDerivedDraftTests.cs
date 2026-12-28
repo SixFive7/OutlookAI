@@ -21,8 +21,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <item>NoWindow: the same in an Outlook that COM started, with no window - the windowed one ended first, after the
 /// source was sent. The product promotes that Outlook's first draft and reads the rest directly.</item>
 /// <item>NoFormPage: a reply or forward made by the object model and saved, re-opened by its EntryID, its editor read
-/// and edited and the inspector closed with olSave - the product's direct route - without the "Message" form page,
-/// which is what keeps such an edit (B3; without it, B2, the edit is not kept - nothing here needs it kept).</item>
+/// and edited and the inspector closed with olSave - the direct route without the "Message" form page the product added
+/// until 2026-12-28, and without what the product does instead, changing the open mail before the close; so the edit is
+/// not kept (B2), which nothing here needs.</item>
 /// <item>BareCreators: Reply() or Forward() on the source, and what it returned released unsaved.</item>
 /// <item>PersonTyping: the product's drafts while a compose window stays open on screen - a new mail or a reply, by
 /// turns - with a line typed into it before each of them: a person writing in Outlook while an agent drafts.</item>

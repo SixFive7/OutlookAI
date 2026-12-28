@@ -49,8 +49,8 @@ namespace OutlookAI.Core.AddIn
         // ------------------------------------------------------------------ reading the regions
 
         /// <summary>
-        /// Where the draft region ends: the start of the signature region or of the quoted original, whichever comes first,
-        /// else the end of the document.
+        /// Where the draft region ends: the start of its own signature (<see cref="HasItsOwnSignature"/>), else of the quoted
+        /// original, else the end of the document.
         /// </summary>
         public static int FindDraftEnd(object document)
         {
@@ -63,7 +63,7 @@ namespace OutlookAI.Core.AddIn
 
                 // Both markers are HIDDEN bookmarks - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                if (SignatureEndsTheDraft(bookmarks!))
+                if (HasItsOwnSignature(bookmarks!))
                 {
                     return BookmarkSpan(bookmarks!, SignatureBookmark).Start;
                 }
@@ -82,44 +82,18 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether the signature region is what ends the draft region: there is one, and it does not start below the start of
-        /// the quoted original. One that does - the person moved it there - ends nothing: until 2026-12-28 the draft ran
-        /// down to it, so a new text took the quoted mail's place.
+        /// Whether the draft has a signature of its own. A signature's mark that starts below the start of the quoted mail came
+        /// along with that mail and is its sender's, who wrote in Outlook too: it never ends the draft region, and is never
+        /// replaced, removed or read as the draft's. One that starts exactly where the quoted mail does is the draft's: OutlookAI
+        /// put it there until version 3.1.0.325, and a sender's never stands there, because his From lines come first.
+        /// Asked with the bookmarks' <c>ShowHidden</c> on.
         /// </summary>
-        internal static bool SignatureEndsTheDraft(object bookmarks)
+        internal static bool HasItsOwnSignature(object bookmarks)
         {
             dynamic bm = (dynamic)bookmarks;
             return (bool)bm.Exists(SignatureBookmark)
                 && (!(bool)bm.Exists(OriginalBookmark)
                     || BookmarkSpan(bookmarks, SignatureBookmark).Start <= BookmarkSpan(bookmarks, OriginalBookmark).Start);
-        }
-
-        /// <summary>
-        /// For a reply or forward Outlook has just made: a signature region that starts in the quoted mail came along with that
-        /// mail and is its sender's, who wrote in Outlook too. Its marker goes and its text stays, so that a signature put in or
-        /// taken out never takes the sender's.
-        /// </summary>
-        internal static void ForgetSignatureInTheQuote(object document)
-        {
-            dynamic doc = document;
-            object? bookmarks = null;
-            object? mark = null;
-            try
-            {
-                bookmarks = doc.Bookmarks;
-                dynamic bm = (dynamic)bookmarks!;
-                bm.ShowHidden = true;
-                if ((bool)bm.Exists(SignatureBookmark) && !SignatureEndsTheDraft(bookmarks!))
-                {
-                    mark = bm.Item(SignatureBookmark);
-                    ((dynamic)mark!).Delete();
-                }
-            }
-            finally
-            {
-                ComObjects.Release(mark);
-                ComObjects.Release(bookmarks);
-            }
         }
 
         /// <summary>The draft region's text, without the line breaks around it.</summary>
@@ -137,6 +111,21 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(range);
+            }
+        }
+
+        /// <summary>The whole document's text: the draft region, the signature and the quoted mail.</summary>
+        internal static string ReadWholeText(object document)
+        {
+            object? content = null;
+            try
+            {
+                content = ((dynamic)document).Content;
+                return (string?)((dynamic)content!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(content);
             }
         }
 
@@ -176,7 +165,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The signature region's text, or empty when the draft has none.</summary>
+        /// <summary>The text of the draft's own signature, or empty when it has none.</summary>
         public static string ReadSignatureText(object document) => ReadBookmarkText(document, SignatureBookmark);
 
         /// <summary>The quoted original's text, or empty when the draft has none.</summary>
@@ -193,7 +182,7 @@ namespace OutlookAI.Core.AddIn
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
                 bm.ShowHidden = true;
-                if (!(bool)bm.Exists(name))
+                if (name == SignatureBookmark ? !HasItsOwnSignature(bookmarks!) : !(bool)bm.Exists(name))
                 {
                     return string.Empty;
                 }
@@ -256,7 +245,7 @@ namespace OutlookAI.Core.AddIn
                 bm.ShowHidden = true;
 
                 int insertAt;
-                if ((bool)bm.Exists(SignatureBookmark))
+                if (HasItsOwnSignature(bookmarks!))
                 {
                     insertAt = DeleteSignatureRegion(bookmarks!);
                 }
@@ -271,8 +260,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    // Plain new draft: end of document (before the final paragraph mark).
-                    insertAt = Math.Max(0, GetDocumentEnd(document) - 1);
+                    insertAt = PrepareSlotAtTheEnd(document);
                 }
 
                 int endBefore = GetDocumentEnd(document);
@@ -367,7 +355,7 @@ namespace OutlookAI.Core.AddIn
 
                 // _MailAutoSig is a HIDDEN bookmark - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                if (!(bool)bm.Exists(SignatureBookmark))
+                if (!HasItsOwnSignature(bookmarks!))
                 {
                     return (true, false, null);
                 }
@@ -522,7 +510,7 @@ namespace OutlookAI.Core.AddIn
                 // Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
 
-                if (SignatureEndsTheDraft(bookmarks!))
+                if (HasItsOwnSignature(bookmarks!))
                 {
                     boundary = SignatureBookmark;
                 }
@@ -787,6 +775,26 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Where a signature goes in a mail that has none and quotes nothing: in an empty paragraph at the end, below the
+        /// text or below another empty paragraph. An empty mail is one paragraph, and a signature put into that one had
+        /// its region start where a person types next. Word takes text typed at a bookmark's start into the bookmark, so
+        /// the whole mail became part of the signature, and the next signature put in deleted it. Text that ends the mail
+        /// without a line under it gets one, so that the signature does not go on in its last line.
+        /// </summary>
+        private static int PrepareSlotAtTheEnd(object document)
+        {
+            int end = Math.Max(0, GetDocumentEnd(document) - 1);
+            (int lastStart, string? last) = ParagraphAt(document, end);
+            if (lastStart > 0 && QuoteSlotRules.IsBlankParagraphText(last))
+            {
+                return end;
+            }
+
+            InsertParagraphMark(document, end);
+            return end + 1;
+        }
+
+        /// <summary>
         /// Q209 (a), decided 2026-11-18: the start of the empty paragraph directly above a reply's or forward's quoted
         /// header block - where the text and signature go, and the paragraph that then stays as the blank line
         /// between them and the quote. <c>Reply()</c> and <c>Forward()</c> leave two empty paragraphs above the header
@@ -804,54 +812,18 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             int headerStart = ParagraphStartAt(document, originalStart);
-            bool lastIsBlank = false;
-            int lastStart = 0;
-            if (headerStart > 0)
-            {
-                object? probe = null;
-                object? paragraphs = null;
-                object? paragraph = null;
-                object? range = null;
-                try
-                {
-                    probe = doc.Range(headerStart - 1, headerStart - 1);
-                    paragraphs = ((dynamic)probe!).Paragraphs;
-                    paragraph = ((dynamic)paragraphs!).Item(1);
-                    range = ((dynamic)paragraph!).Range;
-                    lastStart = (int)((dynamic)range!).Start;
-                    lastIsBlank = QuoteSlotRules.IsBlankParagraphText(TryGetString(() => (string?)((dynamic)range!).Text));
-                }
-                finally
-                {
-                    ComObjects.Release(range);
-                    ComObjects.Release(paragraph);
-                    ComObjects.Release(paragraphs);
-                    ComObjects.Release(probe);
-                }
-            }
+            (int lastStart, string? last) = headerStart > 0 ? ParagraphAt(document, headerStart - 1) : (0, null);
 
-            switch (QuoteSlotRules.Decide(headerStart, lastIsBlank))
+            switch (QuoteSlotRules.Decide(headerStart, QuoteSlotRules.IsBlankParagraphText(last)))
             {
                 case QuoteSlotAction.UseLastParagraph:
                     return lastStart;
 
                 case QuoteSlotAction.SplitLastParagraph:
-                {
                     // A paragraph mark just before the last paragraph's own: its text keeps its paragraph, and an empty
                     // paragraph with the same formatting - outside the header block - is left above the block.
-                    object? at = null;
-                    try
-                    {
-                        at = doc.Range(headerStart - 1, headerStart - 1);
-                        ((dynamic)at!).InsertBefore("\r");
-                    }
-                    finally
-                    {
-                        ComObjects.Release(at);
-                    }
-
+                    InsertParagraphMark(document, headerStart - 1);
                     return headerStart;
-                }
 
                 default:
                 {
@@ -888,8 +860,26 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        private static void InsertParagraphMark(object document, int position)
+        {
+            dynamic doc = document;
+            object? at = null;
+            try
+            {
+                at = doc.Range(position, position);
+                ((dynamic)at!).InsertBefore("\r");
+            }
+            finally
+            {
+                ComObjects.Release(at);
+            }
+        }
+
         /// <summary>The start of the paragraph that holds document position <paramref name="position"/>.</summary>
-        private static int ParagraphStartAt(object document, int position)
+        private static int ParagraphStartAt(object document, int position) => ParagraphAt(document, position).Start;
+
+        /// <summary>The paragraph that holds document position <paramref name="position"/>: its start, and its text, null when Word does not give it.</summary>
+        private static (int Start, string? Text) ParagraphAt(object document, int position)
         {
             dynamic doc = document;
             object? probe = null;
@@ -902,7 +892,7 @@ namespace OutlookAI.Core.AddIn
                 paragraphs = ((dynamic)probe!).Paragraphs;
                 paragraph = ((dynamic)paragraphs!).Item(1);
                 range = ((dynamic)paragraph!).Range;
-                return (int)((dynamic)range!).Start;
+                return ((int)((dynamic)range!).Start, TryGetString(() => (string?)((dynamic)range!).Text));
             }
             finally
             {

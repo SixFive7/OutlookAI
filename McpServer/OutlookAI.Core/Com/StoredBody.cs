@@ -8,13 +8,12 @@ namespace OutlookAI.Core.Com
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody
     {
-        private StoredBody(string before, string after, bool signature, bool signatureFirst, bool quote)
+        private StoredBody(string before, string after, bool marked, bool signature, bool quote)
         {
             Before = before;
             After = after;
-            Marked = signature || quote;
+            Marked = marked;
             Signature = signature;
-            SignatureFirst = signatureFirst;
             Quote = quote;
         }
 
@@ -27,14 +26,11 @@ namespace OutlookAI.Core.Com
         /// <summary>True when the body has a marker.</summary>
         internal bool Marked { get; }
 
-        /// <summary>True when it has the signature's (<c>_MailAutoSig</c>).</summary>
-        internal bool Signature { get; }
-
         /// <summary>
-        /// True when the signature's comes above the quoted mail's, or stands alone. One below it can be of the quoted
-        /// mail itself, which was written in Outlook too.
+        /// True when it has the signature's (<c>_MailAutoSig</c>) and that is the draft's own, as
+        /// <see cref="ComposeDocument.HasItsOwnSignature"/> has it: one with words of the quoted mail above it is its sender's.
         /// </summary>
-        internal bool SignatureFirst { get; }
+        internal bool Signature { get; }
 
         /// <summary>True when it has the quoted mail's (<c>_MailOriginal</c>).</summary>
         internal bool Quote { get; }
@@ -52,7 +48,7 @@ namespace OutlookAI.Core.Com
             StringBuilder before = new StringBuilder();
             StringBuilder after = new StringBuilder();
             bool signature = false;
-            bool signatureFirst = false;
+            bool ownSignature = false;
             bool quote = false;
             int bodyTag = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase);
             int at = bodyTag < 0 ? 0 : bodyTag;
@@ -103,13 +99,17 @@ namespace OutlookAI.Core.Com
 
                 // Outlook's markers are names of its own, stored as an anchor and as a style of every span in them.
                 int length = close - at;
-                signature |= html.IndexOf(ComposeDocument.SignatureBookmark, at, length, StringComparison.Ordinal) >= 0;
-                signatureFirst |= signature && !quote;
+                if (!signature && html.IndexOf(ComposeDocument.SignatureBookmark, at, length, StringComparison.Ordinal) >= 0)
+                {
+                    signature = true;
+                    ownSignature = after.Length == 0;
+                }
+
                 quote |= html.IndexOf(ComposeDocument.OriginalBookmark, at, length, StringComparison.Ordinal) >= 0;
                 at = close;
             }
 
-            return new StoredBody(before.ToString(), after.ToString(), signature, signatureFirst, quote);
+            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote);
         }
 
         private static bool Is(string html, int at, string what) =>

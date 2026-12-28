@@ -115,6 +115,47 @@ public sealed class ComHostTurnTests
     }
 
     [Fact]
+    public async Task AChangeThatWaitedLongForItsTurn_IsNotEndedOnWhatIsLeftOfItsTime()
+    {
+        // update_draft with a new subject: a read and then the change, on one budget. The read's turn comes after 3 s
+        // of its 5, and the change takes 4: it was ended after 2, in the middle, over an Outlook with nothing wrong.
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":3000:" + nameof(IOutlookSession.GetAccounts) + ";"
+            + ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryDiscardDraft) + AnswersTheRest);
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        int? host = supervisor.ChildProcessId;
+
+        Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Stopwatch took = Stopwatch.StartNew();
+        gateway.Run(
+            session =>
+            {
+                _ = session.GetProfileName();
+                return session.TryDiscardDraft("draft", "store", out _);
+            },
+            budgetMilliseconds: 5_000);
+
+        Assert.True(took.Elapsed > TimeSpan.FromSeconds(6), $"it ended after {took.Elapsed.TotalSeconds:F1} s, within its budget; this proves nothing");
+        _ = await front;
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    [Fact]
+    public async Task AChange_WaitsForItsTurnNoLongerThanItsBudget()
+    {
+        using ComHostSupervisor supervisor = Supervisor(
+            "crash:" + nameof(IOutlookSession.TryDiscardDraft) + ";" + ComHostFaultInjection.SessionAnswerKind + ":5000:"
+            + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.TryDiscardDraft), 1_000));
+        Assert.False(front.IsCompleted, "the request in front should still be running; without that this test proves nothing");
+        _ = await front;
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    [Fact]
     public async Task ARequestCancelledBeforeItsTurn_IsNeverSent()
     {
         // The host would crash on it, so the same host answering afterwards proves it never arrived.
@@ -133,6 +174,25 @@ public sealed class ComHostTurnTests
 
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         Assert.Equal(host, supervisor.ChildProcessId);
+    }
+
+    [Fact]
+    public async Task ARequestCancelledWhileTheHostStarts_IsNeverSent_AndTheNextOneFindsTheHostReady()
+    {
+        // Until 2026-12-28 this was a start that had failed, and the repeat of the call was told so.
+        using ComHostSupervisor supervisor = Supervisor("crash:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        using CancellationTokenSource gaveUp = new();
+        Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.TryCreateNewDraft), Ample, gaveUp.Token);
+        Assert.Equal(ComHostState.Starting, supervisor.State);
+        await gaveUp.CancelAsync();
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        Assert.Null(supervisor.LastFailureMessage);
+        int? host = supervisor.ChildProcessId;
+        Assert.NotNull(host);
+        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
     }
 
     /// <summary>
@@ -197,11 +257,37 @@ public sealed class ComHostTurnTests
 
         CallToolResult repeated = await NewDraft(CancellationToken.None);
         Assert.NotEqual(true, repeated.IsError);
-        Assert.Contains(
-            ComHostFaultInjection.AnsweredDraftEntryId,
-            Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text,
-            StringComparison.Ordinal);
+        string answer = Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text;
+        Assert.Contains(ComHostFaultInjection.AnsweredDraftEntryId, answer, StringComparison.Ordinal);
+
+        // It came while Outlook was still at work, so the draft was made during this call too: nothing old about it.
+        Assert.DoesNotContain("earlierCall", answer, StringComparison.Ordinal);
         Assert.Equal(1, made);
+        Assert.Equal(before + 1, DraftLines("new_draft"));
+    }
+
+    /// <summary>A chat that closes while Outlook makes a draft: the draft is registered and logged first.</summary>
+    [Fact]
+    public async Task ADraftAtWorkWhenTheServerEnds_IsStillLogged()
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":5000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        MailService service = new(new RemoteComGateway(supervisor));
+        RunningCalls calls = new(TimeSpan.FromSeconds(1), RunningCalls.KeptFor, TimeProvider.System);
+        int before = DraftLines("new_draft");
+        CallToolResult answer = await calls.AnswerAsync(
+            "new_draft",
+            null,
+            async stop => await OutlookTools.GuardAsync(
+                stop,
+                () => service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body")),
+            CancellationToken.None);
+        Assert.Contains("still_running", Assert.IsType<TextContentBlock>(Assert.Single(answer.Content)).Text, StringComparison.Ordinal);
+        Assert.Equal(before, DraftLines("new_draft"));
+
+        await calls.EndAsync(TimeSpan.FromSeconds(30));
+        service.Dispose();
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }
 

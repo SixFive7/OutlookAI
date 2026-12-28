@@ -637,7 +637,7 @@ public sealed class OutlookSessionRegistryTests
     }
 
     /// <summary>A registry under %TEMP% with a mutex name of its own, deleted afterwards - never the user's.</summary>
-    private sealed class TempRegistry : IDisposable
+    internal sealed class TempRegistry : IDisposable
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OutlookAI-T1-Registry", Guid.NewGuid().ToString("N"));
 

@@ -97,7 +97,7 @@ namespace OutlookAI.Core.Com
         internal string? NotShownIn(DraftAsOpened opened)
         {
             bool quote = Html?.Quote ?? _plainQuote >= 0;
-            bool signature = Html?.SignatureFirst ?? _plainSignature != null;
+            bool signature = Html?.Signature ?? _plainSignature != null;
             return quote && opened.Quote == null ? DraftPart.Quote
                 : signature && opened.Signature == null ? DraftPart.Signature
                 : null;

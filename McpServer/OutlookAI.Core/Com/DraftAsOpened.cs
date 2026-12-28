@@ -11,15 +11,13 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal sealed class DraftAsOpened
     {
-        internal DraftAsOpened(bool onScreen, string text, string? signature, string belowSignature, string? quote,
-            bool signatureBelowQuote = false, string belowQuote = "")
+        internal DraftAsOpened(bool onScreen, string text, string? signature, string belowSignature, string? quote, string belowQuote = "")
         {
             OnScreen = onScreen;
             Text = text;
             Signature = signature;
             BelowSignature = belowSignature;
             Quote = quote;
-            SignatureBelowQuote = signatureBelowQuote;
             BelowQuote = belowQuote;
         }
 
@@ -29,24 +27,19 @@ namespace OutlookAI.Core.Com
         /// <summary>The draft's own text, above its signature and its quoted mail.</summary>
         internal string Text { get; }
 
-        /// <summary>The signature's text - one character when it is a picture alone - or null when there is no signature.</summary>
+        /// <summary>
+        /// The text of the draft's own signature (<see cref="ComposeDocument.HasItsOwnSignature"/>) - one character when it is a
+        /// picture alone - or null when it has none.
+        /// </summary>
         internal string? Signature { get; }
 
-        /// <summary>
-        /// What stands between the signature and the quoted mail, or the end; empty without a signature, or with one the
-        /// person put below the quoted mail.
-        /// </summary>
+        /// <summary>What stands between the signature and the quoted mail, or the end; empty without a signature.</summary>
         internal string BelowSignature { get; }
 
-        /// <summary>
-        /// The quoted mail's text, or null when there is none. It ends where a signature begins that stands in it or below it.
-        /// </summary>
+        /// <summary>The quoted mail's text, its sender's signature with it, or null when there is none.</summary>
         internal string? Quote { get; }
 
-        /// <summary>True when the signature stands below the start of the quoted mail: the person moved it there.</summary>
-        internal bool SignatureBelowQuote { get; }
-
-        /// <summary>What stands below the quoted mail, such a signature included; empty without a quoted mail.</summary>
+        /// <summary>What stands below the quoted mail; empty without one.</summary>
         internal string BelowQuote { get; }
 
         /// <summary>Reads <paramref name="document"/>, whose signature and quoted mail are marked already.</summary>
@@ -61,8 +54,12 @@ namespace OutlookAI.Core.Com
 
                 // Outlook's marks are hidden bookmarks, invisible to Exists() unless ShowHidden is on.
                 ((dynamic)bookmarks!).ShowHidden = true;
-                signature = SpanOf(bookmarks!, ComposeDocument.SignatureBookmark);
-                quote = SpanOf(bookmarks!, ComposeDocument.OriginalBookmark);
+                signature = ComposeDocument.HasItsOwnSignature(bookmarks!)
+                    ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.SignatureBookmark)
+                    : ((int, int)?)null;
+                quote = (bool)((dynamic)bookmarks).Exists(ComposeDocument.OriginalBookmark)
+                    ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.OriginalBookmark)
+                    : ((int, int)?)null;
             }
             finally
             {
@@ -71,17 +68,13 @@ namespace OutlookAI.Core.Com
 
             int end = ComposeDocument.GetDocumentEnd(document);
             int quoteStart = quote?.Start ?? end;
-            bool below = signature?.Start > quoteStart;
-            int textEnd = Math.Min(signature?.Start ?? end, quoteStart);
-            int quoteEnd = quote == null ? end : below ? Math.Min(quote.Value.End, signature!.Value.Start) : quote.Value.End;
             return new DraftAsOpened(
                 onScreen,
-                TextOf(document, 0, textEnd),
+                TextOf(document, 0, signature?.Start ?? quoteStart),
                 signature is (int start, int signatureEnd) ? TextOf(document, start, signatureEnd) : null,
-                signature is (int _, int from) && from <= quoteStart ? TextOf(document, from, quoteStart) : string.Empty,
-                quote == null ? null : TextOf(document, quoteStart, quoteEnd),
-                below,
-                quote == null ? string.Empty : TextOf(document, quoteEnd, end));
+                signature is (int _, int from) && from < quoteStart ? TextOf(document, from, quoteStart) : string.Empty,
+                quote == null ? null : TextOf(document, quoteStart, quote.Value.End),
+                quote == null ? string.Empty : TextOf(document, quote.Value.End, end));
         }
 
         /// <summary>
@@ -100,11 +93,6 @@ namespace OutlookAI.Core.Com
             {
                 return false;
             }
-        }
-
-        private static (int Start, int End)? SpanOf(object bookmarks, string name)
-        {
-            return (bool)((dynamic)bookmarks).Exists(name) ? ComposeDocument.BookmarkSpan(bookmarks, name) : ((int, int)?)null;
         }
 
         private static string TextOf(object document, int start, int end)

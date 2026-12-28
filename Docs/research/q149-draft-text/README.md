@@ -124,6 +124,12 @@ cold start of that run (Q180 (b)). These cells measure the product as it then dr
 | **Q211** | A draft saved with no inspector (new mail, reply, forward), re-opened and displayed - Outlook's own compose window - typed into at Outlook's insertion point through Word (`Selection.TypeText`, `TypeParagraph`), its layout read and the window closed discarding; beside it the product's drafts of the same text, with no signature and with the test signature | 2 rounds x 3 kinds x 3 | `LiveQ149TypedTextTests` |
 | Q180 | Every cold start of these cells: the time until Outlook first answered, `OutlookLiveness`'s verdict every 100 ms from the start request until 2 s after, the milestones, and any step that did not return within its budget; and every OUTLOOK.EXE that started during the run, from its creation until it answered | every start | both |
 
+**The B3 commit went out again on 2026-12-28.** `ModifiedFormPages.Add("Message")` keeps the edit, as measured here,
+and it also stays in the saved draft as a form of its own, which Outlook sends as plain text with a `winmail.dat`: 72 of
+72 read at the guest's mail server. This suite read the received copies in Outlook, which unpacks that part and shows a
+whole mail, and asked the draft for form properties Outlook does not show. The product now changes the open mail's
+importance and puts it back before `Close(olSave)`, with no page (`DraftEdit.MarkChanged`; runbook section 4.20).
+
 In P1 to P5 a small window of the test's own takes the foreground before each draft, standing in for the
 program a person is typing in, and a hook on every foreground change of the desktop records where the
 foreground went during the draft and for how long it was not on that window.

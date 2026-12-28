@@ -31,7 +31,7 @@ public sealed class ComposeOnReopenedDraftTests
     /// </summary>
     private static readonly string[] InspectorWork =
     {
-        ".GetInspector", ".WordEditor", ".Close(", ".Activate(", "PromoteForWordEditor(", "ObtainWordEditor(", "ModifiedFormPages",
+        ".GetInspector", ".WordEditor", ".Close(", ".Activate(", "PromoteForWordEditor(", "ObtainWordEditor(", "DraftEdit.",
         "ComposeDraft(", "CloseHiddenInspector(",
     };
 
@@ -153,21 +153,6 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     // ------------------------------------------------------------------ question 223 (2026-12-28)
-
-    [Fact]
-    public void AQuoteAndASignatureOutlookMarkedNothingAt_AreMarkedBeforeTheFirstWrite()
-    {
-        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
-        int[] marks = new[]
-        {
-            "UnmarkedQuote.MarkWhatIsThere(", "ComposeDocument.ForgetSignatureInTheQuote(", "UnmarkedQuote.MarkFromItsHeader(", "UnmarkedSignature.Mark(",
-        }.Select(call => body.IndexOf(call, StringComparison.Ordinal)).ToArray();
-        int[] writes = FirstWrites(body).ToArray();
-        Assert.All(marks, mark => Assert.True(mark >= 0, "a part Outlook marks nowhere must be marked"));
-        Assert.Equal(5, writes.Length);
-        Assert.True(marks.Max() < writes.Min(), "what the new text must leave has to be marked before anything is written");
-        Assert.Contains("justDerived: true", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
-    }
 
     /// <summary>A quoted mail or signature that the stored draft has and the editor does not show would be written over.</summary>
     [Fact]
@@ -303,26 +288,73 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.DoesNotContain("PromoteForWordEditor(", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".Activate(", body, StringComparison.Ordinal);
 
-        // The direct route commits with Close(olSave) - B3's commit, after the form page ReadEditorDirectly adds -
-        // and the promoted route the way every promoted draft of W6 and W7 committed.
+        // The direct route commits with Close(olSave), and the open mail is changed first: without that Outlook sees
+        // nothing to save (B2, 0 of 40). The promoted route commits the way every promoted draft of W6 and W7 did.
         int direct = body.IndexOf("route == DraftEditorRoute.Direct", StringComparison.Ordinal);
+        int marked = body.IndexOf("DraftEdit.MarkChanged(", StringComparison.Ordinal);
         int closeSave = body.IndexOf(".Close(ComposeSurface.OlSave)", StringComparison.Ordinal);
         int currentItemSave = body.IndexOf(".CurrentItem", StringComparison.Ordinal);
-        Assert.True(direct >= 0 && closeSave > direct, "the direct route must commit with Close(olSave)");
+        Assert.True(direct >= 0 && marked > direct && closeSave > marked, "the direct route must change the open mail and then commit with Close(olSave)");
         Assert.True(currentItemSave > closeSave, "the promoted route's CurrentItem.Save() follows the direct route's commit");
         Assert.Equal(1, Count(body, ".Close(ComposeSurface.OlSave)"));
     }
 
+    /// <summary>
+    /// Outlook marks no quoted mail in a plain-text draft (<see cref="UnmarkedQuote"/>), and in an HTML one it may hand over the
+    /// marks of the mail's sender. A reply or forward it has just made holds nothing but that mail, whatever its format, so all
+    /// of it is marked; a new mail holds a template, and a saved draft a person's text.
+    /// </summary>
     [Fact]
-    public void TheDirectRoute_AddsTheMessageFormPage_BeforeItReadsTheEditor()
+    public void TheQuotedMail_IsMarkedBeforeTheFirstWrite_AndWholeOnlyInAReplyOrForwardJustMade()
     {
-        // B3: the form page FIRST, then the editor - an edit read without it is not kept by Close(olSave) (B2, 0 of 40).
+        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
+        int fresh = body.IndexOf("if (error == null && justDerived)", StringComparison.Ordinal);
+        Assert.True(fresh > body.IndexOf("ComposeSurface.ObtainWordEditor(", StringComparison.Ordinal), "a draft is marked once its editor is there");
+        Assert.True(body.IndexOf("UnmarkedQuote.MarkWhatIsThere(document!)", StringComparison.Ordinal) > fresh);
+        int saved = body.IndexOf("else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)", StringComparison.Ordinal);
+        Assert.True(saved > fresh, "a saved draft is marked only when it is plain text or rich text");
+        int mark = body.IndexOf("UnmarkedQuote.MarkFromItsHeader(document!)", StringComparison.Ordinal);
+        Assert.True(mark > saved);
+
+        // The signature after the quote: it is looked for above that, and in the same drafts.
+        int signature = body.IndexOf("UnmarkedSignature.Mark(", StringComparison.Ordinal);
+        Assert.True(signature > mark);
+        mark = signature;
+        Assert.Equal(3, body.Split("UnmarkedQuote.").Length);
+        foreach (string write in new[] { "RemoveSignature(", "ApplySignature(", "WriteDraftHtml(", "WriteDraftText(", "EmbedLinkedPictures(" })
+        {
+            Assert.True(body.IndexOf("ComposeDocument." + write, StringComparison.Ordinal) > mark, write + ") must come after the quoted mail is marked");
+        }
+
+        Assert.Contains("justDerived: true, out ", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
+        Assert.Contains("justDerived: false, out ", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
+        Assert.Contains("justDerived: false, before, out opened)", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
+        Assert.Contains("EditorGate(), justDerived, stored: null,", CodeOnly(MemberBody("ComposeReopened")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDirectRoute_OnlyReadsTheEditor()
+    {
         string body = CodeOnly(MemberBody(Surface, "ReadEditorDirectly"));
-        int formPage = body.IndexOf(".ModifiedFormPages", StringComparison.Ordinal);
-        int add = body.IndexOf(".Add(\"Message\")", StringComparison.Ordinal);
-        int editor = body.IndexOf(".WordEditor", StringComparison.Ordinal);
-        Assert.True(formPage >= 0 && add > formPage && editor > add, "ReadEditorDirectly must add the Message form page before it reads the editor");
+        Assert.Contains(".WordEditor", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".Activate(", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("ModifiedFormPages", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheCompose_ReadsTheSavedDraftBack_AfterBothCommits_AndNeverSpendsAFailedReadOnASecondText()
+    {
+        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
+        int before = body.IndexOf("storedBefore = ", StringComparison.Ordinal);
+        int inspector = body.IndexOf(".GetInspector", StringComparison.Ordinal);
+        int kept = body.IndexOf("!DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject))", StringComparison.Ordinal);
+        Assert.True(before >= 0 && inspector > before, "the draft's text is read before its inspector is opened, or there is nothing to compare with");
+        Assert.True(kept > body.IndexOf("CurrentItem", StringComparison.Ordinal), "the look whether the edit was kept follows both commits");
+
+        // A creator puts the text in by the HTML splice when the compose says it was not placed. When the read after the
+        // save fails, nobody knows whether it was: that is an error for the caller, never "not placed".
+        Assert.Contains("catch (Exception ex) when (!flushed && IsComCallFailure(ex))", body, StringComparison.Ordinal);
+        Assert.Contains("OpenItem(", CodeOnly(MemberBody("ReadStoredText")), StringComparison.Ordinal);
     }
 
     private static readonly Regex Modifiers = new Regex(

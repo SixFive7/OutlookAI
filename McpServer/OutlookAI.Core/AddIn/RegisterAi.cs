@@ -127,11 +127,17 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static bool MayStart(string path)
         {
+            return IsProgram(path, FileName);
+        }
+
+        /// <summary>Whether <paramref name="path"/> is a full path to a file named <paramref name="fileName"/>: the one test every program OutlookAI starts passes.</summary>
+        internal static bool IsProgram(string path, string fileName)
+        {
             if (!IsFullPath(path))
                 return false;
             try
             {
-                return string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase);
+                return string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase);
             }
             catch (ArgumentException)
             {

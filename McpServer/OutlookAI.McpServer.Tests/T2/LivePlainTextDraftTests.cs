@@ -9,10 +9,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// A reply or forward to a plain-text mail, and to a rich-text one, keeps the quoted mail, and so does every update of it
-/// (question 223, 2026-12-28). Outlook stores the marks it puts around a signature and a quoted mail in HTML only, so a
-/// draft in either other format opened again looked like one long text of the agent's own, and the text written into it took
-/// the place of everything: the quoted mail was gone, and on an update the signature with it. OutlookAI now finds both by
-/// what they say (<see cref="UnmarkedSignature"/>, <c>UnmarkedQuote</c>; T1 pins how).
+/// (question 223, 2026-12-28). Outlook marks neither a signature nor a quoted mail in plain text, so such a draft looked
+/// like one long text of the agent's own, and the text written into it took the place of everything: the quoted mail was
+/// gone, and on an update the signature with it. OutlookAI now finds both by what they say (<see cref="UnmarkedSignature"/>,
+/// <c>UnmarkedQuote</c>; T1 pins how). In rich text Outlook keeps its marks, and there nothing may be lost either.
 /// <para>
 /// Read through the product's own read tool between its calls, and in Outlook only after the last (stream K2, question 8 (b)).
 /// </para>

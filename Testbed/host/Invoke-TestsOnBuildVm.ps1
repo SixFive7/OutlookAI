@@ -1188,6 +1188,46 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     try { [void](Get-TestbedVmStateById "x' OR Name LIKE '%") } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'and an id that is no GUID' $true ($threw.Contains('not a VM id'))
     Assert-SelfTestEqual 'and ask nothing for no name' 0 @(Get-TestbedVms -Name @()).Count
+    # A question that fails is not a "no" (2026-12-28): Hyper-V stood in for, with the pause between two tries taken out.
+    & {
+        $TestbedAskPauseSeconds = 0
+        $script:TestbedCimSession = 'a stand-in'
+        $id = '11111111-2222-3333-4444-555555555555'
+        $hyperV = @{ Asked = 0; Fail = 0; Rows = @(); All = @() }
+        function New-CimSession { param($SessionOption) return 'a stand-in' }
+        function Get-CimInstance {
+            param($CimSession, $Namespace, $Query, $ErrorAction)
+            $hyperV.Asked++
+            if ($hyperV.Asked -le $hyperV.Fail) { throw 'the RPC server is unavailable' }
+            if ($Query -match ' WHERE ') { return $hyperV.Rows }
+            return $hyperV.All
+        }
+        $askFor = {
+            param([int] $fail, [object[]] $rows, [object[]] $all, [scriptblock] $question)
+            $hyperV.Asked = 0; $hyperV.Fail = $fail; $hyperV.Rows = $rows; $hyperV.All = $all
+            $answer = ''
+            try { $answer = @(& $question) -join ',' } catch { $answer = "threw $($_.Exception.Message)" }
+            return "$answer|$($hyperV.Asked)"
+        }
+        $vmRow = [pscustomobject]@{ Name = $id; ElementName = 'OutlookAI-Build'; EnabledState = 6 }
+        $hostRow = [pscustomobject]@{ Name = 'A-PC'; ElementName = 'A-PC'; EnabledState = 2 }
+        $whichVm = { Get-TestbedVms -Name @('OutlookAI-Build') | ForEach-Object { "$($_.Name) $($_.State)" } }
+        Assert-SelfTestEqual 'a VM that is there is found with one question' 'OutlookAI-Build Saved|1' (& $askFor 0 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'a question that throws once is asked again, and answered' 'OutlookAI-Build Saved|2' (& $askFor 1 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'one that throws three times throws what Hyper-V said, and is no answer' 'threw the RPC server is unavailable|3' (& $askFor 9 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'a name with no row is there after all when the whole list holds it' 'OutlookAI-Build Saved|2' (& $askFor 0 @() @($hostRow, $vmRow) $whichVm)
+        Assert-SelfTestEqual 'there is no such VM only when that list, this PC itself in it, lacks it too' '|2' (& $askFor 0 @() @($hostRow) $whichVm)
+        Assert-SelfTestTrue 'and an empty list is no answer, however often it comes' ((& $askFor 0 @() @() $whichVm) -like "threw Hyper-V's answer lacks the row every answer holds*|4")
+        $ownRow = [pscustomobject]@{ ElementName = 'OutlookAI-Build'; VirtualSystemType = 'Microsoft:Hyper-V:System:Realized' }
+        $checkpointRow = [pscustomobject]@{ ElementName = 'CP-A'; VirtualSystemType = 'Microsoft:Hyper-V:Snapshot:Realized' }
+        $whichCheckpoints = { Get-TestbedCheckpointNames $id }
+        Assert-SelfTestEqual 'a VM''s checkpoints are named, itself left out' 'CP-A|1' (& $askFor 0 @($ownRow, $checkpointRow) @() $whichCheckpoints)
+        Assert-SelfTestEqual 'a VM that has none has none' '|1' (& $askFor 0 @($ownRow) @() $whichCheckpoints)
+        Assert-SelfTestTrue 'and an answer without the VM itself is no answer' ((& $askFor 0 @() @() $whichCheckpoints) -like "threw Hyper-V's answer lacks the row every answer holds*|3")
+    }
+    $script:TestbedCimSession = $null
+    $silenced = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Get-VM', 'Get-VMSnapshot') -contains $n.GetCommandName() }, $true) | Where-Object { $_.Extent.Text -match 'SilentlyContinue' })
+    Assert-SelfTestEqual 'and this runner silences no question about its VM or its checkpoint' 0 $silenced.Count
     $t = { param($name, $run, [string[]] $wants) [pscustomobject]@{ Name = $name; Run = $run; Candidates = $wants } }
     $pool = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
     $turn = Select-TestbedQueueTurn -Tickets @((& $t '01-1.json' 'early' $pool), (& $t '02-2.json' 'mine' $pool)) -Mine '02-2.json' -Candidates $pool
@@ -1478,7 +1518,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $since = $null
     # What Hyper-V must say, said once, before the run waits: which members are on this host and their
     # ids - one narrow query - then, for each, its virtual processors, which the gate counts for the runs
-    # after this one.
+    # after this one: 4, a build VM's, where Hyper-V does not say (Register-TestbedStart).
     $ids = @{}
     foreach ($row in @(Get-PoolVms $Candidates)) { if (-not $ids.ContainsKey($row.Name)) { $ids[$row.Name] = $row.Id } }
     $here = @($Candidates | Where-Object { $ids.ContainsKey($_) })
@@ -1486,7 +1526,8 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $processors = @{}
     for ($i = 0; $i -lt $Candidates.Count; $i++) {
         if ($here -notcontains $Candidates[$i]) { continue }
-        $found = @(Find-PoolVm $Candidates[$i])
+        $found = @()
+        try { $found = @(Find-PoolVm $Candidates[$i]) } catch { Say "queue: how many processors $($Candidates[$i]) has is not known: $($_.Exception.Message)" }
         if ($found.Count -ne 1) { continue }
         $processors[$Candidates[$i]] = [int]$found[0].ProcessorCount
     }
@@ -1599,10 +1640,11 @@ function Write-History([string] $Line) {
 }
 
 # The one place a VM is looked up: a member of the build pool, by name, refused before Hyper-V is
-# asked when it is no build VM, and checked again on what Hyper-V returns.
+# asked when it is no build VM, and checked again on what Hyper-V returns. Throws when Hyper-V does not
+# answer, or has none of the name (2026-12-28; TestbedPool.ps1's Invoke-TestbedQuestion says why).
 function Find-PoolVm([string] $Name) {
     if (-not (Test-IsBuildVmName $Name)) { throw "'$Name' is not a build VM of the pool ($($BuildVmPool -join ', ')). Refusing to look it up." }
-    return @(Get-VM -Name $Name -ErrorAction SilentlyContinue | Where-Object { Test-IsBuildVmName $_.Name })
+    return @(Invoke-TestbedQuestion { Get-VM -Name $Name -ErrorAction Stop } | Where-Object { Test-IsBuildVmName $_.Name })
 }
 
 function Get-BuildVm {
@@ -1639,7 +1681,7 @@ function Get-BuildVmState {
 }
 
 function Get-BaseCheckpoint {
-    $found = @(Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $BaseCheckpointName })
+    $found = @(Invoke-TestbedQuestion { Get-VMSnapshot -VM $vm -ErrorAction Stop } | Where-Object { $_.Name -eq $BaseCheckpointName })
     if ($found.Count -ne 1) { throw "'$BuildVmName' has $($found.Count) checkpoint(s) named '$BaseCheckpointName', not one. Testbed/README.md section 1c takes it." }
     return $found[0]
 }

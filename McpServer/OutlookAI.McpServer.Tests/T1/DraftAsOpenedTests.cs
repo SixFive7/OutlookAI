@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -7,8 +6,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// What an update finds in a draft's open document before it writes in it (<see cref="DraftAsOpened"/>), beside what the
-/// stored draft held (<see cref="DraftBefore"/>; question 223, 2026-12-28): what it has to leave there. On a stand-in for
-/// Word's document (<see cref="PlainDocument"/>).
+/// stored draft held (<see cref="DraftBefore"/>; question 223, 2026-12-28): what it has to leave there. On a
+/// <see cref="FakeWordDocument"/>.
 /// </summary>
 public sealed class DraftAsOpenedTests
 {
@@ -16,24 +15,30 @@ public sealed class DraftAsOpenedTests
 
     private static readonly string[] Signatures = { DraftCharacters.Of("J. Voorbeeld") };
 
-    /// <summary>A signature the person moved below the quoted mail: the draft's own text still ends at the first of the two.</summary>
+    /// <summary>A signature in the quoted mail or below it is not the draft's: it is read with what it stands in.</summary>
     [Fact]
-    public void ASignatureBelowTheQuote_IsReadAsWhatItIs()
+    public void ASignatureBelowTheQuotesStart_IsNoneOfTheDrafts()
     {
-        PlainDocument document = new("Mine\rQuoted\rSig\rmore\r");
-        document.Marks[ComposeDocument.OriginalBookmark] = (5, 11);
-        document.Marks[ComposeDocument.SignatureBookmark] = (12, 15);
+        FakeWordDocument document = FakeWordDocument.Draft("Mine|Quoted|Sig|more");
+        Mark(document, ComposeDocument.OriginalBookmark, 5, 11);
+        Mark(document, ComposeDocument.SignatureBookmark, 12, 15);
 
         DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
+        Assert.Equal(("Mine\r", null, string.Empty), (opened.Text, opened.Signature, opened.BelowSignature));
+        Assert.Equal(("Quoted", "\rSig\rmore\r"), (opened.Quote, opened.BelowQuote));
 
-        Assert.Equal(("Mine\r", "Sig", string.Empty, "Quoted"), (opened.Text, opened.Signature, opened.BelowSignature, opened.Quote));
-        Assert.Equal((true, "\rSig\rmore\r"), (opened.SignatureBelowQuote, opened.BelowQuote));
-
-        // One in the quoted mail's own mark is no part of the quoted mail.
-        document.Marks[ComposeDocument.OriginalBookmark] = (5, 21);
+        Mark(document, ComposeDocument.OriginalBookmark, 5, 21);
         opened = DraftAsOpened.Read(document, onScreen: true);
-        Assert.Equal(("Mine\r", "Sig", "Quoted\r", "Sig\rmore\r"), (opened.Text, opened.Signature, opened.Quote, opened.BelowQuote));
+        Assert.Equal(("Mine\r", null, "Quoted\rSig\rmore\r", string.Empty), (opened.Text, opened.Signature, opened.Quote, opened.BelowQuote));
+
+        // One that starts where the quoted mail does was put there by OutlookAI, until version 3.1.0.325.
+        Mark(document, ComposeDocument.SignatureBookmark, 5, 11);
+        opened = DraftAsOpened.Read(document, onScreen: true);
+        Assert.Equal(("Mine\r", "Quoted", string.Empty), (opened.Text, opened.Signature, opened.BelowSignature));
     }
+
+    private static void Mark(FakeWordDocument document, string name, int start, int end) =>
+        _ = document.Bookmarks.Add(name, document.Range(start, end));
 
     /// <summary>What the stored draft has and its editor does not show is about to be written over: that is refused before it happens.</summary>
     [Fact]
@@ -59,23 +64,6 @@ public sealed class DraftAsOpenedTests
         Assert.Null(plain.NotShownIn(all));
         Assert.Equal("signature", plain.NotShownIn(noSignature));
         Assert.Equal("quoted mail", plain.NotShownIn(nothing));
-    }
-
-    /// <summary>What decides whether an update that failed may leave the person's window open.</summary>
-    [Fact]
-    public void AWindowWhoseTextWasNotTouched_IsStillAsItWas()
-    {
-        PlainDocument document = new("Typed.\r\rJ. Voorbeeld\r") { Refuses = () => new COMException("no", unchecked((int)0x800A1759)) };
-        _ = UnmarkedSignature.Mark(document, Signatures);
-        DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
-
-        Assert.True(opened.IsStillIn(document));
-        Assert.False(ComposeDocument.RemoveSignature(document).Ok);
-        Assert.True(opened.IsStillIn(document));
-
-        document.Refuses = null;
-        _ = ComposeDocument.WriteDraftText(document, "New.", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
-        Assert.False(opened.IsStillIn(document));
     }
 
     [Fact]
@@ -138,9 +126,7 @@ public sealed class DraftAsOpenedTests
         Assert.Null(before.OwnText);
         Assert.Equal(text, before.Everything);
 
-        PlainDocument document = new(text.Replace("\r\n", "\r", StringComparison.Ordinal));
-        document.Marks[ComposeDocument.SignatureBookmark] = (12, 21);
-        document.Marks[ComposeDocument.OriginalBookmark] = (23, 30);
+        FakeWordDocument document = FakeWordDocument.Draft("On Monday.||", "A. Nother||", "Quoted");
         DraftExpectation asked = DraftExpectation.OfAnUpdate("ONTUESDAY", signaturePutIn: false, signatureTakenOut: false, before, DraftAsOpened.Read(document, onScreen: false));
         Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "On Tuesday.\r\n\r\nA. Nother\r\n\r\nQuoted\r\n" }));
         Assert.Equal(new[] { "text" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = text }));
@@ -148,42 +134,40 @@ public sealed class DraftAsOpenedTests
         Assert.Equal(new[] { "quoted mail" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "On Tuesday.\r\n\r\nA. Nother\r\n" }));
     }
 
-    /// <summary>In rich text the parts are told by their words, wherever the person put them.</summary>
+    /// <summary>In rich text the parts are told by their words.</summary>
     [Fact]
-    public void ARichTextDraft_IsRight_WhereverItsSignatureStands()
+    public void ARichTextDraft_IsRight_WhateverStandsInIt()
     {
-        // Below the quoted mail: another signature in its place, and then a new text.
+        // The sender's own signature, marked in the mail he wrote: another signature above it, and then a new text.
         DraftBefore before = new(null, "S", html: null, plainText: "Mine\r\nQuoted\r\nSig\r\n", format: 3, Signatures);
-        PlainDocument document = new("Mine\rQuoted\rSig\r");
-        document.Marks[ComposeDocument.OriginalBookmark] = (5, 11);
-        document.Marks[ComposeDocument.SignatureBookmark] = (12, 15);
+        FakeWordDocument document = FakeWordDocument.Draft("Mine|Quoted|", "Sig");
+        Mark(document, ComposeDocument.OriginalBookmark, 5, 16);
         DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: false);
         DraftExpectation asked = DraftExpectation.OfAnUpdate(newText: null, signaturePutIn: true, signatureTakenOut: false, before, opened);
-        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "Mine\r\nQuoted\r\nAnother\r\n" }));
-        Assert.Equal(new[] { "quoted mail" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "Mine\r\nAnother\r\n" }));
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "Mine\r\nAnother\r\nQuoted\r\nSig\r\n" }));
+        Assert.Equal(new[] { "quoted mail" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "Mine\r\nQuoted\r\nAnother\r\n" }));
         asked = DraftExpectation.OfAnUpdate("NEW", signaturePutIn: false, signatureTakenOut: false, before, opened);
         Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\nQuoted\r\nSig\r\n" }));
         Assert.Equal(new[] { "text" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\nMine\r\nQuoted\r\nSig\r\n" }));
 
         // A picture alone, with a line of the person's own below it.
         before = new(null, "S", html: null, plainText: "Mine\r\n \r\nP.S. Bye\r\n", format: 3, Signatures);
-        document = new("Mine\r/\rP.S. Bye\r");
-        document.Marks[ComposeDocument.SignatureBookmark] = (5, 6);
+        document = FakeWordDocument.Draft("Mine|{P}|P.S. Bye");
+        Mark(document, ComposeDocument.SignatureBookmark, 5, 6);
         asked = DraftExpectation.OfAnUpdate("NEW", signaturePutIn: false, signatureTakenOut: false, before, DraftAsOpened.Read(document, onScreen: false));
         Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\n \r\nP.S. Bye\r\n" }));
         Assert.Equal(new[] { "text" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\nMine\r\n \r\nP.S. Bye\r\n" }));
 
         // The smiley Outlook makes of ":)": a character of a symbol font to Word, the letter in its place to who reads the text.
         before = new(null, "S", html: null, plainText: "Mine\r\nQuoted J\r\n", format: 3, Signatures);
-        document = new("Mine\rQuoted \uF04A\r");
-        document.Marks[ComposeDocument.OriginalBookmark] = (5, 14);
+        document = FakeWordDocument.Draft("Mine|", null, "Quoted \uF04A");
         asked = DraftExpectation.OfAnUpdate("NEW", signaturePutIn: false, signatureTakenOut: false, before, DraftAsOpened.Read(document, onScreen: false));
         Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\nQuoted J\r\n" }));
     }
 
     private static DraftAsOpened Opened(string text, bool onScreen)
     {
-        PlainDocument document = new(text.Replace("\r\n", "\r", StringComparison.Ordinal));
+        FakeWordDocument document = FakeWordDocument.Draft(text[..^2].Replace("\r\n", "|", StringComparison.Ordinal)); // its last line end is Word's own
         _ = UnmarkedQuote.MarkFromItsHeader(document);
         _ = UnmarkedSignature.Mark(document, Signatures);
         return DraftAsOpened.Read(document, onScreen);

@@ -3,14 +3,19 @@ using System;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The quoted mail in a compose document Outlook marked none in (question 223, 2026-12-28).
+    /// The quoted mail in a compose document Outlook marked none in.
     /// <para>
     /// In an HTML reply or forward Outlook puts the hidden bookmark <c>_MailOriginal</c> over the quoted mail, and
     /// <see cref="ComposeDocument"/> keeps everything from there on. A reply to a PLAIN-TEXT mail has no such bookmark, and
-    /// plain text could not store one, so the whole document counted as the draft: until this class the new text took the
-    /// place of the quoted mail, wherever no signature stood between the two. It finds where the quote begins and
+    /// plain text could not store one, so the whole document counted as the draft: the new text took the place of the
+    /// quoted mail wherever no signature stood between the two. This finds where the quote begins and
     /// puts the bookmark there, in the open document; every member of <see cref="ComposeDocument"/> then treats that draft
-    /// as it treats an HTML one. Nothing of it is stored: the next one to open the draft marks it again.
+    /// as it treats an HTML one. Plain text stores none of it. In a saved draft only for plain text and rich text: in an HTML
+    /// one Outlook marks the quote itself, and a mark of ours would be stored with the mail.
+    /// </para>
+    /// <para>
+    /// The quoted mail may have been written in Outlook too, and Outlook sends both of its hidden marks along with an HTML
+    /// mail. In a reply Outlook has just made, <see cref="MarkWhatIsThere"/> takes neither for the draft's own.
     /// </para>
     /// </summary>
     public static class UnmarkedQuote
@@ -23,26 +28,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The hyphens Outlook puts on either side of its caption, with no space between.</summary>
         private const int CaptionHyphens = 5;
-
-        /// <summary>
-        /// For a draft Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>: what it holds already is
-        /// the quote - whatever its form, a prefix before every line included - so the bookmark goes over all of it, from
-        /// the first line with text on, below a signature Outlook put in itself. True when it was put; false when the
-        /// document has the bookmark already or holds no text.
-        /// </summary>
-        public static bool MarkWhatIsThere(object document)
-        {
-            return Mark(document, (text, from) => FirstText(text, from));
-        }
-
-        /// <summary>
-        /// For a saved draft in a format that stores no bookmarks: the quote begins at the line Outlook puts above it
-        /// (<see cref="FindHeader"/>). True when the bookmark was put; false when the document has it already or no such line.
-        /// </summary>
-        public static bool MarkFromItsHeader(object document)
-        {
-            return Mark(document, (text, _) => FindHeader(text));
-        }
 
         /// <summary>
         /// Where Outlook's own line above a quoted plain-text mail starts in <paramref name="text"/>, or -1. The line is a
@@ -73,34 +58,145 @@ namespace OutlookAI.Core.AddIn
             return -1;
         }
 
-        /// <summary>The start of the first line with text on it at or after <paramref name="from"/>, or -1.</summary>
-        internal static int FirstText(string? text, int from)
+        /// <summary>
+        /// For a draft Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>, before anything is written
+        /// in it: what it holds is the quoted mail, whatever stands above that and in whatever language, so the bookmark goes
+        /// over all of it from the first paragraph with text on. Never for a new mail, whose template is no quote. A signature
+        /// Outlook put in above the quote itself stays out of it. In a draft of any format: where Outlook marked the quote
+        /// itself, that mark stays unless text of the quoted mail stands above it, for then it came along with that mail.
+        /// True when the bookmark was put; false when it was there already or the document holds no text.
+        /// </summary>
+        public static bool MarkWhatIsThere(object document)
         {
-            if (text == null)
+            return Mark(document, (bookmarks, marked) =>
             {
-                return -1;
-            }
-
-            int lineStart = Math.Max(0, from);
-            while (lineStart < text.Length)
-            {
-                int lineEnd = EndOfLine(text, lineStart);
-                if (!QuoteSlotRules.IsBlankParagraphText(text.Substring(lineStart, lineEnd - lineStart)))
-                {
-                    return lineStart;
-                }
-
-                lineStart = lineEnd + 1;
-            }
-
-            return -1;
+                (int start, int end) = FirstText(document, BelowOutlooksSignature(document, bookmarks));
+                return marked >= 0 && marked < end ? -1 : start;
+            });
         }
 
-        private static bool Mark(object document, Func<string, int, int> findStart)
+        /// <summary>
+        /// For a draft that may hold a person's own text: the quote begins at the line Outlook puts above it
+        /// (<see cref="FindHeader"/>). True when the bookmark was put; false when the document has it already or no such line.
+        /// </summary>
+        public static bool MarkFromItsHeader(object document)
+        {
+            return Mark(document, (_, marked) => marked >= 0 ? -1 : HeaderIn(document));
+        }
+
+        /// <summary>
+        /// The end of the signature Outlook put in above the quote and marked, else 0. A signature's mark with text above it
+        /// came along with the quoted mail and is its sender's: that mark goes and its text stays, so that nothing written
+        /// above "the signature" takes the place of what the sender wrote above his.
+        /// </summary>
+        private static int BelowOutlooksSignature(object document, object bookmarks)
+        {
+            dynamic bm = (dynamic)bookmarks;
+            if (!(bool)bm.Exists(ComposeDocument.SignatureBookmark))
+            {
+                return 0;
+            }
+
+            (int start, int end) = ComposeDocument.BookmarkSpan(bookmarks, ComposeDocument.SignatureBookmark);
+            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(TextBetween(document, 0, start)))
+            {
+                return end;
+            }
+
+            object? mark = null;
+            try
+            {
+                mark = bm.Item(ComposeDocument.SignatureBookmark);
+                ((dynamic)mark!).Delete();
+            }
+            finally
+            {
+                ComObjects.Release(mark);
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// The first paragraph with text at or after <paramref name="from"/>, or (-1, -1). Asked of Word paragraph by
+        /// paragraph: a link above it takes positions its text does not show, so a place in the text is not one in the document.
+        /// </summary>
+        private static (int Start, int End) FirstText(object document, int from)
+        {
+            dynamic doc = document;
+            object? rest = null;
+            object? paragraphs = null;
+            try
+            {
+                rest = doc.Range(from, ComposeDocument.GetDocumentEnd(document));
+                paragraphs = ((dynamic)rest!).Paragraphs;
+                int count = (int)((dynamic)paragraphs!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    (int start, int end) = ParagraphSpan(paragraphs, i);
+                    start = Math.Max(start, from);
+                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(TextBetween(document, start, end)))
+                    {
+                        return (start, end);
+                    }
+                }
+
+                return (-1, -1);
+            }
+            finally
+            {
+                ComObjects.Release(paragraphs);
+                ComObjects.Release(rest);
+            }
+        }
+
+        private static (int Start, int End) ParagraphSpan(object paragraphs, int index)
+        {
+            object? paragraph = null;
+            object? range = null;
+            try
+            {
+                paragraph = ((dynamic)paragraphs).Item(index);
+                range = ((dynamic)paragraph!).Range;
+                return ((int)((dynamic)range!).Start, (int)((dynamic)range).End);
+            }
+            finally
+            {
+                ComObjects.Release(range);
+                ComObjects.Release(paragraph);
+            }
+        }
+
+        private static string TextBetween(object document, int start, int end)
+        {
+            dynamic doc = document;
+            object? range = null;
+            try
+            {
+                range = doc.Range(start, end);
+                return (string?)((dynamic)range!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(range);
+            }
+        }
+
+        private static int HeaderIn(object document)
+        {
+            string text = ComposeDocument.ReadWholeText(document);
+            int found = FindHeader(text);
+            return found < 0 ? found : PositionOf(document, text, found);
+        }
+
+        /// <summary>
+        /// Puts the bookmark from where <paramref name="findStart"/> says to the end, unless that is below 0. It is given the
+        /// document's bookmarks and where the bookmark starts now, -1 when there is none.
+        /// </summary>
+        private static bool Mark(object document, Func<object, int, int> findStart)
         {
             dynamic doc = document;
             object? bookmarks = null;
-            object? content = null;
             object? quote = null;
             object? mark = null;
             try
@@ -110,23 +206,15 @@ namespace OutlookAI.Core.AddIn
 
                 // Outlook's marks are hidden bookmarks, invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                if ((bool)bm.Exists(ComposeDocument.OriginalBookmark))
+                int marked = (bool)bm.Exists(ComposeDocument.OriginalBookmark)
+                    ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.OriginalBookmark).Start
+                    : -1;
+                int start = findStart(bookmarks!, marked);
+                if (start < 0)
                 {
                     return false;
                 }
 
-                content = doc.Content;
-                string text = (string?)((dynamic)content!).Text ?? string.Empty;
-                int from = (bool)bm.Exists(ComposeDocument.SignatureBookmark)
-                    ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.SignatureBookmark).End
-                    : 0;
-                int found = findStart(text, from);
-                if (found < 0)
-                {
-                    return false;
-                }
-
-                int start = PositionOf(document, text, found);
                 quote = doc.Range(start, ComposeDocument.GetDocumentEnd(document));
                 mark = bm.Add(ComposeDocument.OriginalBookmark, quote);
                 return true;
@@ -135,7 +223,6 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(mark);
                 ComObjects.Release(quote);
-                ComObjects.Release(content);
                 ComObjects.Release(bookmarks);
             }
         }
@@ -182,7 +269,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        internal static int EndOfLine(string text, int start)
+        private static int EndOfLine(string text, int start)
         {
             int end = text.IndexOfAny(LineEnds, start);
             return end < 0 ? text.Length : end;

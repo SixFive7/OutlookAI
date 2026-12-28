@@ -25,9 +25,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The text of the signature the draft had and had to keep; null when it had none, or gets another.</summary>
         internal string? SignatureText { get; set; }
 
-        /// <summary>True when the signature stands below the start of the quoted mail, where the person moved it.</summary>
-        internal bool SignatureBelowQuote { get; set; }
-
         /// <summary>The text between the signature and the quoted mail, or the end, which stays there; null when there is none.</summary>
         internal string? BelowSignature { get; set; }
 
@@ -81,7 +78,6 @@ namespace OutlookAI.Core.Com
                 KeptTextMayHaveMore = opened.OnScreen || before.OwnText == null,
                 Signature = signaturePutIn || (keepsSignature && before.Html != null),
                 SignatureText = keepsSignature ? opened.Signature : null,
-                SignatureBelowQuote = opened.SignatureBelowQuote,
                 BelowSignature = !signatureTakenOut && HoldsSomething(opened.BelowSignature) ? opened.BelowSignature : null,
                 Quote = opened.Quote,
                 MoreBelowQuote = HoldsSomething(opened.BelowQuote),
@@ -179,7 +175,7 @@ namespace OutlookAI.Core.Com
                 different.Add(DraftPart.Text);
             }
 
-            if (signature && !(asked.SignatureBelowQuote ? html.Signature : html.SignatureFirst))
+            if (signature && !html.Signature)
             {
                 different.Add(DraftPart.Signature);
             }
@@ -241,7 +237,7 @@ namespace OutlookAI.Core.Com
 
             // What stood below the text - the signature, or else what is below that, or else the quote - begins where the text
             // ends: anything else there was not asked for.
-            IEnumerable<string> next = keptSignature && !asked.SignatureBelowQuote ? signatures
+            IEnumerable<string> next = keptSignature ? signatures
                 : belowSignature[0].Length > 0 ? belowSignature
                 : quoted.Select(q => q.Substring(0, Math.Min(QuoteCharactersCompared, q.Length)));
             if (endKnown && below && !asked.Signature && different.Count == 0
