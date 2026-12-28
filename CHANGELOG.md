@@ -1600,44 +1600,44 @@ published under the MIT License and stay under it.
 ### Changed
 
 - 💥 **A search finds every mail that matches, or it refuses and says why.**
-  v3.1.0.325 always gave an answer. A mail the Windows index did not have was missing from it, with
-  a warning beside the hits in some cases and without a word in others. A search now compares, for
-  every folder it covers, the number of mails Outlook has with the number in the Windows index,
-  together with the new mail it reads from Outlook itself, and it looks at the index's numbers once
-  more after the search. Only when all of them come out does it answer. Otherwise it gives no hits:
-  it says which mailbox and folder are not complete, how many mails are missing, what is wrong, and
-  what helps, with the repair ready for `fix_search`, which starts nothing without your yes. So it
-  refuses while Windows Search is off, paused, stuck or still taking mail in, while Outlook does not
-  answer, for a mail Windows Search cannot read, for a mailbox the index does not hold, and for an
-  account of which only the last months are on this PC. An IMAP or Outlook.com mailbox is always
-  refused, because Outlook does not say how much of one is on the PC; v3.1.0.325 searched what was
-  there. Such a mailbox can be left out of searches, and every answer then names it. A search that
-  matches more entries than it can go through, 5,000, is refused too when too many of them are no
-  hits; a folder, a period or one more word helps. Drafts are read from Outlook itself, so a draft
-  made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
-  nor are those of another Outlook profile, and a mailbox opened or a folder made a minute ago takes
-  part at once. The fields that said an answer was incomplete are gone, because no such answer is
-  given any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
-  `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. What is compared is how many
-  mails there are, not the words in them: Windows can file an attachment without its text, and no
-  number shows that. Some things come with a sentence beside the answer and not with a refusal. Of
-  mail that waits in the Outbox only the subject, the names and the beginning of the text are read,
-  since opening it could stop it from being sent. The text of attachments is not read in mail that
-  came in seconds ago. A draft that could not be read whole is searched as Windows Search last read
-  it. The folder "Not searchable" is left out, and so is Outlook's own folder "Sync Issues", its
-  logs and copies of conflicts, which only a search of that folder covers. And of an account that is
-  new on this PC, or was just set to keep all its mail, the answer says for three days that Outlook
-  may still be fetching older mail. Every search asks Outlook anew: v3.1.0.325 used what its check
-  for new mail had read again for ten seconds, and a mail that came in between two searches could be
-  missing. A search over everything asks Outlook for the number of every folder, which takes 2 to 3
-  seconds for 320 folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or
-  `store_id` counts those folders alone. Unless you name a folder, new mail is read from the Inbox,
-  Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so for some 20 seconds after a rule
-  files mail elsewhere a search can refuse, because Windows Search needs that time. A folder of more
-  than 10,000 mails whose numbers do not tell whether a mail is missing is compared beside the
-  searches, in steps of a second, and the refusal says when to ask again. This is the maintainer's
-  decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
-  answer".
+  v3.1.0.325 gave its hits also when the Windows index did not have every mail, with a warning
+  beside them in some cases and without a word in others. A search now compares, for every folder it
+  covers, the number of mails Outlook has with the number in the Windows index, together with the
+  new mail it reads from Outlook itself, and it looks at the index's numbers once more after the
+  search. Only when all of them come out does it answer. Otherwise it gives no hits: it says which
+  mailbox and folder are not complete, how many mails are missing, what is wrong, and what helps,
+  with the repair ready for `fix_search`, which starts nothing without your yes. So it refuses while
+  Windows Search is off, paused, stuck or still taking mail in, while Outlook does not answer, for a
+  mail Windows Search cannot read, for an account of which only the last months are on this PC, and
+  for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local index" and
+  listed the mailboxes it did know. An IMAP or Outlook.com mailbox is always refused, because
+  Outlook does not say how much of one is on the PC; v3.1.0.325 searched what was there. Such a
+  mailbox can be left out of searches, and every answer then names it. A search that matches more
+  entries than it can go through, 5,000, is refused too when too many of them are no hits; a folder,
+  a period or one more word helps. Drafts are read from Outlook itself, so a draft made a second ago
+  is found and a sent one is not. Entries of mail that is gone are no longer hits, nor are those of
+  another Outlook profile, and a mailbox opened or a folder made a minute ago takes part at once.
+  The fields that said an answer was incomplete are gone, because no such answer is given any more:
+  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
+  `depthLimitReached` and `timeBudgetExceeded`. What is compared is how many mails there are, not
+  the words in them: Windows can file an attachment without its text, and no number shows that. Some
+  things come with a sentence beside the answer and not with a refusal. Of mail that waits in the
+  Outbox only the subject, the names and the beginning of the text are read, since opening it could
+  stop it from being sent. The text of attachments is not read in mail that came in seconds ago. A
+  draft that could not be read whole is searched as Windows Search last read it. The folder "Not
+  searchable" is left out, and so is Outlook's own folder "Sync Issues", its logs and copies of
+  conflicts, which only a search of that folder covers. And of an account that is new on this PC, or
+  was just set to keep all its mail, the answer says for three days that Outlook may still be
+  fetching older mail. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
+  had read for ten seconds, and a mail that came in between two searches could be missing. A search
+  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
+  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
+  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
+  Deleted Items, Junk Email, Drafts and the Outbox, so for some 20 seconds after a rule files mail
+  elsewhere a search can refuse, because Windows Search needs that time. A folder of more than
+  10,000 mails whose numbers do not tell whether a mail is missing is compared beside the searches,
+  in steps of a second, and the refusal says when to ask again. This is the maintainer's decision
+  260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an answer".
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
