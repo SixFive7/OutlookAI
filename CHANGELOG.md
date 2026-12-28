@@ -3090,8 +3090,7 @@ published under the MIT License and stay under it.
   that button when the request is done, unless you went on in the mail; before, it was left on a
   button that was off. The box you type your instruction in has a name for a screen reader. The tip
   of a quick button, which is its whole prompt, is broken into lines and stays for half a minute,
-  where it was one line across the screen for five seconds. The message behind "update error" stays
-  in front of Outlook, and says that it is about an update. The copy of the debug log says that it
+  where it was one line across the screen for five seconds. The copy of the debug log says that it
   worked, and no longer ends in an error window when another program holds the clipboard.
 
 - 🐛 **The AI pane shows an `&` where there is one.**
