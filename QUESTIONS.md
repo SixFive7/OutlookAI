@@ -310,6 +310,26 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-28, evening - questions 284 to 287: each search held back once, Claude and the mail's title, IMAP mailboxes
+
+**The maintainer's words:** *"284 drop the minute. one refusal resetted imemdiately on any call directly after it other than the call the
+agrees for the same search. good plan? Is that what browserai does also? / 285 same logic as the drafts buttons. new draft creates a new
+title without reading the previous one to not poison the llm context. edit drafts does read the previous one so it can possibly adjust it.
+Both get the title as set by the reply. Otherwise the title would always change on replies and forwards where email etiquette would ask for
+it to stay the same. Giving the agent the original as set by outlook helps it to determine if it is even desired to change it. Mostly to
+keep it the same on forwards or replies, unless it is a reply to emails that have no title (that happens people do send title less emails
+and that sucks). Good plan? What would you improve? / 286c / 287\*"*
+
+- **A search without a connection: 284.** Each search is held back once, and the same search again is answered, with the time up to which the PC holds
+  the mail in front. No minute. On his behalf, told to him: every search that was held back is remembered, not only the last one, because an AI sends
+  several at once and would otherwise be refused without end; and the next page of a search that was answered is the same search.
+- **IMAP and Outlook.com mailboxes: 287 (a).** The same rule, with the sentence that older mail can still be on the server only. Not chosen: no search
+  of them, or an answer at once.
+- **Claude and the title of a mail in the pane: 285, his own plan** (GitHub issue 1). Both buttons give Claude the title that Outlook set; New draft
+  does not give what Claude wrote before, Edit draft gives the title as it is now. A reply or forward keeps its title unless it has none. On his
+  behalf, told to him: a title that the person typed is an instruction and stays, and the status line says when Claude changed the title.
+- **286 (c):** the test machines keep to 16 of the 32 processors, at night too.
+
 ### 2026-12-28, later that afternoon - questions 275 to 277, 282 and 283: held back once in place of a hard refusal, and the go for the history
 
 **The maintainer's words, 15:43:** *"275 a refusal with the reason and an instruction to ask again within one minute to get data up to the
