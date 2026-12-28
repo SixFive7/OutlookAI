@@ -302,14 +302,30 @@ public sealed class OutlookAvailabilityLiveTests
             // "TELL THE USER" is the alarm the not-run case raises, and it stays pinned
             // there. A partial sweep does not shout: its advice names the specific hole,
             // what is missing because of it and how to close it, which is more actionable
-            // than an alarm - so what is required of it is that it says something at all.
+            // than an alarm - so what is required of it is that every hole it reports has
+            // its sentence. A hole in the sweep opens with "Freshness sweep"; a mailbox the
+            // index does not hold is a hole in the INDEX and says that, to the user, before
+            // anything else (question 260). Both test guests hold one, so until 2026-12-26 this
+            // passed on the old wording of that one sentence alone.
             if (freshness == "index-only")
             {
                 Assert.Contains("TELL THE USER", joined, StringComparison.Ordinal);
             }
             else
             {
-                Assert.Contains("Freshness sweep", joined, StringComparison.Ordinal);
+                string[] holes = payload.GetProperty("sweep").GetProperty("coverageGaps")
+                    .EnumerateArray().Select(gap => gap.GetString()!).ToArray();
+                _output.WriteLine("coverage gaps: " + string.Join(", ", holes));
+                Assert.NotEmpty(holes);
+                if (holes.Contains(FreshMerge.GapNoIndexFrontier))
+                {
+                    Assert.StartsWith("NOT IN THE SEARCH INDEX - TELL THE USER:", advice[0].GetString(), StringComparison.Ordinal);
+                }
+
+                if (holes.Any(hole => hole != FreshMerge.GapNoIndexFrontier))
+                {
+                    Assert.Contains("Freshness sweep", joined, StringComparison.Ordinal);
+                }
             }
         }
     }

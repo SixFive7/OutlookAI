@@ -69,7 +69,7 @@ public sealed record CorpusPlanOptions(string CorpusId, long Seed, DateTime Anch
 
     /// <summary>
     /// Default age mixture. The first three bands are cut exactly at the 1-day, 7-day and
-    /// 60-day marks the freshness sweep and the exhaustive scan are measured on, so the
+    /// 60-day marks the freshness sweep is measured on, so the
     /// expected selection of each window is a band count rather than an estimate.
     /// </summary>
     public static IReadOnlyList<CorpusDateBand> DefaultDateBands { get; } = new[]

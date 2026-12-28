@@ -327,7 +327,25 @@ public sealed class LiveDisconnectRecoveryTests
             "the Explorer window we posted WM_CLOSE to has gone",
             () => WindowProbe.VisibleOutlookWindows().Count == 0,
             TimeSpan.FromSeconds(30));
-        Thread.Sleep(3000); // well past the measured ~1-2 s forced-shutdown window
+
+        // Whether Outlook quits is what Outlook SAYS - its quit event, or the end of its process, which drops the
+        // session - and not whether its process is still in the list a moment later: it says so first and ends after.
+        // Until 2026-12-28 the process list was read after a fixed 3 s. On 2026-12-26, on a busy host
+        // (OutlookAI-Indexed3), Outlook had said it quit and was still ending then; it was taken for one that stays,
+        // the call to close its hidden Explorers found it gone and started a NEW Outlook (D17), and the waits below
+        // waited 45 s for that one to exit. So: its word first, then its exit.
+        bool quits = clock.TryWaitUntil(
+            "Outlook to say that it quits, now that its last window is closed",
+            () => !independentGateway.IsConnected,
+            TimeSpan.FromSeconds(15)); // measured ~1-2 s
+        if (quits)
+        {
+            clock.WaitUntil(
+                "the OUTLOOK.EXE that said it quits to have ended",
+                () => !LiveOutlookRestart.OutlookProcessIds().Any(closingOutlook.Contains),
+                TimeSpan.FromSeconds(120));
+        }
+
         bool survived = Process.GetProcessesByName("OUTLOOK").Length > 0;
         if (survived)
         {
@@ -336,7 +354,7 @@ public sealed class LiveDisconnectRecoveryTests
             // disconnect scenario below cannot be staged.
             _output.WriteLine(
                 "Outlook survived losing its last window and is headless again "
-                + $"(session IsConnected={independentGateway.IsConnected} - passive flag, healed on the next call; "
+                + $"(session IsConnected={independentGateway.IsConnected}; "
                 + $"Explorers before the close: {explorersBeforeClose?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unreadable"})");
             int closedExplorers = clock.Step(
                 "close the hidden Explorers so Outlook can exit",

@@ -8,8 +8,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The order the caller asked for has to survive the MERGE, not just the query.
 /// <para>
 /// <c>search</c> asks the index provider for an <c>ORDER BY</c>, but that only decides which
-/// rows come back. What the caller receives is index hits plus freshness-sweep hits (or, on
-/// the exhaustive tier, a COM walk), and that combined list is re-sorted afterwards. Until
+/// rows come back. What the caller receives is index hits plus freshness-sweep hits, and that combined list is re-sorted afterwards. Until
 /// 2026-08-18 the re-sort was unconditionally by received date, so a size-ordered search was
 /// silently reordered one layer above the query that had honoured it: the SQL asked for the
 /// biggest mail, the answer came back newest-first, and nothing anywhere said so.

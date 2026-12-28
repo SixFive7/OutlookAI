@@ -106,7 +106,7 @@
 
 .PARAMETER TimeoutSeconds
     How long to wait for exit.txt. Generous by default: a corpus build is ~13 minutes and a
-    600 s exhaustive scan is a legal outcome, not a hang.
+    600 s check of recent mail is a legal outcome, not a hang.
 
 .PARAMETER ExpectedUser
     The account the guest guard accepts - who may REGISTER the task, not who it runs as (that is

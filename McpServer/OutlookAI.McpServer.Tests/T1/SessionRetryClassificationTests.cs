@@ -94,7 +94,6 @@ public sealed class SessionRetryClassificationTests
     /// </summary>
     [Theory]
     [InlineData(nameof(IOutlookSession.SweepFoldersNewerThan), true)]
-    [InlineData(nameof(IOutlookSession.ExhaustiveScan), true)]
     [InlineData(nameof(IOutlookSession.TryReadItem), true)]
     [InlineData(nameof(IOutlookSession.TrySendDraft), false)]
     [InlineData(nameof(IOutlookSession.TryUpdateDraft), false)]

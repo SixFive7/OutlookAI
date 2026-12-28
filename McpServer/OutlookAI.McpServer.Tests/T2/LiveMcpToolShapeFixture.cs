@@ -11,8 +11,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>Category=Live</c> while belonging to no collection at all, so xunit gave each its own
 /// implicit one and none of them passed through <see cref="LiveStoreCountTripwire"/>. They
 /// ran against real mailboxes with no per-store census, no health preflight and no
-/// verification: nine live tests, one of which drives Outlook's UI and one of which runs a
-/// full exhaustive scan, entirely outside the safety envelope every other live test is held
+/// verification: nine live tests, one of which drives Outlook's UI, entirely outside the safety envelope every other live test is held
 /// to. A collection with a fixture is the only mechanism xunit offers for "run this before
 /// the first test and after the last", so the fixture exists to be that hook and holds
 /// nothing else.

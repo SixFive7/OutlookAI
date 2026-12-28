@@ -8,13 +8,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live acceptance for soak fix 15 - folder scope across all three tiers.
+/// T2 live acceptance for soak fix 15 - folder scope across both tiers.
 /// <list type="number">
 /// <item><b>THE DELEGATE DEFECT (read-only)</b> - moved to
 /// <see cref="LiveDelegateFolderScopeTests"/> on 2026-10-03 (Q74 B1): those two tests can only run
 /// on the read-only workstation, and this class's collection fixture writes.</item>
 /// <item><b>include_subfolders (hub writes).</b> Recursion and narrowing hold in the
-/// freshness sweep and the exhaustive scan, and the sweep cache keeps the two apart.</item>
+/// freshness sweep, and the sweep cache keeps the two apart.</item>
 /// <item><b>Escaping + the non-silent zero guard.</b> An apostrophe in a folder name is
 /// searchable instead of throwing; a folder path that resolves to nothing says so.</item>
 /// </list>
@@ -150,7 +150,7 @@ public sealed class LiveFolderScopeTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    public void HubSubtree_SweepAndExhaustive_HonorIncludeSubfolders_AndTheCacheKeepsThemApart()
+    public void HubSubtree_TheSweepHonorsIncludeSubfolders_AndTheCacheKeepsThemApart()
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
@@ -164,7 +164,7 @@ public sealed class LiveFolderScopeTests
         try
         {
             // A DRAFT seed keeps this test independent of mail delivery AND of index
-            // latency: both tiers exercised below read Outlook directly.
+            // latency: the sweep reads Outlook directly.
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
                 body: "Folder-scope subtree probe " + probeTerm + " (soak fix 15).", display: false);
@@ -178,27 +178,6 @@ public sealed class LiveFolderScopeTests
             entryId = movedItem.NewEntryId!;
             Assert.Equal(childFolderId, movedItem.ToFolderId);
             _output.WriteLine($"seed filed into '{childFolder}' (made with create_folder, moved by its ID)");
-
-            // --- EXHAUSTIVE tier: recursion is the default, narrowing is explicit.
-            SearchOutcome deepScan = Exhaustive(parentFolder, includeSubfolders: true);
-            Assert.Contains(deepScan.Hits, h => h.Subject == seedSubject);
-            Assert.NotNull(deepScan.Exhaustive);
-            Assert.True(deepScan.Exhaustive!.FoldersScanned >= 2,
-                $"a recursive exhaustive scan must reach the child folder (scanned {deepScan.Exhaustive.FoldersScanned})");
-            Assert.NotNull(deepScan.Scope);
-            Assert.Equal("folder", deepScan.Scope!.Shape);
-
-            SearchOutcome shallowScan = Exhaustive(parentFolder, includeSubfolders: false);
-            Assert.DoesNotContain(shallowScan.Hits, h => h.Subject == seedSubject);
-            Assert.Equal(1, shallowScan.Exhaustive!.FoldersScanned);
-            Assert.Equal("folder_only", shallowScan.Scope!.Shape);
-
-            SearchOutcome childScan = Exhaustive(childFolder, includeSubfolders: false);
-            Assert.Contains(childScan.Hits, h => h.Subject == seedSubject);
-            _output.WriteLine(
-                $"exhaustive: parent+subtree={deepScan.Hits.Count} hit(s) / {deepScan.Exhaustive.FoldersScanned} folders; "
-                + $"parent only={shallowScan.Hits.Count} / {shallowScan.Exhaustive.FoldersScanned}; "
-                + $"child only={childScan.Hits.Count}");
 
             // --- FRESHNESS SWEEP tier, and the cache key (constraint C6). Order matters:
             // the SHALLOW sweep runs FIRST and populates the cache, so if the flag were
@@ -235,6 +214,9 @@ public sealed class LiveFolderScopeTests
             SearchOutcome shallowAgain = FolderSearch(parentFolder, includeSubfolders: false, probeTerm);
             Assert.Equal(1, shallowAgain.Sweep!.FoldersSwept);
             Assert.DoesNotContain(shallowAgain.Hits, h => h.Subject == seedSubject);
+
+            // The child on its own holds the seed: the shallow answers above missed it by scope alone.
+            Assert.Contains(FolderSearch(childFolder, includeSubfolders: false, probeTerm).Hits, h => h.Subject == seedSubject);
 
             _output.WriteLine(
                 $"sweep: shallow folders={shallowSweep.Sweep.FoldersSwept} hits={shallowSweep.Hits.Count}; "
@@ -316,9 +298,6 @@ public sealed class LiveFolderScopeTests
             {
                 _output.WriteLine("the zero-row guard's sentence: " + ZeroRowGuard.Sentence(outcome));
             }
-
-            // Exhaustive too - a different escaping path (DASL, not WS-SQL).
-            Assert.Contains(Exhaustive(folder, includeSubfolders: false).Hits, h => h.Subject == seedSubject);
         }
         finally
         {
@@ -326,6 +305,74 @@ public sealed class LiveFolderScopeTests
         }
 
         AssertHubClean();
+    }
+
+    /// <summary>
+    /// What a search of the hub says about the index, on a guest that indexes the hub and on one that does not.
+    /// An unindexed mailbox cannot be searched in full since the full scan went (question 260): its answer holds
+    /// recent mail alone, and must say so before anything else, name the mailbox, and never read as "no such
+    /// mail" - also when it is empty. On an indexed hub the same search says none of it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail()
+    {
+        LiveOutlookTestMailer.DeleteTestFolders(Hub);
+        bool indexed = _fixture.Settings.IndexedStores.Contains(Hub, StringComparer.OrdinalIgnoreCase);
+        string folder = _fixture.TestFolderName;
+        string probeTerm = "sfxnoindex" + Marker;
+        string seedSubject = _fixture.TaggedSubject("not indexed seed " + probeTerm);
+        string? entryId = null;
+        try
+        {
+            DraftOutcome draft = Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
+                body: "Unindexed mailbox probe " + probeTerm + ".", display: false);
+            entryId = draft.EntryId;
+            MoveItemView moved = Assert.Single(Service.MoveMail(new[] { entryId }, LiveIds.EnsureTestFolder(Service, Hub, folder)).Items);
+            Assert.True(moved.Ok, moved.Error);
+            entryId = moved.NewEntryId!;
+
+            Service.ClearSweepCache();
+            SearchOutcome found = FolderSearch(folder, includeSubfolders: false, probeTerm);
+            Assert.Contains(found.Hits, h => h.Subject == seedSubject);
+            AssertSaysWhetherIndexed(found, indexed, "the search that finds its mail");
+
+            SearchOutcome empty = Service.Search(new SearchRequest
+            {
+                Query = "sfxnosuchword" + Marker,
+                StoreId = LiveIds.StoreId(Service, Hub),
+                Top = 10,
+                SnippetChars = 0,
+            });
+            Assert.Empty(empty.Hits);
+            AssertSaysWhetherIndexed(empty, indexed, "the search that finds nothing");
+        }
+        finally
+        {
+            CleanUp(entryId);
+        }
+
+        AssertHubClean();
+    }
+
+    private void AssertSaysWhetherIndexed(SearchOutcome outcome, bool indexed, string which)
+    {
+        bool saysFirst = outcome.Advice?.FirstOrDefault()?.StartsWith("NOT IN THE SEARCH INDEX", StringComparison.Ordinal) == true;
+        bool flagged = outcome.Index?.StoreNotIndexed == true;
+        bool coded = outcome.Sweep?.CoverageGaps?.Contains(FreshMerge.GapNoIndexFrontier) == true;
+        _output.WriteLine($"{which}: hub indexed here={indexed}; says it first={saysFirst}, index.storeNotIndexed={flagged}, "
+            + $"no_index_frontier={coded}, degraded={outcome.Degraded}, freshness={outcome.Freshness}, hits={outcome.Hits.Count}");
+
+        Assert.Equal(!indexed, flagged);
+        Assert.Equal(!indexed, coded);
+        Assert.Equal(!indexed, saysFirst);
+        if (!indexed)
+        {
+            Assert.True(outcome.Degraded);
+            Assert.Contains(outcome.Sweep!.StoresWithoutIndex!, s => string.Equals(s, Hub, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(MailService.IndexTheStoreRemedy, outcome.Advice![0], StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -474,26 +521,6 @@ public sealed class LiveFolderScopeTests
             StoreId = LiveIds.StoreId(Service, Hub),
             FolderId = LiveIds.FolderId(Service, Hub, folder),
             IncludeSubfolders = includeSubfolders,
-            Top = MailService.SearchTopCap,
-            SnippetChars = 0,
-        });
-    }
-
-    /// <summary>
-    /// A TERM-LESS exhaustive folder scan. Deliberately term-less: the exhaustive tier
-    /// matches terms with ci_phrasematch, which is index-backed, so a termed scan of a
-    /// just-created seed would race the indexer. Without a term the scan enumerates the
-    /// folder through Outlook directly, which is precisely the property under test -
-    /// does the scan REACH this folder.
-    /// </summary>
-    private SearchOutcome Exhaustive(string folder, bool includeSubfolders)
-    {
-        return Service.Search(new SearchRequest
-        {
-            StoreId = LiveIds.StoreId(Service, Hub),
-            FolderId = LiveIds.FolderId(Service, Hub, folder),
-            IncludeSubfolders = includeSubfolders,
-            Exhaustive = true,
             Top = MailService.SearchTopCap,
             SnippetChars = 0,
         });
