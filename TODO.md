@@ -1,13 +1,20 @@
 # TODO
 
-- [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
-  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Two parts are left, on branches of their own: what the index,
-  Outlook's search box and Windows Search's state really do, measured on a test machine; and the refusals, which rest on
-  the check that `outlook_health` reports as `searchCheck`, with the fix that moves unreadable mails to a folder
-  "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
-  get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
-  mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
-  mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
+- [ ] **Search answers or refuses: what nobody has seen or measured yet (Q260 (e), Q270; `QUESTIONS.md` decision log).**
+  The searches, the refusals and `fix_search` are built. Left:
+  (1) a test machine whose index is stopped, stuck, half built, missing a mail or missing a mailbox has to get a refusal
+  each time, and a healthy one answers. (2) The restart of Windows Search has to be seen on a test machine: a service that
+  is off, one that is stuck, the question for administrator rights, a service that depends on it. (3) Whether Outlook
+  fetches the older mail after `keep_all_mail` is not measured, and no way is known to see when it has it all: until then
+  every answer says for three days that older mail may be missing (`OfflinePeriodHistory`). The server's own number of
+  mails per folder would do away with the three days, if Outlook gives it. (4) Windows can file an attachment without its
+  text, and no number shows that; no sign of it in the index is known. (5) "Sync Issues" is left out of a search over a
+  mailbox (`OutlookComSession.LeftOutOfAWholeMailbox`) and the answer says so; if Outlook's own search box finds mail
+  there, it comes in. (6) What a look at a folder found, and since when its two numbers differ, are in one server's memory,
+  so the first search of a new chat refuses for a time over a mailbox with entries of mail that is gone in a folder of more
+  than 10,000 mails. If the index and Outlook say at the first look that a difference is final, `DifferenceWatch` and
+  `WindowsSearchWatch` go; if not, that memory goes where every server reads it. Done when (1) to (3) have been seen on a
+  machine and (4) to (6) are measured or decided.
 
 - [ ] **Before the next release: three things on a clean machine that nobody has seen work.** Left over from the
   clean-machine test of August 2026, handed over 2026-12-26 by the chat that ran it. (1) The updater's own last step on
@@ -587,23 +594,6 @@
   types - the one switch - read the own name for them in `GetStoreDetails`, and delete
   `StoreIndexMatchKind.StoreHash` and `NameRule` with the tests that pin them
   (`T1/StoreIndexMatcherTests`, the "open exception" cases). Delegate rows stay `delegateFolder`.
-
-- [ ] **Decide what an UNSCOPED search does with hits from another Outlook profile's stores (Q99
-  finding).** One Windows user has one search index for all of their Outlook profiles, so a search
-  without `store` returns index hits from every profile - measured on `OutlookAI-Indexed`, where the
-  tier profile's unscoped search returned the corpus store of `CorpusProfile`, under the name
-  `Outlook Data File` that the tier profile's own store also had (`Docs/live-tier-on-the-vm.md`
-  section 8 item 24). Such a hit cannot be opened from the open profile. Unchanged by Q99, and harmless
-  on a one-profile machine. Directions: (1) leave it, and document it; (2) FLAG such hits from the
-  store map (a hit whose store root no store of this profile claimed); (3) DROP them; (4) scope an
-  unscoped search to this profile's roots. Recommended: (2). The Exchange half it waited for is
-  measured (2026-10-03, Q113 (b), on the Exchange test VM): a cached Exchange mailbox is tied by its
-  store hash, input `profileMappingSignature`, so a root the hash did not tie is not this profile's own
-  cached Exchange store. Delegate roots stay `delegateFolder`; a delegate's row is not measured yet. Since
-  2026-11-18 (the stale-copy decision) an unscoped search already leaves out another profile's store
-  when it carries the name of a store of this profile that the index ties by its hash - the decoy of
-  runbook section 8 item 24 - and reports it (`index.storeCopiesLeftOut`); another profile's stores of
-  other names are unchanged.
 
 - [ ] **Measure `/ \ * ?` in an ATTACHMENT's file name in an `/at=` URL (Q99 follow-up, 2026-10-03).**
   Measured: the index does not encode `%` there (`OutlookAI 50% off.txt`, `OutlookAI %2A look-alike.txt`
