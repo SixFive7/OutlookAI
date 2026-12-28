@@ -4360,6 +4360,14 @@ because the clean-up took it away before anything looked; the waits that run pri
 wait now says after 180 s in which folder the mail is, asks Outlook to deliver again, and goes on to ten minutes
 where mail really leaves the machine (`T2/LiveInboxArrival.cs`).
 
+**The call that ends Outlook: never ask Outlook's own store object for all its properties (2026-12-28).** From
+another process, `IMAPIProp::GetProps` with no list of properties, on the MAPI store that `Store.MAPIOBJECT` hands
+over, ended `OUTLOOK.EXE` (16.0.17932) both times it was made, once for each cached mailbox: 0xC0000005, a read
+through a null pointer inside `OUTLOOK.EXE`, called from `OLMAPI32.DLL`; the caller got 0x800706BE after 19 and
+12 s (`20261228-131127-exchange-2dc7002b7a5c`, a measurement on no branch). No mail was lost. The same question
+to a store that the process opened in a MAPI session of its own, on the server, was answered in about 0.1 s.
+Nothing in OutlookAI, its tools or its testbed uses `MAPIOBJECT`.
+
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
 **Why this section exists.** The maintainer's answer of 2026-10-03 to Q130
