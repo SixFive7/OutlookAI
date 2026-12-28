@@ -290,7 +290,6 @@ namespace OutlookAI.Core.Services
 
             // Of several servers that find it searchable at the same moment, the one that takes the mark away says so.
             answer.CameBack.AddRange(leftOut.Back.Where(m => LeftOut.TakeBack(m.StoreEntryId)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase));
-            LookAtTheOthers(standing);
             return answer;
         }
 
