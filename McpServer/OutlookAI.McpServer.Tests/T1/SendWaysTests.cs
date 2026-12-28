@@ -650,7 +650,109 @@ public sealed class SendWaysTests
         return parsed.RootElement.GetProperty("error").Clone();
     }
 
+    // ---------------------------------------------------------------- a draft in Deleted Items (277, 2026-12-28)
+
+    [Fact]
+    public void ThePreview_OfADraftDiscardDraftThrewAway_SaysWhereItLiesWhoPutItThereAndWhen_AndTheCodeSendsIt()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        AuditLog.Append("discard_draft", ("entryId", NewEntryId()), ("newEntryId", draft.EntryId));
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.StartsWith(MailService.SendPreviewWarning, preview.Warning, StringComparison.Ordinal);
+        Assert.Matches(
+            "This draft lies in Deleted Items \\(folder 'Deleted Items'\\): discard_draft put it there at "
+            + "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC\\. "
+            + "Find out why it was thrown away, and tell the user when you ask\\.$",
+            preview.Warning);
+        Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
+        Assert.Equal(1, draft.SendCalls);
+        Assert.DoesNotContain(AuditLinesOf(draft.EntryId), l => l.Contains(" op=send_held_back ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheUsersWords_ForADraftInDeletedItems_AreHeldBackOnce_AndTheSameCallSends()
+    {
+        // No discard_draft line names it, so it was somebody else; and it lies in a folder below Deleted Items.
+        Draft draft = new Draft { ThrownAwayIn = "Old orders" };
+        using MailService service = draft.Service();
+
+        JsonElement error = await ErrorOf(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal("HeldBack", error.GetProperty("type").GetString());
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        Assert.Equal(
+            "Held back once, and the call is valid: the mail was not sent, because the draft lies in Deleted Items (folder "
+            + "'Old orders'), and OutlookAI has no record of putting it there: most probably the user or another program did. "
+            + "Find out why it was thrown away, and ask the user if their words do not clearly mean this mail. "
+            + "If it is right, make exactly the same call again: it goes through.",
+            error.GetProperty("message").GetString());
+        Assert.Equal(0, draft.SendCalls);
+        string line = Assert.Single(AuditLinesOf(draft.EntryId));
+        Assert.Contains(" op=send_held_back ", line, StringComparison.Ordinal);
+        Assert.Contains("reason=\"in_deleted_items\"", line, StringComparison.Ordinal);
+        Assert.Contains("userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
+
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ADraftInDeletedItemsThatChanged_IsHeldBackAgain_AndNewWordsForTheSameMailGoThrough()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        draft.Body += " And one more line.";
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.Equal(0, draft.SendCalls);
+
+        // The user was asked, and answered: their new words are about this mail as it is now.
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: "Yes, send that one after all.").Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ThePreviewOfADraftInDeletedItems_CountsAsTheMomentToThink_SoTheUsersWordsAfterItSend()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+
+        // The code of a draft that changed since is set aside, and nobody was told about the draft as it is now.
+        draft.Subject = "Order 4712";
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, code, userDirection: UserWords));
+
+        service.Send(draft.EntryId);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
     // ---------------------------------------------------------------- the history the repeats read
+
+    [Fact]
+    public void ALogWhoseStartCannotBeRead_StopsNeitherThePreviewNorTheSend_AndSaysNothingOfWhoThrewTheDraftAway()
+    {
+        // Another program holds a lock on the log's first byte: a read fails there, while an append, which needs
+        // only the last byte, goes through. So the call keeps its own record and only the look back is missing.
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        AuditLog.Append("discard_draft", ("entryId", draft.EntryId));
+        using MailService service = draft.Service();
+        using FileStream held = new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        held.Lock(0, 1);
+
+        SendOutcome preview = service.Send(draft.EntryId);
+        Assert.Equal("confirmation_required", preview.Status);
+        Assert.Contains(
+            "This draft lies in Deleted Items (folder 'Deleted Items'). Find out why", preview.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
+
+        held.Unlock(0, 1);
+        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send ", "approvedBy=\"confirm_token\"") >= 0);
+    }
 
     [Fact]
     public void TheHistory_ASendLine_SettlesIt_HoweverManyAnswersCameAfter()
@@ -791,6 +893,9 @@ public sealed class SendWaysTests
 
         internal bool ReadsSent { get; set; }
 
+        /// <summary>The folder under Deleted Items it lies in, or null while it lies in Drafts.</summary>
+        internal string? ThrownAwayIn { get; set; }
+
         internal bool Gone { get; set; }
 
         /// <summary>The draft as Outlook's object model shows it; when set, both calls read it with the product's own read and check.</summary>
@@ -826,7 +931,8 @@ public sealed class SendWaysTests
                     }
 
                     return new ComSendableDraftState(
-                        EntryId, "store-work", "Work", "Drafts", Subject, ReadsSent, Body, Account, Recipients, Attachments, null);
+                        EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, Body, Account, Recipients,
+                        Attachments, null, inDeletedItems: ThrownAwayIn != null);
 
                 case nameof(IOutlookSession.GetStoreDetails):
                     return Array.Empty<ComStoreDetail>();

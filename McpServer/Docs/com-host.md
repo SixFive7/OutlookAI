@@ -211,8 +211,8 @@ immediately for 30 s, then allows one **cheap** liveness probe — `GetProfileNa
 would make every cooldown expiry cost two minutes again. Any success closes it, so a user
 who restarts Outlook is picked up automatically.
 
-The freshness sweep also got its own, shorter budget (180 s against the ordinary 300 s; it
-was 30 s against 120 s when this was written). It is an *enhancement*: search already holds
+The freshness sweep also got its own budget: 600 s today, with a deadline of 675 s (it was 30 s
+against the ordinary 120 s when this was written). It is an *enhancement*: search already holds
 its indexed answer before the sweep runs, and the tool's own description promises
 "sub-second and cheap". Healthy sweeps measure 0.5–6 s.
 
@@ -379,9 +379,9 @@ invite clients to throw them away. It carries `degraded: true` and
 `freshness: "index-only"` alongside prose opening with `INCOMPLETE RESULTS - TELL THE
 USER`. `degraded: true` means "not fully fresh" and now has two shapes: the sweep did not
 run at all (`freshness: "index-only"`, above), or it ran and covered only part of its
-scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which of the seven
-coverage holes fired - failed folders, the per-folder item cap, the folder cap, the time
-budget, the depth limit, skipped folders, or a sweep that swept nothing at all). Read the
+scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which
+coverage holes fired - failed folders, the per-folder item cap, the time budget, skipped
+folders and the rest of `FreshMerge.DescribeCoverageGaps`). Read the
 flag, not either value: a partial sweep used to report `freshness: "live"` with no
 degradation, so a caller reading fields rather than prose was told a partial answer was
 complete. A result that looks complete and quietly is not is the one failure mode here that

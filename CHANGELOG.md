@@ -1571,6 +1571,20 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **A draft that lies in Deleted Items is sent only after the assistant had a reason to ask why.**
+  `send` never looked at which folder held a draft, so one that you or the assistant had thrown away
+  still went out. The first call, which sends nothing and shows the mail, now also says that the
+  draft lies in Deleted Items or a folder below it, whether `discard_draft` put it there and when,
+  as far as the audit log knows, and tells the assistant to find out why and to tell you. The code
+  it gives then sends as always. With your own words given up front (`user_direction`) that one send
+  is held back once, with the same facts: the assistant is to ask you when your words do not clearly
+  mean this mail, and the same call made again sends it. A draft that changed since is held back
+  again, and a folder that cannot be read holds nothing back. Every other send is as it was. The
+  maintainer's answer to question 277, 2026-12-28: "the goal is to steer the ai not hard block it."
+  "Held back once" is one piece of code for every tool that will use it (`HeldBackOnce`): the answer
+  says that the call is valid, what was not done and why, and that the same call goes through; it is
+  remembered in memory, for one chat. The audit log has a `send_held_back` line for it.
+
 - 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
   Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
   was saved with it. Now the saved draft is opened again and its text compared with what it held
@@ -1627,7 +1641,8 @@ published under the MIT License and stay under it.
   confirm with you every time, also after you had said to send, so an agent working on its own
   stopped and waited. A draft goes out once: every send writes `send_started` to the audit log
   before Outlook is asked, and a call repeated after its answer was lost answers `already_sent` and
-  sends nothing. When Outlook does not answer in time while it sends, the answer says that whether
+  sends nothing. An audit log that another program keeps from being read back stops neither the
+  preview nor the send. When Outlook does not answer in time while it sends, the answer says that whether
   the mail went out is unknown, and what to do: make the same call again, look in Sent Items and the
   Outbox when that call cannot tell either, and never write the mail again as a new draft. The audit
   log records the unknown outcome. A draft waiting in the Outbox reads as on its way and is not sent

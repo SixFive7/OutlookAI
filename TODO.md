@@ -51,19 +51,6 @@
   each file (`Get-ProvidingPackages`). Done when a list line with another version stops the build with the file and
   both versions named, and the script's self-test shows that.
 
-- [ ] **What `send` does with a draft that lies in Deleted Items: the maintainer decides.** Today it sends one: it
-  asks only whether the item was sent already (`ReadsSentOrSubmitted`), never which folder holds it, so a draft that
-  `discard_draft` or a person threw away still goes out, and that cannot be undone. Advised: refuse it on the preview
-  and on the send, also for a folder below Deleted Items, and say how to go on: `move_mail` back to Drafts, then
-  `send`; a folder that cannot be read refuses nothing. It is his choice because `send` may not be blocked on
-  something mechanical once he has told the agent to mail (Q257). Done when T1 holds the choice on both calls and a
-  live test shows it on a test guest.
-
-- [ ] **An audit log that cannot be read stops `send`, its preview too.** `SendHistory.Latest` is meant to pass over a
-  log it cannot read, but it catches `IOException` and `UnauthorizedAccessException`, and `AuditLogReader` throws both
-  as `InvalidOperationException`. Read in the code on 2026-12-28, not tried. Catch that too. Done when a T1 test with
-  the log held open by another program gets its preview.
-
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
   nothing found afterwards and no commit lost; the rules and the script are in `.work/history-rewrite/` of his
@@ -453,8 +440,6 @@
     index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
     sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
     1 MB; that a server that ends lets a change finish.
-  - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
-    deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
     (section 0) and `Docs/live-tier-on-the-vm.md` (sections 8 and 9). It holds for reading only: past its grace Outlook makes
     no item, as `Testbed/MEDIA.md` itself says further down.

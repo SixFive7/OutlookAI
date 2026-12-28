@@ -376,6 +376,7 @@ namespace OutlookAI.Core.Services
         private readonly Lazy<IndexSearchService> _index;
         private readonly IComGateway _gateway;
         private readonly ISendHistory _sendHistory;
+        private readonly HeldBackOnce _heldBack = new HeldBackOnce();
         private readonly ServerDraftRegistry _draftRegistry = new ServerDraftRegistry();
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
@@ -5582,6 +5583,11 @@ namespace OutlookAI.Core.Services
         /// <c>send_started</c> is written before Outlook is asked. A call repeated with the same id after an
         /// answer that never came back finds the draft gone or reading as sent, and says so: it never sends
         /// twice. Refusals throw <see cref="SendRefusedException"/>.
+        /// <para>
+        /// A draft in Deleted Items was thrown away once (277, 2026-12-28). The preview says so and who did it, and a
+        /// call with the user's words is held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why
+        /// before the mail goes.
+        /// </para>
         /// </summary>
         public SendOutcome Send(string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null)
         {
@@ -5679,9 +5685,10 @@ namespace OutlookAI.Core.Services
             string contentHash = SendContentHash.Compute(
                 state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
 
+            string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway);
             }
 
             // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
@@ -5708,6 +5715,21 @@ namespace OutlookAI.Core.Services
             }
 
             bool codeApproved = code != null && codeSetAside == null;
+            if (thrownAway != null && !codeApproved && !WasToldOfDeletedItems(state, contentHash))
+            {
+                Audit.AuditLog.Append(
+                    "send_held_back",
+                    ("entryId", state.EntryId),
+                    ("store", state.StoreDisplayName),
+                    ("account", state.ResolvedAccountSmtp),
+                    ("reason", "in_deleted_items"),
+                    ("hitId", hitId),
+                    ("userDirection", direction));
+                throw new HeldBackException(
+                    "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
+                    + "the user if their words do not clearly mean this mail.");
+            }
+
             string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
                 : codeApproved ? "confirm_token"
                 : "user_direction";
@@ -5837,7 +5859,29 @@ namespace OutlookAI.Core.Services
                 || ex is ArgumentException);
         }
 
-        private static SendOutcome PreviewSend(ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf)
+        /// <summary>
+        /// Where a draft in Deleted Items lies and who put it there, as far as the audit log knows, for the preview and
+        /// for the call held back.
+        /// </summary>
+        private string DescribeDraftInDeletedItems(ComSendableDraftState state)
+        {
+            string who = !_sendHistory.TryFindDiscard(state.EntryId, out DateTime? discardedUtc) ? "."
+                : discardedUtc is DateTime at ? ": discard_draft put it there at " + UtcText(at) + "."
+                : ", and OutlookAI has no record of putting it there: most probably the user or another program did.";
+            return "lies in Deleted Items (folder '" + (state.ParentFolderName ?? "unknown") + "')" + who;
+        }
+
+        /// <summary>
+        /// Whether the AI was told before that this draft, with this content, lies in Deleted Items: by a preview or by a
+        /// call held back. The user's words are not part of it, so new words the user gave when asked go through.
+        /// </summary>
+        private bool WasToldOfDeletedItems(ComSendableDraftState state, string contentHash)
+        {
+            return _heldBack.WasTold("send " + state.EntryId, contentHash);
+        }
+
+        private SendOutcome PreviewSend(
+            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway)
         {
             string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
@@ -5861,11 +5905,18 @@ namespace OutlookAI.Core.Services
             string text = state.BodyText ?? string.Empty;
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
+            string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
+            if (thrownAway != null)
+            {
+                _ = WasToldOfDeletedItems(state, contentHash);
+                warning += " This draft " + thrownAway + " Find out why it was thrown away, and tell the user when you ask.";
+            }
+
             return new SendOutcome
             {
                 Status = "confirmation_required",
                 Sent = false,
-                Warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning,
+                Warning = warning,
                 ConfirmToken = code,
                 Id = hitId,
                 EntryId = state.EntryId,
