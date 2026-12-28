@@ -1,0 +1,162 @@
+using System;
+
+namespace OutlookAI.Core.AddIn
+{
+    /// <summary>Why a write into a draft was given up, in words for the person or the agent that asked for it.</summary>
+    internal sealed class DraftWriteException : Exception
+    {
+        public DraftWriteException(string message)
+            : base(message)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Runs one change of a Word document as one undo step, so that one Ctrl+Z takes the whole change back, and takes it
+    /// back itself when it fails halfway. Late-bound, like <see cref="ComposeDocument"/>.
+    /// <para>
+    /// Measured in Outlook's compose window on 2026-12-26 (<c>LiveDraftObjectProbeTests</c>): a rewrite of a draft with a
+    /// picture and a table is 11 undo steps by itself, and one inside a custom undo record, after which that one step
+    /// brings back the text, the picture, the table and the signature's marker.
+    /// </para>
+    /// </summary>
+    internal static class OneUndoStep
+    {
+        /// <summary>The most undo steps a failed change is followed back; past it the change is left standing and said.</summary>
+        internal const int MostSteps = 100;
+
+        /// <summary>What became of the change.</summary>
+        internal readonly struct Outcome
+        {
+            public Outcome(string? error, bool partlyChanged)
+            {
+                Error = error;
+                PartlyChanged = partlyChanged;
+            }
+
+            /// <summary>Why it failed; null when it did not.</summary>
+            public string? Error { get; }
+
+            /// <summary>It failed, and what it had done by then could not all be taken back.</summary>
+            public bool PartlyChanged { get; }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="change"/> on <paramref name="document"/>. A failed COM call or a
+        /// <see cref="DraftWriteException"/> ends it, is taken back and is the outcome; any other exception, a full disk
+        /// for one, is taken back too and thrown on. <paramref name="name"/> is what Word shows behind "Undo".
+        /// </summary>
+        public static Outcome Run(object document, string name, Action change)
+        {
+            // Read before anything is touched: a document that cannot be read is not written into either.
+            string before = StateOf(document);
+            bool recording = StartRecord(document, name);
+            try
+            {
+                change();
+            }
+            catch (Exception ex)
+            {
+                EndRecord(document, recording);
+                bool takenBack = TakeBack(document, before);
+                if (ex is DraftWriteException || ComObjects.IsCallFailure(ex))
+                {
+                    return new Outcome(
+                        ex is DraftWriteException ? ex.Message : ComObjects.DescribeFailure(ex), partlyChanged: !takenBack);
+                }
+
+                throw;
+            }
+
+            EndRecord(document, recording);
+            return new Outcome(null, partlyChanged: false);
+        }
+
+        /// <summary>
+        /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
+        /// step on top is then the person's own. When the steps do not lead back there, they are redone, for the same
+        /// reason.
+        /// </summary>
+        private static bool TakeBack(object document, string before)
+        {
+            dynamic doc = document;
+            int undone = 0;
+            try
+            {
+                while (StateOf(document) != before)
+                {
+                    if (undone >= MostSteps || !(bool)doc.Undo(1))
+                    {
+                        if (undone > 0)
+                        {
+                            _ = doc.Redo(undone);
+                        }
+
+                        return false;
+                    }
+
+                    undone++;
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+        }
+
+        /// <summary>The whole document's text, in which every picture, object and table end is a character of its own.</summary>
+        private static string StateOf(object document)
+        {
+            dynamic doc = document;
+            object? content = null;
+            try
+            {
+                content = doc.Content;
+                return (string?)((dynamic)content!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(content);
+            }
+        }
+
+        /// <summary>Best effort: without a record the change stands all the same, as more undo steps than one.</summary>
+        private static bool StartRecord(object document, string name)
+        {
+            return OnRecord(document, record => ((dynamic)record).StartCustomRecord(name));
+        }
+
+        private static void EndRecord(object document, bool recording)
+        {
+            if (recording)
+            {
+                _ = OnRecord(document, record => ((dynamic)record).EndCustomRecord());
+            }
+        }
+
+        private static bool OnRecord(object document, Action<object> act)
+        {
+            dynamic doc = document;
+            object? application = null;
+            object? record = null;
+            try
+            {
+                application = doc.Application;
+                record = ((dynamic)application!).UndoRecord;
+                act(record!);
+                return true;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+            finally
+            {
+                ComObjects.Release(record);
+                ComObjects.Release(application);
+            }
+        }
+    }
+}

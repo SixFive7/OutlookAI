@@ -36,7 +36,7 @@ public sealed class DraftWritePlanTests
     [InlineData("Dear all,\r\n[[picture:1 the screenshot]]\r\nBye\r\n", "Dear all,$<1>$Bye$")]
     public void OnePicture_TheTextGoesWhereItsTokenSays_AndAboveThePictureWithoutOne(string text, string expected)
     {
-        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, text, '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, 0, OnePictureEnd, text, '\r', "\r");
 
         Assert.Equal(expected, Assemble(plan, OnePicture));
         Assert.Empty(plan.UnknownTokens);
@@ -47,7 +47,7 @@ public sealed class DraftWritePlanTests
     [Fact]
     public void TheServersLayout_WritesLineBreaks_AndEndsInItsOwnBlankParagraph()
     {
-        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, "a\nb\n[[picture:1]]\nc\nd", '\v', "\r\r");
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, 0, OnePictureEnd, "a\nb\n[[picture:1]]\nc\nd", '\v', "\r\r");
 
         Assert.Equal("a|b|<1>|c|d$$", Assemble(plan, OnePicture));
     }
@@ -62,7 +62,7 @@ public sealed class DraftWritePlanTests
             new DraftObject(DraftObjectKind.EmbeddedObject, 45, 60),
         });
 
-        DraftWritePlan plan = DraftWritePlan.Create(objects, 70, "x [[object:3]] y", '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 70, "x [[object:3]] y", '\r', "\r");
 
         Assert.Equal(new[] { (0, 3), (4, 10), (40, 45), (60, 70) }, plan.Gaps.Select(g => (g.Start, g.End)));
         Assert.Equal(new[] { 1, 2 }, plan.NotNamed);
@@ -73,7 +73,7 @@ public sealed class DraftWritePlanTests
     {
         IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Table, 7, 30) });
 
-        DraftWritePlan plan = DraftWritePlan.Create(objects, 40, "The figures:\n[[table:1 holding: a | b]]\nBye", '\v', "\r\r");
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 40, "The figures:\n[[table:1 holding: a | b]]\nBye", '\v', "\r\r");
 
         Assert.Equal("The figures:$<1>Bye$$", Assemble(plan, objects));
     }
@@ -84,7 +84,7 @@ public sealed class DraftWritePlanTests
         // Document position 0 is inside the table's first cell.
         IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Table, 0, 30) });
 
-        DraftWritePlan plan = DraftWritePlan.Create(objects, 40, "Above\n[[table:1]]\nBelow", '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 40, "Above\n[[table:1]]\nBelow", '\r', "\r");
 
         Assert.Equal(1, plan.TextGap);
         Assert.Equal("<1>Above$Below$", Assemble(plan, objects));
@@ -100,7 +100,7 @@ public sealed class DraftWritePlanTests
             new DraftObject(DraftObjectKind.Picture, 8, 9),
         });
 
-        DraftWritePlan plan = DraftWritePlan.Create(objects, 12, "a[[picture:3]]b[[picture:1]]c[[chart:2]]d", '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 12, "a[[picture:3]]b[[picture:1]]c[[chart:2]]d", '\r', "\r");
 
         Assert.Equal(new[] { 3 }, plan.OutOfOrder);
         Assert.Empty(plan.NotNamed);
@@ -113,7 +113,7 @@ public sealed class DraftWritePlanTests
     [InlineData("a [[picture:99999999999]]b", "[[picture:99999999999]]")]
     public void ATokenThatNamesNothing_IsLeftOutOfTheText_AndReported(string text, string token)
     {
-        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, text, '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, 0, OnePictureEnd, text, '\r', "\r");
 
         Assert.Equal(new[] { token }, plan.UnknownTokens);
         Assert.Equal("a b$<1>$", Assemble(plan, OnePicture));
@@ -122,7 +122,7 @@ public sealed class DraftWritePlanTests
     [Fact]
     public void ATokenGivenTwice_CountsOnce()
     {
-        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, OnePictureEnd, "a[[picture:1]]b[[picture:1]]c", '\r', "\r");
+        DraftWritePlan plan = DraftWritePlan.Create(OnePicture, 0, OnePictureEnd, "a[[picture:1]]b[[picture:1]]c", '\r', "\r");
 
         Assert.Equal("a<1>bc$", Assemble(plan, OnePicture));
         Assert.Single(plan.UnknownTokens);
@@ -170,10 +170,13 @@ public sealed class DraftWritePlanTests
         Assert.Equal(expected, DraftObjectScan.KindOf(wordType));
     }
 
-    [Fact]
-    public void ATablesNote_HoldsItsCells_AndCannotEndTheTokenEarly()
+    [Theory]
+    [InlineData("Item\r\aCost [EUR]\r\a\r\aRent\r\a100\r\a\r\a")]
+    [InlineData("Item\aCost [EUR]\a\aRent\a100\a\a")]
+    public void ATablesNote_HoldsItsCells_AndCannotEndTheTokenEarly(string wordText)
     {
-        string token = ObjectTokens.Write(DraftObjectKind.Table, 2, ObjectTokens.TableNote("Item\r\aCost [EUR]\r\a\r\aRent\r\a100\r\a\r\a"));
+        // The second is how Word writes the same table once a content control stands in the mail (2026-12-28).
+        string token = ObjectTokens.Write(DraftObjectKind.Table, 2, ObjectTokens.TableNote(wordText));
 
         Assert.Equal("[[table:2 holding: Item | Cost [EUR) / Rent | 100]]", token);
         Assert.Equal(token, ObjectTokens.Any.Match("x" + token + "y").Value);

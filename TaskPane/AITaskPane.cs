@@ -819,7 +819,8 @@ namespace OutlookAI.TaskPane
         /// Puts the chosen signature in the signature region, through OutlookAI.Core's
         /// <see cref="ComposeDocument.ApplySignature"/>: the region replaced when there is one, else
         /// inserted above the quoted thread, else at the end, and the marker recreated over it. The
-        /// draft and the quoted thread are never modified. A picture Word inserted as a link to the
+        /// draft and the quoted thread are never modified. It is one step for Ctrl+Z, apart from the text's.
+        /// A picture Word inserted as a link to the
         /// signature's folder is then embedded, so that the mail carries it (D47) - what the MCP
         /// server's drafts have done since they were written, and what the pane did not do until the
         /// code-sharing refactor's stage S4.
@@ -833,16 +834,16 @@ namespace OutlookAI.TaskPane
             }
 
             DebugLog("ApplySignature BEFORE", capturedDoc);
-            var applied = ComposeDocument.ApplySignature(capturedDoc, signatureFilePath);
-            if (applied.Applied)
-                ComposeDocument.EmbedLinkedPictures(capturedDoc);
+            var applied = ComposeDocument.ApplySignatureAsOneStep(capturedDoc, signatureFilePath, out bool partlyChanged);
             DebugLog("ApplySignature AFTER", capturedDoc);
 
             if (applied.Applied)
                 return true;
 
             Debug.WriteLine("ApplySignatureToDocument: " + applied.Error);
-            if (applied.Error == "SignatureFileMissing")
+            if (partlyChanged)
+                ShowStatus("The signature did not go in as it should (" + applied.Error + "). Check it before you send the mail.", true);
+            else if (applied.Error == ComposeDocument.SignatureFileMissing)
                 ShowStatus("The signature's file no longer exists.", true);
             else if (applied.Error == "InsertFileAddedNothing")
                 ShowStatus("The signature file inserted no content.", true);

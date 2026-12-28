@@ -29,7 +29,7 @@ public sealed class TaskPaneSignatureChoiceTests
     private static readonly string[] SignatureCalls =
     {
         "ComposeDocument.ReadSignatureText(",
-        "ComposeDocument.ApplySignature(",
+        "ComposeDocument.ApplySignatureAsOneStep(",
         "ComposeDocument.RemoveSignature(",
         "SignatureAutoChoice.Plan(",
         "SignatureAutoChoice.GoesIn(",

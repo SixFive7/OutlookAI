@@ -3,21 +3,62 @@ using System.Collections.Generic;
 
 namespace OutlookAI.Core.AddIn
 {
+    /// <summary>What stands in a region of a draft that text cannot hold, or why Outlook did not say.</summary>
+    internal sealed class DraftLook
+    {
+        private DraftLook(IReadOnlyList<DraftObject> objects, int floating, string? failure)
+        {
+            Objects = objects;
+            Floating = floating;
+            Failure = failure;
+        }
+
+        /// <summary>The objects in the line of text, arranged (<see cref="DraftObject.Arrange"/>).</summary>
+        public IReadOnlyList<DraftObject> Objects { get; }
+
+        /// <summary>
+        /// How many floating drawings are anchored in the region. One stands in no place of the text, so the text around it
+        /// cannot be told from its anchor.
+        /// </summary>
+        public int Floating { get; }
+
+        /// <summary>The failed call, when Outlook did not say what the region holds; null when it did.</summary>
+        public string? Failure { get; }
+
+        /// <summary>
+        /// Looks into <c>[start, end)</c>. A read that fails is never taken for "there is none": the region's own XML then
+        /// decides, which shows plainly whether it is nothing but text, and when it is not, or does not come either, the
+        /// failure is the answer.
+        /// </summary>
+        public static DraftLook At(object document, int start, int end)
+        {
+            try
+            {
+                return new DraftLook(
+                    DraftObjectScan.Find(document, start, end), DraftObjectScan.CountFloating(document, start, end), null);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                IReadOnlyList<DraftObject> none = Array.Empty<DraftObject>();
+                return new DraftLook(none, 0, DraftObjectScan.HoldsOnlyText(document, start, end) ? null : ComObjects.DescribeFailure(ex));
+            }
+        }
+    }
+
     /// <summary>
-    /// Finds the objects of a draft region in a Word document the caller holds. Late-bound, like
-    /// <see cref="ComposeDocument"/>, and read only. A read that fails is thrown to the caller, never answered as "there
-    /// is none": a write must not take a draft it could not look into for one without objects.
+    /// Finds the objects of a region in a Word document the caller holds. Late-bound, like <see cref="ComposeDocument"/>.
+    /// A read that fails is thrown to the caller; <see cref="DraftLook"/> is what decides about it.
     /// </summary>
     internal static class DraftObjectScan
     {
         /// <summary>
-        /// The objects in <c>[0, regionEnd)</c>, arranged (<see cref="DraftObject.Arrange"/>).
-        /// <paramref name="tables"/> false leaves out a table that holds no other object.
+        /// The objects in <c>[regionStart, regionEnd)</c>, arranged (<see cref="DraftObject.Arrange"/>). A table the region
+        /// lies inside of is not one of them: Word names it for a range in one of its cells.
         /// </summary>
-        public static IReadOnlyList<DraftObject> Find(object document, int regionEnd, bool tables)
+        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd)
         {
             List<DraftObject> found = new List<DraftObject>();
-            if (regionEnd <= 0)
+            if (regionEnd <= regionStart)
             {
                 return found;
             }
@@ -29,7 +70,7 @@ namespace OutlookAI.Core.AddIn
             object? fields = null;
             try
             {
-                region = doc.Range(0, regionEnd);
+                region = doc.Range(regionStart, regionEnd);
                 shapes = ((dynamic)region!).InlineShapes;
                 int shapeCount = (int)((dynamic)shapes!).Count;
                 for (int i = 1; i <= shapeCount; i++)
@@ -68,7 +109,6 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
-                int others = found.Count;
                 tableList = ((dynamic)region).Tables;
                 int tableCount = (int)((dynamic)tableList!).Count;
                 for (int i = 1; i <= tableCount; i++)
@@ -78,13 +118,7 @@ namespace OutlookAI.Core.AddIn
                     {
                         table = ((dynamic)tableList)[i];
                         (int start, int end) = SpanOf(table!);
-                        bool holdsAnother = false;
-                        for (int o = 0; o < others; o++)
-                        {
-                            holdsAnother |= found[o].Start < end && start < found[o].End;
-                        }
-
-                        if (tables || holdsAnother)
+                        if (start > regionStart || end < regionEnd || (start == regionStart && end == regionEnd))
                         {
                             found.Add(new DraftObject(DraftObjectKind.Table, start, end));
                         }
@@ -106,13 +140,10 @@ namespace OutlookAI.Core.AddIn
             return DraftObject.Arrange(found);
         }
 
-        /// <summary>
-        /// How many floating drawings are anchored in <c>[0, regionEnd)</c>. One stands in no place of the text, so the
-        /// text around it cannot be told from its anchor.
-        /// </summary>
-        public static int CountFloating(object document, int regionEnd)
+        /// <summary>How many floating drawings are anchored in <c>[regionStart, regionEnd)</c>.</summary>
+        public static int CountFloating(object document, int regionStart, int regionEnd)
         {
-            if (regionEnd <= 0)
+            if (regionEnd <= regionStart)
             {
                 return 0;
             }
@@ -129,7 +160,7 @@ namespace OutlookAI.Core.AddIn
                     return 0;
                 }
 
-                region = doc.Range(0, regionEnd);
+                region = doc.Range(regionStart, regionEnd);
                 anchored = ((dynamic)region!).ShapeRange;
                 return (int)((dynamic)anchored!).Count;
             }
@@ -142,52 +173,78 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Deletes the tables of <c>[0, regionEnd)</c> that hold no other object, last first, and returns how many.
-        /// Clearing a range that is exactly a table empties its cells and leaves the table.
+        /// Whether <c>[regionStart, regionEnd)</c> is nothing but text, by the XML Word writes for it: no table, no drawing,
+        /// no picture and no Office object. False when that cannot be read either.
         /// </summary>
-        public static int DeletePlainTables(object document, int regionEnd)
+        public static bool HoldsOnlyText(object document, int regionStart, int regionEnd)
         {
-            IReadOnlyList<DraftObject> kept = Find(document, regionEnd, tables: false);
             dynamic doc = document;
             object? region = null;
-            object? tableList = null;
-            int deleted = 0;
             try
             {
-                region = doc.Range(0, regionEnd);
-                tableList = ((dynamic)region!).Tables;
-                for (int i = (int)((dynamic)tableList!).Count; i >= 1; i--)
+                region = doc.Range(regionStart, regionEnd);
+                string xml = (string?)((dynamic)region!).WordOpenXML ?? string.Empty;
+                int start = xml.IndexOf("<w:body>", StringComparison.Ordinal);
+                int end = xml.IndexOf("</w:body>", StringComparison.Ordinal);
+                if (start < 0 || end < start)
                 {
-                    object? table = null;
-                    try
-                    {
-                        table = ((dynamic)tableList)[i];
-                        (int start, int end) = SpanOf(table!);
-                        bool keep = false;
-                        foreach (DraftObject o in kept)
-                        {
-                            keep |= o.Start < end && start < o.End;
-                        }
+                    return false;
+                }
 
-                        if (!keep)
-                        {
-                            ((dynamic)table!).Delete();
-                            deleted++;
-                        }
-                    }
-                    finally
+                foreach (string mark in new[] { "<w:tbl>", "<w:drawing", "<w:pict", "<w:object" })
+                {
+                    if (xml.IndexOf(mark, start, end - start, StringComparison.Ordinal) >= 0)
                     {
-                        ComObjects.Release(table);
+                        return false;
                     }
                 }
+
+                return true;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
             }
             finally
             {
-                ComObjects.Release(tableList);
                 ComObjects.Release(region);
             }
+        }
 
-            return deleted;
+        /// <summary>
+        /// Takes one object out of the document. A table goes by its own delete: clearing a range that is exactly a table
+        /// empties its cells and leaves the table. The answer is how many inline shapes went with it, itself included.
+        /// </summary>
+        public static int Delete(object document, DraftObject found)
+        {
+            dynamic doc = document;
+            object? range = null;
+            object? shapes = null;
+            object? tableList = null;
+            object? table = null;
+            try
+            {
+                range = doc.Range(found.Start, found.End);
+                shapes = ((dynamic)range!).InlineShapes;
+                int count = (int)((dynamic)shapes!).Count;
+                if (found.Kind != DraftObjectKind.Table)
+                {
+                    _ = ((dynamic)range).Delete();
+                    return count;
+                }
+
+                tableList = ((dynamic)range).Tables;
+                table = ((dynamic)tableList!)[1];
+                ((dynamic)table!).Delete();
+                return count;
+            }
+            finally
+            {
+                ComObjects.Release(shapes);
+                ComObjects.Release(table);
+                ComObjects.Release(tableList);
+                ComObjects.Release(range);
+            }
         }
 
         /// <summary>

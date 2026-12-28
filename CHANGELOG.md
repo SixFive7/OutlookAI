@@ -3170,6 +3170,14 @@ published under the MIT License and stay under it.
   `LiveDraftObjectProbeTests`, writes down what each of these things is to Word in Outlook's
   compose window, what one undo brings back, and what is left after the mail is saved.
 
+- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
+  An edit in the pane was a row of small steps to Outlook: 11 on the test machine, for a draft with
+  a picture and a table. Now it is one, and its undo brings back the text, the pictures, the tables
+  and their formatting. When the AI also changes the signature, that is a second one. And an edit
+  that fails halfway, in the pane or in `update_draft`, no longer leaves a draft that is half old and
+  half new: it is undone, and the message says that the draft is as it was, or, where Outlook does
+  not undo it, that it may be partly changed.
+
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
   off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the

@@ -53,8 +53,8 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<DraftGap> Gaps { get; }
 
         /// <summary>
-        /// The index in <see cref="Gaps"/> of the first stretch text can go into: 0, or 1 when a table is the first
-        /// thing in the document, because a write at the document's start would then land in the table's first cell.
+        /// The index in <see cref="Gaps"/> of the first stretch text can go into: 0, or 1 when the region starts with a
+        /// table, because a write at its start would then land in the table's first cell.
         /// </summary>
         public int TextGap { get; }
 
@@ -68,22 +68,23 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<string> UnknownTokens { get; }
 
         /// <summary>
-        /// The plan for <paramref name="text"/> in a draft region <c>[0, regionEnd)</c> that holds
-        /// <paramref name="objects"/> - arranged (<see cref="DraftObject.Arrange"/>), at least one.
-        /// <paramref name="lineBreak"/> is what a line break of the text becomes, and <paramref name="tail"/> what
-        /// follows the text at the region's end; both as the draft's layout has it (<see cref="DraftTextLayout"/>).
+        /// The plan for <paramref name="text"/> in the region <c>[regionStart, regionEnd)</c> - the draft, or what is
+        /// selected in it - that holds <paramref name="objects"/>: arranged (<see cref="DraftObject.Arrange"/>), at least
+        /// one, each under the number the text's tokens have for it. <paramref name="lineBreak"/> is what a line break of
+        /// the text becomes, and <paramref name="tail"/> what follows the text at the region's end; both as the draft's
+        /// layout has it (<see cref="DraftTextLayout"/>).
         /// </summary>
         public static DraftWritePlan Create(
-            IReadOnlyList<DraftObject> objects, int regionEnd, string text, char lineBreak, string tail)
+            IReadOnlyList<DraftObject> objects, int regionStart, int regionEnd, string text, char lineBreak, string tail)
         {
             if (objects.Count == 0)
             {
                 throw new ArgumentException("A draft without objects needs no plan.", nameof(objects));
             }
 
-            if (objects[objects.Count - 1].End > regionEnd)
+            if (objects[0].Start < regionStart || objects[objects.Count - 1].End > regionEnd)
             {
-                throw new ArgumentOutOfRangeException(nameof(regionEnd), "An object reaches past the draft region.");
+                throw new ArgumentOutOfRangeException(nameof(regionEnd), "An object reaches out of the region.");
             }
 
             string body = (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
@@ -92,16 +93,17 @@ namespace OutlookAI.Core.AddIn
             List<int> named = new List<int>();
             foreach (Match match in ObjectTokens.Any.Matches(body))
             {
-                bool known = int.TryParse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-                    && number >= 1 && number <= objects.Count
-                    && !named.Contains(number - 1)
-                    && ObjectTokens.Write(objects[number - 1].Kind, number).StartsWith("[[" + match.Groups["kind"].Value + ":", StringComparison.Ordinal);
-                tokens.Add(match);
-                named.Add(known ? number - 1 : -1);
-                if (!known)
+                int index = int.TryParse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+                    ? IndexOf(objects, number, match.Groups["kind"].Value)
+                    : -1;
+                if (index < 0 || named.Contains(index))
                 {
                     unknown.Add(match.Value);
+                    index = -1;
                 }
+
+                tokens.Add(match);
+                named.Add(index);
             }
 
             HashSet<int> anchors = LongestRisingRun(named);
@@ -120,7 +122,7 @@ namespace OutlookAI.Core.AddIn
 
             pieces[gap] += body.Substring(at);
 
-            int textGap = objects[0].Kind == DraftObjectKind.Table && objects[0].Start == 0 ? 1 : 0;
+            int textGap = objects[0].Kind == DraftObjectKind.Table && objects[0].Start == regionStart ? 1 : 0;
             if (textGap == 1)
             {
                 string above = pieces[0].Trim('\n');
@@ -133,7 +135,7 @@ namespace OutlookAI.Core.AddIn
             {
                 DraftObject? before = i > 0 ? objects[i - 1] : null;
                 DraftObject? after = i < objects.Count ? objects[i] : null;
-                int start = before?.End ?? 0;
+                int start = before?.End ?? regionStart;
                 int end = after?.Start ?? regionEnd;
                 bool placed = after != null && anchors.Contains(i);
                 gaps.Add(new DraftGap(start, end, Lay(pieces[i], before, after, placed, end > start, lineBreak, tail)));
@@ -142,9 +144,22 @@ namespace OutlookAI.Core.AddIn
             return new DraftWritePlan(
                 gaps,
                 textGap,
-                Enumerable.Range(0, objects.Count).Where(i => !named.Contains(i)).Select(i => i + 1).ToList(),
-                named.Where(i => i >= 0 && !anchors.Contains(i)).Select(i => i + 1).ToList(),
+                Enumerable.Range(0, objects.Count).Where(i => !named.Contains(i)).Select(i => objects[i].Number).ToList(),
+                named.Where(i => i >= 0 && !anchors.Contains(i)).Select(i => objects[i].Number).ToList(),
                 unknown);
+        }
+
+        private static int IndexOf(IReadOnlyList<DraftObject> objects, int number, string word)
+        {
+            for (int i = 0; i < objects.Count; i++)
+            {
+                if (objects[i].Number == number)
+                {
+                    return ObjectTokens.WordFor(objects[i].Kind) == word ? i : -1;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>One stretch's text with its marks: an object the text did not place gets a paragraph of its own.</summary>

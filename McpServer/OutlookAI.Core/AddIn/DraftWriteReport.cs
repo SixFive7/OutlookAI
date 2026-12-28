@@ -6,30 +6,58 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What a write into a draft did with the objects the draft held.</summary>
     public sealed class DraftWriteReport
     {
-        /// <summary>A draft that held none.</summary>
-        public static readonly DraftWriteReport Nothing =
-            new DraftWriteReport(Array.Empty<DraftObject>(), 0, Array.Empty<int>(), Array.Empty<string>());
+        /// <summary>A draft that held none, or a write that changed nothing.</summary>
+        public static readonly DraftWriteReport Nothing = new DraftWriteReport(
+            Array.Empty<string>(), Array.Empty<string>(), 0, Array.Empty<int>(), Array.Empty<string>(), partlyChanged: false);
 
-        internal DraftWriteReport(
-            IReadOnlyList<DraftObject> writtenAround, int tablesReplaced, IReadOnlyList<int> outOfOrder,
-            IReadOnlyList<string> unknownTokens)
+        /// <summary>The report of a write that failed.</summary>
+        internal static DraftWriteReport Failed(bool partlyChanged) => partlyChanged
+            ? new DraftWriteReport(
+                Array.Empty<string>(), Array.Empty<string>(), 0, Array.Empty<int>(), Array.Empty<string>(), partlyChanged: true)
+            : Nothing;
+
+        /// <summary>
+        /// What the pane says about a write that failed with <paramref name="error"/>: why, and how the draft stands now.
+        /// </summary>
+        public string Explain(string error) =>
+            "Could not update the draft: " + error.TrimEnd('.')
+            + (PartlyChanged ? ". It may be partly changed: check it before you send it." : ". It is as it was.");
+
+        /// <summary>Creates a report: public because it crosses from the server's Outlook process to its own.</summary>
+        public DraftWriteReport(
+            IReadOnlyList<string> kept, IReadOnlyList<string> removed, int shapesRemoved, IReadOnlyList<int> outOfOrder,
+            IReadOnlyList<string> unknownTokens, bool partlyChanged)
         {
-            WrittenAround = writtenAround;
-            TablesReplaced = tablesReplaced;
+            Kept = kept;
+            Removed = removed;
+            ShapesRemoved = shapesRemoved;
             OutOfOrder = outOfOrder;
             UnknownTokens = unknownTokens;
+            PartlyChanged = partlyChanged;
         }
 
-        /// <summary>The objects the text was written around, at the positions they had before the write.</summary>
-        public IReadOnlyList<DraftObject> WrittenAround { get; }
+        /// <summary>
+        /// The tokens (<see cref="ObjectTokens"/>) of what the write left in the draft, a table's with its text, numbered as
+        /// the draft now stands. What came in with the new text is not among them.
+        /// </summary>
+        public IReadOnlyList<string> Kept { get; }
 
-        /// <summary>The tables an HTML body took the place of, in a draft that holds other objects as well.</summary>
-        public int TablesReplaced { get; }
+        /// <summary>The tokens of what the write took out because it was asked to, numbered as the draft stood before.</summary>
+        public IReadOnlyList<string> Removed { get; }
+
+        /// <summary>How many pictures and other inline shapes went with <see cref="Removed"/>, those in a table included.</summary>
+        public int ShapesRemoved { get; }
 
         /// <summary>The numbers of the objects the text wanted elsewhere, and that stayed where they were.</summary>
         public IReadOnlyList<int> OutOfOrder { get; }
 
         /// <summary>The tokens that named no object of the draft, and were left out of the text.</summary>
         public IReadOnlyList<string> UnknownTokens { get; }
+
+        /// <summary>
+        /// The write failed, and what it had changed by then could not all be taken back. False after a write that failed
+        /// and left the draft as it was.
+        /// </summary>
+        public bool PartlyChanged { get; }
     }
 }

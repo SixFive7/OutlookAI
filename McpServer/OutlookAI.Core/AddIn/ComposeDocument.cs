@@ -45,6 +45,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The hidden bookmark over the quoted original of a reply or forward.</summary>
         public const string OriginalBookmark = "_MailOriginal";
 
+        /// <summary>What a signature write answers when the signature's file is not there.</summary>
+        public const string SignatureFileMissing = "SignatureFileMissing";
+
         /// <summary>Word's built-in Normal style (<c>WdBuiltinStyle.wdStyleNormal</c>), whatever its name in the user's language.</summary>
         internal const int WdStyleNormal = -1;
 
@@ -85,20 +88,32 @@ namespace OutlookAI.Core.AddIn
         /// The draft region's text, without the line breaks around it. Each picture, Office object, chart, drawing and
         /// table in it is its token (<see cref="ObjectTokens"/>), a table's with the text of its cells in it: Word's own
         /// text has a character nobody can read for the first ones and a table's cells as lines of the mail, which a
-        /// rewrite would then put beside the table it leaves in place.
+        /// rewrite would then put beside the table it leaves in place. An <see cref="InvalidOperationException"/>, in words
+        /// for the person at the window, when Outlook does not say what the draft holds: a text without the tokens would
+        /// make the AI think there is nothing to keep.
         /// </summary>
         public static string ReadDraftText(object document)
         {
             int draftEnd = FindDraftEnd(document);
+            DraftLook look = DraftLook.At(document, 0, draftEnd);
+            if (look.Failure != null)
+            {
+                throw new InvalidOperationException(LookRefusal(look.Failure, string.Empty) + ".");
+            }
+
+            return ReadWithTokens(document, 0, draftEnd, look.Objects).Trim('\r', '\n');
+        }
+
+        /// <summary>The text of <c>[start, end)</c> with a token for each of <paramref name="objects"/>.</summary>
+        internal static string ReadWithTokens(object document, int start, int end, IReadOnlyList<DraftObject> objects)
+        {
             StringBuilder text = new StringBuilder();
-            int at = 0;
-            foreach (DraftObject found in DraftObjectScan.Find(document, draftEnd, tables: true))
+            int at = start;
+            foreach (DraftObject found in objects)
             {
                 text.Append(RangeText(document, at, found.Start));
-                bool table = found.Kind == DraftObjectKind.Table;
-                text.Append(ObjectTokens.Write(
-                    found.Kind, found.Number, table ? ObjectTokens.TableNote(RangeText(document, found.Start, found.End)) : string.Empty));
-                if (table)
+                text.Append(DraftWriteOptions.TokenOf(found, o => RangeText(document, o.Start, o.End), ObjectTokens.WholeNote));
+                if (found.Kind == DraftObjectKind.Table)
                 {
                     // What follows a table is a paragraph of its own.
                     text.Append('\r');
@@ -107,10 +122,16 @@ namespace OutlookAI.Core.AddIn
                 at = found.End;
             }
 
-            return text.Append(RangeText(document, at, draftEnd)).ToString().Trim('\r', '\n');
+            return text.Append(RangeText(document, at, end)).ToString();
         }
 
-        private static string RangeText(object document, int start, int end)
+        /// <summary>
+        /// Why nothing is done to a draft Outlook gives no view into. <paramref name="consequence"/> comes behind the cause.
+        /// </summary>
+        internal static string LookRefusal(string failure, string consequence) =>
+            "Outlook did not say what pictures and tables the draft holds (" + failure + ")" + consequence + ". Try again in a moment";
+
+        internal static string RangeText(object document, int start, int end)
         {
             if (end <= start)
             {
@@ -195,7 +216,7 @@ namespace OutlookAI.Core.AddIn
         {
             if (string.IsNullOrEmpty(signatureFilePath) || !File.Exists(signatureFilePath))
             {
-                return (false, "SignatureFileMissing");
+                return (false, SignatureFileMissing);
             }
 
             dynamic doc = document;
@@ -285,6 +306,56 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
+                ComObjects.Release(bookmarks);
+            }
+        }
+
+        /// <summary>
+        /// Puts a signature in as <see cref="ApplySignature"/> does and embeds its pictures
+        /// (<see cref="EmbedLinkedPictures"/>), as one undo step. One that fails halfway is taken back, so that the draft
+        /// keeps the signature it had; <paramref name="partlyChanged"/> says when that did not work.
+        /// </summary>
+        public static (bool Applied, string? Error) ApplySignatureAsOneStep(
+            object document, string signatureFilePath, out bool partlyChanged)
+        {
+            partlyChanged = false;
+            if (string.IsNullOrEmpty(signatureFilePath) || !File.Exists(signatureFilePath))
+            {
+                return (false, SignatureFileMissing);
+            }
+
+            object? bookmarks = null;
+            DraftBoundary? before = null;
+            bool applied = false;
+            try
+            {
+                bookmarks = ((dynamic)document).Bookmarks;
+                before = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary: false);
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, "AI signature", () =>
+                {
+                    (bool ok, string? error) = ApplySignature(document, signatureFilePath);
+                    if (!ok)
+                    {
+                        throw new DraftWriteException(error ?? "SignatureInsertFailed");
+                    }
+
+                    _ = EmbedLinkedPictures(document);
+                });
+                applied = outcome.Error == null;
+                partlyChanged = outcome.PartlyChanged;
+                return (applied, outcome.Error);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return (false, ComObjects.DescribeFailure(ex));
+            }
+            finally
+            {
+                if (!applied && before != null)
+                {
+                    TryRestoreBookmark(bookmarks, before.Marker, before.Start, before.End);
+                }
+
                 ComObjects.Release(bookmarks);
             }
         }
@@ -429,18 +500,19 @@ namespace OutlookAI.Core.AddIn
         public static (bool Inserted, string? Error) WriteDraftText(
             object document, string text, DraftTextLayout layout, bool replaceToEndWhenNoBoundary)
         {
-            return WriteDraftText(document, text, layout, replaceToEndWhenNoBoundary, out _);
+            return WriteDraftText(document, text, layout, replaceToEndWhenNoBoundary, DraftWriteOptions.KeepEverything, out _);
         }
 
         /// <summary>
-        /// As the other <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>, saying in
-        /// <paramref name="report"/> which objects of the draft it wrote around. The text may name them with their tokens
-        /// (<see cref="ObjectTokens"/>) to say what goes above and below each.
+        /// As the other <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>, taking out what
+        /// <paramref name="options"/> names, and saying in <paramref name="report"/> what became of the draft's objects. The
+        /// text may name them with their tokens (<see cref="ObjectTokens"/>) to say what goes above and below each.
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftText(
-            object document, string text, DraftTextLayout layout, bool replaceToEndWhenNoBoundary, out DraftWriteReport report)
+            object document, string text, DraftTextLayout layout, bool replaceToEndWhenNoBoundary, DraftWriteOptions options,
+            out DraftWriteReport report)
         {
-            return WriteDraftRegion(document, text ?? string.Empty, null, layout, replaceToEndWhenNoBoundary, out report);
+            return WriteDraftRegion(document, text ?? string.Empty, null, layout, replaceToEndWhenNoBoundary, options, out report);
         }
 
         /// <summary>
@@ -456,191 +528,343 @@ namespace OutlookAI.Core.AddIn
         public static (bool Inserted, string? Error) WriteDraftHtml(
             object document, string html, bool replaceToEndWhenNoBoundary)
         {
-            return WriteDraftHtml(document, html, replaceToEndWhenNoBoundary, out _);
+            return WriteDraftHtml(document, html, replaceToEndWhenNoBoundary, DraftWriteOptions.KeepEverything, out _);
         }
 
         /// <summary>
-        /// As the other <see cref="WriteDraftHtml(object, string, bool)"/>, saying in <paramref name="report"/> which
-        /// objects of the draft it wrote around. A table that holds no other object is replaced, because HTML can bring
-        /// tables of its own; how many went is in the report.
+        /// As the other <see cref="WriteDraftHtml(object, string, bool)"/>, taking out what <paramref name="options"/>
+        /// names, and saying in <paramref name="report"/> what became of the draft's objects. The new body goes above the
+        /// first of those that stay.
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftHtml(
-            object document, string html, bool replaceToEndWhenNoBoundary, out DraftWriteReport report)
+            object document, string html, bool replaceToEndWhenNoBoundary, DraftWriteOptions options, out DraftWriteReport report)
         {
             return WriteDraftRegion(
-                document, null, html ?? string.Empty, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary, out report);
+                document, null, html ?? string.Empty, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary, options, out report);
         }
 
+        /// <summary>
+        /// Takes the objects <paramref name="options"/> names out of the draft region and leaves its text alone. Otherwise as
+        /// <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>.
+        /// </summary>
+        public static (bool Done, string? Error) TakeOutOfDraft(object document, DraftWriteOptions options, out DraftWriteReport report)
+        {
+            return WriteDraftRegion(document, null, null, DraftTextLayout.LineBreaks, true, options, out report);
+        }
+
+        /// <summary>
+        /// One write into the draft region - of <paramref name="text"/>, of <paramref name="html"/>, or of neither, when
+        /// something is only taken out - in three parts. First the draft is looked into, and a write that cannot go
+        /// ahead ends there, before anything is touched. Then the text goes in as one undo step
+        /// (<see cref="OneUndoStep"/>). And a write that fails, or that took out what should have stayed, is taken back.
+        /// </summary>
         private static (bool Inserted, string? Error) WriteDraftRegion(
             object document, string? text, string? html, DraftTextLayout layout, bool replaceToEndWhenNoBoundary,
-            out DraftWriteReport report)
+            DraftWriteOptions options, out DraftWriteReport report)
         {
             report = DraftWriteReport.Nothing;
-            dynamic doc = document;
             object? bookmarks = null;
-            string? boundary = null;
-            int boundaryStart = -1;
-            int boundaryEnd = -1;
-            bool aboveQuote = false;
+            DraftBoundary? failing = null;
             try
             {
-                bookmarks = doc.Bookmarks;
-                dynamic bm = (dynamic)bookmarks!;
-
-                // _MailAutoSig/_MailOriginal are HIDDEN bookmarks - invisible to
-                // Exists() unless ShowHidden is on.
-                bm.ShowHidden = true;
-
-                if ((bool)bm.Exists(SignatureBookmark))
+                bookmarks = ((dynamic)document).Bookmarks;
+                DraftBoundary boundary = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary);
+                DraftLook look = DraftLook.At(document, 0, boundary.RegionEnd);
+                if (look.Failure != null)
                 {
-                    boundary = SignatureBookmark;
-                }
-                else if ((bool)bm.Exists(OriginalBookmark))
-                {
-                    // A reply or forward with no signature (Q209 (a)): the text goes into the empty paragraphs above
-                    // the quoted message's header block. _MailOriginal itself is never touched: nothing is written at
-                    // its start, so Word has nothing to absorb into it.
-                    aboveQuote = true;
+                    return (false, LookRefusal(look.Failure, ", so nothing was written"));
                 }
 
-                if (boundary != null)
+                if (look.Floating > 0)
                 {
-                    object? marker = null;
-                    object? markerRange = null;
-                    try
-                    {
-                        marker = bm.Item(boundary);
-                        markerRange = ((dynamic)marker!).Range;
-                        boundaryStart = (int)((dynamic)markerRange!).Start;
-                        boundaryEnd = (int)((dynamic)markerRange).End;
-
-                        // Marker only - the signature/quote CONTENT stays untouched.
-                        ((dynamic)marker).Delete();
-                    }
-                    finally
-                    {
-                        ComObjects.Release(markerRange);
-                        ComObjects.Release(marker);
-                    }
-                }
-
-                // The DRAFT region [0, boundary) is REPLACED, so the body starts at the top instead of
-                // below a template's blank paragraphs.
-                int insertAt = boundary != null ? boundaryStart : 0;
-                if (aboveQuote)
-                {
-                    // The draft region runs to the empty paragraph kept above the header block, which stays as the
-                    // blank line between the text and the quote - so the text ends in one paragraph mark, not two,
-                    // and an HTML body needs no blank paragraph of its own after it.
-                    insertAt = PrepareSlotAboveQuote(document, BookmarkSpan(bookmarks!, OriginalBookmark).Start);
-                }
-                else if (boundary == null && replaceToEndWhenNoBoundary)
-                {
-                    insertAt = Math.Max(0, GetDocumentEnd(document) - 1);
-                }
-
-                // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays:
-                // only the text around it is written (DraftWritePlan). A draft without any takes the way it always took.
-                if (DraftObjectScan.CountFloating(document, insertAt) > 0)
-                {
-                    TryRestoreBookmark(bookmarks, boundary, boundaryStart, boundaryEnd);
                     return (false, FloatingDrawingRefusal);
                 }
 
-                IReadOnlyList<DraftObject> objects = DraftObjectScan.Find(document, insertAt, tables: html == null);
-                int writtenEnd;
-                if (objects.Count > 0)
+                if (boundary.AboveQuote && (text ?? html) != null && look.Objects.Count > 0
+                    && look.Objects[look.Objects.Count - 1] is { Kind: DraftObjectKind.Table } last
+                    && last.End >= ParagraphStartAt(document, boundary.RegionEnd))
                 {
-                    writtenEnd = WriteAroundObjects(document, text, html, layout, insertAt, boundary != null, objects, out report);
-                }
-                else if (html != null)
-                {
-                    writtenEnd = InsertHtmlIntoDraftRegion(document, html, insertAt, 0, boundary != null);
-                }
-                else
-                {
-                    string written = layout == DraftTextLayout.Paragraphs
-                        ? text + "\r\n"
-                        : text!.Replace("\r\n", "\n").Replace('\n', '\v') + (boundary != null ? "\r\r" : "\r");
-                    object? range = null;
-                    try
-                    {
-                        range = doc.Range(0, insertAt);
-                        ((dynamic)range!).Text = written;
-                        writtenEnd = (int)((dynamic)range).End;
-                    }
-                    finally
-                    {
-                        ComObjects.Release(range);
-                    }
+                    // Nothing can be written between the two without writing into one of them.
+                    return (false, TableAtQuoteRefusal);
                 }
 
-                if (boundary != null)
+                string TextOf(DraftObject o) => RangeText(document, o.Start, o.End);
+                HashSet<int> going = options.Choose(look.Objects, TextOf, out string? refusal);
+                if (refusal != null)
                 {
-                    // The region moved by (new draft length - old draft length).
-                    int shifted = boundaryEnd + (writtenEnd - insertAt);
-                    if (shifted < writtenEnd)
-                    {
-                        shifted = writtenEnd;
-                    }
-
-                    // Word's HTML converter may merge the last inserted paragraph with the
-                    // signature's first, leaving the document a character or two shorter
-                    // than the arithmetic predicts. An out-of-range Range() would throw and
-                    // silently demote the whole composition to the HTML fallback, so clamp.
-                    int documentEnd = GetDocumentEnd(document);
-                    if (shifted > documentEnd)
-                    {
-                        shifted = documentEnd;
-                    }
-
-                    if (writtenEnd > shifted)
-                    {
-                        writtenEnd = shifted;
-                    }
-
-                    object? restoreRange = null;
-                    object? restoredMark = null;
-                    try
-                    {
-                        restoreRange = doc.Range(writtenEnd, shifted);
-                        restoredMark = bm.Add(boundary, restoreRange);
-                    }
-                    finally
-                    {
-                        ComObjects.Release(restoredMark);
-                        ComObjects.Release(restoreRange);
-                    }
+                    return (false, refusal);
                 }
 
-                IReadOnlyList<DraftObject> objectsNow = objects.Count > 0
-                    ? DraftObjectScan.Find(document, writtenEnd, tables: html == null)
-                    : objects;
-                if (html == null && boundary == SignatureBookmark)
+                List<string> removed = look.Objects
+                    .Where(o => going.Contains(o.Number)).Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList();
+                DraftWriteReport written = DraftWriteReport.Nothing;
+                failing = boundary;
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
+                    written = WriteLookedInto(document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout));
+                if (outcome.Error == null)
                 {
-                    // Q222 (a): text written above a signature took the signature's first paragraph's format. Only once
-                    // the marker is back over the signature, and never failing the write it follows.
-                    GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);
+                    failing = null;
+                    report = written;
+                    return (true, null);
                 }
 
-                // Counted again, kind by kind: a write that lost one anyway is a failed write, and says so. The server
-                // then closes the draft unsaved; in the pane it is the user's to undo.
-                IReadOnlyDictionary<DraftObjectKind, int> missing = DraftObject.Missing(objects, objectsNow);
-                return missing.Count == 0
-                    ? (true, null)
-                    : (false, "The rewrite took " + DraftObject.Describe(missing) + " out of the draft. Undo it (Ctrl+Z) before you go on");
+                report = DraftWriteReport.Failed(outcome.PartlyChanged);
+                return (false, outcome.Error);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                // The marker was deleted up front; restore it over the ORIGINAL range so
-                // a failed write cannot silently strip the signature/quote anchor.
-                TryRestoreBookmark(bookmarks, boundary, boundaryStart, boundaryEnd);
+                // Only the reads before the write end here: nothing was changed.
                 return (false, ComObjects.DescribeFailure(ex));
             }
             finally
             {
+                if (failing != null)
+                {
+                    // The marker went before the write, and the undo brings it back; where it did not, it goes over the
+                    // ORIGINAL range, so that a failed write cannot silently strip the signature/quote anchor.
+                    TryRestoreBookmark(bookmarks, failing.Marker, failing.Start, failing.End);
+                }
+
                 ComObjects.Release(bookmarks);
             }
+        }
+
+        /// <summary>Why a draft whose last table ends where the quoted mail begins is not rewritten.</summary>
+        internal const string TableAtQuoteRefusal =
+            "the table at the end of the draft touches the quoted mail below it. Put an empty line between them, and try again";
+
+        /// <summary>What Word shows behind "Undo" for an AI edit.</summary>
+        private const string UndoName = "AI edit";
+
+        /// <summary>Where the draft region ends and what marks it, as read before a write.</summary>
+        private sealed class DraftBoundary
+        {
+            /// <summary>The bookmark that starts where the region ends; null when the region has another end.</summary>
+            public string? Marker;
+
+            public int Start = -1;
+
+            public int End = -1;
+
+            /// <summary>
+            /// A reply or forward with no signature (Q209 (a)): the text goes into the empty paragraphs above the quoted
+            /// message's header block. _MailOriginal itself is never touched: nothing is written at its start, so Word has
+            /// nothing to absorb into it.
+            /// </summary>
+            public bool AboveQuote;
+
+            /// <summary>The first position that is not the draft's.</summary>
+            public int RegionEnd;
+        }
+
+        private static DraftBoundary FindBoundary(object document, object bookmarks, bool replaceToEndWhenNoBoundary)
+        {
+            dynamic bm = (dynamic)bookmarks;
+
+            // _MailAutoSig/_MailOriginal are HIDDEN bookmarks - invisible to
+            // Exists() unless ShowHidden is on.
+            bm.ShowHidden = true;
+            DraftBoundary found = new DraftBoundary();
+            if ((bool)bm.Exists(SignatureBookmark))
+            {
+                found.Marker = SignatureBookmark;
+                (found.Start, found.End) = BookmarkSpan(bookmarks, SignatureBookmark);
+                found.RegionEnd = found.Start;
+            }
+            else if ((bool)bm.Exists(OriginalBookmark))
+            {
+                found.AboveQuote = true;
+                found.RegionEnd = BookmarkSpan(bookmarks, OriginalBookmark).Start;
+            }
+            else if (replaceToEndWhenNoBoundary)
+            {
+                found.RegionEnd = Math.Max(0, GetDocumentEnd(document) - 1);
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// The write itself, into a draft that was looked into: <paramref name="objects"/> are what it holds and
+        /// <paramref name="going"/> the numbers of those that are to go. It runs inside <see cref="OneUndoStep"/>, which
+        /// takes it back when it throws.
+        /// </summary>
+        private static DraftWriteReport WriteLookedInto(
+            object document, object bookmarks, DraftBoundary boundary, IReadOnlyList<DraftObject> objects, HashSet<int> going,
+            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout)
+        {
+            dynamic doc = document;
+            dynamic bm = (dynamic)bookmarks;
+            bool hasBoundary = boundary.Marker != null;
+            if (hasBoundary)
+            {
+                object? marker = null;
+                try
+                {
+                    // Marker only - the signature/quote CONTENT stays untouched.
+                    marker = bm.Item(boundary.Marker);
+                    ((dynamic)marker!).Delete();
+                }
+                finally
+                {
+                    ComObjects.Release(marker);
+                }
+            }
+
+            // The DRAFT region [0, boundary) is REPLACED, so the body starts at the top instead of
+            // below a template's blank paragraphs.
+            int regionEnd = boundary.RegionEnd;
+            bool writes = (text ?? html) != null;
+            if (boundary.AboveQuote && writes)
+            {
+                // The draft region runs to the empty paragraph kept above the header block, which stays as the
+                // blank line between the text and the quote - so the text ends in one paragraph mark, not two,
+                // and an HTML body needs no blank paragraph of its own after it.
+                regionEnd = PrepareSlotAboveQuote(document, boundary.RegionEnd);
+            }
+
+            // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays: only
+            // the text around it is written (DraftWritePlan). A draft without any takes the way it always took.
+            List<DraftObject> staying = TakeOut(document, objects, going, 0, regionEnd, out int insertAt, out int shapesRemoved);
+
+            if (staying.Count > 0 && staying[staying.Count - 1].End > insertAt)
+            {
+                throw new DraftWriteException("a table or picture of the draft reaches into the mail below it");
+            }
+
+            int writtenEnd;
+            int newStart = 0;
+            int newEnd = 0;
+            DraftWritePlan? plan = null;
+            if (!writes)
+            {
+                writtenEnd = insertAt;
+            }
+            else if (staying.Count > 0)
+            {
+                int documentEnd = GetDocumentEnd(document);
+                plan = WriteAroundObjects(document, text, html, layout, insertAt, hasBoundary, staying, out newStart, out newEnd);
+                writtenEnd = insertAt + (GetDocumentEnd(document) - documentEnd);
+            }
+            else if (html != null)
+            {
+                writtenEnd = InsertHtmlIntoDraftRegion(document, html, insertAt, 0, hasBoundary);
+            }
+            else
+            {
+                string written = layout == DraftTextLayout.Paragraphs
+                    ? text + "\r\n"
+                    : text!.Replace("\r\n", "\n").Replace('\n', '\v') + (hasBoundary ? "\r\r" : "\r");
+                object? range = null;
+                try
+                {
+                    range = doc.Range(0, insertAt);
+                    ((dynamic)range!).Text = written;
+                    writtenEnd = (int)((dynamic)range).End;
+                }
+                finally
+                {
+                    ComObjects.Release(range);
+                }
+            }
+
+            if (hasBoundary)
+            {
+                // The region moved by (new draft length - old draft length).
+                int shifted = boundary.End + (writtenEnd - regionEnd);
+                if (shifted < writtenEnd)
+                {
+                    shifted = writtenEnd;
+                }
+
+                // Word's HTML converter may merge the last inserted paragraph with the
+                // signature's first, leaving the document a character or two shorter
+                // than the arithmetic predicts. An out-of-range Range() would throw and
+                // silently demote the whole composition to the HTML fallback, so clamp.
+                int documentEnd = GetDocumentEnd(document);
+                if (shifted > documentEnd)
+                {
+                    shifted = documentEnd;
+                }
+
+                if (writtenEnd > shifted)
+                {
+                    writtenEnd = shifted;
+                }
+
+                object? restoreRange = null;
+                object? restoredMark = null;
+                try
+                {
+                    restoreRange = doc.Range(writtenEnd, shifted);
+                    restoredMark = bm.Add(boundary.Marker, restoreRange);
+                }
+                finally
+                {
+                    ComObjects.Release(restoredMark);
+                    ComObjects.Release(restoreRange);
+                }
+            }
+
+            IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
+                ? DraftObjectScan.Find(document, 0, writtenEnd)
+                : staying;
+            if (text != null && boundary.Marker == SignatureBookmark)
+            {
+                // Q222 (a): text written above a signature took the signature's first paragraph's format. Only once
+                // the marker is back over the signature, and never failing the write it follows.
+                GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);
+            }
+
+            // Counted again, kind by kind, without what came in with the new body: a write that lost one anyway is a
+            // failed write, and is taken back.
+            List<DraftObject> kept = objectsNow.Where(o => o.End <= newStart || o.Start >= newEnd).ToList();
+            IReadOnlyDictionary<DraftObjectKind, int> missing = DraftObject.Missing(staying, kept);
+            if (missing.Count > 0)
+            {
+                throw new DraftWriteException("the rewrite would have taken " + DraftObject.Describe(missing) + " out of the draft");
+            }
+
+            return new DraftWriteReport(
+                kept.Select(o => DraftWriteOptions.TokenOf(o, k => RangeText(document, k.Start, k.End), ObjectTokens.ShortNoteLimit)).ToList(),
+                removed,
+                shapesRemoved,
+                plan?.OutOfOrder ?? Array.Empty<int>(),
+                plan?.UnknownTokens ?? Array.Empty<string>(),
+                partlyChanged: false);
+        }
+
+        /// <summary>
+        /// Takes the objects whose numbers are in <paramref name="going"/> out of <c>[start, end)</c>, last first, and returns
+        /// the others as they then stand, each under the number it had before, which is the one the new text's tokens have for
+        /// it. <paramref name="left"/> is where the region then ends.
+        /// </summary>
+        internal static List<DraftObject> TakeOut(
+            object document, IReadOnlyList<DraftObject> objects, HashSet<int> going, int start, int end, out int left,
+            out int shapesRemoved)
+        {
+            left = end;
+            shapesRemoved = 0;
+            List<DraftObject> staying = objects.Where(o => !going.Contains(o.Number)).ToList();
+            if (going.Count == 0)
+            {
+                return staying;
+            }
+
+            int documentEnd = GetDocumentEnd(document);
+            foreach (DraftObject gone in objects.Where(o => going.Contains(o.Number)).Reverse())
+            {
+                shapesRemoved += DraftObjectScan.Delete(document, gone);
+            }
+
+            left = end + (GetDocumentEnd(document) - documentEnd);
+            IReadOnlyList<DraftObject> now = DraftObjectScan.Find(document, start, left);
+            if (now.Count != staying.Count)
+            {
+                throw new DraftWriteException("taking an object out of the draft changed the others in it");
+            }
+
+            return now.Select((o, i) => o.WithNumber(staying[i].Number)).ToList();
         }
 
         /// <summary>
@@ -724,45 +948,39 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Writes a body into a draft region that holds objects, without ever writing over or deleting a range one of them
-        /// is in, and returns where the region now ends. Back to front, so that a stretch not yet written keeps its place.
+        /// is in. Back to front, so that a stretch not yet written keeps its place. <paramref name="newStart"/> and
+        /// <paramref name="newEnd"/> bound what an HTML body brought in, which can hold tables of its own.
         /// </summary>
-        private static int WriteAroundObjects(
+        private static DraftWritePlan WriteAroundObjects(
             object document, string? text, string? html, DraftTextLayout layout, int regionEnd, bool hasBoundary,
-            IReadOnlyList<DraftObject> objects, out DraftWriteReport report)
+            IReadOnlyList<DraftObject> objects, out int newStart, out int newEnd)
         {
-            int documentEnd = GetDocumentEnd(document);
-            int tablesReplaced = 0;
-            int planEnd = regionEnd;
-            if (html != null)
-            {
-                tablesReplaced = DraftObjectScan.DeletePlainTables(document, regionEnd);
-                if (tablesReplaced > 0)
-                {
-                    planEnd = regionEnd + (GetDocumentEnd(document) - documentEnd);
-                    objects = DraftObjectScan.Find(document, planEnd, tables: false);
-                }
-            }
-
             bool paragraphs = layout == DraftTextLayout.Paragraphs;
             DraftWritePlan plan = DraftWritePlan.Create(
                 objects,
-                planEnd,
+                0,
+                regionEnd,
                 text ?? string.Empty,
                 paragraphs ? '\r' : '\v',
                 html == null && !paragraphs && hasBoundary ? "\r\r" : "\r");
+            WriteGaps(document, plan);
+            newStart = newEnd = 0;
+            if (html != null)
+            {
+                // Something always follows it here, so the converter's last paragraph must not run into it.
+                newStart = plan.Gaps[plan.TextGap].Start;
+                newEnd = newStart + InsertHtmlIntoDraftRegion(document, html, 0, newStart, hasBoundary: true);
+            }
+
+            return plan;
+        }
+
+        internal static void WriteGaps(object document, DraftWritePlan plan)
+        {
             for (int i = plan.Gaps.Count - 1; i >= 0; i--)
             {
                 WriteGap(document, plan.Gaps[i]);
             }
-
-            if (html != null)
-            {
-                // Something always follows it here, so the converter's last paragraph must not run into it.
-                _ = InsertHtmlIntoDraftRegion(document, html, 0, plan.Gaps[plan.TextGap].Start, hasBoundary: true);
-            }
-
-            report = new DraftWriteReport(objects, tablesReplaced, plan.OutOfOrder, plan.UnknownTokens);
-            return regionEnd + (GetDocumentEnd(document) - documentEnd);
         }
 
         /// <summary>

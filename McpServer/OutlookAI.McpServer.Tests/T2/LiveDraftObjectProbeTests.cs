@@ -257,8 +257,9 @@ public sealed class LiveDraftObjectProbeTests
     private void Write(object document, string text)
     {
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, out DraftWriteReport report);
-        Say($"product write: inserted {inserted}, error {error ?? "none"}, written around {report.WrittenAround.Count}, "
+            document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+            DraftWriteOptions.KeepEverything, out DraftWriteReport report);
+        Say($"product write: inserted {inserted}, error {error ?? "none"}, kept {report.Kept.Count}, "
             + $"out of order {report.OutOfOrder.Count}, unknown tokens {report.UnknownTokens.Count}");
     }
 

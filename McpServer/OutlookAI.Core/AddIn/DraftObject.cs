@@ -47,7 +47,7 @@ namespace OutlookAI.Core.AddIn
             End = end;
         }
 
-        /// <summary>1-based position among the draft's objects - the N of its token; 0 before <see cref="Arrange"/>.</summary>
+        /// <summary>1-based position among the draft's objects as it was read - the N of its token; 0 before <see cref="Arrange"/>.</summary>
         public int Number { get; }
 
         /// <summary>What it is.</summary>
@@ -58,6 +58,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The document position just past it.</summary>
         public int End { get; }
+
+        /// <summary>This object under the number it had before others were taken out of the draft.</summary>
+        internal DraftObject WithNumber(int number) => new DraftObject(number, Kind, Start, End);
 
         /// <summary>
         /// The objects in document order, numbered from 1, no two of them overlapping: a picture inside a table is part
@@ -139,45 +142,99 @@ namespace OutlookAI.Core.AddIn
         /// <summary>A token of any kind a draft holds.</summary>
         internal static readonly Regex Any = For(PictureWord + "|object|chart|drawing|table");
 
+        /// <summary>An object named by itself, as an argument: a token, or only what stands in its brackets.</summary>
+        private static readonly Regex Alone = new Regex(
+            @"^\s*(\[\[)?(?<kind>" + PictureWord + @"|object|chart|drawing|table):(?<n>\d{1,9})(?<note>[^\]]*)(\]\])?\s*$",
+            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
+        /// <summary>
+        /// The object of <paramref name="objects"/> that <paramref name="name"/> names - <c>table:2</c>, <c>[[table:2]]</c>
+        /// or a table's whole token - or null. The kind has to be right, and a note has to be the one the token has now
+        /// (<paramref name="noteOf"/>), so that a draft that changed since it was read does not lose the wrong one.
+        /// </summary>
+        internal static DraftObject? Find(string? name, IReadOnlyList<DraftObject> objects, Func<DraftObject, string> noteOf)
+        {
+            Match match = Alone.Match(name ?? string.Empty);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            int number = int.Parse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+            DraftObject? found = objects.FirstOrDefault(o => o.Number == number && WordFor(o.Kind) == match.Groups["kind"].Value);
+            string note = match.Groups["note"].Value.Trim();
+            return found != null && (note.Length == 0 || IsNoteOf(note, noteOf(found).Trim())) ? found : null;
+        }
+
         /// <summary>The pattern of the tokens whose word is one of <paramref name="words"/>, separated by <c>|</c>.</summary>
         internal static Regex For(string words) => new Regex(
             @"\[\[(?<kind>" + words + @"):(?<n>\d+)(?:[^\]]*)\]\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-        /// <summary>The longest table text a token carries.</summary>
-        internal const int TableNoteLimit = 4000;
+        /// <summary>The longest table text a token carries in the draft's own text: all of it, as with any text there.</summary>
+        internal const int WholeNote = int.MaxValue;
+
+        /// <summary>The longest one in a list of what a draft holds, where it only has to tell one table from another.</summary>
+        internal const int ShortNoteLimit = 200;
+
+        private const string Shortened = " (and more)";
 
         /// <summary>
         /// The note a table's token carries: the text of its cells as Word gives it, <c>|</c> after a cell and <c>/</c>
-        /// after a row, without the bracket that would end the token. (An empty cell reads as the end of a row.)
+        /// after a row, without the bracket that would end the token. (An empty cell reads as the end of a row.) No
+        /// longer than <paramref name="limit"/>. Word writes a cell's end as <c>\r\a</c>, and in a mail with a content
+        /// control in it as <c>\a</c> alone.
         /// </summary>
-        public static string TableNote(string wordText)
+        public static string TableNote(string wordText, int limit = WholeNote)
         {
             string note = (wordText ?? string.Empty)
-                .Replace("\r\a\r\a", " / ").Replace("\r\a", " | ")
-                .Replace('\r', ' ').Replace('\n', ' ').Replace('\v', ' ').Replace("\a", string.Empty)
+                .Replace("\r\a", "\a").Replace("\a\a", " / ").Replace("\a", " | ")
+                .Replace('\r', ' ').Replace('\n', ' ').Replace('\v', ' ')
                 .Replace(']', ')').Trim(' ', '/', '|');
-            if (note.Length > TableNoteLimit)
+            if (note.Length > limit)
             {
-                note = note.Substring(0, TableNoteLimit) + " (and more)";
+                note = note.Substring(0, limit) + Shortened;
             }
 
             return note.Length == 0 ? string.Empty : " holding: " + note;
         }
 
-        /// <summary>The token of object <paramref name="number"/>, with a note for the reader when there is one.</summary>
-        public static string Write(DraftObjectKind kind, int number, string note = "")
+        /// <summary>Whether <paramref name="note"/> is a table's note, whole or shortened, given the whole one.</summary>
+        private static bool IsNoteOf(string note, string whole)
         {
-            string word;
-            switch (kind)
+            return note == whole || (note.EndsWith(Shortened, StringComparison.Ordinal)
+                && whole.StartsWith(note.Substring(0, note.Length - Shortened.Length), StringComparison.Ordinal));
+        }
+
+        /// <summary>The token of object <paramref name="number"/>, with a note for the reader when there is one.</summary>
+        public static string Write(DraftObjectKind kind, int number, string note = "") =>
+            "[[" + WordFor(kind) + ":" + number.ToString(CultureInfo.InvariantCulture) + note + "]]";
+
+        /// <summary>"1 picture and 2 tables", for the objects a list of tokens names.</summary>
+        internal static string Describe(IReadOnlyList<string> tokens)
+        {
+            Dictionary<DraftObjectKind, int> counts = new Dictionary<DraftObjectKind, int>();
+            foreach (DraftObjectKind kind in Enum.GetValues(typeof(DraftObjectKind)))
             {
-                case DraftObjectKind.Picture: word = PictureWord; break;
-                case DraftObjectKind.EmbeddedObject: word = "object"; break;
-                case DraftObjectKind.Chart: word = "chart"; break;
-                case DraftObjectKind.Table: word = "table"; break;
-                default: word = "drawing"; break;
+                int count = tokens.Count(t => t.StartsWith("[[" + WordFor(kind) + ":", StringComparison.Ordinal));
+                if (count > 0)
+                {
+                    counts[kind] = count;
+                }
             }
 
-            return "[[" + word + ":" + number.ToString(CultureInfo.InvariantCulture) + note + "]]";
+            return DraftObject.Describe(counts);
+        }
+
+        internal static string WordFor(DraftObjectKind kind)
+        {
+            switch (kind)
+            {
+                case DraftObjectKind.Picture: return PictureWord;
+                case DraftObjectKind.EmbeddedObject: return "object";
+                case DraftObjectKind.Chart: return "chart";
+                case DraftObjectKind.Table: return "table";
+                default: return "drawing";
+            }
         }
     }
 }
