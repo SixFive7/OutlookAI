@@ -44,6 +44,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>A shared mailbox or an Online Archive of which the index holds nothing. Whether it is kept on this PC Outlook does not say.</summary>
         SharedNotInTheIndex = 12,
+
+        /// <summary>A data file of which the index holds nothing where it is now, and one of its name at another place.</summary>
+        IndexedAtAnotherPlace = 13,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -78,6 +81,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether an index store was tied to it.</summary>
         public bool InTheIndex { get; set; }
+
+        /// <summary>
+        /// For a data file that is not in the index: whether the index holds one of its name that no open mailbox answers
+        /// to. The index tells files apart by their place, so that is what it keeps of a file that was moved.
+        /// </summary>
+        public bool IndexedAtAnotherPlace { get; set; }
 
         /// <summary>Whether the index store that carries its name and hash is another mailbox's too.</summary>
         public bool SharesItsIndexStore { get; set; }
@@ -168,7 +177,7 @@ namespace OutlookAI.Core.SearchCheck
                 }
                 else if (!facts.InTheIndex && facts.HoldsMail)
                 {
-                    found.Add(MailboxObstacle.NotInTheIndex);
+                    found.Add(facts.IndexedAtAnotherPlace ? MailboxObstacle.IndexedAtAnotherPlace : MailboxObstacle.NotInTheIndex);
                 }
             }
 
@@ -242,6 +251,9 @@ namespace OutlookAI.Core.SearchCheck
                     return "Whether Windows Search is set to index " + name + " could not be read.";
                 case MailboxObstacle.NotInTheIndex:
                     return name + " holds mail on this PC, and Windows Search has not taken it into the index yet.";
+                case MailboxObstacle.IndexedAtAnotherPlace:
+                    return "The index holds a data file with the name of " + name + " at another place and none of the file where it is now, "
+                        + "as after the file was moved.";
                 case MailboxObstacle.SharedNotInTheIndex:
                     return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive. Either Outlook reads it from the server, "
                         + "as it always does an Online Archive, or Windows Search has not taken it into the index yet; Outlook does not say which.";

@@ -12,19 +12,22 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public enum SearchVerdict
     {
-        /// <summary>Outlook and the index hold the same number of mails.</summary>
+        /// <summary>Outlook and the index hold the same number of mails, or Outlook holds none.</summary>
         Complete = 0,
 
-        /// <summary>Windows is done, and the index holds more than Outlook: entries of mail that is gone.</summary>
+        /// <summary>
+        /// The index holds more than Outlook, whatever Windows is doing: entries of mail that is gone. They can stay for
+        /// weeks. No mail is known to be missing, and one can be hidden behind them; <see cref="MissingMails"/> tells.
+        /// </summary>
         MoreInIndex = 1,
 
         /// <summary>Windows is done, and mails are missing: it cannot read them.</summary>
         UnreadableMails = 2,
 
-        /// <summary>The numbers differ, and Windows is still working on it or may not have heard of it yet.</summary>
+        /// <summary>Mails are missing, and Windows is still working on it or may not have heard of it yet.</summary>
         Behind = 3,
 
-        /// <summary>The numbers differ and Windows Search has stopped, is stuck or does not answer.</summary>
+        /// <summary>Mails are missing and Windows Search has stopped, is stuck or does not answer.</summary>
         Stopped = 4,
 
         /// <summary>The comparison would prove nothing: the mailbox or the count has an obstacle.</summary>
@@ -83,8 +86,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The index store its mail is filed under - for a shared mailbox, that of the account which opened it.</summary>
         public StoreScopeInfo? IndexStore { get; set; }
 
-        /// <summary>True for a shared mailbox: the index files its folders flat, as <c>mailbox/folder</c>.</summary>
-        public bool IsShared { get; set; }
+        /// <summary>
+        /// The name the index files its folders under, flat, below the account that opened it: <c>mailbox/folder</c>. That
+        /// is a shared mailbox's place. Null for a mailbox with a place of its own.
+        /// </summary>
+        public string? FiledAs { get; set; }
 
         /// <summary>
         /// The names of the shared mailboxes Outlook has open, whether or not they are judged too. The index files their
@@ -113,7 +119,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The folder's path in the index, below its store.</summary>
         public string IndexPathOf(OutlookFolderCount folder)
         {
-            return IsShared ? Name + "/" + folder.Name : folder.Path;
+            return FiledAs != null ? FiledAs + "/" + folder.Name : folder.Path;
         }
     }
 
@@ -293,7 +299,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
-        /// the change, so an idle Windows Search is not yet a finished one.
+        /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-28: 59 where Outlook held 3).
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
         {
@@ -302,9 +309,14 @@ namespace OutlookAI.Core.SearchCheck
                 return SearchVerdict.CannotJudge;
             }
 
-            if (inOutlook.Value == inIndex)
+            if (inOutlook.Value == inIndex || inOutlook.Value == 0)
             {
                 return SearchVerdict.Complete;
+            }
+
+            if (inIndex > inOutlook.Value)
+            {
+                return SearchVerdict.MoreInIndex;
             }
 
             switch (windows)
@@ -312,9 +324,7 @@ namespace OutlookAI.Core.SearchCheck
                 case WindowsSearchCondition.Working:
                     return SearchVerdict.Behind;
                 case WindowsSearchCondition.Done:
-                    return stood < DifferenceWatch.AnnouncementTime
-                        ? SearchVerdict.Behind
-                        : inOutlook.Value > inIndex ? SearchVerdict.UnreadableMails : SearchVerdict.MoreInIndex;
+                    return stood < DifferenceWatch.AnnouncementTime ? SearchVerdict.Behind : SearchVerdict.UnreadableMails;
                 default:
                     return SearchVerdict.Stopped;
             }
@@ -326,7 +336,7 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static bool BelongsTo(MailboxToJudge mailbox, string indexPath)
         {
-            return mailbox.IsShared ? IsBelow(indexPath, mailbox.Name) : !mailbox.SharedMailboxes.Any(shared => IsBelow(indexPath, shared));
+            return mailbox.FiledAs != null ? IsBelow(indexPath, mailbox.FiledAs) : !mailbox.SharedMailboxes.Any(shared => IsBelow(indexPath, shared));
         }
 
         private static bool IsBelow(string path, string top)

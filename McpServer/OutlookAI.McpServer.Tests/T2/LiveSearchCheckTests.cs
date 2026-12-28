@@ -41,7 +41,7 @@ public sealed class LiveSearchCheckTests
             MailboxCheckView mailbox = Assert.Single(check.Mailboxes!, m => string.Equals(m.Store, indexed, StringComparison.OrdinalIgnoreCase));
             Assert.True(mailbox.FoldersCompared > 0, "no folder of an indexed store was compared");
             Assert.True(mailbox.InOutlook > 0, "no mail of an indexed store was compared");
-            Assert.Equal(mailbox.InOutlook, mailbox.InIndex);
+            Assert.Equal(mailbox.InOutlook, mailbox.InIndex - (mailbox.Leftover ?? 0));
         }
     }
 
@@ -64,7 +64,7 @@ public sealed class LiveSearchCheckTests
             if (mailbox.InIndex > 0 || _fixture.Settings.IndexedStores.Contains(mailbox.Store, StringComparer.OrdinalIgnoreCase))
             {
                 Assert.Equal("complete", mailbox.Verdict);
-                Assert.Equal(mailbox.InOutlook, mailbox.InIndex);
+                Assert.Equal(mailbox.InOutlook, mailbox.InIndex - (mailbox.Leftover ?? 0));
             }
             else if (items[mailbox.StoreId!] > 0)
             {
@@ -98,8 +98,8 @@ public sealed class LiveSearchCheckTests
             MailboxCheckView mailbox = Assert.Single(check.Mailboxes!, m => m.StoreId == id);
             Assert.True(mailbox.FoldersCompared > 0, "no folder of a cached mailbox was compared");
             Assert.True(
-                mailbox.FoldersDiffering == null && mailbox.InOutlook == mailbox.InIndex,
-                $"{mailbox.FoldersDiffering} of {mailbox.FoldersCompared} folders differ: outlook={mailbox.InOutlook} index={mailbox.InIndex}");
+                mailbox.FoldersDiffering == null && mailbox.InOutlook == mailbox.InIndex - (mailbox.Leftover ?? 0),
+                $"{mailbox.FoldersDiffering} of {mailbox.FoldersCompared} folders differ: outlook={mailbox.InOutlook} index={mailbox.InIndex} leftover={mailbox.Leftover}");
             Assert.True(mailbox.Verdict == "complete" || mailbox.Obstacles is { Count: > 0 }, mailbox.Verdict);
         }
     }

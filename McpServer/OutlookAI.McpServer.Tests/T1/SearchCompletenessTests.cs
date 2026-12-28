@@ -38,11 +38,13 @@ public sealed class SearchCompletenessTests
     [InlineData(5L, 5L, WindowsSearchCondition.NoAnswer, SearchVerdict.Complete)]
     [InlineData(0L, 0L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
     [InlineData(5L, 3L, WindowsSearchCondition.Working, SearchVerdict.Behind)]
-    [InlineData(3L, 5L, WindowsSearchCondition.Working, SearchVerdict.Behind)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Working, SearchVerdict.MoreInIndex)]
+    [InlineData(0L, 5L, WindowsSearchCondition.Working, SearchVerdict.Complete)]
+    [InlineData(0L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
     [InlineData(5L, 3L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
     [InlineData(5L, 3L, WindowsSearchCondition.Stuck, SearchVerdict.Stopped)]
     [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
-    [InlineData(3L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.MoreInIndex)]
     [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.UnreadableMails)]
     [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.MoreInIndex)]
     [InlineData(null, 5L, WindowsSearchCondition.Done, SearchVerdict.CannotJudge)]
@@ -54,7 +56,7 @@ public sealed class SearchCompletenessTests
 
     [Theory]
     [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.Behind)]
-    [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.Behind)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.MoreInIndex)]
     [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
     [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
     public void AnIdleWindowsSearch_IsNotDone_UntilItCanHaveHeardOfTheChange(
@@ -148,7 +150,7 @@ public sealed class SearchCompletenessTests
     {
         // In Outlook: Inbox, Projects/2026 and Archive/2026. The index files both 2026 folders as Sales/2026.
         MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4), Folder("Projects", 0), Folder("Projects/2026", 2), Folder("Archive/2026", 3));
-        shared.IsShared = true;
+        shared.FiledAs = "Sales";
         MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
         account.SharedMailboxes = new[] { "Sales" };
         IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
@@ -165,17 +167,17 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
-    public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftover_UnlessItIsOutOfScope()
+    public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftoverThatHidesNoMail_UnlessItIsOutOfScope()
     {
         IndexFolderCounts index = Index(("/Archive/Inbox", 2), ("/Archive/Old", 9));
         MailboxToJudge whole = Mailbox("Archive", Archive, Folder("Inbox", 2));
         MailboxVerdict verdict = JudgeOne(whole, index, WindowsSearchCondition.Done);
-        Assert.Equal((SearchVerdict.MoreInIndex, 9L), (verdict.Verdict, verdict.Leftover));
+        Assert.Equal((SearchVerdict.Complete, 9L, 0L), (verdict.Verdict, verdict.Leftover, verdict.Missing));
         Assert.Empty(Assert.Single(verdict.Folders, f => f.Path == "Old").FolderEntryIds);
 
         // Asked about one folder only, the others are nobody's concern.
         whole.WholeMailbox = false;
-        Assert.Equal(SearchVerdict.Complete, JudgeOne(whole, index, WindowsSearchCondition.Done).Verdict);
+        Assert.Equal(0, JudgeOne(whole, index, WindowsSearchCondition.Done).Leftover);
     }
 
     [Fact]
@@ -219,6 +221,7 @@ public sealed class SearchCompletenessTests
         { "outOfScope", MailboxObstacle.LeftOutOfWindowsSearch },
         { "scopeUnknown", MailboxObstacle.WindowsSearchScopeUnknown },
         { "notIndexed", MailboxObstacle.NotInTheIndex },
+        { "moved", MailboxObstacle.IndexedAtAnotherPlace },
         { "ambiguous", MailboxObstacle.SharesItsIndexStore },
         { "walkCut", MailboxObstacle.FoldersNotAllRead },
         { "notOpened", MailboxObstacle.NotOpened },
@@ -245,6 +248,7 @@ public sealed class SearchCompletenessTests
             case "outOfScope": facts.InWindowsSearchScope = false; break;
             case "scopeUnknown": facts.InWindowsSearchScope = null; break;
             case "notIndexed": facts.InTheIndex = false; break;
+            case "moved": facts.InTheIndex = false; facts.IndexedAtAnotherPlace = true; break;
             case "ambiguous": facts.SharesItsIndexStore = true; facts.InTheIndex = false; break;
             case "walkCut": facts.FoldersAllRead = false; break;
             case "notOpened": facts.Opened = false; break;

@@ -60,22 +60,24 @@ published under the MIT License and stay under it.
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
   under `searchCheck`: `complete`; `behind`, while Windows is still working or may not have heard of
   the change yet; `stopped`, when it does not answer, was paused or has stood still for longer than
-  the indexer gives any one item; `unreadableMails`, when Windows is done and mails are missing, with
-  the folders they are missing from; `moreInIndex`, when the index still lists mail that is gone; or
-  `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from its server, one
-  that is not connected, one that Windows Search leaves out or has not taken in yet, or a count that
-  failed, with what it answered. Only folders for mail are compared, and a mailbox or data file without
-  a single mail, one that holds only contacts say, is complete whether or not the index knows it.
-  Windows Search calls itself idle until Outlook has told it of a change, so a difference is final
-  only once it has stood still for 40 seconds; until then the answer says when to ask again. No mail
-  is opened for it: the index counts every folder in one query and Outlook reads each folder's own
-  count. This is the first part of the maintainer's decision 260 of 2026-12-26, that a search either
-  works or says that it does not. It only reports: searches answer as before, and `status` does not
-  change with it. The check can also be asked about the folders of one search alone, with the mail that
+  the indexer gives any one item; `unreadableMails`, when Windows is done and mails are missing,
+  with the folders they are missing from; `moreInIndex`, when the index still lists mail that is
+  gone from a folder that holds other mail, which can go on for weeks and is no sign that any is
+  missing; or `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from
+  its server, one that is not connected, one that Windows Search leaves out or has not taken in yet,
+  a data file that was moved after it was indexed, or a count that failed, with what it answered.
+  Only folders for mail are compared, and a mailbox or data file without a single mail, one that
+  holds only contacts say, is complete whether or not the index knows it. Windows Search calls
+  itself idle until Outlook has told it of a change, so missing mail is final only once the numbers
+  have stood still for 40 seconds; until then the answer says when to ask again. No mail is opened
+  for it: the index counts every folder in one query and Outlook reads each folder's own count. This
+  is the first part of the maintainer's decision 260 of 2026-12-26, that a search either works or
+  says that it does not. It only reports: searches answer as before, and `status` does not change
+  with it. The check can also be asked about the folders of one search alone, with the mail that
   search read from Outlook itself counted in, which is what a search will ask before it answers.
   Outlook does not say whether an Exchange mailbox has finished downloading, so the answer says that
-  this was not checked. A lookup that names the missing mails of one folder, by pairing Outlook's list
-  of the folder with the index's, is in the server's code, and no tool offers it yet.
+  this was not checked. A lookup that names the missing mails of one folder, by pairing Outlook's
+  list of the folder with the index's, is in the server's code, and no tool offers it yet.
 
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,

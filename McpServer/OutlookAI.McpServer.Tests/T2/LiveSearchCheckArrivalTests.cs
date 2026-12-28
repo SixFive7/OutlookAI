@@ -152,7 +152,8 @@ public sealed class LiveSearchCheckArrivalTests
             }
 
             before = look;
-            Assert.DoesNotContain(mailbox.Verdict, new[] { "unreadableMails", "moreInIndex", "cannotJudge", "stopped" });
+            Assert.DoesNotContain(mailbox.Verdict, new[] { "unreadableMails", "cannotJudge", "stopped" });
+            Assert.Equal(look.InIndex > look.InOutlook && look.InOutlook > 0, mailbox.Verdict == "moreInIndex");
             if (settled(look) && look.InOutlook == look.InIndex)
             {
                 _output.WriteLine($"{stage} equal after {clock.Elapsed.TotalSeconds:F1} s, {(clock.Elapsed - outlookMovedAt).TotalSeconds:F1} s after Outlook's number last changed");

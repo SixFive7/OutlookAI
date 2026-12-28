@@ -314,6 +314,20 @@ public sealed class SearchCheckTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
+    public void ADataFileThatWasMoved_SaysSo_BecauseTheIndexHoldsItAtItsOldPlace()
+    {
+        // The index's own name for a file has a hash of its place in it: the same name, another place.
+        string oldPlace = IndexSearchService.CurrentUserMapiRoot() + Archive + "($" + StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Old\Archive.pst")).ToString("x", CultureInfo.InvariantCulture) + ")";
+        CountedIndex index = new(PrefixOf(Mail), oldPlace) { Folders = { ["/" + Mail + "/Inbox"] = 7, ["/" + Mail + "/Inbox/Sub"] = 2, ["/" + Archive + "/Inbox"] = 5 } };
+        using MailService service = Service(TwoDataFiles(), index, new FakeWindowsSearch(Idle()));
+        SearchCheckView check = service.CheckSearch();
+
+        Assert.Equal(new[] { "complete", "cannotJudge" }, check.Mailboxes!.Select(m => m.Verdict));
+        Assert.Contains("'Archive' at another place", Assert.Single(check.Mailboxes![1].Obstacles!), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AFolderForContacts_IsNotCompared_AndIsNoLeftoverInTheIndex()
     {
         IOutlookSession session = Session(
@@ -542,6 +556,84 @@ public sealed class SearchCheckTests
         Assert.Contains("'bob@example.com' is not kept on this PC", Assert.Single(checkedOnes[0].Obstacles!), StringComparison.Ordinal);
         Assert.Contains("Windows Search has not taken it into the index yet", Assert.Single(checkedOnes[1].Obstacles!), StringComparison.Ordinal);
         Assert.All(checkedOnes.Skip(2), m => Assert.Equal((0L, 0L, null), (m.InOutlook, m.InIndex, m.Obstacles)));
+    }
+
+    /// <summary>
+    /// As on a real PC (2026-12-28): one mailbox is an account of its own and, listed first and by another name, a shared
+    /// mailbox of another account. The index holds it in both places, and under the shared name 59 mails where Outlook
+    /// has 3: 48 filed under no folder, and the rest in folders that are gone, but for two.
+    /// </summary>
+    private static MailService ListedTwice(bool ownPlaceInTheIndex, WindowsSearchReading windows)
+    {
+        ComStoreDetail[] stores =
+        {
+            new("Info", "AA80", 1, false), new(Mail, "AA10", 0, true), new("info@example.com", "AA80", 4, true),
+        };
+        Dictionary<string, StandInFolder[]> folders = new()
+        {
+            ["AA10"] = new[] { Folder(Mail, "Inbox", 3) },
+            ["AA80"] = new[] { Folder("info", "Deleted Items", 3), Folder("info", "Inbox", 0), Contacts("info", "Calendar", 57) },
+        };
+        List<string> places = new() { IndexSearchService.CurrentUserMapiRoot() + Mail + "($1a2b)" };
+        CountedIndex index;
+        if (ownPlaceInTheIndex)
+        {
+            places.Add(IndexSearchService.CurrentUserMapiRoot() + "info@example.com($3c4d)");
+            index = new CountedIndex(places.ToArray()) { Folders = { ["/info@example.com/Deleted Items"] = 3, ["/info@example.com/Calendar"] = 57 } };
+        }
+        else
+        {
+            index = new CountedIndex(places.ToArray());
+        }
+
+        index.Folders["/" + Mail + "/Inbox"] = 3;
+        index.Folders["/" + Mail + "/Info"] = 48;
+        index.Folders["/" + Mail + "/Info/Gone"] = 8;
+        index.Folders["/" + Mail + "/Info/Deleted Items"] = 3;
+        ComConnectionModes connected = new(700, stores.Skip(1).Select(s => new ComAccountConnection(s.DisplayName, s.StoreId, 700)).ToList());
+        return Service(Session(stores, folders, connected), index, new FakeWindowsSearch(windows), Policy(0));
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AMailboxOutlookListsTwice_IsJudgedOnce_AgainstItsOwnPlaceInTheIndex()
+    {
+        using MailService service = ListedTwice(ownPlaceInTheIndex: true, Busy());
+        SearchCheckView check = service.CheckSearch();
+
+        Assert.Equal(
+            new (string, string, long?, long?, long?)[] { (Mail, "complete", 3, 3, null), ("info@example.com", "complete", 3, 3, null) },
+            check.Mailboxes!.Select(m => (m.Store, m.Verdict, m.InOutlook, m.InIndex, m.Leftover)));
+        Assert.Equal("complete", check.Verdict);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void WhenTheIndexHoldsItOnlyAsASharedMailbox_ThatPlaceCounts_AndLeftoversOfFoldersThatAreGoneHideNothing()
+    {
+        using MailService service = ListedTwice(ownPlaceInTheIndex: false, Busy());
+        SearchCheckView check = service.CheckSearch();
+
+        MailboxCheckView info = Assert.Single(check.Mailboxes!, m => m.Store == "info@example.com");
+        Assert.Equal(("complete", 3L, 59L, null, 56L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
+        Assert.Null(info.Obstacles);
+        Assert.Equal("complete", check.Verdict);
+        Assert.Contains("56 entries", check.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void MoreInTheIndexThanInOutlook_IsNeverCalledBehind_HoweverBusyWindowsSearchIs()
+    {
+        CountedIndex index = TwoIndexedFiles();
+        index.Folders["/" + Archive + "/Inbox"] = 59;
+        using MailService service = Service(TwoDataFiles(), index, new FakeWindowsSearch(Busy()));
+        SearchCheckView check = service.CheckSearch();
+
+        Assert.Equal(("moreInIndex", null), (check.Verdict, check.AskAgainInSeconds));
+        MailboxCheckView archive = check.Mailboxes![1];
+        Assert.Equal((5L, 59L, null, 54L), (archive.InOutlook, archive.InIndex, archive.Missing, archive.Leftover));
+        Assert.Equal("Inbox", Assert.Single(archive.Folders!).Folder);
     }
 
     [Fact]
