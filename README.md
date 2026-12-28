@@ -65,7 +65,7 @@ One-click buttons to transform your email draft instantly. These six are what a 
 | **Friendly** | Rewrite in a warmer, more conversational tone. Keeps the same content and meaning. |
 | **Select the best signature** | The AI looks at your draft, the quoted thread, and the recipients, picks the most fitting of your installed Outlook signatures (for example by matching the language), and applies it. Your draft text and the quoted conversation stay untouched. With a single installed signature it is applied directly without an AI call; the button is available only when at least one signature exists. |
 
-**The signature follows the mail.** After the AI has written or rewritten your draft, it also picks the signature that suits the mail - its language, for one - from those the sending account can use, and puts it in place of the one that is there, or adds one where the draft has none. A signature you changed after it put one in, or while it was writing, stays, and nothing happens to a signature when you open, start or edit a mail yourself. To turn this off, untick **Allow the AI to automatically choose the correct signature** on the **Claude Code** tab of **OutlookAI Settings**.
+**The signature follows the mail.** After the AI has written or rewritten your draft, it also picks the signature that suits the mail - its language, for one - from those the sending account can use, and puts it in place of the one that is there, or adds one where the draft has none. It replaces a signature only when that holds the words of one of your signature files and nothing else. So one you changed by hand stays, and so does what you typed right in front of or in a signature. Nothing happens to a signature when you open, start or edit a mail yourself. To turn this off, untick **Allow the AI to automatically choose the correct signature** on the **Claude Code** tab of **OutlookAI Settings**.
 
 ### Instruction-Based Drafting and Editing
 
@@ -325,7 +325,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 - **No verified model capability check** — OutlookAI can tell you it does not recognise a model id, but it cannot verify what a model supports. Capability data lives behind an Anthropic API key this product deliberately does not require.
 - **No per-account or per-recipient prompts** — Prompt text and the quick-button set are one shared configuration; they cannot vary by mail account, recipient or folder.
 - **No preview before applying** — AI results are written directly into the email draft. There is no intermediate preview/accept/reject step.
-- **No undo** — Standard Ctrl+Z in the Outlook editor may work for simple cases, but there is no dedicated undo for AI operations.
+- **No undo button** — Ctrl+Z in the draft takes back a whole AI edit in one step and brings back the text you had. When the AI also changed the signature, that is a second step.
 - **No saved one-off instructions** — Quick buttons hold instructions you reuse (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)), but the free-text instruction box itself keeps no history or templates, so a one-off instruction must be typed each time.
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
 - **No attachment awareness in the sidebar** — The sidebar AI does not see email attachments (agents can read them via the MCP server's `save_attachment`).
@@ -473,8 +473,8 @@ OutlookAI uses the **fire-and-forget** approach: each request starts its own `cl
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --max-turns 1 --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}} --effort max`, and ` --model <value>` unless you let Claude Code decide
-- No tools, no MCP servers, no saved transcript, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
+- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
+- No tools, no MCP servers, no saved transcript, no file read because a mail names it with `@`, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
 - Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
 - Output: one JSON event a line; the answer is the `result` of the last one
 - By default the system prompt instructs Claude to return plain text only — no markdown, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail

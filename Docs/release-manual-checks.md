@@ -36,7 +36,8 @@ A check that fails holds the release until it is understood. Write down what the
 3. **The pane** (7 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
    - Press **Proofread** and type another sentence while Claude works. *See:* the running time counts; then
      "Incorporating changes since the last AI call..."; in the end the draft has the correction AND your new
-     sentence, and the signature and the quoted mail are whole.
+     sentence, and the signature and the quoted mail are whole. Then press Ctrl+Z, twice when the AI also chose
+     another signature: your own text is back.
    - Press **Lengthen**, and **Stop** after a few seconds. *See:* "Stopped. Your draft stays as you have it.",
      and it does.
    - Type an instruction and press **Draft new email**. *See:* nothing is replaced; the button reads "Replace
