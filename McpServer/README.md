@@ -421,7 +421,7 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 - **Short registry reads and writes in the add-in** (`ClaudeServices`, `McpRegistrationService`, `PromptStore`, `OutlookTuningService`). What a refused read or write means differs for each caller.
 - **Event handlers of 4 to 7 lines** in the add-in's pane, settings window and tab control.
 - **`RunSta` in the live tests' mailer and in the corpus tool.** The mailer has one time limit per call; the corpus tool runs for hours and is watched for silence instead (`ComStaRunner`).
-- **What counts as a mail folder**: Outlook's own type nearly everywhere; the folder's class in the search check of question 260, once that lands, because the class comes with the count.
+- **What counts as a mail folder**: Outlook's own type nearly everywhere; the folder's class in the search check of question 260, because the class comes with the count.
 - **Test stand-ins with a rule of their own**: `ComposeOnReopenedDraftTests` and `ReadOnlyFolderLookupTests` cut a member out of source text by their own rule, `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
 
 ## Load-bearing facts (code comments, the runbook and `TODO.md` name them by number)
