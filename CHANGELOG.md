@@ -1843,10 +1843,10 @@ published under the MIT License and stay under it.
   one PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. A
   draft, a move or a send always gets its whole five minutes from the moment Outlook has it, however
   long it waited or its earlier steps took. The tests in `T3/ComHostTurnTests` run the real helper
-  with a stand-in for Outlook that answers after a set time. A move or archive of several mails has
-  four minutes in all: each mail runs on what is left of that, one cut off by it is reported on its
-  own, saying that whether it moved is unknown, and those it never came to are reported as not
-  attempted.
+  with a stand-in for Outlook that answers after a set time. A move or archive of several mails
+  starts on new mails for four minutes, and those it never came to are reported as not attempted. A
+  move Outlook already has keeps its own five minutes, and one cut off then is reported on its own,
+  saying that whether it moved is unknown.
 
 - 🔧 **The check for new mail reads the first 500,000 characters of a mail, and says when it cut one.**
   Mail too new for the index is matched against its full text, and v3.1.0.325 read all of that text
