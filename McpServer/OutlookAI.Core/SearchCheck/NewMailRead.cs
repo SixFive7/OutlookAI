@@ -52,11 +52,11 @@ namespace OutlookAI.Core.SearchCheck
             var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
-                if (folder.Key != null && folder.First().FolderKind == OutlookComSession.WholeSweptFolderKind)
+                if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {
                     // Read from its first item to its last, whenever each was written. At the cap it was not, and then
                     // it goes by the index like a folder the check read nothing in.
-                    if (folder.Count() < perFolderCap)
+                    if (folder.Count() < OutlookComSession.WholeFolderCap)
                     {
                         readWhole[folder.Key] = folder.Count();
                     }
@@ -88,8 +88,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// How many items stand in a folder the check read whole - the Outbox, which Windows Search may never take in -
-        /// or null for any other folder.
+        /// How many items stand in a folder the check read whole - the Outbox and Drafts
+        /// (<see cref="OutlookComSession.IsReadWhole"/>) - or null for any other folder.
         /// </summary>
         public long? CountReadWhole(string? folderEntryId)
         {

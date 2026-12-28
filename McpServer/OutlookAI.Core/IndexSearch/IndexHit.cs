@@ -71,6 +71,9 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Store display name parsed from the item URL.</summary>
         public string? StoreDisplayName { get; internal set; }
 
+        /// <summary>What kind of folder it stands in, where the search knows: "outbox" for a mail that waits to be sent, else null.</summary>
+        public string? FolderKind { get; internal set; }
+
         /// <summary>Whole-store scope prefix parsed from the item URL.</summary>
         public string? StorePrefix { get; internal set; }
 

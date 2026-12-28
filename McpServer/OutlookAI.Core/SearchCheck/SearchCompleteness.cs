@@ -16,8 +16,8 @@ namespace OutlookAI.Core.SearchCheck
         Complete = 0,
 
         /// <summary>
-        /// The index holds more than Outlook, whatever Windows is doing: entries of mail that is gone. They can stay for
-        /// weeks. No mail is known to be missing, and one can be hidden behind them; <see cref="MissingMails"/> tells.
+        /// The index holds more than Outlook, whether Windows is working or done: entries of mail that is gone. They can stay
+        /// for weeks. No mail is known to be missing, and one can be hidden behind them; <see cref="MissingMails"/> tells.
         /// </summary>
         MoreInIndex = 1,
 
@@ -27,11 +27,20 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Mails are missing, and Windows is still working on it or may not have heard of it yet.</summary>
         Behind = 3,
 
-        /// <summary>Mails are missing and Windows Search has stopped, is stuck or does not answer.</summary>
-        Stopped = 4,
+        /// <summary>
+        /// Windows Search did not say in time what it is doing, so it can be standing still behind any numbers. Asking again
+        /// is all there is to do: a busy PC is late too.
+        /// </summary>
+        NoAnswer = 4,
+
+        /// <summary>
+        /// Windows Search does not run, was paused or is stuck. No numbers prove anything then, equal ones included: of a
+        /// folder in which three mails went and three others came the index still holds the first three.
+        /// </summary>
+        Stopped = 5,
 
         /// <summary>The comparison would prove nothing: the mailbox or the count has an obstacle.</summary>
-        CannotJudge = 5,
+        CannotJudge = 6,
     }
 
     /// <summary>One folder as Outlook counts it.</summary>
@@ -92,6 +101,15 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Outlook's own store id, by which its folders are counted.</summary>
         internal string? StoreEntryId { get; set; }
+
+        /// <summary>
+        /// Whether no account delivers to it, as with a shared mailbox: then how much of it Outlook keeps goes by the account
+        /// that opened it, and it has no setting of its own.
+        /// </summary>
+        internal bool NoAccountOfItsOwn { get; set; }
+
+        /// <summary>Its place in the profile's list, which tells a mailbox from its second view.</summary>
+        internal int? ProfilePosition { get; set; }
 
         /// <summary>
         /// From when on the new-mail check read its folders whole; null when it read nothing there. Older mail is the index's
@@ -356,7 +374,8 @@ namespace OutlookAI.Core.SearchCheck
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
         /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
-        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-28: 59 where Outlook held 3).
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-28: 59 where Outlook held 3). While
+        /// Windows Search stands still, or does not say what it does, no two numbers say anything.
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
         {
@@ -365,7 +384,22 @@ namespace OutlookAI.Core.SearchCheck
                 return SearchVerdict.CannotJudge;
             }
 
-            if (inOutlook.Value == inIndex || inOutlook.Value == 0)
+            if (inOutlook.Value == 0)
+            {
+                return SearchVerdict.Complete;
+            }
+
+            if (windows == WindowsSearchCondition.NoAnswer)
+            {
+                return SearchVerdict.NoAnswer;
+            }
+
+            if (windows == WindowsSearchCondition.Stopped || windows == WindowsSearchCondition.Stuck)
+            {
+                return SearchVerdict.Stopped;
+            }
+
+            if (inOutlook.Value == inIndex)
             {
                 return SearchVerdict.Complete;
             }
@@ -375,15 +409,9 @@ namespace OutlookAI.Core.SearchCheck
                 return SearchVerdict.MoreInIndex;
             }
 
-            switch (windows)
-            {
-                case WindowsSearchCondition.Working:
-                    return SearchVerdict.Behind;
-                case WindowsSearchCondition.Done:
-                    return stood < DifferenceWatch.AnnouncementTime ? SearchVerdict.Behind : SearchVerdict.UnreadableMails;
-                default:
-                    return SearchVerdict.Stopped;
-            }
+            return windows == WindowsSearchCondition.Working || stood < DifferenceWatch.AnnouncementTime
+                ? SearchVerdict.Behind
+                : SearchVerdict.UnreadableMails;
         }
 
         /// <summary>

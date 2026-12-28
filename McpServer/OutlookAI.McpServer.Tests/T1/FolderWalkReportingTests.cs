@@ -297,7 +297,7 @@ public sealed class FolderWalkReportingTests
             new ComStoreDetail(DelegateStore, "store-delegate", 1, true),
         };
         return new MailService(
-            new DirectGateway(StandInSession.Create(stores, null, standIn => standIn.Answering(nameof(IOutlookSession.ListFolders), _ => tree))),
+            new DirectGateway(StandInSession.Create(stores, standIn => standIn.Answering(nameof(IOutlookSession.ListFolders), _ => tree))),
             null, new StubIndexClient(Array.Empty<string>(), AliceMailbox.Frontier));
     }
 }

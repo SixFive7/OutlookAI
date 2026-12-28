@@ -688,8 +688,8 @@ namespace OutlookAI.Core.Com
         public string? Body { get; }
 
         /// <summary>
-        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Null for a mail in the Outbox, which
-        /// is not opened, and for an item Outlook gives none.
+        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Null for a mail in the Outbox or in
+        /// Drafts, of which only the folder's list is read, and for an item Outlook gives none.
         /// </summary>
         public string? ConversationId { get; }
 

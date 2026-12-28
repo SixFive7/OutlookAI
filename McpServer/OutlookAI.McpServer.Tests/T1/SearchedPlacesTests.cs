@@ -33,9 +33,15 @@ public sealed class SearchedPlacesTests
     private static IndexHit Hit(string place, int number = 1, string? attachment = null, string? kind = "email") => IndexRowMapper.Map(Row(place, number, attachment, kind));
 
     private static MailboxStanding Standing(MailboxToJudge mailbox, IReadOnlyCollection<string>? leftovers = null, IReadOnlyCollection<string>? heldWhole = null) =>
-        new(new MailboxVerdict(mailbox, SearchVerdict.Complete, Array.Empty<FolderVerdict>()), SearchVerdict.Complete, null, null, null, leftovers, heldWhole);
+        new(new MailboxVerdict(mailbox, SearchVerdict.Complete, Array.Empty<FolderVerdict>()), SearchVerdict.Complete, null, null, null)
+        {
+            LeftoverUrls = leftovers ?? Array.Empty<string>(), HeldWhole = heldWhole ?? Array.Empty<string>(),
+        };
 
-    private static SearchedPlaces Places(bool everywhere, IEnumerable<string> inTheIndex, params MailboxStanding[] mailboxes)
+    private static SearchedPlaces Places(bool everywhere, IEnumerable<string> inTheIndex, params MailboxStanding[] mailboxes) =>
+        Places(everywhere, inTheIndex, Array.Empty<string>(), mailboxes);
+
+    private static SearchedPlaces Places(bool everywhere, IEnumerable<string> inTheIndex, ICollection<string> unchanged, params MailboxStanding[] mailboxes)
     {
         List<StoreScopeInfo> stores = mailboxes.Select(m => m.Compared.Mailbox.IndexStore!).DistinctBy(s => s.StorePrefix).ToList();
         IndexFolderCounts counts = IndexFolderCounts.Place(
@@ -44,7 +50,7 @@ public sealed class SearchedPlacesTests
             new SearchStanding(
                 new SearchJudgement(
                     mailboxes.Select(m => m.Compared).ToList(), new WindowsSearchReading(), WindowsSearchCondition.Done, TimeSpan.Zero, 1, counts: counts), mailboxes),
-            everywhere);
+            everywhere, unchanged);
     }
 
     private static MailboxToJudge Box(string prefix, params OutlookFolderCount[] folders) => new()
@@ -116,12 +122,18 @@ public sealed class SearchedPlacesTests
     }
 
     [Fact]
-    public void AFolderReadWholeFromOutlook_GivesNoHitsOfTheIndex_UntilTheIndexHoldsItWhole()
+    public void AFolderReadWholeFromOutlook_GivesNoHitsOfTheIndex_ButTheMailsItHoldsAsTheyAre()
     {
         string[] inTheIndex = { "/alice@example.com/Outbox" };
-        MailboxToJudge box = Box(Alice, Folder("Outbox", readWhole: true));
-        Assert.False(Places(true, inTheIndex, Standing(box)).Admits(Hit(Alice + "/0/Outbox")));
-        Assert.True(Places(true, inTheIndex, Standing(box, heldWhole: new[] { "id of Outbox" })).Admits(Hit(Alice + "/0/Outbox")));
+        MailboxToJudge box = Box(Alice, Folder("Outbox", items: 2, readWhole: true));
+        IndexHit held = Hit(Alice + "/0/Outbox", 1);
+
+        // As many in the index as in Outlook shows nothing.
+        Assert.False(Places(true, inTheIndex, Standing(box, heldWhole: new[] { "id of Outbox" })).Admits(held));
+        SearchedPlaces one = Places(true, inTheIndex, new[] { held.ItemUrl }, Standing(box));
+        Assert.True(one.Admits(held));
+        Assert.True(one.Admits(Hit(Alice + "/0/Outbox", 1, "offer.pdf", null)));
+        Assert.False(one.Admits(Hit(Alice + "/0/Outbox", 2)));
     }
 
     // ------------------------------------------------------------------ a page is filled past what is no hit

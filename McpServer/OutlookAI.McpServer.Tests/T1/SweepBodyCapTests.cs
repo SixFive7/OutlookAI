@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
@@ -217,7 +218,7 @@ public sealed class SweepBodyCapTests
         const string Whole = "the needle is in the part that was cut";
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "invoice with a long text", body: "the needle is in the p", cut: true);
-        world.Opened = mail => Detail(mail, inbox, Whole);
+        world.ReadAs = (mail, _) => Detail(mail, inbox, Whole);
         using MailService service = world.Service();
         HitSummary hit = Assert.Single(service.Search(Request()).Hits);
 
@@ -248,7 +249,7 @@ public sealed class SweepBodyCapTests
         // storeId are beside it already.
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "invoice of today");
-        world.Opened = mail => Detail(mail, inbox, "text", "\\\\" + inbox.Mailbox.Name + "\\Inbox\\Projects\\a%2Fb 50%25");
+        world.ReadAs = (mail, _) => Detail(mail, inbox, "text", "\\\\" + inbox.Mailbox.Name + "\\Inbox\\Projects\\a%2Fb 50%25");
         using MailService service = world.Service();
 
         HitSummary hit = Assert.Single(service.Search(Request()).Hits);

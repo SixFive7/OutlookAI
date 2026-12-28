@@ -128,15 +128,15 @@ public sealed class PayloadDisciplineTests
     public void SweepCoverage_DefaultFolderSet_IsPinnedAndSelfDescribing()
     {
         // Where a search of more than one folder looks for new mail (soak fix 13): the four folders mail
-        // lands in without user action, and the Outbox, which is read whole. Widening it is a decision
-        // (cost: ~10 ms per folder per store), not a refactor - and the scope string agents read must
-        // keep naming exactly these folders.
+        // lands in without user action, and the two that are read whole because no number of mails shows what
+        // the index holds of them (question 260). Widening it is a decision (cost: ~10 ms per folder per
+        // store), not a refactor - and the scope string agents read must keep naming exactly these folders.
         Assert.Equal(
-            new[] { "inbox", "sent", "deleted", "junk" },
+            new[] { "inbox", "sent", "deleted", "junk", "outbox", "drafts" },
             OutlookComSession.DefaultSweepFolderKinds);
 
         Assert.Equal(
-            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox)",
+            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox, Drafts)",
             MailService.DefaultSweepScopeDescription);
     }
 

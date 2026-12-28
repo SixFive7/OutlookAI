@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -18,15 +19,15 @@ namespace OutlookAI.Core.Services
     // reports it. What it decides is in OutlookAI.Core.SearchCheck, which asks nothing; what it asks is here.
     public sealed partial class MailService
     {
-        /// <summary>
-        /// Rows of a folder's table per call to Outlook. An answer must fit the 64 MB one message to the Outlook helper
-        /// may carry, and a row takes at most about 2,000 bytes there: 255 characters of subject at 6 bytes each when
-        /// they are escaped, and some 400 for the rest. That is 33,000 rows, rounded down.
-        /// </summary>
-        internal const int FolderRowsPerCall = 30_000;
-
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
         private readonly DifferenceWatch _differences = new DifferenceWatch();
+
+        /// <summary>
+        /// Where mail was found in a mailbox the index does not hold: the mailbox, and the folder when only that was asked
+        /// about. Looking for the first mail of an Online Archive asks its server, so it is done once in the life of this
+        /// process. One that is emptied after that stays unjudged until the next.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, ComFolderCounts> _mailFound = new ConcurrentDictionary<string, ComFolderCounts>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Windows Search, which a test replaces.</summary>
         internal IWindowsSearch WindowsSearch { get; set; } = new LiveWindowsSearch();
@@ -38,9 +39,10 @@ namespace OutlookAI.Core.Services
         internal Func<MailboxOfflinePeriods?> ReadOfflinePeriods { get; set; } = MailboxOfflinePeriods.TryRead;
 
         /// <summary>
-        /// Compares every mailbox Outlook has open with the index, for outlook_health. Every call to Outlook has health's
-        /// own time limit, and the mailboxes that are not reached within <see cref="HealthPerStoreIndexBudgetMs"/> are
-        /// said to be so. The mailboxes the user left out of searches are named and not compared.
+        /// Compares every mailbox Outlook has open with the index, for outlook_health. The list of mailboxes has health's own
+        /// time limit. The counting stops by itself after <see cref="HealthPerStoreIndexBudgetMs"/>, between two folders, and
+        /// a mailbox that was not counted whole is said to be so: past a call's own limit the Outlook helper is ended, and
+        /// a large mailbox is no reason for that. The mailboxes the user left out of searches are named and not compared.
         /// </summary>
         public SearchCheckView CheckSearch()
         {
@@ -71,6 +73,11 @@ namespace OutlookAI.Core.Services
         private SearchCheckView CheckSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
         {
             SearchJudgement judged = JudgeSearch(scope, indexSeconds, outlookMs, foldersMs);
+            if (!judged.Reading.Running)
+            {
+                return DescribeNotRunning(judged);
+            }
+
             return judged.Failure == null
                 ? DescribeSearchCheck(judged.Mailboxes, judged.Reading, judged.Windows, judged.Standstill, judged.ElapsedMs)
                 : new SearchCheckView
@@ -122,14 +129,15 @@ namespace OutlookAI.Core.Services
                 mailbox.Folders = mailbox.Folders
                     .Select(f => f.EntryId == null || !folderEntryIds.Contains(f.EntryId)
                         ? f
-                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, CountItems(mailbox.StoreEntryId!, f.EntryId), isMailFolder: f.IsMailFolder))
+                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
                     .ToList();
             }
         }
 
-        private long? CountItems(string storeEntryId, string folderEntryId)
+        private long? CountItems(MailboxToJudge mailbox, string folderEntryId)
         {
-            return _gateway.Run(s => s.CountFolders(storeEntryId, folderEntryId, includeSubfolders: false, maxFolders: 1, untilMail: false)).Folders[0].Items;
+            return _gateway.Run(s => s.CountFolders(
+                mailbox.StoreEntryId!, mailbox.ProfilePosition, folderEntryId, includeSubfolders: false, maxFolders: 1, untilMail: false, timeBudgetMs: 0)).Folders[0].Items;
         }
 
         private IndexFolderCounts CountIndex(IReadOnlyList<StoreScopeInfo> indexStores, int indexSeconds)
@@ -146,6 +154,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Never throws for what it could not read: that is <see cref="SearchJudgement.Failure"/>, with the step that failed.
+        /// When the Windows Search service does not run, nothing else is asked and no mailbox stands in the judgement.
         /// <paramref name="counts"/> is the count of the index to judge by, made here when it is null, and
         /// <paramref name="outlook"/> what Outlook gave, asked for when it is null: a search that goes round again has them.
         /// </summary>
@@ -153,12 +162,18 @@ namespace OutlookAI.Core.Services
             SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs, IndexFolderCounts? counts, ref OutlookSide? outlook)
         {
             Stopwatch clock = Stopwatch.StartNew();
+            if (WindowsSearch.IsRunning() == false)
+            {
+                return NotRunning(clock.ElapsedMilliseconds);
+            }
+
+            WindowsSearchCalls windowsSearch = new WindowsSearchCalls(WindowsSearch, indexSeconds);
             string step = "Outlook's list of mailboxes";
             try
             {
                 if (outlook == null)
                 {
-                    IReadOnlyList<ComStoreDetail> open = AskOutlook(GetStoreListing, outlookMs);
+                    IReadOnlyList<ComStoreDetail> open = AskOutlook(GetStoreListingNow, outlookMs);
                     step = "the folder";
                     ComFolderDetail? folder = scope.FolderEntryId == null ? null : DescribeFolderToCheck(scope.FolderEntryId, outlookMs);
                     string? storeEntryId = scope.StoreEntryId ?? (scope.FolderEntryId == null ? null : StoreEntryIdOfFolder(scope.FolderEntryId, folder, open));
@@ -173,7 +188,8 @@ namespace OutlookAI.Core.Services
                     counts ??= CountIndex(indexStores, indexSeconds);
                     step = "Outlook's count per folder";
                     List<MailboxToJudge> mailboxesInScope = DescribeMailboxes(
-                        listing, open, map, indexStores, counts, scope, folder, outlookMs, () => foldersMs.HasValue && clock.ElapsedMilliseconds > foldersMs.Value);
+                        listing, open, map, indexStores, counts, scope, folder, windowsSearch, indexSeconds,
+                        () => foldersMs.HasValue ? foldersMs.Value - (int)clock.ElapsedMilliseconds : (int?)null);
                     IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == 1).Select(s => s.DisplayName).ToList();
                     mailboxesInScope.ForEach(m => m.SharedMailboxes = sharedNames);
                     outlook = new OutlookSide(indexStores, mailboxesInScope);
@@ -193,7 +209,7 @@ namespace OutlookAI.Core.Services
 
                 // Windows Search is looked at after the counting: when it has work then, nothing it has not finished counts as final.
                 step = "the state of Windows Search";
-                WindowsSearchReading reading = ReadWindowsSearch();
+                WindowsSearchReading reading = windowsSearch.Read();
                 DateTime now = SearchCheckClock();
                 WindowsSearchCondition windows = _searchWatch.Observe(reading, counts.Total, now, out TimeSpan standstill);
                 IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
@@ -203,28 +219,61 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return NotJudged(step, ex, clock.ElapsedMilliseconds);
+                return NotJudged(step, ex, clock.ElapsedMilliseconds, windowsSearch);
             }
         }
 
-        private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs)
+        private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs, WindowsSearchCalls? windowsSearch = null)
         {
-            WindowsSearchReading reading = ReadWindowsSearch();
+            WindowsSearchReading reading = (windowsSearch ?? new WindowsSearchCalls(WindowsSearch, HealthIndexTimeoutSeconds)).Read();
+            return !reading.Running
+                ? NotRunning(elapsedMs)
+                : new SearchJudgement(
+                    Array.Empty<MailboxVerdict>(), reading, WindowsSearchWatch.ConditionOf(reading, TimeSpan.Zero), TimeSpan.Zero, elapsedMs, step, failure);
+        }
+
+        /// <summary>The whole judgement when the service does not run: the index takes nothing in, so no numbers say anything.</summary>
+        private static SearchJudgement NotRunning(long elapsedMs)
+        {
             return new SearchJudgement(
-                Array.Empty<MailboxVerdict>(), reading, WindowsSearchWatch.ConditionOf(reading, TimeSpan.Zero), TimeSpan.Zero, elapsedMs, step, failure);
+                Array.Empty<MailboxVerdict>(), new WindowsSearchReading { Running = false }, WindowsSearchCondition.Stopped, TimeSpan.Zero, elapsedMs);
+        }
+
+        /// <summary>
+        /// Outlook's mailboxes as they are now. The list every reader shares is up to five minutes old, and a data file
+        /// opened since is on neither side of the comparison: so Outlook is asked how many there are, one short question, and
+        /// another number than the list's makes both the list and the map to the index be read again. One closed and another
+        /// opened within those minutes is not seen.
+        /// </summary>
+        private IReadOnlyList<ComStoreDetail> GetStoreListingNow(IOutlookSession session)
+        {
+            lock (_catalogLock)
+            {
+                if (_storeListing != null && session.CountStores() != _storeListing.Count)
+                {
+                    _storeDetailsFetchedUtc = DateTime.MinValue;
+                    _storeIndexMapBuiltUtc = DateTime.MinValue;
+                }
+
+                return GetStoreListing(session);
+            }
         }
 
         /// <summary>
         /// Every mailbox tied to its place in the index; null when the index holds no mailbox of this user. No map does
         /// not say which of two it is, that or a list that did not come, so the index is then asked once more: a list
-        /// that does not come throws its own reason.
+        /// that does not come throws its own reason, and one that comes now makes the map after all.
         /// </summary>
         private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
-            StoreIndexMap? map = TryGetStoreIndexMap(indexSeconds, outlookMs);
-            return map != null || _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0
-                ? map
-                : throw new InvalidOperationException("Windows Search gave it only when it was asked a second time");
+            StoreIndexMap? map = TryGetStoreIndexMap(indexSeconds, outlookMs, retryNow: true);
+            if (map != null || _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0)
+            {
+                return map;
+            }
+
+            return TryGetStoreIndexMap(indexSeconds, outlookMs, retryNow: true)
+                ?? throw new InvalidOperationException("Windows Search gives it one time and not the next");
         }
 
         private T AskOutlook<T>(Func<IOutlookSession, T> ask, int? limitMs)
@@ -323,7 +372,7 @@ namespace OutlookAI.Core.Services
             ComStoreDetail store = stores.FirstOrDefault(d => string.Equals(d.StoreId, folder.StoreEntryId, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("Outlook lists no mailbox for this folder.");
             MailboxToJudge mailbox = new MailboxToJudge { Name = store.DisplayName, StoreId = StoreIdOf(store) };
-            FindInIndex(mailbox, store, stores, map, indexStores, counts);
+            FindInIndex(mailbox, store, stores, map, indexStores, counts, SearchIndexTimeoutSeconds);
             if (mailbox.IndexStore == null)
             {
                 throw new InvalidOperationException("'" + store.DisplayName + "' is not in the index, so all of its mail is missing there.");
@@ -332,7 +381,8 @@ namespace OutlookAI.Core.Services
             // Every Outlook folder the index files under the same path is read, or a namesake's mail would look like a leftover.
             string joined = FolderScopeResolver.JoinNames(folder.PathSegments);
             string indexPath = mailbox.IndexPathOf(new OutlookFolderCount(joined, folder.Name, folder.EntryId, folder.ItemCount));
-            List<string> together = _gateway.Run(s => s.CountFolders(store.StoreId, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false)).Folders
+            List<string> together = _gateway.Run(s => s.CountFolders(
+                    store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0)).Folders
                 .Where(f => f.EntryId != null && string.Equals(
                     mailbox.IndexPathOf(new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items)), indexPath, StringComparison.OrdinalIgnoreCase))
                 .Select(f => f.EntryId!)
@@ -352,21 +402,7 @@ namespace OutlookAI.Core.Services
         private MissingMailsView FindMissingMails(
             MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds)
         {
-            List<ComFolderRow> mails = new List<ComFolderRow>();
-            foreach (string id in folderEntryIds)
-            {
-                int read = 0;
-                ComFolderRows page;
-                do
-                {
-                    int skip = read;
-                    page = _gateway.Run(s => s.ReadFolderRows(id, storeEntryId, skip, FolderRowsPerCall));
-                    mails.AddRange(page.Rows);
-                    read += page.Rows.Count;
-                }
-                while (page.More);
-            }
-
+            List<ComFolderRow> mails = folderEntryIds.SelectMany(id => ReadMails(id, storeEntryId)).ToList();
             IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath);
             MissingMailsResult pairs = MissingMails.Pair(mails, entries);
             return new MissingMailsView
@@ -390,6 +426,39 @@ namespace OutlookAI.Core.Services
 
         /// <summary>A folder's path as the index writes it: below the name of the place its mail is filed under.</summary>
         private static string FolderPathInIndex(StoreScopeInfo store, string indexPath) => "/" + store.StoreDisplayName + "/" + indexPath;
+
+        /// <summary>
+        /// Every mail of one folder as Outlook's table shows it, each once. A mail that comes in or goes between two pages
+        /// shifts the rows, and then one is read twice or not at all; so a page begins with the last row of the one before
+        /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too,
+        /// the answer can lack a mail, but it never holds one twice: that would make a mail look missing that is not.
+        /// </summary>
+        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId)
+        {
+            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, out bool shifted);
+            return shifted ? ReadPages(folderEntryId, storeEntryId, out _) : mails;
+        }
+
+        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, out bool shifted)
+        {
+            List<ComFolderRow> mails = new List<ComFolderRow>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            shifted = false;
+            int read = 0;
+            string? last = null;
+            ComFolderRows page;
+            do
+            {
+                int skip = Math.Max(0, read - 1);
+                page = _gateway.Run(s => s.ReadFolderRows(folderEntryId, storeEntryId, skip));
+                shifted |= last != null && !string.Equals(page.Rows.FirstOrDefault()?.EntryId, last, StringComparison.OrdinalIgnoreCase);
+                mails.AddRange(page.Rows.Where(row => seen.Add(row.EntryId)));
+                read = skip + page.Rows.Count;
+                last = page.Rows.LastOrDefault()?.EntryId;
+            }
+            while (page.More);
+            return mails;
+        }
 
         private static MissingMailView DescribeMissing(ComFolderRow mail)
         {
@@ -423,18 +492,19 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<ComStoreDetail> open,
             StoreIndexMap? map,
             IReadOnlyList<StoreScopeInfo> indexStores,
-            IndexFolderCounts counts)
+            IndexFolderCounts counts,
+            int indexSeconds)
         {
             mailbox.FiledAs = store.ExchangeStoreType == 1 ? store.DisplayName : null;
-            mailbox.IndexStore = FindIndexStore(store, map, indexStores, counts);
+            mailbox.IndexStore = FindIndexStore(store, map, indexStores, counts, indexSeconds);
             ComStoreDetail? shared = mailbox.IndexStore != null
                 ? null
                 : open.FirstOrDefault(other => !ReferenceEquals(other, store) && other.OpenFailure == null && other.ExchangeStoreType == 1
-                    && StoreTwins.SameMailbox(store, other) && FindIndexStore(other, map, indexStores, counts) != null);
+                    && StoreTwins.SameMailbox(store, other) && FindIndexStore(other, map, indexStores, counts, indexSeconds) != null);
             if (shared != null)
             {
                 mailbox.FiledAs = shared.DisplayName;
-                mailbox.IndexStore = FindIndexStore(shared, map, indexStores, counts);
+                mailbox.IndexStore = FindIndexStore(shared, map, indexStores, counts, indexSeconds);
             }
         }
 
@@ -450,7 +520,7 @@ namespace OutlookAI.Core.Services
         /// folders below the mailbox's name. Null when there is none, or more than one.
         /// </summary>
         private StoreScopeInfo? FindIndexStore(
-            ComStoreDetail store, StoreIndexMap? map, IReadOnlyList<StoreScopeInfo> indexStores, IndexFolderCounts counts)
+            ComStoreDetail store, StoreIndexMap? map, IReadOnlyList<StoreScopeInfo> indexStores, IndexFolderCounts counts, int indexSeconds)
         {
             StoreIndexMatch? match = MatchOf(store, map);
             if (store.ExchangeStoreType == 1)
@@ -463,7 +533,7 @@ namespace OutlookAI.Core.Services
 
             if (match?.Kind == StoreIndexMatchKind.NameRule && !store.NameUnreadable)
             {
-                StoreScopeInfo? byName = FindByNameRule(store.DisplayName, HealthIndexTimeoutSeconds);
+                StoreScopeInfo? byName = FindByNameRule(store.DisplayName, indexSeconds);
                 return byName == null
                     ? null
                     : indexStores.FirstOrDefault(r => string.Equals(r.StorePrefix, byName.StorePrefix, StringComparison.OrdinalIgnoreCase));
@@ -480,11 +550,12 @@ namespace OutlookAI.Core.Services
             IndexFolderCounts counts,
             SearchCheckScope scope,
             ComFolderDetail? folder,
-            int? outlookMs,
-            Func<bool> outOfTime)
+            WindowsSearchCalls windowsSearch,
+            int indexSeconds,
+            Func<int?> timeLeftMs)
         {
+            ComConnectionModes connection = _gateway.Run(s => s.ReadConnectionModes());
             bool anyExchange = listing.Any(d => d.OpenFailure == null && d.ExchangeStoreType != 3);
-            ComConnectionModes? connection = anyExchange ? AskOutlook(s => s.ReadConnectionModes(), outlookMs) : null;
             MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods() : null;
             List<MailboxToJudge> mailboxes = new List<MailboxToJudge>();
             foreach (ComStoreDetail store in listing)
@@ -495,8 +566,12 @@ namespace OutlookAI.Core.Services
                     IsExchange = store.ExchangeStoreType.HasValue ? store.ExchangeStoreType.Value != 3 : (bool?)null,
                     IsShared = store.ExchangeStoreType == 1,
                     IsCached = store.IsCachedExchange,
+                    IsServerCopy = connection.IsServerCopy(store.StoreId),
                 };
-                MailboxToJudge mailbox = new MailboxToJudge { Name = store.DisplayName, StoreId = StoreIdOf(store), StoreEntryId = store.StoreId };
+                MailboxToJudge mailbox = new MailboxToJudge
+                {
+                    Name = store.DisplayName, StoreId = StoreIdOf(store), StoreEntryId = store.StoreId, ProfilePosition = store.ProfilePosition,
+                };
                 mailboxes.Add(mailbox);
                 if (!facts.Opened)
                 {
@@ -506,11 +581,11 @@ namespace OutlookAI.Core.Services
 
                 if (facts.IsExchange == false || facts.IsCached == true || facts.IsShared)
                 {
-                    FindInIndex(mailbox, store, open, map, indexStores, counts);
+                    FindInIndex(mailbox, store, open, map, indexStores, counts, indexSeconds);
                 }
 
                 StoreIndexMatch? match = MatchOf(store, map);
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods);
+                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, windowsSearch);
                 if (scope.ObstaclesFirst)
                 {
                     // As if it held mail and every folder had been read: what still stands against it needs no count.
@@ -523,17 +598,18 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                if (outOfTime())
+                if (timeLeftMs() <= 0)
                 {
                     facts.FoldersAllRead = false;
-                    mailbox.FoldersNotReadBecause = "the time outlook_health has was used up by the mailboxes before it";
+                    mailbox.FoldersNotReadBecause = CountingTimeUsedUp;
                 }
                 else
                 {
-                    ReadFolderCounts(store, mailbox, facts, counts, scope, folder, outlookMs);
+                    bool listedTwice = open.Count(other => string.Equals(other.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase)) > 1;
+                    ReadFolderCounts(store, listedTwice, mailbox, facts, counts, scope, folder, timeLeftMs);
                 }
 
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods);
+                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, windowsSearch);
                 mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
             }
 
@@ -544,7 +620,7 @@ namespace OutlookAI.Core.Services
         /// What is known of a mailbox without counting its folders. It is asked again after the count, which can show that the
         /// index holds nothing of the mailbox's mail after all.
         /// </summary>
-        private void ReadFacts(
+        private static void ReadFacts(
             ComStoreDetail store,
             MailboxToJudge mailbox,
             MailboxFacts facts,
@@ -552,8 +628,9 @@ namespace OutlookAI.Core.Services
             StoreIndexMap? map,
             IReadOnlyList<StoreScopeInfo> indexStores,
             IndexFolderCounts counts,
-            ComConnectionModes? connection,
-            MailboxOfflinePeriods? periods)
+            ComConnectionModes connection,
+            MailboxOfflinePeriods? periods,
+            WindowsSearchCalls windowsSearch)
         {
             mailbox.NotEstablished = null;
             facts.InTheIndex = mailbox.IndexStore != null;
@@ -567,62 +644,100 @@ namespace OutlookAI.Core.Services
                         && indexStores.Count(r => string.Equals(r.StoreDisplayName, store.DisplayName, StringComparison.OrdinalIgnoreCase)) > 1);
             facts.IndexedAtAnotherPlace = facts.IsExchange == false && !facts.InTheIndex && match != null
                 && map!.Unclaimed.Any(root => StoreIndexMatcher.NamesAgree(match.Store.OwnName, root));
+
             // Outlook says "not cached" of a shared mailbox that is cached and indexed (measured, as list_accounts knows).
             facts.IsCached = facts.IsShared && (facts.InTheIndex || facts.SharesItsIndexStore) ? true : store.IsCachedExchange;
-
-            if (facts.IsExchange == false || facts.IsCached == true)
+            if (facts.IsExchange != false && facts.IsCached != true)
             {
-                facts.InWindowsSearchScope ??= WithinIndexTime(() => WindowsSearch.Indexes(ScopeUrlOf(mailbox)), null);
-                if (facts.IsExchange != false)
-                {
-                    mailbox.NotEstablished = MailboxReadiness.DownloadNotEstablished;
-                    ComAccountConnection? account = AccountOf(store, connection);
-                    facts.ConnectionMode = account?.Mode ?? connection?.ProfileMode;
-                    IReadOnlyList<string?> follows = account != null
-                        ? new[] { account.SmtpAddress }
-                        : connection?.Accounts.Select(a => a.SmtpAddress).ToArray() ?? Array.Empty<string?>();
-                    facts.KeepsAllMail = account != null ? periods?.KeepsAllMail(account.SmtpAddress) : periods?.SharedMailboxKeepsAllMail(follows);
-                    facts.WaitsForRestart = facts.KeepsAllMail == false && periods!.WaitsForRestart(follows);
-                }
+                return;
+            }
+
+            facts.InWindowsSearchScope ??= windowsSearch.Indexes(ScopeUrlOf(mailbox));
+            if (facts.IsExchange != false)
+            {
+                mailbox.NotEstablished = MailboxReadiness.DownloadNotEstablished;
+                ComAccountConnection? account = connection.AccountOf(store.StoreId);
+                facts.ConnectionMode = account?.Mode ?? connection.ProfileMode;
+                mailbox.NoAccountOfItsOwn = account == null;
+
+                // Which account opened a shared mailbox is not known, so it follows them all: those that use Exchange,
+                // because no other has such a period or opens such a mailbox.
+                IReadOnlyList<string?> follows = account != null
+                    ? new[] { account.SmtpAddress }
+                    : connection.Accounts.Where(a => a.UsesExchange).Select(a => a.SmtpAddress).ToArray();
+                facts.KeepsAllMail = account != null ? periods?.KeepsAllMail(account.SmtpAddress) : periods?.SharedMailboxKeepsAllMail(follows);
+                facts.WaitsForRestart = facts.KeepsAllMail == false && periods!.WaitsForRestart(follows);
             }
         }
 
+        /// <summary>Why a mailbox was not counted, or not to its end, in outlook_health; a search takes the time it needs.</summary>
+        private static readonly string CountingTimeUsedUp =
+            "the " + (HealthPerStoreIndexBudgetMs / 1000).ToString(CultureInfo.InvariantCulture) + " seconds outlook_health has for it were used up";
+
         /// <summary>
         /// Counts the folders in scope as Outlook has them (PR_CONTENT_COUNT): no item is opened. Of a mailbox the index
-        /// does not hold only one thing is asked, whether there is any mail to miss. A count that fails or stops short
-        /// leaves the mailbox unjudged.
+        /// does not hold only one thing is asked, whether there is any mail to miss, and of an Exchange mailbox only until
+        /// a mail was found (<see cref="_mailFound"/>). A count that fails or stops short
+        /// leaves the mailbox unjudged, with the reason.
+        /// <para>
+        /// One folder of a shared mailbox is counted with the whole mailbox, and so is one of a mailbox the profile lists
+        /// twice. The index files a shared mailbox's folders by their bare names, so what it holds of <c>A/2025</c> is
+        /// what it holds of <c>B/2025</c> too; and a folder's id does not say in which of two entries of one mailbox it is
+        /// opened, where the entry itself does.
+        /// </para>
         /// </summary>
         private void ReadFolderCounts(
-            ComStoreDetail store, MailboxToJudge mailbox, MailboxFacts facts, IndexFolderCounts counts, SearchCheckScope scope, ComFolderDetail? folder,
-            int? outlookMs)
+            ComStoreDetail store, bool listedTwice, MailboxToJudge mailbox, MailboxFacts facts, IndexFolderCounts counts, SearchCheckScope scope,
+            ComFolderDetail? folder, Func<int?> timeLeftMs)
         {
             // The top of a mailbox is the mailbox: it has no folder path of its own.
             string above = folder == null || folder.IsStoreRoot ? string.Empty : FolderScopeResolver.JoinNames(folder.PathSegments);
             mailbox.WholeMailbox = above.Length == 0 && (folder == null || scope.IncludeSubfolders);
-            string? from = above.Length == 0 && mailbox.WholeMailbox ? null : folder!.EntryId;
-            ComFolderCounts Read(string? top, bool below, bool untilMail) => AskOutlook(
-                s => s.CountFolders(store.StoreId, top, below, FolderWalkAbsoluteCap, untilMail), outlookMs);
+            ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
+                store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
+                timeLeftMs() is int left ? Math.Max(1, left) : 0));
+            ComFolderCounts LookForMail(bool whole)
+            {
+                string place = store.StoreId + (whole ? string.Empty : "/" + folder!.EntryId + "/" + scope.IncludeSubfolders);
+                if (facts.IsExchange != false && _mailFound.TryGetValue(place, out ComFolderCounts? before))
+                {
+                    return before;
+                }
+
+                ComFolderCounts looked = Read(whole, untilMail: true);
+                if (looked.MailFound)
+                {
+                    _mailFound[place] = looked;
+                }
+
+                return looked;
+            }
+
+            static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && f.Items != 0);
             try
             {
                 ComFolderCounts? read = null;
+                bool? wholeHoldsMail = null;
                 if (mailbox.IndexStore != null)
                 {
-                    read = Read(from, scope.IncludeSubfolders, untilMail: false);
-                    ILookup<bool, OutlookFolderCount> setAside = read.Folders
+                    bool whole = mailbox.WholeMailbox || mailbox.FiledAs != null || listedTwice;
+                    read = Read(whole, untilMail: false);
+                    List<OutlookFolderCount> all = read.Folders
                         .Select(f => new OutlookFolderCount(
-                            above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
+                            whole || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
                             isMailFolder: f.IsMailFolder))
+                        .ToList();
+                    wholeHoldsMail = whole ? HoldsMail(all) : (bool?)null;
+                    ILookup<bool, OutlookFolderCount> setAside =
+                        (whole && !mailbox.WholeMailbox ? FiledWith(mailbox, all, folder!.EntryId, above, scope.IncludeSubfolders) : all)
                         .ToLookup(f => NotSearchableFolder.Holds(f.Path));
                     mailbox.Folders = setAside[false].ToList();
                     mailbox.NotSearchableMails = setAside[true].Sum(f => f.Items ?? 0);
-                    facts.HoldsMail = mailbox.Folders.Any(f => f.IsMailFolder && f.Items != 0);
 
                     // Of a shared mailbox Outlook can keep the calendar here and read the mail from the server. The index then
                     // holds the one and not the other, and that is no mail Windows Search failed to read.
                     IReadOnlyDictionary<string, long> held = counts.Of(mailbox.IndexStore);
-                    bool HoldsAny(IEnumerable<ComFolderCount> folders) => folders.Any(f =>
-                        f.IsMailFolder && held.ContainsKey(mailbox.IndexPathOf(new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items))));
-                    if (mailbox.FiledAs != null && !HoldsAny(read.Folders) && (mailbox.WholeMailbox || !HoldsAny(Read(null, true, untilMail: false).Folders)))
+                    if (mailbox.FiledAs != null && !all.Any(f => f.IsMailFolder && held.ContainsKey(mailbox.IndexPathOf(f))))
                     {
                         mailbox.IndexStore = null;
                         mailbox.Folders = Array.Empty<OutlookFolderCount>();
@@ -630,20 +745,75 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
+                facts.HoldsMail = HoldsMail(mailbox.Folders);
                 if (read == null)
                 {
-                    read = Read(from, scope.IncludeSubfolders, untilMail: true);
+                    read = LookForMail(mailbox.WholeMailbox);
                     facts.HoldsMail = read.MailFound;
                 }
 
-                facts.FoldersAllRead = read.AllRead || read.MailFound;
-                mailbox.FoldersNotReadBecause = facts.FoldersAllRead ? null : "Outlook did not open every folder";
+                mailbox.FoldersNotReadBecause = NotReadBecause(read, mailbox, counts);
+                facts.FoldersAllRead = mailbox.FoldersNotReadBecause == null;
+                if (facts.IsExchange != false && facts.FoldersAllRead && !facts.HoldsMail)
+                {
+                    // An empty folder says nothing about its mailbox, and an empty mailbox can be one whose mail is still to come.
+                    ComFolderCounts? more = mailbox.WholeMailbox || wholeHoldsMail.HasValue ? null : LookForMail(whole: true);
+                    facts.IsEmpty = more == null ? wholeHoldsMail != true : more.AllRead && !more.MailFound;
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 facts.FoldersAllRead = false;
                 mailbox.FoldersNotReadBecause = ComObjects.DescribeFailure(ex) + ": " + ex.Message;
             }
+        }
+
+        /// <summary>Why a mailbox's folders cannot be compared; null when each was read and has its number.</summary>
+        private static string? NotReadBecause(ComFolderCounts read, MailboxToJudge mailbox, IndexFolderCounts counts)
+        {
+            if (read.MailFound)
+            {
+                return null;
+            }
+
+            if (!read.AllRead)
+            {
+                return read.TimeUsedUp ? CountingTimeUsedUp : "Outlook did not open every folder";
+            }
+
+            OutlookFolderCount? uncounted = mailbox.Folders.FirstOrDefault(f => f.IsMailFolder && f.Items == null);
+            if (uncounted != null)
+            {
+                return "Outlook does not say how many mails its folder '" + uncounted.Path + "' holds";
+            }
+
+            return counts.Cut && mailbox.IndexStore != null
+                ? "the index has more than " + FolderWalkAbsoluteCap.ToString("N0", CultureInfo.InvariantCulture) + " folders, and only so many are read"
+                : null;
+        }
+
+        /// <summary>
+        /// Of a mailbox's folders the one that was asked for, with or without what is below it, and every other folder the
+        /// index files under the same path as one of these.
+        /// </summary>
+        private static List<OutlookFolderCount> FiledWith(
+            MailboxToJudge mailbox, IReadOnlyList<OutlookFolderCount> all, string folderEntryId, string path, bool includeSubfolders)
+        {
+            if (path.Length == 0)
+            {
+                // The top of the mailbox without its folders: no mail stands there.
+                return new List<OutlookFolderCount>();
+            }
+
+            string top = all.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? path;
+            HashSet<string> filed = new HashSet<string>(
+                all.Where(f => string.Equals(f.Path, top, StringComparison.OrdinalIgnoreCase)
+                        || (includeSubfolders && f.Path.StartsWith(top + "/", StringComparison.OrdinalIgnoreCase)))
+                    .Select(mailbox.IndexPathOf),
+                StringComparer.OrdinalIgnoreCase);
+            return filed.Count > 0
+                ? all.Where(f => filed.Contains(mailbox.IndexPathOf(f))).ToList()
+                : throw new InvalidOperationException("Outlook does not list the folder '" + path + "'");
         }
 
         /// <summary>The address Windows Search is asked about: the mailbox's own place in the index, or all of this user's mail.</summary>
@@ -657,21 +827,63 @@ namespace OutlookAI.Core.Services
             return (mailbox.FiledAs != null ? DelegateScope(mailbox.IndexStore, mailbox.FiledAs) : mailbox.IndexStore.StorePrefix) + "/";
         }
 
-        private WindowsSearchReading ReadWindowsSearch()
+        /// <summary>
+        /// One check's questions to the Windows Search service, each given up on after the time an index query has: health's
+        /// four seconds, or a search's own. After the first that is late no other is asked. With ten mailboxes and a hung
+        /// service that is one wait instead of eleven, and the check as a whole then says that Windows Search did not answer.
+        /// </summary>
+        private sealed class WindowsSearchCalls
         {
-            return WithinIndexTime(
-                WindowsSearch.Read,
-                new WindowsSearchReading
+            private readonly IWindowsSearch _windowsSearch;
+            private readonly int _seconds;
+            private bool _late;
+
+            internal WindowsSearchCalls(IWindowsSearch windowsSearch, int seconds)
+            {
+                _windowsSearch = windowsSearch;
+                _seconds = seconds;
+            }
+
+            /// <summary>What it is doing; when it was late with this or an earlier answer, a reading that says so.</summary>
+            internal WindowsSearchReading Read()
+            {
+                return Ask(_windowsSearch.Read, null)
+                    ?? new WindowsSearchReading { Error = "no answer within " + _seconds.ToString(CultureInfo.InvariantCulture) + " seconds" };
+            }
+
+            /// <summary>
+            /// Whether it is told to index this; null when it does not say. A late answer is no reason against one mailbox: it
+            /// counts as a yes here, and <see cref="Read"/> says it of all of them.
+            /// </summary>
+            internal bool? Indexes(string url)
+            {
+                bool? included = Ask(() => _windowsSearch.Indexes(url), null);
+                return _late ? true : included;
+            }
+
+            private T Ask<T>(Func<T> ask, T whenLate)
+            {
+                if (_late)
                 {
-                    Error = "no answer within " + HealthIndexTimeoutSeconds.ToString(CultureInfo.InvariantCulture) + " seconds",
-                });
+                    return whenLate;
+                }
+
+                Task<T> asked = Task.Run(ask);
+                _late = !asked.Wait(TimeSpan.FromSeconds(_seconds));
+                return _late ? whenLate : asked.Result;
+            }
         }
 
-        /// <summary>A call to the Windows Search service, given up on after the time health gives an index query.</summary>
-        private static T WithinIndexTime<T>(Func<T> ask, T whenLate)
+        /// <summary>The whole answer when the service does not run (<see cref="NotRunning"/>).</summary>
+        private static SearchCheckView DescribeNotRunning(SearchJudgement judged)
         {
-            Task<T> asked = Task.Run(ask);
-            return asked.Wait(TimeSpan.FromSeconds(HealthIndexTimeoutSeconds)) ? asked.Result : whenLate;
+            return new SearchCheckView
+            {
+                Verdict = NameOf(SearchVerdict.Stopped),
+                Message = "The Windows Search service does not run, so the index takes in no mail. It has to be started before searches can find new mail.",
+                WindowsSearch = DescribeWindowsSearch(judged.Reading, judged.Windows, judged.Standstill),
+                ElapsedMs = judged.ElapsedMs,
+            };
         }
 
         private static SearchCheckView DescribeSearchCheck(
@@ -683,50 +895,47 @@ namespace OutlookAI.Core.Services
                 Verdict = NameOf(worst),
                 Message = verdicts.Count == 0 ? "No mailbox is open in Outlook that searches cover." : MessageFor(worst, verdicts, reading, windows),
                 WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
-                AskAgainInSeconds = SecondsUntilFinal(verdicts, windows),
+                AskAgainInSeconds = NextLook(verdicts, windows)?.Seconds,
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
                 ElapsedMs = elapsedMs,
             };
         }
 
         /// <summary>
-        /// While Windows Search is idle and a difference is too young to be final: how long until every one of them is
-        /// (<see cref="DifferenceWatch.AnnouncementTime"/>), if it still stands then. Null in every other case.
+        /// While Windows Search is idle and a difference is too young to be final: in how many seconds to look again, and
+        /// whether a difference that still stands then is final. Null in every other case.
         /// </summary>
-        private static int? SecondsUntilFinal(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
+        private static (int Seconds, bool Final)? NextLook(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
         {
             List<FolderVerdict> young = windows != WindowsSearchCondition.Done
                 ? new List<FolderVerdict>()
                 : verdicts.SelectMany(v => v.Folders).Where(f => f.Verdict == SearchVerdict.Behind).ToList();
-            return young.Count == 0
-                ? (int?)null
-                : (int)Math.Ceiling((DifferenceWatch.AnnouncementTime - young.Min(f => f.Stood)).TotalSeconds);
+            return young.Count == 0 ? ((int Seconds, bool Final)?)null : DifferenceWatch.NextLook(young.Min(f => f.Stood));
         }
 
         private static WindowsSearchView DescribeWindowsSearch(WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill)
         {
+            bool hasWork = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Stuck;
             return new WindowsSearchView
             {
                 Condition = NameOf(windows),
                 Status = reading.StatusName,
                 PausedBecause = reading.PausedBecause,
                 Waiting = reading.Status == null ? (long?)null : reading.Waiting,
-                SecondsWithoutProgress = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Stuck
-                    ? (long)standstill.TotalSeconds
-                    : (long?)null,
-                PatienceSeconds = reading.Patience.HasValue ? (long)reading.Patience.Value.TotalSeconds : (long?)null,
+                SecondsWithoutProgress = hasWork ? (long)standstill.TotalSeconds : (long?)null,
+                StuckAfterSeconds = hasWork ? (long)WindowsSearchWatch.StuckAfter.TotalSeconds : (long?)null,
                 Error = reading.Error,
             };
         }
 
         private static MailboxCheckView DescribeMailbox(MailboxVerdict verdict, WindowsSearchCondition windows)
         {
-            List<FolderVerdict> differing = verdict.Folders.Where(f => f.Verdict != SearchVerdict.Complete).ToList();
+            List<FolderVerdict> differing = verdict.Folders.Where(f => f.Verdict != SearchVerdict.Complete && f.InOutlook != f.InIndex).ToList();
             bool judged = verdict.Verdict != SearchVerdict.CannotJudge;
 
             // While Windows works or stands still every folder can differ, and none of that is about the folder.
             bool named = differing.Count > 0 && (windows == WindowsSearchCondition.Done
-                || differing.Any(f => f.Verdict != SearchVerdict.Behind && f.Verdict != SearchVerdict.Stopped));
+                || differing.Any(f => f.Verdict == SearchVerdict.MoreInIndex || f.Verdict == SearchVerdict.CannotJudge));
             return new MailboxCheckView
             {
                 Store = verdict.Mailbox.Name,
@@ -757,42 +966,55 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>The check's outcome in a sentence or two. It says what is so; it does not say a search refuses, because none does yet.</summary>
+        /// <summary>
+        /// The check's outcome in a sentence or two. It says what was compared and what was not; what a search does with it is
+        /// the search's own to say (<see cref="SearchRefusalTexts"/>).
+        /// </summary>
         private static string MessageFor(
             SearchVerdict worst, IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchReading reading, WindowsSearchCondition windows)
         {
-            string names = string.Join(", ", verdicts.Where(v => v.Verdict == worst).Select(v => "'" + v.Mailbox.Name + "'"));
-            string missing = verdicts.Sum(v => v.Missing).ToString(CultureInfo.InvariantCulture);
+            string NamesOf(Func<MailboxVerdict, bool> which) => string.Join(", ", verdicts.Where(which).Select(v => "'" + v.Mailbox.Name + "'"));
+            string names = NamesOf(v => v.Verdict == worst);
+            long missingMails = verdicts.Sum(v => v.Missing);
+            string missing = missingMails.ToString(CultureInfo.InvariantCulture);
+            string knownMissing = missingMails == 0 ? string.Empty : " " + missing + " mail(s) are not in the index, in " + names + ".";
             switch (worst)
             {
                 case SearchVerdict.Complete:
                     long gone = verdicts.Sum(v => v.Leftover);
-                    return "Every folder that holds mail in Outlook holds as many in the index, so searches can find every mail."
+                    string notEstablished = NamesOf(v => v.Mailbox.NotEstablished != null);
+                    return "Every folder that holds mail in Outlook on this PC holds as many in the index. That counts mails, not the words in them."
                         + (gone == 0
                             ? string.Empty
-                            : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + " entries of folders that are empty or gone in Outlook.");
+                            : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + " entries of folders that are empty or gone in Outlook.")
+                        + (notEstablished.Length == 0
+                            ? string.Empty
+                            : " Not checked: whether Outlook has everything of " + notEstablished + " from the server.");
                 case SearchVerdict.MoreInIndex:
                     return "The index holds entries of mail that is no longer in Outlook, in " + names + ". Such an entry can hide that a mail is missing.";
                 case SearchVerdict.UnreadableMails:
                     return "Windows Search is done and " + missing + " mail(s) are not in the index, in " + names
                         + ": it cannot read them. Searches do not find them.";
                 case SearchVerdict.Behind when windows == WindowsSearchCondition.Done:
+                    (int seconds, bool final) = NextLook(verdicts, windows)!.Value;
                     return "Outlook and the index do not hold the same mails in " + names + ", and " + missing + " mail(s) are not in the index. "
-                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. If the numbers are still the same in "
-                        + SecondsUntilFinal(verdicts, windows)!.Value.ToString(CultureInfo.InvariantCulture) + " seconds, they stay so.";
+                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. Ask again in "
+                        + seconds.ToString(CultureInfo.InvariantCulture) + " seconds"
+                        + (final ? ": if the numbers are still the same then, they stay so." : "; by then it has heard of it as a rule.");
                 case SearchVerdict.Behind:
                     return "Windows Search is still working on " + names + ": " + missing + " mail(s) are not in the index yet, and "
                         + reading.Waiting.ToString(CultureInfo.InvariantCulture) + " item(s) wait"
                         + (reading.PausedBecause == null ? "." : ". It is paused because " + reading.PausedBecause + ", and goes on by itself.");
+                case SearchVerdict.NoAnswer:
+                    return "Windows Search did not say what it is doing (" + reading.Error + "), so whether the index still takes in mail is not known."
+                        + knownMissing + " Ask again: a busy PC is late too.";
                 case SearchVerdict.Stopped:
-                    return "The index is not complete for " + names + ", " + missing + " mail(s) are missing, and "
-                        + (windows == WindowsSearchCondition.NoAnswer
-                            ? "Windows Search does not answer: " + reading.Error + "."
-                            : windows == WindowsSearchCondition.Stuck
-                                ? "Windows Search has stopped moving. Restarting the Windows Search service has cured that before."
-                                : reading.PausedBecause == null
-                                    ? "Windows Search is shutting down."
-                                    : "Windows Search is paused because " + reading.PausedBecause + ".");
+                    return (windows == WindowsSearchCondition.Stuck
+                            ? "Windows Search has stopped moving. Restarting the Windows Search service has cured that before."
+                            : reading.PausedBecause == null
+                                ? "Windows Search is shutting down."
+                                : "Windows Search is paused because " + reading.PausedBecause + ".")
+                        + knownMissing + " Equal numbers say nothing meanwhile: mail that came can have taken the place of mail that went.";
                 default:
                     return "Whether searches find every mail cannot be told for " + names + ". The reasons stand with each.";
             }

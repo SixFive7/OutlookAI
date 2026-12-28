@@ -297,9 +297,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How Outlook is connected to Exchange - the profile's primary account and every account - for the search
-        /// check (question 260). Reads two properties per account; opens no store's folders.
+        /// check (question 260), and what kind of account each is. Reads four properties per account; opens no store's folders.
         /// </summary>
         ComConnectionModes ReadConnectionModes();
+
+        /// <summary>
+        /// How many stores the profile has now, those that do not open included: what tells the search check that its list of
+        /// them is no longer the profile's.
+        /// </summary>
+        int CountStores();
 
         /// <summary>
         /// Counts the items of the folders a search covers (question 260): one folder, with or without the folders below
@@ -307,14 +313,33 @@ namespace OutlookAI.Core.Com
         /// folder's name, count and id in one call where the folder list (<see cref="ListFolders"/>) takes ten. With
         /// <paramref name="untilMail"/> it stops at the first mail (<see cref="ComFolderCounts.MailFound"/>): for a mailbox
         /// the index does not hold, of which only that is asked. Throws when the store or the folder does not open.
+        /// <para>
+        /// <paramref name="storePosition"/> is the store's place in the profile's list (<see cref="ComStoreDetail.ProfilePosition"/>).
+        /// It decides between two entries with one ID, a mailbox and its second view (<see cref="StoreTwins"/>), when a whole
+        /// store is counted. After <paramref name="timeBudgetMs"/> the count ends between two folders and says so
+        /// (<see cref="ComFolderCounts.TimeUsedUp"/>), as the sweep does; 0 is no limit. It has to be below the limit of the
+        /// call itself: past that one the Outlook helper is ended.
+        /// </para>
         /// </summary>
-        ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail);
+        ComFolderCounts CountFolders(
+            string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs);
 
         /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
-        /// <paramref name="skipRows"/> rows are passed over, then at most <paramref name="maxRows"/> are read. No item
-        /// is opened. Throws when no folder has the id.
+        /// <paramref name="skipRows"/> rows are passed over, and the page ends with the folder, or where the answer would
+        /// come near the largest one the Outlook helper may send. No item is opened. Each call reads the folder's table
+        /// anew, so a mail that comes in or goes between two calls shifts the rows. Throws when no folder has the id.
         /// </summary>
-        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows);
+        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows);
+
+        /// <summary>
+        /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether it is
+        /// after the draft (question 260). Only those that stand in this Drafts folder at that moment are opened, so that a
+        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
+        /// <paramref name="storeName"/> and <paramref name="folderPath"/> are given back with each. Throws when the folder
+        /// does not open.
+        /// </summary>
+        IReadOnlyList<ComMailBrief> ReadDrafts(
+            string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds);
     }
 }

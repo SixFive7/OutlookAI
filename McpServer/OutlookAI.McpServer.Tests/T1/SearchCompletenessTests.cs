@@ -34,21 +34,27 @@ public sealed class SearchCompletenessTests
     [Theory]
     [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
     [InlineData(5L, 5L, WindowsSearchCondition.Working, SearchVerdict.Complete)]
-    [InlineData(5L, 5L, WindowsSearchCondition.Stuck, SearchVerdict.Complete)]
-    [InlineData(5L, 5L, WindowsSearchCondition.NoAnswer, SearchVerdict.Complete)]
+    [InlineData(5L, 5L, WindowsSearchCondition.Stuck, SearchVerdict.Stopped)]
+    [InlineData(5L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
+    [InlineData(5L, 5L, WindowsSearchCondition.NoAnswer, SearchVerdict.NoAnswer)]
     [InlineData(0L, 0L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
+    [InlineData(0L, 0L, WindowsSearchCondition.Stopped, SearchVerdict.Complete)]
+    [InlineData(0L, 5L, WindowsSearchCondition.Stuck, SearchVerdict.Complete)]
+    [InlineData(0L, 0L, WindowsSearchCondition.NoAnswer, SearchVerdict.Complete)]
     [InlineData(5L, 3L, WindowsSearchCondition.Working, SearchVerdict.Behind)]
     [InlineData(3L, 5L, WindowsSearchCondition.Working, SearchVerdict.MoreInIndex)]
     [InlineData(0L, 5L, WindowsSearchCondition.Working, SearchVerdict.Complete)]
     [InlineData(0L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
     [InlineData(5L, 3L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
     [InlineData(5L, 3L, WindowsSearchCondition.Stuck, SearchVerdict.Stopped)]
-    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
-    [InlineData(3L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.MoreInIndex)]
+    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.NoAnswer)]
+    [InlineData(3L, 5L, WindowsSearchCondition.Stopped, SearchVerdict.Stopped)]
+    [InlineData(3L, 5L, WindowsSearchCondition.NoAnswer, SearchVerdict.NoAnswer)]
     [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.UnreadableMails)]
     [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.MoreInIndex)]
     [InlineData(null, 5L, WindowsSearchCondition.Done, SearchVerdict.CannotJudge)]
     [InlineData(null, 0L, WindowsSearchCondition.Working, SearchVerdict.CannotJudge)]
+    [InlineData(null, 0L, WindowsSearchCondition.Stopped, SearchVerdict.CannotJudge)]
     public void TwoNumbersAndWindowsState_GiveOneVerdict(long? outlook, long index, WindowsSearchCondition windows, SearchVerdict expected)
     {
         Assert.Equal(expected, SearchCompleteness.Judge(outlook, index, windows, DifferenceWatch.AnnouncementTime));
@@ -58,7 +64,7 @@ public sealed class SearchCompletenessTests
     [InlineData(5L, 3L, WindowsSearchCondition.Done, SearchVerdict.Behind)]
     [InlineData(3L, 5L, WindowsSearchCondition.Done, SearchVerdict.MoreInIndex)]
     [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
-    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.Stopped)]
+    [InlineData(5L, 3L, WindowsSearchCondition.NoAnswer, SearchVerdict.NoAnswer)]
     public void AnIdleWindowsSearch_IsNotDone_UntilItCanHaveHeardOfTheChange(
         long outlook, long index, WindowsSearchCondition windows, SearchVerdict expected)
     {
@@ -258,6 +264,10 @@ public sealed class SearchCompletenessTests
         { "ambiguous", MailboxObstacle.SharesItsIndexStore },
         { "walkCut", MailboxObstacle.FoldersNotAllRead },
         { "notOpened", MailboxObstacle.NotOpened },
+        { "imap", MailboxObstacle.SyncedWithItsServer },
+        { "accountsUnread", MailboxObstacle.OfflinePeriodUnknown },
+        { "nothingHereYet", MailboxObstacle.NoMailHereYet },
+        { "sharedAndEmpty", MailboxObstacle.NoMailHereYet },
     };
 
     [Theory]
@@ -286,6 +296,10 @@ public sealed class SearchCompletenessTests
             case "ambiguous": facts.SharesItsIndexStore = true; facts.InTheIndex = false; break;
             case "walkCut": facts.FoldersAllRead = false; break;
             case "notOpened": facts.Opened = false; break;
+            case "imap": (facts.IsExchange, facts.IsServerCopy) = (false, true); break;
+            case "accountsUnread": (facts.IsExchange, facts.IsServerCopy) = (false, null); break;
+            case "nothingHereYet": (facts.HoldsMail, facts.IsEmpty) = (false, true); break;
+            case "sharedAndEmpty": (facts.IsShared, facts.IsCached, facts.InTheIndex, facts.HoldsMail, facts.IsEmpty) = (true, false, false, false, true); break;
         }
 
         Assert.Equal(expected, Assert.Single(MailboxReadiness.ObstaclesOf(facts)));
@@ -312,7 +326,7 @@ public sealed class SearchCompletenessTests
         MailboxFacts leftOut = DataFile();
         (leftOut.HoldsMail, leftOut.InTheIndex, leftOut.InWindowsSearchScope) = (false, false, false);
         MailboxFacts online = Exchange();
-        (online.HoldsMail, online.InTheIndex, online.IsCached) = (false, false, false);
+        (online.HoldsMail, online.IsEmpty, online.InTheIndex, online.IsCached) = (false, true, false, false);
         Assert.Empty(MailboxReadiness.ObstaclesOf(leftOut));
         Assert.Empty(MailboxReadiness.ObstaclesOf(online));
 
@@ -320,10 +334,39 @@ public sealed class SearchCompletenessTests
         Assert.Equal(new[] { MailboxObstacle.LeftOutOfWindowsSearch, MailboxObstacle.FoldersNotAllRead }, MailboxReadiness.ObstaclesOf(leftOut));
         Assert.Equal(MailboxObstacle.NotKeptOnThisPc, Assert.Single(MailboxReadiness.ObstaclesOf(online)));
 
-        // Empty here and kept only in part: its older mail is on the server.
+        // One folder without mail, in a mailbox that has some.
+        MailboxFacts folder = Exchange();
+        folder.HoldsMail = false;
+        Assert.Empty(MailboxReadiness.ObstaclesOf(folder));
+
+        // Without mail in this folder and kept only in part: its older mail is on the server.
         MailboxFacts partly = Exchange();
         (partly.HoldsMail, partly.KeepsAllMail) = (false, false);
         Assert.Equal(MailboxObstacle.KeptOnlyPartly, Assert.Single(MailboxReadiness.ObstaclesOf(partly)));
+    }
+
+    /// <summary>
+    /// Outlook says of an IMAP mailbox's store what it says of a data file; only its account's type tells them apart:
+    /// 0 Exchange, 1 IMAP, 2 POP3, 3 HTTP, 4 Exchange ActiveSync (Outlook.com), 5 another.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, null)]
+    [InlineData(4, true)]
+    [InlineData(5, null)]
+    [InlineData(null, null)]
+    public void AStoreThatIsNotExchange_IsACopyOfItsServer_WhenAnImapOrOutlookComAccountDeliversToIt(int? accountType, bool? expected)
+    {
+        ComAccountConnection other = new("alice@example.com", "AA10", 700, 0);
+        ComConnectionModes modes = new(700, new[] { other, new ComAccountConnection("bob@example.com", "AA20", 0, accountType) });
+        Assert.Equal(expected, modes.IsServerCopy("aa20"));
+
+        // A file no account delivers to is a file of this PC, unless an account did not read or does not say where it delivers.
+        Assert.False(modes.IsServerCopy("AA30"));
+        Assert.Null(new ComConnectionModes(700, new[] { other }, allRead: false).IsServerCopy("AA30"));
+        Assert.Equal(expected == false ? false : null, new ComConnectionModes(700, new[] { new ComAccountConnection("bob@example.com", null, 0, accountType) }).IsServerCopy("AA30"));
     }
 
     [Theory]
@@ -358,10 +401,9 @@ public sealed class SearchCompletenessTests
 
     // ================================================================ what Windows Search is doing
 
-    private static WindowsSearchReading Reading(int? status, long waiting = 0, int pausedReason = 0, long items = 100, int? patience = 60) => new()
+    private static WindowsSearchReading Reading(int? status, long waiting = 0, int pausedReason = 0, long items = 100) => new()
     {
         Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = items,
-        Patience = patience.HasValue ? TimeSpan.FromSeconds(patience.Value) : null,
     };
 
     [Theory]
@@ -381,30 +423,25 @@ public sealed class SearchCompletenessTests
         Assert.Equal(expected, WindowsSearchWatch.ConditionOf(Reading(status, waiting, pausedReason), TimeSpan.Zero));
     }
 
+    [Fact]
+    public void AServiceThatDoesNotRun_IsStopped_AndIsNoLateAnswer()
+    {
+        WindowsSearchReading off = new() { Running = false };
+        Assert.Equal((WindowsSearchCondition.Stopped, "notRunning"), (WindowsSearchWatch.ConditionOf(off, TimeSpan.Zero), off.StatusName));
+        Assert.Equal((WindowsSearchCondition.NoAnswer, "noAnswer"), (WindowsSearchWatch.ConditionOf(Reading(null), TimeSpan.Zero), Reading(null).StatusName));
+    }
+
     private static readonly DateTime Start = new(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void AnIndexWhoseQueueOnlyGrows_IsStuck_OnceItsOwnPatienceHasPassed()
+    public void AnIndexWhoseQueueOnlyGrows_IsStuck_AfterEightMinutesWithoutAnyMovement()
     {
         // The stuck index of 2026-12-23: processing notifications, not paused, and a queue that only grew.
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start, out _));
-        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddSeconds(60), out _));
-        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(61), out TimeSpan standstill));
-        Assert.Equal(TimeSpan.FromSeconds(61), standstill);
-    }
-
-    [Theory]
-    [InlineData(4, 120, 120_000, 960)]
-    [InlineData(1, 0, 20_000, 20)]
-    [InlineData(null, 120, 120_000, null)]
-    [InlineData(4, null, 120_000, null)]
-    [InlineData(4, 120, null, null)]
-    [InlineData(0, 120, 120_000, null)]
-    [InlineData(4, 120, 0, null)]
-    public void ThePatience_IsEveryTryTheIndexerGivesAnItem_AndNoneWhenASettingIsMissing(object? tries, object? wait, object? filter, int? seconds)
-    {
-        Assert.Equal(seconds, (int?)LiveWindowsSearch.PatienceOf(tries, wait, filter)?.TotalSeconds);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddMinutes(8), out _));
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(481), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromSeconds(481), standstill);
     }
 
     [Theory]
@@ -431,13 +468,13 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
-    public void AnIdleHour_IsNoStandstill_AndWithoutAPatienceNothingIsCalledStuck()
+    public void AnIdleHour_IsNoStandstill_AndNeitherIsAPauseThatEndsByItself()
     {
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start, out _));
         Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start.AddHours(1), out _));
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 7), 50, Start.AddHours(1).AddSeconds(1), out _));
 
-        Assert.Equal(WindowsSearchCondition.Working, WindowsSearchWatch.ConditionOf(Reading(5, 7, patience: null), TimeSpan.FromDays(1)));
+        Assert.Equal(WindowsSearchCondition.Working, WindowsSearchWatch.ConditionOf(Reading(1, 7, pausedReason: 8), TimeSpan.FromDays(1)));
     }
 }

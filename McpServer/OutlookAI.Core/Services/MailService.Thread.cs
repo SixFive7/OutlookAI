@@ -43,7 +43,8 @@ namespace OutlookAI.Core.Services
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             CachedHit? referenced = null;
-            bool waits = id != null && _hits.TryGetValue(id, out referenced) && referenced.Live?.FolderKind == OutlookComSession.WholeSweptFolderKind;
+            bool waits = id != null && _hits.TryGetValue(id, out referenced)
+                && (referenced.Live?.FolderKind ?? referenced.IndexHit?.FolderKind) == OutlookComSession.WholeSweptFolderKind;
             conversationId ??= referenced?.IndexHit?.ConversationId ?? referenced?.Live?.ConversationId;
             if (waits && conversationId == null)
             {
@@ -87,7 +88,7 @@ namespace OutlookAI.Core.Services
 
             IReadOnlyList<IndexHit> indexed = proven.Index.Hits;
             IReadOnlyList<ComMailBrief> walked = walk?.Members ?? Array.Empty<ComMailBrief>();
-            IReadOnlyList<ComMailBrief> cameIn = NewMembers(proven.NewMail, walked, indexed);
+            IReadOnlyList<ComMailBrief> cameIn = proven.NewMail;
             if (walkFailure != null && indexed.Count + cameIn.Count == 0)
             {
                 // Nothing is known of this conversation: why the mail that was named does not open says more.
@@ -97,7 +98,8 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _);
             live.MembersAdded = added.Count(walked.Contains);
 
-            // The newest survive the cap, and the answer reads oldest first.
+            // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive
+            // the cap, and the answer reads oldest first.
             List<HitSummary> hits = indexed
                 .Select(hit => (Received: hit.DateReceivedUtc, Register: (Func<HitSummary>)(() => RegisterIndexHit(hit, SnippetCharsDefault))))
                 .Concat(added.Select(item => (
@@ -113,7 +115,7 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
-            if (hits.Any(h => h.FolderKind == OutlookComSession.WholeSweptFolderKind))
+            if (proven.HitsInTheOutbox)
             {
                 advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
             }
@@ -133,7 +135,11 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>The members the index holds and the new mail that can be one, once it is shown that no mailbox can hold another.</summary>
+        /// <summary>
+        /// The members the index holds and those among the new mail, once it is shown that no mailbox can hold another. A mail
+        /// whose conversation ID Outlook did not give is in doubt: one in the Outbox or in Drafts, of which only the folder's
+        /// list was read. The search's own way with doubt settles it, by the index or by opening a draft.
+        /// </summary>
         private ProvenSearch ProveConversation(SearchRequest request, SearchGround ground, string conversationId, ComConversation? walk, int top)
         {
             FolderScopeResolution? folderScope = ground.FolderScope;
@@ -146,7 +152,7 @@ namespace OutlookAI.Core.Services
                 request, ground.IndexAddressable ? query : null, folderScope,
                 again => CheckNewMail(
                     request, null, null, null, ground.Staleness, again,
-                    mail => mail.ConversationId == null || string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
+                    mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
                 given);
             UseOutlookStoreNames(proven.Index.Hits);
             RefuseWrongConversation(conversationId, proven, walk, top);
@@ -165,19 +171,6 @@ namespace OutlookAI.Core.Services
                 ConversationIdEquals = conversationId,
                 Top = top,
             };
-        }
-
-        /// <summary>
-        /// The new mail that belongs to the conversation: what bears its ID, and what bears none and has the topic of a
-        /// member. That is a mail in the Outbox, which is not opened to be asked for its ID.
-        /// </summary>
-        private static IReadOnlyList<ComMailBrief> NewMembers(
-            IReadOnlyList<ComMailBrief> newMail, IReadOnlyList<ComMailBrief> walked, IReadOnlyList<IndexHit> indexed)
-        {
-            HashSet<string> topics = new HashSet<string>(
-                walked.Concat(newMail.Where(m => m.ConversationId != null)).Select(m => m.Subject).Concat(indexed.Select(h => h.Subject)).Select(TopicOf),
-                StringComparer.OrdinalIgnoreCase);
-            return newMail.Where(m => m.ConversationId != null || (TopicOf(m.Subject).Length > 0 && topics.Contains(TopicOf(m.Subject)))).ToList();
         }
 
         /// <summary>A subject without what a reply or a forward puts before it. Pure.</summary>

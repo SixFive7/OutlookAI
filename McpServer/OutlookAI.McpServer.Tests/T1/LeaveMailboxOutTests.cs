@@ -87,6 +87,14 @@ public sealed class LeaveMailboxOutTests
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
                 world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
                 break;
+            case "an IMAP account":
+                mailbox = Holding(world, world.DataFile(Name));
+                world.Connection = new ComConnectionModes(0, new[] { new ComAccountConnection(Address, mailbox.StoreEntryId, 0, accountType: 1) });
+                break;
+            case "an account that was just added":
+                mailbox = world.Account(Address, "AA40", "1a2b");
+                mailbox.Holding(world, "Inbox", 0);
+                break;
             case "nothing says how much is kept":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
                 world.Periods = null;
@@ -105,7 +113,8 @@ public sealed class LeaveMailboxOutTests
             case "an unreadable mail":
             case "a mail of this minute":
             case "a mail Windows Search is still to take in":
-            case "a mail missing, the service is off":
+            case "a mail missing, the service does not run":
+            case "a mail missing, Windows Search does not answer":
             case "a mail missing, Windows Search is paused":
             case "a mail missing, Windows Search is stuck":
                 mailbox = Holding(world, world.DataFile(Name));
@@ -134,8 +143,11 @@ public sealed class LeaveMailboxOutTests
                 world.Windows = Working();
                 later = DifferenceWatch.AnnouncementTime;
                 break;
-            case "a mail missing, the service is off":
-                world.Windows = new WindowsSearchReading { Error = "the service is off" };
+            case "a mail missing, the service does not run":
+                world.Windows = new WindowsSearchReading { Running = false };
+                break;
+            case "a mail missing, Windows Search does not answer":
+                world.Windows = new WindowsSearchReading { Error = "no answer within 30 seconds" };
                 break;
             case "a mail missing, Windows Search is paused":
                 world.Windows = Paused();
@@ -155,7 +167,7 @@ public sealed class LeaveMailboxOutTests
         return service;
     }
 
-    private static WindowsSearchReading Paused() => new() { Status = 1, PausedReason = 9, Waiting = 12, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+    private static WindowsSearchReading Paused() => new() { Status = 1, PausedReason = 9, Waiting = 12, ItemsInIndex = 100 };
 
     private static Mailbox Holding(SearchWorld world, Mailbox mailbox)
     {
@@ -193,6 +205,8 @@ public sealed class LeaveMailboxOutTests
     [InlineData("a shared mailbox the index holds nothing of", "sharedNotInTheIndex", false)]
     [InlineData("only its headers are here", "headersOnly", false)]
     [InlineData("two places in the index", "sharesItsIndexStore", false)]
+    [InlineData("an IMAP account", "syncedWithItsServer", false)]
+    [InlineData("an account that was just added", "noMailHereYet", false)]
     [InlineData("kept only partly", "keptOnlyPartly", true)]
     [InlineData("an unreadable mail", "unreadableMails", true)]
     public void OneThatNothingElseHelps_IsLeftOutAfterTheYes_AndTheNextSearchAnswersAndNamesIt(string wrong, string reason, bool otherFixRefused)
@@ -204,7 +218,8 @@ public sealed class LeaveMailboxOutTests
         SearchFixPlan plan = fix.Plan(request);
         Assert.Equal((mailbox.Id, reason, true), (plan.Target, plan.State, plan.NeedsYes));
         Assert.StartsWith("'" + mailbox.Name + "' would be left out of searches, because " + LeftOutTexts.Why(reason) + ". ", plan.WhatHappens, StringComparison.Ordinal);
-        Assert.Contains("Outlook counts " + (wrong == "an unreadable mail" ? "6" : "5") + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
+        string mails = wrong switch { "an unreadable mail" => "6", "an account that was just added" => "0", _ => "5" };
+        Assert.Contains("Outlook counts " + mails + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
         Assert.Contains("Every answer would then name '" + mailbox.Name + "' as not searched.", plan.WhatHappens, StringComparison.Ordinal);
         Reads(plan.WhatHappens);
 
@@ -254,7 +269,8 @@ public sealed class LeaveMailboxOutTests
     [InlineData("nothing says whether Windows Search is to take it in", "notChecked", null)]
     [InlineData("not in the index, Windows Search is paused", "windowsSearchPaused", null)]
     [InlineData("a mail missing, Windows Search is paused", "windowsSearchPaused", null)]
-    [InlineData("a mail missing, the service is off", "windowsSearchDoesNotAnswer", "restart_windows_search")]
+    [InlineData("a mail missing, the service does not run", "windowsSearchDoesNotRun", "restart_windows_search")]
+    [InlineData("a mail missing, Windows Search does not answer", "windowsSearchDoesNotAnswer", null)]
     [InlineData("a mail missing, Windows Search is stuck", "windowsSearchStuck", "restart_windows_search")]
     [InlineData("nothing", "canBeSearched", null)]
     [InlineData("no mail in it", "canBeSearched", null)]
