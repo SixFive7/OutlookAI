@@ -1813,6 +1813,14 @@ published under the MIT License and stay under it.
   the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
   `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
 
+- ✅ **The live test that closes Outlook prints which question to the index took how long.**
+  In two whole runs of 2026-12-26 a search with Outlook closed took 47 and 53 seconds, and
+  `outlook_health` just before it 4. In 49 of the 52 runs of that test whose logs are kept, the search
+  took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
+  and the logs did not say to which question. The test's service now runs over the product's own index
+  client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
+  by its shape, without what stood between quotes, because that is where mailbox names stand.
+
 - ✅ **The PowerShell 5.1 guard refuses a `try` whose errors end up in the wrong `catch`.**
   Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
   under Windows PowerShell 5.1, which after that sends an error to the wrong clause. In the clean-up

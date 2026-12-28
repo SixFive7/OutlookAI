@@ -119,7 +119,9 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.True(independentGateway.QuitSinkActive == true,
             "Application Quit sink failed to advise on the pumped STA");
 
+        _ = _fixture.IndexTimes.TakeReport();
         HealthOutcome before = clock.Step("health with a live session", service.Health);
+        _output.WriteLine("health with a live session: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(before);
         Assert.True(before.Outlook.Running);
         Assert.True(before.Outlook.ComConnected, "probed comConnected must be true with a live session");
@@ -400,6 +402,7 @@ public sealed class LiveDisconnectRecoveryTests
         // (3) SF-1 shape on the service surface: probed comConnected never reports a
         // dead held session; headless is omitted when not running.
         HealthOutcome after = clock.Step("health with Outlook stopped", service.Health);
+        _output.WriteLine("health with Outlook stopped: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(after);
         Assert.False(after.Outlook.Running);
         Assert.False(after.Outlook.ComConnected, "comConnected reported a dead session as connected (SF-1 regression)");
@@ -451,6 +454,8 @@ public sealed class LiveDisconnectRecoveryTests
                                 Top = 5,
                                 SnippetChars = 0,
                             }));
+
+                        _output.WriteLine("degraded search: " + _fixture.IndexTimes.TakeReport());
 
                         Assert.NotNull(degraded.Sweep);
                         Assert.False(degraded.Sweep!.Performed, "the sweep must degrade while the installer mutex is held");

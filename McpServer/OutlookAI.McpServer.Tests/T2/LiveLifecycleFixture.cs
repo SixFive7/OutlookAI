@@ -20,13 +20,16 @@ public sealed class LiveLifecycleFixture : IDisposable
         // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
         // the first fixture (one process-wide baseline).
         LiveStoreCountTripwire.EnsureBaseline(Settings);
-        Service = LiveMailServices.CreateDefault();
+        Service = LiveMailServices.CreateDefault(IndexTimes);
         RunMarker = LiveRunMarker.ForFixture("lc");
     }
 
     public LiveTestSettings Settings { get; }
 
     public MailService Service { get; }
+
+    /// <summary>What <see cref="Service"/> asked Windows Search and how long each question took.</summary>
+    internal TimedIndexClient IndexTimes { get; } = new();
 
     /// <summary>Unique per-run marker for the S3 double-match delete filter.</summary>
     public string RunMarker { get; }
