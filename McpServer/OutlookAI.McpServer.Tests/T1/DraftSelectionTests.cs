@@ -10,7 +10,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class DraftSelectionTests
 {
     // "Dear all,|" 0-9, "Hello there|" 10-21, the picture and its mark 22-23, the table 24-34, "Bye|" 35-38, the signature.
-    private const string Drafted = "Dear all,|Hello there|{P}|{T ab;c/d;e}|Bye|";
+    // A table ends its own line: a mark behind it here would be an empty paragraph, and "Bye" one position further on.
+    private const string Drafted = "Dear all,|Hello there|{P}|{T ab;c/d;e}Bye|";
 
     private static FakeWordDocument Draft() => FakeWordDocument.Draft(Drafted, "Name|Firm|", "From: x|");
 
