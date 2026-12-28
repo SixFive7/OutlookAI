@@ -108,7 +108,10 @@ namespace OutlookAI.Core.Services
             /// <summary>How many mails with attachments were read from Outlook alone, which reads no attachment's text.</summary>
             internal int NewMailWithAttachments { get; set; }
 
-            /// <summary>A sentence for each mailbox with mails in <see cref="NotSearchableFolder"/>.</summary>
+            /// <summary>
+            /// What the answer says of mail in the mailboxes searched that no search finds: a sentence for each with mails in
+            /// <see cref="NotSearchableFolder"/>, and for each with <see cref="MailboxToJudge.StillComing"/>.
+            /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
             /// <summary>See <see cref="DraftsSettled.AsTheyWere"/>.</summary>
@@ -274,8 +277,11 @@ namespace OutlookAI.Core.Services
                     m => m.HasAttachments != false && !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = standing.Mailboxes
                     .Select(m => m.Compared.Mailbox)
-                    .Where(m => m.NotSearchableMails > 0)
-                    .Select(m => SearchRefusalTexts.StandingApart(m.Name, m.NotSearchableMails))
+                    .SelectMany(m => new[]
+                    {
+                        m.NotSearchableMails > 0 ? SearchRefusalTexts.StandingApart(m.Name, m.NotSearchableMails) : null, m.StillComing,
+                    })
+                    .OfType<string>()
                     .ToList(),
                 NotSearched = leftOut.Out.Count == 0
                     ? null

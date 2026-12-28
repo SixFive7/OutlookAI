@@ -128,6 +128,12 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal bool NoAccountOfItsOwn { get; set; }
 
+        /// <summary>
+        /// The sentence every answer over it carries while Outlook can still be fetching its older mail, some days after it was set
+        /// to keep all of it; null otherwise.
+        /// </summary>
+        internal string? StillComing { get; set; }
+
         /// <summary>Its place in the profile's list, which tells a mailbox from its second view.</summary>
         internal int? ProfilePosition { get; set; }
 
