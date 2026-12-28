@@ -3139,30 +3139,35 @@ published under the MIT License and stay under it.
   Until now every AI action in the pane, and `update_draft` in the mail server, cleared the whole
   draft before writing the new text, and whatever you had pasted into it went along without a word.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
-  of them as a marker such as `[[picture:1]]`, a table with the text of its cells in it, and its
-  answer can put text above and below a marker. A thing the answer leaves out stays, and one it
-  names in another order stays where it was. The pane's AI is told what the markers are, and takes
-  one out only by saying so; the pane then names what went. `update_draft` lists what stayed, in
-  `objectsKept`, and takes one out only when the new `remove_objects` names it. A table that an
-  earlier `body_html` brought goes with that body, unless somebody has changed it since; after a
-  restart of the server such a table counts as yours, and stays. A draft with a drawing that floats
-  beside the text is not rewritten, nor is one whose last table touches the quoted mail, and the
-  message says why. `update_draft` then says that the call changed nothing, where any failed edit
-  used to be reported as "whether it was applied is unknown", also one that ended before anything
-  was saved. When Outlook does not say what the draft holds, nothing is written. The kinds are
-  counted again after the write, and a write that lost one is taken back. The advice `update_draft`
-  gives about a lost picture no longer says that only an old signature picture can be one. Bold,
-  lists and links are still lost. The live tests `LiveDraftObjectProbeTests` and `LiveDraftEditTests`
-  hold all of this to Outlook's own compose window.
+  of them as a marker such as `[[picture:1 320x200]]`, with its size in pixels, a table or an
+  equation with its text, and its answer can put text above and below a marker, also above a table
+  the draft starts with. A thing the answer leaves out stays, and one it names in another order
+  stays where it was, which the pane then says. The pane's AI is told what the markers are, and takes
+  one out only by saying so; the pane then names what went, and its status line grows with what it
+  has to say instead of ending in three dots. `update_draft` lists what stayed, in `objectsKept`, and
+  takes one out only when the new `remove_objects` names it by its marker; a number alone is refused
+  where the draft holds more of that kind, because it may have become another one's. A table that an
+  earlier `body_html` brought goes when a new body replaces that one, unless somebody has changed its
+  text or put a picture in it since; after a restart of the server such a table counts as yours, and
+  stays. A draft with a drawing that floats beside the text is not rewritten, nor is one with a table
+  that touches the quoted mail or runs on into the signature, and the message says why.
+  `update_draft` then says that the call changed nothing, where any failed edit used to be reported as
+  "whether it was applied is unknown", also one that ended before anything was saved; and a window
+  you have the draft open in stays open, with what you typed since the draft was last saved, where
+  a refused call used to close it. When Outlook does not say what the draft holds, nothing is
+  written. The kinds are counted again after the write, and a write that lost one is taken back. The
+  advice `update_draft` gives about a lost picture no longer says that only an old signature picture
+  can be one. Bold, lists and links are still lost. The live tests `LiveDraftObjectProbeTests` and
+  `LiveDraftEditTests` hold all of this to Outlook's own compose window.
 
 - 🐛 **"Edit selection only" changes the text you selected and nothing else in the draft.**
   It asked the AI for the whole draft with only that part changed, and then wrote the answer over
   the whole draft, so any word the AI changed elsewhere changed with it, and formatting was lost
   from top to bottom. Now the AI is asked for the new text of that part, and only that goes in, in
   its place, also when you typed above it in the meantime. The signature is left alone too: the AI
-  used to choose one again after every edit. A selection in one table cell works, and so does one
-  that holds a whole table or a picture, which stays. A selection across cells, in the signature or
-  in the quoted mail is refused, and the pane says what to select instead.
+  used to choose one again after every edit. A selection in one table cell works, and so does text
+  selected together with a whole table or a picture, which stays. A selection across cells, in the
+  signature or in the quoted mail is refused, and the pane says what to select instead.
 
 - 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
   An edit in the pane was a row of small steps to Outlook: 11 on the test machine, for a draft with

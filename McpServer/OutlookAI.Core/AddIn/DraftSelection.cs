@@ -16,13 +16,20 @@ namespace OutlookAI.Core.AddIn
             "What you selected is in the signature or the quoted mail. Select text in your own draft.";
 
         internal const string AcrossCells =
-            "Your selection starts or ends inside a table, or runs over more than one cell. Select text inside one cell, or the "
-            + "whole table.";
+            "Your selection starts or ends inside a table, or runs over more than one cell. Select text inside one cell, or text "
+            + "above or below the table with the whole table.";
+
+        internal const string NoText =
+            "What you selected is a picture, a table or another object, without text beside it. Select the text to change.";
 
         internal const string InPieces = "Select one piece of text, not a block.";
 
         internal const string AnotherWindow =
             "The text you selected last is in another window. Select it in this draft again, and then click the button.";
+
+        private const string Floats =
+            "What you selected holds a drawing that floats beside the text. Set it to In Line with Text, or select less, and try "
+            + "again.";
 
         private const string UndoName = "AI edit of the selection";
 
@@ -81,13 +88,10 @@ namespace OutlookAI.Core.AddIn
                     return null;
                 }
 
-                DraftLook look = DraftLook.At(document, start, end);
+                DraftLook look = DraftLook.At(document, end, selectionStart: start);
                 if (look.Failure != null || look.Floating > 0)
                 {
-                    refusal = look.Failure != null
-                        ? ComposeDocument.LookRefusal(look.Failure, string.Empty) + "."
-                        : "What you selected holds a drawing that floats beside the text. Set it to In Line with Text, or select "
-                        + "less, and try again.";
+                    refusal = look.Failure != null ? ComposeDocument.LookRefusal(look.Failure, string.Empty) + "." : Floats;
                     return null;
                 }
 
@@ -105,11 +109,11 @@ namespace OutlookAI.Core.AddIn
                     return null;
                 }
 
-                List<DraftObject> numbered = UnderTheDraftsNumbers(objects, DraftObjectScan.Find(document, 0, draftEnd));
+                List<DraftObject> numbered = UnderTheDraftsNumbers(objects, DraftObjectScan.Find(document, 0, draftEnd, selected: false));
                 string text = ComposeDocument.ReadWithTokens(document, start, end, numbered).Trim('\r', '\n');
                 if (string.IsNullOrWhiteSpace(ObjectTokens.Any.Replace(text, string.Empty)))
                 {
-                    refusal = NothingSelected;
+                    refusal = NoText;
                     return null;
                 }
 
@@ -151,10 +155,16 @@ namespace OutlookAI.Core.AddIn
                     return (false, "the selected text changed while the AI was at work");
                 }
 
-                DraftLook look = DraftLook.At(document, start, end);
+                DraftLook look = DraftLook.At(document, end, selectionStart: start);
                 if (look.Failure != null || look.Objects.Count != _numbers.Count)
                 {
                     return (false, ComposeDocument.LookRefusal(look.Failure ?? "not the same as before", ", so nothing was written"));
+                }
+
+                if (look.Floating > 0)
+                {
+                    // Put there while the AI was at work: it stands in no place of the text, so the text held does not show it.
+                    return (false, ComposeDocument.FloatingDrawingRefusal);
                 }
 
                 List<DraftObject> objects = look.Objects.Select((o, i) => o.WithNumber(_numbers[i])).ToList();
@@ -188,35 +198,24 @@ namespace OutlookAI.Core.AddIn
             int documentEnd = ComposeDocument.GetDocumentEnd(document);
             List<string> removed = objects.Where(o => going.Contains(o.Number))
                 .Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList();
-            List<DraftObject> staying = ComposeDocument.TakeOut(document, objects, going, start, end, out int left, out int shapesRemoved);
+            List<DraftObject> staying = ComposeDocument.TakeOut(
+                document, objects, going, start, end, selected: true, out int left, out int shapesRemoved);
             string body = text.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n', ' ');
-            DraftWritePlan? plan = null;
-            if (staying.Count > 0)
+            DraftWritePlan plan = DraftWritePlan.Create(staying, start, left, body, '\r', string.Empty);
+            if (plan.LacksRoomAbove && ComposeDocument.MakeRoomAbove(document, ref staying))
+            {
+                left++;
+                plan = DraftWritePlan.Create(staying, start, left, body, '\r', string.Empty);
+            }
+
+            if (staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left
+                && plan.Gaps[plan.Gaps.Count - 1].Text.Length > 0)
             {
                 // Text below a table that ends the selection would run into the paragraph that follows it.
-                DraftObject last = staying[staying.Count - 1];
-                bool endsInTable = last.Kind == DraftObjectKind.Table && last.End == left;
-                plan = DraftWritePlan.Create(staying, start, left, body, '\r', string.Empty);
-                if (endsInTable && plan.Gaps[plan.Gaps.Count - 1].Text.Length > 0)
-                {
-                    plan = DraftWritePlan.Create(staying, start, left, body, '\r', "\r");
-                }
+                plan = DraftWritePlan.Create(staying, start, left, body, '\r', "\r");
+            }
 
-                ComposeDocument.WriteGaps(document, plan);
-            }
-            else
-            {
-                object? range = null;
-                try
-                {
-                    range = ((dynamic)document).Range(start, left);
-                    ((dynamic)range!).Text = body.Replace('\n', '\r');
-                }
-                finally
-                {
-                    ComObjects.Release(range);
-                }
-            }
+            ComposeDocument.WriteGaps(document, plan);
 
             int moved = ComposeDocument.GetDocumentEnd(document) - documentEnd;
             if (ComposeDocument.FindDraftEnd(document) != draftEnd + moved)
@@ -226,7 +225,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             List<DraftObject> kept = staying.Count > 0
-                ? DraftObjectScan.Find(document, start, Math.Max(start, end + moved)).ToList()
+                ? DraftObjectScan.Find(document, start, Math.Max(start, end + moved), selected: true).ToList()
                 : staying;
             IReadOnlyDictionary<DraftObjectKind, int> missing = DraftObject.Missing(staying, kept);
             if (missing.Count > 0)
@@ -236,7 +235,7 @@ namespace OutlookAI.Core.AddIn
 
             return new DraftWriteReport(
                 kept.Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList(), removed, shapesRemoved,
-                plan?.OutOfOrder ?? Array.Empty<int>(), plan?.UnknownTokens ?? Array.Empty<string>(), partlyChanged: false);
+                plan.OutOfOrder, plan.UnknownTokens, partlyChanged: false);
         }
 
         /// <summary>

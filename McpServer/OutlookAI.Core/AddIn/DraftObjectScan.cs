@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -26,16 +27,19 @@ namespace OutlookAI.Core.AddIn
         public string? Failure { get; }
 
         /// <summary>
-        /// Looks into <c>[start, end)</c>. A read that fails is never taken for "there is none": the region's own XML then
-        /// decides, which shows plainly whether it is nothing but text, and when it is not, or does not come either, the
-        /// failure is the answer.
+        /// Looks into the draft of <paramref name="document"/>, which ends at <paramref name="end"/>, or with
+        /// <paramref name="selectionStart"/> into what is selected in it. A read that fails is never taken for "there is
+        /// none": the region's own XML then decides, which shows plainly whether it is nothing but text, and when it is not,
+        /// or does not come either, the failure is the answer.
         /// </summary>
-        public static DraftLook At(object document, int start, int end)
+        public static DraftLook At(object document, int end, int? selectionStart = null)
         {
+            int start = selectionStart ?? 0;
             try
             {
                 return new DraftLook(
-                    DraftObjectScan.Find(document, start, end), DraftObjectScan.CountFloating(document, start, end), null);
+                    DraftObjectScan.Find(document, start, end, selected: selectionStart != null),
+                    DraftObjectScan.CountFloating(document, start, end), null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
@@ -52,10 +56,11 @@ namespace OutlookAI.Core.AddIn
     internal static class DraftObjectScan
     {
         /// <summary>
-        /// The objects in <c>[regionStart, regionEnd)</c>, arranged (<see cref="DraftObject.Arrange"/>). A table the region
-        /// lies inside of is not one of them: Word names it for a range in one of its cells.
+        /// The objects in <c>[regionStart, regionEnd)</c>, arranged (<see cref="DraftObject.Arrange"/>). For what a person
+        /// <paramref name="selected"/>, a table it lies inside of is not one of them: Word names it for a range in one of its
+        /// cells. In the draft as a whole every table counts, one that runs on into the mail below as well.
         /// </summary>
-        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd)
+        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected)
         {
             List<DraftObject> found = new List<DraftObject>();
             if (regionEnd <= regionStart)
@@ -68,6 +73,7 @@ namespace OutlookAI.Core.AddIn
             object? shapes = null;
             object? tableList = null;
             object? fields = null;
+            object? equations = null;
             try
             {
                 region = doc.Range(regionStart, regionEnd);
@@ -80,7 +86,7 @@ namespace OutlookAI.Core.AddIn
                     {
                         shape = ((dynamic)shapes)[i];
                         (int start, int end) = SpanOf(shape!);
-                        found.Add(new DraftObject(KindOf((int)((dynamic)shape!).Type), start, end));
+                        found.Add(new DraftObject(KindOf((int)((dynamic)shape!).Type), start, end, SizeOf(shape!)));
                     }
                     finally
                     {
@@ -102,10 +108,27 @@ namespace OutlookAI.Core.AddIn
                         {
                             if (found[s].Start < end && start < found[s].End)
                             {
-                                found.Add(new DraftObject(found[s].Kind, start, end));
+                                found.Add(new DraftObject(found[s].Kind, start, end, found[s].Size));
                                 break;
                             }
                         }
+                    }
+                }
+
+                equations = ((dynamic)region).OMaths;
+                int equationCount = (int)((dynamic)equations!).Count;
+                for (int i = 1; i <= equationCount; i++)
+                {
+                    object? equation = null;
+                    try
+                    {
+                        equation = ((dynamic)equations)[i];
+                        (int start, int end) = SpanOf(equation!);
+                        found.Add(new DraftObject(DraftObjectKind.Equation, start, end));
+                    }
+                    finally
+                    {
+                        ComObjects.Release(equation);
                     }
                 }
 
@@ -118,7 +141,7 @@ namespace OutlookAI.Core.AddIn
                     {
                         table = ((dynamic)tableList)[i];
                         (int start, int end) = SpanOf(table!);
-                        if (start > regionStart || end < regionEnd || (start == regionStart && end == regionEnd))
+                        if (!selected || start > regionStart || end < regionEnd || (start == regionStart && end == regionEnd))
                         {
                             found.Add(new DraftObject(DraftObjectKind.Table, start, end));
                         }
@@ -131,6 +154,7 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
+                ComObjects.Release(equations);
                 ComObjects.Release(fields);
                 ComObjects.Release(tableList);
                 ComObjects.Release(shapes);
@@ -174,7 +198,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Whether <c>[regionStart, regionEnd)</c> is nothing but text, by the XML Word writes for it: no table, no drawing,
-        /// no picture and no Office object. False when that cannot be read either.
+        /// no picture, no Office object and no equation. False when that cannot be read either.
         /// </summary>
         public static bool HoldsOnlyText(object document, int regionStart, int regionEnd)
         {
@@ -191,7 +215,7 @@ namespace OutlookAI.Core.AddIn
                     return false;
                 }
 
-                foreach (string mark in new[] { "<w:tbl>", "<w:drawing", "<w:pict", "<w:object" })
+                foreach (string mark in new[] { "<w:tbl>", "<w:drawing", "<w:pict", "<w:object", "<m:oMath" })
                 {
                     if (xml.IndexOf(mark, start, end - start, StringComparison.Ordinal) >= 0)
                     {
@@ -269,12 +293,29 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static (int Start, int End) SpanOf(object shapeOrTable)
+        /// <summary>The shape's size in pixels (<see cref="DraftObject.Size"/>). It only tells shapes apart, so Word may keep it.</summary>
+        private static string SizeOf(object shape)
+        {
+            try
+            {
+                double width = (double)((dynamic)shape).Width;
+                double height = (double)((dynamic)shape).Height;
+                return width > 0 && height > 0 ? Pixels(width) + "x" + Pixels(height) : string.Empty;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return string.Empty;
+            }
+
+            static string Pixels(double points) => Math.Round(points * 96 / 72).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static (int Start, int End) SpanOf(object found)
         {
             object? range = null;
             try
             {
-                range = ((dynamic)shapeOrTable).Range;
+                range = ((dynamic)found).Range;
                 return ((int)((dynamic)range!).Start, (int)((dynamic)range).End);
             }
             finally

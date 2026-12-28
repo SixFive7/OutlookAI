@@ -6,9 +6,10 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// What a table holds, as one short value that is the same for the table in an HTML body and for the Word table it
+    /// The text a table holds, as one short value that is the same for the table in an HTML body and for the Word table it
     /// became. The mail server knows a table it wrote itself by it: that one goes when its body is replaced, and any other
-    /// table of the draft stays. A person who changed one word in a table has made it another table.
+    /// table of the draft stays. A person who changed one word in a table has made it another table; one who only made it
+    /// look different has not.
     /// </summary>
     public static class TableContent
     {

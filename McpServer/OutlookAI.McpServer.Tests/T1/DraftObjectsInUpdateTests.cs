@@ -82,8 +82,11 @@ public sealed class DraftObjectsInUpdateTests
         };
         using MailService service = new(new DirectGateway(session.AsSession));
 
+        // The text that stays has the server's own table in it, which nobody asked to go.
+        _ = service.UpdateDraft(DraftId, bodyHtml: First);
         UpdateDraftOutcome alone = service.UpdateDraft(DraftId, removeObjects: new[] { "table:2" });
         Assert.True(session.Body!.LeavesText);
+        Assert.Empty(session.Body.Options.OwnTables);
         Assert.Equal(new[] { "table:2" }, session.Body.Options.Remove);
         Assert.Null(alone.BodyFormat);
         Assert.Equal(new[] { "[[picture:1]]" }, alone.ObjectsKept);
@@ -92,6 +95,7 @@ public sealed class DraftObjectsInUpdateTests
 
         UpdateDraftOutcome withText = service.UpdateDraft(DraftId, body: "New", removeObjects: new[] { "picture:1", "table:2" });
         Assert.False(session.Body!.LeavesText);
+        Assert.Equal(TableContent.InHtml(First), session.Body.Options.OwnTables);
         Assert.Equal("New", session.Body.Text);
         Assert.Equal(new[] { "picture:1", "table:2" }, session.Body.Options.Remove);
         Assert.Equal("text", withText.BodyFormat);
@@ -144,7 +148,10 @@ public sealed class DraftObjectsInUpdateTests
             Assert.Equal((body.IsHtml, body.Html, body.Text, body.LeavesText), (read.IsHtml, read.Html, read.Text, read.LeavesText));
             Assert.Equal(body.Options.Remove, read.Options.Remove);
             Assert.Equal(body.Options.OwnTables, read.Options.OwnTables);
+            Assert.Equal(body.Options.ReadsTokens, read.Options.ReadsTokens);
         }
+
+        Assert.False(ComDraftBody.FromText("plain").Options.ReadsTokens);
 
         DraftWriteReport report = new(new[] { "[[picture:1]]" }, new[] { "[[table:2]]" }, 3, new[] { 4 }, new[] { "[[chart:9]]" }, true);
         ComDraftUpdateResult result = JsonSerializer.Deserialize<ComDraftUpdateResult>(

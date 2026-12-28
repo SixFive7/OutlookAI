@@ -88,6 +88,13 @@ public sealed class DraftWritePlanTests
 
         Assert.Equal(1, plan.TextGap);
         Assert.Equal("<1>Above$Below$", Assemble(plan, objects));
+
+        // That is not where the text had it, and the plan says so; with nothing for the place above there is nothing to say.
+        Assert.True(plan.LacksRoomAbove);
+        Assert.Equal(new[] { 1 }, plan.OutOfOrder);
+        plan = DraftWritePlan.Create(objects, 0, 40, "[[table:1]]\nBelow", '\r', "\r");
+        Assert.False(plan.LacksRoomAbove);
+        Assert.Empty(plan.OutOfOrder);
     }
 
     [Fact]
@@ -120,6 +127,16 @@ public sealed class DraftWritePlanTests
     }
 
     [Fact]
+    public void ATokenThatNamesNothing_TakesTheLineItHadToItself_AlsoInADraftWithoutObjects()
+    {
+        DraftWritePlan plan = DraftWritePlan.Create(Array.Empty<DraftObject>(), 0, 5, "a\n[[picture:1 320x200]]\nb [[table:2]]c\n", '\r', "\r");
+
+        Assert.Equal("a$b c$", Assemble(plan, Array.Empty<DraftObject>()));
+        Assert.Equal(new[] { "[[picture:1 320x200]]", "[[table:2]]" }, plan.UnknownTokens);
+        Assert.Equal((0, 5), (Assert.Single(plan.Gaps).Start, plan.Gaps[0].End));
+    }
+
+    [Fact]
     public void ATokenGivenTwice_CountsOnce()
     {
         DraftWritePlan plan = DraftWritePlan.Create(OnePicture, 0, OnePictureEnd, "a[[picture:1]]b[[picture:1]]c", '\r', "\r");
@@ -142,6 +159,27 @@ public sealed class DraftWritePlanTests
         Assert.Equal(
             new[] { (1, DraftObjectKind.EmbeddedObject, 10, 32), (2, DraftObjectKind.Table, 40, 60) },
             objects.Select(o => (o.Number, o.Kind, o.Start, o.End)));
+    }
+
+    [Fact]
+    public void Arrange_KeepsAShapesSize_AndCountsWhatStandsInATable_AShapeInAFieldOnce()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[]
+        {
+            new DraftObject(DraftObjectKind.EmbeddedObject, 5, 6, "480x120"),
+            new DraftObject(DraftObjectKind.EmbeddedObject, 2, 7, "480x120"),
+            new DraftObject(DraftObjectKind.Table, 10, 40),
+            new DraftObject(DraftObjectKind.Picture, 14, 15, "20x20"),
+            new DraftObject(DraftObjectKind.Picture, 12, 17, "20x20"),
+            new DraftObject(DraftObjectKind.Picture, 17, 18, "20x20"),
+            new DraftObject(DraftObjectKind.Equation, 20, 24),
+        });
+
+        Assert.Equal(new[] { "480x120", string.Empty }, objects.Select(o => o.Size));
+        Assert.Empty(objects[0].Inside);
+        Assert.Equal("2 pictures and 1 equation", DraftObject.Describe(objects[1].Inside));
+        Assert.Equal((11, 41, 2, "2 pictures and 1 equation"),
+            (objects[1].MovedBy(1).Start, objects[1].MovedBy(1).End, objects[1].MovedBy(1).Number, DraftObject.Describe(objects[1].MovedBy(1).Inside)));
     }
 
     [Fact]

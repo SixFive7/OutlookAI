@@ -151,7 +151,7 @@ namespace OutlookAI.TaskPane
             // Y comes from LayoutPane(), same reason as grpInstruction above.
             this.lblStatus.Location = new System.Drawing.Point(PaneMargin, 0);
             this.lblStatus.Name = "lblStatus";
-            this.lblStatus.Size = new System.Drawing.Size(240, 32);
+            this.lblStatus.Size = new System.Drawing.Size(240, StatusDesignHeight);
             this.lblStatus.Visible = false;
 
             // lnkUpdateError

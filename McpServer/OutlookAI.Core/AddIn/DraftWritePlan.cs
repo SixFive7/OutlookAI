@@ -33,17 +33,18 @@ namespace OutlookAI.Core.AddIn
     /// The text says where an object stands with its token (<see cref="ObjectTokens"/>). An object the text does not
     /// name keeps its place, below the text that comes before it; a text that names none goes above the first object. An
     /// object named out of the draft's own order keeps its place too, and <see cref="OutOfOrder"/> says so: moving one
-    /// inside Word is not built.
+    /// inside Word is not built. A draft that holds none any more still has a plan, for the tokens the text may bring.
     /// </para>
     /// </summary>
     public sealed class DraftWritePlan
     {
         private DraftWritePlan(
-            IReadOnlyList<DraftGap> gaps, int textGap, IReadOnlyList<int> notNamed, IReadOnlyList<int> outOfOrder,
-            IReadOnlyList<string> unknownTokens)
+            IReadOnlyList<DraftGap> gaps, int textGap, bool lacksRoomAbove, IReadOnlyList<int> notNamed,
+            IReadOnlyList<int> outOfOrder, IReadOnlyList<string> unknownTokens)
         {
             Gaps = gaps;
             TextGap = textGap;
+            LacksRoomAbove = lacksRoomAbove;
             NotNamed = notNamed;
             OutOfOrder = outOfOrder;
             UnknownTokens = unknownTokens;
@@ -58,10 +59,16 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public int TextGap { get; }
 
+        /// <summary>The region starts with a table, and the text for the place above it is in the stretch below it.</summary>
+        public bool LacksRoomAbove { get; }
+
         /// <summary>The numbers of the objects the text did not name. They stay.</summary>
         public IReadOnlyList<int> NotNamed { get; }
 
-        /// <summary>The numbers of the objects the text named out of the draft's order. They stay where they are.</summary>
+        /// <summary>
+        /// The numbers of the objects that do not stand in the text where it has them: those it named out of the draft's order,
+        /// and the table it wants something above when there is no place for that (<see cref="LacksRoomAbove"/>).
+        /// </summary>
         public IReadOnlyList<int> OutOfOrder { get; }
 
         /// <summary>Tokens that name no object of this draft, or one a second time. They are left out of the text.</summary>
@@ -69,20 +76,15 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The plan for <paramref name="text"/> in the region <c>[regionStart, regionEnd)</c> - the draft, or what is
-        /// selected in it - that holds <paramref name="objects"/>: arranged (<see cref="DraftObject.Arrange"/>), at least
-        /// one, each under the number the text's tokens have for it. <paramref name="lineBreak"/> is what a line break of
+        /// selected in it - that holds <paramref name="objects"/>: arranged (<see cref="DraftObject.Arrange"/>), each under
+        /// the number the text's tokens have for it. <paramref name="lineBreak"/> is what a line break of
         /// the text becomes, and <paramref name="tail"/> what follows the text at the region's end; both as the draft's
         /// layout has it (<see cref="DraftTextLayout"/>).
         /// </summary>
         public static DraftWritePlan Create(
             IReadOnlyList<DraftObject> objects, int regionStart, int regionEnd, string text, char lineBreak, string tail)
         {
-            if (objects.Count == 0)
-            {
-                throw new ArgumentException("A draft without objects needs no plan.", nameof(objects));
-            }
-
-            if (objects[0].Start < regionStart || objects[objects.Count - 1].End > regionEnd)
+            if (objects.Count > 0 && (objects[0].Start < regionStart || objects[objects.Count - 1].End > regionEnd))
             {
                 throw new ArgumentOutOfRangeException(nameof(regionEnd), "An object reaches out of the region.");
             }
@@ -114,6 +116,12 @@ namespace OutlookAI.Core.AddIn
             {
                 pieces[gap] += body.Substring(at, tokens[i].Index - at);
                 at = tokens[i].Index + tokens[i].Length;
+                if (named[i] < 0 && (tokens[i].Index == 0 || body[tokens[i].Index - 1] == '\n') && at < body.Length && body[at] == '\n')
+                {
+                    // It had a line to itself, and the line goes with it.
+                    at++;
+                }
+
                 if (anchors.Contains(named[i]))
                 {
                     gap = named[i] + 1;
@@ -122,10 +130,12 @@ namespace OutlookAI.Core.AddIn
 
             pieces[gap] += body.Substring(at);
 
-            int textGap = objects[0].Kind == DraftObjectKind.Table && objects[0].Start == regionStart ? 1 : 0;
+            int textGap = objects.Count > 0 && objects[0].Kind == DraftObjectKind.Table && objects[0].Start == regionStart ? 1 : 0;
+            bool lacksRoomAbove = false;
             if (textGap == 1)
             {
                 string above = pieces[0].Trim('\n');
+                lacksRoomAbove = above.Length > 0;
                 pieces[1] = above.Length == 0 ? pieces[1] : above + "\n" + pieces[1].TrimStart('\n');
                 pieces[0] = string.Empty;
             }
@@ -144,8 +154,10 @@ namespace OutlookAI.Core.AddIn
             return new DraftWritePlan(
                 gaps,
                 textGap,
+                lacksRoomAbove,
                 Enumerable.Range(0, objects.Count).Where(i => !named.Contains(i)).Select(i => objects[i].Number).ToList(),
-                named.Where(i => i >= 0 && !anchors.Contains(i)).Select(i => objects[i].Number).ToList(),
+                Enumerable.Range(0, objects.Count)
+                    .Where(i => (i == 0 && lacksRoomAbove) || (named.Contains(i) && !anchors.Contains(i))).Select(i => objects[i].Number).ToList(),
                 unknown);
         }
 

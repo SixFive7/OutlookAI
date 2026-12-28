@@ -7,7 +7,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What a write into a draft may take out of it. Nothing that is not named here ever goes.</summary>
     public sealed class DraftWriteOptions
     {
-        /// <summary>Every picture, chart, Office object, drawing and table stays.</summary>
+        /// <summary>
+        /// Every picture, chart, Office object, drawing, equation and table stays, and the text comes from a writer that was
+        /// never told what the draft holds.
+        /// </summary>
         public static readonly DraftWriteOptions KeepEverything =
             new DraftWriteOptions(Array.Empty<string>(), Array.Empty<string>());
 
@@ -30,14 +33,20 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The tables the writer put in the draft itself, as <see cref="TableContent"/> knows them: part of the body that is
-        /// being replaced, unless somebody changed one since. Each value takes one table.
+        /// being replaced, unless somebody changed one's text or put a picture in it since. Each value takes one table.
         /// </summary>
         public IReadOnlyList<string> OwnTables { get; }
 
         /// <summary>
+        /// Whether a token in the text can only be meant as one. In a text for a new draft it is text like any other.
+        /// </summary>
+        internal bool ReadsTokens => !ReferenceEquals(this, KeepEverything);
+
+        /// <summary>
         /// The numbers of <paramref name="objects"/> that go. <paramref name="textOf"/> gives the text of a table's cells.
         /// A name in <see cref="Remove"/> that fits none of them is a refusal, in <paramref name="refusal"/>, that says what
-        /// the draft does hold.
+        /// the draft does hold. So is a number alone where the draft holds more of its kind: it may have been another one's
+        /// when it was read.
         /// </summary>
         internal HashSet<int> Choose(IReadOnlyList<DraftObject> objects, Func<DraftObject, string> textOf, out string? refusal)
         {
@@ -47,19 +56,27 @@ namespace OutlookAI.Core.AddIn
                 && (_asRead == null || objects.Select(o => TokenOf(o, textOf, ObjectTokens.WholeNote)).SequenceEqual(_asRead));
             foreach (string name in stillAsRead ? Remove : Array.Empty<string>())
             {
-                DraftObject? named = ObjectTokens.Find(name, objects, o => NoteOf(o, textOf, ObjectTokens.WholeNote));
+                DraftObject? named = ObjectTokens.Find(
+                    name, objects, o => NoteOf(o, textOf, ObjectTokens.WholeNote), out bool byNumberAlone);
                 if (named == null && _asRead != null)
                 {
                     continue;
                 }
 
+                string holds = objects.Count == 0
+                    ? "It holds no picture, table or other object"
+                    : "It holds " + string.Join(", ", objects.Select(o => TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)));
                 if (named == null)
                 {
                     refusal = "the draft holds no " + (string.IsNullOrWhiteSpace(name) ? "object without a name" : name.Trim())
-                        + " to take out. "
-                        + (objects.Count == 0
-                            ? "It holds no picture, table or other object"
-                            : "It holds " + string.Join(", ", objects.Select(o => TokenOf(o, textOf, ObjectTokens.ShortNoteLimit))));
+                        + " to take out. " + holds;
+                    return going;
+                }
+
+                if (byNumberAlone && _asRead == null && objects.Count(o => o.Kind == named.Kind) > 1)
+                {
+                    refusal = "the draft holds more than one " + ObjectTokens.WordFor(named.Kind) + ", so the number in "
+                        + name.Trim() + " may be another one's than you mean. Name it by its whole marker. " + holds;
                     return going;
                 }
 
@@ -67,7 +84,8 @@ namespace OutlookAI.Core.AddIn
             }
 
             List<string> own = OwnTables.ToList();
-            foreach (DraftObject table in objects.Where(o => o.Kind == DraftObjectKind.Table && own.Count > 0 && !going.Contains(o.Number)))
+            foreach (DraftObject table in objects.Where(
+                o => o.Kind == DraftObjectKind.Table && o.Inside.Count == 0 && own.Count > 0 && !going.Contains(o.Number)))
             {
                 string? content = TableContent.Of(textOf(table));
                 if (content != null && own.Remove(content))
@@ -80,13 +98,21 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The token of <paramref name="found"/>, a table's with the text of its cells in it, up to
-        /// <paramref name="noteLimit"/>.
+        /// The token of <paramref name="found"/>: a shape's with its size, a table's with what else its cells hold and with
+        /// their text, up to <paramref name="noteLimit"/> of it, and an equation's with its text.
         /// </summary>
         internal static string TokenOf(DraftObject found, Func<DraftObject, string> textOf, int noteLimit) =>
             ObjectTokens.Write(found.Kind, found.Number, NoteOf(found, textOf, noteLimit));
 
-        private static string NoteOf(DraftObject found, Func<DraftObject, string> textOf, int limit) =>
-            found.Kind == DraftObjectKind.Table ? ObjectTokens.TableNote(textOf(found), limit) : string.Empty;
+        private static string NoteOf(DraftObject found, Func<DraftObject, string> textOf, int limit)
+        {
+            if (found.Kind != DraftObjectKind.Table && found.Kind != DraftObjectKind.Equation)
+            {
+                return found.Size.Length == 0 ? string.Empty : " " + found.Size;
+            }
+
+            return (found.Inside.Count == 0 ? string.Empty : " with " + DraftObject.Describe(found.Inside))
+                + ObjectTokens.TableNote(textOf(found), limit);
+        }
     }
 }

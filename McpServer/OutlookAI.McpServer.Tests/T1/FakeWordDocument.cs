@@ -26,8 +26,12 @@ public sealed class FakeWordDocument
     private bool _recorded;
     private readonly List<WordRange> _ranges = new();
 
-    /// <summary>One document position: what Range.Text shows for it, and the table and the inline shape it is in.</summary>
-    private readonly record struct Mark(string Shows, int Table = 0, int Shape = 0, bool Floating = false);
+    /// <summary>
+    /// One document position: what Range.Text shows for it, the table, the inline shape and the equation it is in, and the
+    /// shape's size in points.
+    /// </summary>
+    private readonly record struct Mark(
+        string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0);
 
     private sealed record State(IReadOnlyList<Mark> Marks, IReadOnlyDictionary<string, (int Start, int End)> Bookmarks);
 
@@ -37,8 +41,13 @@ public sealed class FakeWordDocument
     /// <summary>Every change from <see cref="FailChange"/> on fails, undo included.</summary>
     public bool FailsForGood { get; set; }
 
-    /// <summary>The members whose reads fail: "InlineShapes", "Tables", "WordOpenXML", "UndoRecord", "Undo".</summary>
+    /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "UndoRecord", "Undo", "Split".</summary>
     public HashSet<string> FailReads { get; } = new();
+
+    /// <summary>The undo that fails, counted from 1; 0 for none.</summary>
+    public int FailUndo { get; set; }
+
+    private int _undone;
 
     /// <summary>How many changes were made since <see cref="CountFrom"/>.</summary>
     public int Changes => _changes;
@@ -56,9 +65,10 @@ public sealed class FakeWordDocument
     // ------------------------------------------------------------------ building one
 
     /// <summary>
-    /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture, <c>{F}</c> a paragraph with a
-    /// floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart, <c>{T a;b/c;d}</c> a table. A signature and a
-    /// quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added.
+    /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
+    /// Word says, <c>{F}</c> a paragraph with a floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart,
+    /// <c>{E x=1}</c> an equation, <c>{T a;b/c;d}</c> a table, in which <c>^</c> is a picture. A signature and a quoted mail
+    /// follow when given, each with its bookmark. Word's last paragraph mark is added.
     /// </summary>
     public static FakeWordDocument Draft(string draft, string? signature = null, string? quote = null)
     {
@@ -83,11 +93,22 @@ public sealed class FakeWordDocument
 
     private void Append(List<Mark> marks, string text)
     {
-        foreach (Match part in Regex.Matches(text, @"\{T (?<rows>[^}]*)\}|\{(?<kind>[PFOC])\}|(?<c>.)", RegexOptions.Singleline))
+        foreach (Match part in Regex.Matches(
+            text, @"\{T (?<rows>[^}]*)\}|\{P (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOC])\}|(?<c>.)", RegexOptions.Singleline))
         {
             if (part.Groups["rows"].Success)
             {
                 marks.AddRange(Table(part.Groups["rows"].Value.Split('/').Select(row => row.Split(';'))));
+            }
+            else if (part.Groups["w"].Success)
+            {
+                float Points(string group) => int.Parse(part.Groups[group].Value, CultureInfo.InvariantCulture) * 0.75f;
+                marks.Add(new Mark("/", Shape: 3, Width: Points("w"), Height: Points("h")));
+            }
+            else if (part.Groups["e"].Success)
+            {
+                int equation = ++_tables;
+                marks.AddRange(part.Groups["e"].Value.Select(c => new Mark(c.ToString(), Equation: equation)));
             }
             else if (part.Groups["kind"].Success)
             {
@@ -120,7 +141,7 @@ public sealed class FakeWordDocument
             {
                 foreach (char c in cell)
                 {
-                    yield return new Mark(c.ToString(), table);
+                    yield return c == '^' ? new Mark("/", table, Shape: 3) : new Mark(c.ToString(), table);
                 }
 
                 yield return new Mark("\r" + CellMark, table);
@@ -137,6 +158,9 @@ public sealed class FakeWordDocument
     public WordRange Content => new(this, 0, _now.Marks.Count);
 
     public WordBookmarks Bookmarks => new(this);
+
+    /// <summary>Anchors a floating drawing at a position, without a character of its own there.</summary>
+    public void Float(int at) => Change(now => now with { Marks = now.Marks.Select((m, i) => i == at ? m with { Floating = true } : m).ToList() });
 
     /// <summary>What a person selected, and Word's kind and story of it: 2 and 1 are text in the mail itself.</summary>
     public void Select(int start, int end, int type = 2, int story = 1) => _selected = (start, end, type, story);
@@ -167,6 +191,11 @@ public sealed class FakeWordDocument
     public bool Undo(int times)
     {
         FailIf("Undo");
+        if (++_undone == FailUndo)
+        {
+            throw Failure("Undo");
+        }
+
         return Move(_undo, _redo, times);
     }
 
@@ -236,8 +265,9 @@ public sealed class FakeWordDocument
         }
     }
 
+    /// <summary>A line feed is a paragraph to Word as well.</summary>
     private static IReadOnlyList<Mark> Marks(string text) =>
-        text.Replace("\r\n", "\r", StringComparison.Ordinal).Select(c => new Mark(c.ToString())).ToList();
+        text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r').Select(c => new Mark(c.ToString())).ToList();
 
     private IEnumerable<object> Floating(int start, int end) =>
         Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)Range(i, i + 1));
@@ -368,6 +398,7 @@ public sealed class FakeWordDocument
                 _document.FailIf("WordOpenXML");
                 IEnumerable<Mark> marks = _document._now.Marks.Skip(Start).Take(End - Start).ToList();
                 return "<w:styles><w:tblPr/></w:styles><w:body>" + (marks.Any(m => m.Table > 0) ? "<w:tbl>" : string.Empty)
+                    + (marks.Any(m => m.Equation > 0) ? "<m:oMath>" : string.Empty)
                     + (marks.Any(m => m.Shape > 0 || m.Floating) ? "<w:drawing>" : string.Empty) + "</w:body>";
             }
         }
@@ -379,6 +410,16 @@ public sealed class FakeWordDocument
                 _document.FailIf("InlineShapes");
                 return new WordList(_document.Runs(Start, End, m => m.Shape)
                     .Select(r => (object)new WordShape(_document, r.Start, r.End, r.Value)));
+            }
+        }
+
+        public WordList OMaths
+        {
+            get
+            {
+                _document.FailIf("OMaths");
+                return new WordList(_document.Runs(Start, End, m => m.Equation)
+                    .Select(r => (object)new WordEquation(_document, r.Start, r.End)));
             }
         }
 
@@ -475,7 +516,22 @@ public sealed class FakeWordDocument
 
         public int Type { get; }
 
+        public float Width => _document._now.Marks[_start].Width;
+
+        public float Height => _document._now.Marks[_start].Height;
+
         public object? LinkFormat => null;
+
+        public WordRange Range => _document.Range(_start, _end);
+    }
+
+    public sealed class WordEquation
+    {
+        private readonly FakeWordDocument _document;
+        private readonly int _start;
+        private readonly int _end;
+
+        internal WordEquation(FakeWordDocument document, int start, int end) => (_document, _start, _end) = (document, start, end);
 
         public WordRange Range => _document.Range(_start, _end);
     }
@@ -491,6 +547,14 @@ public sealed class FakeWordDocument
         public WordRange Range => _document.Range(_start, _end);
 
         public void Delete() => _document.Replace(_start, _end, Array.Empty<Mark>());
+
+        /// <summary>Before its first row, which leaves the table whole and puts an empty paragraph above it.</summary>
+        public WordTable Split(int beforeRow)
+        {
+            _document.FailIf("Split");
+            _document.Replace(_start, _start, Marks("\r"));
+            return this;
+        }
     }
 
     public sealed class WordParagraph

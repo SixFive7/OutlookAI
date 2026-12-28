@@ -23,18 +23,24 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>A Word table, with whatever its cells hold.</summary>
         Table,
+
+        /// <summary>An equation, as Insert &gt; Equation makes one.</summary>
+        Equation,
     }
 
     /// <summary>One object of a draft: where it stands in the document, and what it is.</summary>
     public sealed class DraftObject
     {
+        private static readonly IReadOnlyDictionary<DraftObjectKind, int> Nothing = new Dictionary<DraftObjectKind, int>();
+
         /// <summary>An object over the document range <c>[start, end)</c>.</summary>
-        public DraftObject(DraftObjectKind kind, int start, int end)
-            : this(0, kind, start, end)
+        public DraftObject(DraftObjectKind kind, int start, int end, string size = "")
+            : this(0, kind, start, end, size, Nothing)
         {
         }
 
-        private DraftObject(int number, DraftObjectKind kind, int start, int end)
+        private DraftObject(
+            int number, DraftObjectKind kind, int start, int end, string size, IReadOnlyDictionary<DraftObjectKind, int> inside)
         {
             if (start < 0 || end <= start)
             {
@@ -45,6 +51,8 @@ namespace OutlookAI.Core.AddIn
             Kind = kind;
             Start = start;
             End = end;
+            Size = size;
+            Inside = inside;
         }
 
         /// <summary>1-based position among the draft's objects as it was read - the N of its token; 0 before <see cref="Arrange"/>.</summary>
@@ -59,8 +67,21 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The document position just past it.</summary>
         public int End { get; }
 
+        /// <summary>
+        /// A shape's width and height, as <c>320x200</c>: what tells one picture from another when somebody put one in or took
+        /// one out since the numbers were read. In pixels, because a saved mail has it in whole ones. Empty for a table or an
+        /// equation, and when Word did not say.
+        /// </summary>
+        public string Size { get; }
+
+        /// <summary>The pictures and other objects in a table's cells, by kind: they go where the table goes.</summary>
+        public IReadOnlyDictionary<DraftObjectKind, int> Inside { get; }
+
         /// <summary>This object under the number it had before others were taken out of the draft.</summary>
-        internal DraftObject WithNumber(int number) => new DraftObject(number, Kind, Start, End);
+        internal DraftObject WithNumber(int number) => new DraftObject(number, Kind, Start, End, Size, Inside);
+
+        /// <summary>This object <paramref name="moved"/> positions further on.</summary>
+        internal DraftObject MovedBy(int moved) => new DraftObject(Number, Kind, Start + moved, End + moved, Size, Inside);
 
         /// <summary>
         /// The objects in document order, numbered from 1, no two of them overlapping: a picture inside a table is part
@@ -70,17 +91,31 @@ namespace OutlookAI.Core.AddIn
         public static IReadOnlyList<DraftObject> Arrange(IEnumerable<DraftObject> found)
         {
             List<DraftObject> arranged = new List<DraftObject>();
+            int counted = 0;
             foreach (DraftObject next in found.OrderBy(o => o.Start).ThenByDescending(o => o.End))
             {
                 DraftObject? last = arranged.Count > 0 ? arranged[arranged.Count - 1] : null;
                 if (last == null || next.Start >= last.End)
                 {
-                    arranged.Add(new DraftObject(arranged.Count + 1, next.Kind, next.Start, next.End));
+                    arranged.Add(next.WithNumber(arranged.Count + 1));
+                    counted = next.Start;
                     continue;
                 }
 
+                IReadOnlyDictionary<DraftObjectKind, int> inside = last.Inside;
+                if (last.Kind == DraftObjectKind.Table && next.Kind != DraftObjectKind.Table && next.Start >= counted)
+                {
+                    // Once for a shape and the field it is in.
+                    Dictionary<DraftObjectKind, int> more = inside.ToDictionary(i => i.Key, i => i.Value);
+                    more[next.Kind] = (more.TryGetValue(next.Kind, out int had) ? had : 0) + 1;
+                    inside = more;
+                    counted = next.End;
+                }
+
                 DraftObjectKind kind = next.Kind == DraftObjectKind.Table ? DraftObjectKind.Table : last.Kind;
-                arranged[arranged.Count - 1] = new DraftObject(last.Number, kind, last.Start, Math.Max(last.End, next.End));
+                arranged[arranged.Count - 1] = new DraftObject(
+                    last.Number, kind, last.Start, Math.Max(last.End, next.End),
+                    kind == DraftObjectKind.Table ? string.Empty : last.Size.Length > 0 ? last.Size : next.Size, inside);
             }
 
             return arranged;
@@ -124,6 +159,7 @@ namespace OutlookAI.Core.AddIn
                 case DraftObjectKind.EmbeddedObject: return "embedded object";
                 case DraftObjectKind.Chart: return "chart";
                 case DraftObjectKind.Table: return "table";
+                case DraftObjectKind.Equation: return "equation";
                 default: return "drawing";
             }
         }
@@ -131,7 +167,7 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// The tokens that stand in a text for what the text cannot hold: <c>[[picture:3]]</c>, <c>[[object:1]]</c>,
-    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[table:5]]</c>. A signature's RTF names its pictures the same way
+    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[equation:6]]</c>, <c>[[table:5]]</c>. A signature's RTF names its pictures the same way
     /// (<see cref="SignatureRtf"/>, Q147). Anything between the number and the closing brackets is a note for the
     /// reader and is ignored.
     /// </summary>
@@ -139,21 +175,27 @@ namespace OutlookAI.Core.AddIn
     {
         internal const string PictureWord = "picture";
 
+        /// <summary>The word of every kind a draft holds, as a pattern has them.</summary>
+        internal const string Words = PictureWord + "|object|chart|drawing|equation|table";
+
         /// <summary>A token of any kind a draft holds.</summary>
-        internal static readonly Regex Any = For(PictureWord + "|object|chart|drawing|table");
+        internal static readonly Regex Any = For(Words);
 
         /// <summary>An object named by itself, as an argument: a token, or only what stands in its brackets.</summary>
         private static readonly Regex Alone = new Regex(
-            @"^\s*(\[\[)?(?<kind>" + PictureWord + @"|object|chart|drawing|table):(?<n>\d{1,9})(?<note>[^\]]*)(\]\])?\s*$",
+            @"^\s*(\[\[)?(?<kind>" + Words + @"):(?<n>\d{1,9})(?<note>[^\]]*)(\]\])?\s*$",
             RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>
         /// The object of <paramref name="objects"/> that <paramref name="name"/> names - <c>table:2</c>, <c>[[table:2]]</c>
-        /// or a table's whole token - or null. The kind has to be right, and a note has to be the one the token has now
+        /// or a whole token - or null. The kind has to be right, and a note has to be the one the token has now
         /// (<paramref name="noteOf"/>), so that a draft that changed since it was read does not lose the wrong one.
+        /// <paramref name="byNumberAlone"/> says that the name had no note though the token has one.
         /// </summary>
-        internal static DraftObject? Find(string? name, IReadOnlyList<DraftObject> objects, Func<DraftObject, string> noteOf)
+        internal static DraftObject? Find(
+            string? name, IReadOnlyList<DraftObject> objects, Func<DraftObject, string> noteOf, out bool byNumberAlone)
         {
+            byNumberAlone = false;
             Match match = Alone.Match(name ?? string.Empty);
             if (!match.Success)
             {
@@ -163,7 +205,9 @@ namespace OutlookAI.Core.AddIn
             int number = int.Parse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
             DraftObject? found = objects.FirstOrDefault(o => o.Number == number && WordFor(o.Kind) == match.Groups["kind"].Value);
             string note = match.Groups["note"].Value.Trim();
-            return found != null && (note.Length == 0 || IsNoteOf(note, noteOf(found).Trim())) ? found : null;
+            string whole = found == null ? string.Empty : noteOf(found).Trim();
+            byNumberAlone = found != null && note.Length == 0 && whole.Length > 0;
+            return found != null && (note.Length == 0 || IsNoteOf(note, whole)) ? found : null;
         }
 
         /// <summary>The pattern of the tokens whose word is one of <paramref name="words"/>, separated by <c>|</c>.</summary>
@@ -179,10 +223,10 @@ namespace OutlookAI.Core.AddIn
         private const string Shortened = " (and more)";
 
         /// <summary>
-        /// The note a table's token carries: the text of its cells as Word gives it, <c>|</c> after a cell and <c>/</c>
-        /// after a row, without the bracket that would end the token. (An empty cell reads as the end of a row.) No
-        /// longer than <paramref name="limit"/>. Word writes a cell's end as <c>\r\a</c>, and in a mail with a content
-        /// control in it as <c>\a</c> alone.
+        /// The note the token of a table or an equation carries: its text as Word gives it, a table's with <c>|</c> after a
+        /// cell and <c>/</c> after a row, without the bracket that would end the token. (An empty cell reads as the end of a
+        /// row.) No longer than <paramref name="limit"/>. Word writes a cell's end as <c>\r\a</c>, and in a mail with a
+        /// content control in it as <c>\a</c> alone.
         /// </summary>
         public static string TableNote(string wordText, int limit = WholeNote)
         {
@@ -225,6 +269,13 @@ namespace OutlookAI.Core.AddIn
             return DraftObject.Describe(counts);
         }
 
+        /// <summary>What the tables among <paramref name="tokens"/> hold beside text, one entry a table: "2 pictures and 1 chart".</summary>
+        internal static IReadOnlyList<string> InTables(IReadOnlyList<string> tokens) =>
+            tokens.Select(t => HeldInTable.Match(t)).Where(m => m.Success).Select(m => m.Groups["in"].Value).ToList();
+
+        private static readonly Regex HeldInTable = new Regex(
+            @"^\[\[table:\d+ with (?<in>[^\]]+?)( holding: .*)?\]\]$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
         internal static string WordFor(DraftObjectKind kind)
         {
             switch (kind)
@@ -233,6 +284,7 @@ namespace OutlookAI.Core.AddIn
                 case DraftObjectKind.EmbeddedObject: return "object";
                 case DraftObjectKind.Chart: return "chart";
                 case DraftObjectKind.Table: return "table";
+                case DraftObjectKind.Equation: return "equation";
                 default: return "drawing";
             }
         }

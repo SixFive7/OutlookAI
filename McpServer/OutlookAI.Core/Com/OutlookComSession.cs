@@ -7227,6 +7227,11 @@ namespace OutlookAI.Core.Com
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
         /// <para>
+        /// The one inspector that is not closed then is the window a person has the draft open in, while its document is
+        /// as it was: what they typed since it was last saved is nowhere else. Such a window is looked into before
+        /// anything in it changes, so that a body the draft refuses is refused there.
+        /// </para>
+        /// <para>
         /// <b>That guarantee holds only while this process lives.</b> It is a
         /// <c>finally</c>, and the failure update_draft is most often killed by -
         /// <c>TerminateProcess</c> on a deadline expiry - is exactly the one that skips
@@ -7263,6 +7268,8 @@ namespace OutlookAI.Core.Com
             object? document = null;
             string? error = null;
             bool flushed = false;
+            bool openOnScreen = false;
+            bool changed = false;
             DraftEditorRoute route = DraftEditorRoute.Promote;
             try
             {
@@ -7303,6 +7310,16 @@ namespace OutlookAI.Core.Com
                     return (false, "NoInspector");
                 }
 
+                openOnScreen = AddIn.NativeWindows.IsWindowVisible(AddIn.NativeWindows.WindowOf(inspector));
+                if (openOnScreen && body != null)
+                {
+                    error = WhyAnOpenWindowRefuses(inspector!, body);
+                    if (error != null)
+                    {
+                        return (false, error);
+                    }
+                }
+
                 if (measureSignatureInjection)
                 {
                     textAfterTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
@@ -7341,6 +7358,8 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && removeSignature)
                 {
+                    changed = true;
+
                     // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
                     // own, on a new draft whatever Outlook injected itself.
                     (bool removedOk, bool removed, string? removeError) = ComposeDocument.RemoveSignature(document!);
@@ -7350,6 +7369,7 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && signatureOverride != null)
                 {
+                    changed = true;
                     (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document!, signatureOverride.FilePath);
                     error = sigOk ? null : sigError ?? "SignatureInsertFailed";
                     accountDefaultApplied = sigOk && signatureIsAccountDefault;
@@ -7367,10 +7387,13 @@ namespace OutlookAI.Core.Com
                         : ComposeDocument.WriteDraftText(
                             document!, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
                     error = bodyOk ? null : bodyError ?? "BodyInsertFailed";
+                    changed |= bodyOk || objects.PartlyChanged;
                 }
 
                 if (error == null)
                 {
+                    changed = true;
+
                     // D47, belt to the create-path braces: any picture still LINKED in this
                     // document (an older draft, or a signature just re-inserted by the
                     // override above) is embedded now, so this re-render is the last one
@@ -7443,15 +7466,15 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return (flushed, error);
+                return (flushed, flushed || !(openOnScreen && changed) ? error : error + OpenWindowLost);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return (false, DescribeComFailure(ex));
+                return (false, DescribeComFailure(ex) + (openOnScreen && changed ? OpenWindowLost : string.Empty));
             }
             finally
             {
-                if (!flushed && inspector != null)
+                if (!flushed && inspector != null && !(openOnScreen && !changed))
                 {
                     // Discard, never save: the draft must survive a failed revision
                     // untouched rather than half-rewritten. (On the success path the
@@ -7473,6 +7496,33 @@ namespace OutlookAI.Core.Com
 
                 Release(document);
                 Release(inspector);
+            }
+        }
+
+        /// <summary>What a failed revision adds when it had to close the window the draft was open in, changed halfway.</summary>
+        private const string OpenWindowLost =
+            "; the draft was open in a window, which had to be closed, without what was typed there since it was last saved";
+
+        /// <summary>
+        /// Why the draft in the open window of <paramref name="inspector"/> would refuse <paramref name="body"/>, or null when it
+        /// would not or its editor does not answer, which the revision itself then meets. It only reads: the editor of a window
+        /// on the screen is there without the form page a hidden one needs.
+        /// </summary>
+        private static string? WhyAnOpenWindowRefuses(object inspector, ComDraftBody body)
+        {
+            object? document = null;
+            try
+            {
+                document = ((dynamic)inspector).WordEditor;
+                return document == null ? null : ComposeDocument.WhyRefused(document, !body.LeavesText, body.Options);
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                Release(document);
             }
         }
 

@@ -72,7 +72,7 @@ Three ways to use natural-language instructions:
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
 - **Edit selection only** — Highlight specific text in the email editor and give an instruction. Only the selected text is modified; everything else stays exactly as-is.
 
-Pictures, tables, charts and Office objects in your draft stay where they are: the AI reads the text of a table, sees where each of the others stands, and writes around them. It can take one out when you ask for that; the sidebar then says what went. One press of Ctrl+Z takes back everything an edit did.
+Pictures, tables, charts, equations and Office objects in your draft stay where they are: the AI reads the text of a table, sees where each of the others stands, and writes around them. It can take one out when you ask for that or when it no longer belongs in the mail; the sidebar then says what went. One press of Ctrl+Z takes back everything an edit did.
 
 ### Context Awareness
 
@@ -433,7 +433,7 @@ The task pane automatically appears when you open a compose window. It resets it
 1. Highlight specific text in the Outlook email editor
 2. Type an instruction in the text box (e.g., "Make this more formal", "Translate to French")
 3. Click **Edit selection only**
-4. Only the selected text is modified; everything else remains unchanged. In a table, select text inside one cell, or the whole table
+4. Only the selected text is modified; everything else remains unchanged. In a table, select text inside one cell, or text above or below the table together with the whole table
 
 ### Inline Responses
 

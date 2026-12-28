@@ -31,7 +31,7 @@ namespace OutlookAI.ComHost.Protocol
             string text = string.Empty;
             string html = string.Empty;
             bool leavesText = false;
-            IReadOnlyList<string> remove = Array.Empty<string>();
+            IReadOnlyList<string>? remove = null;
             IReadOnlyList<string> ownTables = Array.Empty<string>();
 
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -88,8 +88,14 @@ namespace OutlookAI.ComHost.Protocol
 
             // Rebuild through the factories so the type's own invariant - exactly one of
             // Text/Html populated - is restored by its own code rather than asserted here.
+            ComDraftBody body = isHtml ? ComDraftBody.FromHtml(html) : ComDraftBody.FromText(text);
+            if (remove == null)
+            {
+                return body;
+            }
+
             DraftWriteOptions write = new(remove, ownTables);
-            return leavesText ? ComDraftBody.NoText(write) : (isHtml ? ComDraftBody.FromHtml(html) : ComDraftBody.FromText(text)).With(write);
+            return leavesText ? ComDraftBody.NoText(write) : body.With(write);
         }
 
         public override void Write(Utf8JsonWriter writer, ComDraftBody value, JsonSerializerOptions options)
@@ -99,10 +105,15 @@ namespace OutlookAI.ComHost.Protocol
             writer.WriteString("text", value.Text);
             writer.WriteString("html", value.Html);
             writer.WriteBoolean("leavesText", value.LeavesText);
-            writer.WritePropertyName("remove");
-            JsonSerializer.Serialize(writer, value.Options.Remove, options);
-            writer.WritePropertyName("ownTables");
-            JsonSerializer.Serialize(writer, value.Options.OwnTables, options);
+            if (!ReferenceEquals(value.Options, DraftWriteOptions.KeepEverything))
+            {
+                // Left out for a body that has none: the other side then has none either, not an empty set of them.
+                writer.WritePropertyName("remove");
+                JsonSerializer.Serialize(writer, value.Options.Remove, options);
+                writer.WritePropertyName("ownTables");
+                JsonSerializer.Serialize(writer, value.Options.OwnTables, options);
+            }
+
             writer.WriteEndObject();
         }
     }

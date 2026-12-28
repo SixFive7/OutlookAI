@@ -316,6 +316,7 @@ namespace OutlookAI.TaskPane
         private const int MinQuickButtonWidth = 70;    // narrowest quick button; sets the columns
         private const int MinQuickButtonHeight = 28;
         private const int QuickButtonPadding = 10;     // button chrome around its caption
+        private const int StatusDesignHeight = 32;     // two lines of status; a longer text gets more
 
         /// <summary>
         /// This control's design width, the same number <c>AITaskPane.Designer.cs</c> assigns
@@ -505,6 +506,7 @@ namespace OutlookAI.TaskPane
 
             grpInstruction.Location = new Point(pad, grpQuickActions.Bottom + gap);
             lblStatus.Location = new Point(pad, grpInstruction.Bottom + gap);
+            lblStatus.Height = StatusHeight();
         }
 
         /// <summary>
@@ -909,7 +911,8 @@ namespace OutlookAI.TaskPane
         /// as an error: nobody asked for it.
         /// </summary>
         /// <param name="regionAtActionStart">The signature region's text when this action read the draft.</param>
-        private async Task ChooseSignatureAutomaticallyAsync(string regionAtActionStart)
+        /// <param name="said">What the pane said of the text it wrote, which has to stay readable.</param>
+        private async Task ChooseSignatureAutomaticallyAsync(string regionAtActionStart, string said)
         {
             if (_disposed || IsDisposed || _autoSignatureBusy || !ClaudeService.AutoChooseSignature)
                 return;
@@ -976,7 +979,7 @@ namespace OutlookAI.TaskPane
                     if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                     {
                         RememberSignature(doc, chosen.Name);
-                        ShowStatus("The AI chose the signature \"" + chosen.Name + "\".", false);
+                        ShowStatus(DraftAnswer.WithSignature(said, chosen.Name), false);
                     }
                 }
                 finally
@@ -1104,6 +1107,7 @@ namespace OutlookAI.TaskPane
             string draftText = null;
             string signatureText = null;
             string threadText = null;
+            string said = null;
             bool bodyWritten = await RunDocumentActionAsync(
                 "ProcessAction(" + actionLabel + ")",
                 ready: () =>
@@ -1169,14 +1173,15 @@ namespace OutlookAI.TaskPane
                         // successful reply can be hiding, and ClaudeService only hands it over
                         // once per session per distinct warning.
                         string modelNotice = ClaudeService.TakeModelNotice();
-                        ShowStatus(modelNotice == null ? done : done.TrimEnd('!', '.') + " - " + modelNotice, false);
+                        said = modelNotice == null ? done : done.TrimEnd('!', '.') + " - " + modelNotice;
+                        ShowStatus(said, false);
                         return true;
                     };
                 });
 
             selection?.Dispose();
             if (bodyWritten && !selectionOnly)
-                await ChooseSignatureAutomaticallyAsync(signatureText);
+                await ChooseSignatureAutomaticallyAsync(signatureText, said);
         }
 
         /// <summary>
@@ -1441,6 +1446,18 @@ namespace OutlookAI.TaskPane
             lblStatus.ForeColor = isError ? ThemeService.StatusError : ThemeService.StatusSuccess;
             _lastStatusError = isError;
             lblStatus.Visible = true;
+            if (lblStatus.Height != StatusHeight())
+                LayoutPane();
+        }
+
+        /// <summary>
+        /// The two lines the status line was drawn for, or what its text needs: a refusal says what to do about it and an
+        /// edit says what it took out of the draft, and neither may end in an ellipsis.
+        /// </summary>
+        private int StatusHeight()
+        {
+            return Math.Max(
+                Scaled(StatusDesignHeight, UiScale), lblStatus.GetPreferredSize(new Size(lblStatus.Width, 0)).Height);
         }
 
         /// <summary>

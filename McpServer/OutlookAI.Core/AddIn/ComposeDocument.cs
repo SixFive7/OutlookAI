@@ -95,7 +95,7 @@ namespace OutlookAI.Core.AddIn
         public static string ReadDraftText(object document)
         {
             int draftEnd = FindDraftEnd(document);
-            DraftLook look = DraftLook.At(document, 0, draftEnd);
+            DraftLook look = DraftLook.At(document, draftEnd);
             if (look.Failure != null)
             {
                 throw new InvalidOperationException(LookRefusal(look.Failure, string.Empty) + ".");
@@ -122,7 +122,8 @@ namespace OutlookAI.Core.AddIn
                 at = found.End;
             }
 
-            return text.Append(RangeText(document, at, end)).ToString();
+            // A table can run on past the end of the draft, into a signature in one of its cells.
+            return at < end ? text.Append(RangeText(document, at, end)).ToString() : text.ToString();
         }
 
         /// <summary>
@@ -553,6 +554,66 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Why a write into this draft would be refused before it touches anything, or null when it would go ahead: what the
+        /// methods above answer then, for a caller that has something to do first that a refusal should also spare.
+        /// <paramref name="newText"/> says whether the write brings a new body.
+        /// </summary>
+        internal static string? WhyRefused(object document, bool newText, DraftWriteOptions options)
+        {
+            object? bookmarks = null;
+            try
+            {
+                bookmarks = ((dynamic)document).Bookmarks;
+                return Refusal(document, FindBoundary(document, bookmarks!, true), newText, options, out _, out _);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return ComObjects.DescribeFailure(ex);
+            }
+            finally
+            {
+                ComObjects.Release(bookmarks);
+            }
+        }
+
+        /// <summary>
+        /// Looks into the draft region and says why it cannot be written into; null when it can. <paramref name="look"/> is
+        /// what it holds and <paramref name="going"/> the numbers of what the write takes out.
+        /// </summary>
+        private static string? Refusal(
+            object document, DraftBoundary boundary, bool newText, DraftWriteOptions options, out DraftLook look,
+            out HashSet<int> going)
+        {
+            going = new HashSet<int>();
+            look = DraftLook.At(document, boundary.RegionEnd);
+            if (look.Failure != null)
+            {
+                return LookRefusal(look.Failure, ", so nothing was written");
+            }
+
+            if (look.Floating > 0)
+            {
+                return FloatingDrawingRefusal;
+            }
+
+            DraftObject? last = look.Objects.Count > 0 ? look.Objects[look.Objects.Count - 1] : null;
+            if (last != null && last.End > boundary.RegionEnd)
+            {
+                return ReachesBelowRefusal;
+            }
+
+            if (boundary.AboveQuote && newText && last?.Kind == DraftObjectKind.Table
+                && last.End >= ParagraphStartAt(document, boundary.RegionEnd))
+            {
+                // Nothing can be written between the two without writing into one of them.
+                return TableAtQuoteRefusal;
+            }
+
+            going = options.Choose(look.Objects, o => RangeText(document, o.Start, o.End), out string? refusal);
+            return refusal;
+        }
+
+        /// <summary>
         /// One write into the draft region - of <paramref name="text"/>, of <paramref name="html"/>, or of neither, when
         /// something is only taken out - in three parts. First the draft is looked into, and a write that cannot go
         /// ahead ends there, before anything is touched. Then the text goes in as one undo step
@@ -569,38 +630,21 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = ((dynamic)document).Bookmarks;
                 DraftBoundary boundary = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary);
-                DraftLook look = DraftLook.At(document, 0, boundary.RegionEnd);
-                if (look.Failure != null)
-                {
-                    return (false, LookRefusal(look.Failure, ", so nothing was written"));
-                }
-
-                if (look.Floating > 0)
-                {
-                    return (false, FloatingDrawingRefusal);
-                }
-
-                if (boundary.AboveQuote && (text ?? html) != null && look.Objects.Count > 0
-                    && look.Objects[look.Objects.Count - 1] is { Kind: DraftObjectKind.Table } last
-                    && last.End >= ParagraphStartAt(document, boundary.RegionEnd))
-                {
-                    // Nothing can be written between the two without writing into one of them.
-                    return (false, TableAtQuoteRefusal);
-                }
-
-                string TextOf(DraftObject o) => RangeText(document, o.Start, o.End);
-                HashSet<int> going = options.Choose(look.Objects, TextOf, out string? refusal);
+                string? refusal = Refusal(
+                    document, boundary, (text ?? html) != null, options, out DraftLook look, out HashSet<int> going);
                 if (refusal != null)
                 {
                     return (false, refusal);
                 }
 
+                string TextOf(DraftObject o) => RangeText(document, o.Start, o.End);
                 List<string> removed = look.Objects
                     .Where(o => going.Contains(o.Number)).Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList();
                 DraftWriteReport written = DraftWriteReport.Nothing;
                 failing = boundary;
                 OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
-                    written = WriteLookedInto(document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout));
+                    written = WriteLookedInto(
+                        document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout, options.ReadsTokens));
                 if (outcome.Error == null)
                 {
                     failing = null;
@@ -632,6 +676,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Why a draft whose last table ends where the quoted mail begins is not rewritten.</summary>
         internal const string TableAtQuoteRefusal =
             "the table at the end of the draft touches the quoted mail below it. Put an empty line between them, and try again";
+
+        /// <summary>Why a draft whose table or other object is part of the mail below it as well is not rewritten.</summary>
+        internal const string ReachesBelowRefusal =
+            "a table or picture of the draft reaches into the signature or the quoted mail below it";
 
         /// <summary>What Word shows behind "Undo" for an AI edit.</summary>
         private const string UndoName = "AI edit";
@@ -691,7 +739,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static DraftWriteReport WriteLookedInto(
             object document, object bookmarks, DraftBoundary boundary, IReadOnlyList<DraftObject> objects, HashSet<int> going,
-            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout)
+            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout, bool readsTokens)
         {
             dynamic doc = document;
             dynamic bm = (dynamic)bookmarks;
@@ -725,17 +773,25 @@ namespace OutlookAI.Core.AddIn
 
             // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays: only
             // the text around it is written (DraftWritePlan). A draft without any takes the way it always took.
-            List<DraftObject> staying = TakeOut(document, objects, going, 0, regionEnd, out int insertAt, out int shapesRemoved);
+            List<DraftObject> staying = TakeOut(
+                document, objects, going, 0, regionEnd, selected: false, out int insertAt, out int shapesRemoved);
 
             if (staying.Count > 0 && staying[staying.Count - 1].End > insertAt)
             {
-                throw new DraftWriteException("a table or picture of the draft reaches into the mail below it");
+                throw new DraftWriteException(ReachesBelowRefusal);
             }
 
             int writtenEnd;
             int newStart = 0;
             int newEnd = 0;
             DraftWritePlan? plan = null;
+            if (text != null && staying.Count == 0 && readsTokens && ObjectTokens.Any.IsMatch(text))
+            {
+                // What they stand for has gone from the draft since it was read.
+                plan = DraftWritePlan.Create(staying, 0, insertAt, text, '\n', string.Empty);
+                text = plan.Gaps[0].Text;
+            }
+
             if (!writes)
             {
                 writtenEnd = insertAt;
@@ -743,7 +799,7 @@ namespace OutlookAI.Core.AddIn
             else if (staying.Count > 0)
             {
                 int documentEnd = GetDocumentEnd(document);
-                plan = WriteAroundObjects(document, text, html, layout, insertAt, hasBoundary, staying, out newStart, out newEnd);
+                plan = WriteAroundObjects(document, text, html, layout, insertAt, hasBoundary, ref staying, out newStart, out newEnd);
                 writtenEnd = insertAt + (GetDocumentEnd(document) - documentEnd);
             }
             else if (html != null)
@@ -807,7 +863,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
-                ? DraftObjectScan.Find(document, 0, writtenEnd)
+                ? DraftObjectScan.Find(document, 0, writtenEnd, selected: false)
                 : staying;
             if (text != null && boundary.Marker == SignatureBookmark)
             {
@@ -840,8 +896,8 @@ namespace OutlookAI.Core.AddIn
         /// it. <paramref name="left"/> is where the region then ends.
         /// </summary>
         internal static List<DraftObject> TakeOut(
-            object document, IReadOnlyList<DraftObject> objects, HashSet<int> going, int start, int end, out int left,
-            out int shapesRemoved)
+            object document, IReadOnlyList<DraftObject> objects, HashSet<int> going, int start, int end, bool selected,
+            out int left, out int shapesRemoved)
         {
             left = end;
             shapesRemoved = 0;
@@ -858,7 +914,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             left = end + (GetDocumentEnd(document) - documentEnd);
-            IReadOnlyList<DraftObject> now = DraftObjectScan.Find(document, start, left);
+            IReadOnlyList<DraftObject> now = DraftObjectScan.Find(document, start, left, selected);
             if (now.Count != staying.Count)
             {
                 throw new DraftWriteException("taking an object out of the draft changed the others in it");
@@ -948,21 +1004,24 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Writes a body into a draft region that holds objects, without ever writing over or deleting a range one of them
-        /// is in. Back to front, so that a stretch not yet written keeps its place. <paramref name="newStart"/> and
-        /// <paramref name="newEnd"/> bound what an HTML body brought in, which can hold tables of its own.
+        /// is in. <paramref name="newStart"/> and <paramref name="newEnd"/> bound what an HTML body brought in, which can hold
+        /// tables of its own; <paramref name="objects"/> are where they then stood.
         /// </summary>
         private static DraftWritePlan WriteAroundObjects(
             object document, string? text, string? html, DraftTextLayout layout, int regionEnd, bool hasBoundary,
-            IReadOnlyList<DraftObject> objects, out int newStart, out int newEnd)
+            ref List<DraftObject> objects, out int newStart, out int newEnd)
         {
             bool paragraphs = layout == DraftTextLayout.Paragraphs;
-            DraftWritePlan plan = DraftWritePlan.Create(
-                objects,
-                0,
-                regionEnd,
-                text ?? string.Empty,
-                paragraphs ? '\r' : '\v',
-                html == null && !paragraphs && hasBoundary ? "\r\r" : "\r");
+            string tail = html == null && !paragraphs && hasBoundary ? "\r\r" : "\r";
+            DraftWritePlan PlanFor(List<DraftObject> at, int end) =>
+                DraftWritePlan.Create(at, 0, end, text ?? string.Empty, paragraphs ? '\r' : '\v', tail);
+
+            DraftWritePlan plan = PlanFor(objects, regionEnd);
+            if ((plan.LacksRoomAbove || (html != null && plan.TextGap == 1)) && MakeRoomAbove(document, ref objects))
+            {
+                plan = PlanFor(objects, regionEnd + 1);
+            }
+
             WriteGaps(document, plan);
             newStart = newEnd = 0;
             if (html != null)
@@ -975,6 +1034,55 @@ namespace OutlookAI.Core.AddIn
             return plan;
         }
 
+        /// <summary>
+        /// Puts an empty paragraph above the first of <paramref name="objects"/>, a table nothing stands above, where a
+        /// position before the table would be in its first cell: splitting a table before its first row does that. False when
+        /// Word would not, and the text then goes below the table, which the write reports
+        /// (<see cref="DraftWritePlan.OutOfOrder"/>).
+        /// </summary>
+        internal static bool MakeRoomAbove(object document, ref List<DraftObject> objects)
+        {
+            int at = objects[0].Start;
+            int end = GetDocumentEnd(document);
+            object? range = null;
+            object? tables = null;
+            object? table = null;
+            object? parted = null;
+            try
+            {
+                range = ((dynamic)document).Range(at, objects[0].End);
+                tables = ((dynamic)range!).Tables;
+                table = ((dynamic)tables!)[1];
+                parted = ((dynamic)table!).Split(1);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+            finally
+            {
+                ComObjects.Release(parted);
+                ComObjects.Release(table);
+                ComObjects.Release(tables);
+                ComObjects.Release(range);
+            }
+
+            int grown = GetDocumentEnd(document) - end;
+            if (grown == 0)
+            {
+                return false;
+            }
+
+            if (grown != 1 || !IsParagraphMark(document, at))
+            {
+                throw new DraftWriteException("Outlook could not make room above the table at the top");
+            }
+
+            objects = objects.Select(o => o.MovedBy(1)).ToList();
+            return true;
+        }
+
+        /// <summary>Back to front, so that a stretch not yet written keeps its place.</summary>
         internal static void WriteGaps(object document, DraftWritePlan plan)
         {
             for (int i = plan.Gaps.Count - 1; i >= 0; i--)

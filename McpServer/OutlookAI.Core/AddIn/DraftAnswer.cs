@@ -13,8 +13,8 @@ namespace OutlookAI.Core.AddIn
     public sealed class DraftAnswer
     {
         private static readonly Regex Removal = new Regex(
-            @"\[\[\s*remove\s+(?<name>(picture|object|chart|drawing|table):\d+)[^\]]*\]\]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
-            TimeSpan.FromSeconds(5));
+            @"\[\[\s*remove\s+(?<name>(" + ObjectTokens.Words + @"):\d+)[^\]]*\]\]",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
         private static readonly Regex AloneOnItsLine = new Regex(
             @"(?m)^[ \t]*" + Removal + @"[ \t]*(\r?\n|\z)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
@@ -55,32 +55,69 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// What a request says about the markers in the draft it carries; empty when <paramref name="draftText"/> has none.
+        /// With <paramref name="selectedText"/> the answer is for that part of the draft alone.
         /// </summary>
-        public static string Rules(string? draftText)
+        public static string Rules(string? draftText, string? selectedText = null)
         {
             if (string.IsNullOrEmpty(draftText) || !ObjectTokens.Any.IsMatch(draftText!))
             {
                 return string.Empty;
             }
 
+            const string MayLeaveOut = "What follows the number may be left out.";
+            string repeat = string.IsNullOrWhiteSpace(selectedText)
+                ? "- Repeat each marker once, in the draft's own order, at the place your text goes around it. " + MayLeaveOut
+                : ObjectTokens.Any.IsMatch(selectedText!)
+                ? "- Your answer is for the selected part alone. Repeat each marker that stands in that part once, in its order, at "
+                + "the place your text goes around it, and none of the others. " + MayLeaveOut
+                : "- Your answer is for the selected part alone, and no marker stands in it. Write none.";
             return string.Join(
                 "\r\n",
-                "The draft holds things that are not text. Each stands in it as a marker in double square brackets: [[picture:1]] is a "
-                + "picture, [[object:2]] an Office object, [[chart:3]] a chart, [[drawing:4]] a drawing, and [[table:5 holding: a | b / c | d]] "
-                + "a table with the text of its cells. They stay where they are, and your text is written around them:",
-                "- Repeat each marker once, in the draft's own order, at the place your text goes around it. What follows the number may be left out.",
+                "The draft holds things that are not text. Each stands in it as a marker in double square brackets: [[picture:1 320x200]] is "
+                + "a picture and its size in pixels, [[object:2 480x120]] an Office object, [[chart:3 480x300]] a chart, [[drawing:4 90x90]] a "
+                + "drawing, [[table:5 holding: a | b / c | d]] a table with the text of its cells, and [[equation:6 holding: x=1]] an equation. "
+                + "They stay where they are, and your text is written around them:",
+                repeat,
                 "- Do not write a table's cells out as text, and do not describe what a marker stands for.",
                 "- To take one out, because the request asks for that or because it no longer belongs in the mail, write [[remove picture:1]] "
                 + "instead of its marker, with its own kind and number. The user is told what you took out.");
         }
 
-        /// <summary>The pane's word that an answer is in the draft, with what it took out.</summary>
+        /// <summary>
+        /// The pane's word that an answer is in the draft, with what it took out, and where the text does not stand as the AI
+        /// had it.
+        /// </summary>
         public static string Done(DraftWriteReport report)
         {
-            return report.Removed.Count == 0
-                ? "Done!"
-                : "Done. The AI took " + ObjectTokens.Describe(report.Removed) + " out of your draft; Ctrl+Z brings "
-                + (report.Removed.Count == 1 ? "it" : "them") + " back.";
+            List<string> said = new List<string>();
+            if (report.Removed.Count > 0)
+            {
+                string inTables = string.Join(" and ", ObjectTokens.InTables(report.Removed));
+                said.Add("The AI took " + ObjectTokens.Describe(report.Removed) + " out of your draft"
+                    + (inTables.Length > 0 ? ", with " + inTables + " in it" : string.Empty)
+                    + "; Ctrl+Z brings " + (report.Removed.Count == 1 ? "it" : "them") + " back.");
+            }
+
+            if (report.OutOfOrder.Count > 0)
+            {
+                said.Add("The AI wanted a picture, table or other object in another place, and those are not moved: check the text "
+                    + "around them.");
+            }
+
+            return said.Count == 0 ? Plain : "Done. " + string.Join(" ", said);
         }
+
+        /// <summary>
+        /// The pane's word that the AI chose the signature <paramref name="name"/> after it wrote, with what it
+        /// <paramref name="said"/> about the text when there was more to say than that it is done.
+        /// </summary>
+        public static string WithSignature(string? said, string name)
+        {
+            return string.IsNullOrEmpty(said) || said == Plain
+                ? "The AI chose the signature \"" + name + "\"."
+                : said + " After that it chose the signature \"" + name + "\", which takes one Ctrl+Z of its own.";
+        }
+
+        private const string Plain = "Done!";
     }
 }

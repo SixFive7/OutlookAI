@@ -74,8 +74,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
-        /// step on top is then the person's own. When the steps do not lead back there, they are redone, for the same
-        /// reason.
+        /// step on top is then the person's own. When the steps do not lead back there, or Word stops answering on the way,
+        /// they are redone, for the same reason.
         /// </summary>
         private static bool TakeBack(object document, string before)
         {
@@ -87,11 +87,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     if (undone >= MostSteps || !(bool)doc.Undo(1))
                     {
-                        if (undone > 0)
-                        {
-                            _ = doc.Redo(undone);
-                        }
-
+                        PutBack(document, undone);
                         return false;
                     }
 
@@ -102,7 +98,23 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
+                PutBack(document, undone);
                 return false;
+            }
+        }
+
+        private static void PutBack(object document, int undone)
+        {
+            try
+            {
+                if (undone > 0)
+                {
+                    _ = ((dynamic)document).Redo(undone);
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // The change is reported as one that may stand in part, which is all that is left to say.
             }
         }
 

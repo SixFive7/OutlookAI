@@ -15,12 +15,39 @@ public sealed class DraftAnswerTests
         string rules = DraftAnswer.Rules("Dear all,\r[[picture:1]]\rBye");
 
         // Every kind a draft can hold is explained, and the removal the rules teach is the one an answer is read by.
-        foreach (string word in new[] { "picture", "object", "chart", "drawing", "table" })
+        foreach (string word in new[] { "picture", "object", "chart", "drawing", "table", "equation" })
         {
             Assert.Contains("[[" + word + ":", rules, StringComparison.Ordinal);
         }
 
         Assert.Equal(new[] { "picture:1" }, DraftAnswer.Read(rules, sent: null).Remove);
+    }
+
+    [Fact]
+    public void ARequestForTheSelection_AsksForTheMarkersInItAlone()
+    {
+        const string Draft = "Dear all,\r[[picture:1 320x200]]\r[[chart:2]]\rBye";
+
+        Assert.Contains("Repeat each marker once, in the draft's own order", DraftAnswer.Rules(Draft), StringComparison.Ordinal);
+        Assert.Contains("Repeat each marker that stands in that part once", DraftAnswer.Rules(Draft, "[[chart:2]]\rBye"), StringComparison.Ordinal);
+        Assert.Contains("no marker stands in it", DraftAnswer.Rules(Draft, "Bye"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatThePaneSays_KeepsWhatWasTakenOut_WhenASignatureFollows_AndTellsOfTextInAnotherPlace()
+    {
+        string took = DraftAnswer.Done(new DraftWriteReport(
+            Array.Empty<string>(), new[] { "[[picture:1 320x200]]", "[[table:2 with 2 pictures and 1 chart holding: a | b]]" }, 4, Array.Empty<int>(),
+            Array.Empty<string>(), false));
+
+        Assert.Equal(
+            "Done. The AI took 1 picture and 1 table out of your draft, with 2 pictures and 1 chart in it; Ctrl+Z brings them back.", took);
+        Assert.Equal(
+            took + " After that it chose the signature \"Work\", which takes one Ctrl+Z of its own.", DraftAnswer.WithSignature(took, "Work"));
+        Assert.Equal("The AI chose the signature \"Work\".", DraftAnswer.WithSignature(DraftAnswer.Done(DraftWriteReport.Nothing), "Work"));
+        Assert.Equal(
+            "Done. The AI wanted a picture, table or other object in another place, and those are not moved: check the text around them.",
+            DraftAnswer.Done(new DraftWriteReport(Array.Empty<string>(), Array.Empty<string>(), 0, new[] { 1 }, Array.Empty<string>(), false)));
     }
 
     [Theory]

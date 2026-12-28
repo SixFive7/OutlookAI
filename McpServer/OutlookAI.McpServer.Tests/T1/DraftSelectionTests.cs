@@ -69,7 +69,8 @@ public sealed class DraftSelectionTests
     [Theory]
     [InlineData(12, 12, 1, 1, DraftSelection.NothingSelected)]
     [InlineData(21, 22, 2, 1, DraftSelection.NothingSelected)]
-    [InlineData(22, 23, 7, 1, DraftSelection.NothingSelected)]
+    [InlineData(22, 23, 7, 1, DraftSelection.NoText)]
+    [InlineData(24, 35, 2, 1, DraftSelection.NoText)]
     [InlineData(39, 43, 2, 1, DraftSelection.OutsideTheDraft)]
     [InlineData(0, 4, 2, 5, DraftSelection.OutsideTheDraft)]
     [InlineData(24, 28, 2, 1, DraftSelection.AcrossCells)]
@@ -118,6 +119,40 @@ public sealed class DraftSelectionTests
         Assert.False(written);
         Assert.Equal("the selected text changed while the AI was at work", error);
         Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void ADrawingThatCameToFloatOverTheSelectionMeanwhile_HoldsTheEditBack()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(0, 21);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        document.Float(9);
+        string before = document.Everything;
+
+        Assert.Equal((false, ComposeDocument.FloatingDrawingRefusal), selection.Replace(document, "you", DraftWriteOptions.KeepEverything, out _));
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void AMarkerFromOutsideTheSelection_IsNotWrittenAsText_AndTextAboveATableGoesAboveIt()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(16, 21);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.True(selection.Replace(document, "you\n[[picture:1]]", DraftAnswer.Read("you", selection.Text).Options, out DraftWriteReport report).Written);
+            Assert.Equal("Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||", Shown(document));
+            Assert.Equal(new[] { "[[picture:1]]" }, report.UnknownTokens);
+        }
+
+        document = Draft();
+        document.Select(24, 38);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.True(selection.Replace(document, "The figures:\n[[table:2]]\nSee you", DraftWriteOptions.KeepEverything, out _).Written);
+            Assert.Equal("Dear all,|Hello there|/|The figures:|ab;c;;d;e;;See you|Name|Firm|From: x||", Shown(document));
+        }
     }
 
     [Fact]

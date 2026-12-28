@@ -144,12 +144,30 @@ public sealed class DraftWriteTests
         Assert.Contains("_MailAutoSig", document.Everything, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnUndoThatFailsOnTheWay_IsRedone_SoThatThePersonsOwnStepsAreNotGone()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Drafted, Signature);
+        document.CountFrom();
+        document.FailChange = 5;
+        document.FailUndo = 3;
+        _ = document.FailReads.Add("UndoRecord");
+
+        (bool inserted, _, DraftWriteReport report) = Write(document, "New\n[[picture:1]]\nLast");
+
+        Assert.False(inserted);
+        Assert.True(report.PartlyChanged);
+
+        // The four changes that were made, and the marker put back.
+        Assert.Equal(5, document.UndoSteps);
+    }
+
     // ------------------------------------------------------------------ a write that is refused
 
     [Fact]
     public void WhenOutlookDoesNotSayWhatTheDraftHolds_ADraftOfPlainTextIsWritten_AndAnyOtherIsNot()
     {
-        foreach (string member in new[] { "InlineShapes", "Tables" })
+        foreach (string member in new[] { "InlineShapes", "OMaths", "Tables" })
         {
             FakeWordDocument plain = FakeWordDocument.Draft("Old|", Signature);
             _ = plain.FailReads.Add(member);
@@ -195,6 +213,101 @@ public sealed class DraftWriteTests
         Assert.Equal(0, document.Changes);
     }
 
+    [Fact]
+    public void ATableThatRunsOnIntoTheMailBelow_IsNotWrittenInto_NorTakenOut()
+    {
+        // The signature's marker starts in the table's second cell.
+        FakeWordDocument document = FakeWordDocument.Draft("{T Hello;Name}|Firm|");
+        document.Bookmarks.ShowHidden = true;
+        _ = document.Bookmarks.Add("_MailAutoSig", document.Range(6, 13));
+        document.CountFrom();
+        string before = document.Everything;
+
+        Assert.Equal((false, ComposeDocument.ReachesBelowRefusal), (Write(document, "New").Inserted, Write(document, "New").Error));
+        Assert.Equal(ComposeDocument.ReachesBelowRefusal, Write(document, "New", options: Remove("table:1")).Error);
+        Assert.Equal(ComposeDocument.ReachesBelowRefusal, ComposeDocument.WhyRefused(document, newText: true, DraftWriteOptions.KeepEverything));
+        Assert.Equal("[[table:1 holding: Hello | Name]]", ComposeDocument.ReadDraftText(document));
+        Assert.Equal(before, document.Everything);
+        Assert.Equal(0, document.Changes);
+    }
+
+    [Fact]
+    public void WhyRefused_SaysWhatTheWriteItselfWouldSay_AndTouchesNothing()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Drafted, Signature);
+        string? why = ComposeDocument.WhyRefused(document, newText: true, Remove("chart:7"));
+
+        Assert.StartsWith("the draft holds no chart:7 to take out.", why, StringComparison.Ordinal);
+        Assert.Equal(0, document.Changes);
+        Assert.Equal(why, Write(document, "New", options: Remove("chart:7")).Error);
+        Assert.Null(ComposeDocument.WhyRefused(document, newText: true, Remove("table:2")));
+    }
+
+    // ------------------------------------------------------------------ where the text goes
+
+    [Theory]
+    [InlineData(false, "Above\ra\r\ab\r\a\r\aBelow\rName\rFirm\r\r")]
+    [InlineData(true, "New\r\u00A0\r\ra\r\ab\r\a\r\a\rName\rFirm\r\r")]
+    public void TextForThePlaceAboveATableAtTheTop_GetsAParagraphThere(bool html, string expected)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("{T a;b}Bye|", Signature);
+        string before = document.Everything;
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(
+            document, html ? "<p>New</p>" : "Above\n[[table:1]]\nBelow", html);
+
+        Assert.True(inserted, error);
+        Assert.Equal(expected, document.Content.Text);
+        Assert.Empty(report.OutOfOrder);
+        Assert.Equal(new[] { "[[table:1 holding: a | b]]" }, report.Kept);
+        Assert.Equal(1, document.UndoSteps);
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void WhenWordMakesNoRoomAboveTheTable_TheTextGoesBelowIt_AndTheReportSaysSo()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("{T a;b}Bye|", Signature);
+        _ = document.FailReads.Add("Split");
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "Above\n[[table:1]]\nBelow");
+
+        Assert.True(inserted, error);
+        Assert.Equal("a\r\ab\r\a\r\aAbove\rBelow\rName\rFirm\r\r", document.Content.Text);
+        Assert.Equal(new[] { 1 }, report.OutOfOrder);
+    }
+
+    [Fact]
+    public void AMarkerOfSomethingNoLongerInTheDraft_IsNotWrittenAsText_AndInANewDraftItIsTextLikeAnyOther()
+    {
+        const string Answer = "One\n[[picture:1 320x200]]\nTwo [[table:3]]";
+        FakeWordDocument document = FakeWordDocument.Draft("Old|", Signature);
+
+        (_, _, DraftWriteReport report) = Write(document, Answer, options: Remove());
+
+        Assert.Equal("One\rTwo \rName\rFirm\r\r", document.Content.Text);
+        Assert.Equal(new[] { "[[picture:1 320x200]]", "[[table:3]]" }, report.UnknownTokens);
+
+        document = FakeWordDocument.Draft("Old|", Signature);
+        Assert.Empty(Write(document, Answer).Report.UnknownTokens);
+        Assert.StartsWith("One\r[[picture:1 320x200]]\rTwo [[table:3]]\r", document.Content.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnEquation_StaysAsOneThing()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("So {E x=1} it is|", Signature);
+        Assert.Equal("So [[equation:1 holding: x=1]] it is", ComposeDocument.ReadDraftText(document));
+
+        (_, _, DraftWriteReport report) = Write(document, "Hence");
+
+        Assert.Equal("Hence\rx=1\rName\rFirm\r\r", document.Content.Text);
+        Assert.Equal(new[] { "[[equation:1 holding: x=1]]" }, report.Kept);
+        Assert.True(Write(document, "Hence [[equation:1]].").Inserted);
+        Assert.Equal("Hence x=1.\rName\rFirm\r\r", document.Content.Text);
+    }
+
     // ------------------------------------------------------------------ what goes, and only when it is named
 
     [Theory]
@@ -223,6 +336,42 @@ public sealed class DraftWriteTests
         Assert.True(inserted);
         Assert.Equal(new[] { "[[table:2 holding: Item | Cost / Rent | 200]]" }, report.Kept);
         Assert.Empty(report.Removed);
+    }
+
+    [Fact]
+    public void ATableSomebodyPutAPictureIn_IsNoLongerTheServers_AndItsMarkerSaysWhatIsInIt()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|{T Item;Cost/Rent;^100}|", Signature);
+
+        (_, _, DraftWriteReport report) = Write(document, "New", options: Own(OwnTable));
+
+        Assert.Equal(new[] { "[[table:1 with 1 picture holding: Item | Cost / Rent | /100]]" }, report.Kept);
+        report = Write(document, "New", options: Remove(report.Kept[0])).Report;
+        Assert.Equal("Done. The AI took 1 table out of your draft, with 1 picture in it; Ctrl+Z brings it back.", DraftAnswer.Done(report));
+    }
+
+    [Theory]
+    [InlineData("picture:1", "the draft holds more than one picture, so the number in picture:1 may be another one's than you mean.")]
+    [InlineData("[[picture:2]]", "the draft holds more than one picture, so the number in [[picture:2]] may be another one's than you mean.")]
+    [InlineData("[[picture:1 64x48]]", "the draft holds no [[picture:1 64x48]] to take out.")]
+    [InlineData("[[picture:2 64x48]]", null)]
+    [InlineData("chart:3", null)]
+    public void ANumberAlone_IsEnoughOnlyWhereTheDraftHoldsOneOfItsKind(string name, string? why)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|{P 320x200}|{P 64x48}|{C}|", Signature);
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New", options: Remove(name));
+
+        Assert.Equal(why == null, inserted);
+        if (why == null)
+        {
+            Assert.StartsWith("[[" + name.Trim('[', ']'), Assert.Single(report.Removed), StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.StartsWith(why, error, StringComparison.Ordinal);
+        Assert.EndsWith("It holds [[picture:1 320x200]], [[picture:2 64x48]], [[chart:3]]", error, StringComparison.Ordinal);
+        Assert.Equal(0, document.Changes);
     }
 
     [Theory]

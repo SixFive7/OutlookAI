@@ -195,6 +195,100 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    public void TextAboveATableTheDraftStartsWith_GoesAboveIt_AndSoItDoesInASelection()
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        WithDraft("top", signature.Name, Drafted, draft => In(draft, document =>
+        {
+            Delete(document, 0, OpenDraftDocument.Find(document, "Item").Start);
+            string before = OpenDraftDocument.Whole(document);
+            Say("a table at the top: " + before);
+            DraftWriteReport report = Write(document, "Above\n[[table:1]]\nBelow");
+            string after = OpenDraftDocument.Whole(document);
+            Say("text above and below it: " + after);
+            Check(report.OutOfOrder.Count == 0 && after.Contains("text \"Above\\x0DItem", StringComparison.Ordinal), "the text goes above the table");
+
+            // The table and the line below it selected, with a line of the draft above them.
+            OpenDraftDocument.Select(document, OpenDraftDocument.Find(document, "Item").Start, OpenDraftDocument.Find(document, "Below").End);
+            Replace(document, null, "Between\n[[table:1]]\nLast");
+            string selected = OpenDraftDocument.Whole(document);
+            Say("the same in a selection: " + selected);
+            Check(selected.Contains("Above\\x0DBetween\\x0DItem", StringComparison.Ordinal) && selected.Contains("Last", StringComparison.Ordinal),
+                "the text of a selection goes above its table");
+            Undo(document, after, "the edit of the selection");
+            Undo(document, before, "the edit of the draft");
+        }));
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void AnEquation_StaysOneThing_AndGoesWhenItIsNamed()
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        WithDraft("equation", signature.Name, "<p>Line one</p><p>Line two here</p><p>Last line</p>", draft =>
+        {
+            In(
+                draft,
+                document =>
+                {
+                    Say("an equation put in: " + OpenDraftDocument.Try(() => AddEquation(document, "two", "a=b+c")));
+                    string before = Whole(document);
+                    string read = ComposeDocument.ReadDraftText(document);
+                    Say("before: " + before + " read as " + OpenDraftDocument.Escaped(read));
+                    Check(Regex.IsMatch(read, @"Line \[\[equation:1 holding: [^\]]+\]\] here"), "the AI reads the equation as a marker");
+                    string equation = Equations(document);
+
+                    DraftWriteReport report = Write(document, "New first\nNew [[equation:1]] text");
+                    Say("the text around it written: " + Whole(document) + " kept " + string.Join(" ", report.Kept));
+                    Check(Equations(document) == equation, "the equation is as it was, and the new text is not part of it");
+                    UndoTo(document, before, "the edit around the equation");
+
+                    DraftAnswer answer = DraftAnswer.Read("[[remove equation:1]]\nAll new", read);
+                    (bool written, string? error) = ComposeDocument.WriteDraftText(
+                        document, answer.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, answer.Options, out report);
+                    Say("the equation named: " + Whole(document));
+                    Check(written && report.Removed.Count == 1 && Equations(document).StartsWith("0 ", StringComparison.Ordinal), "the named equation goes: " + (error ?? "no error"));
+                    UndoTo(document, before, "the edit that took the equation out");
+                },
+                saveAndClose: true);
+
+            string id = draft.EntryId;
+            UpdateDraftOutcome updated = Update(ref id, "a plain body in a mail that was saved with an equation", text: "New body");
+            Check(updated.ObjectsKept?.Count == 1, "the saved equation is still in the draft, as whatever Outlook reads it: " + string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>()));
+        });
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void ARefusedUpdate_LeavesTheOpenWindowAndWhatWasTypedInIt()
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        WithDraft("open", "none", Drafted, draft =>
+        {
+            string before = string.Empty;
+            In(draft, document =>
+            {
+                TypeAt(document, OpenDraftDocument.Find(document, "Line two").End, " typed since");
+                before = OpenDraftDocument.Whole(document);
+                Say("the draft in its window, with text that was never saved: " + before);
+            });
+
+            // A signature in the same call would go in before the body.
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
+            DraftRefusedException refused = Assert.Throws<DraftRefusedException>(() => Service.UpdateDraft(
+                draft.EntryId, body: "New", signature: signature.Name, removeObjects: new[] { "table:9" }, display: false));
+            Say("refused: " + refused.Message);
+            In(draft, document => Same(before, document, "the refused call left the open window as it was"));
+
+            string id = draft.EntryId;
+            _ = Update(ref id, "the table named", remove: new[] { "table:1" });
+            string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
+            Check(Cells(html, "Rent") == 0 && Regex.IsMatch(html, @"typed\s+since"), "the next call works on what the window showed");
+        });
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
     public void UpdateDraft_TakesOutItsOwnTableAndWhatItIsTold_AndNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -234,6 +328,12 @@ public sealed class LiveDraftEditTests
             // Word breaks its lines of HTML at any space.
             Check(Regex.IsMatch(html, @"Third\s+body"), "and the text stays: " + OpenDraftDocument.Escaped(html[Math.Max(0, html.Length - 2500)..]));
             Check(fourth.InlineImagesDropped == null && Kept(fourth, "[[picture:"), "and so does the picture");
+
+            // No new body: the server's own table is part of the text that stays then.
+            UpdateDraftOutcome fifth = Update(ref id, "body_html with a table", html: OwnTable);
+            UpdateDraftOutcome sixth = Update(ref id, "the picture named", remove: new[] { fifth.ObjectsKept!.Single() });
+            html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
+            Check(sixth.ObjectsRemoved?.Count == 1 && Kept(sixth, "holding: Own | 7") && Cells(html, "7") == 1, "the picture goes and the server's table stays");
         });
     }
 
@@ -361,7 +461,7 @@ public sealed class LiveDraftEditTests
             return;
         }
 
-        Check(selected == null || selection.Text == selected, "the selection reads \"" + OpenDraftDocument.Escaped(selected ?? string.Empty) + "\"");
+        Check(selected == null || PictureSize.Replace(selection.Text, "[[picture:$1]]") == selected, "the selection reads \"" + OpenDraftDocument.Escaped(selected ?? string.Empty) + "\"");
         (bool written, string? error) = selection.Replace(document, text, DraftWriteOptions.KeepEverything, out _);
         Check(written, "the edit of the selection goes through: " + (error ?? "no error"));
     }
@@ -371,6 +471,98 @@ public sealed class LiveDraftEditTests
         using DraftSelection? selection = DraftSelection.Take(document, out string? refusal);
         Say(what + " selected: " + (refusal ?? "taken as " + OpenDraftDocument.Escaped(selection!.Text)));
         Check(selection == null && (why == null || refusal == why), what + " cannot be edited");
+    }
+
+    /// <summary>A picture's marker, which says its size as well.</summary>
+    private static readonly Regex PictureSize = new(@"\[\[picture:(\d+) \d+x\d+\]\]");
+
+    /// <summary>As <see cref="OpenDraftDocument.Whole"/>, with the equations.</summary>
+    private static string Whole(object document) => "equations " + Equations(document) + " " + OpenDraftDocument.Whole(document);
+
+    private void UndoTo(object document, string before, string what)
+    {
+        Check((bool)((dynamic)document).Undo(1), "something to undo after " + what);
+        string now = Whole(document);
+        Say("one undo after " + what + ": " + (now == before ? "everything is back" : "NOT everything is back: " + now));
+        Check(now == before, "one undo takes back " + what);
+    }
+
+    private static string Equations(object document)
+    {
+        object? equations = null;
+        try
+        {
+            equations = ((dynamic)document).OMaths;
+            int count = (int)((dynamic)equations!).Count;
+            string all = count.ToString(CultureInfo.InvariantCulture) + " ";
+            for (int i = 1; i <= count; i++)
+            {
+                object? equation = null;
+                object? range = null;
+                try
+                {
+                    equation = ((dynamic)equations)[i];
+                    range = ((dynamic)equation!).Range;
+                    all += "<" + OpenDraftDocument.Escaped((string?)((dynamic)range!).Text ?? string.Empty) + ">";
+                }
+                finally
+                {
+                    ComObjects.Release(range);
+                    ComObjects.Release(equation);
+                }
+            }
+
+            return all;
+        }
+        finally
+        {
+            ComObjects.Release(equations);
+        }
+    }
+
+    /// <summary>Puts an equation in place of <paramref name="word"/>, as Insert > Equation and its text typed do.</summary>
+    private static string AddEquation(object document, string word, string linear)
+    {
+        object? range = null;
+        object? equations = null;
+        object? added = null;
+        object? equation = null;
+        try
+        {
+            (int start, int end) = OpenDraftDocument.Find(document, word);
+            range = ((dynamic)document).Range(start, end);
+            ((dynamic)range!).Text = linear;
+            equations = ((dynamic)document).OMaths;
+            added = ((dynamic)equations!).Add(range);
+            equation = ((dynamic)equations)[1];
+            ((dynamic)equation!).BuildUp();
+            return "yes";
+        }
+        finally
+        {
+            ComObjects.Release(equation);
+            ComObjects.Release(added);
+            ComObjects.Release(equations);
+            ComObjects.Release(range);
+        }
+    }
+
+    private static void Delete(object document, int start, int end) => WithRange(document, start, end, range => _ = range.Delete());
+
+    private static void TypeAt(object document, int at, string text) => WithRange(document, at, at, range => range.InsertBefore(text));
+
+    private static void WithRange(object document, int start, int end, Action<dynamic> work)
+    {
+        object? range = null;
+        try
+        {
+            range = ((dynamic)document).Range(start, end);
+            work(range!);
+        }
+        finally
+        {
+            ComObjects.Release(range);
+        }
     }
 
     private void Undo(object document, string before, string what)

@@ -4844,9 +4844,10 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string> attachmentPaths = files.Select(f => f.Path).ToList();
             if (draftBody != null || objectsToRemove.Count > 0)
             {
-                // Only what this session put in with an earlier body is part of the text that is replaced; whatever else
-                // the draft holds goes when the caller names it, and not otherwise.
-                DraftWriteOptions options = new DraftWriteOptions(objectsToRemove, _draftRegistry.TablesOf(entryId));
+                // Only what this session put in with an earlier body is part of the text that is replaced, by a new body;
+                // whatever else the draft holds goes when the caller names it, and not otherwise.
+                DraftWriteOptions options = new DraftWriteOptions(
+                    objectsToRemove, draftBody == null ? Array.Empty<string>() : _draftRegistry.TablesOf(entryId));
                 draftBody = draftBody == null ? ComDraftBody.NoText(options) : draftBody.With(options);
             }
 
@@ -5360,7 +5361,7 @@ namespace OutlookAI.Core.Services
         public static string DescribeRevisionNotSaved(string cause)
         {
             string why = (cause ?? string.Empty).Trim().TrimEnd('.');
-            return "THIS CALL CHANGED NOTHING: the draft's text and everything else are as they were. Why: "
+            return "THIS CALL CHANGED NOTHING: the saved draft's text and everything else are as they were. Why: "
                 + (why.Length == 0 ? "unknown" : why) + ".";
         }
 
@@ -5549,8 +5550,9 @@ namespace OutlookAI.Core.Services
 
             if (objects.OutOfOrder.Count > 0)
             {
-                advice.Add("Your body named " + string.Join(", ", objects.OutOfOrder.Select(n => "number " + n.ToString(CultureInfo.InvariantCulture)))
-                    + " in another order than the draft has; an object is not moved, so the text around it is not where you put it.");
+                advice.Add("The text around " + string.Join(", ", objects.OutOfOrder.Select(n => "number " + n.ToString(CultureInfo.InvariantCulture)))
+                    + " is not where your body put it: an object is not moved, and above a table at the top of the draft there may be "
+                    + "no room for text.");
             }
 
             if (objects.UnknownTokens.Count > 0)
