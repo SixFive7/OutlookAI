@@ -72,18 +72,12 @@ namespace OutlookAI.Core.Services
             SettledFolder? worst = null;
             long missing = 0;
             List<string> leftovers = new List<string>();
-            List<string> heldWhole = new List<string>();
             List<string> notComplete = new List<string>();
             foreach (FolderVerdict folder in compared.Folders)
             {
                 SettledFolder one = SettleFolder(compared.Mailbox, folder, judged, scope);
                 missing += one.Missing;
                 leftovers.AddRange(one.LeftoverUrls);
-                if (one.HeldWhole)
-                {
-                    heldWhole.AddRange(folder.FolderEntryIds);
-                }
-
                 if (one.Verdict != SearchVerdict.Complete)
                 {
                     notComplete.AddRange(folder.FolderEntryIds);
@@ -102,7 +96,6 @@ namespace OutlookAI.Core.Services
             return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
             {
                 LeftoverUrls = leftovers,
-                HeldWhole = heldWhole,
                 MailsMissing = missing,
                 FolderMissing = worst?.Missing ?? 0,
                 FolderStood = worst?.Stood ?? TimeSpan.Zero,
@@ -186,7 +179,6 @@ namespace OutlookAI.Core.Services
                 {
                     Stood = stood,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
-                    HeldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value,
                     LeftoverUrls = UrlsOf(look),
                 };
             }
@@ -245,7 +237,6 @@ namespace OutlookAI.Core.Services
                 Stood = stood,
                 Found = missing.Count == look!.Found.Missing.Count ? look.Found : look.Found.With(missing),
                 Missing = missing.Count,
-                HeldWhole = look.Found.Missing.Count == 0,
                 LeftoverUrls = UrlsOf(look),
             };
         }
@@ -313,9 +304,6 @@ namespace OutlookAI.Core.Services
 
             /// <summary>See <see cref="MailboxStanding.LookedAtInSeconds"/>.</summary>
             internal int? LookedAtInSeconds { get; set; }
-
-            /// <summary>Whether the index holds every mail by itself (<see cref="MailboxStanding.HeldWhole"/>).</summary>
-            internal bool HeldWhole { get; set; }
 
             internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
         }

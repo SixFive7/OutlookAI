@@ -114,8 +114,8 @@ namespace OutlookAI.Core.Services
 
             internal SweepInfo? Sweep { get; set; }
 
-            /// <summary>The folders, by Outlook's id, of which the index holds every mail by itself.</summary>
-            internal IReadOnlyCollection<string> HeldWhole { get; set; } = Array.Empty<string>();
+            /// <summary>What the index had to answer for: every mailbox, without what Outlook itself gave of one. Null when nothing was searched.</summary>
+            internal SearchStanding? ByTheIndex { get; set; }
 
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
@@ -322,7 +322,7 @@ namespace OutlookAI.Core.Services
             {
                 Index = found,
                 Sweep = newMail?.Info,
-                HeldWhole = new HashSet<string>(standing.Mailboxes.SelectMany(m => m.HeldWhole), StringComparer.OrdinalIgnoreCase),
+                ByTheIndex = standing,
                 NewMail = hits,
                 AsTheyWere = drafts.AsTheyWere,
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),

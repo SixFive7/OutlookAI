@@ -619,6 +619,10 @@ public sealed class ThreadAnswerOrRefusalTests
 
         world.Index(alice, asked with { Conversation = "conv-as-the-index-writes-it" });
         AssertRefused("notChecked", alice.Mailbox, () => service.Thread(null, asked.EntryId, null));
+
+        // Another mail that the index has not taken in yet changes nothing about that.
+        world.Put(alice, "a mail that just came in", Noon.AddMinutes(2), conversation: Another);
+        AssertRefused("notChecked", alice.Mailbox, () => service.Thread(null, asked.EntryId, null));
     }
 
     [Fact]
@@ -632,6 +636,49 @@ public sealed class ThreadAnswerOrRefusalTests
 
         AssertMembers(service.Thread(null, asked.EntryId, null), 1);
         Assert.Equal(2, world.Times("sweep"));
+    }
+
+    /// <summary>The index has as many entries as Outlook has mails, and none of the one that just came in.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANewConversation_IsAnswered_ThoughAnEntryOfAnotherMailMakesTheNumbersEqual(bool justArchived)
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        if (justArchived)
+        {
+            alice.InOutlook.RemoveAt(0);
+        }
+        else
+        {
+            world.Leftover(alice, "a mail that was deleted", Noon);
+        }
+
+        world.Put(alice, "an invoice", Noon.AddMinutes(1), conversation: Talk);
+        Assert.Equal(alice.InOutlook.Count, alice.InIndex.Count);
+        using MailService service = world.Service();
+
+        string id = Assert.Single(service.Search(Request()).Hits).Id;
+
+        Assert.Equal(new[] { "an invoice" }, service.Thread(null, id, null).Hits.Select(h => h.Subject));
+    }
+
+    [Fact]
+    public void AMailTheIndexTakesInRightAfterItWasSearched_IsNotHeldAgainstIt()
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        Mail asked = Member(world, alice, 1, indexed: false);
+        world.Before = (step, _) =>
+        {
+            if (step == "entries")
+            {
+                world.Index(alice, asked);
+            }
+        };
+        using MailService service = world.Service();
+
+        AssertMembers(service.Thread(null, asked.EntryId, null), 1);
+        Assert.Equal((1, 2), (world.Times("entries"), world.Times("search")));
     }
 
     [Fact]
