@@ -302,8 +302,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotInTheIndex:
                     return name + " holds mail on this PC, and Windows Search has not taken it into the index yet.";
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return "The index holds a data file with the name of " + name + " at another place and none of the file where it is now, "
-                        + "as after the file was moved.";
+                    return "The index holds a mail file with the name of " + name + " at another place and none of the file where it is now, "
+                        + "as after the file was moved or made anew.";
                 case MailboxObstacle.SharedNotInTheIndex:
                     return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive. Either Outlook reads it from the server, "
                         + "as it always does an Online Archive, or Windows Search has not taken it into the index yet; Outlook does not say which.";

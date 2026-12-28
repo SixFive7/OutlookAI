@@ -505,7 +505,7 @@ namespace OutlookAI.Core.Services
                 ComStoreDetail detail = PickStore(stores, parts, "store_id");
                 request.ScopeStoreName = detail.DisplayName;
                 request.ScopeStoreEntryId = detail.StoreId;
-                return ResolveFolderScope(detail, detail.DisplayName, null, request.IncludeSubfolders);
+                return ResolveFolderScope(detail, null, request.IncludeSubfolders);
             }
 
             // Outlook has never answered: the index alone, by the provider UID the store's items carry.
@@ -579,9 +579,9 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderPath = FolderScopeResolver.JoinNames(detail.PathSegments);
             request.ScopeFolderPathShared = detail.PathShared;
             folderFoundVia = FolderFoundViaOutlook;
-            ComStoreDetail? storeDetail = StoreWithEntryId(TryGetStoreDetailsForIds(), detail.StoreEntryId);
             return ResolveFolderScope(
-                storeDetail, detail.StoreDisplayName, detail.IsStoreRoot ? null : detail.PathSegments, request.IncludeSubfolders);
+                StoreWithEntryId(TryGetStoreDetailsForIds(), detail.StoreEntryId), detail.IsStoreRoot ? null : detail.PathSegments,
+                request.IncludeSubfolders);
         }
 
         /// <summary>
@@ -743,12 +743,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index predicates for a store - known as one of the profile's stores (<paramref name="detail"/>)
-        /// or, without one, by its display name alone - and a folder given as its NAMES, choosing the shape
-        /// the store's namespace supports. The store is decided by IDENTITY when it is known
-        /// (<see cref="DecideStore"/>): never by a name two stores may share.
+        /// Where in the index a search of one mailbox, or of a folder given as its NAMES, looks: at the place the mailbox is tied
+        /// to (<see cref="StoreIndexMatcher"/>), or for a shared mailbox below the one account of this profile that holds it. In
+        /// any other case there is nothing to query (<see cref="FolderScopeResolver.ForUnindexedStore"/>): the index has no place
+        /// for it, or does not say which of several is its own. That is never widened to the other mailboxes, and never the
+        /// place of another store of its name; the comparison with Outlook then says what is wrong with the mailbox.
         /// <para>
-        /// ⚠ THE DELEGATE FIX (soak fix 15). A delegate folder used to be scoped by a NESTED delegate URL
+        /// THE DELEGATE FIX (soak fix 15). A delegate folder used to be scoped by a NESTED delegate URL
         /// (<c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;path&gt;</c>). The delegate index namespace is FLAT -
         /// intermediate folders are dropped from both the mapi URL and System.ItemFolderPathDisplay - so
         /// that URL addressed a folder that does not exist and every delegate SUBFOLDER search returned 0
@@ -757,174 +758,44 @@ namespace OutlookAI.Core.Services
         /// delegate STORE ROOT scope + folder-NAME equality, verified exact against COM ground truth.
         /// </para>
         /// </summary>
-        private FolderScopeResolution ResolveFolderScope(
-            ComStoreDetail? detail, string store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
+        private FolderScopeResolution ResolveFolderScope(ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
         {
             string? folder = folderSegments == null || folderSegments.Count == 0 ? null : FolderScopeResolver.JoinNames(folderSegments);
-
-            // By the store's own name AND hash first (Q113 (a)): its own index store, whatever the
-            // profile calls it. A store the map ties to nothing is a store the index does not hold -
-            // searched with the index tier skipped, never widened, and never scoped to a same-named
-            // store of another profile, which is what a name lookup would find. A store whose mail the
-            // index cannot attribute is REFUSED rather than guessed. Only the name rule's own cases - no
-            // map, THE ONE OPEN EXCEPTION (Exchange, Q113 (b)) and delegates - take the name rule below.
-            (StoreNameDecision decision, StoreScopeInfo? matchedRoot, string? mapRefusal) = detail != null
-                ? DecideStore(detail, SearchIndexTimeoutSeconds)
-                : DecideStoreName(store, SearchIndexTimeoutSeconds);
-            switch (decision)
+            StoreIndexMap? map = store == null ? null : ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
+            StoreIndexMatch? match = store == null ? null : MatchOf(store, map);
+            if (match?.Root != null)
             {
-                case StoreNameDecision.Tied:
-                    return FolderScopeResolver.ForPrimaryStoreSegments(matchedRoot!.StorePrefix, folderSegments, includeSubfolders);
-                case StoreNameDecision.NotIndexed:
-                    return FolderScopeResolver.ForUnindexedStore(folder);
-                case StoreNameDecision.Refused:
-                    throw new IndexCopiesException(mapRefusal);
+                return FolderScopeResolver.ForPrimaryStoreSegments(match.Root.StorePrefix, folderSegments, includeSubfolders);
             }
 
-            IReadOnlyList<StoreScopeInfo> stores = ListIndexStores(SearchIndexTimeoutSeconds);
-            List<StoreScopeInfo> named = stores
-                .Where(s => string.Equals(s.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (named.Count > 1)
+            if (match == null || map!.CannotTell(match))
             {
-                // Measured on the Exchange guest (2026-11-17): after an .ost is rebuilt, Windows Search keeps the
-                // old copy of the store as a second root of the same name and the same folder paths. The name
-                // rule cannot tell the live one from the stale one, and picking the first would answer from
-                // the copy that no longer changes - so it is refused, with the reason.
-                throw new IndexCopiesException(DescribeSeveralIndexStoresNamed(store, named));
+                return FolderScopeResolver.ForUnindexedStore(folder);
             }
 
-            StoreScopeInfo? match = named.FirstOrDefault();
-
-            if (match == null && store.IndexOf('@') >= 0)
+            foreach (string sharedName in match.Store.SharedNames)
             {
-                match = _index.Value.TryDiscoverStoreScopeByAddress(store, SearchIndexTimeoutSeconds);
-                if (match != null)
+                // The place of one account, never the first of several.
+                IReadOnlyList<string> places = SharedPlacesOf(sharedName, map, SearchIndexTimeoutSeconds);
+                if (places.Count != 1)
                 {
-                    InvalidateCatalog(match);
-                }
-            }
-
-            if (match != null)
-            {
-                // Not even by the index's own name for it does a search reach an index store whose
-                // mail the index cannot attribute to one store (Q113 (a)).
-                StoreIndexMatch? contested = TryGetStoreIndexMap(SearchIndexTimeoutSeconds)?.Unmatchable
-                    .FirstOrDefault(m => m.Contested.Any(r =>
-                        string.Equals(r.StorePrefix, match.StorePrefix, StringComparison.OrdinalIgnoreCase)));
-                if (contested != null)
-                {
-                    throw new IndexCopiesException(DescribeUnmatchableStore(contested));
+                    continue;
                 }
 
-                return FolderScopeResolver.ForPrimaryStoreSegments(match.StorePrefix, folderSegments, includeSubfolders);
-            }
-
-            // Delegate store: scope under an owner's /1/<name> subtree - one owner's, never the first of several
-            // (a stale copy of the owner's store after an .ost rebuild holds the same subtree).
-            List<(StoreScopeInfo Owner, string Scope)> delegateScopes = new List<(StoreScopeInfo Owner, string Scope)>();
-            foreach (StoreScopeInfo owner in stores)
-            {
-                string delegateScope = DelegateScope(owner, store);
-                bool exists;
-                try
-                {
-                    exists = _index.Value.ScopeHasAnyItem(delegateScope, SearchIndexTimeoutSeconds);
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    exists = false;
-                }
-
-                if (exists)
-                {
-                    delegateScopes.Add((owner, delegateScope));
-                }
-            }
-
-            if (delegateScopes.Count > 1)
-            {
-                throw new IndexCopiesException(DescribeSeveralIndexStoresNamed(store, delegateScopes.Select(d => d.Owner).ToList()));
-            }
-
-            if (delegateScopes.Count == 1)
-            {
                 // The COM tree is needed only for a delegate FOLDER scope: to map the
                 // requested subtree onto the flat leaf names it contains, and to spot
                 // leaf names the flat namespace merges. The folder and the tree as NAMES: a
                 // delegate folder whose name holds '/', or begins or ends with a space, is filed
                 // flat under that whole name, which a joined path split again cannot say. A tree
                 // from a producer that gave only joined paths is read the old way.
-                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(store);
+                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName);
                 IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
                     ? null
                     : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();
-                return FolderScopeResolver.ForDelegateStoreSegments(
-                    delegateScopes[0].Scope, folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
+                return FolderScopeResolver.ForDelegateStoreSegments(places[0], folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
             }
 
-            // NOTHING IN THE INDEX ADDRESSES THIS STORE - a store the profile HAS (it was named by its ID,
-            // or found by it): the search proceeds with the index tier skipped - never widened, because the
-            // store filters which mail may come back and a widened scope would answer with another
-            // store's mail.
             return FolderScopeResolver.ForUnindexedStore(folder);
-        }
-
-        /// <summary>
-        /// The index does not say which of its places is a mailbox's. A search goes on to compare the mailbox with Outlook, which
-        /// says what is wrong with it.
-        /// </summary>
-        private sealed class IndexCopiesException : ArgumentException
-        {
-            internal IndexCopiesException(string? message)
-                : base(message, "store_id")
-            {
-            }
-        }
-
-        /// <summary>
-        /// The refusal for a store name several index stores carry - after an .ost rebuild the index keeps the
-        /// old copy beside the new (measured on the Exchange guest, 2026-11-17), and two profiles' stores can
-        /// share a name - when nothing ties this store to one of them by its hash. Pure.
-        /// </summary>
-        public static string DescribeSeveralIndexStoresNamed(string store, IReadOnlyList<StoreScopeInfo> roots)
-        {
-            return "The search index holds " + roots.Count.ToString(CultureInfo.InvariantCulture) + " stores named '" + store
-                + "' (" + string.Join(", ", roots.Select(r => r.StoreSegment)) + ") and nothing ties this mailbox to one of "
-                + "them: after an Outlook data file (.ost) is rebuilt, Windows Search keeps the old copy beside the new one, "
-                + "with the same folders. A search scoped to it is refused rather than answered from a copy that may no "
-                + "longer change. Rebuilding the Windows Search index removes the old copy; outlook_health lists the "
-                + "index's stores.";
-        }
-
-        /// <summary>
-        /// The store map's decision for a store known by IDENTITY (Q133): its own index store, not indexed,
-        /// refused - or the name rule, where the map cannot speak for it (no map, the open exception -
-        /// Exchange, Q113 (b) - or a delegate). Never decided by its name: two stores may share one.
-        /// </summary>
-        private (StoreNameDecision Decision, StoreScopeInfo? Root, string? Refusal) DecideStore(ComStoreDetail detail, int? commandTimeoutSeconds)
-        {
-            StoreIndexMap? map = TryGetStoreIndexMap(commandTimeoutSeconds);
-            if (map == null)
-            {
-                return StoreIndexListingFailed() && detail.ExchangeStoreType == 3
-                    ? (StoreNameDecision.Refused, null, DescribeUnreadableStoreList(detail.DisplayName))
-                    : (StoreNameDecision.NameRule, null, null);
-            }
-
-            // Two entries of one mailbox share a StoreID (StoreTwins): the one the index ties is the kept,
-            // cached entry, and a delegate's entry is never a store of its own in the index.
-            StoreIndexMatch? match = map.Stores
-                .Where(m => string.Equals(m.Store.StoreEntryId, detail.StoreId, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.Kind == StoreIndexMatchKind.NameAndHash || m.Kind == StoreIndexMatchKind.StoreHash ? 0
-                    : m.Kind == StoreIndexMatchKind.Delegate ? 2 : 1)
-                .FirstOrDefault();
-            if (match == null)
-            {
-                return (StoreNameDecision.NameRule, null, null);
-            }
-
-            return DecideStoreMatch(match);
         }
 
         // ------------------------------------------------------------------ find_folder (Q136 (ii))

@@ -197,7 +197,7 @@ namespace OutlookAI.Core.Services
                     counts ??= CountIndex(indexStores, indexSeconds);
                     step = "Outlook's count per folder";
                     List<MailboxToJudge> mailboxesInScope = DescribeMailboxes(
-                        listing, open, map, indexStores, counts, scope, folder, windowsSearch, indexSeconds,
+                        listing, open, map, counts, scope, folder, windowsSearch,
                         () => foldersMs.HasValue ? foldersMs.Value - (int)clock.ElapsedMilliseconds : (int?)null);
                     IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == 1).Select(s => s.DisplayName).ToList();
                     mailboxesInScope.ForEach(m => m.SharedMailboxes = sharedNames);
@@ -313,7 +313,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Every mailbox tied to its place in the index; null when the index holds no mailbox of this user. No map does
         /// not say which of two it is, that or a list that did not come, so the index is then asked once more: a list
-        /// that does not come throws its own reason, and one that comes now makes the map after all.
+        /// that does not come throws its own reason, and one that comes now makes the map after all. What else it takes that
+        /// Outlook does not give is thrown as well.
         /// </summary>
         private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
@@ -324,7 +325,7 @@ namespace OutlookAI.Core.Services
             }
 
             return TryGetStoreIndexMap(indexSeconds, outlookMs, retryNow: true)
-                ?? throw new InvalidOperationException("Windows Search gives it one time and not the next");
+                ?? throw new InvalidOperationException(NoStoreIndexMapBecause() ?? "Windows Search gives it one time and not the next");
         }
 
         private T AskOutlook<T>(Func<IOutlookSession, T> ask, int? limitMs)
@@ -422,7 +423,7 @@ namespace OutlookAI.Core.Services
             ComStoreDetail store = stores.FirstOrDefault(d => string.Equals(d.StoreId, folder.StoreEntryId, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("Outlook lists no mailbox for this folder.");
             MailboxToJudge mailbox = new MailboxToJudge { Name = store.DisplayName, StoreId = StoreIdOf(store) };
-            FindInIndex(mailbox, store, stores, map, indexStores, counts, SearchIndexTimeoutSeconds);
+            FindInIndex(mailbox, store, map, counts);
             if (mailbox.IndexStore == null)
             {
                 throw new InvalidOperationException("'" + store.DisplayName + "' is not in the index, so all of its mail is missing there.");
@@ -562,27 +563,24 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Ties a mailbox to its place in the index. A mailbox the profile lists twice, as an account of its own and as a
         /// shared mailbox of another account, can be in the index twice as well (measured 2026-12-28): it goes by its own
-        /// place, and by the shared one only when the index holds no other.
+        /// place, and by the shared one only when the index holds no other. It has none when the index holds none of either, or
+        /// when more than one account holds it.
         /// </summary>
-        private void FindInIndex(
-            MailboxToJudge mailbox,
-            ComStoreDetail store,
-            IReadOnlyList<ComStoreDetail> open,
-            StoreIndexMap? map,
-            IReadOnlyList<StoreScopeInfo> indexStores,
-            IndexFolderCounts counts,
-            int indexSeconds)
+        private static void FindInIndex(MailboxToJudge mailbox, ComStoreDetail store, StoreIndexMap? map, IndexFolderCounts counts)
         {
+            StoreIndexMatch? match = MatchOf(store, map);
             mailbox.FiledAs = store.ExchangeStoreType == 1 ? store.DisplayName : null;
-            mailbox.IndexStore = FindIndexStore(store, map, indexStores, counts, indexSeconds);
-            ComStoreDetail? shared = mailbox.IndexStore != null
-                ? null
-                : open.FirstOrDefault(other => !ReferenceEquals(other, store) && other.OpenFailure == null && other.ExchangeStoreType == 1
-                    && StoreTwins.SameMailbox(store, other) && FindIndexStore(other, map, indexStores, counts, indexSeconds) != null);
-            if (shared != null)
+            mailbox.IndexStore = match?.Root;
+            if (match == null || match.Root != null)
             {
-                mailbox.FiledAs = shared.DisplayName;
-                mailbox.IndexStore = FindIndexStore(shared, map, indexStores, counts, indexSeconds);
+                return;
+            }
+
+            string? sharedName = match.Store.SharedNames.FirstOrDefault(name => AccountsHolding(name, map, counts).Count == 1);
+            if (sharedName != null)
+            {
+                mailbox.FiledAs = sharedName;
+                mailbox.IndexStore = AccountsHolding(sharedName, map, counts)[0];
             }
         }
 
@@ -593,43 +591,23 @@ namespace OutlookAI.Core.Services
                 m.Store.SecondViewOf == null && string.Equals(m.Store.StoreEntryId, store.StoreId, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>
-        /// The index store a mailbox's mail is filed under: its own, or for a shared mailbox the one account that holds
-        /// folders below the mailbox's name. Null when there is none, or more than one.
-        /// </summary>
-        private StoreScopeInfo? FindIndexStore(
-            ComStoreDetail store, StoreIndexMap? map, IReadOnlyList<StoreScopeInfo> indexStores, IndexFolderCounts counts, int indexSeconds)
+        /// <summary>The index stores of this profile's accounts that hold folders below a shared mailbox's name.</summary>
+        private static IReadOnlyList<StoreScopeInfo> AccountsHolding(string sharedName, StoreIndexMap? map, IndexFolderCounts counts)
         {
-            StoreIndexMatch? match = MatchOf(store, map);
-            if (store.ExchangeStoreType == 1)
-            {
-                IReadOnlyList<string> holding = counts.StoresHolding(store.DisplayName);
-                return holding.Count == 1
-                    ? indexStores.First(r => string.Equals(r.StorePrefix, holding[0], StringComparison.OrdinalIgnoreCase))
-                    : null;
-            }
-
-            if (match?.Kind == StoreIndexMatchKind.NameRule && !store.NameUnreadable)
-            {
-                StoreScopeInfo? byName = FindByNameRule(store.DisplayName, indexSeconds);
-                return byName == null
-                    ? null
-                    : indexStores.FirstOrDefault(r => string.Equals(r.StorePrefix, byName.StorePrefix, StringComparison.OrdinalIgnoreCase));
-            }
-
-            return match?.Root;
+            IReadOnlyList<string> holding = counts.StoresHolding(sharedName);
+            return map == null
+                ? Array.Empty<StoreScopeInfo>()
+                : map.Tied.Where(r => holding.Contains(r.StorePrefix, StringComparer.OrdinalIgnoreCase)).ToList();
         }
 
         private List<MailboxToJudge> DescribeMailboxes(
             IReadOnlyList<ComStoreDetail> listing,
             IReadOnlyList<ComStoreDetail> open,
             StoreIndexMap? map,
-            IReadOnlyList<StoreScopeInfo> indexStores,
             IndexFolderCounts counts,
             SearchCheckScope scope,
             ComFolderDetail? folder,
             WindowsSearchCalls windowsSearch,
-            int indexSeconds,
             Func<int?> timeLeftMs)
         {
             ComConnectionModes connection = _gateway.Run(s => s.ReadConnectionModes());
@@ -661,11 +639,11 @@ namespace OutlookAI.Core.Services
 
                 if (facts.IsExchange == false || facts.IsCached == true || facts.IsShared)
                 {
-                    FindInIndex(mailbox, store, open, map, indexStores, counts, indexSeconds);
+                    FindInIndex(mailbox, store, map, counts);
                 }
 
                 StoreIndexMatch? match = MatchOf(store, map);
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, history, windowsSearch);
+                ReadFacts(store, mailbox, facts, match, map, counts, connection, periods, history, windowsSearch);
                 if (scope.ObstaclesFirst)
                 {
                     // As if it held mail and every folder had been read: what still stands against it needs no count.
@@ -689,7 +667,7 @@ namespace OutlookAI.Core.Services
                     ReadFolderCounts(store, listedTwice, mailbox, facts, counts, scope, folder, timeLeftMs);
                 }
 
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, history, windowsSearch);
+                ReadFacts(store, mailbox, facts, match, map, counts, connection, periods, history, windowsSearch);
                 mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
             }
 
@@ -706,7 +684,6 @@ namespace OutlookAI.Core.Services
             MailboxFacts facts,
             StoreIndexMatch? match,
             StoreIndexMap? map,
-            IReadOnlyList<StoreScopeInfo> indexStores,
             IndexFolderCounts counts,
             ComConnectionModes connection,
             MailboxOfflinePeriods? periods,
@@ -716,15 +693,13 @@ namespace OutlookAI.Core.Services
             mailbox.NotEstablished = null;
             facts.InTheIndex = mailbox.IndexStore != null;
 
-            // Several index stores of one name, and nothing that ties the mailbox to one of them: a rebuilt data file leaves its
-            // old copy in the index beside the new one, and counting one of the two says nothing about the other.
+            // A shared mailbox that two accounts opened stands below each of them, and counting it at one of the two says
+            // nothing about the other.
             facts.SharesItsIndexStore = facts.IsShared
-                ? counts.StoresHolding(store.DisplayName).Count > 1
-                : match?.Kind == StoreIndexMatchKind.Ambiguous
-                    || (match?.Kind == StoreIndexMatchKind.NameRule
-                        && indexStores.Count(r => string.Equals(r.StoreDisplayName, store.DisplayName, StringComparison.OrdinalIgnoreCase)) > 1);
-            facts.IndexedAtAnotherPlace = facts.IsExchange == false && !facts.InTheIndex && match != null
-                && map!.Unclaimed.Any(root => StoreIndexMatcher.NamesAgree(match.Store.OwnName, root));
+                ? AccountsHolding(store.DisplayName, map, counts).Count > 1
+                : match != null && map!.CannotTell(match);
+            facts.IndexedAtAnotherPlace = !facts.IsShared && !facts.InTheIndex && match != null
+                && map!.Unclaimed.Any(root => StoreIndexMatcher.NamesAgree(match.Store, root));
 
             // Outlook says "not cached" of a shared mailbox that is cached and indexed (measured, as list_accounts knows).
             facts.IsCached = facts.IsShared && (facts.InTheIndex || facts.SharesItsIndexStore) ? true : store.IsCachedExchange;

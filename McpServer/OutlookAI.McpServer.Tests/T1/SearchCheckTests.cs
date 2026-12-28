@@ -786,7 +786,8 @@ public sealed class SearchCheckTests
     // ================================================================ Exchange
 
     /// <summary>The shared mailbox and the Online Archive as Outlook lists them: "not cached" of both, though the first is on this PC and in the index.</summary>
-    private static readonly ComStoreDetail Mailbox = new(Mail, "AA10", 0, true), Shared = new("Sales", "AA20", 1, false), OnlineArchive = new("Online Archive", "AA30", 1, false);
+    private static readonly ComStoreDetail Mailbox = new(Mail, "AA10", 0, true, mappingSignatureHex: SearchWorld.SignatureOf("1a2b")),
+        Shared = new("Sales", "AA20", 1, false), OnlineArchive = new("Online Archive", "AA30", 1, false);
 
     private static readonly Dictionary<string, StandInFolder[]> ExchangeFolders = new()
     {
@@ -949,8 +950,8 @@ public sealed class SearchCheckTests
         string top = TestFolders.RootEntryId("info");
         ComStoreDetail[] stores =
         {
-            new("Info", "AA80", 1, false, rootFolderEntryId: top), new(Mail, "AA10", 0, true),
-            new("info@example.com", "AA80", 4, true, rootFolderEntryId: top),
+            new("Info", "AA80", 1, false, rootFolderEntryId: top), Mailbox,
+            new("info@example.com", "AA80", 4, true, mappingSignatureHex: SearchWorld.SignatureOf("3c4d"), rootFolderEntryId: top),
         };
         Dictionary<string, StandInFolder[]> folders = new()
         {

@@ -259,14 +259,6 @@
   there, as `SelectMoves` does with null. The same for a window whose place could not be read, and for a listing that
   failed. Read in the code, never seen. Done when T1 holds the three.
 
-- [ ] **Match a cached Exchange account to the search index by its name and its hash together, as every other mailbox
-  is (Q113 (b)).** Its hash is measured: `profileMappingSignature` for the first account and for an added one
-  (Exchange VM, 2026-10-03 and 2026-12-16). Not measured is whether the name the index gives it is the mailbox's own
-  name, its top folder's. Let `T2/LiveExchangeStoreHashTests` print both for each cached account and run it on that
-  VM. If they are equal, take types 0 and 4 out of `StoreIndexIdentity.InExchangeException` and hand on their own name
-  in `GetStoreDetails`; public folders and a store of unknown type keep the old rule. If they differ, leave the code
-  and write the reason beside that switch. Done either way.
-
 - [ ] **A search hit on an attachment whose file name holds a `/` is read wrong.** The index's address for an
   attachment ends in `/at=<id>:<file name>`, and `MapiItemUrl.TryParse` looks only behind the last slash, so such a
   hit is taken for a folder. Only mail from another system can carry such a name. How Windows writes the slash there
@@ -434,12 +426,9 @@
     (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
     Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
     how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
-    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
-    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
-    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
-    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
-    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
-    1 MB; that a server that ends lets a change finish.
+    (e) On health and the server's end: what `outlook_health` says of the sessions and the hidden window, and its other
+    blocks; a third way for Outlook to be stuck; that the start log is cut at 1 MB; that a server that ends lets a change
+    finish.
   - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
     deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`

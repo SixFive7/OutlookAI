@@ -319,15 +319,6 @@ namespace OutlookAI.Core.Services
         private readonly Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> _folderPaths =
             new Dictionary<string, (ComFolderPathList, DateTime)>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>
-        /// Whether the index holds anything for a store, by display name, with the instant it
-        /// was established. Shares <see cref="StoreDetailsCacheTtl"/> and
-        /// <see cref="_catalogLock"/> with the other two per-profile caches for the reason
-        /// stated there: these are three angles on ONE profile and an answer mixing a fresh
-        /// one with a five-minute-old one describes a profile that never existed.
-        /// </summary>
-        private readonly Dictionary<string, (bool Present, DateTime AtUtc)> _storeIndexPresence =
-            new Dictionary<string, (bool, DateTime)>(StringComparer.OrdinalIgnoreCase);
         private string? _providerReport;
         private IReadOnlyList<StoreScopeInfo>? _catalog;
         private StoreIndexMap? _storeIndexMap;
@@ -335,12 +326,10 @@ namespace OutlookAI.Core.Services
         private DateTime _storeIndexMapFailedUtc = DateTime.MinValue;
 
         /// <summary>
-        /// True when the last attempt to build the store map failed because the index's list of
-        /// store roots could not be READ - not because it was empty. A store Outlook reports as not
-        /// Exchange is then refused rather than looked up by name: it is matched by name and hash
-        /// only (Q113 (a)), never by its name alone.
+        /// Why the last attempt gave no store map although the index may hold mailboxes; null after one that gave a map, and
+        /// when the index holds no mailbox of this user.
         /// </summary>
-        private bool _storeIndexListingFailed;
+        private string? _noStoreIndexMapBecause;
 
         /// <summary>The Outlook profile name last read for the store map, for a rebuild while Outlook does not answer.</summary>
         private string? _lastProfileName;
@@ -634,7 +623,6 @@ namespace OutlookAI.Core.Services
                 // The very place that is counted. Without a scope a statement lists the kinds of item it asks for, to stay off the
                 // files on the disk, and an attachment of any other kind would match without being found.
                 Scope = ground.Scope,
-                ExcludedStorePrefixes = ground.ExcludedStorePrefixes,
 
                 // A list of folder names that is known to be short would leave mail out. Without it the whole mailbox is asked,
                 // and what stands in other folders is no hit (SearchedPlaces).
@@ -774,14 +762,11 @@ namespace OutlookAI.Core.Services
             /// </summary>
             internal bool IndexAddressable { get; set; }
 
-            /// <summary>Copies of a mailbox's place in the index that are no longer it.</summary>
-            internal IReadOnlyList<StoreIndexCopies> CopiesLeftOut { get; set; } = Array.Empty<StoreIndexCopies>();
-
             /// <summary>
-            /// Those, and the places that belong to no mailbox alone. The comparison refuses for a mailbox whose own place
-            /// cannot be told.
+            /// The places in the index that carry an open mailbox's name and are not its own, for the answer to name.
+            /// <see cref="SearchedPlaces"/> is what keeps them out, with every other place no open mailbox is tied to.
             /// </summary>
-            internal IReadOnlyList<string>? ExcludedStorePrefixes { get; set; }
+            internal IReadOnlyList<StoreIndexCopies> CopiesLeftOut { get; set; } = Array.Empty<StoreIndexCopies>();
 
             /// <summary>
             /// The newest mail the index has. It is measured over the SCOPE being searched, not over the profile
@@ -811,34 +796,15 @@ namespace OutlookAI.Core.Services
             OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
 
             string? folderFoundVia = null;
-            FolderScopeResolution? folderScope = null;
-            bool copiesToldApart = true;
-            try
-            {
-                folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
-            }
-            catch (IndexCopiesException)
-            {
-                // The index does not say which place is this mailbox's. The comparison says what is wrong with it, or that it
-                // holds no mail, and then there is nothing to search.
-                copiesToldApart = false;
-            }
-
-            bool indexAddressable = copiesToldApart && (folderScope == null || folderScope.IndexAddressable);
+            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
+            bool indexAddressable = folderScope == null || folderScope.IndexAddressable;
             StoreIndexMap? map = request.ScopeStoreName == null ? TryGetStoreIndexMap(SearchIndexTimeoutSeconds) : null;
-            IReadOnlyList<StoreIndexCopies> copiesLeftOut = map?.CopiesLeftOut ?? Array.Empty<StoreIndexCopies>();
-            List<string> excluded = (map?.Unmatchable ?? Array.Empty<StoreIndexMatch>()).SelectMany(m => m.Contested)
-                .Concat(copiesLeftOut.SelectMany(c => c.Copies))
-                .Select(r => r.StorePrefix)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
             return new SearchGround
             {
                 FolderScope = folderScope,
                 FolderFoundVia = folderFoundVia,
                 IndexAddressable = indexAddressable,
-                CopiesLeftOut = copiesLeftOut,
-                ExcludedStorePrefixes = excluded.Count == 0 ? null : excluded,
+                CopiesLeftOut = map?.Copies ?? Array.Empty<StoreIndexCopies>(),
                 Staleness = indexAddressable
                     ? OrRefuse("the index's newest mail", () => _index.Value.GetStaleness(StalenessScopeFor(folderScope), SearchIndexTimeoutSeconds))
                     : IndexStalenessReport.NoRows(),
@@ -1069,10 +1035,9 @@ namespace OutlookAI.Core.Services
         /// </para>
         /// <para>
         /// COST, measured rather than assumed (2026-08-18, this machine, OleDb over the live
-        /// SystemIndex): a scoped frontier probe is 14-21 ms, so a two-store catalog costs
+        /// SystemIndex): a scoped frontier probe is 14-21 ms, so two stores cost
         /// 33-39 ms median per unscoped search - against a sweep budget of 30 s and a
-        /// per-query index timeout of 15 s. Catalog discovery itself (115-141 ms) is once per
-        /// process and every store-scoped search already paid it. The same runs measured the
+        /// per-query index timeout of 15 s. The same runs measured the
         /// reason it is worth paying: the two stores' frontiers sat 11 min 19 s apart, so the
         /// single profile-wide window was eleven minutes short for one of them, silently.
         /// That is the cost of the completeness, stated so it is known, not so it can be
@@ -1080,8 +1045,8 @@ namespace OutlookAI.Core.Services
         /// should and says nothing.
         /// </para>
         /// <para>
-        /// THE FALLBACK IS THE WIDEST WINDOW, NOT THE PROFILE FRONTIER. A store the index
-        /// catalog does not know is exactly the store whose frontier we could not measure, so
+        /// THE FALLBACK IS THE WIDEST WINDOW, NOT THE PROFILE FRONTIER. A store that is tied to
+        /// no place in the index is exactly the store whose frontier we could not measure, so
         /// giving it the profile-wide value would hand the one store that needs a wide window
         /// the narrowest one on the profile. It gets <see cref="EmptyIndexSweepWindow"/>
         /// instead: over-covering costs sweep time and is bounded by the per-folder cap;
@@ -1120,19 +1085,12 @@ namespace OutlookAI.Core.Services
                         _index.Value.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
                     if (!scoped.NewestIndexedReceivedUtc.HasValue)
                     {
-                        // In the catalog because it has indexed ITEMS, but none of them mail.
+                        // It has a place in the index, and no mail there.
                         continue;
                     }
 
                     plan.PerStoreBaseUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                    if (!plan.PerStoreBaseUtc.TryGetValue(storeEntryId, out DateTime existing)
-                        || scoped.NewestIndexedReceivedUtc.Value < existing)
-                    {
-                        // Two places in the index found for one store by its name cannot both be its
-                        // frontier; the earlier one is the window that cannot hide mail, so it
-                        // wins.
-                        plan.PerStoreBaseUtc[storeEntryId] = scoped.NewestIndexedReceivedUtc.Value;
-                    }
+                    plan.PerStoreBaseUtc[storeEntryId] = scoped.NewestIndexedReceivedUtc.Value;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -1469,48 +1427,6 @@ namespace OutlookAI.Core.Services
         private static DateTime WindowOf(string? storeEntryId, IReadOnlyDictionary<string, DateTime>? perStoreUtc, DateTime fallbackUtc)
         {
             return storeEntryId != null && perStoreUtc != null && perStoreUtc.TryGetValue(storeEntryId, out DateTime since) ? since : fallbackUtc;
-        }
-
-        /// <summary>
-        /// Whether the local index holds anything for a store, by display name, cached for
-        /// <see cref="StoreDetailsCacheTtl"/>. Null when it could not be established.
-        /// <para>
-        /// Both shapes of the probe, in cost order: the non-delegate one (catalog by name,
-        /// then targeted discovery for an '@'-named store the discovery sample missed), then
-        /// the delegate one (a delegate mailbox is indexed under its OWNER's <c>/1/name</c>
-        /// subtree, so it never appears in the catalog under its own name and a
-        /// name-comparison alone would report every shared mailbox on the profile as
-        /// unindexed). A YES from either is a yes.
-        /// </para>
-        /// </summary>
-        private bool? StoreHasIndexRows(string displayName, int? commandTimeoutSeconds = null)
-        {
-            lock (_catalogLock)
-            {
-                if (_storeIndexPresence.TryGetValue(displayName, out (bool Present, DateTime AtUtc) known)
-                    && MonotonicClock.UtcNow - known.AtUtc <= StoreDetailsCacheTtl)
-                {
-                    return known.Present;
-                }
-            }
-
-            bool present;
-            try
-            {
-                present = ProbeStoreInIndex(displayName, isDelegate: false, commandTimeoutSeconds)
-                    || ProbeStoreInIndex(displayName, isDelegate: true, commandTimeoutSeconds);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                return null; // Index unreachable - never answered from a probe that did not run.
-            }
-
-            lock (_catalogLock)
-            {
-                _storeIndexPresence[displayName] = (present, MonotonicClock.UtcNow);
-            }
-
-            return present;
         }
 
         // ------------------------------------------------------------------ read
@@ -5054,8 +4970,8 @@ namespace OutlookAI.Core.Services
                 if (storeMap != null)
                 {
                     perStore = new List<StoreStaleness>();
-                    HashSet<string> tiedByName = AddPerStoreFromMap(storeMap, index, perStore, indexClock, advice, problems);
-                    storesNotInProfile = DescribeStoresNotInProfile(storeMap, tiedByName).ToList();
+                    AddPerStoreFromMap(storeMap, index, perStore, indexClock, advice, problems);
+                    storesNotInProfile = storeMap.Unclaimed.Select(r => r.StoreSegment).ToList();
                 }
 
                 // The unordered discovery sample misses tiny idle stores (Phase-1 fact
@@ -5721,6 +5637,19 @@ namespace OutlookAI.Core.Services
                 (s.GetAccounts(), s.GetStoreDetails()));
             string? mailboxOfUnopened = StoreOpenFailures.AccountOfUnopenedStore(stores, accounts);
 
+            // Of the mailboxes as they are now, like the list itself. An index that does not answer leaves the flag unknown.
+            ForgetMailboxLists();
+            StoreIndexMap? map = null;
+            bool indexAnswered = true;
+            try
+            {
+                map = ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                indexAnswered = false;
+            }
+
             HashSet<string> deliveryStores = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (ComAccountInfo account in accounts)
             {
@@ -5759,13 +5688,18 @@ namespace OutlookAI.Core.Services
                 bool isDelegate = store.ExchangeStoreType == 1 && !deliveryStores.Contains(store.DisplayName);
 
                 bool? inLocalIndex = null;
-                try
+                if (indexAnswered)
                 {
-                    inLocalIndex = ProbeStoreInIndex(store.DisplayName, isDelegate);
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    // Index unavailable - flag unknown.
+                    try
+                    {
+                        // A second view's mail is its mailbox's own entry's.
+                        StoreIndexMatch? match = MatchOf(keptEntryOf[position] >= 0 ? stores[keptEntryOf[position]] : store, map);
+                        inLocalIndex = map == null ? false : match == null ? null : IsInIndex(match, map, SearchIndexTimeoutSeconds);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        // Index unavailable - flag unknown.
+                    }
                 }
 
                 bool onlineOnly = IsOnlineOnly(store.ExchangeStoreType, store.IsCachedExchange, inLocalIndex);
@@ -6381,12 +6315,11 @@ namespace OutlookAI.Core.Services
         /// compared neither, so the disagreement between them - the single condition that
         /// makes searches of a store fall back to a fixed window - had no field anywhere.
         /// <para>
-        /// Every "no" here is a probe result, never an absence from the catalog: the catalog
-        /// comes from an unordered 2000-row sample that misses small stores, and a delegate
+        /// This is the report without a store map (<see cref="AddPerStoreFromMap"/> is the one with), and then a "no" is
+        /// known of one case only: the index lists no mailbox of this user at all. Absence from the catalog is none: the
+        /// catalog comes from an unordered 2000-row sample that misses small stores, and a shared
         /// mailbox is indexed under its OWNER's subtree so it never appears under its own name
-        /// at all. Comparing names alone would have reported every shared mailbox on this
-        /// profile as unindexed. A store that could not be probed inside the budget is left
-        /// out entirely rather than reported either way.
+        /// at all. With a list that did not read, nothing is said either way.
         /// </para>
         /// <para>
         /// Skipped when the per-store loop was cut short (<paramref name="perStoreComplete"/>)
@@ -6412,15 +6345,8 @@ namespace OutlookAI.Core.Services
                 indexed.Add(row.Store);
             }
 
-            IReadOnlyList<string> missing = StoresMissingFromIndex(
-                comStoreNames,
-                indexed,
-
-                // A store left unprobed because the budget ran out answers null, never false:
-                // "not established" must not become "not indexed".
-                store => indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs
-                    ? (bool?)null
-                    : StoreHasIndexRows(store, HealthIndexTimeoutSeconds));
+            bool? any = NoStoreIndexMapBecause() == null ? false : (bool?)null;
+            IReadOnlyList<string> missing = StoresMissingFromIndex(comStoreNames, indexed, _ => any);
 
             foreach (string store in missing)
             {
@@ -6473,8 +6399,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// outlook_health's line for index stores a search leaves out as another copy of a store whose own index store is tied
-        /// to it by its hash (decided 2026-11-18). Pure.
+        /// outlook_health's line for the index stores that carry the name of a store tied to another one of the name
+        /// (<see cref="StoreIndexCopies"/>). Pure.
         /// </summary>
         internal static string DescribeStoreCopiesLeftOut(IReadOnlyList<StoreIndexCopies> copies)
         {
@@ -6484,37 +6410,11 @@ namespace OutlookAI.Core.Services
             }
 
             string each = string.Join("; ", copies.Select(c =>
-                "'" + c.Store.Store.DisplayName + "' is searched through " + c.Live?.StoreSegment
+                "'" + c.Store.Store.DisplayName + "' is searched through " + c.Live.StoreSegment
                 + ", and " + string.Join(", ", c.Copies.Select(r => r.StoreSegment)) + " left out"));
-            return "Searches leave out index stores that carry the name of a store of this profile while nothing ties them to it, "
-                + "because another index store of that name is tied to the store by its hash - " + each + ". Windows Search keeps "
-                + "such an old copy after an Outlook data file (.ost) is rebuilt, and another Outlook profile's store of "
-                + "the same name looks the same. Rebuilding the Windows Search index removes an old copy.";
-        }
-
-        /// <summary>
-        /// outlook_health's problem for index stores that carry a store's name while nothing says which one is the store's own
-        /// (decided 2026-11-18). Pure.
-        /// </summary>
-        internal static string DescribeStoreCopiesInDoubt(IReadOnlyList<StoreIndexCopies> copies)
-        {
-            if (copies == null)
-            {
-                throw new ArgumentNullException(nameof(copies));
-            }
-
-            string each = string.Join("; ", copies.Select(c =>
-            {
-                string segments = string.Join(", ", c.Copies.Select(r => r.StoreSegment));
-                return c.Live == null
-                    ? "'" + c.Store.Store.DisplayName + "': " + segments + ", none tied to it"
-                    : "'" + c.Store.Store.DisplayName + "': " + segments + " beside its own " + c.Live.StoreSegment
-                        + ", because '" + c.SharedNameWith + "' carries the name too and no index store is tied to it";
-            }));
-            return "The index has several stores under one name, and nothing says which one is the mailbox's own - " + each
-                + ". After an Outlook data file (.ost) is rebuilt, Windows Search keeps the old copy beside the new one, with the "
-                + "same folders. A search that covers such a mailbox is refused while it holds mail. Rebuilding the Windows Search "
-                + "index removes the old copy.";
+            return "Searches leave out index stores that carry the name of a store of this profile and not its hash - " + each
+                + ". Windows Search keeps such an old copy after an Outlook data file is moved or made anew, and another Outlook "
+                + "profile's store of the same name looks the same. Rebuilding the Windows Search index removes an old copy.";
         }
 
         /// <summary>
@@ -6524,17 +6424,14 @@ namespace OutlookAI.Core.Services
         /// A root alone is not content - it is what a catalog reset leaves for a profile not yet
         /// reopened - so it reads as "not in the local index", like no root at all. A store the
         /// index cannot tell apart from another (<see cref="StoreIndexMatchKind.Ambiguous"/>) is
-        /// neither in nor out - its row says so, and a problem names it. An Exchange store the
-        /// hash does not decide - the one open exception - is looked up by the name rule, exactly
-        /// as before, and its row says so. Returns the index stores the rows tied BY NAME, which
-        /// are therefore not "not in this profile" even though no hash claimed them.
+        /// neither in nor out - its row says so, and a problem names it.
         /// <para>
         /// Bounded like the catalog loop it replaces: past <see cref="HealthPerStoreIndexBudgetMs"/>
         /// the remaining stores are left out and no store is called missing, because "not
         /// established" must not become "not indexed".
         /// </para>
         /// </summary>
-        private HashSet<string> AddPerStoreFromMap(
+        private void AddPerStoreFromMap(
             StoreIndexMap map,
             IndexSearchService index,
             List<StoreStaleness> perStore,
@@ -6542,8 +6439,7 @@ namespace OutlookAI.Core.Services
             List<string> advice,
             List<string> problems)
         {
-            var tiedByName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var unmatchable = new List<StoreIndexMatch>();
+            var unmatchable = new List<string>();
             var secondViewRows = new List<(StoreStaleness Row, string? Kept)>();
             bool complete = true;
             foreach (StoreIndexMatch match in map.Stores)
@@ -6556,68 +6452,34 @@ namespace OutlookAI.Core.Services
                     break;
                 }
 
+                StoreStaleness row = DescribeStoreMatch(match);
+                perStore.Add(row);
                 if (match.Kind == StoreIndexMatchKind.SecondView)
                 {
                     // Not probed and never missing (decision 207 (b)): its mail is the kept entry's, whose row says
                     // whether the index holds it.
-                    StoreStaleness viewRow = DescribeStoreMatch(match, null);
-                    perStore.Add(viewRow);
-                    secondViewRows.Add((viewRow, match.Store.SecondViewOf));
+                    secondViewRows.Add((row, match.Store.SecondViewOf));
                     continue;
                 }
 
-                // The hash did not decide a NameRule store, so it is found the way it always was.
-                StoreScopeInfo? byName = match.Kind == StoreIndexMatchKind.NameRule && !match.Store.NameUnreadable
-                    ? FindByNameRule(match.Store.DisplayName, HealthIndexTimeoutSeconds)
-                    : null;
-                if (byName != null)
+                // The other index stores of its name, which nothing ties to it.
+                row.StoreCopies = CopySegments(map.Copies.Where(c => ReferenceEquals(c.Store, match)).ToList());
+                if (match.Root != null)
                 {
-                    tiedByName.Add(byName.StorePrefix);
+                    row.NewestIndexedUtc = index.GetStaleness(match.Root.StorePrefix, commandTimeoutSeconds: HealthIndexTimeoutSeconds)
+                        .NewestIndexedReceivedUtc;
                 }
 
-                StoreStaleness row = DescribeStoreMatch(match, byName);
-                StoreIndexCopies? copies = map.Copies.FirstOrDefault(c => ReferenceEquals(c.Store, match));
-                if (copies != null)
+                row.InLocalIndex = row.NewestIndexedUtc.HasValue ? true : IsInIndex(match, map, HealthIndexTimeoutSeconds);
+                if (match.Kind == StoreIndexMatchKind.Ambiguous)
                 {
-                    // The other index stores of its name that nothing ties to it (decided 2026-11-18):
-                    // left out of unscoped searches when its own is tied by its hash, else read by them.
-                    row.StoreCopies = copies.Copies.Select(r => r.StoreSegment).ToList();
-                    row.StoreCopiesLeftOut = copies.LeftOut;
+                    unmatchable.Add(match.Store.DisplayName);
                 }
-
-                StoreScopeInfo? root = match.Kind == StoreIndexMatchKind.NameRule ? byName : match.Root;
-                if (root != null)
-                {
-                    IndexStalenessReport scoped = index.GetStaleness(root.StorePrefix, commandTimeoutSeconds: HealthIndexTimeoutSeconds);
-                    row.NewestIndexedUtc = scoped.NewestIndexedReceivedUtc;
-                    row.InLocalIndex = scoped.NewestIndexedReceivedUtc.HasValue
-                        || index.ScopeHasAnyItem(root.StorePrefix, HealthIndexTimeoutSeconds);
-                }
-                else if (match.Kind == StoreIndexMatchKind.Delegate)
-                {
-                    // Under an owner's /1/<name> subtree, as before: a delegate is never a store of
-                    // its own in the index, so it has no hash to be found by.
-                    row.InLocalIndex = ProbeStoreInIndex(match.Store.DisplayName, isDelegate: true, HealthIndexTimeoutSeconds);
-                }
-                else if (match.Kind == StoreIndexMatchKind.Ambiguous)
-                {
-                    // The index may well hold its mail - under an index store it shares with another
-                    // store - so "not in the index" would be false and "in it" unprovable: not
-                    // established, and said as a problem of its own below.
-                    row.InLocalIndex = null;
-                    unmatchable.Add(match);
-                }
-                else
-                {
-                    row.InLocalIndex = false;
-                }
-
-                perStore.Add(row);
             }
 
             if (unmatchable.Count > 0)
             {
-                problems.Add(DescribeUnmatchableStores(unmatchable.Select(m => m.Store.DisplayName).ToList()));
+                problems.Add(DescribeUnmatchableStores(unmatchable));
             }
 
             // A second view takes what the index holds from its kept entry's row.
@@ -6634,17 +6496,10 @@ namespace OutlookAI.Core.Services
                     "'" + m.Store.DisplayName + "' is " + DescribeSecondView(m.Store.SecondViewOf) + ".")));
             }
 
-            // Copies of a store's name in the index (decided 2026-11-18), from the whole map, whatever the
-            // budget allowed above: a stale copy that searches leave out is said, and several of which none is known to
-            // be the store's own are a problem, because a search that covers the store is refused.
-            if (map.CopiesLeftOut.Count > 0)
+            // From the whole map, whatever the budget allowed above.
+            if (map.Copies.Count > 0)
             {
-                advice.Add(DescribeStoreCopiesLeftOut(map.CopiesLeftOut));
-            }
-
-            if (map.CopiesSearched.Count > 0)
-            {
-                problems.Add(DescribeStoreCopiesInDoubt(map.CopiesSearched));
+                advice.Add(DescribeStoreCopiesLeftOut(map.Copies));
             }
 
             if (complete)
@@ -6658,57 +6513,54 @@ namespace OutlookAI.Core.Services
                     problems.Add(DescribeStoresMissingFromIndex(missing));
                 }
             }
-
-            return tiedByName;
         }
 
         /// <summary>
-        /// The index store the NAME RULE gives a store - the one of that name in the index's list, else, for
-        /// an address-like name the list does not have, targeted discovery - exactly the
-        /// lookup a store-scoped search runs for a store the store hash does not decide. Null when
-        /// it finds none.
+        /// Whether the index holds anything of a mailbox: at the place it is tied to, or below an account that opened it where
+        /// it is a shared one. Null when the index cannot tell its mail from another store's.
         /// </summary>
-        private StoreScopeInfo? FindByNameRule(string displayName, int? commandTimeoutSeconds)
+        private bool? IsInIndex(StoreIndexMatch mailbox, StoreIndexMap map, int timeoutSeconds)
         {
-            StoreScopeInfo? match = ListIndexStores(commandTimeoutSeconds).FirstOrDefault(s =>
-                string.Equals(s.StoreDisplayName, displayName, StringComparison.OrdinalIgnoreCase));
-            if (match == null && displayName.IndexOf('@') >= 0)
+            if (map.CannotTell(mailbox))
             {
-                match = _index.Value.TryDiscoverStoreScopeByAddress(displayName, commandTimeoutSeconds);
-                if (match != null)
-                {
-                    InvalidateCatalog(match);
-                }
+                return null;
             }
 
-            return match;
+            return mailbox.Root != null
+                ? _index.Value.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds)
+                : mailbox.Store.SharedNames.Any(name => SharedPlacesOf(name, map, timeoutSeconds).Count > 0);
+        }
+
+        /// <summary>
+        /// The places in the index of a shared mailbox (Phase-1 fact 3): below its name in the store of each account of this
+        /// profile that opened it. An index store no mailbox here is tied to is another profile's, or an old copy, and what
+        /// stands below that is not this mailbox as it is now.
+        /// </summary>
+        private IReadOnlyList<string> SharedPlacesOf(string sharedName, StoreIndexMap map, int timeoutSeconds)
+        {
+            return map.Tied
+                .Select(account => DelegateScope(account, sharedName))
+                .Where(scope => _index.Value.ScopeHasAnyItem(scope, timeoutSeconds))
+                .ToList();
         }
 
         /// <summary>
         /// One outlook_health per-store row's MATCH fields (Q92/Q99, Q113) - how the store was tied to
         /// the index, by what, to which index store, and why not when it was not - before the index is
-        /// asked anything about its content. <c>nameAndHash</c> is the rule; <c>storeHash</c> and
-        /// <c>displayName</c> are the Exchange exception's; <c>ambiguous</c> is a refusal. <paramref name="nameRuleRoot"/> is what
-        /// the name rule found for a <see cref="StoreIndexMatchKind.NameRule"/> store, and is
-        /// ignored for every other kind: a NameRule store has no wire spelling of its own, the row
-        /// says what the name rule then found, <c>displayName</c> or <c>none</c>.
+        /// asked anything about its content.
         /// </summary>
-        public static StoreStaleness DescribeStoreMatch(StoreIndexMatch match, StoreScopeInfo? nameRuleRoot)
+        public static StoreStaleness DescribeStoreMatch(StoreIndexMatch match)
         {
             if (match == null)
             {
                 throw new ArgumentNullException(nameof(match));
             }
 
-            StoreScopeInfo? root = match.Kind == StoreIndexMatchKind.NameRule ? nameRuleRoot : match.Root;
             string matchedBy;
             switch (match.Kind)
             {
                 case StoreIndexMatchKind.NameAndHash:
                     matchedBy = "nameAndHash";
-                    break;
-                case StoreIndexMatchKind.StoreHash:
-                    matchedBy = "storeHash";
                     break;
                 case StoreIndexMatchKind.Ambiguous:
                     matchedBy = "ambiguous";
@@ -6718,9 +6570,6 @@ namespace OutlookAI.Core.Services
                     break;
                 case StoreIndexMatchKind.SecondView:
                     matchedBy = "secondView";
-                    break;
-                case StoreIndexMatchKind.NameRule:
-                    matchedBy = root != null ? "displayName" : "none";
                     break;
                 default:
                     matchedBy = "none";
@@ -6732,13 +6581,10 @@ namespace OutlookAI.Core.Services
                 StoreId = match.Store.StoreId,
                 Store = match.Store.DisplayName,
                 MatchedBy = matchedBy,
-                MatchedInput = (match.Kind == StoreIndexMatchKind.NameAndHash || match.Kind == StoreIndexMatchKind.StoreHash)
-                    && match.Input.HasValue
-                    ? DescribeMatchInput(match.Input.Value)
-                    : null,
+                MatchedInput = match.Input.HasValue ? DescribeMatchInput(match.Input.Value) : null,
                 IndexStore = match.Kind == StoreIndexMatchKind.Ambiguous
                     ? string.Join(", ", match.Contested.Select(r => r.StoreSegment))
-                    : root?.StoreSegment,
+                    : match.Root?.StoreSegment,
                 MatchNote = match.Kind == StoreIndexMatchKind.SecondView ? DescribeSecondView(match.Store.SecondViewOf) : match.Note,
             };
         }
@@ -6752,24 +6598,6 @@ namespace OutlookAI.Core.Services
         {
             return "a second view of an indexed mailbox: the same mailbox is the store '" + keptEntry + "', which holds its "
                 + "mail in the index, and list_folders, find_folder, every ID and every search cover it once, through that store";
-        }
-
-        /// <summary>
-        /// The index stores outlook_health lists as not this profile's
-        /// (<see cref="IndexHealthView.StoresNotInProfile"/>): those no store's hash claimed, less
-        /// the ones a store the hash did not decide was found under by name
-        /// (<paramref name="tiedByNamePrefixes"/>) - that one is the store's, as far as the name
-        /// rule can tell.
-        /// </summary>
-        public static IEnumerable<string> DescribeStoresNotInProfile(StoreIndexMap map, IEnumerable<string> tiedByNamePrefixes)
-        {
-            if (map == null)
-            {
-                throw new ArgumentNullException(nameof(map));
-            }
-
-            var tied = new HashSet<string>(tiedByNamePrefixes ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-            return map.Unclaimed.Where(r => !tied.Contains(r.StorePrefix)).Select(r => r.StoreSegment);
         }
 
         /// <summary>The wire spelling of a <see cref="StoreHashInput"/> (<see cref="StoreStaleness.MatchedInput"/>).</summary>
@@ -6817,69 +6645,6 @@ namespace OutlookAI.Core.Services
                     InvalidateCatalog(targeted);
                 }
             }
-        }
-
-        private bool ProbeStoreInIndex(string displayName, bool isDelegate, int? commandTimeoutSeconds = null)
-        {
-            int timeout = commandTimeoutSeconds ?? SearchIndexTimeoutSeconds;
-
-            // The store's own index store, by its name and hash (Q113 (a); Exchange: by hash, the open
-            // exception). A match answers "does the index hold anything for it" with what is BELOW
-            // its root - a root alone is what a catalog reset or a rename leaves behind, and holds
-            // nothing searchable. A store the map says is not in the index is not, whatever a name
-            // lookup would find - asked as a delegate too, because callers that cannot tell
-            // (StoreHasIndexRows) ask both ways, and the delegate half starts with the same name
-            // lookup. A store the map decides is never a delegate; only the name rule's cases fall
-            // through to it below.
-            (StoreNameDecision decision, StoreScopeInfo? matchedRoot, string? refusal) = DecideStoreName(displayName, timeout);
-            switch (decision)
-            {
-                case StoreNameDecision.Tied:
-                    return _index.Value.ScopeHasAnyItem(matchedRoot!.StorePrefix, timeout);
-                case StoreNameDecision.NotIndexed:
-                    return false;
-                case StoreNameDecision.Refused:
-                    // Not established, so not answered: every caller reads a throw as "unknown"
-                    // (null), never as "not in the index".
-                    throw new InvalidOperationException(refusal);
-            }
-
-            IReadOnlyList<StoreScopeInfo> catalog = GetCatalog(timeout);
-            foreach (StoreScopeInfo scopeInfo in catalog)
-            {
-                if (string.Equals(scopeInfo.StoreDisplayName, displayName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            if (isDelegate)
-            {
-                // Delegate items are indexed under the OWNER's /1/<delegate display name>
-                // subtree (Phase-1 fact 3) - the name spelled the way the index spells names
-                // (MapiUrlSegment), which changes nothing unless it holds one of % / \ * ?.
-                foreach (StoreScopeInfo owner in catalog)
-                {
-                    if (_index.Value.ScopeHasAnyItem(DelegateScope(owner, displayName), timeout))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            }
-
-            if (displayName.IndexOf('@') >= 0)
-            {
-                StoreScopeInfo? targeted = _index.Value.TryDiscoverStoreScopeByAddress(displayName, timeout);
-                if (targeted != null)
-                {
-                    InvalidateCatalog(targeted);
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         /// <summary>
@@ -6979,21 +6744,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The stores the index holds of this user, to look one up by its name: the index's own list, and the catalog only
-        /// where that did not come. The catalog is made from a sample of the mail, and beside one large mailbox the sample
-        /// showed that one alone (measured): a mailbox it misses would be refused although the index holds it.
-        /// </summary>
-        private IReadOnlyList<StoreScopeInfo> ListIndexStores(int? commandTimeoutSeconds)
-        {
-            StoreIndexMap? map = TryGetStoreIndexMap(commandTimeoutSeconds);
-            return map == null ? GetCatalog(commandTimeoutSeconds) : IndexStoresOf(map);
-        }
-
-        /// <summary>
         /// Each of the profile's stores tied to its own slice of the index (Q92/Q99, Q113), or null
-        /// when no map can be built - Outlook has not listed its stores since this server started,
-        /// or the index's store roots under this user's <c>mapi16</c> root could not be read or
-        /// were none. Built from the store list - the one Outlook gave last when it does not answer
+        /// when no map can be built (<see cref="NoStoreIndexMapBecause"/>) - Outlook has not listed its stores since this server
+        /// started or does not say which profile it runs with, or the index's store roots under this user's <c>mapi16</c> root
+        /// could not be read or were none. Built from the store list - the one Outlook gave last when it does not answer
         /// now, because a store's id and own name do not change while it is attached - and ONE fresh
         /// listing of the index's store roots (<see cref="IndexSearchService.ListStoreRoots"/>),
         /// cached for <see cref="StoreDetailsCacheTtl"/> like the store list itself; a failed build
@@ -7003,10 +6757,8 @@ namespace OutlookAI.Core.Services
         /// bounds the COM calls when the caller has a budget of its own - outlook_health, which
         /// must report a slow Outlook rather than join it.
         /// <para>
-        /// THE RULE is <see cref="StoreIndexMatcher"/>'s (Q113 (a)): by the store's own name AND
-        /// hash, never by a guess. Only its open exception - an Exchange store, until Q113 (b) is
-        /// measured - and delegates are handed back to the name rule, which the caller runs exactly
-        /// as before; so are stores the map cannot speak for (<see cref="DecideStoreName"/>).
+        /// THE RULE is <see cref="StoreIndexMatcher"/>'s (Q113 (a)): by name AND hash, never by a guess. It is the one way
+        /// anything here finds a mailbox's place in the index, and a store it does not tie is looked for nowhere else.
         /// </para>
         /// </summary>
         private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null, bool retryNow = false)
@@ -7024,11 +6776,11 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            StoreIndexMap? map = BuildStoreIndexMap(commandTimeoutSeconds, comBudgetMs, out bool listingFailed);
+            StoreIndexMap? map = BuildStoreIndexMap(commandTimeoutSeconds, comBudgetMs, out string? noMapBecause);
             lock (_catalogLock)
             {
                 _storeIndexMap = map;
-                _storeIndexListingFailed = map == null && listingFailed;
+                _noStoreIndexMapBecause = noMapBecause;
                 if (map != null)
                 {
                     _storeIndexMapBuiltUtc = MonotonicClock.UtcNow;
@@ -7042,9 +6794,9 @@ namespace OutlookAI.Core.Services
             return map;
         }
 
-        private StoreIndexMap? BuildStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs, out bool listingFailed)
+        private StoreIndexMap? BuildStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs, out string? noMapBecause)
         {
-            listingFailed = false;
+            noMapBecause = null;
             IReadOnlyList<ComStoreDetail>? stores;
             try
             {
@@ -7056,12 +6808,11 @@ namespace OutlookAI.Core.Services
             {
                 // Outlook did not answer. The stores it listed last are still the right input: a
                 // store's id and own name do not change while it stays attached, so the name-and-hash
-                // rule (Q113 (a)) holds for them with Outlook closed or wedged - which is exactly when
-                // an index-only search leans on it. Never listed since this server started: no map,
-                // and no store's kind is known.
+                // rule (Q113 (a)) holds for them with Outlook closed or wedged.
                 stores = LastKnownStoreDetails();
                 if (stores == null)
                 {
+                    noMapBecause = "Outlook gave no list of its mailboxes";
                     return null;
                 }
             }
@@ -7086,6 +6837,14 @@ namespace OutlookAI.Core.Services
                         profile = _lastProfileName;
                     }
                 }
+
+                // Without it the hash of an Exchange mailbox is not known, and the map would say for minutes that the index
+                // does not hold one it holds.
+                if (string.IsNullOrEmpty(profile))
+                {
+                    noMapBecause = "Outlook did not say which profile it runs with, and where the index files an Exchange mailbox cannot be told without it";
+                    return null;
+                }
             }
 
             IReadOnlyList<StoreScopeInfo> roots;
@@ -7095,13 +6854,11 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                listingFailed = true;
+                noMapBecause = "the index did not give its list of mailboxes";
                 return null;
             }
 
-            // Nothing listed: an index Outlook has never pushed to. No map is built and the name rule
-            // stays - and it cannot match a store by name either then, because the names it looks
-            // up come from the same index, which holds no store under this user.
+            // Nothing listed: an index Outlook has never pushed to, which holds no store of this user.
             if (roots.Count == 0)
             {
                 return null;
@@ -7110,7 +6867,8 @@ namespace OutlookAI.Core.Services
             // A second view of an indexed mailbox (decision 207 (b)) is matched as one: it claims nothing.
             int[] keptEntryOf = StoreTwins.KeptEntryOf(stores);
             return StoreIndexMatcher.Match(
-                stores.Select((d, i) => ToIndexIdentity(d, profile, keptEntryOf[i] >= 0 ? stores[keptEntryOf[i]].DisplayName : null)).ToList(),
+                stores.Select((d, i) => ToIndexIdentity(
+                    d, profile, keptEntryOf[i] >= 0 ? stores[keptEntryOf[i]].DisplayName : null, SharedNamesOf(d, stores))).ToList(),
                 roots);
         }
 
@@ -7141,13 +6899,13 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// A store's hash candidates, from the inputs Microsoft documents
         /// (<see cref="StoreHash.Candidates"/>): its StoreID for every store, and for an Exchange
-        /// store also its mapping signature - from the store object, and from the profile section
-        /// Outlook keeps the account's copy in - and its offline-store path. The file path rides
-        /// along because a <c>.pst</c> is what makes the hash authoritative.
+        /// store, or one whose kind would not read, also its mapping signature - from the store object, and from the profile
+        /// section Outlook keeps the account's copy in - and its offline-store path.
         /// </summary>
-        internal static StoreIndexIdentity ToIndexIdentity(ComStoreDetail detail, string? profileName, string? secondViewOf = null)
+        internal static StoreIndexIdentity ToIndexIdentity(
+            ComStoreDetail detail, string? profileName, string? secondViewOf = null, IReadOnlyList<string>? sharedNames = null)
         {
-            bool exchange = detail.ExchangeStoreType.HasValue && detail.ExchangeStoreType.Value != 3;
+            bool exchange = detail.ExchangeStoreType != 3;
             string? profileSignature = exchange && detail.ExchangeProfileSectionHex != null
                 ? OutlookProfileSections.TryReadMappingSignatureHex(profileName, detail.ExchangeProfileSectionHex)
                 : null;
@@ -7166,205 +6924,43 @@ namespace OutlookAI.Core.Services
                 detail.OwnName,
                 detail.StoreId,
                 StoreIdOf(detail),
-                secondViewOf);
-        }
-
-        /// <summary>What the store map decides for a store NAME (<see cref="DecideStoreName"/>).</summary>
-        private enum StoreNameDecision
-        {
-            /// <summary>
-            /// The name rule, exactly as before the store map: no map could be built, the name is not
-            /// a store of this profile, or the store is in the one open exception (Exchange, Q113 (b))
-            /// or a delegate.
-            /// </summary>
-            NameRule,
-
-            /// <summary>Tied to its own index store: by name and hash (Q113 (a)), or - Exchange - by its hash.</summary>
-            Tied,
-
-            /// <summary>
-            /// A store matched by name and hash that no index store is: the index tier is skipped, never
-            /// widened, and never scoped to a store of the same name.
-            /// </summary>
-            NotIndexed,
-
-            /// <summary>
-            /// The index cannot attribute this store's mail (two stores share its name and hash), the name
-            /// picks out several stores of the profile, or the index's store list could not be read for a
-            /// store that may only be matched by name and hash: refused, with the reason.
-            /// </summary>
-            Refused,
+                secondViewOf,
+                sharedNames);
         }
 
         /// <summary>
-        /// The store map's decision for the store a caller NAMED (Q113 (a)): its own index store, not
-        /// indexed, refused - or the name rule, which is reached only where the rule cannot apply (no
-        /// map, a name the profile does not have) or by THE ONE OPEN EXCEPTION, an Exchange store
-        /// (<see cref="StoreIndexIdentity.InExchangeException"/>). A store matched by name and hash
-        /// never falls back to its name alone.
+        /// The names a mailbox has in the index below an account that opened it: its own for a shared mailbox, and for an account
+        /// the profile lists as a shared mailbox as well the name it has there. Pure.
         /// </summary>
-        private (StoreNameDecision Decision, StoreScopeInfo? Root, string? Refusal) DecideStoreName(
-            string displayName, int? commandTimeoutSeconds)
+        internal static IReadOnlyList<string> SharedNamesOf(ComStoreDetail store, IReadOnlyList<ComStoreDetail> stores)
         {
-            StoreIndexMap? map = TryGetStoreIndexMap(commandTimeoutSeconds);
-            if (map == null)
-            {
-                // No map. When the index's store list could not be READ, a store Outlook lists as not
-                // Exchange cannot be located: refused, never looked up by name. Otherwise - the index
-                // lists no store at all, or Outlook has never answered so no store's kind is known -
-                // the name rule runs as before.
-                return StoreIndexListingFailed() && IsKnownNonExchangeStore(displayName)
-                    ? (StoreNameDecision.Refused, null, DescribeUnreadableStoreList(displayName))
-                    : (StoreNameDecision.NameRule, null, null);
-            }
-
-            IReadOnlyList<StoreIndexMatch> named = map.StoresNamed(displayName);
-            if (named.Count == 0)
-            {
-                // Not a store of this profile by that name: the name rule decides, as before - it
-                // finds an index store of that own name (another profile's, a rename's leftover), or
-                // refuses with what the profile has.
-                return (StoreNameDecision.NameRule, null, null);
-            }
-
-            if (named.Count > 1)
-            {
-                // Several stores of this profile share the name, so it cannot say which is meant.
-                // Exchange stores alone keep the name rule (the open exception); any other store
-                // among them is refused rather than picked.
-                return named.All(m => m.Store.InExchangeException || m.Kind == StoreIndexMatchKind.Delegate || m.Kind == StoreIndexMatchKind.SecondView)
-                    ? (StoreNameDecision.NameRule, null, null)
-                    : (StoreNameDecision.Refused, null, DescribeSharedStoreName(displayName, named));
-            }
-
-            return DecideStoreMatch(named[0]);
+            return (store.ExchangeStoreType == 1 ? new[] { store.DisplayName } : Array.Empty<string>())
+                .Concat(stores
+                    .Where(other => !ReferenceEquals(other, store) && other.ExchangeStoreType == 1 && StoreTwins.SameMailbox(store, other))
+                    .Select(other => other.DisplayName))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
-        /// <summary>
-        /// The decision the store map's match for one store makes, whether the store was found by its
-        /// name (<see cref="DecideStoreName"/>) or by its identity (<c>DecideStore</c>): tied to its own
-        /// index store, not indexed, refused - or the name rule, for the open exception (Exchange) and a
-        /// delegate. The two kept a copy each until the code-sharing refactor's stage S6.
-        /// </summary>
-        private static (StoreNameDecision Decision, StoreScopeInfo? Root, string? Refusal) DecideStoreMatch(StoreIndexMatch match)
-        {
-            switch (match.Kind)
-            {
-                case StoreIndexMatchKind.NameAndHash:
-                case StoreIndexMatchKind.StoreHash:
-                    return (StoreNameDecision.Tied, match.Root, null);
-                case StoreIndexMatchKind.None:
-                    return (StoreNameDecision.NotIndexed, null, null);
-                case StoreIndexMatchKind.Ambiguous:
-                    return (StoreNameDecision.Refused, null, DescribeUnmatchableStore(match));
-                default:
-                    // NameRule (the open exception, Exchange) and Delegate: as before.
-                    return (StoreNameDecision.NameRule, null, null);
-            }
-        }
-
-        /// <summary>Whether the index's list of stores could not be read the last time it was asked for.</summary>
-        private bool StoreIndexListingFailed()
+        /// <summary>Why there is no store map although the index may hold mailboxes; null when it holds none of this user.</summary>
+        private string? NoStoreIndexMapBecause()
         {
             lock (_catalogLock)
             {
-                return _storeIndexListingFailed;
+                return _noStoreIndexMapBecause;
             }
-        }
-
-        /// <summary>Whether the last store list Outlook gave holds a store of this name that it reports as not Exchange.</summary>
-        private bool IsKnownNonExchangeStore(string displayName)
-        {
-            IReadOnlyList<ComStoreDetail>? known = LastKnownStoreDetails();
-            return known != null && known.Any(d => d.ExchangeStoreType == 3
-                && string.Equals(d.DisplayName, displayName, StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>The refusal for a store the index cannot tell apart from another (<see cref="StoreIndexMatchKind.Ambiguous"/>).</summary>
-        internal static string DescribeUnmatchableStore(StoreIndexMatch match)
-        {
-            if (match == null)
-            {
-                throw new ArgumentNullException(nameof(match));
-            }
-
-            return "Store '" + match.Store.DisplayName + "' cannot be searched through the local index: "
-                + (match.Note ?? "the index cannot tell its mail apart from another store's")
-                + ". A store is matched to the index by its own name AND hash together, never by a guess, so this "
-                + "search is refused rather than answered with mail that may be another store's. Rename one of the "
-                + "stores in Outlook (File > Account Settings > Data Files > Settings) so the index files it apart; "
-                + "outlook_health shows the match for every store.";
-        }
-
-        /// <summary>The refusal for a store name several stores of the profile share, one of them matched by name and hash.</summary>
-        internal static string DescribeSharedStoreName(string displayName, IReadOnlyList<StoreIndexMatch> named)
-        {
-            if (named == null)
-            {
-                throw new ArgumentNullException(nameof(named));
-            }
-
-            return named.Count.ToString(CultureInfo.InvariantCulture) + " stores in this Outlook profile are named '"
-                + displayName + "', so a search scoped by that name cannot say which one is meant, and it is refused "
-                + "rather than answered from one of them at random. Rename one of them in Outlook (File > Account "
-                + "Settings > Data Files > Settings), or search without store; outlook_health lists each store and "
-                + "the index store it is matched to.";
-        }
-
-        /// <summary>The refusal for a non-Exchange store while the index's list of stores cannot be read.</summary>
-        private static string DescribeUnreadableStoreList(string displayName)
-        {
-            return "The search index's list of stores could not be read just now, so store '" + displayName
-                + "' cannot be located in it: a store that is not Exchange is matched to the index by its own name "
-                + "and hash together, never by its name alone. Retry in a minute; outlook_health shows the index's "
-                + "state.";
         }
 
         /// <summary>
-        /// The index scopes whose frontiers set an unscoped search's per-store sweep windows, each with
-        /// the entry id of the store it is for. With a map: a tied store by its own index store; a store
-        /// the index does not hold, or whose mail it cannot attribute, by nothing, so it keeps the widest
-        /// window rather than another store's clock; and the name rule's stores (the Exchange exception,
-        /// delegates) by the index stores of their name. Without a map, every open store by the index
-        /// stores of its name, and one whose index name differs keeps the widest window. Two stores of
-        /// one name that only their name ties then have each other's place too, and the earlier of the
-        /// two frontiers, which over-covers.
+        /// The index scopes whose newest mail sets from when on an unscoped search reads a store from Outlook, each with the
+        /// entry id of the store it is for: every store tied to a place of its own. Any other keeps the widest window rather
+        /// than another store's clock. Pure.
         /// </summary>
-        private IEnumerable<(string StoreEntryId, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
+        private static IEnumerable<(string StoreEntryId, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
         {
-            var scopes = new List<(string StoreEntryId, string Prefix)>();
-            var byName = new List<(string? EntryId, string Name)>();
-            if (map == null)
-            {
-                byName.AddRange((LastKnownStoreDetails() ?? Array.Empty<ComStoreDetail>()).Select(d => ((string?)d.StoreId, d.DisplayName)));
-            }
-
-            foreach (StoreIndexMatch m in map?.Stores ?? Array.Empty<StoreIndexMatch>())
-            {
-                if ((m.Kind == StoreIndexMatchKind.NameAndHash || m.Kind == StoreIndexMatchKind.StoreHash) && m.Root != null)
-                {
-                    if (!string.IsNullOrEmpty(m.Store.StoreEntryId))
-                    {
-                        scopes.Add((m.Store.StoreEntryId!, m.Root.StorePrefix));
-                    }
-                }
-                else if (m.Kind == StoreIndexMatchKind.NameRule || m.Kind == StoreIndexMatchKind.Delegate)
-                {
-                    byName.Add((m.Store.StoreEntryId, m.Store.DisplayName));
-                }
-            }
-
-            if (byName.Count > 0)
-            {
-                IReadOnlyList<StoreScopeInfo> indexStores = map == null ? GetCatalog(SearchIndexTimeoutSeconds) : IndexStoresOf(map);
-                scopes.AddRange(byName
-                    .Where(s => !string.IsNullOrEmpty(s.EntryId))
-                    .SelectMany(s => indexStores
-                        .Where(i => string.Equals(i.StoreDisplayName, s.Name, StringComparison.OrdinalIgnoreCase))
-                        .Select(i => (s.EntryId!, i.StorePrefix))));
-            }
-
-            return scopes;
+            return (map?.Stores ?? Array.Empty<StoreIndexMatch>())
+                .Where(m => m.Root != null && !string.IsNullOrEmpty(m.Store.StoreEntryId))
+                .Select(m => (m.Store.StoreEntryId!, m.Root!.StorePrefix));
         }
 
         /// <summary>
@@ -7378,7 +6974,7 @@ namespace OutlookAI.Core.Services
         /// <c>%25 %2A %3F</c> - surfaced in results under a name no tool accepts, its hits could
         /// not be opened, and the freshness sweep's copy of the same mail was never recognised as
         /// a duplicate. Only a map already built or cheap to build is used; without one the
-        /// hits keep the index's names, exactly as before.
+        /// hits keep the index's names.
         /// </para>
         /// </summary>
         private void UseOutlookStoreNames(IReadOnlyList<IndexHit> hits)
@@ -7412,9 +7008,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// How long a store map that could not be built - Outlook never having answered, the index
-        /// not listing - is not asked for again: callers take <see cref="DecideStoreName"/>'s no-map
-        /// answer meanwhile, and a wedged Outlook or a saturated indexer costs one attempt a minute,
-        /// not one per call.
+        /// not listing - is not asked for again by a caller that can do without: a wedged Outlook or a saturated indexer
+        /// costs one attempt a minute, not one per call.
         /// </summary>
         private static readonly TimeSpan StoreIndexMapRetryInterval = TimeSpan.FromSeconds(60);
 
