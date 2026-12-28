@@ -37,7 +37,8 @@ namespace OutlookAI.Core.SearchCheck
         internal IReadOnlyCollection<string> LeftoverUrls { get; set; } = Array.Empty<string>();
 
         /// <summary>
-        /// The folders, by Outlook's id, of which the index holds every mail by itself, without what the new-mail check read.
+        /// The folders, by Outlook's id, of which the index holds every mail by itself, without what the new-mail check read. That
+        /// goes by numbers, so it says nothing of one mail that has just come in: another can have gone meanwhile.
         /// </summary>
         internal IReadOnlyCollection<string> HeldWhole { get; set; } = Array.Empty<string>();
 

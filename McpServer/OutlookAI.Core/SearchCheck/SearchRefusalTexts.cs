@@ -274,6 +274,16 @@ namespace OutlookAI.Core.SearchCheck
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";
 
+        /// <summary>
+        /// What a search of whole mailboxes says of what stands in "Sync Issues", one sentence for all of <paramref name="mailboxes"/>.
+        /// <paramref name="folder"/> is the folder's name in the first of them.
+        /// </summary>
+        internal static string SyncIssuesNotSearched(string folder, IReadOnlyList<string> mailboxes, long items)
+        {
+            return "Not searched: " + Count(items, "item") + " in " + Quote(folder) + " of " + NamesOf(mailboxes, "and")
+                + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
+        }
+
         /// <summary>How many mails searches leave out in a mailbox's <see cref="NotSearchableFolder"/>.</summary>
         internal static string StandingApart(string mailbox, long mails)
         {
@@ -377,7 +387,7 @@ namespace OutlookAI.Core.SearchCheck
                         + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + "."
                         + FiledAsOne(refusal);
                     break;
-                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
+                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done || worst.FolderMissing == 0:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
                     what = "mail in " + AllFolders(refusal, "or") + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet."
@@ -554,7 +564,9 @@ namespace OutlookAI.Core.SearchCheck
             refusal.FolderId = about?.FolderId;
             refusal.Folders = folders.Count > 1 ? folders : null;
             refusal.InOutlook = folder.InOutlook;
-            refusal.InIndex = folder.InOutlook - standing.FolderMissing;
+
+            // Where no mail is missing it is the index's own number that does not come out. Two equal ones would say that nothing is wrong.
+            refusal.InIndex = standing.FolderMissing > 0 ? folder.InOutlook - standing.FolderMissing : folder.ReadWhole ? folder.InIndex : folder.Held;
         }
 
         /// <summary>Of the folders the refusal is about those these mails stand in, by path; the one it names when that is not known.</summary>

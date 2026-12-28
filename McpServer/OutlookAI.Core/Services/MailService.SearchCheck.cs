@@ -353,8 +353,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Names the mails of one folder that the index does not hold. It reads the folder's whole table from Outlook
-        /// and the folder's whole list from the index: a search does that only where its numbers leave open whether a mail
-        /// is missing, and remembers what it found.
+        /// and the folder's whole list from the index, before and after: a search does that only where its numbers leave open
+        /// whether a mail is missing, and remembers what it found.
         /// </summary>
         public MissingMailsView FindMissingMails(string folderId)
         {
@@ -399,23 +399,24 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The same for a folder that was already found in both: <paramref name="indexPath"/> in the index, and in Outlook
         /// every folder the index files there. <paramref name="beforeStep"/> is called before each page, and ends the look by throwing.
+        /// A mail neither list of the index holds can be one that came and went while the folder was read, so Outlook's table is read
+        /// once more then, and only what still stands there is missing.
         /// </summary>
         private MissingMailsView FindMissingMails(
             MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action? beforeStep = null)
         {
-            List<ComFolderRow> mails = new List<ComFolderRow>();
-            var folderOf = new Dictionary<ComFolderRow, string>();
-            foreach (string folderEntryId in folderEntryIds)
-            {
-                foreach (ComFolderRow mail in ReadMails(folderEntryId, storeEntryId, beforeStep))
-                {
-                    mails.Add(mail);
-                    folderOf[mail] = folderEntryId;
-                }
-            }
-
+            List<(ComFolderRow Mail, string Folder)> ReadAll() => folderEntryIds
+                .SelectMany(folder => ReadMails(folder, storeEntryId, beforeStep).Select(mail => (mail, folder)))
+                .ToList();
+            IReadOnlyList<IndexFolderRow> before = ReadIndexFolder(mailbox.IndexStore!, indexPath);
+            List<(ComFolderRow Mail, string Folder)> read = ReadAll();
+            List<ComFolderRow> mails = read.Select(r => r.Mail).ToList();
+            Dictionary<ComFolderRow, string> folderOf = read.ToDictionary(r => r.Mail, r => r.Folder);
             IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath);
-            MissingMailsResult pairs = MissingMails.Pair(mails, entries);
+            MissingMailsResult pairs = MissingMails.Pair(mails, before, entries);
+            HashSet<string>? there = pairs.Missing.Count == 0
+                ? null
+                : new HashSet<string>(ReadAll().Select(r => r.Mail.EntryId), StringComparer.OrdinalIgnoreCase);
             MissingMailView Describe(ComFolderRow mail) => DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath));
             return new MissingMailsView
             {
@@ -423,7 +424,7 @@ namespace OutlookAI.Core.Services
                 Store = mailbox.Name,
                 InOutlook = mails.Count,
                 InIndex = entries.Count,
-                Missing = pairs.Missing.Select(Describe).ToList(),
+                Missing = pairs.Missing.Where(m => there!.Contains(m.EntryId)).Select(Describe).ToList(),
                 IndexedAsTheyWere = pairs.IndexedAsItWas.Select(Describe).ToList(),
                 Leftovers = pairs.Leftovers,
                 LeftoverEntries = pairs.LeftoverEntries,
@@ -431,9 +432,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Every item the index holds of one folder.</summary>
-        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath)
+        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, DateTime? receivedFromUtc = null)
         {
-            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds);
+            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds, receivedFromUtc);
         }
 
         /// <summary>A folder's path as the index writes it: below the name of the place its mail is filed under.</summary>
@@ -442,13 +443,18 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Every mail of one folder as Outlook's table shows it, each once. A mail that comes in or goes between two pages
         /// shifts the rows, and then one is read twice or not at all; so a page begins with the last row of the one before
-        /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too,
-        /// the answer can lack a mail, but it never holds one twice: that would make a mail look missing that is not.
+        /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too, this
+        /// throws: a mail that was passed over would make its entry in the index look like one of a mail that is gone.
         /// </summary>
         private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId, Action? beforeStep)
         {
             IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, beforeStep, out bool shifted);
-            return shifted ? ReadPages(folderEntryId, storeEntryId, beforeStep, out _) : mails;
+            if (shifted)
+            {
+                mails = ReadPages(folderEntryId, storeEntryId, beforeStep, out shifted);
+            }
+
+            return shifted ? throw new InvalidOperationException("Mail came in or went there each time the list was read.") : mails;
         }
 
         private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, Action? beforeStep, out bool shifted)
@@ -737,6 +743,10 @@ namespace OutlookAI.Core.Services
                 return looked;
             }
 
+            OutlookFolderCount Place(ComFolderCount f, bool fromTheTop) => new OutlookFolderCount(
+                fromTheTop || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
+                isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues,
+                isOutbox: f.IsOutbox || (f.Path.Length == 0 && folder?.RefusedAsTarget == SpecialFolderGuards.TargetIsOutbox));
             static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && !f.IsOutbox && f.Items != 0);
             try
             {
@@ -746,12 +756,7 @@ namespace OutlookAI.Core.Services
                 {
                     bool whole = mailbox.WholeMailbox || mailbox.FiledAs != null || listedTwice;
                     read = Read(whole, untilMail: false);
-                    List<OutlookFolderCount> all = read.Folders
-                        .Select(f => new OutlookFolderCount(
-                            whole || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
-                            isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues,
-                            isOutbox: f.IsOutbox || (f.Path.Length == 0 && folder?.RefusedAsTarget == SpecialFolderGuards.TargetIsOutbox)))
-                        .ToList();
+                    List<OutlookFolderCount> all = read.Folders.Select(f => Place(f, whole)).ToList();
                     if (mailbox.WholeMailbox)
                     {
                         var ofTheUser = new HashSet<string>(all.Where(f => !f.IsSyncIssues).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
@@ -782,6 +787,7 @@ namespace OutlookAI.Core.Services
                 {
                     read = LookForMail(mailbox.WholeMailbox);
                     facts.HoldsMail = read.MailFound;
+                    mailbox.SyncIssues = read.Folders.Where(f => mailbox.WholeMailbox && f.IsSyncIssues).Select(f => Place(f, fromTheTop: true)).ToList();
                 }
 
                 mailbox.FoldersNotReadBecause = NotReadBecause(read, mailbox, counts);

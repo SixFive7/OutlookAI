@@ -206,11 +206,13 @@ public static partial class OutlookTools
         + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, which "
         + "shows the user a list in Outlook, does take them. Omit query to filter only by from / to, date and flags.\n\n"
         + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
-        + "answer is complete, an empty one too. Mail that came in just now is read from Outlook, which is started when "
+        + "answer misses no mail, an empty one too. It counts mails and does not check their words: a word Windows Search "
+        + "did not read, in an attachment for one, is not found. Mail that came in just now is read from Outlook, which is started when "
         + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
         + "it names is started only after the user's yes, or when they told you up front.\n\n"
         + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Mails in a mailbox's folder "
-        + "'Not searchable' are left out too, because Windows Search cannot read them; advice says how many.\n\n"
+        + "'Not searchable' are left out too, because Windows Search cannot read them, and so is Outlook's own 'Sync Issues' "
+        + "unless folder_id names it; advice says how many.\n\n"
         + "RESULTS: each hit's id feeds read, thread, save_attachment, open_in_outlook, move_mail and "
         + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
     public static async Task<CallToolResult> Search(
@@ -310,7 +312,7 @@ public static partial class OutlookTools
         + "The plain text HIDES layout: to check how a mail actually renders - or to verify a draft you just created with body_html - "
         + "pass include_html=true and inspect the stored HTML. "
         + "Needs Outlook (starts it if allowed). First read of an index hit locates the item (up to a few seconds); repeats are cached. "
-        + "Works on any EntryID, including a draft you just created (drafts are not in the search index; pass the draft's entryId directly).")]
+        + "Works on any EntryID, including a draft you just created: pass the entryId the draft tool returned.")]
     public static async Task<CallToolResult> Read(
         [Description("Hit id (e.g. h12) or full EntryID hex.")] string id,
         [Description("Body window size in characters (default 20000; 0 = metadata only). bodyTruncated=true means more body exists beyond the window; bodyTotalChars is the full size.")] int max_body_chars = MailService.BodyCharsDefault,

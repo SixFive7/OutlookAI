@@ -84,8 +84,8 @@ public sealed class SearchCheckTests
             if (sql.Contains("System.DateModified", StringComparison.Ordinal))
             {
                 RowsAskedOf = sql;
-                return Rows.Select(r => IndexRows.Columns(
-                    ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
+                return Rows.Select((r, i) => IndexRows.Columns(
+                    ("SYSTEM.ITEMURL", "mapi16:/row" + i), ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
             }
 
             return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
@@ -1119,7 +1119,6 @@ public sealed class SearchCheckTests
     [Trait("TimeZone", "Machine")]
     [InlineData(1, 6)]
     [InlineData(2, 7)]
-    [InlineData(int.MaxValue, 8)]
     public void AFolderThatShiftsBetweenTwoPages_IsReadAgainOnce_AndNoMailIsEverNamedForBeingReadTwice(int shifts, int calls)
     {
         // Two equal mails need two entries in the index, so a mail that was read twice would be named as missing.
@@ -1145,6 +1144,46 @@ public sealed class SearchCheckTests
         Assert.Empty(found.Missing);
         Assert.Equal((4, 4, 0), (found.InOutlook, found.InIndex, found.Leftovers));
         Assert.Equal((2, calls), (asked.Count(s => s == 0), asked.Count));
+    }
+
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMailThatGoesBetweenTwoPages_HidesNoOther_AndAFolderThatNeverStandsStillIsNotCompared(bool standsStill)
+    {
+        // The first mail goes once the first page was read, and every row after it moves one place up.
+        ComFolderRow Of(string id) => new(id, "Mail " + id, "IPM.Note", 100, Noon, Noon);
+        List<ComFolderRow> mails = Enumerable.Range(1, 12).Select(i => Of(i.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        CountedIndex index = TwoIndexedFiles();
+        index.Rows.AddRange(mails.Select(m => (m.Subject!, 100L)));
+        int gone = 0;
+        using MailService service = Service(
+            Session(
+                new[] { DataFile(Mail) }, new Dictionary<string, StandInFolder[]> { [DataFileId(Mail)] = new[] { Folder(Mail, "Inbox", 12) } },
+                page: (_, skip) =>
+                {
+                    if (skip > 0 && (gone == 0 || !standsStill))
+                    {
+                        mails.RemoveAt(0);
+                        gone++;
+                    }
+
+                    return Page(mails.ToArray(), skip);
+                }),
+            index, new FakeWindowsSearch(Idle()));
+
+        if (standsStill)
+        {
+            MissingMailsView found = service.FindMissingMails(TestFolders.FolderId(Mail, "Inbox"));
+            Assert.Empty(found.Missing);
+            Assert.Equal((11, "Mail 1"), (found.InOutlook, Assert.Single(found.LeftoverEntries).Subject));
+        }
+        else
+        {
+            // Read twice, and mail went each time: an entry whose mail was passed over would look like one that is left over.
+            Assert.Contains("each time", Assert.Throws<InvalidOperationException>(() => service.FindMissingMails(TestFolders.FolderId(Mail, "Inbox"))).Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

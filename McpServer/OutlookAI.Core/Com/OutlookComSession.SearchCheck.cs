@@ -222,7 +222,7 @@ namespace OutlookAI.Core.Com
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
                         ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId);
-                        syncIssues = SpecialFolders.SyncIssuesEntryIds(special);
+                        syncIssues = LeftOutOfAWholeMailbox(special);
                         SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }
                     else
@@ -244,6 +244,13 @@ namespace OutlookAI.Core.Com
                 }
             });
         }
+
+        /// <summary>
+        /// STA-side: the folders a search of a whole mailbox leaves out, by entry id: "Sync Issues", with Outlook's logs and copies
+        /// of conflicts. This is the one place where that is decided. The query, the check of new mail, the count and the pairing
+        /// go by what is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take it in like any folder.
+        /// </summary>
+        private static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(ISpecialFolderStore store) => SpecialFolders.SyncIssuesEntryIds(store);
 
         /// <summary>
         /// STA-side: the count from a folder that is open, itself included when <paramref name="ownEntryId"/> names it and

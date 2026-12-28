@@ -521,14 +521,15 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Statement listing the items of ONE folder, by its whole folder path, with what pairs a mail with
-        /// Outlook's own row of it: arrival time, size, subject and last change (question 260). It is asked only by
-        /// the lookup that names a folder's missing mails.
+        /// Outlook's own row of it: arrival time, size, subject and last change (question 260). With
+        /// <paramref name="receivedFromUtc"/> only what arrived from then on.
         /// </summary>
-        public static string BuildFolderRows(string scope, string folderPath)
+        public static string BuildFolderRows(string scope, string folderPath, DateTime? receivedFromUtc = null)
         {
             return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
                 + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath }).Sql
-                + " AND " + MessageClassPresent;
+                + " AND " + MessageClassPresent
+                + (receivedFromUtc == null ? string.Empty : " AND " + DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(receivedFromUtc.Value) + "'");
         }
 
         /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>
