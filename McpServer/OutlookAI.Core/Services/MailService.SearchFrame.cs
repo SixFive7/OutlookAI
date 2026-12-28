@@ -239,7 +239,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 newMail?.LeaveOut(SyncIssuesOf(asked));
-                DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut, byWords: (query?.Words ?? query?.Sender ?? query?.Recipient) != null);
+                DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut);
                 HashSet<string> alsoInTheIndex = AlsoInTheIndex(newMail, asked);
                 RefuseWhatIsInDoubt(newMail, alsoInTheIndex, drafts, leftOut);
                 if (query == null)
@@ -410,16 +410,16 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Settles which drafts the index answers for. A draft it holds exactly as it is, by subject, size and last change, was searched
-        /// there, and the index finds more by a word than the check does: other forms of it, and the text of attachments. So every
-        /// Drafts folder is gone over when the search is <paramref name="byWords"/>, and without words only one with a draft in doubt. A
-        /// draft in doubt that the index does not hold so is opened. What is left, a draft to more people than
+        /// there, and with the text of its attachments, which Outlook does not give. So a Drafts folder is gone over when it has a draft in
+        /// doubt, or one whose attachment a word may stand in (<see cref="NewMailCheck.WithAttachments"/>). A draft in doubt that the
+        /// index does not hold so is opened. What is left, a draft to more people than
         /// are read among it, stays in doubt until Windows Search has been idle for longer than it takes to hear of a change. From
         /// then on the index has them as well as it ever will: the search goes for these drafts by what it has and says so, and
         /// refuses for one it has nothing of. Where Outlook did not give Drafts, all of them go by what the index has, and the answer says
         /// so. A mail in the Outbox is never opened, because that can stop it from being sent, and never refused for: the answer says what
         /// of it was searched.
         /// </summary>
-        private DraftsSettled SettleDrafts(NewMailCheck? newMail, SearchStanding standing, LeftOutHere leftOut, bool byWords)
+        private DraftsSettled SettleDrafts(NewMailCheck? newMail, SearchStanding standing, LeftOutHere leftOut)
         {
             DraftsSettled settled = new DraftsSettled();
             List<string> notRead = standing.Mailboxes
@@ -438,11 +438,10 @@ namespace OutlookAI.Core.Services
                 .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase)
                 .ToList())
             {
-                List<ComMailBrief> doubtful = newMail!.Doubtful
-                    .Where(m => string.Equals(m.FolderEntryId, inFolder.Key, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
+                bool StandsHere(ComMailBrief mail) => string.Equals(mail.FolderEntryId, inFolder.Key, StringComparison.OrdinalIgnoreCase);
+                List<ComMailBrief> doubtful = newMail!.Doubtful.Where(StandsHere).ToList();
                 MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
-                if ((doubtful.Count == 0 && !byWords) || mailbox?.Compared.Mailbox.IndexStore == null)
+                if ((doubtful.Count == 0 && !newMail.WithAttachments.Any(StandsHere)) || mailbox?.Compared.Mailbox.IndexStore == null)
                 {
                     continue;
                 }
