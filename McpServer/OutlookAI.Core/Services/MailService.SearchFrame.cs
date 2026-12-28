@@ -454,7 +454,7 @@ namespace OutlookAI.Core.Services
                     .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, ToUtc(m.ReceivedTime)))
                     .ToList();
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
-                    "the index's list of the mails in '" + folder.Path + "'", () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath));
+                    "the index's list of the mails in '" + folder.Path + "'", () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, folder.Held));
                 IReadOnlyDictionary<string, string> held = MissingMails.Unchanged(mails, entries);
                 void GoByTheIndex(IEnumerable<string> entryIds, IEnumerable<string> urls)
                 {
@@ -549,7 +549,7 @@ namespace OutlookAI.Core.Services
                 DateTime? from = mails.Any(m => m.ReceivedUtc == null) ? (DateTime?)null : mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the new mails in '" + folder.Path + "'",
-                    () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, from));
+                    () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, folder.Held, from));
                 held.UnionWith(mails.Select(m => m.EntryId));
                 held.ExceptWith(MissingMails.Pair(mails, entries).Missing.Select(m => m.EntryId));
             }

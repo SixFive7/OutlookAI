@@ -121,6 +121,66 @@ public sealed class FolderLookTests
         Assert.Equal(new[] { "Damaged offer", "Damaged invoice" }.Select(s => AddressOf(inbox, inbox.InOutlook.Single(m => m.Subject == s))), world.ReadAgain);
     }
 
+    /// <summary>
+    /// The index follows a move in 8 to 17 seconds, and until then a large folder with entries that are known to be left over is one mail
+    /// short. Its list took a minute to read (2026-12-28), so no search asks for that while somebody waits.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMailThatWasJustMovedIntoALargeFolder_MakesNobodyReadTheListOfTheIndex(bool working)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Leftover(inbox, "a mail that is gone");
+        world.Windows = working ? Working() : Idle();
+        using MailService service = Server(world, out Queue<Action> beside, most: 5);
+        Refused(service);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Refused(service);
+        beside.Dequeue()();
+        Assert.Empty(service.Search(Request()).Hits);
+        int lists = world.Times("entries");
+
+        Mail moved = world.Put(inbox, "a mail that was just moved here", Noon.AddDays(-9));
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += TimeSpan.FromSeconds(8);
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Index(inbox, moved);
+        Assert.Empty(service.Search(Request()).Hits);
+        Assert.Equal((lists, 0), (world.Times("entries"), beside.Count));
+
+        // Windows Search drops the entry that was left over: that shows as one too few as well, and a look beside the searches settles it.
+        inbox.InIndex.RemoveAll(m => m.Subject == "a mail that is gone");
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal(("beingLookedAt", lists), (Refused(service).Refusal.Reason, world.Times("entries")));
+        beside.Dequeue()();
+        Assert.Empty(service.Search(Request()).Hits);
+    }
+
+    [Theory]
+    [InlineData(0, 60)]
+    [InlineData(149, 60)]
+    [InlineData(150, 61)]
+    [InlineData(88_037, 646)]
+    public void TheListOfAFolder_HasLongerTheMoreEntriesItHas(long entries, int seconds)
+    {
+        Assert.Equal(seconds, MailService.SecondsToReadAFolder(entries));
+        Assert.True(MailService.SecondsToReadAFolder(long.MaxValue) > 0);
+    }
+
+    [Fact]
+    public void ALookAtAFolder_GivesTheIndexThatTime()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox, mails: 300);
+        world.Leftover(inbox, "a mail that is gone");
+        world.Windows = Working();
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+        service.FindMissingMails(inbox.Id);
+        Assert.Equal(new int?[] { 62, 62, 62, 62 }, world.SecondsForAFolder);
+    }
+
     [Fact]
     public void ALookThatFails_IsTheReasonOfOneRefusal_AndIsTakenOnceMore()
     {

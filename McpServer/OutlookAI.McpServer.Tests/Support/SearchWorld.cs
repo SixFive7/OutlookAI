@@ -238,6 +238,9 @@ internal sealed class SearchWorld
     /// <summary>Where the index files a mail that stands in this folder.</summary>
     internal static string AddressOf(Folder folder, Mail mail) => Entries.UrlOf(folder, mail);
 
+    /// <summary>How many seconds the index had for each whole list of a folder it was asked for.</summary>
+    internal List<int?> SecondsForAFolder { get; } = new();
+
     /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
     internal FakeProfile Profile { get; } = new();
 
@@ -755,6 +758,7 @@ internal sealed class SearchWorld
             if (sql.Contains("System.DateModified", StringComparison.Ordinal))
             {
                 _world.Step("entries");
+                _world.SecondsForAFolder.Add(commandTimeoutSeconds);
                 return Held(scope, sql).Select(e => Row(
                     ("System.ItemUrl", UrlOf(e.Folder, e.Mail)), ("System.Subject", e.Mail.Subject), ("System.Size", (decimal)e.Mail.Size),
                     ("System.Message.DateReceived", e.Mail.CameInUtc), ("System.DateModified", e.Mail.ReceivedUtc))).ToList();

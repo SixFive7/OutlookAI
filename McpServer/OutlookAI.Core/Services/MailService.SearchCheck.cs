@@ -441,26 +441,28 @@ namespace OutlookAI.Core.Services
                 together.Add(folder.EntryId);
             }
 
-            return FindMissingMails(mailbox, store.StoreId, joined, indexPath, together);
+            return FindMissingMails(mailbox, store.StoreId, joined, indexPath, counts.CountOf(mailbox.IndexStore, indexPath), together);
         }
 
         /// <summary>
         /// The same for a folder that was already found in both: <paramref name="indexPath"/> in the index, and in Outlook
-        /// every folder the index files there. <paramref name="beforeStep"/> is called before each page, and ends the look by throwing.
+        /// every folder the index files there; <paramref name="held"/> is how many entries the index has of it.
+        /// <paramref name="beforeStep"/> is called before each page, and ends the look by throwing.
         /// A mail neither list of the index holds can be one that came and went while the folder was read, so Outlook's table is read
         /// once more then, and only what still stands there is missing.
         /// </summary>
         private MissingMailsView FindMissingMails(
-            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action? beforeStep = null)
+            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, long held, IReadOnlyList<string> folderEntryIds,
+            Action? beforeStep = null)
         {
             List<(ComFolderRow Mail, string Folder)> ReadAll() => folderEntryIds
                 .SelectMany(folder => ReadMails(folder, storeEntryId, beforeStep).Select(mail => (mail, folder)))
                 .ToList();
-            IReadOnlyList<IndexFolderRow> before = ReadIndexFolder(mailbox.IndexStore!, indexPath);
+            IReadOnlyList<IndexFolderRow> before = ReadIndexFolder(mailbox.IndexStore!, indexPath, held);
             List<(ComFolderRow Mail, string Folder)> read = ReadAll();
             List<ComFolderRow> mails = read.Select(r => r.Mail).ToList();
             Dictionary<ComFolderRow, string> folderOf = read.ToDictionary(r => r.Mail, r => r.Folder);
-            IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath);
+            IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath, held);
             MissingMailsResult pairs = MissingMails.Pair(mails, before, entries);
             HashSet<string>? there = pairs.Missing.Count == 0
                 ? null
@@ -482,11 +484,24 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>Every item the index holds of one folder.</summary>
-        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, DateTime? receivedFromUtc = null)
+        /// <summary>
+        /// Every item the index holds of one folder, <paramref name="held"/> by its own count. With
+        /// <paramref name="receivedFromUtc"/> only what came in since, which takes no longer than any other statement.
+        /// </summary>
+        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, long held, DateTime? receivedFromUtc = null)
         {
-            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds, receivedFromUtc);
+            return _index.Value.ReadFolderRows(
+                store.StorePrefix, FolderPathInIndex(store, indexPath), receivedFromUtc == null ? SecondsToReadAFolder(held) : SearchIndexTimeoutSeconds,
+                receivedFromUtc);
         }
+
+        /// <summary>
+        /// How long the index has to give the whole list of a folder: as long as any statement of a search, and beside that ten times what its
+        /// entries take, 0.65 ms each (57 seconds for 88,037, measured 2026-12-28 after a start; 24 the second time).
+        /// </summary>
+        internal static int SecondsToReadAFolder(long held) => SearchIndexTimeoutSeconds + (int)Math.Min(int.MaxValue / 2, held / EntriesASecondAtLeast);
+
+        private const int EntriesASecondAtLeast = 150;
 
         /// <summary>A folder's path as the index writes it: below the name of the place its mail is filed under.</summary>
         private static string FolderPathInIndex(StoreScopeInfo store, string indexPath) => "/" + store.StoreDisplayName + "/" + indexPath;

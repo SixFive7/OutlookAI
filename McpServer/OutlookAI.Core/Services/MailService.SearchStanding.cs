@@ -176,25 +176,28 @@ namespace OutlookAI.Core.Services
             FolderLook? look = _looks.Find(key, now);
             long found = FoundWithout(look, mailbox, folder);
             bool takesIn = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Done;
-            if (takesIn && found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
+            long mails = Math.Max(folder.InOutlook.Value, folder.Held);
+            bool small = scope.Looks == MailByMail.Whole || scope.MailsLookedAt + mails <= MostMailsLookedAt;
+            if (takesIn && small && found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
             {
-                // Windows Search may have dropped entries that were known as left over: then too many are subtracted.
+                // Windows Search may have dropped entries that were known as left over: then too many are subtracted. The list of a large
+                // folder takes up to a minute, and it is a mail that was just moved there as a rule: a look beside the search
+                // settles it when it is not.
+                scope.MailsLookedAt += mails;
                 var held = new HashSet<string>(
-                    ReadIndexFolder(mailbox.IndexStore, folder.IndexPath).Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+                    ReadIndexFolder(mailbox.IndexStore, folder.IndexPath, folder.Held).Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
                 look = look.KeepOnly(held);
                 _looks.Remember(key, look, now);
                 found = FoundWithout(look, mailbox, folder);
             }
 
-            // How long the index has held this many too many, whatever the two numbers do and whether Windows Search works or not. Asked
-            // of every folder, so that it ends where the numbers come out.
-            TimeSpan tooMany = _differences.StoodFor("too many\0" + key, 0, Math.Max(0, found - folder.InOutlook.Value), windowsIdle: true, now);
+            // How long the index has held this many too many or too few, whatever the two numbers do and whether Windows Search works or
+            // not. Asked of every folder, so that it ends where the numbers come out.
+            TimeSpan off = _differences.StoodFor("off\0" + key, 0, found - folder.InOutlook.Value, windowsIdle: true, now);
 
             // A mail the check of new mail read itself is found whatever the index holds.
             List<MissingMailView> MissingIn(FolderLook taken) =>
                 taken.Found.Missing.Where(m => scope.NewMail == null || !scope.NewMail.HasRead(m.EntryId)).ToList();
-            long mails = Math.Max(folder.InOutlook.Value, folder.Held);
-            bool small = scope.Looks == MailByMail.Whole || scope.MailsLookedAt + mails <= MostMailsLookedAt;
 
             // Mail comes into a large folder all the time, so a look at it is good for as long as it explains the numbers.
             bool explained = look != null && (small
@@ -220,9 +223,12 @@ namespace OutlookAI.Core.Services
                     _looks.Remember(key, look.NothingMissingAnyMore(), now);
                 }
 
+                // Too few in a large folder with entries known to be left over: Windows Search may have dropped some, also while it works.
+                bool dropped = verdict == SearchVerdict.Behind && !small && !explained && look != null && look.Leftovers.Count > 0;
                 return new SettledFolder(folder, verdict)
                 {
                     Stood = stood,
+                    LookedAtInSeconds = dropped && off >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo() ? LookBeside() : (int?)null,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
                     HeldWhole = heldWhole,
                     LeftoverUrls = UrlsOf(look),
@@ -243,9 +249,9 @@ namespace OutlookAI.Core.Services
             {
                 // After a mail was deleted or moved the index follows in 8 to 17 seconds, which is sooner than a look at all of them. So
                 // none begins before the difference has stood for longer than that, and not for a number that has changed meanwhile.
-                TimeSpan apart = verdict == SearchVerdict.UnreadableMails ? stood : tooMany;
+                TimeSpan apart = verdict == SearchVerdict.UnreadableMails ? stood : off;
                 bool due = apart >= DifferenceWatch.AnnouncementTime;
-                if (due && folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) != folder.InOutlook)
+                if (due && !OutlookStillSaysSo())
                 {
                     due = false;
                     apart = TimeSpan.Zero;
@@ -263,6 +269,7 @@ namespace OutlookAI.Core.Services
                 LookBeside();
             }
 
+            bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) == folder.InOutlook;
             int LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
             FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, numbers, beforeStep);
             List<MissingMailView> missing = MissingIn(look!);
@@ -306,7 +313,8 @@ namespace OutlookAI.Core.Services
             string key, MailboxToJudge mailbox, FolderVerdict folder, int? indexer, TimeSpan stood, Action? beforeStep)
         {
             DateTime taken = SearchCheckClock();
-            MissingMailsView found = FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds, beforeStep);
+            MissingMailsView found = FindMissingMails(
+                mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.Held, folder.FolderEntryIds, beforeStep);
             FolderLook look = new FolderLook(found, taken, indexer, _looks.Find(key, taken), stood);
             _looks.Remember(key, look, SearchCheckClock());
             return look;
