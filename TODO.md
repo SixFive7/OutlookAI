@@ -81,16 +81,6 @@
   in its Deleted Items. Every live run has to end with nothing tagged left. With the next run on the Exchange VM: find out why
   the sweep and the check after it miss an Outbox item that old and a folder inside Deleted Items, fix that with a test, and let
   the tested sweep remove both.
-- [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
-  while landing the licence files (2026-12-21). `Get-UnnoticedPayloadFiles` in
-  `Testbed/host/Publish-AddInPayload.ps1` refuses a program file of another maker that
-  `THIRD-PARTY-NOTICES.txt` does not name by its place in OutlookAI's folder, and reads no version. So a
-  version bump of a bundled package - ModelContextProtocol, Microsoft.Extensions.AI.Abstractions, the
-  Microsoft.Extensions.* packages - builds with the old version still in the list. Only RegisterAI's line
-  is held to its version, by that script's self-test against `$RegisterAiVersion`. Wanted: the build
-  reads each listed package's version from what it restored (`project.assets.json`) and refuses a list
-  that names another.
-
 - [ ] **Decide whether `send` refuses a draft that lies in Deleted Items, which it would send
   today** (found 2026-12-21 by stream T, beside Q257; read in the code, not tried on a guest).
   `send` asks only whether the item reads as sent or submitted (`ReadsSentOrSubmitted` in

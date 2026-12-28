@@ -587,8 +587,11 @@ published under the MIT License and stay under it.
   file, two in all, as the coordinator decided on 2026-12-15. Every build of the installer, the
   release's included, reads the payload first and refuses a program file of another maker, or a
   copied notice, that the notices do not name, so a package that arrives later cannot ship without
-  its licence; a testbed build of an older commit, whose installer carries no notices, skips that
-  check. The build script's self-test holds the RegisterAI release the notices name to the one the
+  its licence. It refuses as well when the notices name another version of a package than the
+  installer carries, in the list or over a licence, and says the file and both versions: which
+  package a file is from is read from what the build restored, by the file's own bytes. A testbed
+  build of an older commit, whose installer carries no notices, skips both checks. The build script's
+  self-test holds the RegisterAI release the notices name to the one the
   installer carries, and `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that
   install the files.
 
