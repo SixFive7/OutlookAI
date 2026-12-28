@@ -253,7 +253,7 @@ public sealed class LiveDraftOnTheWireTests
                 row += " | received: " + string.Join(" ", received.Where(f => f.Key.StartsWith("attachment", StringComparison.Ordinal)).Select(f => f.Value));
             }
 
-            row += left != null && LosesItsSignature(kind, how) ? " | its signature: " + (left.TextHolds(DraftsOnTheWire.SignatureWord) ? "there" : "gone, as known") : string.Empty;
+            row += left != null && LosesItsSignature(kind, how) ? " | " + DraftsOnTheWire.KnownFault(left, kind) : string.Empty;
             row += wrong == null ? string.Empty : " | WRONG: " + wrong;
             _failures = 0;
         }
@@ -284,9 +284,8 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// update_draft on a reply to a plain-text mail writes over the signature too (3 of 3 on 2026-12-28): the known fault
-    /// of such replies, which lose their quoted text as well (TODO.md, question 223). It says nothing about how the draft
-    /// leaves, so the row reports it and is held to the rest.
+    /// The case that has <see cref="DraftsOnTheWire.KnownFault"/>: it is held to everything but the signature (3 of 3 lost it
+    /// on 2026-12-28).
     /// </summary>
     private static bool LosesItsSignature(string kind, string how)
     {
@@ -852,7 +851,7 @@ public sealed class LiveDraftOnTheWireTests
     private string Source(bool plain)
     {
         string subject = Run.TaggedSubject(plain ? "wire-source-plain" : "wire-source-html");
-        _ = LiveOutlookTestMailer.SendSelfMail(Run.HubAddress, subject, "Origineel bericht " + Run.Marker + "\r\nTweede regel.", attachmentPath: null, plainText: plain);
+        _ = LiveOutlookTestMailer.SendSelfMail(Run.HubAddress, subject, DraftsOnTheWire.QuotedWords + " " + Run.Marker + "\r\nTweede regel.", attachmentPath: null, plainText: plain);
         return Arrival(subject) ?? throw new TimeoutException("wire: the mail to reply to did not arrive");
     }
 

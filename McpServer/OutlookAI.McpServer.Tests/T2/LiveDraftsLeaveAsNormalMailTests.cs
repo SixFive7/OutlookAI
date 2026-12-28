@@ -33,7 +33,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
-    public void EachKindOfDraft_AndOneRevisedByUpdateDraft_LeavesWithItsHtmlItsPictureAndNoWinmailDat()
+    public void EachKindOfDraft_AndTwoRevisedByUpdateDraft_LeaveWithTheirTextTheirPictureAndNoWinmailDat()
     {
         if (_fixture.Settings.MailSink == null)
         {
@@ -54,16 +54,24 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
                 DraftOutcome draft = wire.Make(Service, kind, kind == DraftsOnTheWire.PlainReply ? plain : html, token, _fixture.TaggedSubject("wire-" + kind));
                 made.Add(draft.EntryId);
                 Assert.Equal("wordEditor", draft.BodyPlacement);
-                Look(wire, draft, kind, token, wrong);
+                Look(wire, draft, kind, kind, token, wrong);
             }
 
-            string first = "WIREfirst" + Marker;
-            string second = "WIREsecond" + Marker;
-            DraftOutcome revised = wire.Make(Service, DraftsOnTheWire.New, source: null, first, _fixture.TaggedSubject("wire-revised"));
-            made.Add(revised.EntryId);
-            UpdateDraftOutcome update = Service.UpdateDraft(revised.EntryId, bodyHtml: DraftsOnTheWire.Body(DraftsOnTheWire.New, second).Html, display: false);
-            made.Add(update.EntryId);
-            Look(wire, update, "revised", second, wrong);
+            foreach (string kind in new[] { DraftsOnTheWire.New, DraftsOnTheWire.PlainReply })
+            {
+                bool plainReply = kind == DraftsOnTheWire.PlainReply;
+                string token = "WIREsecond" + kind + Marker;
+                DraftOutcome first = wire.Make(Service, kind, plainReply ? plain : null, "WIREfirst" + kind + Marker, _fixture.TaggedSubject("wire-revised-" + kind));
+                made.Add(first.EntryId);
+                (string? text, string? markup) = DraftsOnTheWire.Body(kind, token);
+                LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, "wire update_draft");
+                UpdateDraftOutcome update = Service.UpdateDraft(first.EntryId, body: text, bodyHtml: markup, display: false);
+                made.Add(update.EntryId);
+
+                // The plain-text one has DraftsOnTheWire.KnownFault: held to all but the signature, and the output says so.
+                Look(wire, update, kind, kind + ", revised", token, wrong, signed: !plainReply);
+            }
+
             _output.WriteLine("wire: " + wire.SinkFacts);
         }
         finally
@@ -78,7 +86,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
         LiveDraftCleanup.AssertNoTaggedArtifactsRemain(Hub, Marker, _output);
     }
 
-    private void Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string token, List<string> wrong)
+    private void Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string what, string token, List<string> wrong, bool signed = true)
     {
         DateTime sentUtc = DateTime.UtcNow;
         SinkMail? mail = wire.Send(Service, draft.EntryId);
@@ -87,15 +95,20 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
         _ = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, draft.Subject!, sentUtc);
         if (mail == null)
         {
-            wrong.Add(kind + ": no mail came to the sink (" + wire.SinkFacts + ")");
+            wrong.Add(what + ": no mail came to the sink (" + wire.SinkFacts + ")");
             return;
         }
 
         WireMail left = WireMail.Parse(mail.Raw);
-        _output.WriteLine("wire " + kind + ": " + left.Root.Describe());
-        if (DraftsOnTheWire.WhatIsWrong(left, kind, token) is string problem)
+        _output.WriteLine("wire " + what + ": " + left.Root.Describe());
+        if (DraftsOnTheWire.KnownFault(left, kind) is string known)
         {
-            wrong.Add(kind + ": " + problem);
+            _output.WriteLine("wire " + what + ": " + known);
+        }
+
+        if (DraftsOnTheWire.WhatIsWrong(left, kind, token, signed) is string problem)
+        {
+            wrong.Add(what + ": " + problem);
         }
     }
 
@@ -103,7 +116,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     private string Received(string label, bool plainText)
     {
         string subject = _fixture.TaggedSubject(label);
-        DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "Origineel bericht " + Marker + "\r\nTweede regel.", attachmentPath: null, plainText);
+        DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, DraftsOnTheWire.QuotedWords + " " + Marker + "\r\nTweede regel.", attachmentPath: null, plainText);
         return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc).EntryId;
     }
 }

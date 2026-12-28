@@ -6908,7 +6908,8 @@ it is selected alone:
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveDraftOnTheWireTests'
 ```
 
-The regular check, one mail of each kind in the live tier, is `T2/LiveDraftsLeaveAsNormalMailTests`.
+The regular check in the live tier is `T2/LiveDraftsLeaveAsNormalMailTests`: one mail of each kind, and a new mail and a
+reply to a plain-text mail after `update_draft`.
 
 **What it found: the picture was never the fault, the hidden ones were.** An inline picture out of an ordinary mail is
 marked by its flags (5) and not by the hidden mark; that is how Outlook reads one. The pictures that arrived hidden came
@@ -6959,8 +6960,8 @@ OutlookAI anywhere but in what the test wrote. A rich-text draft a person had ma
 
 The run ended with exit 1, for three of the twelve revised drafts: `update_draft` on a reply to a plain-text mail wrote
 over its signature. The mail itself was ordinary plain text. That is the known fault of such replies, which lose their
-quoted text as well (`TODO.md`, question 223), and the repair did not touch the code that does it; since then the test
-reports that row and holds it to everything but the signature.
+quoted text as well (`TODO.md`, question 223), and the repair did not touch the code that does it; since then both
+tests name it in their output (`KNOWN FAULT`) and hold such a reply to everything but the signature.
 
 **Not measured:** an Exchange account, and what an edit that changes no text (a picture alone) looks like to the
 product's own look at the draft, which cannot see one.

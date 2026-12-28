@@ -394,7 +394,7 @@ published under the MIT License and stay under it.
 
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
-  a picture, and a draft that `update_draft` rewrote, are made and sent by OutlookAI to the test
+  a picture, and two drafts that `update_draft` rewrote, are made and sent by OutlookAI to the test
   machine itself and read raw from its mail server. Each must carry its text as HTML - the reply to
   a plain-text mail as plain text - with the picture in its place in it, no `winmail.dat`, and no
   word of OutlookAI's own outside what the test wrote: the maintainer asked with question 248 that
@@ -405,7 +405,10 @@ published under the MIT License and stay under it.
   with a file attached, after a person typed in the draft, and after `update_draft`. On Office LTSC
   2024 all 101 drafts of the product left as normal mail: 76 from an Outlook with a window and 25 in
   five fresh starts without one. The two that the test gave Outlook's Message page left with a
-  `winmail.dat`, so the test does see one. `T1/WireMailTests` pins the reader and the rule, and
+  `winmail.dat`, so the test does see one. One fault these tests met is not about how a draft
+  leaves: in a reply to a plain-text mail the new text takes the place of the quoted mail, and with
+  `update_draft` of the signature too. They name it in their output and hold such a reply to the
+  rest, until question 223 repairs it. `T1/WireMailTests` pins the reader and the rule, and
   `T1/DraftEditTests` that no program of OutlookAI's touches Outlook's form pages.
 
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**

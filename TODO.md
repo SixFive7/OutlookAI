@@ -25,7 +25,9 @@
   the whole draft, although its tooltip says otherwise. (2) Keys typed in Outlook itself while an agent makes a draft
   can become recipients of that draft (4 of 4). (3) A reply to a plain-text mail loses the quoted text (4 of 4), and
   `update_draft` on such a reply writes over its signature too (3 of 3 on 2026-12-28; the mail itself leaves as it
-  should). (1) goes with the drafts that keep their objects, (2) and (3) with question 223.
+  should). The live tests that read a mail as it leaves name (3) in their output and do not fail on it
+  (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects, (2)
+  and (3) with question 223.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.

@@ -58,6 +58,18 @@ public sealed class WireMailTests
     }
 
     [Fact]
+    public void AReplyToAPlainTextMail_ThatLostItsQuoteAndSignature_IsNamedAsTheKnownFault_AndHeldToTheRest()
+    {
+        WireMail lost = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\n");
+
+        Assert.Contains("the signature is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
+        Assert.Null(DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token, signed: false));
+        Assert.Contains("the text is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, "elsewhere", signed: false), StringComparison.Ordinal);
+        Assert.EndsWith("the quoted mail is MISSING and the signature MISSING", DraftsOnTheWire.KnownFault(lost, DraftsOnTheWire.PlainReply), StringComparison.Ordinal);
+        Assert.Null(DraftsOnTheWire.KnownFault(lost, DraftsOnTheWire.Reply));
+    }
+
+    [Fact]
     public void APictureBesideTheText_AMissingTextAndAMissingSignature_AreEachNamed()
     {
         Assert.Contains("a picture is an attachment beside the text (image/png[name image001.png; cid; 5 bytes])",
