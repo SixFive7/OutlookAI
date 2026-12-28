@@ -845,11 +845,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(nonMailAdvice);
             }
 
-            if (proven.HitsInTheOutbox)
-            {
-                advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
-            }
-
+            advice.AddRange(proven.Waiting);
             List<string>? storesUnmatched = unmatchable.Count == 0
                 ? null
                 : unmatchable.Select(m => m.Store.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

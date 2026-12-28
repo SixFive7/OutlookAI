@@ -129,7 +129,7 @@ namespace OutlookAI.Core.Services
                 mailbox.Folders = mailbox.Folders
                     .Select(f => f.EntryId == null || !folderEntryIds.Contains(f.EntryId)
                         ? f
-                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
+                        : f.With(CountItems(mailbox, f.EntryId), null))
                     .ToList();
             }
 
@@ -327,8 +327,7 @@ namespace OutlookAI.Core.Services
         private void AddNewMail(MailboxToJudge mailbox, NewMailRead newMail, int indexSeconds)
         {
             mailbox.Folders = mailbox.Folders
-                .Select(f => new OutlookFolderCount(
-                    f.Path, f.Name, f.EntryId, f.Items, newMail.CountReadWhole(f.EntryId), f.IsMailFolder, newMail.CountReadWhole(f.EntryId) != null))
+                .Select(f => f.With(f.Items, newMail.CountReadWhole(f.EntryId), readWhole: newMail.CountReadWhole(f.EntryId) != null))
                 .ToList();
             DateTime? border = newMail.BorderUtc(mailbox.Folders.Select(f => f.EntryId));
             mailbox.NewMailFromUtc = border;
@@ -347,7 +346,7 @@ namespace OutlookAI.Core.Services
                     older.TryGetValue(together.Key, out long held);
                     return together.All(f => f.ReadWhole)
                         ? together
-                        : together.Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items, held + read, f.IsMailFolder));
+                        : together.Select(f => f.With(f.Items, held + read));
                 })
                 .ToList();
         }
@@ -738,7 +737,7 @@ namespace OutlookAI.Core.Services
                 return looked;
             }
 
-            static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && f.Items != 0);
+            static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && !f.IsOutbox && f.Items != 0);
             try
             {
                 ComFolderCounts? read = null;
@@ -750,7 +749,8 @@ namespace OutlookAI.Core.Services
                     List<OutlookFolderCount> all = read.Folders
                         .Select(f => new OutlookFolderCount(
                             whole || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
-                            isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues))
+                            isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues,
+                            isOutbox: f.IsOutbox || (f.Path.Length == 0 && folder?.RefusedAsTarget == SpecialFolderGuards.TargetIsOutbox)))
                         .ToList();
                     if (mailbox.WholeMailbox)
                     {
@@ -813,7 +813,7 @@ namespace OutlookAI.Core.Services
                 return read.TimeUsedUp ? CountingTimeUsedUp : "Outlook did not open every folder";
             }
 
-            OutlookFolderCount? uncounted = mailbox.Folders.FirstOrDefault(f => f.IsMailFolder && f.Items == null);
+            OutlookFolderCount? uncounted = mailbox.Folders.FirstOrDefault(f => f.IsMailFolder && !f.IsOutbox && f.Items == null);
             if (uncounted != null)
             {
                 return "Outlook does not say how many mails its folder '" + uncounted.Path + "' holds";

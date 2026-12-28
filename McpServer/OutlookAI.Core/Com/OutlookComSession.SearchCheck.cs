@@ -214,13 +214,16 @@ namespace OutlookAI.Core.Com
                 object? store = null;
                 object? start = null;
                 IReadOnlyCollection<string>? syncIssues = null;
+                string? outbox = null;
                 try
                 {
                     if (folderEntryId == null)
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        syncIssues = SpecialFolders.SyncIssuesEntryIds(new ComSpecialFolderStore(store, _namespace!, storeEntryId));
+                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId);
+                        syncIssues = SpecialFolders.SyncIssuesEntryIds(special);
+                        SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }
                     else
                     {
@@ -232,7 +235,7 @@ namespace OutlookAI.Core.Com
                         throw new InvalidOperationException("Outlook opens no folder with this id.");
                     }
 
-                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues);
+                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues, outbox);
                 }
                 finally
                 {
@@ -248,9 +251,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static ComFolderCounts CountFrom(
             object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
-            IReadOnlyCollection<string>? syncIssues = null)
+            IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null)
         {
-            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>());
+            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId);
             if (ownEntryId != null)
             {
                 counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId, isSyncIssues: false);
@@ -274,14 +277,16 @@ namespace OutlookAI.Core.Com
             private readonly bool _untilMail;
             private readonly int _timeBudgetMs;
             private readonly IReadOnlyCollection<string> _syncIssues;
+            private readonly string? _outboxEntryId;
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
             private bool _allRead = true;
             private bool _mailFound;
             private bool _timeUsedUp;
 
-            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues)
+            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId)
             {
+                _outboxEntryId = outboxEntryId;
                 _syncIssues = syncIssues;
                 _maxFolders = maxFolders;
                 _untilMail = untilMail;
@@ -295,8 +300,9 @@ namespace OutlookAI.Core.Com
 
             internal void Add(object folder, string path, FolderFacts facts, string? entryId, bool isSyncIssues)
             {
-                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues));
-                _mailFound = _untilMail && !isSyncIssues && HoldsMail(folder, facts);
+                bool isOutbox = entryId != null && string.Equals(entryId, _outboxEntryId, StringComparison.OrdinalIgnoreCase);
+                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
+                _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder, facts);
             }
 
             /// <summary>Adds every folder below this one.</summary>

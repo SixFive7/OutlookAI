@@ -211,6 +211,33 @@ namespace OutlookAI.Core.SearchCheck
                 + (mails == 1 ? "it" : "them") + " after that is not found.";
         }
 
+        /// <summary>
+        /// What an answer says of mail that waits in the Outbox, which never makes one refuse: how many mails were searched as far as
+        /// the folder's table shows them, how many were not read at all, and what to leave alone where a hit is
+        /// <paramref name="amongHits"/>. Empty when there is nothing to say.
+        /// </summary>
+        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long notRead, bool amongHits)
+        {
+            List<string> said = new List<string>();
+            if (readInPart > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(readInPart, "mail") + (readInPart == 1 ? " was" : " were")
+                    + " searched by subject, names and the beginning of the text only.");
+            }
+
+            if (notRead > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
+            }
+
+            if (amongHits)
+            {
+                said.Add(WaitingInTheOutbox);
+            }
+
+            return said;
+        }
+
         /// <summary>What an answer says of hits that wait to be sent.</summary>
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";
