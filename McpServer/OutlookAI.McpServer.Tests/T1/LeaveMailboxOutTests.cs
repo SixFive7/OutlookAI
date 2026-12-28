@@ -299,17 +299,124 @@ public sealed class LeaveMailboxOutTests
             Refused(service, Asked(mailbox)).Message);
     }
 
-    [Fact]
-    public void AMailboxOutlookDoesNotOpen_HasNoIdToLeaveItOutBy_SoNoRefusalOffersThat()
+    // ================================================================ one that Outlook does not open
+
+    private const string Unopened = "a mailbox that Outlook does not open (2 in its list)";
+    private const string UnopenedId = "UNOPENED:2:8004011D";
+
+    /// <summary>The mailbox at place 2 does not open, and beside it stands one with a hit.</summary>
+    private static MailService WithOneUnopened(out SearchWorld world, out Mailbox unopened)
     {
-        SearchWorld world = OneDataFile(out _);
-        ComStoreDetail unopened = OutlookComSession.UnopenedStoreDetail(2, "COMException 0x8004011D");
-        world.Add(new Mailbox(unopened, null, unopened.DisplayName, null));
-        using MailService service = world.Service();
+        world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice in order", Noon.AddDays(-2));
+        unopened = world.Unopened(2, "COMException 0x8004011D");
+        return world.Service();
+    }
+
+    private static SearchFixRequest ByPlace(string id = UnopenedId, bool undo = false) =>
+        new() { Fix = SearchFixNames.LeaveMailboxOut, StoreId = id, Undo = undo };
+
+    [Fact]
+    public void AMailboxOutlookDoesNotOpen_CanBeLeftOut_ByItsPlaceAndWhatItAnswers()
+    {
+        // It has no id and no name, and every search over everything would refuse for it.
+        using MailService service = WithOneUnopened(out _, out _);
         SearchRefusedException refused = SearchWorld.Refused(service);
-        Assert.Equal(("notOpened", unopened.DisplayName, null), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
-        Assert.Null(refused.Refusal.LeaveOut);
-        Assert.DoesNotContain("left out", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(("notOpened", Unopened, UnopenedId), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Equal(UnopenedId, refused.Refusal.LeaveOut!.Arguments["store_id"]);
+        Assert.StartsWith(
+            "No answer, because mail could be missing from it: Outlook's list has a mailbox that Outlook does not open (2 in its list): a provider of it "
+            + "would not start (MAPI_E_FAILONEPROVIDER, 0x8004011D).",
+            refused.Message, StringComparison.Ordinal);
+        Reads(refused.Message);
+
+        LeaveMailboxOut fix = new(service);
+        SearchFixPlan plan = fix.Plan(ByPlace());
+        Assert.Equal((UnopenedId, "notOpened"), (plan.Target, plan.State));
+        Assert.Contains("How many mails it holds could not be read", plan.WhatHappens, StringComparison.Ordinal);
+        fix.Apply(ByPlace(), plan);
+        LeftOutMailbox mark = Assert.Single(service.LeftOut.Read());
+        Assert.Equal((UnopenedId, Unopened, "notOpened"), (mark.StoreEntryId, mark.Name, mark.Reason));
+
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice in order" }, Subjects(answer));
+        NotSearchedMailbox named = Assert.Single(answer.NotSearched!);
+        Assert.Equal((Unopened, UnopenedId, "notOpened"), (named.Store, named.StoreId, named.Reason));
+
+        SearchCheckView health = service.CheckSearch();
+        Assert.Equal(("complete", Unopened), (health.Verdict, Assert.Single(health.NotSearched!).Store));
+        Assert.Equal("notOpened", Assert.Single(service.ListAccounts().Stores, s => s.LeftOutOfSearches != null).LeftOutOfSearches!.Reason);
+
+        fix.Apply(ByPlace(undo: true), fix.Plan(ByPlace(undo: true)));
+        Assert.Empty(service.LeftOut.Read());
+        Assert.Equal("notOpened", SearchWorld.Refused(service).Refusal.Reason);
+    }
+
+    [Fact]
+    public void WhenItOpensAgain_ItIsSearched_AndTheAnswerSaysSoOnce()
+    {
+        using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
+        LeaveMailboxOut fix = new(service);
+        fix.Apply(ByPlace(), fix.Plan(ByPlace()));
+        world.Close(unopened);
+        world.PutIndexed(world.DataFile(Name, position: 2).Holding(world, "Inbox", 2), "invoice in the archive", Noon.AddDays(-3));
+
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice in order", "invoice in the archive" }, Subjects(answer));
+        Assert.Null(answer.NotSearched);
+        Assert.Contains("'Archive' can be searched again and is included from now on.", answer.Advice!);
+        Assert.Empty(service.LeftOut.Read());
+        Assert.Null(service.Search(Request()).Advice);
+    }
+
+    [Fact]
+    public void WhenItFailsInAnotherWay_OrAnotherPlaceDoes_TheYesDoesNotCoverIt()
+    {
+        using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
+        LeaveMailboxOut fix = new(service);
+        fix.Apply(ByPlace(), fix.Plan(ByPlace()));
+
+        // It can be another mailbox: the user is asked again. The first yes is kept, for when it is that one again.
+        world.Close(unopened);
+        Mailbox another = world.Unopened(2, "COMException 0x80040111");
+        Assert.Equal("UNOPENED:2:80040111", SearchWorld.Refused(service).Refusal.StoreId);
+        world.Close(another);
+        another = world.Unopened(3, "COMException 0x8004011D");
+        Assert.Equal("UNOPENED:3:8004011D", SearchWorld.Refused(service).Refusal.StoreId);
+        world.Close(another);
+        world.Unopened(2, "COMException 0x8004011D");
+        Assert.Equal(UnopenedId, Assert.Single(service.Search(Request()).NotSearched!).StoreId);
+    }
+
+    [Fact]
+    public void WhenItOpensAndCannotBeSearched_ItIsLeftOutByItsOwnId_AndThePlaceSaysNothingAnyMore()
+    {
+        using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
+        LeaveMailboxOut fix = new(service);
+        fix.Apply(ByPlace(), fix.Plan(ByPlace()));
+        world.Close(unopened);
+        Mailbox archive = Holding(world, world.DataFile(Name, indexed: false, position: 2));
+
+        SearchRefusal refusal = SearchWorld.Refused(service).Refusal;
+        Assert.Equal(("notInTheIndex", archive.Id), (refusal.Reason, refusal.StoreId));
+        fix.Apply(Asked(archive), fix.Plan(Asked(archive)));
+
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal((archive.Name, archive.Id), (Assert.Single(answer.NotSearched!).Store, answer.NotSearched![0].StoreId));
+        Assert.Null(answer.Advice);
+        Assert.Equal(archive.StoreEntryId, Assert.Single(service.LeftOut.Read()).StoreEntryId);
+    }
+
+    [Fact]
+    public void ItsPlace_IsAnIdForThisRepairAlone()
+    {
+        using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
+        Assert.Contains("leave_mailbox_out", Assert.Throws<ArgumentException>(() => service.Search(Request(storeId: UnopenedId))).Message, StringComparison.Ordinal);
+
+        // Nothing stands for it any more: it opens again.
+        world.Close(unopened);
+        world.DataFile(Name, position: 2);
+        Assert.Contains("Do the search again", Assert.Throws<ArgumentException>(() => new LeaveMailboxOut(service).Plan(ByPlace())).Message, StringComparison.Ordinal);
     }
 
     // ================================================================ one that is on the list

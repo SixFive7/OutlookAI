@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>Why a mailbox cannot be judged by comparing Outlook with the index. Each one also names what is wrong.</summary>
@@ -269,16 +271,17 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="foldersNotReadBecause"/>
-        /// is the reason that goes with <see cref="MailboxObstacle.FoldersNotAllRead"/>.
+        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="because"/> is the reason that
+        /// goes with <see cref="MailboxObstacle.FoldersNotAllRead"/> and with <see cref="MailboxObstacle.NotOpened"/>.
         /// </summary>
-        public static string Describe(MailboxObstacle obstacle, string mailbox, string? foldersNotReadBecause = null)
+        public static string Describe(MailboxObstacle obstacle, string mailbox, string? because = null)
         {
             string name = "'" + mailbox + "'";
+            string reason = because == null ? "." : ": " + because.TrimEnd('.', ' ') + ".";
             switch (obstacle)
             {
                 case MailboxObstacle.NotOpened:
-                    return "Outlook does not open " + name + ".";
+                    return (UnopenedMailbox.IsName(mailbox) ? "Outlook's list has " + mailbox : "Outlook does not open " + name) + reason;
                 case MailboxObstacle.NotKeptOnThisPc:
                     return name + " is not kept on this PC but read from its server, so the index does not hold it.";
                 case MailboxObstacle.KeptOnlyPartly:
@@ -313,7 +316,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
-                    return "Not all folders of " + name + " could be read" + (foldersNotReadBecause == null ? "." : ": " + foldersNotReadBecause.TrimEnd('.', ' ') + ".");
+                    return "Not all folders of " + name + " could be read" + reason;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }

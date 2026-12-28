@@ -232,14 +232,15 @@ internal sealed class SearchWorld
     /// that name where the profile calls it by another, and <paramref name="file"/> where it stands, which its ids are then
     /// made of too.
     /// </summary>
-    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null, string? ownName = null, string? file = null)
+    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null, string? ownName = null, string? file = null, int? position = null)
     {
         string ids = file ?? name;
         file ??= FileOf(name);
         ownName ??= name;
         return Add(new Mailbox(
             new ComStoreDetail(
-                name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: ownName, rootFolderEntryId: TestFolders.RootEntryId(ids)),
+                name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: ownName, rootFolderEntryId: TestFolders.RootEntryId(ids),
+                profilePosition: position),
             indexed ? PlaceOf(ownName, indexedFrom ?? file) : null, ownName, null)
         {
             IdsOf = ids,
@@ -281,6 +282,13 @@ internal sealed class SearchWorld
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)
     {
         return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false), account.IndexPrefix, account.IndexName, account));
+    }
+
+    /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
+    internal Mailbox Unopened(int position, string failure)
+    {
+        ComStoreDetail detail = OutlookComSession.UnopenedStoreDetail(position, failure);
+        return Add(new Mailbox(detail, null, detail.DisplayName, null));
     }
 
     /// <summary>Any other mailbox, as the test describes it.</summary>

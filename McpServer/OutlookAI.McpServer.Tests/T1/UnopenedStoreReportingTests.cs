@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
@@ -115,15 +116,17 @@ public sealed class UnopenedStoreReportingTests
     [Trait("TimeZone", "Machine")]
     public void ASearchOfEveryMailbox_IsRefusedForAStoreThatWouldNotOpen_AndOneOfAnotherMailboxIsNot()
     {
-        // It used to be left out, with a sentence that the answer was incomplete.
+        // It used to be left out, with a sentence that the answer was incomplete. It goes by its place now, so that it can be left out.
         SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
         world.PutIndexed(inbox, "invoice of alice", SearchWorld.Noon.AddDays(-2));
         world.Add(new SearchWorld.Mailbox(Listing[1], null, string.Empty, null));
         using MailService service = world.Service();
 
         SearchRefusedException refused = SearchWorld.Refused(service);
-        Assert.Equal(("notOpened", "(store 2, would not open)", null), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
-        Assert.Contains("outlook_health says more", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            ("notOpened", UnopenedMailbox.NameOf(2), "UNOPENED:2:80040111"),
+            (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Contains("MAPI_E_LOGON_FAILED", refused.Message, StringComparison.Ordinal);
 
         Assert.Equal(new[] { "invoice of alice" }, SearchWorld.Subjects(service.Search(SearchWorld.Request(inbox.Mailbox.Id))));
     }

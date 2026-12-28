@@ -21,7 +21,7 @@ public sealed class SearchRefusalTextsTests
     {
         Name = name, StoreId = name == Mailbox ? StoreId : "store of " + name,
         Obstacles = obstacle == null ? Array.Empty<MailboxObstacle>() : new[] { obstacle.Value },
-        FoldersNotReadBecause = obstacle == MailboxObstacle.FoldersNotAllRead ? "Outlook did not open every folder" : null,
+        FoldersNotReadBecause = obstacle is MailboxObstacle.FoldersNotAllRead or MailboxObstacle.NotOpened ? "Outlook did not open every folder" : null,
     };
 
     private static WindowsSearchReading Reading(WindowsSearchCondition windows) => windows switch
