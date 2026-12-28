@@ -193,11 +193,16 @@ namespace OutlookAI.Core.Com
         /// folder, not Deleted Items or anything under it, not the Outbox. Creates nothing: since Q134 (i)
         /// a folder is made only by <see cref="TryCreateFolder"/>.
         /// </summary>
+        /// <param name="anyClass">
+        /// Whether an item that is no mail is moved too, such as a bounce, a receipt or a meeting request: for the repair that
+        /// moves what Windows Search cannot read. move_mail moves mail only.
+        /// </param>
         ComMoveItemResult? TryMoveItemToFolder(
             string entryIdHex,
             string? storeId,
             string targetFolderEntryId,
-            out string? error);
+            out string? error,
+            bool anyClass = false);
 
         /// <summary>Moves an item to a folder identified by EntryID.</summary>
         ComMoveItemResult? TryMoveItemToFolderId(

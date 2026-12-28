@@ -94,11 +94,6 @@ public sealed class SearchCompletenessTests
 
         // Another folder is another clock.
         Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(105)));
-
-        // After a restart Windows Search is told again what it was told before: every clock starts anew.
-        watch.Forget();
-        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 110));
-        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(110)));
     }
 
     [Fact]
@@ -306,6 +301,19 @@ public sealed class SearchCompletenessTests
         Assert.Contains("'Sales'", MailboxReadiness.Describe(expected, "Sales"), StringComparison.Ordinal);
     }
 
+    /// <summary>With a longer period the older mail comes without its text too, so that is what a refusal names first.</summary>
+    [Fact]
+    public void WhereOnlyHeadersComeAndOnlyOfTheLastMonths_TheHeadersAreFirst()
+    {
+        MailboxFacts facts = Exchange();
+        (facts.ConnectionMode, facts.KeepsAllMail) = (500, false);
+        Assert.Equal(new[] { MailboxObstacle.HeadersOnly, MailboxObstacle.KeptOnlyPartly }, MailboxReadiness.ObstaclesOf(facts));
+
+        // An Outlook that is not connected is over sooner than a period that is too short.
+        (facts.ConnectionMode, facts.KeepsAllMail) = (400, false);
+        Assert.Equal(new[] { MailboxObstacle.KeptOnlyPartly, MailboxObstacle.NotConnected }, MailboxReadiness.ObstaclesOf(facts));
+    }
+
     [Fact]
     public void ADataFile_IsNotAskedTheExchangeQuestions_AndAnEmptyOneNeedsNoIndex()
     {
@@ -456,15 +464,38 @@ public sealed class SearchCompletenessTests
         Assert.Equal(TimeSpan.Zero, standstill);
     }
 
+    /// <summary>Another process is a service that was started anew, by whomever, whatever its numbers say.</summary>
     [Fact]
     public void AServiceThatWasRestarted_HasNotBeenStandingStill()
     {
         WindowsSearchWatch watch = new();
-        watch.Observe(Reading(5, 100), 50, Start, out _);
-        watch.Forget();
-        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start.AddHours(1), out TimeSpan standstill));
+        WindowsSearchReading Of(int? process)
+        {
+            WindowsSearchReading reading = Reading(5, 100);
+            reading.ProcessId = process;
+            return reading;
+        }
+
+        watch.Observe(Of(4711), 50, Start, out _);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4712), 50, Start.AddHours(1), out TimeSpan standstill));
         Assert.Equal(TimeSpan.Zero, standstill);
-        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), 50, Start.AddHours(2), out _));
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(4712), 50, Start.AddHours(2), out _));
+
+        // A process that does not read is no other process, and the one read before it is still remembered.
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(null), 50, Start.AddHours(3), out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4713), 50, Start.AddHours(4), out _));
+    }
+
+    /// <summary>A look that counted no mails says nothing of their number, and starts no clock.</summary>
+    [Fact]
+    public void ALookWithoutACount_NeitherMovesAnythingNorHidesWhatMoved()
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 100), null, Start, out _);
+        watch.Observe(Reading(5, 100), 50, Start.AddMinutes(4), out _);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), null, Start.AddMinutes(9), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromMinutes(9), standstill);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 51, Start.AddMinutes(10), out _));
     }
 
     [Fact]

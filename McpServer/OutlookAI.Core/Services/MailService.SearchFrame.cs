@@ -439,9 +439,9 @@ namespace OutlookAI.Core.Services
                     left = left.Where(m => !ids.Contains(m.EntryId)).Concat(sifted.Doubtful).ToList();
                 }
 
-                TimeSpan stood = _differences.StoodFor(
+                TimeSpan stood = StoodApart(
                     "as they are\0" + LookKeyOf(mailbox.Compared.Mailbox, folder), mails.Count, held.Count,
-                    standing.Judgement.Windows == WindowsSearchCondition.Done, SearchCheckClock());
+                    standing.Judgement.Reading, standing.Judgement.Windows, SearchCheckClock());
                 if (left.Count == 0 || stood < DifferenceWatch.AnnouncementTime)
                 {
                     continue;
@@ -629,7 +629,7 @@ namespace OutlookAI.Core.Services
                 _storeIds[mark.StoreEntryId] = MailService.StoreIdOf(store);
                 (complete ? Back : Out).Add(new LeftOutMailbox
                 {
-                    StoreEntryId = mark.StoreEntryId, Name = store.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc, UserDirection = mark.UserDirection,
+                    StoreEntryId = mark.StoreEntryId, Name = store.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc,
                 });
             }
 

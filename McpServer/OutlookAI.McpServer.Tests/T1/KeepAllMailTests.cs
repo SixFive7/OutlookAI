@@ -11,13 +11,15 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The repair that sets an account to keep all its mail (question 260). It writes the account's own offline period and nothing
-/// else, and searches go on refusing until Outlook has been restarted, because only then does Outlook read it.
+/// else. Searches go on refusing until Outlook has been restarted, because only then does Outlook read it, and say for three days
+/// after that that older mail can still be missing - whoever made the change.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class KeepAllMailTests
 {
     private const string Alice = "alice@example.com";
     private const string Words = "Let Outlook keep all my mail, go ahead";
+    private const string StillFetching = "Outlook may still be fetching older mail of 'alice@example.com', which this search cannot find yet.";
 
     /// <summary>An Exchange account that keeps a year of its mail, all of which the index holds; the service reads the made-up profile.</summary>
     private sealed class Scene : IDisposable
@@ -29,7 +31,11 @@ public sealed class KeepAllMailTests
             World.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(Alice, "AA10", mode) });
             Section = World.Profile.AddAccount(Alice, months, days);
             Service = World.Service();
-            Service.ReadOfflinePeriods = () => new MailboxOfflinePeriods(World.Profile.ReadSections(), policyMonths, null, false, World.PeriodChanges.NotTakenOver());
+            Service.ReadOfflinePeriods = name =>
+            {
+                ReadProfiles.Add(name);
+                return string.IsNullOrWhiteSpace(name) ? null : new MailboxOfflinePeriods(World.Profile.ReadSections(), policyMonths, null, SharedKeptWhole);
+            };
         }
 
         internal SearchWorld World { get; } = new();
@@ -40,17 +46,30 @@ public sealed class KeepAllMailTests
 
         internal MailService Service { get; }
 
+        /// <summary>The names of the profiles whose periods were read.</summary>
+        internal List<string?> ReadProfiles { get; } = new();
+
+        /// <summary>Outlook's setting that shared mailboxes keep all their mail.</summary>
+        internal bool SharedKeptWhole { get; set; }
+
+        /// <summary>The user sets the account's period in Outlook, by hand.</summary>
+        internal void SetByHand(int months) => World.Profile.AddAccount(Alice, months);
+
+        /// <summary>What the answer to a search says of older mail that is still to come; one that is refused fails the test.</summary>
+        internal string? StillComing(Mailbox? of = null) =>
+            Service.Search(Request((of ?? Account).Id)).Advice?.SingleOrDefault(a => a.Contains("still be fetching", StringComparison.Ordinal));
+
         internal SearchFixOutcome Fix(string? token = null, string? words = null, Mailbox? of = null) =>
             Service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, ConfirmToken = token, UserDirection = words });
 
         internal SearchFixRefusedException NotSet(string? words = Words, Mailbox? of = null) =>
             Assert.Throws<SearchFixRefusedException>(() => Fix(words: words, of: of));
 
-        /// <summary>The profile is as it was, and no restart of Outlook is waited for.</summary>
+        /// <summary>The profile is as it was.</summary>
         internal void NothingHappened()
         {
             Assert.Empty(World.Profile.Writes);
-            Assert.Empty(World.PeriodChanges.Noted);
+            Assert.Empty(World.WrittenProfiles);
         }
 
         internal void LeavingOutInstead(SearchFixRefusedException refused, Mailbox? of = null)
@@ -80,6 +99,8 @@ public sealed class KeepAllMailTests
         Assert.StartsWith("Nothing was changed yet. The account of 'alice@example.com' would be set to keep all its mail on this PC", shown.Message, StringComparison.Ordinal);
         Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, searches in this mailbox still refuse.", shown.Message, StringComparison.Ordinal);
         Assert.Contains(KeepAllMail.NotMeasured, shown.Message, StringComparison.Ordinal);
+        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", shown.Message, StringComparison.Ordinal);
+        Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
         scene.NothingHappened();
     }
 
@@ -89,15 +110,16 @@ public sealed class KeepAllMailTests
         using Scene scene = new();
 
         // Another server that looks between the two steps must not find a whole mailbox.
-        scene.World.PeriodChanges.WhenNoted = () => Assert.Empty(scene.World.Profile.Writes);
+        scene.World.PeriodNotes.WhenWritten = () => Assert.Empty(scene.World.Profile.Writes);
         SearchFixOutcome done = scene.Fix(scene.Fix().ConfirmToken);
+        scene.World.PeriodNotes.WhenWritten = null;
 
         Assert.Equal("done", done.Status);
         Assert.StartsWith("The account of 'alice@example.com' is set to keep all its mail on this PC (it was 1 year). The user has to restart Outlook now. ", done.Message, StringComparison.Ordinal);
-        Assert.Contains("a search can miss older mail without saying so", done.Message, StringComparison.Ordinal);
+        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", done.Message, StringComparison.Ordinal);
         Assert.StartsWith("Do not restart Outlook yourself", Assert.Single(done.Advice!), StringComparison.Ordinal);
         Assert.Equal((0, 0), scene.World.Profile.PeriodOf(scene.Section));
-        Assert.Equal(new[] { Alice }, scene.World.PeriodChanges.Noted);
+        Assert.Equal(Alice, Assert.Single(scene.World.PeriodNotes.Notes).Key);
 
         SearchRefusedException waits = Refused(scene.Service);
         Assert.Equal(("outlookNotRestarted", null, null), (waits.Refusal.Reason, waits.Refusal.Repair, waits.Refusal.LeaveOut));
@@ -110,9 +132,214 @@ public sealed class KeepAllMailTests
         Assert.Null(again.Instead);
         Assert.Equal(2, scene.World.Profile.Writes.Count);
 
-        scene.World.PeriodChanges.OutlookIsRestarted();
+        scene.World.Now += TimeSpan.FromHours(1);
+        scene.World.RestartOutlook();
         Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
+        Assert.Equal(StillFetching, scene.StillComing());
         Assert.Equal(SearchFixTexts.NothingToRepair, scene.NotSet().Reason);
+    }
+
+    // ================================================================ what is still to come after it
+
+    /// <summary>From the restart and not from the change, and to the end of the third day: then the note goes, and no answer says it any more.</summary>
+    [Fact]
+    public void ForThreeDaysFromTheRestart_EveryAnswerSaysThatOlderMailMayStillBeMissing()
+    {
+        using Scene scene = new();
+        scene.Fix(words: Words);
+        scene.World.Now += TimeSpan.FromDays(5);
+        Assert.Equal("outlookNotRestarted", Refused(scene.Service).Refusal.Reason);
+        scene.World.RestartOutlook();
+        Assert.Equal(StillFetching, scene.StillComing());
+
+        // Another restart in those days does not start them again.
+        scene.World.Now += TimeSpan.FromDays(2);
+        scene.World.RestartOutlook();
+        Assert.Equal(StillFetching, scene.StillComing());
+        scene.World.Now += TimeSpan.FromDays(1) - TimeSpan.FromTicks(1);
+        Assert.Equal(StillFetching, scene.StillComing());
+        Assert.Single(scene.World.PeriodNotes.Notes);
+
+        scene.World.Now += TimeSpan.FromTicks(1);
+        Assert.Null(scene.StillComing());
+        Assert.Empty(scene.World.PeriodNotes.Notes);
+    }
+
+    /// <summary>Every look notes a period that is too short, so a change the user makes in Outlook is known as well.</summary>
+    [Fact]
+    public void AChangeByHand_WaitsForTheRestartToo_AndSaysTheSameAfterIt()
+    {
+        using Scene scene = new();
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+
+        scene.SetByHand(0);
+        Assert.Equal("outlookNotRestarted", Refused(scene.Service).Refusal.Reason);
+
+        scene.World.RestartOutlook();
+        Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
+        Assert.Equal(StillFetching, scene.StillComing());
+
+        // Made shorter again, it is a mailbox that is kept in part, and all of it begins anew.
+        scene.SetByHand(3);
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        scene.SetByHand(0);
+        Assert.Equal("outlookNotRestarted", Refused(scene.Service).Refusal.Reason);
+    }
+
+    [Fact]
+    public void AnAccountThatHasAlwaysKeptEverything_IsNotSpokenOf_AndNothingIsNotedOfIt()
+    {
+        using Scene scene = new(months: 0);
+        Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
+        Assert.Null(scene.StillComing());
+        Assert.Empty(scene.World.PeriodNotes.Notes);
+    }
+
+    /// <summary>A shared mailbox can become whole by its own setting, while the account that opened it keeps a year.</summary>
+    [Fact]
+    public void ASharedMailboxThatBecomesWholeByItsOwnSetting_WaitsForTheRestart_AndThenSaysTheSame()
+    {
+        using Scene scene = new();
+        Mailbox sales = scene.World.Shared("Sales", "AA20", scene.Account);
+        sales.Holding(scene.World, "Inbox", 2);
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service, Request(sales.Id)).Refusal.Reason);
+
+        scene.SharedKeptWhole = true;
+        Assert.Equal("outlookNotRestarted", Refused(scene.Service, Request(sales.Id)).Refusal.Reason);
+
+        scene.World.RestartOutlook();
+        Assert.Empty(scene.Service.Search(Request(sales.Id)).Hits);
+        Assert.Equal("Outlook may still be fetching older mail of 'Sales', which this search cannot find yet.", scene.StillComing(sales));
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service, Request(scene.Account.Id)).Refusal.Reason);
+    }
+
+    /// <summary>Without that setting it follows its account, and waits for the same restart.</summary>
+    [Fact]
+    public void ASharedMailbox_FollowsTheAccountThatWasSet()
+    {
+        using Scene scene = new();
+        Mailbox sales = scene.World.Shared("Sales", "AA20", scene.Account);
+        sales.Holding(scene.World, "Inbox", 2);
+        Assert.Equal("done", scene.Fix(words: Words).Status);
+        Assert.Equal("outlookNotRestarted", Refused(scene.Service, Request(sales.Id)).Refusal.Reason);
+
+        scene.World.RestartOutlook();
+        Assert.Empty(scene.Service.Search(Request(sales.Id)).Hits);
+        Assert.NotNull(scene.StillComing(sales));
+
+        // A search over everything answers as well, and says it of each.
+        SearchOutcome all = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice one" }, Subjects(all));
+        Assert.Equal(
+            new[] { StillFetching, StillFetching.Replace(Alice, "Sales", StringComparison.Ordinal) },
+            all.Advice!.Where(a => a.Contains("still be fetching", StringComparison.Ordinal)).Order(StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>What was noted decides whether a mailbox is whole, so where it does not read the mailbox is not called that.</summary>
+    [Fact]
+    public void WhereTheNotesDoNotRead_TheSearchRefuses()
+    {
+        using Scene scene = new(months: 0);
+        scene.World.PeriodNotes.ReadRefusedBecause = "Access is denied.";
+        Assert.Equal("notChecked", Refused(scene.Service).Refusal.Reason);
+
+        scene.World.PeriodNotes.ReadRefusedBecause = null;
+        Assert.Single(scene.Service.Search(Request()).Hits);
+    }
+
+    [Fact]
+    public void AnOutlookThatIsStillClosing_HoldsTheMailboxBack_AndTheYoungestOneCountsAsTheRestart()
+    {
+        OfflinePeriodNotesInMemory notes = new();
+        List<ProcessStamp> outlooks = new() { new ProcessStamp(10, Noon.Ticks) };
+        int writes = 0;
+        notes.WhenWritten = () => writes++;
+        OfflinePeriodPhase Look(bool keepsAll, DateTime now) => new OfflinePeriodHistory(notes, () => outlooks.ToList(), now).Look(Alice, keepsAll);
+
+        Assert.Equal(OfflinePeriodPhase.Settled, Look(false, Noon));
+        Assert.Equal(OfflinePeriodPhase.Settled, Look(false, Noon.AddHours(1)));
+        Assert.Equal(1, writes);
+        Assert.Equal(OfflinePeriodPhase.WaitsForRestart, Look(true, Noon.AddHours(2)));
+
+        outlooks.Add(new ProcessStamp(11, Noon.AddHours(3).Ticks));
+        Assert.Equal(OfflinePeriodPhase.WaitsForRestart, Look(true, Noon.AddHours(3)));
+        outlooks.RemoveAt(0);
+        outlooks.Add(new ProcessStamp(12, Noon.AddHours(4).Ticks));
+        Assert.Equal(OfflinePeriodPhase.StillComing, Look(true, Noon.AddHours(5)));
+        Assert.Equal(OfflinePeriodPhase.StillComing, Look(true, Noon.AddHours(4).AddDays(3).AddTicks(-1)));
+        Assert.Equal(OfflinePeriodPhase.Settled, Look(true, Noon.AddHours(4).AddDays(3)));
+        Assert.Empty(notes.Notes);
+    }
+
+    /// <summary>A process id is used again: one that started at another moment is another Outlook.</summary>
+    [Fact]
+    public void AnotherOutlookUnderTheSameProcessId_IsARestart()
+    {
+        OfflinePeriodNotesInMemory notes = new();
+        new OfflinePeriodHistory(notes, () => new[] { new ProcessStamp(10, Noon.Ticks) }, Noon).Note(Alice);
+        DateTime restarted = Noon.AddDays(1);
+        OfflinePeriodHistory later = new(notes, () => new[] { new ProcessStamp(10, restarted.Ticks) }, restarted);
+        Assert.Equal(OfflinePeriodPhase.StillComing, later.Look(Alice, keepsAll: true));
+    }
+
+    /// <summary>A search is no place to fail for a note of its own; the repair, which goes by it, does not start without it (below).</summary>
+    [Fact]
+    public void ANoteThatALookCannotWrite_IsNoReasonToRefuse()
+    {
+        OfflinePeriodNotesInMemory notes = new() { WriteRefusedBecause = "Access is denied." };
+        OfflinePeriodHistory history = new(notes, () => new[] { new ProcessStamp(10, Noon.Ticks) }, Noon);
+        Assert.Equal(OfflinePeriodPhase.Settled, history.Look(Alice, keepsAll: false));
+        Assert.Throws<UnauthorizedAccessException>(() => history.Note(Alice));
+    }
+
+    // ================================================================ which account, which profile, which occasion
+
+    /// <summary>A PC can have several profiles, and Outlook need not run with the one it starts with by itself.</summary>
+    [Fact]
+    public void TheProfileOutlookRunsWith_IsTheOneThatIsReadAndWritten()
+    {
+        using Scene scene = new();
+        scene.World.RunsWithProfile = "Second profile";
+
+        Assert.Equal("done", scene.Fix(words: Words).Status);
+
+        Assert.All(scene.ReadProfiles, name => Assert.Equal("Second profile", name));
+        Assert.Equal(new[] { "Second profile" }, scene.World.WrittenProfiles);
+    }
+
+    [Fact]
+    public void WhenOutlookDoesNotSayItsProfile_NothingIsWritten()
+    {
+        using Scene scene = new();
+
+        // It says it for the look and not for the repair.
+        scene.World.PeriodNotes.WhenWritten = () => scene.World.RunsWithProfile = null;
+        SearchFixRefusedException refused = scene.NotSet();
+        Assert.Equal("profileUnknown", refused.Reason);
+        Assert.StartsWith("Nothing was changed: Outlook did not say which profile it runs with", refused.Message, StringComparison.Ordinal);
+        scene.LeavingOutInstead(refused);
+        scene.NothingHappened();
+
+        // Nor for the look: how much is kept is not known then.
+        Assert.Equal("notChecked", scene.NotSet().Reason);
+        scene.NothingHappened();
+    }
+
+    /// <summary>The yes was to a change from the period the user was told of, and to one such change.</summary>
+    [Fact]
+    public void AYes_IsForThePeriodThatWasSetThen_AndForOnce()
+    {
+        using Scene scene = new();
+        string? token = scene.Fix().ConfirmToken;
+        scene.SetByHand(3);
+        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        scene.NothingHappened();
+
+        token = scene.Fix().ConfirmToken;
+        Assert.Equal("done", scene.Fix(token).Status);
+        scene.SetByHand(3);
+        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        Assert.Single(scene.World.WrittenProfiles);
     }
 
     [Fact]
@@ -187,32 +414,28 @@ public sealed class KeepAllMailTests
 
         // It is left out without a no to a repair that it does not have.
         SearchFixPlan plan = new LeaveMailboxOut(scene.Service).Plan(new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = sales.Id });
-        Assert.Equal((sales.Id, "keptOnlyPartly"), (plan.Target, plan.State));
+        Assert.Equal((sales.Id, "keptOnlyPartly|"), (plan.Target, plan.State));
     }
 
-    [Fact]
-    public void APolicyThatSetsThePeriod_IsNotWrittenAgainst()
+    /// <summary>Where the repair would always refuse, the search does not offer it, and names what a person can do.</summary>
+    [Theory]
+    [InlineData(3, 700, "keptOnlyPartly", "A policy on this PC sets how much mail Outlook keeps, for every account")]
+    [InlineData(null, 500, "headersOnly", "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.")]
+    public void UnderAPolicy_OrWhereOnlyHeadersCome_ItIsNotOffered_AndNotDone(int? policyMonths, int mode, string reason, string says)
     {
-        using Scene scene = new(policyMonths: 3);
+        using Scene scene = new(policyMonths: policyMonths, mode: mode);
+        SearchRefusedException search = Refused(scene.Service);
+        Assert.Equal((reason, null), (search.Refusal.Reason, search.Refusal.Repair));
+        Assert.Contains(says, search.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            new Dictionary<string, object> { ["fix"] = SearchFixNames.LeaveMailboxOut, ["store_id"] = scene.Account.Id }.OrderBy(a => a.Key),
+            search.Refusal.LeaveOut!.Arguments.OrderBy(a => a.Key));
 
         SearchFixRefusedException refused = scene.NotSet();
 
-        Assert.Equal("setByPolicy", refused.Reason);
-        Assert.Contains("Whoever manages this PC can change it.", refused.Message, StringComparison.Ordinal);
-        scene.LeavingOutInstead(refused);
-        scene.NothingHappened();
-    }
-
-    [Fact]
-    public void WhenOnlyHeadersAreDownloaded_ThatHasToChangeFirst()
-    {
-        using Scene scene = new(mode: 500);
-
-        SearchFixRefusedException refused = scene.NotSet();
-
-        Assert.Equal("headersOnly", refused.Reason);
-        Assert.Contains("or the older mail comes without its text too. In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.", refused.Message, StringComparison.Ordinal);
-        scene.LeavingOutInstead(refused);
+        Assert.Equal(reason, refused.Reason);
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(search.Refusal.LeaveOut.Arguments, refused.Instead!.Arguments);
         scene.NothingHappened();
     }
 
@@ -233,7 +456,7 @@ public sealed class KeepAllMailTests
     public void WhenTheRestartCannotBeNoted_NothingIsWritten()
     {
         using Scene scene = new();
-        scene.World.PeriodChanges.RefusedBecause = "Access is denied.";
+        scene.World.PeriodNotes.WriteRefusedBecause = "Access is denied.";
 
         SearchFixRefusedException refused = scene.NotSet();
 
@@ -278,35 +501,5 @@ public sealed class KeepAllMailTests
         Assert.Equal("partly_done", partly.Status);
         Assert.Contains(half ? "could not be put back either" : "reads back as (0, 7) instead of (0, 0)", partly.Message, StringComparison.Ordinal);
         Assert.Contains("The user should set it in Outlook instead. By hand: in Outlook, choose ", partly.Message, StringComparison.Ordinal);
-    }
-
-    // ================================================================ what a change is until Outlook is restarted
-
-    [Fact]
-    public void AnAccountThatWaitsForARestart_IsNotWhole_AndTheMailboxesThatFollowItWaitToo()
-    {
-        FakeProfile profile = new();
-        profile.AddAccount(Alice, 0);
-        profile.AddAccount("bob@example.com", 0);
-        profile.AddAccount("carol@example.com", 12);
-        MailboxOfflinePeriods Periods(params string[] noted) => new(profile.ReadSections(), null, null, false, noted);
-
-        MailboxOfflinePeriods noted = Periods("ALICE@example.com");
-        Assert.Equal((false, true), (noted.KeepsAllMail(Alice), noted.KeepsAllMail("bob@example.com")));
-        Assert.True(noted.WaitsForRestart(new[] { Alice }));
-        Assert.True(noted.WaitsForRestart(new[] { Alice, "bob@example.com" }));
-        Assert.False(noted.WaitsForRestart(new[] { "bob@example.com" }));
-
-        // Of an account that is not set to All a restart is not all that is wanting.
-        Assert.False(noted.WaitsForRestart(new[] { Alice, "carol@example.com" }));
-        Assert.False(Periods("carol@example.com").WaitsForRestart(new[] { "carol@example.com" }));
-
-        Assert.True(Periods().KeepsAllMail(Alice));
-        Assert.False(Periods().WaitsForRestart(new[] { Alice }));
-
-        // A policy decides for every account, and a change of one of them means nothing under it.
-        MailboxOfflinePeriods policy = new(profile.ReadSections(), 0, 0, false, new[] { Alice });
-        Assert.Equal((true, true), (policy.SetByPolicy, policy.KeepsAllMail(Alice)));
-        Assert.False(policy.WaitsForRestart(new[] { Alice }));
     }
 }

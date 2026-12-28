@@ -28,7 +28,9 @@ namespace OutlookAI.Core.Com
     /// be made rather than claiming an answer: <see cref="TargetGuardUnreadable"/> for a move,
     /// <see cref="DraftsFolderUnreadable"/> for a draft. For the move guard that is a change on
     /// every store type, Exchange included: it used to skip a check it could not make and let the
-    /// move go ahead.
+    /// move go ahead. The same holds for the way up from a folder (<see cref="IsOrIsUnder"/>): where it
+    /// does not read to the top of the store, neither "under it" nor "not under it" is known, and both
+    /// refuse, with <see cref="TargetPathUnreadable"/> and <see cref="ItemFolderUnreadable"/>.
     /// </para>
     /// <para>
     /// The three places that PUT something into a special folder - a new draft's Drafts, a reply's
@@ -37,9 +39,8 @@ namespace OutlookAI.Core.Com
     /// maintainer's open question.
     /// </para>
     /// <para>
-    /// Pure over <see cref="ISpecialFolderStore"/> and a folder-chain predicate, so T1 pins every
-    /// outcome against a fake store; <see cref="OutlookComSession"/> supplies the COM store and the
-    /// walk up the folder tree.
+    /// Pure over <see cref="ISpecialFolderStore"/>, so T1 pins every outcome, the walk up the folder
+    /// tree among them, against a fake store; <see cref="OutlookComSession"/> supplies the COM store.
     /// </para>
     /// </summary>
     public static class SpecialFolderGuards
@@ -53,25 +54,32 @@ namespace OutlookAI.Core.Com
         /// <summary>move_mail: where the store's Deleted Items or Outbox is could not be established, so the move is refused.</summary>
         public const string TargetGuardUnreadable = "TargetGuardUnreadable";
 
+        /// <summary>move_mail: a folder above the target did not read, so whether it stands in Deleted Items is not known, and the move is refused.</summary>
+        public const string TargetPathUnreadable = "TargetPathUnreadable";
+
         /// <summary>update_draft / discard_draft: the item is not in its store's Drafts folder (or the store has none).</summary>
         public const string NotInDraftsFolder = "NotInDraftsFolder";
 
         /// <summary>update_draft / discard_draft: which folder is the store's Drafts could not be established, so the item is refused.</summary>
         public const string DraftsFolderUnreadable = "DraftsFolderUnreadable";
 
+        /// <summary>update_draft / discard_draft: the item's folder, or one above it, did not read, so whether it stands in Drafts is not known, and the item is refused.</summary>
+        public const string ItemFolderUnreadable = "ItemFolderUnreadable";
+
         /// <summary>
         /// The special-folder half of move_mail's target guard: null when the target may be moved
         /// into, otherwise the refusal code. Deleted Items is looked up before the Outbox, as the
         /// guard always did. A refusal that is proven - the Outbox, or Deleted Items and below -
-        /// is named even when the other lookup failed; otherwise any failed lookup refuses.
+        /// is named even when the other lookup failed; otherwise any failed lookup refuses, and so
+        /// does a target whose place under Deleted Items is not known.
         /// </summary>
         /// <param name="store">The store the item and the target live in (moves are same-store).</param>
         /// <param name="targetEntryId">The target folder's EntryID.</param>
         /// <param name="targetIsOrIsUnder">
-        /// True when the target folder, or any folder above it, has the given EntryID. Consulted
-        /// only for a Deleted Items that resolved.
+        /// Whether the target folder, or any folder above it, has the given EntryID; null when that is not known
+        /// (<see cref="IsOrIsUnder"/>). Consulted only for a Deleted Items that resolved.
         /// </param>
-        public static string? MoveTargetRefusal(ISpecialFolderStore store, string? targetEntryId, Func<string, bool> targetIsOrIsUnder)
+        public static string? MoveTargetRefusal(ISpecialFolderStore store, string? targetEntryId, Func<string, bool?> targetIsOrIsUnder)
         {
             if (store == null)
             {
@@ -100,7 +108,8 @@ namespace OutlookAI.Core.Com
                 return TargetIsOutbox;
             }
 
-            if (deletedItems == OutlookComSession.DefaultFolderResolution.Resolved && targetIsOrIsUnder(deletedItemsEntryId!))
+            bool? isDeletedItems = deletedItems == OutlookComSession.DefaultFolderResolution.Resolved ? targetIsOrIsUnder(deletedItemsEntryId!) : false;
+            if (isDeletedItems == true)
             {
                 return TargetIsDeletedItems;
             }
@@ -111,9 +120,9 @@ namespace OutlookAI.Core.Com
                 return TargetGuardUnreadable;
             }
 
-            // Each folder is either proven elsewhere or proven absent - and a folder the store
+            // Otherwise each folder is either proven elsewhere or proven absent - and a folder the store
             // does not have cannot be the target.
-            return null;
+            return isDeletedItems == null ? TargetPathUnreadable : null;
         }
 
         /// <summary>
@@ -121,14 +130,14 @@ namespace OutlookAI.Core.Com
         /// lives in its store's Drafts folder or under it, otherwise the refusal code. A store
         /// with no Drafts folder holds no draft (<see cref="NotInDraftsFolder"/>); one whose
         /// Drafts folder cannot be established is refused as such (<see cref="DraftsFolderUnreadable"/>),
-        /// never assumed either way.
+        /// never assumed either way, and so is an item whose own place is not known (<see cref="ItemFolderUnreadable"/>).
         /// </summary>
         /// <param name="store">The store the item lives in.</param>
         /// <param name="itemFolderIsOrIsUnder">
-        /// True when the item's folder, or any folder above it, has the given EntryID. Consulted
-        /// only for a Drafts folder that resolved.
+        /// Whether the item's folder, or any folder above it, has the given EntryID; null when that is not known
+        /// (<see cref="IsOrIsUnder"/>). Consulted only for a Drafts folder that resolved.
         /// </param>
-        public static string? DraftsFolderRefusal(ISpecialFolderStore store, Func<string, bool> itemFolderIsOrIsUnder)
+        public static string? DraftsFolderRefusal(ISpecialFolderStore store, Func<string, bool?> itemFolderIsOrIsUnder)
         {
             if (store == null)
             {
@@ -143,11 +152,65 @@ namespace OutlookAI.Core.Com
             switch (ResolveEntryId(store, SpecialFolders.OlFolderDrafts, out string? draftsEntryId))
             {
                 case OutlookComSession.DefaultFolderResolution.Resolved:
-                    return itemFolderIsOrIsUnder(draftsEntryId!) ? null : NotInDraftsFolder;
+                    return itemFolderIsOrIsUnder(draftsEntryId!) switch
+                    {
+                        true => null,
+                        false => NotInDraftsFolder,
+                        null => ItemFolderUnreadable,
+                    };
                 case OutlookComSession.DefaultFolderResolution.Absent:
                     return NotInDraftsFolder;
                 default:
                     return DraftsFolderUnreadable;
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="folder"/> itself, or any folder above it, has the EntryID <paramref name="wantedEntryId"/> -
+        /// compared by EntryID, never by name. False only when the walk came to the top of the store
+        /// (<see cref="ISpecialFolderStore.RootEntryId"/>) without meeting it. Null, not known, when a folder on the way did not
+        /// give its parent or its EntryID, when the top is not known, and past
+        /// <see cref="OutlookComSession.FolderWalkDepthGuard"/> levels: an answer of "no" there let a move into Deleted Items
+        /// through. <paramref name="folderEntryId"/> is the start folder's EntryID when the caller already read it, or null to
+        /// read it here. Releases every folder it acquires and never <paramref name="folder"/>, which the caller owns.
+        /// </summary>
+        internal static bool? IsOrIsUnder(ISpecialFolderStore store, object folder, string? folderEntryId, string wantedEntryId)
+        {
+            string? topEntryId = store.RootEntryId;
+            object? above = null;
+            try
+            {
+                object current = folder;
+                string? currentEntryId = folderEntryId ?? store.EntryIdOf(current);
+                for (int depth = 0; depth < OutlookComSession.FolderWalkDepthGuard && !string.IsNullOrEmpty(currentEntryId); depth++)
+                {
+                    if (string.Equals(currentEntryId, wantedEntryId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    if (string.Equals(currentEntryId, topEntryId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    object? up = store.ParentOf(current);
+                    store.Release(above);
+                    above = up;
+                    if (up == null)
+                    {
+                        return null;
+                    }
+
+                    current = up;
+                    currentEntryId = store.EntryIdOf(current);
+                }
+
+                return null;
+            }
+            finally
+            {
+                store.Release(above);
             }
         }
 

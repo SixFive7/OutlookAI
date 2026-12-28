@@ -35,8 +35,14 @@ namespace OutlookAI.Core.Services
         /// <summary>The clock the check measures standstills on - one that never goes back - which a test replaces.</summary>
         internal Func<DateTime> SearchCheckClock { get; set; } = () => MonotonicClock.UtcNow;
 
-        /// <summary>The offline periods of the profile's accounts, which a test replaces.</summary>
-        internal Func<MailboxOfflinePeriods?> ReadOfflinePeriods { get; set; } = MailboxOfflinePeriods.TryRead;
+        /// <summary>The offline periods of the accounts in the profile with this name, which a test replaces.</summary>
+        internal Func<string?, MailboxOfflinePeriods?> ReadOfflinePeriods { get; set; } = MailboxOfflinePeriods.TryRead;
+
+        /// <summary>What became of those periods, which a test replaces.</summary>
+        internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } = OfflinePeriodHistory.OfThisPc;
+
+        /// <summary>The name of the profile Outlook runs with, which need not be the one it starts with by itself.</summary>
+        internal string? RunningProfile() => _gateway.Run(s => s.GetProfileName());
 
         /// <summary>
         /// Compares every mailbox Outlook has open with the index, for outlook_health. The list of mailboxes has health's own
@@ -213,10 +219,10 @@ namespace OutlookAI.Core.Services
                 step = "the state of Windows Search";
                 WindowsSearchReading reading = windowsSearch.Read();
                 DateTime now = SearchCheckClock();
-                WindowsSearchCondition windows = _searchWatch.Observe(reading, counts.Total, now, out TimeSpan standstill);
+                WindowsSearchCondition windows = Observe(reading, counts.Total, now, out TimeSpan standstill);
                 IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
                     mailboxes, counts, windows,
-                    (key, inOutlook, inIndex) => _differences.StoodFor(key, inOutlook, inIndex, windows == WindowsSearchCondition.Done, now));
+                    (key, inOutlook, inIndex) => StoodApart(key, inOutlook, inIndex, reading, windows, now));
                 return new SearchJudgement(verdicts, reading, windows, standstill, clock.ElapsedMilliseconds, counts: counts);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -227,18 +233,60 @@ namespace OutlookAI.Core.Services
 
         private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs, WindowsSearchCalls? windowsSearch = null)
         {
-            WindowsSearchReading reading = (windowsSearch ?? new WindowsSearchCalls(WindowsSearch, HealthIndexTimeoutSeconds)).Read();
-            return !reading.Running
-                ? NotRunning(elapsedMs)
-                : new SearchJudgement(
-                    Array.Empty<MailboxVerdict>(), reading, WindowsSearchWatch.ConditionOf(reading, TimeSpan.Zero), TimeSpan.Zero, elapsedMs, step, failure);
+            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, HealthIndexTimeoutSeconds), elapsedMs, step, failure);
+        }
+
+        /// <summary>
+        /// Windows Search by itself, for the repair that restarts it: nothing is counted, so an Outlook or an index that does not
+        /// answer is no hindrance.
+        /// </summary>
+        internal SearchJudgement LookAtWindowsSearch()
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            return WindowsSearch.IsRunning() == false
+                ? NotRunning(clock.ElapsedMilliseconds)
+                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
+        }
+
+        /// <summary>No mailbox stands in it. The look counts for the standstill as any other does.</summary>
+        private SearchJudgement LookAtWindowsSearch(WindowsSearchCalls windowsSearch, long elapsedMs, string? failedStep = null, Exception? failure = null)
+        {
+            WindowsSearchReading reading = windowsSearch.Read();
+            if (!reading.Running)
+            {
+                return NotRunning(elapsedMs);
+            }
+
+            DateTime now = SearchCheckClock();
+            WindowsSearchCondition windows = Observe(reading, null, now, out TimeSpan standstill);
+            return new SearchJudgement(Array.Empty<MailboxVerdict>(), reading, windows, standstill, elapsedMs, failedStep, failure)
+            {
+                StandsStillSinceUtc = windows == WindowsSearchCondition.Stuck ? now - standstill : (DateTime?)null,
+            };
         }
 
         /// <summary>The whole judgement when the service does not run: the index takes nothing in, so no numbers say anything.</summary>
-        private static SearchJudgement NotRunning(long elapsedMs)
+        private SearchJudgement NotRunning(long elapsedMs)
         {
             return new SearchJudgement(
-                Array.Empty<MailboxVerdict>(), new WindowsSearchReading { Running = false }, WindowsSearchCondition.Stopped, TimeSpan.Zero, elapsedMs);
+                Array.Empty<MailboxVerdict>(), new WindowsSearchReading { Running = false, Disabled = WindowsSearch.IsDisabled() == true },
+                WindowsSearchCondition.Stopped, TimeSpan.Zero, elapsedMs);
+        }
+
+        private WindowsSearchCondition Observe(WindowsSearchReading reading, long? mailsInIndex, DateTime now, out TimeSpan standstill)
+        {
+            WindowsSearchCondition windows = _searchWatch.Observe(reading, mailsInIndex, now, out standstill);
+            reading.Disabled = windows == WindowsSearchCondition.Stuck && WindowsSearch.IsDisabled() == true;
+            return windows;
+        }
+
+        /// <summary>
+        /// How long a folder's two numbers have stood apart, by the indexer that runs now: one that was started anew is told again
+        /// what the one before had been told, so every difference begins anew with it.
+        /// </summary>
+        private TimeSpan StoodApart(string key, long inOutlook, long inIndex, WindowsSearchReading reading, WindowsSearchCondition windows, DateTime now)
+        {
+            return _differences.StoodFor(reading.ProcessId + "\0" + key, inOutlook, inIndex, windows == WindowsSearchCondition.Done, now);
         }
 
         /// <summary>
@@ -584,7 +632,8 @@ namespace OutlookAI.Core.Services
         {
             ComConnectionModes connection = _gateway.Run(s => s.ReadConnectionModes());
             bool anyExchange = listing.Any(d => d.OpenFailure == null && d.ExchangeStoreType != 3);
-            MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods() : null;
+            MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods(RunningProfile()) : null;
+            OfflinePeriodHistory? history = periods == null ? null : PeriodHistory();
             List<MailboxToJudge> mailboxes = new List<MailboxToJudge>();
             foreach (ComStoreDetail store in listing)
             {
@@ -614,7 +663,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 StoreIndexMatch? match = MatchOf(store, map);
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, windowsSearch);
+                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, history, windowsSearch);
                 if (scope.ObstaclesFirst)
                 {
                     // As if it held mail and every folder had been read: what still stands against it needs no count.
@@ -638,7 +687,7 @@ namespace OutlookAI.Core.Services
                     ReadFolderCounts(store, listedTwice, mailbox, facts, counts, scope, folder, timeLeftMs);
                 }
 
-                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, windowsSearch);
+                ReadFacts(store, mailbox, facts, match, map, indexStores, counts, connection, periods, history, windowsSearch);
                 mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
             }
 
@@ -659,6 +708,7 @@ namespace OutlookAI.Core.Services
             IndexFolderCounts counts,
             ComConnectionModes connection,
             MailboxOfflinePeriods? periods,
+            OfflinePeriodHistory? history,
             WindowsSearchCalls windowsSearch)
         {
             mailbox.NotEstablished = null;
@@ -688,15 +738,55 @@ namespace OutlookAI.Core.Services
                 ComAccountConnection? account = connection.AccountOf(store.StoreId);
                 facts.ConnectionMode = account?.Mode ?? connection.ProfileMode;
                 mailbox.NoAccountOfItsOwn = account == null;
-
-                // Which account opened a shared mailbox is not known, so it follows them all: those that use Exchange,
-                // because no other has such a period or opens such a mailbox.
-                IReadOnlyList<string?> follows = account != null
-                    ? new[] { account.SmtpAddress }
-                    : connection.Accounts.Where(a => a.UsesExchange).Select(a => a.SmtpAddress).ToArray();
-                facts.KeepsAllMail = account != null ? periods?.KeepsAllMail(account.SmtpAddress) : periods?.SharedMailboxKeepsAllMail(follows);
-                facts.WaitsForRestart = facts.KeepsAllMail == false && periods!.WaitsForRestart(follows);
+                if (periods != null)
+                {
+                    // Which account opened a shared mailbox is not known, so it follows them all: those that use Exchange,
+                    // because no other has such a period or opens such a mailbox.
+                    ReadPeriods(
+                        mailbox, facts, account == null,
+                        account != null ? new[] { account.SmtpAddress } : connection.Accounts.Where(a => a.UsesExchange).Select(a => a.SmtpAddress).ToArray(),
+                        periods, history!);
+                }
             }
+        }
+
+        /// <summary>
+        /// Whether Outlook keeps all of a mailbox on this PC, by the periods of the accounts it follows, and what is still to come of
+        /// it when one of those was shorter not long ago. A history that does not read makes it unknown.
+        /// </summary>
+        private static void ReadPeriods(
+            MailboxToJudge mailbox, MailboxFacts facts, bool shared, IReadOnlyList<string?> follows, MailboxOfflinePeriods periods, OfflinePeriodHistory history)
+        {
+            mailbox.PeriodByPolicy = periods.SetByPolicy;
+            bool? keepsAll = shared ? periods.SharedMailboxKeepsAllMail(follows) : periods.KeepsAllMail(follows[0]);
+            OfflinePeriodPhase phase = OfflinePeriodPhase.Settled;
+            void Look(string? name, bool? whole)
+            {
+                OfflinePeriodPhase one = whole == null ? OfflinePeriodPhase.Settled : history.Look(name!, whole.Value);
+                phase = one > phase ? one : phase;
+            }
+
+            try
+            {
+                if (shared)
+                {
+                    Look(OfflinePeriodHistory.SharedMailboxes, keepsAll);
+                }
+
+                foreach (string? address in shared && periods.SharedKeptWhole ? Array.Empty<string?>() : follows)
+                {
+                    Look(address, periods.KeepsAllMail(address));
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Debug.WriteLine("MailService.ReadPeriods: " + ex.Message);
+                keepsAll = null;
+            }
+
+            facts.WaitsForRestart = keepsAll == true && phase == OfflinePeriodPhase.WaitsForRestart;
+            facts.KeepsAllMail = facts.WaitsForRestart ? false : keepsAll;
+            mailbox.StillComing = keepsAll == true && phase == OfflinePeriodPhase.StillComing ? SearchRefusalTexts.OlderMailStillComing(mailbox.Name) : null;
         }
 
         /// <summary>Why a mailbox was not counted, or not to its end, in outlook_health; a search takes the time it needs.</summary>

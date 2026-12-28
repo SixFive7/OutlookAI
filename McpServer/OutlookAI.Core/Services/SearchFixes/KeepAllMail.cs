@@ -19,17 +19,17 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         private const string AfterTheRestart =
             "Until Outlook has been restarted, searches in this mailbox still refuse. After that Outlook downloads the older mail from the server, which can take hours "
-            + "and a lot of disk space. " + NotMeasured + " Outlook does not say when it is done, so in those hours a search can miss older mail without saying so.";
+            + "and a lot of disk space. " + NotMeasured + " Outlook does not say when it is done, so for three days after the restart every answer says that older mail can "
+            + "still be missing from it.";
 
         private readonly MailService _mail;
-        private readonly IProfileSectionRegistry _profile;
-        private readonly IOfflinePeriodChanges _changes;
+        private readonly Func<string, IProfileSectionRegistry> _profileOf;
 
-        internal KeepAllMail(MailService mail, IProfileSectionRegistry profile, IOfflinePeriodChanges changes)
+        /// <summary><paramref name="profileOf"/> gives the sections of the profile with this name.</summary>
+        internal KeepAllMail(MailService mail, Func<string, IProfileSectionRegistry> profileOf)
         {
             _mail = mail;
-            _profile = profile;
-            _changes = changes;
+            _profileOf = profileOf;
         }
 
         public string Name => SearchFixNames.KeepAllMail;
@@ -45,29 +45,11 @@ namespace OutlookAI.Core.Services.SearchFixes
                 throw SearchFixTexts.DoesNotFit(standing, name);
             }
 
-            AddressOf(store, name);
-            if (_mail.ReadOfflinePeriods()?.SetByPolicy == true)
-            {
-                throw NotDone(
-                    store,
-                    "setByPolicy",
-                    "Nothing was changed: a policy on this PC sets how much mail Outlook keeps, for every account, so the setting of " + name + " itself does nothing. "
-                    + "An organization sets such a policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.");
-            }
-
-            if (mailbox.Compared.Mailbox.Obstacles.Contains(MailboxObstacle.HeadersOnly))
-            {
-                throw NotDone(
-                    store,
-                    "headersOnly",
-                    "Nothing was changed: " + MailboxReadiness.Describe(MailboxObstacle.HeadersOnly, store.DisplayName) + " That has to change first, or the older mail comes without its text too. "
-                    + SearchRefusalTexts.ForObstacle(MailboxObstacle.HeadersOnly, working: false));
-            }
-
+            (int? months, int? days) = _mail.ReadOfflinePeriods(_mail.RunningProfile())?.PeriodOf(AddressOf(store, name)) ?? (null, null);
             return new SearchFixPlan
             {
                 Target = MailService.StoreIdOf(store) ?? store.StoreId,
-                State = mailbox.Remedy.Reason,
+                State = mailbox.Remedy.Reason + "|" + months + "|" + days,
                 WhatHappens = "The account of " + name + " would be set to keep all its mail on this PC, and not only the mail of the last months. Nothing else is changed. "
                     + "The user then has to restart Outlook. " + AfterTheRestart,
             };
@@ -78,9 +60,15 @@ namespace OutlookAI.Core.Services.SearchFixes
             ComStoreDetail store = _mail.MailboxToRepair(request.StoreId);
             string name = SearchRefusalTexts.Quote(store.DisplayName);
             string address = AddressOf(store, name);
+            string? running = _mail.RunningProfile();
+            if (string.IsNullOrWhiteSpace(running))
+            {
+                throw NotDone(store, "profileUnknown", "Nothing was changed: Outlook did not say which profile it runs with, and the setting stands in that one. " + ByHand);
+            }
+
             try
             {
-                _changes.Note(address);
+                _mail.PeriodHistory().Note(address);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -91,7 +79,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     + "while the older mail is still missing. " + ByHand);
             }
 
-            AccountOfflinePeriodResult written = AccountOfflinePeriodWriter.Write(_profile, address, OfflinePeriods.All.Months, OfflinePeriods.All.Days);
+            AccountOfflinePeriodResult written = AccountOfflinePeriodWriter.Write(_profileOf(running!), address, OfflinePeriods.All.Months, OfflinePeriods.All.Days);
             switch (written.Outcome)
             {
                 case AccountOfflinePeriodOutcome.Written:
@@ -126,22 +114,13 @@ namespace OutlookAI.Core.Services.SearchFixes
             return label == null ? string.Empty : " (it was " + label + ")";
         }
 
-        /// <summary>The address of the account this mailbox belongs to. A shared mailbox has none: it follows the account that opened it.</summary>
+        /// <summary>The address of the account this mailbox belongs to. A shared mailbox has none, and is not offered this repair.</summary>
         private string AddressOf(ComStoreDetail store, string name)
         {
-            ComAccountConnection? account = _mail.AccountOf(store);
-            if (account == null)
-            {
-                throw NotDone(
-                    store,
-                    "sharedMailbox",
-                    "Nothing was changed: no account delivers to " + name + ". "
-                    + SearchRefusalTexts.ForObstacle(MailboxObstacle.KeptOnlyPartly, working: false, noAccountOfItsOwn: true));
-            }
-
-            return string.IsNullOrWhiteSpace(account.SmtpAddress)
+            string? address = _mail.AccountOf(store)?.SmtpAddress;
+            return string.IsNullOrWhiteSpace(address)
                 ? throw NotDone(store, "accountUnknown", "Nothing was changed: Outlook did not give the address of the account of " + name + ", by which its setting is found. " + ByHand)
-                : account.SmtpAddress!;
+                : address!;
         }
 
         private static SearchFixRefusedException NotDone(ComStoreDetail store, string reason, string message)

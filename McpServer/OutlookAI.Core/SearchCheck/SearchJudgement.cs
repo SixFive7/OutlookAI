@@ -49,6 +49,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>For how long it has made no progress.</summary>
         internal TimeSpan Standstill { get; }
 
+        /// <summary>Since when, for a look at Windows Search alone that found it stuck: that tells one standstill from the next.</summary>
+        internal DateTime? StandsStillSinceUtc { get; set; }
+
         /// <summary>What it took.</summary>
         internal long ElapsedMs { get; }
 

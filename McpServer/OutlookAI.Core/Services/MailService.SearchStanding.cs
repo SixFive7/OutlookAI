@@ -46,7 +46,7 @@ namespace OutlookAI.Core.Services
             {
                 try
                 {
-                    standings.Add(StandingOf(mailbox, judged.Windows, scope));
+                    standings.Add(StandingOf(mailbox, judged, scope));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -58,13 +58,15 @@ namespace OutlookAI.Core.Services
             return new SearchStanding(judged, standings);
         }
 
-        private MailboxStanding StandingOf(MailboxVerdict compared, WindowsSearchCondition windows, SearchCheckScope scope)
+        private MailboxStanding StandingOf(MailboxVerdict compared, SearchJudgement judged, SearchCheckScope scope)
         {
+            WindowsSearchCondition windows = judged.Windows;
             if (compared.Mailbox.Obstacles.Count > 0)
             {
                 return new MailboxStanding(
                     compared, compared.Verdict, null, null,
-                    SearchRemedies.For(compared.Verdict, compared.Mailbox.Obstacles[0], windows, noAccountOfItsOwn: compared.Mailbox.NoAccountOfItsOwn));
+                    SearchRemedies.For(
+                        compared.Verdict, compared.Mailbox.Obstacles[0], windows, setElsewhere: compared.Mailbox.NoAccountOfItsOwn || compared.Mailbox.PeriodByPolicy));
             }
 
             SettledFolder? worst = null;
@@ -74,7 +76,7 @@ namespace OutlookAI.Core.Services
             List<string> notComplete = new List<string>();
             foreach (FolderVerdict folder in compared.Folders)
             {
-                SettledFolder one = SettleFolder(compared.Mailbox, folder, windows, scope);
+                SettledFolder one = SettleFolder(compared.Mailbox, folder, judged, scope);
                 missing += one.Missing;
                 leftovers.AddRange(one.LeftoverUrls);
                 if (one.HeldWhole)
@@ -127,8 +129,9 @@ namespace OutlookAI.Core.Services
         /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
         /// mails either.
         /// </summary>
-        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, WindowsSearchCondition windows, SearchCheckScope scope)
+        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, SearchJudgement judged, SearchCheckScope scope)
         {
+            WindowsSearchCondition windows = judged.Windows;
             if (folder.Verdict == SearchVerdict.CannotJudge || folder.InOutlook == null)
             {
                 return new SettledFolder(folder, SearchVerdict.CannotJudge);
@@ -172,11 +175,10 @@ namespace OutlookAI.Core.Services
 
             // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
             // their clock does not run then: so the numbers without those entries have one of their own.
-            TimeSpan StoodApart() => look == null || look.Leftovers.Count == 0
+            TimeSpan Stood() => look == null || look.Leftovers.Count == 0
                 ? folder.Stood
-                : _differences.StoodFor(
-                    "settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, windows == WindowsSearchCondition.Done, now);
-            TimeSpan stood = StoodApart();
+                : StoodApart("settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, judged.Reading, windows, now);
+            TimeSpan stood = Stood();
             SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
             if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails)
             {
@@ -206,7 +208,7 @@ namespace OutlookAI.Core.Services
                 scope.MailsLookedAt += mails;
                 look = TakeLook(key, mailbox, folder, folder.InOutlook.Value, folder.Held, null);
                 scope.LookedAt.Add(key);
-                stood = StoodApart();
+                stood = Stood();
             }
             else if (!explained)
             {

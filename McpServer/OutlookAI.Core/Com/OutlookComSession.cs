@@ -1956,7 +1956,7 @@ namespace OutlookAI.Core.Com
         /// under - and its entry id, which the store's ID is built from (Q133); each null when it would
         /// not read. Read-only.
         /// </summary>
-        private static void TryReadRootFolder(object store, out string? name, out string? entryId)
+        internal static void TryReadRootFolder(object store, out string? name, out string? entryId)
         {
             name = null;
             entryId = null;
@@ -5106,7 +5106,8 @@ namespace OutlookAI.Core.Com
             string entryIdHex,
             string? storeId,
             string targetFolderEntryId,
-            out string? error)
+            out string? error,
+            bool anyClass = false)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(entryIdHex))
@@ -5130,7 +5131,7 @@ namespace OutlookAI.Core.Com
                 object? targetStore = null;
                 try
                 {
-                    capturedError = OpenMailItem(entryIdHex, storeId, out item);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out item, anyClass);
                     if (capturedError != null)
                     {
                         return null;
@@ -5482,7 +5483,8 @@ namespace OutlookAI.Core.Com
                 string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
-                    refused, complete, shared, HoldsMailToSend(storeObject, session, folderObject, entryId, refused));
+                    refused, complete, shared,
+                    HoldsMailToSend(new ComSpecialFolderStore(storeObject, session, storeEntryId), folderObject, entryId, typeRead: defaultItemType != null, refused));
             }
             finally
             {
@@ -5492,27 +5494,26 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: whether a folder is the Outbox, or Drafts or under it; null when that cannot be told.
-        /// <paramref name="refusedAsTarget"/> is the move guard's verdict on it, which has looked for the Outbox already.
+        /// <paramref name="refusedAsTarget"/> is the move guard's verdict on it, which has looked for the Outbox already, except
+        /// where the type is not a mail folder's or, by <paramref name="typeRead"/>, was not read.
         /// </summary>
-        private static bool? HoldsMailToSend(object storeObject, object session, object folderObject, string entryId, string? refusedAsTarget)
+        private static bool? HoldsMailToSend(ISpecialFolderStore special, object folderObject, string entryId, bool typeRead, string? refusedAsTarget)
         {
             if (refusedAsTarget == SpecialFolderGuards.TargetIsOutbox)
             {
                 return true;
             }
 
-            string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
-            string? notInDrafts = SpecialFolderGuards.DraftsFolderRefusal(
-                new ComSpecialFolderStore(storeObject, session, storeId),
-                draftsEntryId => IsOrIsUnder(folderObject, entryId, draftsEntryId));
-            if (notInDrafts == null)
+            switch (SpecialFolderGuards.DraftsFolderRefusal(
+                special, draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, folderObject, entryId, draftsEntryId)))
             {
-                return true;
+                case null:
+                    return true;
+                case SpecialFolderGuards.NotInDraftsFolder when typeRead && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable:
+                    return false;
+                default:
+                    return null;
             }
-
-            return notInDrafts == SpecialFolderGuards.NotInDraftsFolder && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable
-                ? false
-                : (bool?)null;
         }
 
         /// <summary>PR_RECORD_KEY, which every MAPI folder carries.</summary>
@@ -5886,7 +5887,8 @@ namespace OutlookAI.Core.Com
         /// ask <c>GetDefaultFolder(3)</c> and <c>(4)</c>, which may make the folder on a store
         /// that lacks it, and it skipped a check whose lookup failed - letting the move through.
         /// A folder the store does not have cannot be the target; a lookup that cannot be
-        /// completed now refuses the move (<c>TargetGuardUnreadable</c>).
+        /// completed now refuses the move (<c>TargetGuardUnreadable</c>), and so does a folder above
+        /// the target that does not read (<c>TargetPathUnreadable</c>).
         /// </para>
         /// </summary>
         private static string? VerifyMoveTarget(dynamic store, object session, object targetFolderObject, string sourceParentEntryId)
@@ -5931,59 +5933,7 @@ namespace OutlookAI.Core.Com
             return SpecialFolderGuards.MoveTargetRefusal(
                 special,
                 targetEntryId,
-                deletedItemsEntryId => IsOrIsUnder(targetFolderObject, targetEntryId, deletedItemsEntryId));
-        }
-
-        /// <summary>
-        /// STA-side: true when <paramref name="folder"/> itself, or any folder above it, has the
-        /// EntryID <paramref name="wantedEntryId"/> - compared by EntryID, never by name. Walks up
-        /// through <c>Parent</c> at most <see cref="FolderWalkDepthGuard"/> levels and ends at the
-        /// store root, whose parent (the NameSpace) has no EntryID. <paramref name="folderEntryId"/>
-        /// is the start folder's EntryID when the caller already read it, or null to read it here.
-        /// Releases every folder it acquires and never <paramref name="folder"/>, which the caller
-        /// owns.
-        /// </summary>
-        private static bool IsOrIsUnder(object folder, string? folderEntryId, string wantedEntryId)
-        {
-            object? above = null;
-            try
-            {
-                object current = folder;
-                string? currentEntryId = folderEntryId ?? TryReadFolderEntryId(current);
-                for (int depth = 0; depth < FolderWalkDepthGuard && currentEntryId != null; depth++)
-                {
-                    if (string.Equals(currentEntryId, wantedEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    object? up;
-                    try
-                    {
-                        up = ((dynamic)current).Parent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        return false;
-                    }
-
-                    Release(above);
-                    above = up;
-                    if (up == null)
-                    {
-                        return false;
-                    }
-
-                    current = up;
-                    currentEntryId = TryReadFolderEntryId(current); // null at the namespace/store level
-                }
-
-                return false;
-            }
-            finally
-            {
-                Release(above);
-            }
+                deletedItemsEntryId => SpecialFolderGuards.IsOrIsUnder(special, targetFolderObject, targetEntryId, deletedItemsEntryId));
         }
 
         private static string? TryReadFolderEntryId(object folder)
@@ -6915,9 +6865,10 @@ namespace OutlookAI.Core.Com
         /// Drafts is looked up WITHOUT creating it (<see cref="SpecialFolderGuards.DraftsFolderRefusal"/>,
         /// Q84 decision A). This used to ask <c>GetDefaultFolder(16)</c>, which makes a Drafts
         /// folder on a store that lacks one. A store with no Drafts folder holds no draft
-        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder - or the item's own folder or
-        /// store - cannot be read is refused as <c>DraftsFolderUnreadable</c>, where it used to
-        /// be refused with the claim that the item was not in Drafts.
+        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder or store cannot be read is refused
+        /// as <c>DraftsFolderUnreadable</c>, and an item whose own folder, or one above it, cannot
+        /// be as <c>ItemFolderUnreadable</c>, where both used to be refused with the claim that the
+        /// item was not in Drafts.
         /// </para>
         /// </summary>
         private static string? CheckInDraftsFolder(object itemObject, object session)
@@ -6929,7 +6880,7 @@ namespace OutlookAI.Core.Com
                 folder = ((dynamic)itemObject).Parent;
                 if (folder == null)
                 {
-                    return SpecialFolderGuards.NotInDraftsFolder;
+                    return SpecialFolderGuards.ItemFolderUnreadable;
                 }
 
                 store = ((dynamic)folder!).Store;
@@ -6946,7 +6897,7 @@ namespace OutlookAI.Core.Com
                 // Walk up from the item's folder: Drafts itself, or any folder below it.
                 return SpecialFolderGuards.DraftsFolderRefusal(
                     special,
-                    draftsEntryId => IsOrIsUnder(itemFolder, null, draftsEntryId));
+                    draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, draftsEntryId));
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -7711,10 +7662,11 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: opens the mail item a call acts on, or says why it cannot: <c>ItemNotFound</c> when
         /// the open fails - set at the OPEN and nowhere else, the token the cross-store retry keys on -
-        /// and <c>NotAMailItem</c> for anything but a mail item. Whatever was opened comes back in
-        /// <paramref name="item"/> either way, for the caller's finally to release.
+        /// and <c>NotAMailItem</c> for anything but a mail item, unless the call acts on items of
+        /// <paramref name="anyClass"/>. Whatever was opened comes back in <paramref name="item"/>
+        /// either way, for the caller's finally to release.
         /// </summary>
-        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item)
+        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item, bool anyClass = false)
         {
             item = null;
             try
@@ -7726,7 +7678,7 @@ namespace OutlookAI.Core.Com
                 return ComErrorTokens.ItemNotFound;
             }
 
-            return IsMailItem(item) ? null : "NotAMailItem";
+            return anyClass || IsMailItem(item) ? null : "NotAMailItem";
         }
 
         /// <summary>Where a mail item a move starts from is now: its folder and that folder's store.</summary>

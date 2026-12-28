@@ -14,9 +14,9 @@ public sealed class LeftOutMailboxesTests
     private static readonly DateTime Since = new(2026, 6, 28, 22, 30, 0, DateTimeKind.Utc);
     private static readonly string Id = Convert.ToHexString(TestFolders.PstStoreEntryId(@"C:\Data\Archive.pst"));
 
-    private static LeftOutMailbox Mark(string? id = null, string name = "Archive", string? direction = null) => new()
+    private static LeftOutMailbox Mark(string? id = null, string name = "Archive") => new()
     {
-        StoreEntryId = id ?? Id, Name = name, Reason = "notInTheIndex", SinceUtc = Since, UserDirection = direction,
+        StoreEntryId = id ?? Id, Name = name, Reason = "notInTheIndex", SinceUtc = Since,
     };
 
     /// <summary>Values in memory, by the rules of the registry: names in any case, and one delete that finds the value.</summary>
@@ -60,17 +60,16 @@ public sealed class LeftOutMailboxesTests
     public void WhatIsKeptOfAMailbox_ComesBackAsItWas()
     {
         Values values = new();
-        LeftOutMailbox given = Mark(Id.ToLowerInvariant(), "Archive = \"old\" & more", "leave the archive out\r\nfor now");
+        LeftOutMailbox given = Mark(Id.ToLowerInvariant(), "Archive = \"old\" & more");
         new LeftOutMailboxesRegistry(values).LeaveOut(given);
 
         // Another process reads the same list.
         LeftOutMailbox read = Assert.Single(new LeftOutMailboxesRegistry(values).Read());
-        Assert.Equal((Id, given.Name, given.Reason, given.UserDirection), (read.StoreEntryId, read.Name, read.Reason, read.UserDirection));
+        Assert.Equal((Id, given.Name, given.Reason), (read.StoreEntryId, read.Name, read.Reason));
         Assert.Equal((Since, DateTimeKind.Utc), (read.SinceUtc, read.SinceUtc.Kind));
 
         // One value per mailbox, named by the store id.
         Assert.Equal(Id, Assert.Single(values.All).Key);
-        Assert.Null(Assert.Single(ReadOne(Mark(direction: " "))).UserDirection);
     }
 
     private static IReadOnlyList<LeftOutMailbox> ReadOne(LeftOutMailbox mailbox)

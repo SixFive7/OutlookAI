@@ -586,7 +586,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// True for the Outbox and for Drafts and what lies under it: a mail that a repair moved out of the Outbox would never
-        /// be sent. Null when Outlook would not say which folders those are.
+        /// be sent. Null when Outlook would not say which folders those are, or did not give every folder above this one.
         /// </summary>
         public bool? HoldsMailToSend { get; }
     }

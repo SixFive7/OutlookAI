@@ -47,7 +47,6 @@ namespace OutlookAI.Core.Services.SearchFixes
                     : new SearchFixPlan
                     {
                         Target = MailService.StoreIdOf(store)!,
-                        State = mark.Reason,
                         WhatHappens = name + " would take part in searches again.",
                         NeedsYes = false,
                     };
@@ -63,11 +62,14 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             MailboxStanding standing = OneToLeaveOut(store, name, request.OtherFixRefused);
             string reason = standing.Remedy!.Reason;
+
+            // The mailbox's own number of mails is no part of the state: a mail that comes in would undo the user's yes.
+            string missing = standing.Verdict == SearchVerdict.UnreadableMails ? standing.MailsMissing.ToString(CultureInfo.InvariantCulture) : string.Empty;
             long? mails = standing.Compared.Folders.Count > 0 ? standing.Compared.InOutlook : _service.CountMails(store);
             return new SearchFixPlan
             {
                 Target = MailService.StoreIdOf(store)!,
-                State = reason,
+                State = reason + "|" + missing,
                 WhatHappens = name + " would be left out of searches, because " + LeftOutTexts.Why(reason) + ". "
                     + (mails == null ? "How many mails it holds could not be read" : "Outlook counts " + SearchRefusalTexts.Count(mails.Value, "mail") + " in it")
                     + ". Every answer would then name " + name + " as not searched. It takes part again by itself as soon as it can be searched, and the "
@@ -80,10 +82,10 @@ namespace OutlookAI.Core.Services.SearchFixes
         {
             ComStoreDetail store = _service.MailboxToLeaveOut(plan.Target);
             string name = SearchRefusalTexts.Quote(store.DisplayName);
-            return request.Undo ? TakeBack(store, name) : LeaveOut(request, store, name, plan.State);
+            return request.Undo ? TakeBack(store, name) : LeaveOut(store, name, plan.State.Split('|')[0]);
         }
 
-        private SearchFixOutcome LeaveOut(SearchFixRequest request, ComStoreDetail store, string name, string reason)
+        private SearchFixOutcome LeaveOut(ComStoreDetail store, string name, string reason)
         {
             try
             {
@@ -93,7 +95,6 @@ namespace OutlookAI.Core.Services.SearchFixes
                     Name = store.DisplayName,
                     Reason = reason,
                     SinceUtc = DateTime.UtcNow,
-                    UserDirection = string.IsNullOrWhiteSpace(request.UserDirection) ? null : request.UserDirection!.Trim(),
                 });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

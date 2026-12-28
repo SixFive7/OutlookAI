@@ -26,10 +26,11 @@ namespace OutlookAI.Core.Services
     /// <para>
     /// <b>The code is a fingerprint, not a ticket.</b> It is worked out from what the call is about and the
     /// state that was in - for a mail the draft's EntryID and the content hash
-    /// (<see cref="Com.SendContentHash"/>) - so it needs no list, no clock and nothing to use up: it fits for
-    /// as long as that is what the user was shown - an hour later, after a server restart. It cannot send a
-    /// mail twice, because a draft that has gone out reads as sent or is gone, nor carry out a repair twice,
-    /// because the first one changed the state. Until Q257 it was a random token held in memory for 120 s,
+    /// (<see cref="Com.SendContentHash"/>) - so it needs no list and no clock: it fits for as long as that is
+    /// what the user was shown - an hour later, after a server restart. It cannot send a mail twice, because a
+    /// draft that has gone out reads as sent or is gone. A repair has no such end of its own, so its state
+    /// names the occasion: the mails, the standstill or the setting it is about, and how often this server
+    /// has done it before. Until Q257 it was a random token held in memory for 120 s,
     /// used up by any attempt, and an agent working on its own waited for a confirmation it had already been
     /// given, while a user who took longer than two minutes to answer found it expired.
     /// </para>
@@ -75,8 +76,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The confirm code for <paramref name="thing"/> as it is now: for <c>send</c> the draft's EntryID and
-        /// its content hash, for <c>fix_search</c> the repair with what it is about and the state its preview
-        /// was made in.
+        /// its content hash, for <c>fix_search</c> the repair with what it is about and the occasion its
+        /// preview was made on.
         /// </summary>
         public static string CodeFor(string thing, string state)
         {

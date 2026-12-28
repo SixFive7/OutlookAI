@@ -21,9 +21,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Since when.</summary>
         public DateTime SinceUtc { get; set; }
-
-        /// <summary>The user's own words, when those were the direction; null after a yes to a question.</summary>
-        public string? UserDirection { get; set; }
     }
 
     /// <summary>The mailboxes left out of searches. The mail server and OutlookAI Settings read and write the same list.</summary>

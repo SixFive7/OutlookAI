@@ -285,9 +285,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>ISO 8601 ("o") UTC time since when.</summary>
         public const string LeftOutSinceField = "SinceUtc";
 
-        /// <summary>The user's own words, when those were the direction; absent after a yes to a question.</summary>
-        public const string LeftOutUserDirectionField = "UserDirection";
-
         // ===== Claude Code's configuration =====
         // RegisterAI writes OutlookAI's entry in the user configuration, through Claude Code's own command
         // line, and the add-in's project button writes a project's .mcp.json (McpConfigEditor's splice

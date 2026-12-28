@@ -45,11 +45,12 @@ internal sealed class SearchWorld
     /// One mail. <see cref="Cut"/>: the check of new mail gets only a part of its text, <see cref="Body"/>, and
     /// <see cref="Whole"/> is all of it. <see cref="Fields"/>: what the check gets of the people, the categories and the names of
     /// attachments, and <see cref="WholeFields"/> what a draft that is opened gives of them; null when that is all of it and says
-    /// nothing. <see cref="ReceivedUtc"/> is its last change too, as for a draft.
+    /// nothing. <see cref="ReceivedUtc"/> is its last change too, as for a draft. <see cref="NoMail"/>: an item of another kind
+    /// that comes with mail, such as a bounce.
     /// </summary>
     internal sealed record Mail(
         string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments, ComSearchFields? Fields = null,
-        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null);
+        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false);
 
     /// <summary>The text of an attachment, which only the index has.</summary>
     internal sealed record AttachmentText(Mail Of, string FileName, string? Kind);
@@ -168,6 +169,15 @@ internal sealed class SearchWorld
 
     internal MailboxOfflinePeriods? Periods { get; set; }
 
+    /// <summary>What was noted of those periods.</summary>
+    internal OfflinePeriodNotesInMemory PeriodNotes { get; } = new();
+
+    /// <summary>The Outlooks that run; <see cref="RestartOutlook"/> puts a new one there.</summary>
+    internal List<ProcessStamp> Outlooks { get; } = new() { new ProcessStamp(4242, Noon.AddHours(-8).Ticks) };
+
+    /// <summary>The name of the profile that Outlook runs with; null when Outlook does not say it.</summary>
+    internal string? RunsWithProfile { get; set; } = "Work";
+
     /// <summary>
     /// Called before every step with its name and how often it was taken: <c>sweep</c> (new mail read from Outlook),
     /// <c>folders</c> (a mailbox's folders counted in Outlook), <c>places</c> (the index's list of the mailboxes it holds),
@@ -202,11 +212,14 @@ internal sealed class SearchWorld
     /// <summary>The Windows Search service, for the repair that restarts it.</summary>
     internal WindowsSearchServiceInMemory WindowsSearchService { get; } = new();
 
+    /// <summary>Whether that service is disabled; null when Windows does not say.</summary>
+    internal bool? WindowsSearchIsDisabled { get; set; } = false;
+
     /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
     internal FakeProfile Profile { get; } = new();
 
-    /// <summary>The accounts that wait for a restart of Outlook after that repair.</summary>
-    internal OfflinePeriodChangesInMemory PeriodChanges { get; } = new();
+    /// <summary>The names of the profiles that repair wrote to.</summary>
+    internal List<string> WrittenProfiles { get; } = new();
 
     /// <summary>How often each step was taken.</summary>
     internal Dictionary<string, int> Steps { get; } = new();
@@ -327,10 +340,11 @@ internal sealed class SearchWorld
     /// <summary>A mail in Outlook and not in the index.</summary>
     internal Mail Put(
         Folder folder, string subject, DateTime? receivedUtc = null, string? body = "text", bool cut = false, bool attachments = false, long size = 1000,
-        ComSearchFields? fields = null, string? whole = null, ComSearchFields? wholeFields = null, string? conversation = null)
+        ComSearchFields? fields = null, string? whole = null, ComSearchFields? wholeFields = null, string? conversation = null,
+        bool noMail = false)
     {
         Mail mail = new(
-            NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut || whole != null, attachments, fields, whole, wholeFields, conversation);
+            NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut || whole != null, attachments, fields, whole, wholeFields, conversation, noMail);
         folder.InOutlook.Add(mail);
         return mail;
     }
@@ -362,6 +376,14 @@ internal sealed class SearchWorld
         return mail;
     }
 
+    /// <summary>The user closes Outlook and starts it again, now.</summary>
+    internal void RestartOutlook()
+    {
+        int next = Outlooks.Select(o => o.Pid).DefaultIfEmpty(0).Max() + 1;
+        Outlooks.Clear();
+        Outlooks.Add(new ProcessStamp(next, Now.Ticks));
+    }
+
     private string NewEntryId(Folder folder)
     {
         byte[] id = new byte[24];
@@ -378,7 +400,8 @@ internal sealed class SearchWorld
         MailService service = new(new DirectGateway(Session()), null, new Entries(this))
         {
             WindowsSearch = new Indexer(this),
-            ReadOfflinePeriods = () => Periods,
+            ReadOfflinePeriods = _ => Periods,
+            PeriodHistory = () => new OfflinePeriodHistory(PeriodNotes, () => Outlooks.ToList(), Now),
             SearchCheckClock = () => Now,
         };
         service.LeftOut = leftOut ?? new LeftOutInMemory();
@@ -387,7 +410,11 @@ internal sealed class SearchWorld
         service.SearchFixes = service.SearchFixes.Select(fix => fix.Name switch
         {
             SearchFixNames.RestartWindowsSearch => new RestartWindowsSearch(service, WindowsSearchService),
-            SearchFixNames.KeepAllMail => new KeepAllMail(service, Profile, PeriodChanges),
+            SearchFixNames.KeepAllMail => new KeepAllMail(service, name =>
+            {
+                WrittenProfiles.Add(name);
+                return Profile;
+            }),
             _ => fix,
         }).ToList();
         return service;
@@ -419,6 +446,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetStoreDetails), _ => OutlookIsGone
                 ? throw new OutlookUnavailableException("Outlook is not running and could not be started.")
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
+            s.Answering(nameof(IOutlookSession.GetProfileName), _ => RunsWithProfile);
             s.Answering(nameof(IOutlookSession.CountStores), _ => _mailboxes.Count);
             s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
@@ -482,7 +510,7 @@ internal sealed class SearchWorld
         Step("mails");
         List<Mail> mails = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId).InOutlook;
         return new ComFolderRows(
-            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, "IPM.Note", m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
+            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
             more: false);
     }
 
@@ -520,7 +548,7 @@ internal sealed class SearchWorld
         }
 
         Mail mail = from.InOutlook.Single(m => m.EntryId == (string)args[0]!);
-        args[3] = MoveRefused(mail);
+        args[3] = mail.NoMail && !(bool)args[4]! ? "NotAMailItem" : MoveRefused(mail);
         if (args[3] != null)
         {
             return null;
@@ -528,7 +556,7 @@ internal sealed class SearchWorld
 
         Folder to = folders.Single(f => f.EntryId == (string)args[2]!);
         from.InOutlook.Remove(mail);
-        Mail moved = Put(to, mail.Subject, mail.ReceivedUtc, mail.Body, size: mail.Size);
+        Mail moved = Put(to, mail.Subject, mail.ReceivedUtc, mail.Body, size: mail.Size, noMail: mail.NoMail);
         return new ComMoveItemResult(
             mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, Array.Empty<string>(), from.EntryId, to.EntryId);
     }
@@ -587,7 +615,7 @@ internal sealed class SearchWorld
 
     private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
-        DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, "IPM.Note",
+        DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true),
@@ -623,6 +651,8 @@ internal sealed class SearchWorld
         return new ComOpenResult(mail.EntryId, null, null, 43, _mailboxes.Single(m => m.Name == store).StoreEntryId);
     }
 
+    private static string ClassOf(Mail mail) => mail.NoMail ? "REPORT.IPM.Note.NDR" : "IPM.Note";
+
     private static bool IsOutbox(Folder folder) => KindOf(folder) == OutlookComSession.WholeSweptFolderKind;
 
     private static string? KindOf(Folder folder) => folder.Path switch
@@ -645,6 +675,8 @@ internal sealed class SearchWorld
         internal Indexer(SearchWorld world) => _world = world;
 
         public bool? IsRunning() => _world.Windows.Running;
+
+        public bool? IsDisabled() => _world.WindowsSearchIsDisabled;
 
         public WindowsSearchReading Read() => _world.Windows;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -30,6 +31,13 @@ namespace OutlookAI.Core.Services
             + "and wait for the answer. After their yes call fix_search again with the same arguments and this confirm_token. "
             + "It has no time limit and fits for as long as things are as they are now.";
 
+        /// <summary>The same for a repair of more mails than a refusal names: words given up front cover mails the user was told of one by one.</summary>
+        internal const string FixAlwaysAsksAdvice =
+            "Tell the user what would happen, with the number of mails and the warning, ask whether to do it, and wait for the "
+            + "answer, also when they told you before to repair without asking: that covers only mails they were told of one by "
+            + "one. After their yes call fix_search again with the same arguments and this confirm_token. It has no time limit and "
+            + "fits for as long as things are as they are now.";
+
         /// <summary>What a token given for this repair, before things changed, is answered with.</summary>
         internal const string FixStateChangedMessage =
             "What this repair would do has changed since this confirm_token was given, so it no longer fits. Nothing was changed. "
@@ -42,6 +50,9 @@ namespace OutlookAI.Core.Services
             + "without confirm_token: that shows what would happen, with the confirm_token that fits it.";
 
         private readonly object _fixGate = new object();
+
+        /// <summary>How often each repair was done in this process, by what it is about: a yes that was carried out is used up, also where nothing else tells.</summary>
+        private readonly ConcurrentDictionary<string, int> _fixesDone = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         private IReadOnlyList<ISearchFix>? _searchFixes;
 
         /// <summary>
@@ -54,7 +65,7 @@ namespace OutlookAI.Core.Services
             {
                 new MoveUnreadableMail(this),
                 new RestartWindowsSearch(this, new WindowsSearchService()),
-                new KeepAllMail(this, new LiveProfileSectionRegistry(), new OfflinePeriodChanges()),
+                new KeepAllMail(this, profile => new LiveProfileSectionRegistry(profile)),
                 new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;
@@ -69,7 +80,8 @@ namespace OutlookAI.Core.Services
         /// <item>With the user's own words, telling the AI to repair without asking, one call carries it out and the words go
         /// into the audit log. They decide: a code beside them that does not fit is set aside, and the audit log says so.</item>
         /// </list>
-        /// A repair that only takes an earlier one back needs neither. Refusals throw <see cref="SearchFixRefusedException"/>.
+        /// A repair that only takes an earlier one back needs neither, and one that reaches further than such words can have meant
+        /// (<see cref="SearchFixPlan.AlwaysAsks"/>) goes by the code alone. Refusals throw <see cref="SearchFixRefusedException"/>.
         /// </summary>
         public SearchFixOutcome FixSearch(SearchFixRequest request)
         {
@@ -85,7 +97,7 @@ namespace OutlookAI.Core.Services
             try
             {
                 SearchFixPlan plan = fix.Plan(request);
-                showing &= plan.NeedsYes;
+                showing = plan.NeedsYes && code == null && (direction == null || plan.AlwaysAsks);
                 return showing ? Preview(fix, plan) : CarryOut(fix, request, Approve(fix, plan, code, direction));
             }
             catch (SearchFixRefusedException ex) when (!showing)
@@ -120,27 +132,28 @@ namespace OutlookAI.Core.Services
             return fix;
         }
 
-        private static SearchFixOutcome Preview(ISearchFix fix, SearchFixPlan plan)
+        private SearchFixOutcome Preview(ISearchFix fix, SearchFixPlan plan)
         {
             return new SearchFixOutcome
             {
                 Fix = fix.Name,
                 Status = "needs_yes",
                 Message = "Nothing was changed yet. " + plan.WhatHappens,
-                ConfirmToken = UserApproval.CodeFor(ThingOf(fix, plan), StateOf(plan)),
-                Mails = plan.Mails,
-                Advice = new[] { FixPreviewAdvice },
+                ConfirmToken = UserApproval.CodeFor(ThingOf(fix, plan), StateOf(fix, plan)),
+                Mails = plan.Mails?.Take(SearchRefusalTexts.MailsNamed).ToList(),
+                MailsInAll = plan.Mails?.Count,
+                Advice = new[] { plan.AlwaysAsks ? FixAlwaysAsksAdvice : FixPreviewAdvice },
             };
         }
 
-        private static FixApproval Approve(ISearchFix fix, SearchFixPlan plan, string? code, string? direction)
+        private FixApproval Approve(ISearchFix fix, SearchFixPlan plan, string? code, string? direction)
         {
             if (!plan.NeedsYes)
             {
                 return new FixApproval(plan, "not_needed", direction, null);
             }
 
-            UserApproval.Answer answer = UserApproval.Decide(code, direction, ThingOf(fix, plan), StateOf(plan));
+            UserApproval.Answer answer = UserApproval.Decide(code, plan.AlwaysAsks ? null : direction, ThingOf(fix, plan), StateOf(fix, plan));
             bool changed = answer.CodeMisfit == ApprovalCodeFit.Changed;
             string? misfit = answer.CodeMisfit == null ? null : changed ? "stateChanged" : "wrongConfirmToken";
             return answer.By == null
@@ -171,6 +184,7 @@ namespace OutlookAI.Core.Services
                     throw;
                 }
 
+                _fixesDone.AddOrUpdate(ThingOf(fix, approval.Plan), 1, (_, times) => times + 1);
                 outcome.UserDirection = approval.Direction;
                 outcome.ConfirmTokenIgnored = approval.CodeSetAside;
                 string? notRecorded = TryAuditFix(fix, approval, outcome.Status, outcome.Message, outcome.Moved);
@@ -191,8 +205,12 @@ namespace OutlookAI.Core.Services
 
         private static string ThingOf(ISearchFix fix, SearchFixPlan plan) => fix.Name + "|" + plan.Target;
 
-        /// <summary>A repair whose plan does not depend on a state says nothing there.</summary>
-        private static string StateOf(SearchFixPlan plan) => string.IsNullOrWhiteSpace(plan.State) ? "-" : plan.State;
+        /// <summary>The state the plan was made in, and which time this is.</summary>
+        private string StateOf(ISearchFix fix, SearchFixPlan plan)
+        {
+            _fixesDone.TryGetValue(ThingOf(fix, plan), out int times);
+            return plan.State + "|" + times.ToString(CultureInfo.InvariantCulture);
+        }
 
         /// <summary>Fail closed, as before a send: no repair without the line that says who approved it.</summary>
         private static void AuditFixStarted(ISearchFix fix, FixApproval approval)
@@ -316,13 +334,6 @@ namespace OutlookAI.Core.Services
             }
 
             return ExistingFolderIdOf(error) ?? throw DescribeCreateFolderFailure(error, topId, NotSearchableFolder.Name);
-        }
-
-        /// <summary>What was seen before a restart says nothing of the service that runs now: without this it would be called stuck at once.</summary>
-        internal void WindowsSearchWasRestarted()
-        {
-            _searchWatch.Forget();
-            _differences.Forget();
         }
 
         /// <summary>A plan and what lets it be carried out.</summary>

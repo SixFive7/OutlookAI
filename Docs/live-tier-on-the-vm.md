@@ -1148,8 +1148,9 @@ store is asked exactly as before. What that changes here:
 * So do two checks inside write tools (decision A, direction 1): `update_draft`'s and
   `discard_draft`'s "the item is in Drafts", and `move_mail`'s "the target is not Deleted Items or
   the Outbox". Neither creates the folder it compares against, and a check that cannot be made
-  refuses - `drafts_folder_unreadable`, `TargetGuardUnreadable`; the move check used to let the move
-  through. On a guest, `LiveUpdateDiscardTests` now depend on the Drafts entry id designated on the
+  refuses - `drafts_folder_unreadable`, `TargetGuardUnreadable`, and since 2026-12-28, for a folder on
+  the way up that does not read, `item_folder_unreadable` and `TargetPathUnreadable`; the move check
+  used to let the move through. On a guest, `LiveUpdateDiscardTests` now depend on the Drafts entry id designated on the
   hub's Inbox: if they refuse the hub's own drafts as `not_in_drafts_folder`, the designation is
   not where MS-OXOSFLD 2.2.3 puts it on this kind of store.
 

@@ -111,6 +111,8 @@ public sealed class SearchCheckTests
 
         public bool? IsRunning() => Running;
 
+        public bool? IsDisabled() => false;
+
         public WindowsSearchReading Read()
         {
             Reads++;
@@ -184,7 +186,14 @@ public sealed class SearchCheckTests
     }
 
     private static MailService Service(IOutlookSession session, IIndexClient index, IWindowsSearch windows, MailboxOfflinePeriods? periods = null)
-        => new(new DirectGateway(session), null, index) { WindowsSearch = windows, ReadOfflinePeriods = () => periods };
+    {
+        OfflinePeriodNotesInMemory notes = new();
+        return new(new DirectGateway(session), null, index)
+        {
+            WindowsSearch = windows, ReadOfflinePeriods = _ => periods,
+            PeriodHistory = () => new OfflinePeriodHistory(notes, () => new[] { new ProcessStamp(4242, Noon.Ticks) }, Noon),
+        };
+    }
 
     /// <summary>The check after a difference has stood for as long as an announcement can take: a second look, that much later.</summary>
     private static SearchCheckView CheckTwice(MailService service, Func<MailService, SearchCheckView>? check = null)

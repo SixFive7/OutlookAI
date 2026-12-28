@@ -348,6 +348,7 @@ public sealed class FolderIdToolTests
     [InlineData("TargetIsDeletedItems", "unchanged", "Deleted Items")]
     [InlineData("TargetIsOutbox", "unchanged", "Outbox")]
     [InlineData("TargetNotAMailFolder", "unchanged", "not a mail folder")]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable, "unchanged", "Outlook did not give every folder above it - and folders are not made in the bin. Nothing was created.")]
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
     [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
