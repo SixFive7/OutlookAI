@@ -63,6 +63,48 @@ public static partial class OutlookTools
             "It closes with this chat. To see what a call changed, read audit_log before you repeat one that changes something.");
     }
 
+    /// <summary>
+    /// The result of a change, for a repeat of it that came after it was over. It says so, since what it tells may
+    /// no longer hold: a draft has another recipient since, a window was closed again. The sentence is the first field of
+    /// the result, because an app may show an agent only an answer's first text, or only its structured copy.
+    /// </summary>
+    internal static CallToolResult OfAnEarlierCall(CallToolResult result, TimeSpan ago)
+    {
+        string when = (int)ago.TotalMinutes switch
+        {
+            0 => "less than a minute",
+            1 => "a minute",
+            int minutes => $"{minutes} minutes",
+        };
+        string note = $"Nothing was done just now. This is the result of the same call made earlier, which finished {when} ago. "
+            + "If what it did was changed or undone since, or is wanted once more, make the call again: it then runs.";
+        if (result.Content is not [TextContentBlock { Text: ['{', '"', ..] text }, ..])
+        {
+            return new CallToolResult { IsError = result.IsError, Content = [new TextContentBlock { Text = note }, .. result.Content] };
+        }
+
+        string noted = "{\"earlierCall\":" + JsonSerializer.Serialize(note, Json) + "," + text[1..];
+        return new CallToolResult
+        {
+            IsError = result.IsError,
+            Content = [new TextContentBlock { Text = noted }, .. result.Content.Skip(1)],
+            StructuredContent = result.StructuredContent == null ? null : JsonSerializer.Deserialize<JsonElement>(noted),
+        };
+    }
+
+    /// <summary>
+    /// The answer to the value of a change that was told to stop before that value was given out: its first caller
+    /// had left, and one that joined it was told that it still runs. A batch of moves can end half way so.
+    /// </summary>
+    internal static CallToolResult StoppedCall()
+    {
+        return Error(
+            "Cancelled",
+            "The call was stopped before it was done, because the request that started it was cancelled. What it had done by then stays done.",
+            "Read audit_log to see what it changed, then make the call again for the rest.",
+            outcome: MutationOutcome.Unknown);
+    }
+
     private static string AnswerWithinSeconds { get; } =
         (ComOperationBudgets.AnswerWithinMs / 1000).ToString(CultureInfo.InvariantCulture);
 }

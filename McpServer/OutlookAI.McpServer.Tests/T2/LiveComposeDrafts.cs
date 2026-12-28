@@ -572,7 +572,7 @@ internal static class Q149Drafts
     }
 
     /// <summary>The sending account by putref, as the product sets it - the account whose address is the hub's.</summary>
-    private static void SetSendUsingHub(dynamic ns, dynamic mail, string hubAddress)
+    internal static void SetSendUsingHub(dynamic ns, dynamic mail, string hubAddress)
     {
         dynamic accounts = ns.Accounts;
         try

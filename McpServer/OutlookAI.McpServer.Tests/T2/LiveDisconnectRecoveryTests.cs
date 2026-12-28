@@ -410,8 +410,8 @@ public sealed class LiveDisconnectRecoveryTests
 
         // (3b) D34 graceful-degradation proof: with Outlook stopped AND the
         // OutlookAISetup installer mutex held (acquired by this test - the D17
-        // autostart guard), a search must still SUCCEED with index results, carry the
-        // mutex reason in the sweep error + freshness advice, and must NOT start
+        // autostart guard), a search must still SUCCEED with index results, carry in the
+        // sweep error + freshness advice that OutlookAI is being updated, and must NOT start
         // Outlook. The staleness block must report the post-sweep reality
         // (outlookRunning=false - the D34 snapshot fix).
         //
@@ -460,7 +460,7 @@ public sealed class LiveDisconnectRecoveryTests
                         Assert.NotNull(degraded.Sweep);
                         Assert.False(degraded.Sweep!.Performed, "the sweep must degrade while the installer mutex is held");
                         Assert.NotNull(degraded.Sweep.Error);
-                        Assert.Contains("mutex", degraded.Sweep.Error!, StringComparison.OrdinalIgnoreCase);
+                        Assert.Contains(OutlookComSession.BeingUpdatedMessage, degraded.Sweep.Error!, StringComparison.Ordinal);
                         Assert.NotNull(degraded.Advice);
                         // Pins the CONTRACT of the not-run case - the advice must shout, and must name
                         // the sweep as the thing that could not run - rather than a phrase. It used to

@@ -628,8 +628,14 @@ namespace OutlookAI.Core.Services
         /// things fix it: the value is now strictly below the operation deadline, and each
         /// item is dispatched with what is LEFT of this budget
         /// (<see cref="MinimumItemBudgetMs"/> is the floor below which the item is reported
-        /// as not attempted instead), so the batch is bounded by this number plus one
-        /// result-return rather than by this number plus a whole extra deadline.
+        /// as not attempted instead).
+        /// </para>
+        /// <para>
+        /// WHAT IS LEFT BOUNDS THE READS AND THE WAIT FOR A TURN, NOT THE MOVE (2026-12-28). A move that Outlook
+        /// has runs to the whole operation deadline (<c>ComHostPolicy.DeadlineAfterQueue</c>), since the COM host is
+        /// ended at a deadline, and with a second left that was in the middle of a healthy move. So this number says
+        /// which items START, and only a move that hangs can take the batch past it, by one deadline. No agent waits
+        /// for that: the call answers within 45 s.
         /// </para>
         /// <para>
         /// 240 000 is 80% of the operation deadline: a full 50-id batch stays comfortably
@@ -2824,7 +2830,7 @@ namespace OutlookAI.Core.Services
                 ReceivedUtc = ToUtc(detail.ReceivedTime),
                 SentUtc = ToUtc(detail.SentTime),
                 Recipients = recipients,
-                RecipientsTruncated = recipientsTruncated ? true : (bool?)null,
+                RecipientsTruncated = recipientsTruncated || !detail.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = recipientsTruncated ? recipientTotal : (int?)null,
                 Body = window,
                 BodyOffset = windowStart > 0 || bodyOffset > 0 ? Math.Max(windowStart, 0) : (int?)null,
@@ -2841,7 +2847,7 @@ namespace OutlookAI.Core.Services
                 Headers = headers,
                 HeadersTruncated = headersTruncated,
                 Attachments = attachments,
-                AttachmentsTruncated = attachmentsTruncated ? true : (bool?)null,
+                AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
                 AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,
@@ -4313,14 +4319,21 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Where the check of a <c>signature</c> argument reads this computer's signatures, policy and roaming
+        /// state. T1 puts one of its own here: a test may not depend on the machine it runs on.
+        /// </summary>
+        internal Func<SignatureEnvironment> ReadSignatureEnvironment { get; set; } = () => SignatureEnvironment.ReadCurrent();
+
+        /// <summary>
         /// Validates the draft tools' <c>signature</c> argument BEFORE any COM work (Q157 (a)): left out
         /// stays null - the sending account's effective default, decided in the COM host where the
         /// account and the running profile are known (update_draft: keep the signature); "none" is no
         /// signature (update_draft: remove it); a name must be installed, allowed by policy (Q156) and -
-        /// when the sending account is already known, as for new_draft - one that account can use.
+        /// when the sending account is already known, as for new_draft - one that account can use. For the
+        /// other three it is the COM host that knows the account and checks this.
         /// Refusals list what IS usable, so the agent can correct itself.
         /// </summary>
-        private static ComSignatureOverride? ResolveSignatureOverride(string? signature, string? knownSendingAccount, bool? replyOrForward)
+        private ComSignatureOverride? ResolveSignatureOverride(string? signature, string? knownSendingAccount, bool? replyOrForward)
         {
             SignatureRequest request = SignatureRequest.Parse(signature);
             if (request.Kind == SignatureRequestKind.AccountDefault)
@@ -4329,7 +4342,7 @@ namespace OutlookAI.Core.Services
             }
 
             SignatureInfo? resolved = SignatureSelector.Validate(
-                SignatureEnvironment.ReadCurrent(), request, knownSendingAccount, replyOrForward);
+                ReadSignatureEnvironment(), request, knownSendingAccount, replyOrForward);
             return request.Kind == SignatureRequestKind.None
                 ? ComSignatureOverride.NoSignature()
                 : new ComSignatureOverride(resolved!.Name, resolved.PreferredFilePath!);
@@ -4728,7 +4741,8 @@ namespace OutlookAI.Core.Services
         /// because the D48 defect was precisely that this degradation was invisible.
         /// </summary>
         internal const string ComposeSurfaceDegradedAdvice =
-            "Outlook's Word compose surface could not be obtained, so this draft was composed by the HTMLBody fallback: "
+            "Outlook's Word compose surface could not be obtained, or did not keep the text (EditNotKept), so this draft was "
+            + "composed by the HTMLBody fallback: "
             + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
             + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
             + "The draft was still created and nothing was lost. Retry once. If it keeps happening, composeSurfaceError carries "
@@ -4923,11 +4937,12 @@ namespace OutlookAI.Core.Services
                 _updateIntents.Settle(intentKey);
                 throw;
             }
-            catch (Exception ex) when (ex is Com.OutlookBusyException || ex is OperationCanceledException)
+            catch (Exception ex) when (
+                ex is Com.OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException)
             {
-                // The update was never sent: it waited for an earlier request until its time was up, or the client
-                // cancelled before that. An intent this call recorded has nothing to finish; one from an earlier
-                // attempt still does.
+                // The update was never sent: it waited for an earlier request until its time was up, Outlook is closed
+                // while OutlookAI is being updated, or the client cancelled before that. An intent this call recorded
+                // has nothing to finish; one from an earlier attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -5299,6 +5314,11 @@ namespace OutlookAI.Core.Services
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
                         + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
                         + "moment, and close any compose window that already has this draft open.");
+                case Com.ComErrorTokens.EditNotKept:
+                    return RefuseDraft("edit_not_kept", operation, entryId,
+                        "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
+                        + "before. The draft is unchanged. Retry: the next attempt takes OutlookAI's other way into the editor. If it "
+                        + "keeps happening, check outlook_health and close any compose window that has this draft open.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");
@@ -5649,6 +5669,12 @@ namespace OutlookAI.Core.Services
                     + "'), so a verified send identity cannot be established. Move the draft creation to one of the accounts from list_accounts.");
             }
 
+            string? unread = state.UnreadPart();
+            if (unread != null)
+            {
+                throw RefuseUnreadDraft(unread, state, sendStarted: false);
+            }
+
             string contentHash = SendContentHash.Compute(
                 state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
 
@@ -5911,6 +5937,18 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes,
+        /// or words given up front, cannot cover a recipient, a file or a text the read did not see.
+        /// </summary>
+        private static SendRefusedException RefuseUnreadDraft(string unread, ComSendableDraftState state, bool sendStarted)
+        {
+            return RefuseSend("draft_not_read_whole", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                "Outlook did not give " + unread + " of this draft, so nothing was sent: call send again, or have the user "
+                + "look at the draft in Outlook.",
+                sendStarted);
+        }
+
+        /// <summary>
         /// The line a call that sent nothing leaves when it is no refusal of the request: best effort.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
         /// </summary>
@@ -5976,6 +6014,11 @@ namespace OutlookAI.Core.Services
             string entryId = state.EntryId;
             string? store = state.StoreDisplayName;
             string? account = state.ResolvedAccountSmtp;
+            if (sendError != null && sendError.StartsWith(OutlookComSession.DraftNotReadWholePrefix, StringComparison.Ordinal))
+            {
+                return RefuseUnreadDraft(sendError.Substring(OutlookComSession.DraftNotReadWholePrefix.Length), state, sendStarted: true);
+            }
+
             if (sendError == "ContentChangedSinceToken")
             {
                 return RefuseSend("draft_changed", entryId, store, account,
@@ -6245,8 +6288,19 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                MoveItemView item = moveOne(id, itemBudgetMs, out bool auditFailed);
-                auditBroken |= auditFailed;
+                MoveItemView item;
+                try
+                {
+                    item = moveOne(id, itemBudgetMs, out bool auditFailed);
+                    auditBroken |= auditFailed;
+                }
+                catch (OutlookUnavailableException ex) when (items.Count > 0)
+                {
+                    // Outlook closed and setup began between two mails. This one never went out; the answer has to
+                    // keep what became of the ones before it.
+                    item = FailedItem(id, ex.Message);
+                }
+
                 items.Add(item);
             }
 
@@ -6267,7 +6321,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal static string BatchItemTimedOutMessage(string detail)
         {
-            return "The move did not answer within the batch's remaining time budget (" + detail
+            return "The move did not answer in time (" + detail
                 + "). Whether it took effect is UNKNOWN - the COM host was ended to reclaim the call. Check where the item "
                 + "is now (search for it, or read it) before re-issuing, and re-issue the rest as a smaller batch.";
         }
@@ -6867,7 +6921,7 @@ namespace OutlookAI.Core.Services
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
             // gateway would wait out the settle inside this report.
             bool comProbeFailed = false;
-            bool outlookBusy = false;
+            string? outlookBusy = null;
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
@@ -6911,10 +6965,10 @@ namespace OutlookAI.Core.Services
                 catch (Com.OutlookBusyException ex)
                 {
                     // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
-                    // answer, and nothing further down may read it as "not connected".
+                    // answer, nothing further down may read it as "not connected", and no problem either: an Outlook at
+                    // work for this chat is a healthy one, and "degraded" would be relayed to the user.
                     comProbeFailed = true;
-                    outlookBusy = true;
-                    problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
+                    outlookBusy = DescribeStoreProbeFailure(ex, HealthProbeBudgetMs);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -7156,6 +7210,12 @@ namespace OutlookAI.Core.Services
                 }
             }
 
+            string? missingRuntime = HealthReporting.MissingRuntime(McpClientRegistrar.InstalledDirectory(), ServerDotnetRuntime.IsAvailable);
+            if (missingRuntime != null)
+            {
+                problems.Add(missingRuntime);
+            }
+
             // The apphost that was actually launched, which is precisely what a registration has to
             // name in order to spawn this server - and, through RegisterAI (Q246), what each app holds.
             string? runningFrom = HealthReporting.CurrentProcessPath();
@@ -7179,7 +7239,8 @@ namespace OutlookAI.Core.Services
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.
-                    ComConnected = outlookBusy ? null : _gateway.ProbeConnected(),
+                    ComConnected = outlookBusy == null ? _gateway.ProbeConnected() : null,
+                    Busy = outlookBusy,
                     Responding = liveness == OutlookLivenessState.NotRunning
                         ? (bool?)null
                         : liveness == OutlookLivenessState.Responsive && start.State != OutlookStartState.NotResponding,
@@ -7814,7 +7875,7 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                note = "Outlook is running but did not say which profile it has open (" + ex.GetType().Name + "); the draft tools "
+                note = "Outlook is running but did not say which profile it has open (" + Com.OutlookBusyException.ShortReason(ex) + "); the draft tools "
                     + "read it again when they compose.";
                 return null;
             }
@@ -8230,8 +8291,8 @@ namespace OutlookAI.Core.Services
         {
             if (ex is Com.OutlookBusyException busy)
             {
-                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; search still "
-                    + "returns indexed results meanwhile.";
+                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; "
+                    + Com.OutlookBusyException.SearchWaitsToo;
             }
 
             switch (SortStoreListFailure(ex, out string cause))

@@ -45,6 +45,15 @@ public sealed class InstallerServerRuntimeTests
         Assert.DoesNotContain("ShellExec", routine, StringComparison.Ordinal);
     }
 
+    /// <summary>The add-in starts the helper too, and it can outlive the Outlook an update waits for: setup could not replace its file.</summary>
+    [Fact]
+    public void SetupStopsAHelperTheAddInStarted_WithTheServers()
+    {
+        string routine = InstallerScript.Routine(InstallerScript.Text(), "procedure", "StopRunningMcpServers");
+
+        Assert.Contains("$_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''" + RuntimeSetupTool.FileName + "''", routine, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SetupReadsTheHelpersExitCodesAsTheHelperWritesThem()
     {

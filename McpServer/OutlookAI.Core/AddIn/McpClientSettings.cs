@@ -104,13 +104,29 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// Where the settings live, under <see cref="AddInServerContract.McpClientsKeyPath"/>: read by setup's
-    /// helper, the add-in and the mail server, written by OutlookAI Settings. Reading never throws: a key
-    /// that cannot be read gives the defaults.
+    /// helper, the add-in and the mail server, written by OutlookAI Settings.
     /// </summary>
     public static class McpClientSettingsStore
     {
-        /// <summary>The settings as stored, with the defaults where nothing is.</summary>
+        /// <summary>
+        /// The settings as stored, with the defaults where nothing is, to show them. Never throws: what cannot be read
+        /// shows as its default.
+        /// </summary>
         public static McpClientSettings Read()
+        {
+            return Read(toShow: true);
+        }
+
+        /// <summary>
+        /// The settings as stored, to act on them. Throws where they cannot be read: taken for the defaults, a pass would
+        /// register OutlookAI in an app a person switched off, and let it send without asking.
+        /// </summary>
+        public static McpClientSettings ReadToActOn()
+        {
+            return Read(toShow: false);
+        }
+
+        private static McpClientSettings Read(bool toShow)
         {
             var registered = new Dictionary<string, int>(StringComparer.Ordinal);
             var owed = new List<string>();
@@ -134,7 +150,7 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
             }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            catch (Exception ex) when (toShow && !(ex is OutOfMemoryException))
             {
                 System.Diagnostics.Debug.WriteLine("MCP client settings read: " + ex.Message);
             }
