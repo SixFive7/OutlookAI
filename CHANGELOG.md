@@ -36,7 +36,8 @@ lets an AI assistant such as Claude Code search and read your mail and prepare d
 send.
 
 Most of the changes since v3.1.0.325 are in that server. When it cannot finish something, it now
-says what it did and whether your mail changed. It works on POP3, IMAP and local data-file (.pst)
+says what it did and whether your mail changed. A search finds what Outlook's own search box finds:
+half a word, a name, an e-mail address or a file name is enough. It works on POP3, IMAP and local data-file (.pst)
 mailboxes without creating folders in them, and it no longer hangs when Outlook stops answering. The
 assistant can now read OutlookAI's audit log. The slow full scan of a mailbox (`exhaustive`) is gone:
 a mailbox Windows Search has not indexed is now named as one that cannot be searched in full.
@@ -2085,9 +2086,8 @@ published under the MIT License and stay under it.
 
 - ♻️ **The mail server keeps one copy of what it had written two to five times over (Q154).**
   The code-sharing refactor's stage S6 folds the server's own repetition that the survey of
-  2026-11-17 found, its groups S01 to S14. A search term is checked
-  through one rule, `SearchTermRules`, where there were two copies that differed only in how they
-  refused a bare `*`: it is now "Bare '*' is not a valid term." The index search renders its
+  2026-11-17 found, its groups S01 to S14. The words of a search are
+  checked through one rule, where there were two copies. The index search renders its
   dates with the sweep's `DaslDateLiteral`, the same format and the same rule for a local
   time. Hexadecimal digits are checked in one place, `Hex`, in the add-in's part of OutlookAI.Core,
   where the add-in's editor of `~/.claude.json` finds it too; the five copies differed in what they
@@ -2622,12 +2622,6 @@ published under the MIT License and stay under it.
   The index covers the body plus the text inside attachments; the live check for new mail reads the
   body as Outlook renders it, without attachments. Each now states its own answer in the result.
 
-- 🔧 **Each part of a search says whether it matched whole words or fragments.**
-  The index matches whole words; the live check for new mail matches fragments, so it returns
-  slightly more. That is the safe direction, and it is also why a just-arrived mail can appear in a
-  search and then drop out of the identical search once it has been indexed - which now has an
-  answer in the result instead of looking like a bug.
-
 - 🔧 **A conversation fetch says when it could have narrowed to one account and did not.**
   The field that used to report "the product chose this narrowing, you did not" had nothing left to
   describe once the product stopped narrowing on its own, so it now reports the decision that
@@ -3134,6 +3128,28 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A search finds what Outlook's own search box finds.**
+  A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in
+  the subject or the text, so half a word found nothing, and a sender's or a recipient's name found
+  nothing unless it was given as `from` or `to`. The maintainer's measure (question 260) is that
+  OutlookAI may not miss a mail Outlook shows, so it now asks the Windows index what Outlook's box
+  asks it, read out of the statements the box sends on a test machine. Every word is required, in
+  any order, and the words may stand in different places: subject, text, sender, recipients, names
+  and text of attachments, categories, a meeting's place. The beginning of a word is enough, and
+  capitals and accents make no difference. A file name, an e-mail address or a hyphenated word is
+  cut at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. Words in double
+  quotes are a phrase of whole words, which a search could not ask for before: it refused the
+  quotes, as it did brackets, slashes and most other marks. `from` and `to` are read the same way;
+  `from` also finds who sent a mail on another's behalf, and `to` looks in the names and in Bcc too.
+  The check for mail newer than the index reads the same places and matches by the same rule. It
+  used to match fragments, in the subject and the text only, so a new mail could be found and drop
+  out of the same search once it was indexed, and a search with `to` had no such check at all. One
+  class, `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading minus and prefixes such as
+  `from:` work in Outlook's box and not here, so they are refused, with what to do instead: taken as
+  words they gave a short list and did not say so. `search_in` is `everywhere` by default; its old
+  name `subject_and_body` still works. The two fields `termMatch`, never released, are gone with the
+  difference they reported.
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
