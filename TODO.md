@@ -23,13 +23,6 @@
   The flag is there: `ComDraftInfo.RecipientsComplete`. Done when all five answers set `recipientsTruncated` from it,
   with a test.
 
-- [ ] **The pane leaves out an `&` in its status text and in the name of a person's own quick button.** By the code,
-  seen by nobody: "R&D" reads "RD", because a label and a button take the sign for a shortcut key as long as
-  `UseMnemonic` is on, and it is on by default. It concerns `lblStatus`, the buttons made from the person's list and
-  the label `MeasureCaption` measures with, all in `TaskPane/AITaskPane.cs`; a path on the AI apps tab has the same
-  (below). Done when all of them have it off and `T1/PaneTextTests` holds a text with `&` for a label and for a
-  button.
-
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.

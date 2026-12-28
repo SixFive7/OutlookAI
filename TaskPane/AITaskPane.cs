@@ -400,6 +400,8 @@ namespace OutlookAI.TaskPane
                     // pane can offer at any width, so the honest end of that road is "MMMM..." plus
                     // a tooltip, not a caption sliced off mid-glyph.
                     btn.AutoEllipsis = true;
+                    // The name as the person wrote it: an "&" in it is no shortcut key.
+                    btn.UseMnemonic = false;
                     btn.Font = _quickButtonFont;
                     btn.Text = button.Name;
                     // The instruction, and also the label this turn goes into the edit history
@@ -542,7 +544,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private static Size MeasureCaption(Control control, int availableWidth)
         {
-            using (var ruler = new Label { AutoEllipsis = true, Font = control.Font, Text = control.Text })
+            using (var ruler = new Label { AutoEllipsis = true, UseMnemonic = false, Font = control.Font, Text = control.Text })
                 return ruler.GetPreferredSize(new Size(availableWidth, 0));
         }
 

@@ -3075,6 +3075,11 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The AI pane shows an `&` where there is one.**
+  A signature named "R&D" was "RD" in the text under the buttons, because Windows takes that sign for a
+  shortcut key unless it is told not to. That text and the names of your own quick buttons now show it.
+  v3.1.0.325 has the same fault in the text under the buttons.
+
 - 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
   OutlookAI took everything above the signature for your draft. When you moved the signature below the
   quoted mail, that was the quoted mail too, and a new text from the AI pane or from `update_draft`

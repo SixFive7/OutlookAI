@@ -148,6 +148,7 @@ namespace OutlookAI.TaskPane
             this.lblStatus.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.lblStatus.Name = "lblStatus";
             this.lblStatus.Size = new System.Drawing.Size(240, PaneLayout.StatusHeight);
+            this.lblStatus.UseMnemonic = false;
             this.lblStatus.Visible = false;
 
             // btnStop
