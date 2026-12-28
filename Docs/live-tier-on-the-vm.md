@@ -338,8 +338,9 @@ redoing the step above it.
   explicitly and none defaults to one (`Testbed/README.md` section 4a). `OutlookAI-TestVM` was the
   original, hand-built guest - retired and deleted on 2026-10-03 (Q105 (a)) - and stays in
   `Testbed/testbed.json` only as the provenance of the published measurements: do not build under
-  that name. Generation, firmware, vCPU, RAM and disk size are **not recorded anywhere and are
-  yours to choose**; see section 8.
+  that name. Both Outlook guests, read from Hyper-V on 2026-12-28: generation 2, Secure Boot and a
+  virtual TPM on, 6 virtual processors, 12 GB of startup memory with dynamic memory on, a 128 GB
+  disk, Standard checkpoints, and no network switch.
 * Windows 11. The edition, image and locale the guests are built to **are** recorded, in
   `Testbed/MEDIA.md` (see section 8, item 6); the exact build of whatever you install is still
   yours to record beside the VM. **An Outlook build difference is the first thing to suspect when
@@ -3036,7 +3037,7 @@ without it (runs 2 to 5), and master alone (run 8, from a separate worktree, res
 `IdentityDrafts` in 0.28 s with no crash and no `APPCRASH` - its 14 failures are run 1's kinds again,
 F1 to F10, which confirms each of those diagnoses a second time. So the crash comes from the
 two together, and the branch tip was put back to `c1b67d9`, the last state the guest ran clean; the
-merge needs that interaction found before it lands (`TODO.md`).
+merge needed that interaction found before it landed: next.
 
 **The crash, found (same day, later runs; every one from `CP-12B`, restaged).**
 
@@ -3670,7 +3671,9 @@ suite onto `CP-17C`'s running Outlook - no graceful restart, no step 9a - and fa
 `LiveSweepScopeTests.ControlledCorpus` (its self-sent mail never arrived) and the apostrophe test
 (item 4). Here MoveChain passed in all five runs and in the diag run, which restarted the guest but
 skipped 9a; ControlledCorpus in all five. Not reproduced under the procedure, whose graceful restart
-the runner makes unconditional; MoveChain's is kept open in `TODO.md`.
+the runner makes unconditional. **MoveChain's cause, found 2026-12-28:** the run that failed tested
+`4ef644a`, which did not have `5a2f9da` (a PST's Archive folder is recorded in block `0x800F`, F2 of
+section 4.1e's table); every run that passed had it. The restart had nothing to do with it.
 
 **Run 4 - Outlook crashed, in Word.** On the new base and the merged master, `OUTLOOK.EXE` died at
 20:56:49 local inside `LiveDraftOptionsTests.NewDraft_Hub_SignatureOverride_BodyAboveTheSignature_OutsideTheSignatureBookmark`
@@ -3680,8 +3683,8 @@ offset: 0x000000000007ba1a` - and the next two tests of the class failed on `0x8
 `OLMAPI32.DLL` and stopped when every COM child object was released; the signature path this test
 drives captures and releases every Word object it touches. Run 5, the same commit from the same
 checkpoint, did not crash. One crash in five full runs here, none in the guest-two runs since the
-release fix; no dump was written (the guests do not keep any), which is the first thing to change
-(`TODO.md`). *They keep full dumps since 2026-10-04 - section 4.6.*
+release fix; no dump was written (the guests do not keep any), which is the first thing to change.
+*They keep full dumps since 2026-10-04 - section 4.6.*
 
 **Green, and where guest one rests.** Run 5 is the indexed guest green on the merged master: 122 of 122,
 artifacts 0, census 0 failures, no crash. Its checkpoint:
@@ -3864,7 +3867,9 @@ every run.
 matchedInput=profileMappingSignature inLocalIndex=True`, index root `bystander@exchange-vm.invalid($65e0d53e)`,
 `storesNotInProfile` 0. Outlook hashes the profile's `PR_MAPPING_SIGNATURE`, as Microsoft documents,
 so for a cached Exchange store the name fallback did not decide anything. One store, one profile, one
-measurement: a delegate store's row and a second profile are untested here.
+measurement: a delegate store's row and a second profile are untested here. **The second account,
+2026-12-16:** the test account's cached store (`ExchangeStoreType` 4) reads the same,
+`matchedBy=storeHash matchedInput=profileMappingSignature`, under its address in the index.
 
 **The leftover in Sent Items.** One item whose subject carries `OutlookAI-McpTest`, found by the
 read-only count; nothing this VM ran created it - the census identifies the same items before and
@@ -3969,9 +3974,10 @@ it - a permanent tagged population would read as a leftover to every zero-artifa
 into the profile a second time, as an online entry named by the test account's display name
 (`ExchangeStoreType` 1) under the real mailbox's account, through that mailbox's Full Access. Its
 `PR_STORE_RECORD_KEY` and the mailbox DN in its StoreID equal the test account's own cached store's and
-differ from the real mailbox's. At the coordinator's
-direction, while the maintainer decides between keeping it (for the delegate-store tests) and having
-automapping switched off: the two entries are one test mailbox, writes are allowlisted by the test
+differ from the real mailbox's. It stays
+(decided on the maintainer's behalf, 2026-12-28): the product lists and searches the two entries once
+(decision 207 (b)), and this is the one place where that is seen on a real mailbox. The two entries are
+one test mailbox, writes are allowlisted by the test
 account's identity, nothing is ever written through the online entry, and the tripwire never counts
 one mailbox as two stores. `T2/LiveMailboxIdentity.cs` proves that before every baseline and refuses
 the tier otherwise.
@@ -4134,8 +4140,8 @@ from the credential files at render time (Q189 (b)), checked against the guest's
   Windows Search rebuild its catalog after a set-aside and waits for exactly one root, with rows, per
   indexed store (`guest/Reset-OutlookOfflineStore.ps1 -ResetSearchIndex`, `-WaitForIndexRoots`).
 - **`LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail` (1):** `outlook_health` says `degraded`
-  because the automapped online entry has no index - true of that entry, and part of the automapping
-  question in TODO.md rather than a defect.
+  because the automapped online entry has no index - true of that entry, and settled
+  since by decision 207 (b): the product lists and searches the two entries once.
 - **Three more**, not analysed past their messages: `LiveFolderScopeTests.UnresolvedFolderPath_...` and
   `LiveMailServiceTests.Thread_IndexPath_AndComFallback` read index state the failed seeds left behind;
   `LiveDisconnectRecoveryTests.OutlookExit_..._GatewayReattaches` quit Outlook, whose next start at
@@ -4424,7 +4430,8 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
 * **Making a new frozen checkpoint** - after changing a frozen guest: restore its frozen checkpoint, do the work
   (`Restart-Guest.ps1 -Refreeze` if it needs a restart), rebuild the hub if it should be fresh (step 9a), close
   Outlook with a restart, take an ordinary running checkpoint, `Set-GuestClockFrozen.ps1 -FromCheckpoint` it,
-  record it in `frozenClocks` - the T1 pins then prove its instant - and make it the resting checkpoint.
+  record it in `frozenClocks` - the T1 pins then prove its instant - and make it the resting checkpoint. The next
+  one also takes the leftover data file out of the tier profile (section 4.5b).
 * **`Testbed/host/Invoke-LiveTierOnGuest.ps1`**, the guest runner (merged from the guest-one work at `3e0ad4f`,
   while this was being done): its default start and resting checkpoints are now the frozen ones, and its
   `-SelfTest` holds them to `frozenClocks`; a start checkpoint whose time sync is off - read off the checkpoint
@@ -4761,7 +4768,7 @@ no signature from Outlook - and passes on `c31a9d9`, which inserts it (item 6).
 **8. What stays open.** The `wwlib.dll` crash of 4.2f run 4 was never caught in a dump. It struck in
 `NewDraft_Hub_SignatureOverride`, inside the compose this replaced, so it is most likely the same close
 reaching Word's teardown first - inferred, not observed; every dump here was `OLMAPI32+0x2E411`, and the
-guests now keep the next one. `TODO.md` carries it. The default-signature insertion reads the default
+guests now keep the next one, which every live run fetches and reads by itself. The default-signature insertion reads the default
 profile's settings: a signature Outlook would pick by other means - roaming signatures in an Exchange Online
 mailbox, a Group Policy MailSettings value - or an Outlook running on another profile was not measured, and
 no guest has one.
@@ -5121,7 +5128,10 @@ logical processor between them that night. `Get-VM` costs 4 WMI operations, its 
 `Get-VMIntegrationService` 23 and `Get-VMSnapshot` 41, and the enumeration of `Msvm_SummaryInformation`
 every Hyper-V cmdlet starts with cost vmms 0.8 s of processor time when asked for everything. Stream W
 put most of WmiPrvSE's 3.4 to 3.8 processors that night on other programs listing processes; the
-runners' share of WmiPrvSE was their memory read, measured below.
+runners' share of WmiPrvSE was their memory read, measured below. Two sources the runners do not use were
+timed the same morning: the Host Compute Service's list of running machines, 0.2 to 0.3 ms a call, and the
+hypervisor's partition counters through one kept query, 0.8 to 1.3 ms, where the narrow query by id took 17 to
+33 ms. They were left unused (decided 2026-12-28): a run looks only every 2 s.
 
 **What changed** (`Testbed/host/TestbedPool.ps1`'s banner says how). A run that waits holds a ticket
 in `%SystemDrive%\OutlookAI-Testbed\queue\` and tries only the VMs no earlier ticket wants, first come
@@ -6880,7 +6890,9 @@ page, and its layout walked, and the plain leg's inspector with Word's editor le
 Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
 when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 
-**What OutlookAI could do**, each with its price; the maintainer's choice is the item in `TODO.md`:
+**What OutlookAI could do**, each with its price. Chosen on the maintainer's behalf on 2026-12-28: leave it. One
+run of Outlook would need some 4,500 drafts before a draft takes half a second longer, and Outlook gives everything
+back when it ends:
 
 * Leave it. Nothing to build; Outlook keeps about 12 handles a reply or forward and 8 a compose until it ends.
 * End an idle Outlook without a window that OutlookAI's pin holds, once its handles pass a bound, so that the next
@@ -7171,8 +7183,8 @@ Six guards arm themselves; none needs remembering.
   the first line. If it names the wrong machine's settings, stop there.
 * `[tripwire] watch soundness: N declared bystander(s), M store(s) this census can fail on,
   K watched store(s) the suite may still write to` - printed straight after the settings line.
-  **`M=0` is the machine-readable form of "the guard runs and proves nothing"** (section 7), and
-  it says so in the same words rather than leaving you to infer it from a zero elsewhere.
+  A run that prints it has at least one store the census can fail on: with none, the tier refuses
+  before it touches Outlook (section 7).
 * `[corpus] Freshness: OK - anchor ... Windows now/at-anchor: 7d=3,180/3,180, ...` The `now`
   side is what the tests will actually see. A window at zero is a refusal, not a warning.
 * `[sink] submission 127.0.0.1:25 and retrieval 127.0.0.1:110 both answering.`
@@ -7231,18 +7243,17 @@ signature directory bit-identical; the Outbox empty.
 
 ---
 
-## 7. The count tripwire's first run: what to expect
+## 7. The count tripwire: what to expect
 
-The tripwire was rewritten on 2026-08-19 and **has never completed a baseline-and-verify pair**.
-It has run: on 2026-08-20 it refused the live tier outright when a per-store census on the
-maintainer's real profile exceeded its STA budget, which is the guard behaving correctly and is
-also why its census now reads a table instead of opening every message. What follows is
-predicted from the code, so treat it as something to check.
+The tripwire was rewritten on 2026-08-19. In the 286 live runs whose logs are kept (2026-10 to
+2026-12, read 2026-12-28), each took one baseline and one post-run census, and none had a folder
+that was listed item by item before the run and could only be counted after it. The one suspected
+loss, on the Exchange VM on 2026-11-18, was censused twice more, 30 s apart, stayed, and failed the
+run, as it should (section 4.4a).
 
-**With one PST that is also the hub.** `PlanFor` gives the hub a count-only plan and `Evaluate`
-exempts it: every mail folder is counted, `0 folder(s), 0 item(s) identified`, and no failure is
-reachable. The guard runs and proves nothing. This is the configuration to avoid, and it is why
-section 1.3 insists on a bystander.
+**With one PST that is also the hub.** The tier refuses to start: `EnsureBaseline` throws `NO STORE
+THIS CENSUS WATCHES CAN PRODUCE A FAILURE` before any census, because the hub is exempt and nothing
+else is watched. That is why section 1.3 insists on a bystander.
 
 **With the three-store layout.** Everything the guard decides happens on the bystander. Its
 folders are inside both budgets, so each is walked item by item - the rewritten half of the
@@ -7274,8 +7285,9 @@ five-store profile it is a different number entirely and has never been measured
 this section predicted that a suspected loss would be re-censused twice and the run repeated
 before anything failed. That is not what a `Portable` profile does. `TripwireRetryPolicy.None`
 applies here, so **a suspected loss fails on the FIRST reading**, with `NO RE-CENSUS IS
-CONFIGURED` rather than a ladder. The re-census-then-re-run policy exists, but it is a
-`Production` behaviour; on the VM the first reading is the verdict.
+CONFIGURED` rather than a ladder. The two re-censuses belong to `Production` and to the Exchange
+VM's profiles; on the PST guests the first reading is the verdict. No declared profile runs the tests
+again.
 
 ---
 
@@ -7491,7 +7503,7 @@ unrecorded or unverified.
     converted to it on 2026-08-25 after being found green-while-iterating-nothing.
     **The silently-empty cases found since are fixed the same way.** Three iterations on
     2026-09-15 (`LiveFolderScopeTests`, `LiveSignatureTests`, `LiveIndexSearchTests`, all through
-    `T2/LivePopulationCoverage`; `TODO.md` has them). On 2026-09-27 (Q76) the early returns of
+    `T2/LivePopulationCoverage`). On 2026-09-27 (Q76) the early returns of
     `LiveResumableScanTests` - four, not the three first counted, plus its acceptance, which on a
     one-page hub compared two sets that agree by construction - and the delegate-tree return of
     `LiveStaleIndexRowTests`, pinned by `T1/LiveEarlyReturnGuardTests`; the same decision made
@@ -7848,8 +7860,8 @@ unrecorded or unverified.
       name is found by its parent's recursive search (folder
       `OutlookAI-McpTest-Folder-Enc/OutlookAI-McpTest-Folder a/b`, `urlSegments`) but cannot be
       named in `folder`, which splits on `/`: asked for that way the search finds nothing and the
-      guard says the path "matched NOTHING" - a limit of the product's path syntax, not of the index
-      (`TODO.md`).
+      guard says the path "matched NOTHING" - a limit of the product's path syntax, not of the index.
+      Since Q131 to Q136 such a folder is searched by its ID.
     - **Two oddities in the folders' OWN index rows**, which no search returns: the `back\slash`
       folder's `System.ItemNameDisplay` is `slash`, and the `a/b` folder's
       `System.ItemFolderPathDisplay` is `.../OutlookAI-McpTest-Folder a` - the index splits a display
@@ -8266,7 +8278,7 @@ unrecorded or unverified.
   master (`dc1b5c5`, from `CP-18C-ALL-KINDS`), checkpoint `CP-19C-LIVE-GREEN` (section 4.2f)** -
   after one product fix (a folder's own index row was being returned as a search hit) and four tests
   brought up to the indexed guest. One of its five full runs crashed Outlook inside Word (`wwlib.dll`)
-  during a signature-override draft and left no dump; that crash is open in `TODO.md`.
+  during a signature-override draft and left no dump; section 4.6, item 8, says what it most likely was.
 
 * **The VM runs a different Office from the maintainer's machine, by 3,598 builds, and that is
   accepted rather than fixed.** Measured 2026-09-15: the guest is `ProPlus2024Volume` on

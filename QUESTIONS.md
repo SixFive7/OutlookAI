@@ -334,6 +334,32 @@ chat's own record together with the two questions. The numbers are that chat's, 
   in the AI apps tab and in `outlook_health`. While an app is off and RegisterAI cannot list the apps it knows, nothing is
   registered at all: a call without the switch would put back the entry that the switch took out.
 
+### 2026-12-28 - decided on the maintainer's behalf in the sweep of `TODO.md`
+
+**What this is.** `TODO.md` held 67 items, many of them from August to November. Each was held against the code, this log and the
+open branches: what was done or overtaken went, and the rest was shortened. The choices below stood open in it and have no effect
+the maintainer would notice, so they were made for him. Each can be taken back.
+
+- **The events Outlook keeps of every reply and compose** (question 256 (a)): left as it is. One run of Outlook would need some
+  4,500 drafts before a draft takes half a second longer (runbook section 4.18).
+- **How wide the time-zone check draws its line** (Q144): as it is. A test counts when it can reach a read of the machine's zone.
+  Not chosen: a reviewed list of the five conversions that read the zone for a local value alone (kept true by hand), a zone
+  parameter on those five (a product change for the tests alone), and counting only the tests' own code (it misses every test
+  whose product call converts in the machine's zone). The second pass takes 3 to 5 s a run.
+- **The test account's second entry on the Exchange VM**: it stays. The product lists and searches the two entries once (decision
+  207 (b)), and this is the one place where that is seen on a real mailbox.
+- **What the session registry does not cover** (Q118 (a)): accepted. None of it costs mail, a hang or a wrong answer.
+- **"Download shared folders" when the old policy values go** (Q151 (a)): each account's own box is turned on first, so that no
+  shared folder leaves the PC.
+- **`SendUsingAccount` after a refused send**: not put back. It is the account `send` uses anyway, nothing is saved, and the answer
+  tells the reader to check From.
+- **The testbed's last Hyper-V polls**: left. They run only while a guest restarts or a new frozen checkpoint is made.
+- **The empty folders `corpus-teardown` leaves in Deleted Items**: they stay, and the tool is to say that it moved them. A hub is
+  rebuilt only for a new frozen checkpoint, and no test sees them.
+- **The line every source file is to carry** (Q173 (b)): the licence's identifier alone, without a copyright line, because the
+  maintainer's name stands only in `LICENSE` (Q186 (a)).
+- **The watch for hangs of Outlook** (Q181 (d)): it ends a month after the next release if none came.
+
 ### 2026-12-28 - Q264, Q265 and Q268 to Q270, Q223 at last, and Outlook counted as finished
 
 **What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended
@@ -2173,7 +2199,8 @@ condition every pass shares and the failing run lacked is the graceful restart, 
 `Invoke-LiveTierOnGuest.ps1` makes unconditional - and keep the question open until it recurs under
 the procedure; (b) re-read the Archive designation from a fresh store object in the test's verify
 session, unproven against a failure nobody can reproduce; (c) reproduce it with a run that skips the
-restart. **Decided: (a)**, with the question kept in `TODO.md`; (c) is the way to close it.
+restart. **Decided: (a)**, with the question kept in `TODO.md`; (c) is the way to close it. *(Closed 2026-12-28
+without it: the failing run lacked `5a2f9da`.)*
 
 **7. Outlook crashed inside Word once, after master's all-kinds data was merged.** Run 4 (the merged
 master on `CP-18C-ALL-KINDS`) lost `OUTLOOK.EXE` in `LiveDraftOptionsTests.NewDraft_Hub_SignatureOverride_*`:
