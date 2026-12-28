@@ -275,65 +275,6 @@ truncated search or on none of them - and whether it accepts the `1601-01-01 00:
 Until that runs, the guarantee rests on construction rather than on measurement; the failure mode of
 an unaccepted literal is a flagged short answer (`index.candidatesExhausted`), never a silent one.
 
-## Q9 - How much of a mailbox the count tripwire should identify, now that identifying is cheap
-
-**Primer.** The tripwire censuses every store before and after a live run. Every folder is counted;
-folders inside a budget are also walked item by item, which is what lets a firing say WHICH items
-left and lets it prove that an item was FILED rather than deleted. The budget is 500 items per
-folder and 3,000 per store. It was set when the walk cost five cross-process calls per item, and on
-2026-08-20 that cost refused the whole live tier - one delegate store's census exceeded the
-3-minute STA budget. The walk is now a bulk `Table.GetArray` read: the same 3,000 items cost about
-fifteen calls instead of fifteen thousand. So the reason the budget is where it is has largely gone,
-and the budget was deliberately left alone because moving it changes what the guard proves.
-
-**Why it matters.** At 500 per folder, a 4,900-item Sent Items and a 100,000-item Archive are
-counted and not identified. In those folders the guard can see that items left but not which ones,
-cannot tell a deletion from a filing, and is blind to a deletion masked by an arrival. Those are
-exactly the folders a runaway test would do the most damage in.
-
-**Options.** *(a)* Leave 500/3,000 - the guard covers the folders a person works in, and everything
-else is still count-guarded. *(b)* Raise to about 5,000 per folder and 25,000 per store, which
-covers Sent Items and most working folders and costs roughly 125 table calls per store. *(c)* Raise
-the per-folder limit but keep a tight per-store budget, so one huge folder cannot consume the whole
-allowance. *(d)* Raise only for non-delegate stores, on the reasoning that delegate stores are the
-slow ones and the least likely to be written to. *(e)* Identify everything, no budget - honest but
-unbounded, and a 100,000-item Archive is roughly 550 table calls and tens of MB of EntryIDs held
-twice.
-
-**Recommendation.** *(b)*, once one live run has printed what the census actually costs. The whole
-argument for the old number was cost, the cost measurement has never been taken, and the first run
-after this change prints per-store timings precisely so the next move is made on a number rather
-than an argument.
-
-**Default if nobody answers.** 500/3,000 stays. The guard is not weaker than it was yesterday; it
-is simply not stronger than it could be.
-
-## Q10 - Whether to raise the census STA timeout, and what to do about a store that is still slow
-
-**Primer.** Every census runs on its own short-lived STA thread with a 3-minute join. That budget is
-already per store - `CaptureMailFolderCensus` is one `RunSta` call per store - so the sometimes
-suggested "make it per store rather than per operation" is already true. On 2026-08-20 one store
-exceeded it and the live tier refused to run, correctly, but the refusal could not say whether the
-time went into the folder tree or the item walk.
-
-**Why it matters.** A live run costs about half an hour of a real mailbox's day. Failing at the
-census wastes the whole slot. Raising the timeout risks turning a wedged Outlook into a longer wait
-instead of a faster answer.
-
-**Options.** *(a)* Leave it at 3 minutes; the term that blew it has been removed and a repeat
-failure will now say where the time went. *(b)* Raise it to 6-10 minutes so the first post-fix run
-completes and produces the measurement even if a store is slower than expected. *(c)* Make it
-adaptive: a short budget for the first store, extended for later ones once one store's real cost is
-known. *(d)* Keep 3 minutes but let a single store's census FAIL SOFT into a count-only census for
-that store, rather than refusing the tier - explicitly weaker, and it would need saying in the
-verdict.
-
-**Recommendation.** *(a)*. Diagnosis was the thing missing, not headroom, and it has been added: the
-per-store log line and the progress in the refusal message make one more failed run cheap and
-informative. *(d)* is the one to avoid - it converts a fail-closed guard into a fail-quiet one.
-
-**Default if nobody answers.** 3 minutes stays.
-
 ## Q11 - Does an Outlook `Table` report date-time values in UTC or in local time
 
 **Primer.** This repository now contains two opposite readings of the same variant.
@@ -368,6 +309,67 @@ unquantified resume gap of at most one UTC offset.
 spelling".** See the decision log below.
 
 ## Decision log
+
+### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
+
+**What this is.** The maintainer's words, typed in the RegisterAI chat between 14:04 and 14:35, checked in that chat's own
+record. They replace his answer to Q251 (b), the 60 and 700 seconds OutlookAI writes for Codex.
+
+- **The calls.** *"I'd rather have outlookai and browserai not specify any speccific harness and just call registerai.
+  Registerai then registers everything it supports and reports it if there is any issue. If at a later date we add more
+  providers and harnesses to registerai I do not want to have to change the code of browserai or outlookai other than
+  including the latest registerai."* And: *"I want both browserai and outlookai to register the default registerai way (all
+  harnesses no specific timeouts) by default. Only if the user goes into the gui of either browserai or outlookai and there
+  specify a specific harness to be enabled/disabled do I want these apps to use the advanced registerai options to set
+  that."* And, on when: *"Message browserai and outlookai now to instruct them to change these calls now already."* A harness
+  is an AI program RegisterAI registers a mail server in; the next one is DeepSeek Harness.
+- **Slow calls.** *"instruct outlookai to make everything either fast or async for slow calls so they become fast as well."*
+  The strictest harness gives up on a call after 60 seconds. How it is built is a question to him first.
+- **Decided on his behalf.** The new calls stay on their own branch until RegisterAI 1.0.0 is out, because 0.4.0, which master
+  carries, refuses a call without an app's name. The calls, the end of the time limits, the fast tool calls and the pin go
+  into one release. An app a person switched off is left out by naming the others, in one place in the code, until RegisterAI
+  can leave one out by itself (his plan for an `--except-harness`).
+
+### 2026-12-26, later that night - Q261 to Q263, the pane's Claude, and Q223 tried on Office 2021
+
+**What this is.** The maintainer's answers and orders between about 02:00 and 03:00, his words quoted word for word.
+
+- **The pane's time limit.** *"Sometimes when I give instructions via the outlookai tab gui inside outlook to update a draft
+  I get the error that a 2 min. timeout has occured. [...] And can we remove these and just let claude code run for
+  however long it needs? Or do we need a timeout to detect cases where the underlying claude code is waiting for external
+  input of sorts? And if we do, can we then extend these timeouts from 2 min. to 15 min.?"* Built as: no limit on a request
+  that shows signs of life, an end after 15 minutes without any, and a Stop button.
+- **The pane's model.** *"outlookai should run under the latest opus with the max effort."* So the default is the alias
+  `opus`, which follows new versions, at effort max; it replaces "Claude Code decides" (2026-08-17). A model a person chose
+  in Settings still wins.
+- **Q261 - the idle mail servers.** The released 3.1.0.325 watches the whole folder its chat was started in, which
+  12e5acf2 fixed on master. Options: (a) the setting that switches the watching off in the server's registration on his PC -
+  recommended; (b) the same for his whole Windows account; (c) a rebuilt 3.1.0.325; (d) wait. **His answer: (a)** - *"261\*
+  should this not be a part of registerai?"* It is not: the next release needs no setting.
+- **Q262 - what an AI edit keeps of a draft.** Every AI edit replaced the draft with plain text: pasted pictures, tables,
+  objects and formatting were gone. Options: (a) all of it stays, and the AI sees pictures and tables - recommended; (b) the
+  same without formatting; (c) only a guard that puts lost objects back at the end. **His answer, (a) and more:** *"Editting
+  the draft should provide the AI with a full copy of what is currently in there. Attachements and pictures and other
+  objects included. Pressing new draft should not as that would poison the context whilst the explicit task is to restart
+  because it was not good enough. But, currently it is possible to accidentally click that button. Maybe once there is
+  anything in the window other than wat gets inserted on window start (like the default signature) then the new draft should
+  come with an "Are you sure?" prompt of sorts. Maybe have us change the text of the button for 5 sec. and having the user
+  have to press it again?"* Pictures go to Claude as the text does, with a switch in Settings, on by default (decided on
+  his behalf).
+- **Q263 - may the AI remove a picture or table.** Options: (a) never; (b) only when asked - recommended; (c) as it judges;
+  (d) each one confirmed. He gave no letter: *"Besides this all a user can alsways press ctrl+z to get back any previous
+  version so the other risks are not that great not?"* Read as: in the pane the AI may leave something out, the pane names
+  it, and one Ctrl+Z brings it back; through the mail server, where there is no Ctrl+Z, only what is named explicitly. He was
+  told that reading. Whether Ctrl+Z brings pictures back after an AI action is unmeasured until that work measures it.
+- **Closed on his behalf: the pane's Claude runs no tools.** It starts with no tools, no MCP servers, no saved transcript
+  and an empty folder of OutlookAI's own.
+- **Q223 stays open.** The research found that Outlook's standard "Message" page, added to the hidden mail window first,
+  makes a window-less Outlook hand out Word with nothing on the screen: 85 of 85 starts on Office LTSC 2024. Options: (a) that
+  page first, today's flash as the fallback - recommended; (b) OutlookAI writes the HTML itself; (c) as (a), proven on
+  Office 2021 first; (d) the flash stays. **His answer:** *"What is the "Message" page? Why did we not try that before? Is
+  there a price or a risk? Try it on my office version and the vm's office versions now and report back."* Tried once on
+  his Office LTSC 2021 with a mail that was never saved: Word was handed out, no window showed, the keyboard stayed. The
+  trials on a test machine with that version follow, and then the question goes back to him.
 
 ### 2026-12-26 - Q253, Q258, Q259 and Q260: the index searches, a count proves it is complete, and search answers or refuses
 
@@ -406,6 +408,62 @@ first and only report, proven on a test machine whose index is broken on purpose
 
 **Still to be measured:** whether a clean PC has the glued words too; what the search box asks; whether Windows Search
 reports its state reliably; and what cures index entries of mails that are gone, which can hide a missing mail.
+
+### 2026-12-21, afternoon - Q9 and Q10 decided on the maintainer's behalf: a larger census identity budget, and the census's time limit as it is
+
+**What this is.** Q9 and Q10 were written on 2026-08-20, the day the count tripwire's census - the
+reading of every watched store before and after a live run - ran past its time limit on one
+delegate store and refused the whole live tier. Both waited for a live run to print what the census
+costs. The live runs of 2026-12-16 printed it, and on 2026-12-21 the root chat, the coordinator,
+decided both on the maintainer's behalf under his rule of 2026-11-23 (the entry of 2026-11-30), each
+as it recommended. Neither is his own answer, so none is quoted; their primers are restated here.
+
+**The measurement both rest on.** The per-store census lines of the seven live runs of 2026-12-16
+that reached their census, in `.work\guest-live-runs\` of his checkout, which is gitignored: 179 to
+774 ms per store and pass, in `20261216-003347-indexed-4551e8e615a4`,
+`20261216-060827-indexed-6f269ba17acf`, `20261216-060829-unindexed-6f269ba17acf`,
+`20261216-112655-exchange-08dd3b6745a2`, `20261216-140354-indexed-17617a73c32d`,
+`20261216-140356-unindexed-17617a73c32d` and `20261216-152708-exchange-ad1fad4e91da`. It is narrower
+than it looks: in those stores the census identified 300 items at most - the bystander's 300, the
+identity store's 8, the Exchange VM's mailbox's 4 - and counted the rest, so it says what a census
+of the test machines costs, not what identifying 25,000 items in one store does.
+
+- **Q9 - how much of a mailbox the count tripwire identifies item by item.** The census counts every
+  folder of every watched store; a folder inside a budget is also walked item by item, which is what
+  lets a firing say WHICH items left and prove that an item was filed rather than deleted. The budget
+  was 500 items per folder and 3,000 per store, set when the walk cost five cross-process calls per
+  item. Since 2026-08-20 the walk is a bulk table read, one call per 200 items, so the cost that set
+  the budget had largely gone; the budget was left alone because moving it changes what the guard
+  proves. A folder above it - a 4,900-item Sent Items, a 100,000-item Archive - is only counted: the
+  guard sees that items left but not which, cannot tell a deletion from a filing, and misses a
+  deletion that an arrival hides, in exactly the folders a runaway test would do the most damage in.
+  Options: (a) leave 500 and 3,000 - the folders a person works in are covered, and every other one
+  is still guarded by its count; (b) about 5,000 per folder and 25,000 per store, which covers Sent
+  Items and most working folders for roughly 125 table calls per store - recommended once one live
+  run had printed what the census costs; (c) a higher per-folder limit with a tight per-store budget,
+  so that one huge folder cannot spend the whole allowance; (d) higher only for stores that are not
+  delegate stores, which are the slow ones and the least likely to be written to; (e) no budget at
+  all, where a 100,000-item Archive alone is about 550 table calls and tens of MB of EntryIDs held
+  twice. **Decided on the maintainer's behalf by the root chat, 2026-12-21: (b)**, 5,000 per folder
+  and 25,000 per store (`T2/CensusIdentityPlan`).
+  A folder the baseline walked is walked again after the run up to four times the per-folder limit,
+  now 20,000, and the census's identity time limit of 120 s per store still stops a walk that runs
+  long and counts the rest.
+- **Q10 - whether the census's time limit is raised, and what to do about a store that is still
+  slow.** Each store's census runs on a short-lived thread of its own, and the test waits for it
+  only so long - the join, already one per store. The one that ran out on 2026-08-20 was 3 minutes,
+  and the refusal could not say whether the time went into the folder tree or the item walk. A live
+  run costs about half an hour of a real mailbox's day, so failing at the census wastes the slot;
+  raising the limit would turn a wedged Outlook into a longer wait rather than a faster answer.
+  Options: (a) leave it - the term that ran long has been removed, and a repeat failure now says
+  where the time went - recommended; (b) raise it to 6 to 10 minutes, so that a slower store still
+  finishes and is measured; (c) a short limit for the first store and a longer one for the stores
+  after it; (d) keep it, but let a slow store fall back to counts instead of refusing the tier - the
+  option to avoid, because it turns a guard that fails closed into one that fails quietly.
+  **Decided on the maintainer's behalf by the root chat, 2026-12-21: (a)**, no change.
+  The question's 3 minutes had already become part of a larger join: since 2026-08-24 the census
+  runs under 300 s, its 120 s identity time limit plus the 3 minutes every other test-helper call
+  gets (`LiveOutlookTestMailer.CensusStaBudget`). Neither moves.
 
 ### 2026-12-21, later that morning - Q223 without off-screen windows and researched in depth first, Q248 as built, Q253's background job tried first, and Claude Code asks no more either
 
@@ -2170,7 +2228,8 @@ scan, the sort probe and the date-kind probe pass the spelling they added. The c
 (`CensusTableRow.ReadUtc`) still reads every value as UTC: it compares its own readings with each
 other, so a fingerprint taken through the explicit column is offset but consistent, and only the
 instant it would print is wrong (`TODO.md`). Undo: revert `b09041b`; the old one-argument reading is
-still there for namespace columns.
+still there for namespace columns. *(2026-12-21: the census passes the spelling too, and the
+`TODO.md` item is gone - `CHANGELOG.md`, Fixed.)*
 
 
 Answers move here with the date and the reasoning, so a future reader sees not just what was chosen

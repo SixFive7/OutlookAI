@@ -9,9 +9,49 @@
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
   mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
 
+- [ ] **Before the next release: three things on a clean machine that nobody has seen work.** Left over from the
+  clean-machine test of August 2026, handed over 2026-12-26 by the chat that ran it. (1) The updater's own last step on
+  an installed copy: it has polled, downloaded and checked the installer, and then installs silently after Outlook
+  closes; the test stopped there, because the Outlook in that VM would not close. Every installed copy reaches the
+  next release through that step. (2) One request from the pane to the end on an installed build; a loopback stand-in for
+  Claude's service does, so no login goes into a test machine. (3) The OutlookAI group on Outlook's Home tab, with its
+  Settings button, right after an install. Done when a test machine with 3.1.0.325 updates itself to the release
+  candidate and shows (2) and (3).
+
 - [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
   RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
   pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
+  With it land, from a branch of their own, the calls that name no app and pass no time limit (decided by the maintainer
+  2026-12-26; `QUESTIONS.md` decision log), and never without the fast tool calls of the next item: without the 700 seconds
+  Codex gives up after 300, and the strictest app after 60.
+
+- [ ] **Every tool call answers fast; slow work goes on in the background and is asked for by its id** (decided by the
+  maintainer 2026-12-26: *"make everything either fast or async for slow calls so they become fast as well"*). The strictest
+  app gives up after 60 seconds, so every call has to end well before that, on a start of Outlook too. How is put to him
+  first, with what a write does that is still running when its call has answered. What was read from the code on 2026-12-21,
+  not measured: with every wait at its limit 14 of the 24 tools could pass 700 s, the worst `thread` with a store, about
+  2,135 s plus about 180 s for each further mailbox in the search index, because each step opens a wait of its own and
+  nothing bounds a call as a whole; and one fallback path of the index, the ADO one, has no limit of its own. The full
+  scan's 615 s go with Q260 (e). T1 `McpClientSettingsTests` still holds the budgets to 700 s.
+
+- [ ] **A short call can end the helper that talks to Outlook under a longer one.** The helper serves one call at a time,
+  but a call's deadline starts when it is sent, not when the helper takes it (`ComHostSupervisor.InvokeAsync`, `ArmDeadline`
+  before `SendAsync`), and at the deadline the helper is ended whatever it is doing. So `outlook_health`, which waits
+  5 seconds, asked while another call has longer to go, ends the helper under that call, a write included. Read in the code
+  on 2026-12-26, not tried; 3.1.0.325 has no helper process and so not this fault. Wanted: the clock starts when the helper
+  takes the call, and `outlook_health` says what the helper is busy with. Comes before the background work of the item
+  above, and before the next release.
+
+- [ ] **A draft the app gave up on is not registered or logged.** `new_draft`, `reply_draft`, `replyall_draft` and
+  `forward_draft` register and log their draft after the helper returns, so a call cancelled in between leaves a draft in
+  Drafts that `discard_draft` refuses, and a repeat makes a second one. Read in the code on 2026-12-26. Comes with the fast
+  tool calls.
+
+- [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
+  the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
+  picture as an attachment that is not marked hidden (6 of 6). (3) Keys typed in Outlook itself while an agent makes a draft
+  can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
+  go with the drafts that keep their objects, (3) and (4) with question 223.
 
 - [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
   and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
@@ -100,23 +140,6 @@
   `{app}\RegisterAI` to end before it removes or replaces a file, in place of Restart Manager ending it;
   past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
   `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
-
-- [ ] **One deadline per call in the server, so that every tool call ends before the client's limit with
-  an answer the model can act on.** Codex waits 700 s for one call (the maintainer's answer to Q251 (b),
-  `McpClientDefaults.CodexToolTimeoutSeconds`), and at its limit cancels the call at the server and hands
-  the model an error (RegisterAI's README). 700 s covers the longest single wait one call has - a full
-  scan's 615 s deadline after waiting behind a start of the helper that talks to Outlook and starting it
-  again, 675 s - but nothing bounds a call as a whole: each step opens a wait of its own. Read from the code
-  on 2026-12-21, not measured: with every wait at its limit 14 of the 24 tools can pass 700 s, the worst
-  `thread` with a store, about 2,135 s plus about 180 s for each further mailbox in the search index; and
-  one fallback path of the index, the ADO one, has no limit of its own. Wanted: one deadline per call,
-  about 660 s against 700, opened where the tool starts (`OutlookTools`' guard), which every wait under it
-  takes the rest of - `RemoteComGateway.Run` the smaller of its own budget and what is left, the helper's
-  start and the start lock out of it, each index statement the smaller of 60 s and the rest, the scan's and
-  the sweep's work budgets cut at their start, and `move_mail` and `archive_mail` handed the rest. Not
-  checked: whether a write such as `move_mail` or `send` still completes after Codex gave up, and what the
-  model's retry then does. Tied to Q253's design, which sets the scan's own deadline; T1
-  `McpClientSettingsTests` fails when one of those budgets passes 700 s.
 
 - [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
   while landing the licence files (2026-12-21). `Get-UnnoticedPayloadFiles` in
@@ -562,14 +585,6 @@
   ordinary way serves; and whether a draft can be written without that editor, as OutlookAI's own HTML -
   which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
   or with a Word that OutlookAI starts itself.
-
-- [ ] **Let the count tripwire's census read a table date by its column spelling too.**
-  `CensusTableRow.ReadUtc` still calls the one-argument `ComDateValue.FromTableValue`, which takes every
-  value as UTC; Q11's measurement (2026-10-03) showed the explicit `ReceivedTime` column - the census's
-  first spelling - reports LOCAL time. The census only compares its own readings with each other, so
-  the fingerprints stay consistent and nothing is mis-judged; only the instant it would print beside a
-  departed item is off by the UTC offset. Pass the spelling (`CensusColumnMap` knows the index, the
-  names list the spelling) when the census is next touched.
 
 - [ ] **update_draft with `display` on, on a draft whose window is open, ends an Outlook started with no
   window, and still answers `displayed: true`** (found 2026-12-21 beside stream N3's part 1, on Office

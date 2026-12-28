@@ -181,8 +181,9 @@ store is the hub gets a guard that censuses, reports zero failures, and is struc
 reporting anything else - and the tier refuses to start on it (`NO STORE THIS CENSUS WATCHES CAN
 PRODUCE A FAILURE`). The bystander must therefore be a store **no test ever touches**, and it must hold
 a few hundred items rather than none, because an empty store exercises the item-by-item identity path
-over nothing. A corpus is the wrong shape for that: the identity budget is 500 items per folder and
-3,000 per store, and a corpus is over both in every populated folder, so it falls back to bare counts.
+over nothing. A corpus is the wrong shape for that: the identity budget is 5,000 items per folder and
+25,000 per store (500 and 3,000 until `QUESTIONS.md` Q9 (b), 2026-12-21), and each of the four
+folders of the 160,000-item corpus holds more than 5,000, so that corpus falls back to bare counts.
 
 **It is populated by the generator** (`corpus-build --population bystander`, section 3b) - 300 dated
 items in four mail folders, every one inside the identity budget, two of them subfolders of the one
