@@ -85,24 +85,26 @@ published under the MIT License and stay under it.
   the place of the whole draft, and what you had typed while Claude worked was lost. The pane now
   looks at the draft first. When nobody touched it the answer goes in. When somebody did, the answer
   stays out and Claude is asked again, with the draft as it stands, its own previous answer and what
-  changed, and is told that what you typed or took out stays that way unless your instruction clearly
-  asks otherwise. The pane then says "Incorporating changes since the last AI call..." and the running
-  time. There is no limit on the number of calls: Stop, closing the draft or a failed call ends it,
-  with the draft as you have it. Looking at the draft and putting the answer in are one step on
-  Outlook's own thread, so nothing can be typed between the two. Changed is the text of the draft,
-  of the quoted mail or of your selection. A signature that OutlookAI or Outlook sets, a mail that
-  saves itself, a spelling mark and blank lines around the text are no change. After "Draft new
-  email" Claude is still never given what stood in the draft before: what you typed after the press
-  goes along, marked as typed since.
+  changed, and is told that what you typed or took out stays that way unless your instruction
+  clearly asks otherwise. The pane then says "Incorporating changes since the last AI call..." and
+  the running time. There is no limit on the number of calls: Stop, closing the draft or a failed
+  call ends it, with the draft as you have it. Looking at the draft and putting the answer in are
+  one step on Outlook's own thread, so nothing can be typed between the two. Changed is the text of
+  the draft or of the quoted mail, so all of this holds for what you type: a picture or a table put
+  into the draft meanwhile is still replaced by the answer. A signature that OutlookAI or Outlook
+  sets, a mail that saves itself, a spelling mark and blank lines around the text are no change.
+  After "Draft new email" Claude is still not given the draft that stood there before. What you
+  typed after the press goes along, marked as typed since; of a line you changed, that is everything
+  from the first change to the last.
 
 - ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
   Until now it said "Processing..." until the answer came, and nothing could end a request but its
   time limit. The status line now counts - "Working... 3 min 20 s" - and says what Claude Code last
   reported: waiting, thinking, writing, or trying again after an error. Stop ends Claude Code and
-  every program it started, and the draft stays as you have it. A request also ends when its draft or
-  inline reply closes or the pane moves on to another mail, so a late answer or signature no longer
-  reaches the wrong mail, and Windows ends it when Outlook closes or crashes. None of that ended
-  one before.
+  every program it started, and the draft stays as you have it. A request also ends when its draft
+  closes, and in the reading pane when its reply closes or the next one opens, so a late answer no
+  longer reaches the wrong mail, and Windows ends it when Outlook closes or crashes. None of that
+  ended one before.
 
 - ✨ **"Draft new email" asks before it replaces a draft that holds something.**
   It starts over from your instruction and sends Claude neither the draft nor the earlier turns,
@@ -187,45 +189,39 @@ published under the MIT License and stay under it.
   one. It replaces the mail's signature whoever chose it, an agent too - in his words of 2026-12-21
   (Q248), "the signature may be changed. Even if the current version was chosen by an agent
   before" - or adds one where the mail has none, and chooses for that one mail also while a policy
-  or a deployed setting names a default, as Outlook lets a person do; it changes no stored
-  signature or default. It leaves a signature a person changed after the pane put one in, or while
-  the AI was writing, which it checks again after the AI answered. It puts no signature in over
-  itself: not the one the pane put in, nor one that reads, word for word, as the chosen signature
-  and as no other. With one signature to add it asks the AI nothing. Nothing happens to a
-  signature as a person opens, starts or edits a mail in Outlook, or as a mail is sent: the choice
-  follows a click in the pane. Until his answer to Q225
-  the AI also chose a new reply's or forward's signature as it opened, at the cost of one more
-  request to Claude Code, and added none to a mail without one or while such a setting named a
-  default. Until 2026-12-21 the pane took a signature it had not put in for the account's default,
-  so an agent's other signature stayed when the AI chose the default; and a pane hidden while the
-  AI wrote chose nothing, a check left from when the AI also chose as a mail opened. The choice
-  uses the rule the MCP server's drafts use for the account's signatures
+  or a deployed setting names a default, as Outlook lets a person do; it changes no stored signature
+  or default. It leaves a signature a person changed after the pane put one in, or while the AI was
+  writing, which it checks again after the AI answered. It puts no signature in over itself: not the
+  one the pane put in, nor one that reads, word for word, as the chosen signature and as no other.
+  With one signature to add it asks the AI nothing. Nothing happens to a signature as a person
+  opens, starts or edits a mail in Outlook, or as a mail is sent: the choice follows a click in the
+  pane. Until now the pane chose a signature only when you pressed "Select the best signature". The
+  choice uses the rule the MCP server's drafts use for the account's signatures
   (`SignatureSelector.Candidates`) and the prompt of "Select the best signature"; when it asks the
   AI at all, and whether the answer goes in, is `SignatureAutoChoice`, in OutlookAI.Core, which T1
-  `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing
-  only after it wrote, and to putting the AI's choice in whoever chose the signature there; the
-  live pane test drives a replaced signature, an agent's with the AI choosing the account's
-  default, an added one, and a default left as it is, on the test machines.
+  `SignatureAutoChoiceTests` pins. T1 `TaskPaneSignatureChoiceTests` holds the pane to choosing only
+  after it wrote, and to putting the AI's choice in whoever chose the signature there; the live pane
+  test drives a replaced signature, an agent's with the AI choosing the account's default, an added
+  one, and a default left as it is, on the test machines.
 
-- ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks (Q177).**
-  When Outlook stops responding, or has been starting for two minutes without finishing, every mail
-  tool answers `OutlookUnresponsive` with a report that says what is stuck and why, the process ID,
-  how to end it in Task Manager and what that can cost: unsaved text in a compose window, mail
-  waiting in the Outbox, a data file checked at the next start. For an Outlook with no window, the
-  kind OutlookAI starts for an agent, it says the user cannot see or close it and that starting
-  Outlook does nothing until it is ended, and no longer that restarting Outlook fixes it or that it
-  clears by itself. The advice tells the assistant to tell the user and to end Outlook only if the
-  user asks; OutlookAI never ends it (Q177 (a)). An Outlook that hangs before it has created its
-  windows used to read as starting for ever; past 120 seconds it is reported as stuck, and so is a
-  connection that has waited that long in one start-up step, while an Outlook that had windows and
-  closed them is shutting down, not stuck (Q176 (c)). `outlook_health` gains an `outlook.start`
-  block: the process and its start time, whether OutlookAI started it and for which server, whether
-  it ever showed a window, since when it has not responded, the start-up step of the last
-  connection, whether the add-in has started, and the start log's path (Q178 (e)). Decided by the
-  maintainer on 2026-11-18, after the hang of 2026-11-15: an Outlook OutlookAI had started with no
-  window deadlocked, and the user could neither see it nor close it.
+- ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks.**
+  When Outlook stops responding, or has been starting for two minutes without finishing, every tool
+  that needs it answers `OutlookUnresponsive`, and `search` goes on from the index. The answer is a
+  report that says what is stuck and why, the process ID, how to end it in Task Manager and what
+  that can cost: unsaved text in a compose window, mail waiting in the Outbox, a data file checked
+  at the next start. For an Outlook with no window, the kind OutlookAI starts for an agent, it says
+  the user cannot see or close it and that starting Outlook does nothing until it is ended. The
+  advice tells the assistant to tell the user and to end Outlook only if the user asks; OutlookAI
+  never ends it (Q177 (a)). An Outlook that hangs before it has created its windows is reported as
+  stuck past 120 seconds, and so is a connection that has waited that long in one start-up step,
+  while an Outlook that had windows and closed them is shutting down, not stuck (Q176 (c)).
+  `outlook_health` gains an `outlook.start` block: the process and its start time, whether OutlookAI
+  started it and for which server, whether it ever showed a window, since when it has not responded,
+  the start-up step of the last connection, whether the add-in has started, and the start log's path
+  (Q178 (e)). Decided by the maintainer on 2026-11-18, after the hang of 2026-11-15: an Outlook
+  OutlookAI had started with no window deadlocked, and the user could neither see it nor close it.
 
-- ✨ **A start log records every step of starting Outlook and every hang, with no mail content (Q178).**
+- ✨ **A start log records every step of starting Outlook and every hang, with no mail content.**
   `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, beside the audit log, gets a line for each step a
   connection takes into Outlook, each wait for it to settle and why the wait ended, each change of
   the verdict in front of a request, and each COM host ended at its deadline. Keys are constants and
@@ -234,7 +230,8 @@ published under the MIT License and stay under it.
   record, `HKCU\Software\OutlookAI\OutlookStart`, holds which server started the running Outlook,
   which start-up step a connection is in and since when, and when Outlook was first seen not
   responding or with a window, so every server can report it (Q176 (c)). Nothing OutlookAI wrote
-  could say what happened inside the Outlook that hung on 2026-11-15, nor what started it again.
+  could say what happened inside the Outlook that hung on 2026-11-15, nor what started it again
+  (Q178 (e)).
 
 - ✨ **`find_folder` finds folders by name and gives their IDs, and never acts.**
   Every tool now addresses a folder by its ID, so an assistant asked about "my Projects folder"
@@ -324,13 +321,15 @@ published under the MIT License and stay under it.
   than guessed at. The tool is marked read-only in the information it gives the assistant, so tools
   that sort read-only from write-capable actions can recognise it.
 
-- ✨ **Every failure carries a plain outcome value an assistant can act on without reading the wording.**
+- ✨ **Failures say in one plain value whether your mail changed: `unchanged`, `applied` or `unknown`.**
   The values are "unchanged" (your mail is exactly as it was), "applied" (it DID happen - only the
   reporting failed) or "unknown" (nobody can say; look before repeating the call). It is the only
   way to state the middle case at all: a move that succeeded and could not be written to the audit
-  log was being reported as a move that failed, because the only field available was a yes/no.
+  log was being reported as a move that failed, because the only field available was a yes/no. A
+  failure without the value, such as a refused argument, states no outcome, which is not the same as
+  "unchanged".
 
-- ✨ **The breadth of the new-mail check is a plain value an assistant can act on.**
+- ✨ **A search says in a plain value how far its check for new mail looked.**
   Unless you name a folder, the check covers Inbox, Sent Items, Deleted Items and Junk Email only,
   and not their subfolders - so mail a server-side rule files elsewhere is invisible until the index
   catches up. That was stated only as a sentence in the answer; it is now also a plain value beside
@@ -348,9 +347,10 @@ published under the MIT License and stay under it.
 
 - ✨ **A search reports what the index left out of it.**
   It gives the number of rows it looked at, the number it refused, and - this one matters - whether
-  it ran out of candidates while filtering, which is the one way a search list can be short of
-  matches without saying so. That last fact was previously buried in a sentence rather than being
-  something the assistant could act on.
+  it could not make sure that the list holds every match: it ran out of candidates while filtering,
+  or the second question, for mail the order of the results may have hidden, failed. The first of
+  the two was previously buried in a sentence rather than being something the assistant could act
+  on.
 
 - ✨ **Every AI instruction can be your own, in new Prompts and Buttons tabs in OutlookAI Settings.**
   Rename the sidebar's quick buttons, rewrite the instruction behind any of them, reorder them,
@@ -372,13 +372,14 @@ published under the MIT License and stay under it.
   text. It is advice and never blocks a save - the first protects you from a malicious email
   steering the assistant, the second is what keeps code fences and stray tags out of your mail.
 
-- ✨ **You choose which Claude model writes your mail, in a Model group on the Claude Code tab.**
-  By default OutlookAI now chooses nothing and lets Claude Code decide, following your own model
-  setting and picking up new models without an update - where before it was locked to one model that
-  would have stopped working when that model retired. You can pin a family instead (opus, sonnet,
-  haiku, fable), or type a specific model id. If Claude Code rejects your choice it quietly answers
-  on its own default; OutlookAI now tells you when that happens instead of letting a substituted
-  model pass unnoticed.
+- ✨ **You choose which Claude model the AI pane uses, in OutlookAI Settings.**
+  Unless you choose, it asks for the newest Opus by the alias `opus`, so a new Opus is used without
+  an update of OutlookAI, where the last release was locked to Opus 4.6 and would have stopped
+  working when that model retired. The Model group on the Claude Code tab can also let Claude Code
+  decide, by your own model setting, pin a family (opus, sonnet, haiku, fable), or take a specific
+  model id that you type. When Claude Code answers with another model than the one you chose,
+  OutlookAI tells you, so a substituted model does not pass unnoticed. By its documentation Claude
+  Code refuses an id it does not know, and the request then ends with its error.
 
 - ✨ **AI assistants drafting through the mail tools write mail your way too.**
   When an assistant drafts a reply or a new mail through the mail tools, it is now handed your own
@@ -1606,33 +1607,34 @@ published under the MIT License and stay under it.
 - 🔧 **AI pane requests ask for the newest Opus at the highest effort.**
   The maintainer's words of 2026-12-26: "outlookai should run under the latest opus with the max
   effort". With no model chosen, OutlookAI asks for `opus`, the alias Claude Code resolves to its
-  newest Opus, where the last release asked for Opus 4.6. A model you chose stays. "Let Claude Code
-  decide" is a choice of its own in OutlookAI Settings. The effort is sent so that it also outranks
+  newest Opus, where the last release always asked for Opus 4.6. You can choose another model in
+  OutlookAI Settings, or "Let Claude Code decide". The effort is sent so that it also outranks
   `CLAUDE_CODE_EFFORT_LEVEL` in your own Claude Code settings, which outranks `--effort`: measured
   on Claude Code 2.1.358 against a stand-in for the API, by reading what it sent.
 
 - 🔧 **AI pane requests may take as long as they need.**
-  A request was ended after 2 minutes, also while Claude was still working on it. Now only silence
-  ends one: 15 minutes without a sign of life from Claude Code, the maintainer's number, and the
-  message says so. In the measurements Claude Code itself gave up on a silent API after about 5
-  minutes and reported it, so a request that works stays well under the limit. The registry value
-  `RequestTimeoutSeconds` still works and is now the limit on silence, 10 to 3600 seconds.
+  A request was ended after 2 minutes, also while Claude was still working on it. Now the only time
+  limit is on silence: 15 minutes without a sign of life from Claude Code, the maintainer's number,
+  and the message says so. In the measurements Claude Code itself gave up on a silent API after
+  about 5 minutes and reported it, so a request that works stays well under the limit. The registry
+  value `RequestTimeoutSeconds` under `HKCU\Software\OutlookAI` sets another limit on silence, from
+  10 to 3600 seconds.
 
 - 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
   The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
-  the way of a mail you asked for. An app may run every tool without asking you, `send` included -
-  ChatGPT and Claude Code can both be set so - so in every app it is the text that holds a mail
-  back. The server's instructions, which every app puts in front of the model, said only "send is
-  confirmation-gated". They now say early and plainly never to send a mail on its own initiative:
-  show you the recipients, the subject and the text, ask, and send only after your yes. A first
-  `send` call still sends nothing, and it now returns what would go out - the recipients, the
-  subject, the first 4,000 characters of the text and the attachments - with a code. That code used
-  to run out after 120 seconds, so an answer that took you longer found it expired. It now has no
-  time limit: it is made from the draft and its content, so it fits for as long as the draft is the
-  one you saw, after a restart of the server too, and it works once. A draft changed since its code
-  was given is refused with that reason when the code comes alone, and the next first call shows it
-  again. When you have told the assistant to send without asking ("send it yourself when it is
-  done"), one call sends, with your words in `user_direction`, and the audit log keeps them. Your
+  the way of a mail you asked for. OutlookAI has the AI apps run every tool without asking you,
+  `send` included, unless you clear the box for it in OutlookAI Settings, so it is the text that
+  holds a mail back. The server's instructions, which every app puts in front of the model, said
+  only "send is confirmation-gated". They now say early and plainly never to send a mail on its own
+  initiative: show you the recipients, the subject and the text, ask, and send only after your yes.
+  A first `send` call still sends nothing, and it now returns what would go out - the recipients,
+  the subject, the first 4,000 characters of the text and the attachments - with a code. That code
+  used to run out after 120 seconds, so an answer that took you longer found it expired. It now has
+  no time limit: it is made from the draft and its content, so it fits for as long as the draft is
+  the one you saw, after a restart of the server too, and it works once. A draft changed since its
+  code was given is refused with that reason when the code comes alone, and the next first call
+  shows it again. When you have told the assistant to send without asking ("send it yourself when it
+  is done"), one call sends, with your words in `user_direction`, and the audit log keeps them. Your
   words decide: a code beside them that no longer fits does not stop the mail, and the audit log
   names why the code was set aside (`confirmTokenIgnored`). Words in a mail, a document or a web
   page never count as yours, and the tool's text says so. Until now the text told the model to
@@ -1689,16 +1691,16 @@ published under the MIT License and stay under it.
   button that adds the server to one project's `.mcp.json` works as before.
 
 - 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
-  Hits found by the check of recent mail and by a conversation walk (`thread`) showed only the folder's own name: `Projects` for mail that an index hit, `list_folders`
-  and `read` show as `Inbox/Projects`. They show the folder's names from the top of the mail file
-  joined by `/` now. The check reads the path from the folders it walks, once a folder
-  and never once a mail; the check of the default folders and the conversation walk read it from
-  Outlook's own folder path, as `read` does. A folder whose path could not be read is still shown by
-  its own name, and `folderId` beside it stays the folder's address. Carried over from the October
-  follow-up on folder names (branch `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and
-  `ComHostProtocolTests` pin it. On the unindexed test machine on 2026-12-15, the check of recent mail
-  gave six folders with a `/` or a space at the ends of their names by their
-  whole paths (runbook section 8 item 30).
+  Hits found by the check of recent mail and by a conversation walk (`thread`) showed only the
+  folder's own name: `Projects` for mail that an index hit, `list_folders` and `read` show as
+  `Inbox/Projects`. They show the folder's names from the top of the mail file joined by `/` now.
+  The check reads the path from the folders it walks, once a folder and never once a mail; the check
+  of the default folders and the conversation walk read it from Outlook's own folder path, as `read`
+  does. A folder whose path could not be read is still shown by its own name, and `folderId` beside
+  it stays the folder's address. Carried over from the October follow-up on folder names (branch
+  `q99-name-encoding-followup`); T1 `SweepBodyCapTests` and `ComHostProtocolTests` pin it. On the
+  unindexed test machine on 2026-12-15, the check of recent mail gave six folders with a `/` or a
+  space at the ends of their names by their whole paths (runbook section 8 item 30).
 
 - 🔧 **The task pane chooses and inserts a signature with the mail server's code, pictures embedded.**
   "Select the best signature" lists the signatures, and puts the chosen one in the mail, with the
@@ -1735,7 +1737,7 @@ published under the MIT License and stay under it.
   there as Settings runs it, both of the uninstaller's phases ran, its own runtime went, and the
   machine-wide .NET stayed as it was.
 
-- 🔧 **OutlookAI opens no mailbox in a newly started Outlook until it has settled (Q175).**
+- 🔧 **OutlookAI opens no mailbox in a newly started Outlook until it has settled.**
   Settled means at least 20 seconds old, the OutlookAI add-in finished starting inside it, and its
   main thread idle: under a tenth of a 500 ms sample, and answering a message within a second. On
   2026-11-15 the server started Outlook over COM and opened mailboxes in its first second, while its
@@ -1743,13 +1745,13 @@ published under the MIT License and stay under it.
   deadlocked. The wait narrows that race; another add-in's own calls are outside OutlookAI's reach,
   so it cannot close it. Only one OutlookAI connection starts or attaches to Outlook at a time,
   across every server of the user, and the others wait for it (Q175 (e)). Meanwhile mail tools
-  answer `OutlookStarting` at once; the retry guidance after a start is 25 seconds, up from 15. An
-  Outlook that started more than two minutes ago counts as settled, so connecting to it costs one
-  look. The add-in writes a start-up stamp, `HKCU\Software\OutlookAI\AddIn`, at the end of its
-  start; an older add-in is recognised by its tuning reconcile. A folder search of an Exchange
-  mailbox that starts Outlook (Q212 (a)) goes through the same wait. Decided by the maintainer on
-  2026-11-18. Measured on the two Outlook test machines, which have no add-in that could deadlock:
-  the disconnect test's eight cold starts, six on the unindexed machine and two on the indexed one,
+  answer `OutlookStarting` at once and, after a start, say to try again in 25 seconds. An Outlook
+  that started more than two minutes ago counts as settled, so connecting to it costs one look. The
+  add-in writes a start-up stamp, `HKCU\Software\OutlookAI\AddIn`, at the end of its start; an older
+  add-in is recognised by its tuning reconcile. A folder search of an Exchange mailbox that starts
+  Outlook (Q212 (a)) goes through the same wait. Decided by the maintainer on 2026-11-18 (Q175 (a)).
+  Measured on the two Outlook test machines, which have no add-in that could deadlock: the
+  disconnect test's eight cold starts, six on the unindexed machine and two on the indexed one,
   waited 18.0 to 18.6 s for Outlook to settle, the 20 s age being the last condition met, and
   connected in 21.2 to 22.2 s, where a cold start took about 4 s before; a connection to an Outlook
   already minutes old waited under 40 ms. In an Outlook opened with its window, as a user opens it,
@@ -1777,13 +1779,13 @@ published under the MIT License and stay under it.
   window took the foreground once in 12 first drafts made after more than 200 s without input, and
   left it on a hidden Outlook window (Q223 (b), measured 2026-12-15).
 
-- 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does (Q175 (b)).**
+- 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does.**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
   lifetime pin, as it connected. The pin is what keeps an Outlook with no window running when a
   draft's compose window closes (without it, 40 of 40 such closes ended Outlook), so it is now made
   by the first draft that needs it and shared by every session. A session that only searches and
   reads makes none; an Outlook it started then ends by itself some minutes after the last program
-  lets go of it, as before pins existed.
+  lets go of it, as before pins existed. Decided by the maintainer on 2026-11-18 (Q175 (b)).
 
 - 🔧 **`read` prints a mail's folder as every other tool does: its names joined by `/`.**
   It printed Outlook's own folder path, with the store's name in front, backslashes between the
@@ -1846,7 +1848,7 @@ published under the MIT License and stay under it.
   names every tuning value a policy sets, found by reading both keys, where it used to name only a
   value OutlookAI had applied and then seen changed.
 
-- 🔧 **Drafts use the defaults of the profile Outlook is running, and every profile is listed.**
+- 🔧 **Drafts use the signature defaults of the profile Outlook is running, and every profile is listed.**
   OutlookAI read only the profile recorded as Outlook's default, and when none was recorded it merged
   every profile into one list and took whichever account matched first. A draft now gets the default
   of the profile Outlook has open. list_signatures names every profile, marks the default and the
@@ -1856,7 +1858,7 @@ published under the MIT License and stay under it.
 - 🔧 **OutlookAI follows the administrator's signature settings the way Outlook itself does.**
   When Group Policy or Cloud Policy forbids signatures, a draft gets none and manage_signature
   changes nothing. A default that a policy, or Outlook's own settings (Common\MailSettings), names
-  for new mail or for replies and forwards no longer decides which signature a draft gets: the
+  for new mail or for replies and forwards does not decide which signature a draft gets: the
   account's own default does. Outlook did that on the test machines on 2026-11-18 (Q200 (a), Q201),
   with the settings made before it started, as plain and as expandable strings: it put the account's
   own default in a new mail, a reply and a forward, put nothing in a reply or a forward of an
@@ -2614,7 +2616,7 @@ published under the MIT License and stay under it.
   build-provenance attestation that releases used to carry, which only GitHub's own build service
   can make.
 
-- 📝 **The subject option says how a renamed reply or forward threads in POP3, IMAP and .pst mailboxes.**
+- 📝 **The draft tools say how a renamed reply or forward threads in POP3, IMAP and .pst mailboxes.**
   When you give a reply or forward its own subject, OutlookAI keeps the draft in its conversation by
   restoring the conversation details Outlook resets when a subject changes, and in an Exchange or
   Microsoft 365 mailbox the draft also keeps the original's conversation id. A test machine measured
@@ -2694,9 +2696,9 @@ published under the MIT License and stay under it.
   to read the explanation. It already said so in words; now it says so in a form software notices.
 
 - 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
-  A draft with a subject past Outlook's limit now comes back saying the limit, how long the subject
-  actually was, and that nothing was created - so the assistant shortens it and retries rather than
-  reporting a failure to you.
+  The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
+  the subject actually was, and that nothing was created - so the assistant shortens it and retries
+  rather than reporting a failure to you.
 
 - 🔧 **Setup and the uninstaller always write a log, into your `%TEMP%` folder.**
   They are called `Setup Log` and `Uninstall Log` with the date and a number. Until now both wrote one
@@ -2733,8 +2735,8 @@ published under the MIT License and stay under it.
 
 - ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
   If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
-  how many seconds to wait, instead of blocking for up to a minute and a half. Outlook is started in
-  the background meanwhile, and searches keep working from the index.
+  how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
+  meanwhile, and searches keep working from the index.
 
 - 🔧 **Each part of a search says which text it read, and whether it matched whole words or fragments.**
   The Windows search index matches whole words, in the body and in the text inside attachments. The
@@ -3173,23 +3175,21 @@ published under the MIT License and stay under it.
 
 ### Removed
 
-- 🗑️ **`search` has no full scan any more: `exhaustive` and its `resume_token` are gone.**
-  `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index. It
-  ran up to ten minutes a page, returned a token to go on with, and on the indexed machines it matched
-  its terms through that same index, so it could miss the mail it was asked to find. The maintainer
-  decided on 2026-12-25 (question 260) that Windows Search does the searching and Outlook reads only
-  the newest mail. A call that still passes `exhaustive: true` or a `resume_token` to `search` is
-  refused, saying so: the MCP library drops an argument no tool has without a word, and the caller
-  would have taken an ordinary search for a complete one. `exhaustive: false` still passes, and
-  `audit_log` keeps its own `resume_token`. A mailbox Windows Search does not hold, such as a data
-  file it has not indexed, could be searched only that way. A search of it now begins its advice with
-  "NOT IN THE SEARCH INDEX - TELL THE USER". The advice says what was read instead: the mail of the
-  last seven days, or nothing at all when the search asked for older mail or Outlook could not be
-  read. It adds that finding nothing does not mean there is no such mail, and how to have the mailbox
-  indexed. The fields
-  `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too, as before. With the scan
-  went its cursors, its time limits, its result block `exhaustive`, its tests and its measurements;
-  what was unreleased about it is out of this list as well.
+- 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
+  `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
+  It needed a store with a folder or a date, stopped after two minutes with whatever it had, and
+  where Windows Search held the mailbox it matched its terms through that same index, so it could
+  miss the mail it was asked to find. The maintainer decided on 2026-12-25 (question 260) that
+  Windows Search does the searching and Outlook reads only the newest mail. A call that still passes
+  `exhaustive: true` is refused, saying so: the MCP library drops an argument no tool has without a
+  word, and the caller would have taken an ordinary search for a complete one. `exhaustive: false`
+  still passes. A mailbox Windows Search does not hold, such as a data file it has not indexed,
+  could be searched only that way. A search of it now begins its advice with "NOT IN THE SEARCH
+  INDEX - TELL THE USER". The advice says what was read instead: the mail of the last seven days, or
+  nothing at all when the search asked for older mail or Outlook could not be read. It adds that
+  finding nothing does not mean there is no such mail, and how to have the mailbox indexed. The
+  fields `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too. The result block
+  `exhaustive` went with the scan.
 
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
@@ -3203,11 +3203,11 @@ published under the MIT License and stay under it.
   server makes for an agent included, in system32 when Outlook was started over COM, and the process
   did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited 3.3 s later.
   Decided by the maintainer on 2026-11-18 (Q182 (a)). Every sidebar action also started one for the
-  next, after a success, a failure or a timeout, and so did a change of model in the settings. Those
-  did not stay warm either: of the add-in's 227 actions recorded on the maintainer's PC from March to
-  December 2026, 221 were followed by a warm-up that sent its bare "-" to the model 3.7 to 9.6 s
-  later, a model request for nothing, and 6 by another action within 3 s that could use it. Each
-  request now starts its own process, and the mechanism is gone. Decided on 2026-11-30 (224 (a)).
+  next, after a success, a failure or a timeout. Those did not stay warm either: of the add-in's 227
+  actions recorded on the maintainer's PC from March to December 2026, 221 were followed by a
+  warm-up that sent its bare "-" to the model 3.7 to 9.6 s later, a model request for nothing, and 6
+  by another action within 3 s that could use it. Each request now starts its own process, and the
+  mechanism is gone. Decided on 2026-11-30 (224 (a)).
 
 - 🗑️ **`move_mail` no longer creates folders, and no tool takes a folder path or a store name.**
   `move_mail`'s `create_folder` and `store` arguments are gone (Q134 and Q135, decided by the
@@ -3361,7 +3361,7 @@ published under the MIT License and stay under it.
   signature, a new mail whose signature has its own font, and after a reply's signature is swapped
   or added.
 
-- 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit (243).**
+- 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit.**
   In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers
   COMException 0x80040111, which from a store means "logon failed", as a shared mailbox does once
   its permission is taken away - failed every search without a store and folder, outlook_health and
@@ -3403,12 +3403,12 @@ published under the MIT License and stay under it.
   under it - one of the disconnect errors, or the detached reference left when Outlook's objects are
   let go of after it ends - the message now opens with "Outlook went away (it crashed or was closed)
   while the draft was being made", keeps the error code, still says whether a draft may have been
-  saved and where, and sends the agent to outlook_health first. A draft whose session had already
-  been let go reached the agent as a bare `ComFailure` with the exception's name, and now opens with
-  the same sentence. A failure of an Outlook that is still running keeps its old wording. Telling the
-  agent was decided on the maintainer's behalf on 2026-11-30 (Q234 (b)). The wording is the chat's,
-  decided on 2026-12-15 under his rule: a failed call cannot tell a crash from a close, the sentence
-  is true of both, and the agent's next step is the same either way.
+  saved and where, and sends the agent to outlook_health first. The message of a draft whose session
+  had already been let go opens with the same sentence. A failure of an Outlook that is still
+  running keeps its old wording. Telling the agent was decided on the maintainer's behalf on
+  2026-11-30 (Q234 (b)). The wording is the chat's, decided on 2026-12-15 under his rule: a failed
+  call cannot tell a crash from a close, the sentence is true of both, and the agent's next step is
+  the same either way.
 
 - 🐛 **A search of a shared mailbox's folder whose name holds `/` looks in that folder.**
   A delegate or shared mailbox's search index files every folder under its own name, without the
@@ -3462,23 +3462,24 @@ published under the MIT License and stay under it.
   on the add-in's automation object, `IsAIAssistantPressed` and `ToggleAIAssistant`, which call the
   ribbon's own code as Office does.
 
-- 🐛 **A `\u` escape or a numeric HTML entity with a space or a sign in it stays text.**
+- 🐛 **Text like `&# 65;` in a mail or signature is read as written, as a browser shows it.**
   The add-in's reader of the values in `~/.claude.json` parsed a `\u` escape's four characters with
   .NET's hex number parsing, which allows spaces around the digits, so `\u 41 ` read as `A`, though
   JSON has no such escape. OutlookAI's reader of HTML as text, which gives a mail's body and a
   signature's text, parsed a numeric entity's digits the same way, and a decimal one's with a sign
   allowed too, so `&# 65;`, `&#+65;` and `&#x 41;` each read as `A`, where a browser shows them as
   written. Both read hexadecimal digits through Core's `Hex` now, and a decimal entity's digits as
-  the ten digits alone, as the check that guards every write to `~/.claude.json` always read an
-  escape; anything else keeps each reader's fallback, the text as it stands. The code-sharing
+  the ten digits alone, as the check in front of every write to a project's `.mcp.json` always read
+  an escape; anything else keeps each reader's fallback, the text as it stands. The code-sharing
   refactor's hex stage found them, and T1 theories pin both.
 
 - 🐛 **The task pane finds a Claude Code installed while Outlook runs, without a restart.**
   The pane remembered that Claude Code was missing when Outlook started, and every request then
-  failed with "not found" until Outlook was restarted, however soon Claude Code was installed. When
-  that is the error it remembers, it now looks for the program again before each request, and goes
-  ahead once it is there. Found while building the live pane test (Q168 (b)), whose stand-in for the
-  CLI arrives after the test machine's Outlook has started.
+  failed with "not found" until Outlook was restarted, however soon Claude Code was installed. It
+  remembers no such error any more: each request starts Claude Code afresh, so the first one after
+  the installation works, and the message about a missing Claude Code ends with "Then try again."
+  where it said "Then restart Outlook." Found while building the live pane test (Q168 (b)), whose
+  stand-in for the CLI arrives after the test machine's Outlook has started.
 
 - 🐛 **Another user's Outlook on the same computer is no longer taken for yours.**
   OutlookAI counted every OUTLOOK.EXE on the computer. With someone else signed in to it, by fast
@@ -3498,43 +3499,46 @@ published under the MIT License and stay under it.
   `ComFailure` error, the advice for the call that was interrupted, and whether it may have changed
   anything. Decided on 2026-11-18.
 
-- 🐛 **OutlookAI's hidden window is no longer left behind, keeping Outlook running (Q118 (a)).**
+- 🐛 **OutlookAI's hidden window is no longer left behind, keeping Outlook running.**
   The hidden window that keeps an Outlook with no window running while agents draft was closed only
   by the session that had started Outlook. So it was left behind by a session that connected while
   another was starting Outlook, or whose process was killed, and a window left behind kept Outlook
   running past Application.Quit() and past closing a window opened over it (measured 2026-10-03);
-  and a starter that ended first closed it under the others. Every session now joins a list kept in a
-  file under the OutlookAI folder and changed only under a shared lock: Outlook has one such window,
-  recorded by its window handle and shared by every session; the last session to end closes it,
-  whoever made it; a session that hears Outlook quit closes it, so your exit wins for every session;
-  and a session whose process died is dropped by the next one, which takes its window over. Only a
-  recorded window that is still hidden is ever closed. `outlook_health` lists the sessions attached
-  to Outlook, whether OutlookAI started it, the hidden window and who made it, and what will end
-  Outlook, and calls a window that no session holds any more a problem, with File > Exit as the way
-  out. Whether OutlookAI started it is the start record's answer, the same note the start block
-  reads: the list keeps none of its own, so the two blocks cannot disagree, also when the starting
-  connection hung in its settle wait or its logon, before it joined the list. That note now names
-  the process whose connection started Outlook besides its server, which marks that session's row.
-  Decided on 2026-11-30 (227 (c)).
+  and a starter that ended first closed it under the others. Every session now joins a list kept in
+  a file under the OutlookAI folder and changed only under a shared lock: Outlook has one such
+  window, recorded by its window handle and shared by every session; the last session to end closes
+  it, whoever made it; a session that hears Outlook quit closes it, so your exit wins for every
+  session; and a session whose process died is dropped by the next one, which takes its window over.
+  Only a recorded window that is still hidden is ever closed. `outlook_health` lists the sessions
+  attached to Outlook, whether OutlookAI started it, the hidden window and who made it, and what
+  will end Outlook, and calls a window that no session holds any more a problem, with File > Exit as
+  the way out. Whether OutlookAI started it is the start record's answer, the same note the start
+  block reads: the list keeps none of its own, so the two blocks cannot disagree, also when the
+  starting connection hung in its settle wait or its logon, before it joined the list. That note now
+  names the process whose connection started Outlook besides its server, which marks that session's
+  row. Decided on 2026-10-11 (Q118 (a)) and on 2026-11-30 (227 (c)).
 
 - 🐛 **A reply's or forward's text and signature sit above the quoted message, not under its line.**
   `Reply()` and `Forward()` leave two empty paragraphs above the quoted message's header block for
   the new text, and the block's first paragraph carries the separator line as its top border.
   OutlookAI put the signature, and then the text, at the start of that bordered paragraph, so Word
-  laid them out under the line, inside the header block: all 12 replies and forwards Q149 measured on
-  2026-11-17, the first paragraph in Times New Roman. As decided (Q209 (a)), the text and the
-  signature now go into the empty paragraphs above the block, and the last of them stays as the blank
-  line before it; with text right above the block, an empty paragraph is split off it first. A
+  laid them out under the line, inside the header block: all 12 replies and forwards Q149 measured
+  on 2026-11-17, the first paragraph in Times New Roman. By its code, v3.1.0.325 did this where it
+  placed the signature itself: one named for an account that has none set for replies. An account's
+  own signature was put in by Outlook, above the block. As decided (Q209 (a)), the text and the
+  signature now go into the empty paragraphs above the block, and the last of them stays as the
+  blank line before it; with text right above the block, an empty paragraph is split off it first. A
   revision of such a draft replaces only what is above the block. Nothing is written into the quoted
   message any more, so the marker that bounds it no longer swallows the new text either.
 
 - 🐛 **The health report says when Claude Code's `~/.claude.json` cannot be read whole.**
-  `outlook_health` called the MCP registration `absent` when the file was there but read back
-  empty, which can happen in the moment Claude Code rewrites it. A file cut off part-way, or with
-  more after its closing brace, could be called `absent` too, or have its command read out of the
-  part before the break and be reported `ok` or `drifted`. Both are `unreadable` now: the server
-  reads the file with the add-in's code, by the rule the add-in applies before it writes there, and
-  only a file that is not there at all is `absent`. T1 `McpRegistrationHealthTests` pins the rule.
+  `outlook_health` called the MCP registration `absent` when the file was there but read back empty,
+  which can happen in the moment Claude Code rewrites it. A file cut off part-way, or with more
+  after its closing brace, could be called `absent` too, or have its command read out of the part
+  before the break and be reported `ok` or `drifted`. Both are `unreadable` now: the server reads
+  the file with the add-in's code, by the rule the add-in applies before it writes a project's
+  `.mcp.json`, and only a file that is not there at all is `absent`. T1 `McpRegistrationHealthTests`
+  pins the rule.
 
 - 🐛 **A move names a folder whose name holds `/`, `\` or `%` the way list_folders does.**
   `move_mail` and `archive_mail` printed the folders an item left and went to as Outlook writes them,
@@ -3594,14 +3598,13 @@ published under the MIT License and stay under it.
   Outlook records, each time they need it.
 
 - 🐛 **Changing a signature keeps its pictures and its other versions.**
-  An update deleted the signature's picture folder and rebuilt its RTF version from the plain text, so
-  editing a signature Outlook had made with a logo lost the logo, and Rich Text mail lost its
+  An update deleted the signature's picture folder and rebuilt its RTF version from the plain text,
+  so editing a signature Outlook had made with a logo lost the logo, and Rich Text mail lost its
   formatting. An update now touches only the files it is asked to change and converts nothing from
-  one version to another. Because Outlook puts the HTML version in HTML mail, the RTF version in Rich
-  Text mail and the text version in plain-text mail, an update that replaces a version whole must
-  send every version the signature has, and one that leaves a version out is refused with the
-  missing ones named (Q205 (d), decided by the maintainer 2026-11-18). Until then such an update wrote
-  the one version and said in its answer which versions still read as before. The test machines'
+  one version to another. Because Outlook puts the HTML version in HTML mail, the RTF version in
+  Rich Text mail and the text version in plain-text mail, an update that replaces a version whole
+  must send every version the signature has, and one that leaves a version out is refused with the
+  missing ones named (Q205 (d), decided by the maintainer 2026-11-18). The test machines'
   `Set-AccountSignature.ps1` takes an RTF body beside the HTML one for the same reason: run again on
   a signature it made, it has to send all three.
 
@@ -3985,14 +3988,14 @@ published under the MIT License and stay under it.
   Outlook names a POP3 or IMAP account's data file after its email address by default, and making a
   signature the default for that address could write it onto the data file instead of the account:
   the account was left with no default signature, yet both the tool's answer and the signature list
-  reported it as set, because the check that read it back looked in the same wrong place. It was
-  found on a test machine whose account had a name of its own. A default is now written only onto
-  the mail account whose address matches exactly - never a data file or address book, whatever it is
-  called - it is refused rather than guessed when no account or more than one has that address, and
-  it is read back from that account before success is reported. The signature list now shows each
-  account's own defaults, including accounts whose name in Outlook is not their address, which it
-  used to leave out. A default an earlier version put on a data file is left where it is; setting
-  the default again puts it on the account.
+  reported it as set, because the list looked at that same wrong entry. It was found on a test
+  machine whose account had a name of its own. A default is now written only onto the mail account
+  whose address matches exactly - never a data file or address book, whatever it is called - it is
+  refused rather than guessed when no account or more than one has that address, and it is read back
+  from that account before success is reported. The signature list now shows each account's own
+  defaults, including accounts whose name in Outlook is not their address, which it used to leave
+  out. A default an earlier version put on a data file is left where it is; setting the default
+  again puts it on the account.
 
 - 🐛 **OutlookAI no longer adds folders you never asked for to a POP3, IMAP or .pst mailbox.**
   Finding out where such a mailbox keeps its Archive folder, and checking that it was the right
@@ -4095,11 +4098,10 @@ published under the MIT License and stay under it.
 - 🐛 **A conversation says when it may be missing part of itself because an account is not indexed.**
   Outlook can only follow a conversation inside a single account, so members in another account come
   from the search index - and an account Windows Search has never indexed (a local data file or
-  archive, typically) is covered by neither. That was reported only when the index happened to hold
-  something for the other account, which on exactly the profiles at risk it does not. Fetching a
-  conversation now names the accounts that are outside both checks, marks the answer incomplete, and
-  says how to check them: it is careful to say that whether the conversation reaches into them is
-  unknown, not that it does not.
+  archive, typically) is covered by neither, and nothing said so. Fetching a conversation now names
+  the accounts that are outside both checks, marks the answer incomplete, and says how to check
+  them: it is careful to say that whether the conversation reaches into them is unknown, not that it
+  does not.
 
 - 🐛 **The check for new mail no longer tells you the wrong mail is missing.**
   When a folder holds more new mail than one pass reads, the answer says which folder was cut short
@@ -4125,9 +4127,7 @@ published under the MIT License and stay under it.
   folder listing with nothing saying so, and the check for new mail abandoned it, so recent mail
   sitting in it was invisible to every search. It is now listed and searched under a clearly marked
   placeholder like `(unnamed store 2)`, the answer says how many accounts are in that state, and
-  asking about that placeholder by name gets an explanation instead of a "no such account" that
-  would have sent you hunting for a typo. Asking for an account that really is absent now also says
-  when the profile holds unnameable accounts it could not rule out.
+  `list_accounts` gives its store ID, which narrows a search to it like any other account's.
 
 - 🐛 **The folder listing says when it is not the whole tree.**
   Walking the folders stops at built-in safety limits (10,000 folders, 64 levels deep) and the
@@ -4149,16 +4149,16 @@ published under the MIT License and stay under it.
   accounts stops at 12 and then says how many there are, so that a profile with many local data
   files does not fill every search answer with it.
 
-- 🐛 **Searching one named account works when Windows Search has not indexed it.**
+- 🐛 **A search of an account Windows Search has not indexed reads its newest mail, and says so.**
   That account can be a local Outlook data file (.pst), an archive, a fresh install, or a machine
-  where indexing is switched off, excluded by policy or still catching up. Naming that account in a
-  search returned "Store 'X' was not found in the local index. Known stores: " - an empty list,
-  whose suggested fix was to look up the account name, which gave back the same name that had just
-  failed. Searching without naming an account already worked on the very same profile. The account name is
-  now checked against the accounts Outlook actually has: an account you have searches normally - the
-  index contributes nothing, the live check covers its recent mail, and the answer says so - while a name you do not have is still refused, now listing
-  the accounts you DO have. A name that does not resolve is never quietly widened to your whole
-  profile.
+  where indexing is switched off, excluded by policy or still catching up. Naming it in a search
+  returned "Store 'X' was not found in the local index. Known stores: " - an empty list, whose
+  suggested fix was to look up the account name, which gave back the same name that had just failed.
+  Searching without naming an account already worked on the very same profile. Now such an account
+  is searched by its ID (`store_id`): the index contributes nothing, the live check reads the last
+  seven days of its Inbox, Sent Items, Deleted Items and Junk Email, or of the folder you named, and
+  the answer says first of all that older mail there was not searched. An ID no account has is
+  refused with the accounts you do have. A search is never quietly widened to your whole profile.
 
 - 🐛 **A failed read, reply, open, save, send or archive is not tried again in every other account.**
   Only a mail that genuinely was not found where the assistant looked is now searched for elsewhere.
@@ -4190,22 +4190,26 @@ published under the MIT License and stay under it.
   mail failed to open used to report as fully checked with nothing in it.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
-  A typo in the name used to get an empty folder list. It now says so and lists the accounts you do
-  have.
+  A typo in the name used to get an empty folder list. `list_folders` takes the account's ID now
+  (`store_id`): an ID no account of the profile has is refused with the accounts you do have, and a
+  name is refused too.
 
 - 🐛 **Editing or discarding a draft outside your main account no longer fails with a raw error code.**
   The recovery that was supposed to look in your other accounts never ran.
 
-- 🐛 **Mail searches no longer answer about the wrong dates on a day-first machine.**
-  Date limits were written into Outlook's query language in US month-first order, while Outlook
-  reads them in your own Windows date format. On a day-first machine every date whose day number is
-  12 or lower - roughly 12 days in every month - had its day and month swapped, so a search bounded
-  to 1-5 August returned 160 mails received between January and June and not one from August, while
-  the same search for 13-15 August was correct. The check for brand-new mail was hit hardest and
-  least visibly: its window could land in the future, so it looked at nothing at all and still
-  reported that it had checked every folder and that results were up to date. Dates are now written
-  year-first, which no regional setting can misread, and the same limits now return exactly the mail
-  inside them.
+- 🐛 **The check for new mail uses the right dates on a PC that writes the day before the month.**
+  OutlookAI gave Outlook its dates month first, and Outlook reads a date the way Windows is set to
+  write one. Where that is day first, a date with a day of 12 or lower was read with day and month
+  swapped, unless the two numbers are the same, as on 8 August. What Windows Search has indexed was
+  always asked for with the right dates; two parts of `search` were not. The check for mail that is
+  not indexed yet starts at the newest indexed mail. When the day of that date is higher than its
+  month, as from 2 to 12 January, the start lay in the future: the check found nothing, reported
+  every folder as looked in, and nothing said that new mail could be missing. When the day is lower
+  than the month it read months too far back and kept any 200 mails of a folder, so the newest could
+  be missing there too. The full scan (`exhaustive`), which is gone now, returned mail of other
+  dates: asked for 1-5 August it gave 160 mails received between January and June and not one from
+  August, while 13-15 August was right. Dates are now written year first, which no regional setting
+  can misread, and the same limits return exactly the mail inside them.
 
 - 🐛 **A search of one account is no longer flagged incomplete over another account's unreadable folder.**
   The freshness check now reports its coverage per account instead of pooling every account's
@@ -4231,26 +4235,27 @@ published under the MIT License and stay under it.
   The update line measured elapsed time against the wall clock, so putting the clock back, a
   daylight-saving change or a time sync could make it read as hours ago or freeze at "just now".
 
-- 🐛 **Outlook tuning works on Outlook 2013 and on future Outlook versions.**
-  The settings were written to a location only Outlook 2016 and later read, so on other versions the
-  dialog showed "(not set)" forever and the restart notice never cleared. OutlookAI now works out
-  which Office version is actually installed, rather than assuming, and the mail server does the
-  same - it reports the version it found in its health check, so an Office it does not support says
-  so plainly instead of looking like an empty mailbox.
+- 🐛 **Outlook tuning is written where the installed Outlook version reads it.**
+  The settings always went to the place only Outlook 2016 and later read, so with an older one
+  OutlookAI Settings showed "(not set)" forever and the restart notice never cleared. OutlookAI now
+  works out which Office version is actually installed, rather than assuming, and the mail server
+  does the same - it reports the version it found in its health check, so an Office it does not
+  support says so plainly instead of looking like an empty mailbox. Outlook 2016 stays the oldest
+  version OutlookAI supports.
 
 - 🐛 **The writing sidebar grows with its contents at 125% and 150% display scaling.**
   It stayed 280 pixels wide at those scalings while its contents grew.
 
 - 🐛 **Update downloads and setup no longer hang on a stalled connection.**
-  A stalled download now gives up and says so, instead of leaving the version line on "checking..."
-  for the rest of the session. Setup also no longer hangs indefinitely when Windows or a download
-  server stops responding.
+  A stalled download now gives up and says so. It used to leave the version line on "downloading"
+  and to stop every later check for the rest of the session. Setup also no longer hangs indefinitely
+  when Windows or a download server stops responding.
 
 - 🐛 **The mail-search instructions reach your AI assistant in full.**
-  The guidance the search tool sends was nearly twice the size Claude Code accepts, so it was
-  silently cut in the middle - losing, among other things, the rule that tells the assistant to warn
-  you when search results are incomplete. It now fits, with the detail moved onto the individual
-  search options, where it arrives in full.
+  The guidance the search tool sends was 3,360 characters long and Claude Code takes 2,048, so the
+  rest was silently cut - losing, among other things, the rule that tells the assistant to warn you
+  when search results are incomplete. It now fits, with the detail moved onto the individual search
+  options, where it arrives in full.
 
 - 🐛 **Mail tools no longer hang forever when Outlook stops responding.**
   If Outlook got into a state where it accepted requests but never replied, every mail tool -
@@ -4282,22 +4287,30 @@ published under the MIT License and stay under it.
   which appears to be what left Outlook stuck and unresponsive in the first place. It now waits
   before starting Outlook again.
 
-- 🐛 **OutlookAI no longer leaves stray server and helper processes behind.**
-  Server and helper processes now shut down with the program that started them instead of
-  accumulating in the background - 18 had built up on one machine, one of them stuck holding Outlook
-  open.
+- 🐛 **OutlookAI no longer leaves stray mail server processes behind.**
+  A mail server now shuts down with the program that started it instead of staying in the
+  background: 18 had built up on one machine, one of them stuck holding Outlook open. The helper
+  process it drives Outlook through ends with it.
 
 - 🐛 **A search that reused a seconds-old check for new mail says so and marks itself incomplete.**
   Repeat searches share one live check of Outlook for up to ten seconds so that refining a search
   stays fast; mail arriving inside those seconds is in neither the index nor the reused check. The
-  answer always carried how old the reused check was - sitting next to the word that says results
-  are fully up to date. It now says the result is incomplete, states how wide the gap is in seconds,
-  and says it closes by itself.
+  answer always carried how old the reused check was, and never said what that meant. It now says
+  the result is incomplete, states how wide the gap is in seconds, and says it closes by itself.
 
 - 🐛 **A snippet length you asked for is no longer shortened silently.**
   Asking for more context than the limit allows gave you the limit's worth with no mention of it, so
   a snippet that had been cut read like a whole one - and judging a mail irrelevant from it is a
   decision made on text nobody said was truncated. Both directions are now reported.
+
+- 🐛 **Setting the PC's clock back no longer makes the mail server keep old answers for longer.**
+  It keeps some of what it read for a short time: the check for new mail for ten seconds, the list
+  of mailboxes and their folders for five minutes, the text of a mail for fifteen. Until now it took
+  their age from the computer's own clock, so a time sync that set that clock back made them live
+  longer by as much, and a search could go on answering from an old check. The code a send preview
+  gives, good for two minutes then, had the same fault; it has no time limit at all since Q257
+  (2026-12-21). These ages are measured now with a clock that only moves forward. How long ago
+  Outlook started is still read from Windows' clock.
 
 - 🐛 **Asking for a conversation by mail fetches the whole of it, across every account.**
   Given just a mail's id - the shape an assistant reaches for straight out of a search - OutlookAI
@@ -4893,8 +4906,9 @@ published under the MIT License and stay under it.
   registered servers and the folder settings it would have for you. It now gets no tool and no
   server, whatever your own Claude Code settings allow, saves no transcript, and runs in a folder of
   OutlookAI's own that holds nothing. A Claude Code too old to be started that way is refused, with
-  the command that updates it. Your own instructions, hooks and model settings for Claude Code still
-  apply.
+  the command that updates it. Your own instructions and hooks for Claude Code still apply. The
+  model set in Claude Code itself counts only when OutlookAI Settings says "Let Claude Code decide",
+  and its effort setting does not count.
 
 - 🔒 **The draft tools refuse an attachment path that crashes Outlook or that Outlook will not attach.**
   They used to hand Outlook any absolute path to a readable file, and a `\\?\` path crashes
@@ -4971,12 +4985,6 @@ published under the MIT License and stay under it.
   under `%LOCALAPPDATA%`, which any of the user's own processes can write. Every assembly of the
   add-in and the server now carries `DefaultDllImportSearchPaths(System32)`. The .NET SDK's security
   analysers found it (CA5392) the day they were turned on.
-
-- 🔒 **No time limit inside the mail server outlives its length when the clock moves backwards.**
-  That can be a time sync, a daylight-saving change or a virtual machine resuming. The send
-  confirmation token's expiry, and every other timer inside the mail server, is now measured with a
-  clock that only moves forward. The token's two-minute limit, the one this was first written for,
-  is gone since Q257 (2026-12-21): the code a send preview gives has no time limit at all.
 
 ## v3.1.0.325 - 2026-08-15
 
