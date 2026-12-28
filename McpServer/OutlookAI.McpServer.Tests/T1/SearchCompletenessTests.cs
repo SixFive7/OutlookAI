@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using Xunit;
@@ -149,6 +150,7 @@ public sealed class SearchCompletenessTests
         MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4), Folder("Projects", 0), Folder("Projects/2026", 2), Folder("Archive/2026", 3));
         shared.IsShared = true;
         MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
+        account.SharedMailboxes = new[] { "Sales" };
         IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
             new[] { account, shared },
             Index(("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/2026", 5)),
@@ -187,11 +189,11 @@ public sealed class SearchCompletenessTests
 
     // ================================================================ whether a mailbox can be judged
 
-    private static MailboxFacts DataFile() => new() { IsExchange = false, InWindowsSearchScope = true, InTheIndex = true, HoldsItems = true };
+    private static MailboxFacts DataFile() => new() { IsExchange = false, InWindowsSearchScope = true, InTheIndex = true, HoldsMail = true };
 
     private static MailboxFacts Exchange() => new()
     {
-        IsExchange = true, IsCached = true, KeepsAllMail = true, ConnectionMode = 700, InWindowsSearchScope = true, InTheIndex = true, HoldsItems = true,
+        IsExchange = true, IsCached = true, KeepsAllMail = true, ConnectionMode = 700, InWindowsSearchScope = true, InTheIndex = true, HoldsMail = true,
     };
 
     [Fact]
@@ -204,6 +206,7 @@ public sealed class SearchCompletenessTests
     public static TheoryData<string, MailboxObstacle> ExchangeObstacles() => new()
     {
         { "notCached", MailboxObstacle.NotKeptOnThisPc },
+        { "sharedNotIndexed", MailboxObstacle.SharedNotInTheIndex },
         { "cachedUnknown", MailboxObstacle.NotKeptOnThisPc },
         { "partly", MailboxObstacle.KeptOnlyPartly },
         { "periodUnknown", MailboxObstacle.OfflinePeriodUnknown },
@@ -229,6 +232,7 @@ public sealed class SearchCompletenessTests
         switch (change)
         {
             case "notCached": facts.IsCached = false; break;
+            case "sharedNotIndexed": facts.IsShared = true; facts.IsCached = false; facts.InTheIndex = false; break;
             case "cachedUnknown": facts.IsCached = null; break;
             case "partly": facts.KeepsAllMail = false; break;
             case "periodUnknown": facts.KeepsAllMail = null; break;
@@ -260,9 +264,59 @@ public sealed class SearchCompletenessTests
 
         facts.InTheIndex = false;
         Assert.Equal(MailboxObstacle.NotInTheIndex, Assert.Single(MailboxReadiness.ObstaclesOf(facts)));
-        facts.HoldsItems = false;
+        facts.HoldsMail = false;
         Assert.Empty(MailboxReadiness.ObstaclesOf(facts));
     }
+
+    [Fact]
+    public void AMailboxWithoutMail_NeedsNoIndexAndNoCache_UnlessItsFoldersWereNotAllRead()
+    {
+        MailboxFacts leftOut = DataFile();
+        (leftOut.HoldsMail, leftOut.InTheIndex, leftOut.InWindowsSearchScope) = (false, false, false);
+        MailboxFacts online = Exchange();
+        (online.HoldsMail, online.InTheIndex, online.IsCached) = (false, false, false);
+        Assert.Empty(MailboxReadiness.ObstaclesOf(leftOut));
+        Assert.Empty(MailboxReadiness.ObstaclesOf(online));
+
+        leftOut.FoldersAllRead = online.FoldersAllRead = false;
+        Assert.Equal(new[] { MailboxObstacle.LeftOutOfWindowsSearch, MailboxObstacle.FoldersNotAllRead }, MailboxReadiness.ObstaclesOf(leftOut));
+        Assert.Equal(MailboxObstacle.NotKeptOnThisPc, Assert.Single(MailboxReadiness.ObstaclesOf(online)));
+
+        // Empty here and kept only in part: its older mail is on the server.
+        MailboxFacts partly = Exchange();
+        (partly.HoldsMail, partly.KeepsAllMail) = (false, false);
+        Assert.Equal(MailboxObstacle.KeptOnlyPartly, Assert.Single(MailboxReadiness.ObstaclesOf(partly)));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("IPF.Note", true)]
+    [InlineData("IPF.Note.OutlookHomepage", true)]
+    [InlineData("IPF.Contact", false)]
+    [InlineData("ipf.contact.moc.quickcontacts", false)]
+    [InlineData("IPF.Contacts", true)]
+    [InlineData("IPF.Appointment", false)]
+    [InlineData("IPF.Task", false)]
+    [InlineData("IPF.StickyNote", false)]
+    [InlineData("IPF.Journal", false)]
+    public void AFolderIsForMail_UnlessItsClassSaysOtherwise(string? containerClass, bool expected)
+        => Assert.Equal(expected, OutlookComSession.IsMailFolderClass(containerClass));
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("IPM.Note.SMIME", true)]
+    [InlineData("REPORT.IPM.Note.NDR", true)]
+    [InlineData("IPM.Schedule.Meeting.Request", true)]
+    [InlineData("IPM.TaskRequest", true)]
+    [InlineData("IPM.Task", false)]
+    [InlineData("IPM.Contact.Custom", false)]
+    [InlineData("IPM.DistList", false)]
+    [InlineData("IPM.Appointment", false)]
+    [InlineData("IPM.StickyNote", false)]
+    [InlineData("IPM.Activity", false)]
+    public void AnItemIsMail_UnlessItsClassSaysOtherwise(string? messageClass, bool expected)
+        => Assert.Equal(expected, OutlookComSession.IsMailItemClass(messageClass));
 
     // ================================================================ what Windows Search is doing
 

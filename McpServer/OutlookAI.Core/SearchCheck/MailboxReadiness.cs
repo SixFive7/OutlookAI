@@ -41,6 +41,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Not all of its folders were read, so a folder can be missing from the comparison.</summary>
         FoldersNotAllRead = 11,
+
+        /// <summary>A shared mailbox or an Online Archive of which the index holds nothing. Whether it is kept on this PC Outlook does not say.</summary>
+        SharedNotInTheIndex = 12,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -55,7 +58,13 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public bool? IsExchange { get; set; }
 
-        /// <summary><c>Store.IsCachedExchange</c>.</summary>
+        /// <summary>Whether it is another person's or a shared mailbox, or an Online Archive (OlExchangeStoreType 1).</summary>
+        public bool IsShared { get; set; }
+
+        /// <summary>
+        /// Whether Outlook keeps it on this PC: <c>Store.IsCachedExchange</c>, and for a shared mailbox also that the index
+        /// holds it, because Outlook says "not cached" of one that is.
+        /// </summary>
         public bool? IsCached { get; set; }
 
         /// <summary>Whether the offline period keeps all mail.</summary>
@@ -73,8 +82,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Whether the index store that carries its name and hash is another mailbox's too.</summary>
         public bool SharesItsIndexStore { get; set; }
 
-        /// <summary>Whether Outlook counts any item in it.</summary>
-        public bool HoldsItems { get; set; }
+        /// <summary>Whether any of its mail folders is not empty.</summary>
+        public bool HoldsMail { get; set; }
 
         /// <summary>Whether all its folders were read.</summary>
         public bool FoldersAllRead { get; set; } = true;
@@ -97,6 +106,8 @@ namespace OutlookAI.Core.SearchCheck
                 throw new ArgumentNullException(nameof(facts));
             }
 
+            // Of a mailbox without a single mail none can be missing, whatever the index knows of it.
+            bool mayHoldMail = facts.HoldsMail || !facts.FoldersAllRead;
             List<MailboxObstacle> found = new List<MailboxObstacle>();
             if (!facts.Opened)
             {
@@ -109,7 +120,11 @@ namespace OutlookAI.Core.SearchCheck
                 if (facts.IsCached != true)
                 {
                     // Nothing of it is on this PC, or that cannot be shown: the other questions have no answer.
-                    found.Add(MailboxObstacle.NotKeptOnThisPc);
+                    if (mayHoldMail)
+                    {
+                        found.Add(facts.IsShared ? MailboxObstacle.SharedNotInTheIndex : MailboxObstacle.NotKeptOnThisPc);
+                    }
+
                     return found;
                 }
 
@@ -136,22 +151,25 @@ namespace OutlookAI.Core.SearchCheck
                 }
             }
 
-            if (facts.InWindowsSearchScope == false)
+            if (mayHoldMail && facts.InWindowsSearchScope == false)
             {
                 found.Add(MailboxObstacle.LeftOutOfWindowsSearch);
             }
-            else if (facts.InWindowsSearchScope == null)
+            else if (mayHoldMail)
             {
-                found.Add(MailboxObstacle.WindowsSearchScopeUnknown);
-            }
+                if (facts.InWindowsSearchScope == null)
+                {
+                    found.Add(MailboxObstacle.WindowsSearchScopeUnknown);
+                }
 
-            if (facts.SharesItsIndexStore)
-            {
-                found.Add(MailboxObstacle.SharesItsIndexStore);
-            }
-            else if (!facts.InTheIndex && facts.HoldsItems)
-            {
-                found.Add(MailboxObstacle.NotInTheIndex);
+                if (facts.SharesItsIndexStore)
+                {
+                    found.Add(MailboxObstacle.SharesItsIndexStore);
+                }
+                else if (!facts.InTheIndex && facts.HoldsMail)
+                {
+                    found.Add(MailboxObstacle.NotInTheIndex);
+                }
             }
 
             if (!facts.FoldersAllRead)
@@ -207,7 +225,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotOpened:
                     return "Outlook does not open " + name + ".";
                 case MailboxObstacle.NotKeptOnThisPc:
-                    return name + " is not kept on this PC but read from its server, as an Online Archive always is, so the index does not hold it.";
+                    return name + " is not kept on this PC but read from its server, so the index does not hold it.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "Outlook keeps only part of " + name + " on this PC. The account's setting \"Download email for the past\" has to be All.";
                 case MailboxObstacle.OfflinePeriodUnknown:
@@ -223,7 +241,10 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.WindowsSearchScopeUnknown:
                     return "Whether Windows Search is set to index " + name + " could not be read.";
                 case MailboxObstacle.NotInTheIndex:
-                    return name + " holds mail and is not in the index.";
+                    return name + " holds mail on this PC, and Windows Search has not taken it into the index yet.";
+                case MailboxObstacle.SharedNotInTheIndex:
+                    return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive. Either Outlook reads it from the server, "
+                        + "as it always does an Online Archive, or Windows Search has not taken it into the index yet; Outlook does not say which.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:

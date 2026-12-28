@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -87,17 +88,54 @@ namespace OutlookAI.Core.Com
             });
         }
 
-        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id.</summary>
+        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id, and what it is for.</summary>
         private static readonly object[] FolderCountProperties =
         {
             "http://schemas.microsoft.com/mapi/proptag/0x3001001F", // PR_DISPLAY_NAME_W
             "http://schemas.microsoft.com/mapi/proptag/0x36020003", // PR_CONTENT_COUNT
             "http://schemas.microsoft.com/mapi/proptag/0x360A000B", // PR_SUBFOLDERS
             "http://schemas.microsoft.com/mapi/proptag/0x0FFF0102", // PR_ENTRYID
+            "http://schemas.microsoft.com/mapi/proptag/0x3613001F", // PR_CONTAINER_CLASS_W
         };
 
+        /// <summary>The container classes of Outlook's folders for something else than mail.</summary>
+        private static readonly string[] OtherFolders = { "IPF.Appointment", "IPF.Contact", "IPF.Task", "IPF.StickyNote", "IPF.Journal" };
+
+        /// <summary>The message classes of what those folders hold, which a mail folder such as Deleted Items can hold too.</summary>
+        private static readonly string[] OtherItems =
+        {
+            "IPM.Appointment", "IPM.Contact", "IPM.DistList", "IPM.Task", "IPM.StickyNote", "IPM.Activity",
+        };
+
+        /// <summary>
+        /// Whether a folder of this container class is for mail: the folders the new-mail check reads, by a property that
+        /// comes with the count instead of one more call for each folder (<c>DefaultItemType</c>). A folder without a
+        /// class is one. Pure.
+        /// </summary>
+        internal static bool IsMailFolderClass(string? containerClass)
+        {
+            return !IsOneOf(OtherFolders, containerClass);
+        }
+
+        /// <summary>
+        /// Whether an item of this message class is mail, for the one question whether a mailbox holds any: everything
+        /// but a contact, an appointment and the like, and so a class that did not read. It decides nothing about what a
+        /// search returns (<see cref="Mapi.MailItemAdmission"/>). Pure.
+        /// </summary>
+        internal static bool IsMailItemClass(string? messageClass)
+        {
+            return !IsOneOf(OtherItems, messageClass);
+        }
+
+        /// <summary>Whether a class is one of these or a form derived from one, as <c>IPM.Contact.Custom</c> is.</summary>
+        private static bool IsOneOf(string[] classes, string? candidate)
+        {
+            return candidate != null && classes.Any(c =>
+                candidate.StartsWith(c, StringComparison.OrdinalIgnoreCase) && (candidate.Length == c.Length || candidate[c.Length] == '.'));
+        }
+
         /// <inheritdoc />
-        public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders)
+        public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(storeEntryId))
@@ -133,18 +171,20 @@ namespace OutlookAI.Core.Com
 
                     List<ComFolderCount> counts = new List<ComFolderCount>();
                     bool allRead = true;
+                    bool mailFound = false;
                     if (folderEntryId != null)
                     {
                         FolderFacts own = ReadFolderFacts(start);
-                        counts.Add(new ComFolderCount(string.Empty, own.Name, folderEntryId, own.Items));
+                        counts.Add(new ComFolderCount(string.Empty, own.Name, folderEntryId, own.Items, own.IsMailFolder));
+                        mailFound = untilMail && HoldsMail(start, own);
                     }
 
-                    if (folderEntryId == null || includeSubfolders)
+                    if (!mailFound && (folderEntryId == null || includeSubfolders))
                     {
-                        allRead = CountFoldersBelow(start, string.Empty, 1, maxFolders, counts);
+                        allRead = CountFoldersBelow(start, string.Empty, 1, maxFolders, untilMail, counts, ref mailFound);
                     }
 
-                    return new ComFolderCounts(counts, allRead);
+                    return new ComFolderCounts(counts, allRead, mailFound);
                 }
                 finally
                 {
@@ -154,8 +194,12 @@ namespace OutlookAI.Core.Com
             });
         }
 
-        /// <summary>STA-side: counts every folder below this one. False when one would not open or the walk's bounds ended it.</summary>
-        private static bool CountFoldersBelow(object folder, string path, int depth, int maxFolders, List<ComFolderCount> counts)
+        /// <summary>
+        /// STA-side: counts every folder below this one, or up to the first that holds a mail. False when one would not
+        /// open or the walk's bounds ended it.
+        /// </summary>
+        private static bool CountFoldersBelow(
+            object folder, string path, int depth, int maxFolders, bool untilMail, List<ComFolderCount> counts, ref bool mailFound)
         {
             if (depth > FolderWalkDepthGuard)
             {
@@ -181,10 +225,16 @@ namespace OutlookAI.Core.Com
                         child = ((dynamic)children!)[i];
                         FolderFacts facts = ReadFolderFacts(child!);
                         string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                        counts.Add(new ComFolderCount(childPath, facts.Name, facts.EntryId, facts.Items));
-                        if (facts.HasFolders)
+                        counts.Add(new ComFolderCount(childPath, facts.Name, facts.EntryId, facts.Items, facts.IsMailFolder));
+                        mailFound = untilMail && HoldsMail(child!, facts);
+                        if (facts.HasFolders && !mailFound)
                         {
-                            allRead &= CountFoldersBelow(child!, childPath, depth + 1, maxFolders, counts);
+                            allRead &= CountFoldersBelow(child!, childPath, depth + 1, maxFolders, untilMail, counts, ref mailFound);
+                        }
+
+                        if (mailFound)
+                        {
+                            return allRead;
                         }
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
@@ -206,6 +256,40 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// STA-side: whether this folder holds a mail. Its table is read up to the first one, because a count does not
+        /// tell a mail from the deleted contact in the Deleted Items of a file that holds only contacts.
+        /// </summary>
+        private static bool HoldsMail(object folder, FolderFacts facts)
+        {
+            if (!facts.IsMailFolder || facts.Items == 0)
+            {
+                return false;
+            }
+
+            object? table = null;
+            try
+            {
+                table = ((dynamic)folder).GetTable();
+                SetTableColumns(table!, new[] { "MessageClass" });
+                dynamic t = table!;
+                while (!(bool)t.EndOfTable)
+                {
+                    Array classes = ReadTableRows(t, TableRowsPerCall);
+                    if (classes.Cast<object?>().Any(c => IsMailItemClass(c as string)))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+            finally
+            {
+                Release(table);
+            }
+        }
+
+        /// <summary>
         /// STA-side: <see cref="FolderCountProperties"/> of one folder. A property the folder does not have comes back as
         /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
         /// that nothing below it is missed.
@@ -223,7 +307,8 @@ namespace OutlookAI.Core.Com
                     name,
                     values.GetValue(first + 1) is int items && items >= 0 ? items : (long?)null,
                     !(values.GetValue(first + 2) is bool hasFolders) || hasFolders,
-                    IdText(values.GetValue(first + 3)) ?? TryReadFolderEntryId(folder));
+                    IdText(values.GetValue(first + 3)) ?? TryReadFolderEntryId(folder),
+                    IsMailFolderClass(values.GetValue(first + 4) as string));
             }
             finally
             {
@@ -246,8 +331,9 @@ namespace OutlookAI.Core.Com
         /// <summary>One folder's answer to <see cref="FolderCountProperties"/>.</summary>
         private sealed class FolderFacts
         {
-            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId)
+            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, bool isMailFolder)
             {
+                IsMailFolder = isMailFolder;
                 Name = name;
                 Items = items;
                 HasFolders = hasFolders;
@@ -261,6 +347,8 @@ namespace OutlookAI.Core.Com
             internal bool HasFolders { get; }
 
             internal string? EntryId { get; }
+
+            internal bool IsMailFolder { get; }
         }
 
         /// <inheritdoc />

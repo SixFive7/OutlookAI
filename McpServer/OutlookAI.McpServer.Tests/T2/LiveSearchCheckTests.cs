@@ -58,6 +58,7 @@ public sealed class LiveSearchCheckTests
         SearchCheckView check = Settled();
 
         Assert.True(check.Mailboxes is { Count: > 0 }, check.Message);
+        Dictionary<string, long> items = _fixture.Service.ListFolders().Stores.ToDictionary(s => s.StoreId!, s => s.Folders.Sum(f => (long)(f.Items ?? 0)));
         foreach (MailboxCheckView mailbox in check.Mailboxes!)
         {
             if (mailbox.InIndex > 0 || _fixture.Settings.IndexedStores.Contains(mailbox.Store, StringComparer.OrdinalIgnoreCase))
@@ -65,10 +66,14 @@ public sealed class LiveSearchCheckTests
                 Assert.Equal("complete", mailbox.Verdict);
                 Assert.Equal(mailbox.InOutlook, mailbox.InIndex);
             }
-            else if (mailbox.InOutlook > 0)
+            else if (items[mailbox.StoreId!] > 0)
             {
-                Assert.Equal("cannotJudge", mailbox.Verdict);
+                Assert.Equal(("cannotJudge", null), (mailbox.Verdict, mailbox.InOutlook));
                 Assert.NotEmpty(mailbox.Obstacles!);
+            }
+            else
+            {
+                Assert.Equal(("complete", 0L), (mailbox.Verdict, mailbox.InOutlook));
             }
         }
     }

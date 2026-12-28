@@ -137,7 +137,7 @@ public sealed class LiveSearchCheckArrivalTests
             SearchCheckView check = Service.CheckSearch(scope);
             Assert.True(check.Mailboxes is { Count: 1 }, check.Message);
             MailboxCheckView mailbox = check.Mailboxes![0];
-            FolderLook look = new(mailbox.InOutlook, mailbox.InIndex);
+            FolderLook look = new(mailbox.InOutlook!.Value, mailbox.InIndex!.Value);
             string line = $"outlook={look.InOutlook} index={look.InIndex} {mailbox.Verdict} windows={check.WindowsSearch?.Condition}/{check.WindowsSearch?.Status} "
                 + $"waiting={check.WindowsSearch?.Waiting}";
             if (line != last)

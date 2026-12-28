@@ -7702,9 +7702,7 @@ namespace OutlookAI.Core.Services
                     // Index unavailable - flag unknown.
                 }
 
-                bool onlineOnly = inLocalIndex.HasValue
-                    ? !inLocalIndex.Value
-                    : store.IsCachedExchange == false && store.ExchangeStoreType != 1 && store.ExchangeStoreType != 3;
+                bool onlineOnly = IsOnlineOnly(store.ExchangeStoreType, store.IsCachedExchange, inLocalIndex);
 
                 storeViews.Add(new StoreView
                 {
@@ -7720,7 +7718,7 @@ namespace OutlookAI.Core.Services
                     IsCachedExchange = store.IsCachedExchange,
                     ExchangeStoreType = store.ExchangeStoreType,
                     OnlineOnly = onlineOnly,
-                    LocallySearchable = !onlineOnly,
+                    LocallySearchable = inLocalIndex ?? !onlineOnly,
                     InLocalIndex = inLocalIndex,
 
                     // Decision 207 (b): a second view of an indexed mailbox says whose, and that it is not a store of
@@ -7740,6 +7738,23 @@ namespace OutlookAI.Core.Services
                 }).ToList(),
                 Stores = storeViews,
             };
+        }
+
+        /// <summary>
+        /// Whether a store is read from its server and not kept on this PC. A data file never is, nor a store Outlook
+        /// calls cached, though the index may hold nothing of either - a file without mail, a new account Windows Search
+        /// has yet to take in. Of the rest, a store the index holds is on this PC whatever Outlook says, because it says
+        /// "not cached" of a shared mailbox that is; and one of type 1 stays undecided, so not online only, while the
+        /// index does not answer. Pure.
+        /// </summary>
+        internal static bool IsOnlineOnly(int? exchangeStoreType, bool? isCachedExchange, bool? inLocalIndex)
+        {
+            if (exchangeStoreType == 3 || isCachedExchange == true)
+            {
+                return false;
+            }
+
+            return inLocalIndex.HasValue ? !inLocalIndex.Value : isCachedExchange == false && exchangeStoreType != 1;
         }
 
         /// <summary>

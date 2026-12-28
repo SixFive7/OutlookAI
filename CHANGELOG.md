@@ -62,8 +62,10 @@ published under the MIT License and stay under it.
   the change yet; `stopped`, when it does not answer, was paused or has stood still for longer than
   the indexer gives any one item; `unreadableMails`, when Windows is done and mails are missing, with
   the folders they are missing from; `moreInIndex`, when the index still lists mail that is gone; or
-  `cannotJudge`, with the reason: a mailbox kept on this PC only in part or not at all, one that is not
-  connected, one that Windows Search leaves out, or a count that failed, with what it answered.
+  `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from its server, one
+  that is not connected, one that Windows Search leaves out or has not taken in yet, or a count that
+  failed, with what it answered. Only folders for mail are compared, and a mailbox or data file without
+  a single mail, one that holds only contacts say, is complete whether or not the index knows it.
   Windows Search calls itself idle until Outlook has told it of a change, so a difference is final
   only once it has stood still for 40 seconds; until then the answer says when to ask again. No mail
   is opened for it: the index counts every folder in one query and Outlook reads each folder's own
@@ -3154,6 +3156,13 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
+  A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is and
+  a data file on this PC never is. A file with only contacts in it got the word, and so did a new
+  account whose mailbox Outlook keeps on this PC and Windows Search had not taken in yet.
+  `onlineOnly` now means that Outlook reads the store from its server; `locallySearchable` and
+  `inLocalIndex` still say that the index holds nothing of it.
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is

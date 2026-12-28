@@ -77,11 +77,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Folders compared.</summary>
         public int FoldersCompared { get; set; }
 
-        /// <summary>Items Outlook counts in them.</summary>
-        public long InOutlook { get; set; }
+        /// <summary>Items Outlook counts in them. Null when nothing was compared, because the mailbox cannot be judged.</summary>
+        public long? InOutlook { get; set; }
 
-        /// <summary>Items the index counts in them, and those a search read from Outlook itself.</summary>
-        public long InIndex { get; set; }
+        /// <summary>Items the index counts in them, and those a search read from Outlook itself. Null as above.</summary>
+        public long? InIndex { get; set; }
 
         /// <summary>Items the index misses, summed per folder.</summary>
         public long? Missing { get; set; }

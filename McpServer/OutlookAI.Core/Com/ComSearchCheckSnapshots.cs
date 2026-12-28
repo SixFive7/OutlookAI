@@ -45,8 +45,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCounts
     {
         /// <summary>Creates the list.</summary>
-        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead)
+        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead, bool mailFound = false)
         {
+            MailFound = mailFound;
             Folders = folders ?? Array.Empty<ComFolderCount>();
             AllRead = allRead;
         }
@@ -56,14 +57,21 @@ namespace OutlookAI.Core.Com
 
         /// <summary>False when a folder would not open, or there are more or deeper ones than are read: then nothing can be said of the whole.</summary>
         public bool AllRead { get; }
+
+        /// <summary>
+        /// Only when it was asked whether there is any mail at all: true ends the walk there, so the folders are then not
+        /// the whole list.
+        /// </summary>
+        public bool MailFound { get; }
     }
 
     /// <summary>One folder and the number of items in it.</summary>
     public sealed class ComFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public ComFolderCount(string path, string name, string? entryId, long? items)
+        public ComFolderCount(string path, string name, string? entryId, long? items, bool isMailFolder = true)
         {
+            IsMailFolder = isMailFolder;
             Path = path;
             Name = name;
             EntryId = entryId;
@@ -81,6 +89,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Items in the folder itself (PR_CONTENT_COUNT); null when Outlook does not say.</summary>
         public long? Items { get; }
+
+        /// <summary>False for a folder of contacts, appointments, tasks, notes or journal entries, which holds no mail.</summary>
+        public bool IsMailFolder { get; }
     }
 
     /// <summary>One page of a folder's own table (COM-free data).</summary>

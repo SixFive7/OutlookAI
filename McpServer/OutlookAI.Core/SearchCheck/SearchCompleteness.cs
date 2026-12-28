@@ -35,8 +35,9 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class OutlookFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public OutlookFolderCount(string path, string name, string? entryId, long? items, long? foundWithNewMail = null)
+        public OutlookFolderCount(string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true)
         {
+            IsMailFolder = isMailFolder;
             Path = path ?? throw new ArgumentNullException(nameof(path));
             Name = name ?? throw new ArgumentNullException(nameof(name));
             EntryId = entryId;
@@ -62,6 +63,12 @@ namespace OutlookAI.Core.SearchCheck
         /// outlook_health: then a search finds what the index holds.
         /// </summary>
         public long? FoundWithNewMail { get; }
+
+        /// <summary>
+        /// False for a folder of contacts, appointments and the like. It is not compared; it is known, so that what the
+        /// index holds of it is no leftover.
+        /// </summary>
+        public bool IsMailFolder { get; }
     }
 
     /// <summary>One mailbox to judge.</summary>
@@ -78,6 +85,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>True for a shared mailbox: the index files its folders flat, as <c>mailbox/folder</c>.</summary>
         public bool IsShared { get; set; }
+
+        /// <summary>
+        /// The names of the shared mailboxes Outlook has open, whether or not they are judged too. The index files their
+        /// folders below the account that opened them, so what it holds under such a name is not that account's own.
+        /// </summary>
+        public IReadOnlyCollection<string> SharedMailboxes { get; set; } = Array.Empty<string>();
 
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
@@ -248,6 +261,11 @@ namespace OutlookAI.Core.SearchCheck
                     }
 
                     IndexedFolder sum = sums[key];
+                    if (!sum.HoldsMail)
+                    {
+                        continue;
+                    }
+
                     held.TryGetValue(indexPath, out long inIndex);
                     folders.Add(Compare(key, folder.Path, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail));
                 }
@@ -256,7 +274,7 @@ namespace OutlookAI.Core.SearchCheck
                 {
                     foreach (KeyValuePair<string, long> gone in held.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
                     {
-                        if (BelongsTo(mailbox, mailboxes, gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
+                        if (BelongsTo(mailbox, gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
                             folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, Array.Empty<string>(), 0, gone.Value, null));
                         }
@@ -306,16 +324,9 @@ namespace OutlookAI.Core.SearchCheck
         /// Whether an index folder no Outlook folder answers to is this mailbox's: below its own name for a shared
         /// mailbox, and for an account everything but what stands below the shared mailboxes it opened.
         /// </summary>
-        private static bool BelongsTo(MailboxToJudge mailbox, IReadOnlyList<MailboxToJudge> all, string indexPath)
+        private static bool BelongsTo(MailboxToJudge mailbox, string indexPath)
         {
-            if (mailbox.IsShared)
-            {
-                return IsBelow(indexPath, mailbox.Name);
-            }
-
-            return !all.Any(other => other.IsShared && other.IndexStore != null && mailbox.IndexStore != null
-                && string.Equals(other.IndexStore.StorePrefix, mailbox.IndexStore.StorePrefix, StringComparison.OrdinalIgnoreCase)
-                && IsBelow(indexPath, other.Name));
+            return mailbox.IsShared ? IsBelow(indexPath, mailbox.Name) : !mailbox.SharedMailboxes.Any(shared => IsBelow(indexPath, shared));
         }
 
         private static bool IsBelow(string path, string top)
@@ -337,12 +348,16 @@ namespace OutlookAI.Core.SearchCheck
 
             internal long? FoundWithNewMail { get; private set; }
 
+            /// <summary>Whether any of the folders behind it is for mail.</summary>
+            internal bool HoldsMail { get; private set; }
+
             internal IReadOnlyList<string> EntryIds => _entryIds;
 
             internal void Add(OutlookFolderCount folder)
             {
                 Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
                 FoundWithNewMail ??= folder.FoundWithNewMail;
+                HoldsMail |= folder.IsMailFolder;
                 if (folder.EntryId != null)
                 {
                     _entryIds.Add(folder.EntryId);

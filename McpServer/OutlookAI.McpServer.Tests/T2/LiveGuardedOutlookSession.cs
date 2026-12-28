@@ -297,8 +297,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComConnectionModes ReadConnectionModes() => _inner.ReadConnectionModes();
 
     /// <inheritdoc/>
-    public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders)
-        => _inner.CountFolders(storeEntryId, folderEntryId, includeSubfolders, maxFolders);
+    public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail)
+        => _inner.CountFolders(storeEntryId, folderEntryId, includeSubfolders, maxFolders, untilMail);
 
     /// <inheritdoc/>
     public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
