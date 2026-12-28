@@ -209,7 +209,9 @@ published under the MIT License and stay under it.
   asked about Claude Code still keeps it off, until its switch is turned on. The uninstaller removes
   OutlookAI's entries from every app, except from one that does not answer, whose entry stays. An
   app that is not installed is left alone, and gets its entry at the first Outlook start after it is
-  installed. Registering needs the server and its .NET runtime; removing needs neither.
+  installed. Registering needs the server and its .NET runtime; removing needs neither. An uninstall that leaves an entry behind names the app in a message, because
+  that entry then points at a program that is gone. The one page an install by hand shows says, above
+  the Install button, that OutlookAI registers itself and lets the apps send mail without asking.
   Under each switch stands one line: what the app holds, or what the last check met while that is
   still so, with RegisterAI's own error and advice. A problem begins with "Needs attention:" beside
   its colour, and a screen reader reads the line with its switch. An entry left of an app that is not
@@ -233,8 +235,10 @@ published under the MIT License and stay under it.
   it.
   The add-in and setup's helper never end RegisterAI, RegisterAI runs once at a time for a Windows
   user, in however many sessions they are signed in, and only a file named `RegisterAI.exe` is ever
-  started; an update ends one still running from the install
-  folder, through Windows' Restart Manager, before it replaces the file (measured on 2026-12-21).
+  started. An update and an uninstall wait up to 35 seconds for one
+  that still runs from the install folder, because it may be writing an app's configuration: Windows'
+  Restart Manager ended it at an update, and an uninstall left its file and two folders behind for
+  good (both measured on 2026-12-21). A folder an earlier uninstall left goes with the next one.
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
   Decided by the maintainer on 2026-11-17 (Q158, Q162 (b)), and narrowed by his answer to Q225, Q226
@@ -1396,12 +1400,14 @@ published under the MIT License and stay under it.
   files from the machine's and each user's WER queue and archive into `wer\<guest>\`; the summary
   counts both. A third crash without a dump, on 2026-12-15, left that report (runbook section 4.15).
 
-- 📦 **A release refuses a NuGet package with a known vulnerability.**
+- 📦 **A release refuses a NuGet package with a known vulnerability, and an outdated .NET runtime.**
   It takes the place of the dependency review that ran on GitHub until 2026-10-03 (Q125), as step 7
   of `Tools/Publish-Release.ps1`, and it also runs on its own. `Tools/Test-VulnerablePackages.ps1`
   asks nuget.org about every package of the server's projects, direct or brought in by another, and
   a run that could not ask fails too. The first run found no known-vulnerable package in six
-  projects. From 2026-10-04 a release also ran CodeQL's C# security queries, as an exception to the
+  projects. Since 2026-12-28 it also reads Microsoft's list of .NET releases, and refuses when a
+  security release has come out after the runtime setup fetches for the mail server: Windows Update
+  does not touch that copy, so such a fix reaches nobody before OutlookAI's next release. From 2026-10-04 a release also ran CodeQL's C# security queries, as an exception to the
   Dependencies rule, and from Q146 (2026-10-11) they counted every argument an agent passes to an
   MCP tool as untrusted. Their last run, on 2026-11-17, found six results. One was real: the install
   path of an elevated helper that no release ever carried, which went with that helper (Q145). Five
@@ -1856,11 +1862,16 @@ published under the MIT License and stay under it.
   update used to skip the runtime, because installing it for the whole machine needed an
   administrator's answer. The installer stays under the updater's 50 MB limit, since the runtime is
   never inside it. On a machine without internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip`
-  beside the installer is used instead, checked the same way. A download that goes two minutes
-  without a byte is given up, and one that takes longer than 20 minutes too. The server looks for
-  its own copy first and then for a .NET 11 installed for the whole machine, and uninstalling
-  removes its copy. If setup could not put the runtime in place, OutlookAI Settings says so and what
-  to do. On a test machine whose only .NET is 10, a fresh install and a silent update from
+  beside the installer is used instead, checked the same way. Setup shows how many megabytes are in,
+  also during a silent update. A download that breaks off half-way, or brings nothing for 30 seconds,
+  is asked for again, four times in all; one that never begins is given up after two minutes, and one
+  that takes longer than 20 minutes too. The server looks for its own copy first and then for a .NET
+  11 installed for the whole machine, and uninstalling removes its copy. If setup could not put the
+  runtime in place, OutlookAI Settings says so and what to do. When a later release brings a newer
+  .NET 11 that cannot be fetched, or cannot take the place of one a server runs on, the server goes on
+  with the one that is there, and every Outlook start tries again. OutlookAI does not need the .NET
+  10 any more that v3.1.0.325 installed for the whole machine. It leaves it there, because it cannot
+  know whether another program uses it; if none does, you can remove it in Windows Settings. On a test machine whose only .NET is 10, a fresh install and a silent update from
   v3.1.0.325 each left a mail server that answered on its own runtime, with no administrator rights
   and nothing installed for the whole machine. Uninstalled there as Settings runs it, both of the
   uninstaller's phases ran, its own runtime went, and the machine-wide .NET stayed as it was.
@@ -2356,6 +2367,16 @@ published under the MIT License and stay under it.
   reads before its edit and the send-token test's edit between the token and the send. The Q149
   measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
   decision of 2026-12-16 (stream K2, question 8 (b)).
+
+- ♻️ **One class makes every claim that one OutlookAI process at a time may have.**
+  Q154, piece C. The registration in the AI apps, the reading of it and the set-up of the .NET
+  runtime took `ProcessClaim`; the lock on starting Outlook, the one on the audit log and the one on
+  the list of Outlook sessions each made their own mutex, with the same handling of a process that
+  died while it held one. All six take the class now. When a claim cannot be made at all, each says
+  in its own place what it does, and that is what it did before: Outlook is started without it, and
+  the audit log writes its line and marks it. Whether setup or the uninstaller is at work is asked in one place too,
+  `InstallerRunning.cs`, and a mutex that exists but may not be opened counts as yes there; the
+  add-in took it for no. `check-pinned-constants.ps1` holds its name to `Installer.iss`.
 
 - ♻️ **A project's `.mcp.json` and RegisterAI's answers are read by one JSON grammar.**
   Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which changes a project's `.mcp.json` in
@@ -3359,6 +3380,52 @@ published under the MIT License and stay under it.
   A signature named "R&D" was "RD" in the text under the buttons, because Windows takes that sign for a
   shortcut key unless it is told not to. That text and the names of your own quick buttons now show it.
   v3.1.0.325 has the same fault in the text under the buttons.
+
+- 🐛 **An Outlook opened while an update installs gets its AI pane as soon as setup is done.**
+  The add-in saw that setup ran, did nothing, and did not look again until Outlook was closed and
+  opened once more: no pane by itself, no update check, and no mail server registered. It now looks
+  every two seconds and starts up when setup has finished. v3.1.0.325 has the same fault. Found by
+  reading the code before the release.
+
+- 🐛 **Setup, the uninstaller, a mail server and Outlook no longer get in each other's way.**
+  Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
+  and stops, and an update does not start beside an uninstall. The two together could have deleted
+  your settings. An Outlook that you open again within two seconds of closing it is no longer closed
+  by the update that waited for it; the update then installs the next time you close Outlook. While
+  setup replaces the mail server's files, no AI app can start that server, so an update cannot end in
+  a mix of two versions. An uninstall also stops the servers that still run, and the download of the
+  .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
+  your AI apps. All of this comes from reading the code; nobody has reported it.
+
+- 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
+  Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was
+  shut down before Outlook had been closed. The file is now deleted once the update is installed, and
+  a download first deletes what earlier ones left there. v3.1.0.325 leaves its own copy behind; the
+  first update after this version takes it away. Seen in the rehearsals of 2026-12-28.
+
+- 🐛 **An update takes away the program files of the versions before it.**
+  Each version left a folder of about 1.6 MB under `Application Files` in OutlookAI's own folder, and
+  every program file that a later version no longer has stayed too, until OutlookAI was uninstalled.
+  Five values in the registry that v3.1.0.325 wrote about its registration in Claude Code, and that
+  nothing reads any more, go as well. An uninstall now also takes OutlookAI's own working files: the
+  texts of drafts it had handed to Outlook, and its note of the Outlooks it uses.
+
+- 🐛 **Setup stops the running mail servers when your Windows user folder has an apostrophe too.**
+  With an apostrophe in the path, as in `O'Brien`, the line that stops them was no valid PowerShell. An
+  update then met files in use. v3.1.0.325 has the same fault. Found by reading the code.
+
+- 🐛 **Setup tells you that Outlook will ask whether to install OutlookAI, and what to answer.**
+  The first Outlook with OutlookAI asks "Publisher cannot be verified. Are you sure you want to install
+  this customization?", and the button it marks is "Don't Install". Setup's window closed without a
+  word about it, so whoever pressed that button had no AI pane and nothing that said why. The page
+  before the Install button now names the question and the answer. The messages for a missing VSTO
+  Runtime, for the old certificate and for settings that cannot be kept are in plainer words too.
+
+- 🐛 **The update line names the version it brings and says what installs it: closing Outlook.**
+  It said "v3.2.0.0 ready - installs on close", with 0 for the last part, and there is no such release;
+  and in a pane beside a mail, "on close" reads as closing that mail. It now says "close Outlook to
+  install v3.2.0.2100". The window behind "update error" says first that OutlookAI tries again by
+  itself, and gives the bare message of the failure after that.
 
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is and
@@ -4953,7 +5020,7 @@ published under the MIT License and stay under it.
   Authorities store works differently: Windows asks you to confirm every removal from it, in a
   window titled Root Certificate Store whose default answer is No, and the removal waits for your
   answer; on a test machine it was still waiting after two minutes. So when the certificate is in
-  that store, an install or uninstall you run yourself first says why in one sentence and then
+  that store, an install or uninstall you run yourself first says why and then
   waits for your answer, and an automatic update leaves it for the next install you run. A test
   machine showed all of this (Docs/live-tier-on-the-vm.md section 4.8). The installer carries no
   copy of the certificate and never adds it to the Disallowed store (decision 193 (b)).

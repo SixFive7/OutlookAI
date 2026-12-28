@@ -326,7 +326,7 @@ namespace OutlookAI.TaskPane
         {
             var error = UpdateService.LastError;
             if (error != null)
-                MessageBox.Show(error, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "OutlookAI could not update itself. It tries again by itself, so you do not have to do anything.\n\n" + error, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         public void ResetForNewEmail()

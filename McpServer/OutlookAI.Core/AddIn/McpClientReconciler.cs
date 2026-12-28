@@ -143,7 +143,7 @@ namespace OutlookAI.Core.AddIn
         private static McpClientReconcileResult Run(McpClientPass pass, Func<string?> installDir)
         {
             // Before the claim: a download can take minutes, and a switch used in OutlookAI Settings meanwhile must not wait for it.
-            string? lastTry = SetUpMissingRuntime(pass, installDir(), ServerDotnetRuntime.IsAvailable, helper => RuntimeSetupTool.Run(helper, RuntimeSetupTool.Wait));
+            string? lastTry = SetUpMissingRuntime(pass, installDir(), ServerDotnetRuntime.IsInstalled, helper => RuntimeSetupTool.Run(helper, RuntimeSetupTool.Wait));
             return Reconcile(pass, installDir, RegisterAiTool.Under, () => ServerDotnetRuntime.IsAvailable() ? null : ServerDotnetRuntime.MissingText(lastTry),
                 new RegistryMcpClientStore(), wait => ProcessClaim.Take(ClaimName, wait), () => DateTime.UtcNow);
         }

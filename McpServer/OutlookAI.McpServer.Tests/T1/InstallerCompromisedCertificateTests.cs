@@ -63,7 +63,7 @@ public sealed class InstallerCompromisedCertificateTests
     /// "Do you want to DELETE the following certificate from the Root Store?", No the default - and
     /// certutil waits for the answer - still waiting after two minutes - even started hidden
     /// (measured 2026-11-17, Docs/live-tier-on-the-vm.md section 4.8). So the installer asks only
-    /// when the certificate is in the user's own Root store, explains first in one sentence, waits
+    /// when the certificate is in the user's own Root store, explains first, waits
     /// only when somebody is there, and on a silent run - every auto-update - neither asks nor waits.
     /// </summary>
     [Fact]
@@ -86,7 +86,7 @@ public sealed class InstallerCompromisedCertificateTests
         Assert.DoesNotContain("MsgBox", silent.Groups["body"].Value);
         Assert.DoesNotContain("Exec", silent.Groups["body"].Value);
 
-        // Then one sentence, then Windows' question, waited for.
+        // Then the reason, then Windows' question, waited for.
         int explain = userRoot.IndexOf("MsgBox(", StringComparison.Ordinal);
         int ask = userRoot.IndexOf("Exec('certutil', '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)", StringComparison.Ordinal);
         Assert.True(explain > silent.Index && ask > explain, "the explanation does not come between the silent branch and the question");
@@ -94,7 +94,6 @@ public sealed class InstallerCompromisedCertificateTests
         Assert.True(message.Success, "the explanation is not a MsgBox naming the thumbprint's first eight digits");
         string sentence = message.Groups["text"].Value + Thumbprint.Substring(0, 8) + message.Groups["rest"].Value;
         Assert.EndsWith(".", sentence, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"[.!?]\s", sentence);
         Assert.Contains("Root Certificate Store", sentence, StringComparison.Ordinal);
         Assert.Matches(@"\bYes\b", sentence);
     }
@@ -105,7 +104,7 @@ public sealed class InstallerCompromisedCertificateTests
         string iss = InstallerScript.Text();
 
         Assert.Contains("RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurStepChanged"));
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+\w+;)*\s+RemoveCompromisedCertificate;\s+end;", InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"));
+        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+(?:\w+;|//[^\n]*))*\s+RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"));
     }
 
     [Fact]

@@ -20,14 +20,6 @@
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
 
-- [ ] **An uninstall waits for a RegisterAI that is still running, and leaves no empty folders.** Measured on
-  2026-12-21: with a `RegisterAI.exe` from `{app}\RegisterAI` running, the uninstall ended well but left that file,
-  its folder and `{app}`, and nothing removes them later. A later install does not create the two folders, so its
-  uninstaller leaves them too, empty. Wanted in `Installer.iss`: at uninstall, and before an update replaces files,
-  wait up to 35 s for it to end (RegisterAI gives itself 30), in place of Windows ending it at an update, which can
-  cut off a write in Claude Code; and remove both folders when they are empty. Done when a trial on the build VM
-  uninstalls and updates beside a running RegisterAI and nothing is left.
-
 - [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
   test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
   sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
@@ -80,17 +72,6 @@
   `SignatureManager.cs`, `AITaskPane.cs`. After: `stream/w-word-message-page` and `stream/e-embedded-objects`. Held
   by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
   letter and per cut.
-
-- [ ] **One copy of code, piece C: one installer check, and one claim across processes (Q154).** The add-in asks
-  whether setup is running by one name and takes "exists, but may not be opened" as no; the server asks that name and
-  its `Global\` form and takes it as yes, which is right. And one claim that a single process at a time may have,
-  `ProcessClaim.cs`, serves the registration, its status reading and the runtime's set-up; the lock on starting
-  Outlook and the one on the audit log still make their own. Wanted: `InstallerRunning.cs`, used by the add-in, and by
-  the server in piece A; the two take `ProcessClaim`, and each writes down what it does when a claim cannot be made;
-  `check-pinned-constants.ps1` holds the new class's name to `Installer.iss`.
-  Files: `InstallerRunning.cs` (new), `ProcessClaim.cs`, `OutlookStartLock.cs`, `AuditLog.cs`, `ThisAddIn.cs`,
-  `check-pinned-constants.ps1`. After: nothing, only the check after `stream/v-clean-machine`. Held by: T1 on every
-  user of a claim, the audit stress tool, and on a guest the add-in's first run and an update while Outlook starts.
 
 - [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
   reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
@@ -262,59 +243,9 @@
   for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
   asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
 
-- [ ] **An update leaves its installer, 44 to 48 MB, in `%TEMP%`, and another copy at every Windows shutdown before it got
-  through.** From the release review of 2026-12-28, like the items below it. `UpdateService` downloads to a new random name each
-  time and hands the file to the hidden PowerShell that waits for Outlook; nobody deletes it. Repair: that script removes the file
-  after `Start-Process ... -Wait` and before its early `exit`, and a download first deletes files of exactly the updater's own name
-  form that are older than a day. The reason in `Tools/Build/RiskyCalls.targets` then needs that sentence. The leftovers were
-  measured in two rehearsals (47,175,136 and 47,763,632 bytes); the repeat at a shutdown is read from the code.
-
-- [ ] **An Outlook opened while setup still runs has no working OutlookAI until it is closed again.** `ThisAddIn_Startup` sees setup's
-  mutex, skips all start-up work and never looks again: the pane does not open by itself, there is no update check, no registering
-  and no start-up stamp. It was a matter of seconds; since Q172 the download of the .NET runtime is inside it, half a minute on a
-  slow line and up to 20 minutes at worst. Repair: a timer that looks every few seconds and runs the same start-up once the mutex is
-  gone. Two more things make that time shorter: setup's silent window says nothing while it downloads (`WizardSilent` hides the
-  text although `/SILENT` shows the window), and it could end before the AI apps are done, because the next Outlook start does the
-  same pass.
-
-- [ ] **Setup, the uninstaller, a server and Outlook starting at the same moment: five races nobody has seen happen.**
-  (1) An update that waits for Outlook to close, while the person closes it and uninstalls at once: setup can give the settings key
-  its name back just before the uninstaller deletes it, and everything goes. Repair: a mutex the uninstaller holds and
-  `InitializeSetup` looks at, and `InitializeUninstall` looking at `OutlookAISetup`. (2) A server that starts between "stop the
-  servers" and the copy of its files: Inno Setup shows Abort, Retry, Skip, also in a silent update, and Skip leaves a mix of two
-  versions. A second stop just before the first server file narrows it. (3) An Outlook opened 2 to 7 seconds after the last one
-  closed is found in use and closed without asking; what Outlook then does with unsent text has not been measured. (4) An Outlook
-  start's pass that waited behind the uninstaller's can register again before the files are gone, because `Run` reads the install
-  folder before it has the claim. (5) The .NET helper that the add-in started can still download when OutlookAI is uninstalled, and
-  then puts the runtime back; the uninstaller stops nothing that runs.
-
-- [ ] **Small faults of setup and the runtime helper.** (1) A Windows user folder with an apostrophe breaks the PowerShell line that
-  stops the running servers, so none is stopped; double the apostrophe in `AppDir`. v3.1.0.325 has it too. (2) `PrivateRuntime.Log` can
-  throw on a full disk, also inside `Run`'s own catch. (3) On an ARM64 PC `ServerDotnetRuntime.IsMachineWideInstalled` can take the
-  ARM64 runtime for one the x64 server can use. (4) Every version leaves `Application Files\OutlookAI_<version>`, about 1.6 MB, in
-  the install folder until an uninstall, and files a new version no longer has stay too. (5) The update line says "v3.2.0.0
-  ready", with 0 for the last part.
-
-- [ ] **At the next move of the .NET runtime's version: a server that runs on the older copy counts as one that cannot start.**
-  `ServerDotnetRuntime.IsAvailable` asks for exactly the pinned version in the private folder. When the pin moves and the download fails,
-  the server still starts on the older 11.x, but OutlookAI registers it nowhere new and says no app can start it. Repair: count any
-  complete runtime of the same major there as available, and let `SetUpMissingRuntime` ask for the pinned one. The first release
-  on .NET 11 has no older copy, so it is not needed before the pin moves. Nothing outside setup says either that a new runtime is a
-  security release: `Tools/Test-VulnerablePackages.ps1` looks at packages, not at the pinned runtime.
-
-- [ ] **What v3.1.0.325 left behind that nothing takes away or tells.** (1) Five values under `HKCU\Software\OutlookAI\Mcp`
-  (`Status`, `Detail`, `Command`, `ResolvedServerPath`, `Healed`) that nobody reads and that go on showing the state from before the
-  update. (2) `~/.claude.json.outlookai-backup`, a full copy of the person's Claude Code configuration, which can hold other servers'
-  keys; it stays after an uninstall too. (3) .NET 10 for the whole machine, which OutlookAI no longer needs and cannot know whether
-  another program does. (4) The comment in `Installer.iss` on what an uninstall leaves names less than what stays: `tmp`,
-  `claude-work`, `outlook-sessions.txt` and `outlook-start.log` too. (5) Somebody who runs the v3.1.0.325 setup over a newer
-  version and uninstalls then keeps entries for a program that is gone in every AI app.
-
-- [ ] **An uninstall that leaves OutlookAI's entry in an AI app tells nobody.** When an app does not answer or its file cannot be read,
-  its entry stays and names a program that is gone; Settings, which would say so, is gone as well. Only the uninstaller's log has
-  it. Repair: one message box when the uninstall is not silent and the helper's exit code is neither 0 nor 23. With it: the
-  uninstaller can stand still for up to about 212 s without a text that says why, and the log's sentence for exit code 22 says
-  something is not installed also when another pass did not finish in time.
+- [ ] **The copy of the person's Claude Code configuration that v3.1.0.325 made stays for good.** `~/.claude.json.outlookai-backup` is
+  a full copy from the day that version last changed the file, so it can hold other programs' keys. Nothing reads it, no later
+  version writes it, and it stays after an uninstall. The maintainer decides whether OutlookAI deletes it, and when.
 
 - [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
   refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or

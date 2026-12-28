@@ -62,13 +62,6 @@ namespace OutlookAI.Services
         private static readonly TimeSpan DownloadTimeout =
             TimeSpan.FromSeconds(MaxDownloadBytes / MinDownloadBytesPerSecond);
 
-        /// <summary>
-        /// How long the handed-off script waits after Outlook exits before running the
-        /// installer, giving Windows time to release the add-in DLLs. A guess, but a bounded
-        /// one: too short and the silent install fails, and the next check retries it.
-        /// </summary>
-        private const int InstallerGraceSeconds = 2;
-
         // Named because DescribeState has to tell "nothing to report" apart from every other
         // status, and a second spelling of the same words in a different file is a bug waiting.
         private const string StatusUpToDate = "up to date";
@@ -654,7 +647,8 @@ namespace OutlookAI.Services
                     _updateProcess = null;
                 }
 
-                Status = $"downloading v{remoteVersion}\u2026";
+                // The tag's own four parts, by which a person finds the release: the comparison above has a 0 for the last.
+                Status = $"downloading v{rv}\u2026";
 
                 // Find the installer asset, pinned to the expected name (OutlookAI-<tag>.exe);
                 // fall back to any OutlookAI*.exe. The signature/thumbprint check is the real
@@ -685,7 +679,8 @@ namespace OutlookAI.Services
                     return;
                 }
 
-                tempPath = Path.Combine(Path.GetTempPath(), "OutlookAI-" + Path.GetRandomFileName() + ".exe");
+                RemoveEarlierDownloads();
+                tempPath = Path.Combine(Path.GetTempPath(), UpdateInstaller.NewName());
                 using (var downloadCts = new CancellationTokenSource(DownloadTimeout))
                 using (var response2 = await _httpClient.GetAsync(
                     downloadUrl, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token))
@@ -745,14 +740,10 @@ namespace OutlookAI.Services
                     return;
                 }
 
-                // Spawn a hidden process that waits for Outlook to exit,
-                // then runs the installer. -Wait keeps this launcher alive until
-                // the installer finishes, so the guard above won't spawn another
-                // while one is still pending.
-                var installerArgs = "/SILENT /SP- /NOCANCEL /NORESTART /NORESTARTAPPLICATIONS";
-                var safePath = tempPath.Replace("'", "''");
-                var script = $"Get-Process outlook -ErrorAction SilentlyContinue | Wait-Process; Start-Sleep -Seconds {InstallerGraceSeconds}; if (-not (Test-Path 'HKCU:\\Software\\Microsoft\\Office\\Outlook\\Addins\\OutlookAI')) {{ exit }}; Start-Process '{safePath}' -ArgumentList '{installerArgs}' -Wait";
-                var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                // Spawn a hidden process that waits for Outlook to exit, then runs the
+                // installer and deletes it. It stays alive until the installer has finished,
+                // so the guard above won't spawn another while one is still pending.
+                var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(UpdateInstaller.Script(tempPath)));
                 _updateProcess = Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
@@ -762,7 +753,7 @@ namespace OutlookAI.Services
                 });
 
                 installerHandedOff = true;
-                Status = $"v{remoteVersion} ready - installs on close";
+                Status = $"close Outlook to install v{rv}";
             }
             catch (OperationCanceledException)
             {
@@ -793,6 +784,21 @@ namespace OutlookAI.Services
                 // at the end of the try: every return above - and there are nine - has to reach
                 // it, and a missed one stops the updater for the whole session.
                 RecordCheckOutcome(reachedServer);
+            }
+        }
+
+        /// <summary>
+        /// Deletes what earlier downloads left in the temp folder: a Windows shutdown ends the hidden process before it has
+        /// run and deleted its installer, and each is 48 MB. One that still runs cannot be deleted, and stays.
+        /// </summary>
+        private static void RemoveEarlierDownloads()
+        {
+            foreach (string file in Directory.GetFiles(Path.GetTempPath(), "OutlookAI-*.exe"))
+            {
+                if (!UpdateInstaller.IsName(Path.GetFileName(file)))
+                    continue;
+                try { File.Delete(file); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             }
         }
 
