@@ -296,6 +296,12 @@ published under the MIT License and stay under it.
   sentence and the profile, and suggests the account's own default when the draft got something
   else. A reply from a shared or delegate mailbox gets no default, as before, and now says so. The
   tool descriptions and the server's instructions spell all of this out.
+  A signature Outlook keeps in an account's mailbox goes into that account's drafts, and a draft of
+  any other account refuses it and lists the ones it can use. From 2026-11-17 to 2026-12-28, in
+  builds that were never released, a reply, a forward and update_draft refused such a signature for
+  its own account too: they checked the name before they knew whose draft it was, and took not
+  knowing for "not the owner". v3.1.0.325 accepts it. The account is now checked once Outlook has
+  said whose draft it is, and before anything is saved.
 
 - ✨ **`audit_log` pages through any number of entries.**
   When more match than fit on one page, the answer carries nextToken, and passing it back as
