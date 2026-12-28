@@ -2548,7 +2548,7 @@ run there answers.
    drained (`considered 112, deleted 112`: each of the 56 deleted, then deleted again from Deleted
    Items, and the hub's Deleted Items reads `items=0`); the folders are not. **Harmless to the tests**:
    the live tier's own test folders are `OutlookAI-McpTest-Folder*`, a different string that neither
-   contains nor is contained in `OutlookAI-Corpus-Folder` (`CountLiveTestFolders` would not count these),
+   contains nor is contained in `OutlookAI-Corpus-Folder` (`ReadTestFolders` would not count these),
    the subject-only probe names its folder by path (`Inbox/OutlookAI-Corpus-Folder-Notices`), and the
    count tripwire exempts the hub. What it costs: the hub's tree grows by two folders per
    rebuild. **Settled 2026-12-28: the folders stay, and the teardown says so** - it prints `folders moved to
@@ -3955,7 +3955,8 @@ tag and the run marker, which the host records in a ledger before the suite star
 touches only the run's own tagged items in the hub; the sweep deletes by recorded marker and tag, from
 Drafts, Inbox, Sent Items, Outbox, Deleted Items, Junk Email and the Sync Issues subtree, test folders
 deepest first, and never by a subject pattern; an aborted run's items go with the next run, whose
-ledger hands it the marker. Populations are not kept: a test seeds what it needs and the sweep removes
+ledger hands it the marker. Since 2026-12-28 the sweep does the same in the mailbox as the server holds
+it, which that VM's Outlook does not show (`T2/ServerCopySweep.cs`). Populations are not kept: a test seeds what it needs and the sweep removes
 it - a permanent tagged population would read as a leftover to every zero-artifact proof.
 
 **The automapped second entry (measured 2026-10-08 and 2026-11-17).** Exchange maps the test mailbox

@@ -42,13 +42,11 @@
   cut off a write in Claude Code; and remove both folders when they are empty. Done when a trial on the build VM
   uninstalls and updates beside a running RegisterAI and nothing is left.
 
-- [ ] **Two leftovers of our live tests still stand in the test account.** Seen read-only on 2026-12-28. (1) An empty
-  folder `OutlookAI-McpTest-Folder-Nested` in Deleted Items: the last run on the Exchange VM left it, and the sweep at
-  a run's end removes test folders only when it also finds a tagged mail (`T2/ArtifactSweepPlan.cs`). Make it look for
-  test folders every time, count a folder that will not open as "not proven" and not as empty, and hold both with T1
-  tests. (2) One tagged mail in the Outbox, made on 2026-11-18 at 03:35 by a run that ended clean: on 2026-12-16 that
-  VM's own Outlook showed an empty Outbox, so read there where the mail is visible, in the cached and in the online
-  entry of the mailbox. Done when a run on that VM has removed both through the tested sweep and says so.
+- [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
+  test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
+  sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
+  `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
+  Done when that run's line `sweep[..., on the server]` says it removed them.
 
 - [ ] **The build refuses a notices list that names another version of a package than it carries.**
   `Get-UnnoticedPayloadFiles` in `Testbed/host/Publish-AddInPayload.ps1` compares a file's place with

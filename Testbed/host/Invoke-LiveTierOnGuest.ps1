@@ -86,10 +86,9 @@
     run gets a RUN MARKER - 'oair' and
     the UTC start to the second - recorded in the host's ledger, C:\OutlookAI-Testbed\exchange-runs\
     ledger.jsonl, BEFORE the suite starts, and handed to the run in OUTLOOKAI_LIVE_RUN_MARKER with the
-    markers of earlier runs that never reported a clean sweep in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every
-    item the run makes carries its marker, and its sweep takes back its own items and those earlier
-    runs' by marker - never by a subject pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md
-    section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
+    markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every item the run makes carries its
+    marker, and its sweep takes back its own items and those earlier runs' by marker - never by a subject
+    pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
     the Exchange server as it was.
 
     WHAT IT ENFORCES, so a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay
@@ -1179,17 +1178,17 @@ function New-RunMarker {
 
 # One ledger line: a run started, or finished and whether its sweep reported the hub clean.
 function ConvertTo-LedgerLine {
-    param([string] $Marker, [string] $RunId, [string] $Event, [object] $Clean, [string[]] $Priors = @(), [DateTime] $WhenUtc)
-    $entry = [ordered]@{ marker = $Marker; runId = $RunId; event = $Event; utc = $WhenUtc.ToUniversalTime().ToString('o'); clean = $Clean; priors = @($Priors) }
+    param([string] $Marker, [string] $RunId, [string] $Event, [object] $Clean, [DateTime] $WhenUtc)
+    $entry = [ordered]@{ marker = $Marker; runId = $RunId; event = $Event; utc = $WhenUtc.ToUniversalTime().ToString('o'); clean = $Clean }
     return ($entry | ConvertTo-Json -Compress -Depth 4)
 }
 
-# The markers the next run must sweep: every recorded run that never finished clean, newest first, at
-# most -Max of them - and none a clean finish has since covered (a clean run swept its priors too).
+# The markers the next run may sweep by: every earlier run the ledger holds, newest first - one that ended
+# clean too, because a sweep of before 2026-12-28 saw only the VM's own copy of the mailbox, and the server
+# can hold a leftover that copy does not show.
 function Get-PriorRunMarkers {
-    param([string[]] $LedgerLines, [string] $Current, [int] $Max = 25)
+    param([string[]] $LedgerLines, [string] $Current)
     $started = New-Object System.Collections.Generic.List[string]
-    $cleared = New-Object System.Collections.Generic.HashSet[string]
     foreach ($line in @($LedgerLines)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $e = $null
@@ -1197,15 +1196,9 @@ function Get-PriorRunMarkers {
         try { $e = $line.TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { continue }
         $m = [string]$e.marker
         if ($m -cnotmatch '^[a-z0-9]{12,40}$') { continue }
-        if ([string]$e.event -eq 'started' -and -not $started.Contains($m)) { $started.Add($m) }
-        if ([string]$e.event -eq 'finished' -and $e.clean -eq $true) {
-            [void]$cleared.Add($m)
-            foreach ($p in @($e.priors)) { if ($p) { [void]$cleared.Add([string]$p) } }
-        }
+        if ([string]$e.event -eq 'started' -and $m -cne $Current -and -not $started.Contains($m)) { $started.Insert(0, $m) }
     }
-    $open = @($started | Where-Object { $_ -cne $Current -and -not $cleared.Contains($_) })
-    [array]::Reverse($open)
-    return @($open | Select-Object -First $Max)
+    return $started.ToArray()
 }
 
 # console.txt as text (stream K2, question 9 (a)). A whole run's file is one '*>' of dotnet test's output:
@@ -1819,18 +1812,16 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the marker is oair and the UTC start to the second' 'oair20261008153005' (New-RunMarker $when)
     Assert-SelfTestEqual 'and has the shape LiveRunMarker accepts' $true ((New-RunMarker $when) -cmatch '^[a-z0-9]{12,40}$')
     $ledger = @(
-        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'started' $null @() $when),
-        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'finished' $false @() $when),
-        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'started' $null @('oair20261008100000') $when),
-        (ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'started' $null @() $when),
+        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'started' $null $when),
+        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'finished' $false $when),
+        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'started' $null $when),
+        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'finished' $true $when),
+        (ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'started' $null $when),
         'not json',
-        (ConvertTo-LedgerLine 'BAD' 'r4' 'started' $null @() $when)
+        (ConvertTo-LedgerLine 'BAD' 'r4' 'started' $null $when)
     )
-    Assert-SelfTestEqual 'every run that never finished clean is a prior, newest first' @('oair20261008120000', 'oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008130000')
+    Assert-SelfTestEqual 'every earlier run is a prior, one that finished clean too, newest first' @('oair20261008120000', 'oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008130000')
     Assert-SelfTestEqual 'the current run is never its own prior' @('oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008120000')
-    $cleanLine = ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'finished' $true @('oair20261008100000', 'oair20261008110000') $when
-    Assert-SelfTestEqual 'a clean finish clears itself and the priors it swept' 0 @(Get-PriorRunMarkers ($ledger + $cleanLine) 'oair20261008130000').Count
-    Assert-SelfTestEqual 'at most -Max priors' 1 @(Get-PriorRunMarkers $ledger 'x' -Max 1).Count
     Assert-SelfTestEqual 'an empty ledger has none' 0 @(Get-PriorRunMarkers @() 'x').Count
     Assert-SelfTestEqual 'a ref that is not a commit id is refused' $true $threw
 
@@ -2485,7 +2476,7 @@ Say "  revision  $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $repo are NOT in this run - it tests the commit. Commit first to test them." }
 Say "  filter    $runFilter"
 if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
-if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs to sweep by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' }) - ledger $ledgerPath" }
+if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs whose marker it sweeps by too: $($priorMarkers.Count) - ledger $ledgerPath" }
 Say "  results   $runDir"
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
 $earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
@@ -3056,7 +3047,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     if ($facts.Exchange) {
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
         # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
-        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
+        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null ([DateTime]::UtcNow)) -Encoding UTF8
     }
     if ($HuntFirstChance) {
         $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)
@@ -3142,7 +3133,7 @@ exit `$LASTEXITCODE
         # priors it was handed are then gone, and the ledger stops handing them on.
         # Since stream K2's question 9 (a), on a commit with the artifact ledger, its sweep by EntryID must have left nothing too.
         $ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven
-        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
+        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
     }
     if ($suiteSeconds -ge ($RunTimeoutMinutes * 60 - 60)) { $stage = 'INFRA'; $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes" }
@@ -3221,7 +3212,7 @@ $passed = ($verdict.Verdict -eq 'PASS')
 if ($passed) { $ownCopies = Remove-RunCopies -RunDir $runDir -Repo $repo }
 $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
-if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
+if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; earlierRuns = $priorMarkers.Count; ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
 $summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
@@ -3246,7 +3237,7 @@ if ($licenceNarrowed) { $head += " - NARROWED BY OFFICE'S LICENCE: past its grac
 $lines.Add("$head ==")
 $lines.Add("guest      $($facts.Name) from $Checkpoint; filter $runFilter")
 if ($facts.Exchange) { $lines.Add((Format-OfficeLicenceLine $officeLicence $licenceNarrowed)) }
-if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs swept by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' })") }
+if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs whose marker it swept by too: $($priorMarkers.Count)") }
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)

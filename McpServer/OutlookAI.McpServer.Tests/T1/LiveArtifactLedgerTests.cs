@@ -365,14 +365,15 @@ public sealed class LiveArtifactLedgerTests
     }
 
     [Fact]
-    public void TheProof_SweepsTheFoldersThenTheLedger_AndTheEndOfEveryCollectionRunsIt()
+    public void TheProof_SweepsTheTestFoldersTheItemsTheLedgerAndTheServersCopy_AndTheEndOfEveryCollectionRunsIt()
     {
         string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep.cs"));
         string proof = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void ProveNoTaggedArtifactRemains(", "    ", "LiveArtifactSweep.cs"));
+        int[] steps = new[] { "ArtifactSweepPolicy.SweepTestFolders(", "ArtifactSweepPolicy.Run(", "SweepLedger(settings, stage, output)", "SweepThroughMapi(" }
+            .Select(step => proof.IndexOf(step, StringComparison.Ordinal)).ToArray();
         Assert.True(
-            proof.IndexOf("ArtifactSweepPolicy.Run(", StringComparison.Ordinal) >= 0
-            && proof.IndexOf("ArtifactSweepPolicy.Run(", StringComparison.Ordinal) < proof.IndexOf("SweepLedger(settings, stage, output)", StringComparison.Ordinal),
-            "the proof no longer sweeps the folders and then the ledger");
+            steps[0] >= 0 && steps.SequenceEqual(steps.Order()),
+            "the proof no longer sweeps the test folders, whose items land in Deleted Items, then the items, the ledger and the server's copy");
 
         string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep.cs"));
         Assert.Contains("LiveOutlookCrashWatch.TakeUnexpectedEnds()", end, StringComparison.Ordinal);

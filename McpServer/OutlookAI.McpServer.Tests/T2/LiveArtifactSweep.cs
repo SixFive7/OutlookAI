@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using OutlookAI.Core.Com;
 
@@ -6,19 +7,23 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// The live half of the artifact sweep - what <see cref="ArtifactSweepPolicy"/> is handed to count and
 /// purge with - and, on the Exchange VM's test account, the two things a real mailbox adds to it
-/// (2026-10-08, the Phase 2 write-safety design):
+/// (2026-10-08, the Phase 2 write-safety design; the server's copy since 2026-12-28):
 /// <list type="bullet">
 /// <item><b>The purge takes only items of a RECORDED run</b>: the tag AND this run's marker, then the tag
 /// AND each earlier run's marker the host recorded and handed in (<see cref="LiveRunMarker.Prior"/>) - an
 /// aborted run's leftovers are taken back by the next run, by marker, never by a subject pattern. Every
 /// delete is the mailer's tested one: an item is found by its subject, deleted by its EntryID, and only
 /// when its subject carries both strings; Deleted Items is swept last, so a deleted test item is purged
-/// from there too. Test folders left in the hub go with them, deepest first, and only when every item in
-/// them carries the tag (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>).</item>
-/// <item><b>Before the run, the hub is read</b> (<see cref="CheckHubBeforeTheRun"/>): leftovers of
-/// recorded runs are reported and left for this run's sweep; a tagged item that carries no recorded marker
-/// REFUSES the run - nothing will delete it, so the run's own zero-artifact proof could never pass.</item>
+/// from there too.</item>
+/// <item><b>Then the mailbox as the server holds it</b> (<see cref="SweepThroughMapi"/>), by the same
+/// rule: Outlook shows that machine's own copy, which can miss what the server holds.</item>
+/// <item><b>Before the run, the hub is read</b>, the copy and the server's (<see cref="CheckHubBeforeTheRun"/>):
+/// leftovers of recorded runs are reported and left for this run's sweep; a tagged item that carries no recorded
+/// marker REFUSES the run - nothing will delete it, so the run's own zero-artifact proof could never pass.</item>
 /// </list>
+/// Test folders go first, deepest first and only when every item in them carries the tag
+/// (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>), on every machine: their items land in Deleted Items, which the
+/// items' sweep empties of them.
 /// Everywhere else the sweep is what it always was: tag-matched, over the default folders.
 /// </summary>
 public static class LiveArtifactSweep
@@ -87,25 +92,64 @@ public static class LiveArtifactSweep
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(output);
         List<string> refusals = new();
-        try
+        Collect(refusals, () => refusals.AddRange(ArtifactSweepPolicy.SweepTestFolders(
+            ArtifactSweepPolicy.Assess(settings), LiveOutlookTestMailer.ReadTestFolders, store => LiveOutlookTestMailer.DeleteTestFolders(store), output)));
+        Collect(refusals, () => ArtifactSweepPolicy.Run(
+            settings,
+            store => CountTagged(settings, store),
+            store => PurgeUntilStableZero(settings, store),
+            output,
+            LiveArtifactBaseline.Current));
+        refusals.AddRange(SweepLedger(settings, stage, output));
+        if (SweepsByRecordedMarkers(settings))
         {
-            ArtifactSweepPolicy.Run(
-                settings,
-                store => CountTagged(settings, store),
-                store => PurgeUntilStableZero(settings, store),
-                output,
-                LiveArtifactBaseline.Current);
-        }
-        catch (InvalidOperationException ex)
-        {
-            refusals.Add(ex.Message);
+            Collect(refusals, () =>
+            {
+                string? refusal = SweepThroughMapi(
+                    settings.TestHubStoreDisplayName, onServer: true, LiveRunMarker.Current, LiveRunMarker.Prior, TimeSpan.FromMinutes(1), output);
+                if (refusal != null)
+                {
+                    output(refusal);
+                    refusals.Add(refusal);
+                }
+            });
         }
 
-        refusals.AddRange(SweepLedger(settings, stage, output));
         if (refusals.Count > 0)
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
         }
+    }
+
+    /// <summary>
+    /// The hub's mailbox as the server holds it, on the Exchange VM: read, given <paramref name="catchUp"/> to follow what the
+    /// run deleted in Outlook a moment ago, then swept of what a recorded run left there (<see cref="ServerCopySweep"/>).
+    /// Returns the refusal, or null. A test guest, which has no server, tries the same deletes on its mail file
+    /// (<see cref="LiveServerCopySweepTests"/>).
+    /// </summary>
+    internal static string? SweepThroughMapi(
+        string hub, bool onServer, string current, IReadOnlyList<string> prior, TimeSpan catchUp, Action<string> output)
+    {
+        LiveStoreWriteGuard.Assert(hub, StoreWriteKind.Delete, nameof(SweepThroughMapi));
+        LiveStoreWriteGuard.Assert(hub, StoreWriteKind.Folder, nameof(SweepThroughMapi));
+        (string profile, byte[] storeId) = LiveOutlookTestMailer.ReadStoreAddress(hub);
+        Stopwatch waited = Stopwatch.StartNew();
+        return MapiMailbox.Use(profile, storeId, onServer, forWriting: true, mailbox => ServerCopySweep.Run(
+            hub,
+            mailbox,
+            current,
+            prior,
+            () =>
+            {
+                if (waited.Elapsed >= catchUp)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(TimeSpan.FromSeconds(5));
+                return true;
+            },
+            output));
     }
 
     /// <summary>The words a line starts with when an OUTLOOK.EXE ended other than through the suite's stop; the guest runner reads them.</summary>
@@ -292,7 +336,8 @@ public static class LiveArtifactSweep
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex))
         {
-            refusals.Add(ex.Message);
+            // The mailer's thread wraps what it threw in "Test mailer operation failed."; the reason is underneath.
+            refusals.Add(ex.GetBaseException().Message);
         }
     }
 
@@ -320,17 +365,12 @@ public static class LiveArtifactSweep
                 LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, prior, folderIds: folders);
             }
         }
-
-        if (LiveOutlookTestMailer.CountTestFolders(store) > 0)
-        {
-            LiveOutlookTestMailer.DeleteTestFolders(store);
-        }
     }
 
     /// <summary>
     /// Before any test writes, on the Exchange VM's test account only: the hub's tagged items, by recorded
-    /// marker. Read-only. Throws - refusing the run - when a tagged item in the hub carries no marker of this
-    /// run or of a recorded earlier one.
+    /// marker, in that machine's copy and in the server's. Read-only. Throws - refusing the run - when a tagged
+    /// item in either carries no marker of this run or of a recorded earlier one.
     /// </summary>
     public static void CheckHubBeforeTheRun(LiveTestSettings settings, Action<string> report)
     {
@@ -344,19 +384,27 @@ public static class LiveArtifactSweep
         string hub = settings.TestHubStoreDisplayName;
         int[] folders = ExchangeFolders;
         int total = LiveOutlookTestMailer.CountTaggedArtifacts(hub, TagText, folders);
-        int testFolders = LiveOutlookTestMailer.CountTestFolders(hub);
+        TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(hub);
         Dictionary<string, int> byMarker = new(StringComparer.Ordinal);
         foreach (string marker in new[] { LiveRunMarker.Current }.Concat(LiveRunMarker.Prior))
         {
             byMarker[marker] = total == 0 ? 0 : LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, folders);
         }
 
-        HubLeftovers leftovers = HubLeftovers.From(total, byMarker, testFolders, LiveRunMarker.Current);
-        report("[artifacts] " + leftovers.Describe(hub));
-        string? refusal = leftovers.Refusal(hub);
-        if (refusal != null)
+        Judge(hub, HubLeftovers.From(total, byMarker, testFolders.Standing + testFolders.EmptyInDeletedItems, LiveRunMarker.Current));
+
+        (string profile, byte[] storeId) = LiveOutlookTestMailer.ReadStoreAddress(hub);
+        Judge(hub + ", on the server", ServerCopySweep.Leftovers(
+            MapiMailbox.Use(profile, storeId, onServer: true, forWriting: false, mailbox => mailbox.Read()), LiveRunMarker.Current, LiveRunMarker.Prior));
+
+        void Judge(string where, HubLeftovers leftovers)
         {
-            throw new InvalidOperationException(refusal);
+            report("[artifacts] " + leftovers.Describe(where));
+            string? refusal = leftovers.Refusal(where);
+            if (refusal != null)
+            {
+                throw new InvalidOperationException(refusal);
+            }
         }
     }
 }
@@ -373,6 +421,9 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
 {
     /// <summary>The phrase the refusal carries.</summary>
     public const string Unrecorded = "TAGGED ITEM OF NO RECORDED RUN IN THE HUB";
+
+    /// <summary>Whether anything of our tests stands there.</summary>
+    public bool Any => Total > 0 || TestFolders > 0;
 
     /// <summary>Tagged items whose marker no record names.</summary>
     public int OfNoRecordedRun => Math.Max(0, Total - FromThisRun - FromRecordedRuns.Values.Sum());
@@ -391,7 +442,7 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
     /// <summary>One line for the run's log: counts and markers, never a subject.</summary>
     public string Describe(string hub)
     {
-        if (Total == 0 && TestFolders == 0)
+        if (!Any)
         {
             return "hub '" + hub + "' before the run: no tagged item, no test folder.";
         }

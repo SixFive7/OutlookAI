@@ -1156,7 +1156,13 @@ published under the MIT License and stay under it.
   account's own; every item a run makes carries the test tag and a run marker the host records before
   the run starts; a reply, a send, a move or a delete touches only the run's own tagged items in the
   test account; and the sweep takes back only items of a recorded run, by tag and marker, so an aborted
-  run's leftovers go with the next run and never by a subject pattern. Exchange also maps the test
+  run's leftovers go with the next run and never by a subject pattern. The sweep looks for the tests'
+  own folders every time, also when no tagged mail is left, and a folder that will not open counts as
+  not proven, where it counted as empty. After Outlook's copy it sweeps the mailbox as the server
+  holds it, through a MAPI session of its own: on 2026-12-28 the server still held an empty test
+  folder and one mail in the Outbox that Outlook's own copy did not show. That sweep deletes a mail
+  only when its subject carries the tag and the marker of a recorded run, and a test folder only when
+  it is empty, and a run that leaves something there fails. Exchange also maps the test
   mailbox into the profile a second time, as an online entry reached through the real mailbox's Full
   Access; before every baseline the tripwire now proves by the store's record key that the hub's name
   is the test account's own store and that the second entry is neither censused nor written through,

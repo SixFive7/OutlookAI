@@ -1390,14 +1390,19 @@ profile that day (§1d, E12). Its settings declare `machineProfile`
   update, discard, move, archive, open or send is refused unless its item is in the hub and carries the
   tag and this run's marker - a reply, a reply-all and a send also only when its sender and every
   recipient are the hub (`LiveRunItemCheck`).
-- **The sweep takes back only a recorded run's items.** It purges the hub by the tag AND this run's
-  marker, then by each marker of an earlier run the ledger says never finished clean - an aborted run's
-  leftovers go with the next run, never by a subject pattern - and removes leftover test folders, deepest
-  first, only when every item in them is tagged. Every delete finds the item by its subject and deletes it
+- **The sweep takes back only a recorded run's items.** It removes leftover test folders, deepest first
+  and only when every item in them is tagged, and purges the hub by the tag AND this run's marker, then by
+  each marker of an earlier run in the ledger - an aborted run's leftovers go with the next run, never by
+  a subject pattern. Every delete finds the item by its subject and deletes it
   by its EntryID only when the subject carries both strings; Deleted Items is swept last, so a deleted
   test item is purged from there too; self-sent copies are swept from Sent Items and the Inbox after the
   existing stable-zero wait for late deliveries. Before the run, a tagged item in the hub of NO recorded
   run refuses the run (`HubLeftovers`): nothing would delete it.
+- **Then the mailbox as the server holds it** (2026-12-28; `T2/ServerCopySweep.cs`). Outlook shows the
+  VM's own copy of the mailbox, and on 2026-12-28 the server held a mail in the Outbox and a test folder
+  that the copy did not show. So the reading before a run and the sweep after it also
+  open the hub on the server, through a MAPI session of the test process (`T2/MapiMailbox.cs`), and the
+  sweep deletes there by the same rule: the tag AND a recorded run's marker, and test folders once empty.
 - **The sweep judges the hub.** A store nothing may write to may keep the tagged items it held before
   the run (`LiveArtifactBaseline`), reported as `preExisting` and left alone; one more, or one fewer,
   fails the run - unless the one fewer is a removal the maintainer confirmed by its EntryID
