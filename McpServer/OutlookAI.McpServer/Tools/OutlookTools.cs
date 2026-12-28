@@ -1360,6 +1360,11 @@ public static partial class OutlookTools
                 ex.Reason,
                 outcome: DraftRefusalOutcome(ex.Reason));
         }
+        catch (HeldBackException ex)
+        {
+            // Not a fault: the same call goes through (HeldBackOnce). The message is the whole of it.
+            return Error("HeldBack", ex.Message, null, outcome: ex.Outcome);
+        }
         catch (OperationOutcomeException ex)
         {
             // A service-layer failure that already knows what happened to the mail and says
