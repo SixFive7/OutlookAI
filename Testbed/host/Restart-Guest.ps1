@@ -215,7 +215,7 @@ $script:QuitCodes = @{
 # Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why. Say appends to
 # $LogPath when there is one.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
-# Whether Hyper-V has the guest, and its state.
+# Whether Hyper-V has the guest, its state, its sessions and its clock.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 # `query session` output -> the console row, or $null. Pure, so -SelfTest can pin it.
@@ -642,9 +642,14 @@ $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoo
 $expectedUser = $cred.UserName
 if ($expectedUser -match '\\') { $expectedUser = $expectedUser.Split('\')[-1] }
 
-function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -VMName $VMName -Credential $cred -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+# One call on the guest, over a session of its own, which TestbedPool.ps1's Open-TestbedSession opens again when that
+# fails. The call itself is made once. -Minutes 0 is one try, where the loop around it asks again.
+function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @(), [double] $Minutes = $TestbedConnectMinutes) {
+    $session = Open-TestbedSession -VMName $VMName -Credential $cred -Minutes $Minutes -Say { param($line) Say "  $line" }
+    try { Invoke-Command -Session $session -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop }
+    finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
 }
+function Read-Clocks { return (Read-TestbedGuestClock -VMName $VMName -Credential $cred -Say { param($line) Say "  $line" }) }
 
 function Read-GuestState {
     Invoke-InGuest -Block {
@@ -835,10 +840,7 @@ if ($frozenDecision -eq 'RESTART-REFREEZE') {
     # that was tried, and the boot still came back days away (runbook section 4.5) - the correction
     # after the boot is what carries the time.
     Say '== frozen guest: reading its clock and the host''s =='
-    $h0 = [DateTime]::UtcNow
-    $g0Ticks = Invoke-InGuest -Block { [DateTime]::UtcNow.Ticks }
-    $h1 = [DateTime]::UtcNow
-    $refreezeFrom = [pscustomobject]@{ GuestUtc = [DateTime]::new([long]$g0Ticks, [DateTimeKind]::Utc); HostUtc = $h0.AddTicks([long](($h1 - $h0).Ticks / 2)) }
+    $refreezeFrom = Read-Clocks
     Say ("  guest {0:yyyy-MM-ddTHH:mm:ss}Z, host {1:yyyy-MM-ddTHH:mm:ss}Z" -f $refreezeFrom.GuestUtc, $refreezeFrom.HostUtc)
 }
 Say '== restarting Windows: shutdown.exe /r /t 0 (no /f) =='
@@ -880,7 +882,7 @@ while (((Get-Date) - $tr) -lt $limit) {
     if (((Get-Date) - $lastBootCheck).TotalSeconds -ge 10) {
         $lastBootCheck = Get-Date
         try {
-            $now = Invoke-InGuest -Block { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o') }
+            $now = Invoke-InGuest -Minutes 0 -Block { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o') }
             if (([DateTime]::Parse($now) - [DateTime]::Parse($before.LastBoot)).TotalSeconds -gt 10) { $seenRestart = $true; $dropped = $true; break }
         }
         catch { }   # a guest going down may not answer; the next check, or the heartbeat, will say
@@ -906,7 +908,7 @@ $restarted = $false
 $last = $null
 while (((Get-Date) - $tc) -lt $limit) {
     try {
-        $state = Invoke-InGuest -Block {
+        $state = Invoke-InGuest -Minutes 0 -Block {
             $os = Get-CimInstance Win32_OperatingSystem
             # ps51-native-stderr-ok: runs inside an Invoke-Command block on the guest, where the host's 'Stop' does not apply - the remote session's default is 'Continue' - and 2>&1 folds stderr into the output
             [pscustomobject]@{ LastBoot = $os.LastBootUpTime.ToUniversalTime().ToString('o'); Sessions = ((query session 2>&1) -join "`n"); Outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count }
@@ -937,22 +939,16 @@ if (-not $usable) {
 if ($refreezeFrom) {
     # Phase 5, -Refreeze only: the clock back where the guest's own time has run to.
     Say '== frozen guest: putting its clock where its own time has run to =='
-    $h0 = [DateTime]::UtcNow
-    $gTicks = Invoke-InGuest -Block { [DateTime]::UtcNow.Ticks }
-    $h1 = [DateTime]::UtcNow
-    $hostMid = $h0.AddTicks([long](($h1 - $h0).Ticks / 2))
-    $target = Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $hostMid
-    $came = [DateTime]::new([long]$gTicks, [DateTimeKind]::Utc) - $target
+    $clocks = Read-Clocks
+    $target = Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $clocks.HostUtc
+    $came = $clocks.GuestUtc - $target
     Say ("  it came back {0:N1} s from where its own time had run to" -f $came.TotalSeconds)
     try { Invoke-InGuest -Block { param($ticks) Set-Date -Adjust ([TimeSpan]::FromTicks([long]$ticks)) | Out-Null } -ArgumentList @(-$came.Ticks) }
     catch { Say "STOPPING: Set-Date in the guest failed: $($_.Exception.Message)"; exit 6 }
-    $h0 = [DateTime]::UtcNow
-    $gTicks = Invoke-InGuest -Block { [DateTime]::UtcNow.Ticks }
-    $h1 = [DateTime]::UtcNow
-    $hostMid = $h0.AddTicks([long](($h1 - $h0).Ticks / 2))
-    $left = [DateTime]::new([long]$gTicks, [DateTimeKind]::Utc) - (Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $hostMid)
+    $clocks = Read-Clocks
+    $left = $clocks.GuestUtc - (Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $clocks.HostUtc)
     if ([Math]::Abs($left.TotalSeconds) -gt 5) { Say ("STOPPING: after the correction the guest's clock is still {0:N1} s off. Do not take a frozen checkpoint of it." -f $left.TotalSeconds); exit 6 }
-    Say ("  re-frozen: the guest's clock reads {0:yyyy-MM-ddTHH:mm:ss}Z, {1:N1} s from where its own time had run to; time sync still off" -f [DateTime]::new([long]$gTicks, [DateTimeKind]::Utc), $left.TotalSeconds)
+    Say ("  re-frozen: the guest's clock reads {0:yyyy-MM-ddTHH:mm:ss}Z, {1:N1} s from where its own time had run to; time sync still off" -f $clocks.GuestUtc, $left.TotalSeconds)
 }
 
 Say ("== DONE: $VMName restarted, boot time {0} (was {1}), console Active as '{2}', {3:N0} s in total ==" -f $last.LastBoot, $before.LastBoot, $expectedUser, ((Get-Date) - $t0).TotalSeconds)

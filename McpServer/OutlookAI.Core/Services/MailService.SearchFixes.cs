@@ -78,7 +78,7 @@ namespace OutlookAI.Core.Services
             try
             {
                 SearchFixPlan plan = fix.Plan(request);
-                string call = string.Join("|", SearchFixNames.Tool, fix.Name, plan.Target, plan.State);
+                string call = Key(SearchFixNames.Tool, fix.Name, plan.Target, plan.State);
                 string approvedBy = !plan.NeedsYes ? "not_needed"
                     : direction != null && !plan.AlwaysAsks ? "user_direction"
                     : _heldBack.WasTold(call) ? "same_call_again"
