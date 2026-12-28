@@ -634,9 +634,9 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 int want = watch.LastOutlook + 5;
                 Say("QD " + SearchServiceRequests.Ask("fill-disk"));
                 Submit(Batch("diskfull", 5));
-                watch.Watch("five mails on a full disk", TimeSpan.FromMinutes(6), (i, o, c) => o >= want && watch.Even);
+                watch.Watch("five mails on a full disk", TimeSpan.FromMinutes(4), (i, o, c) => o >= want && watch.Even);
                 Say("QD " + SearchServiceRequests.Ask("free-disk"));
-                watch.Watch("room on the disk again", TimeSpan.FromMinutes(6), (i, o, c) => o >= want && watch.Even && c.Status == "IDLE");
+                watch.Watch("room on the disk again", TimeSpan.FromMinutes(5), (i, o, c) => o >= want && watch.Even && c.Status == "IDLE");
             });
         }
         finally

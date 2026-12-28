@@ -301,6 +301,7 @@ the output lines of the tests in the run's TRX file. Each test runs alone, on wh
 | `Q6` | ways to count, and how soon the counts agree | measured, section 3 |
 | `Q7` | how long the index stands still behind a process that hangs | measured, section 3 |
 | `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | not run yet |
-| `QL`, `QF`, `QD` | what decides the language a mail is cut in; the other forms of a word; a full disk | not run yet |
-| `Q4` | leftover entries | the first three of its eight cases, section 4 |
-| `Q3` | the states of Windows Search, ending with the index thrown away | the first seven of its eleven states, section 3 |
+| `QL`, `QF` | what decides the language a mail is cut in; the other forms of a word | not run yet |
+| `QD`, `QR` | a full disk; mails made to be unreadable; an index built again, and whether Windows says that it is done before it is | not run yet |
+| `Q4` | leftover entries after a delete | measured, section 4 |
+| `Q3` | the states of Windows Search while mail comes in and while its service is stopped | measured, section 3 |

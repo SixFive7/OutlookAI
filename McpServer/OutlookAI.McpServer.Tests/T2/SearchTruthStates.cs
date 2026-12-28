@@ -252,6 +252,9 @@ internal sealed class StateWatch
     /// <summary>The scopes of other stores to count too, by name.</summary>
     public Dictionary<string, string> OtherScopes { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>What the index held of those stores at the last reading: name and mails of each.</summary>
+    public string OtherCounts { get; private set; } = string.Empty;
+
     public int LastOutlook { get; private set; }
 
     public int LastIndex { get; private set; }
@@ -434,7 +437,7 @@ internal sealed class StateWatch
         try
         {
             IReadOnlyDictionary<string, int> folders = Hub(IndexAsks.MailsPerFolder(_scope));
-            string others = string.Concat(OtherScopes.Select(o => " " + o.Key + " " + IndexAsks.MailsPerFolder(o.Value).Sum(f => f.Value)));
+            string others = OtherCounts = string.Concat(OtherScopes.Select(o => " " + o.Key + " " + IndexAsks.CountedByTheIndex(o.Value).Sum(f => f.Value)));
             text = others.Length == 0 ? string.Empty : "(mails of" + others + ") ";
             ms = (int)clock.ElapsedMilliseconds;
             return folders;
