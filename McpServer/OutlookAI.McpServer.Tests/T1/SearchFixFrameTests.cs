@@ -108,7 +108,7 @@ public sealed class SearchFixFrameTests
         Assert.Equal(MutationOutcome.Unchanged, held.Outcome);
         Assert.Equal((1, 0), (repair.Looks, repair.Applied));
         string line = Assert.Single(repair.AuditLines);
-        Assert.EndsWith(" op=" + MailService.FixHeldBackOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\"", line, StringComparison.Ordinal);
+        Assert.Contains(" op=" + MailService.FixHeldBackOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" pid=", line, StringComparison.Ordinal);
 
         SearchFixOutcome done = service.FixSearch(Ask(repair, words));
 
@@ -228,7 +228,7 @@ public sealed class SearchFixFrameTests
         Assert.Equal(0, repair.Applied);
         string line = Assert.Single(repair.AuditLines);
         Assert.Contains(" op=" + MailService.FixHeldBackOperation + " ", line, StringComparison.Ordinal);
-        Assert.EndsWith(" userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
+        Assert.Contains(" userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
 
         SearchFixOutcome done = service.FixSearch(Ask(repair, words: UserWords));
 
@@ -323,8 +323,8 @@ public sealed class SearchFixFrameTests
 
         string line = " op=" + MailService.FixRefusedOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" reason=\"nothingToRepair\"";
         Assert.Equal(2, repair.AuditLines.Count);
-        Assert.EndsWith(line, repair.AuditLines[0], StringComparison.Ordinal);
-        Assert.EndsWith(line + " userDirection=\"" + UserWords + "\"", repair.AuditLines[1], StringComparison.Ordinal);
+        Assert.Contains(line + " pid=", repair.AuditLines[0], StringComparison.Ordinal);
+        Assert.Contains(line + " userDirection=\"" + UserWords + "\" pid=", repair.AuditLines[1], StringComparison.Ordinal);
         Assert.Equal(0, repair.Applied);
     }
 
