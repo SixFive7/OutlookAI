@@ -55,17 +55,10 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(8_000_000, BodyCache.MaxTotalChars);
         Assert.Equal(TimeSpan.FromMinutes(15), BodyCache.TimeToLive);
 
-        // Freshness-sweep coverage reporting (soak fix 13): the folder list is a
+        // What the check of new mail read (soak fix 13): the folder list is a
         // legibility aid for narrow scopes, not a payload every search carries.
         Assert.Equal(12, MailService.SweptFolderListCap);
         Assert.Equal(40, OutlookComSession.MaxScopedSweepFolders);
-
-        // The unindexed-store list, which until 2026-08-18 had no cap at all (Q7b) - in the
-        // payload or in the advice sentence that joins the names into prose. Derived from
-        // the swept-folder cap rather than a second 12; StalenessAndUnindexedStoreTests
-        // pins the truncation flags and the sentence.
-        Assert.Equal(12, MailService.UnindexedStoreListCap);
-        Assert.Equal(MailService.SweptFolderListCap, MailService.UnindexedStoreListCap);
 
         // Distinct item classes the "not ordinary mail" advice names before trailing off
         // (gap B3). A cap in prose is still a cap; the per-hit itemClass fields are the
@@ -81,7 +74,7 @@ public sealed class PayloadDisciplineTests
         // The sweep's two BODY bounds, which are the only caps in this server applied on the
         // COM side of the pipe - everything else here bounds what an agent sees, these bound
         // what crosses. Raising either silently is a frame-size change; lowering either
-        // silently makes the freshness tier match less of a mail than it says it does.
+        // silently leaves more new mail of which a search cannot say whether it matches.
         Assert.Equal(500_000, OutlookComSession.SweepBodyCharsCap);
         Assert.Equal(32L * 1024 * 1024, OutlookComSession.SweepBodyBytesBudget);
 
@@ -107,49 +100,43 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(1000, OutlookComSession.TimeOnlyProbeMaxFolderItems);
         Assert.Equal(500, OutlookComSession.GetTableProbeMaxRows);
 
-        // How far back the sweep looks when there is NO index frontier to look up to. Not a
-        // payload cap - it is the reachable history of an unindexed store, and the whole
-        // content of the no_index_frontier advice, so lowering it silently shrinks what such
-        // a search can find and raising it silently makes every such search slower.
+        // How far back the check of new mail looks where the index holds nothing of a store: what is older shows in the
+        // count, and the search is refused for it. Lowering it makes such a store refuse sooner after its first mail.
         Assert.Equal(TimeSpan.FromDays(7), MailService.EmptyIndexSweepWindow);
 
-        // Budget for the post-sweep "is this store in the index at all" probes. They refine
-        // what the answer SAYS, never what it contains, so this stays small.
-        Assert.Equal(1_500, MailService.StoreIndexProbeBudgetMs);
+        // From when on outlook_health calls the index's newest mail old.
+        Assert.Equal(30, MailService.StaleIndexNoticeMinutes);
     }
 
-    /// <summary>
-    /// The two index-staleness thresholds are ONE decision with two wordings, so they are
-    /// pinned together and in order. The 30-minute one only says "the index is a bit behind
-    /// and the sweep covers it"; the 12-hour one tells the agent to search differently. If
-    /// the notice threshold ever rose above the advice threshold, outlook_health would call
-    /// an index "current" that search is simultaneously calling very stale.
-    /// </summary>
-    [Fact]
-    public void IndexStalenessThresholds_ArePinnedAndOrdered()
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(5000, "snippet_chars=5000 was reduced to 1000")]
+    [InlineData(-20, "snippet_chars=-20 was raised to 0")]
+    [InlineData(200, null)]
+    public void ASnippetLengthOutsideItsRange_IsReported(int asked, string? said)
     {
-        Assert.Equal(30, MailService.StaleIndexNoticeMinutes);
-        Assert.Equal(720, MailService.VeryStaleAdviceMinutes);
-        Assert.True(
-            MailService.StaleIndexNoticeMinutes < MailService.VeryStaleAdviceMinutes,
-            $"the notice threshold ({MailService.StaleIndexNoticeMinutes} min) must stay below the "
-            + $"very-stale advice threshold ({MailService.VeryStaleAdviceMinutes} min): the first says the "
-            + "freshness sweep is handling the gap, the second says stop trusting the index.");
+        SearchRequest request = SearchWorld.Request();
+        request.SnippetChars = asked;
+        using MailService service = SearchWorld.OneDataFile(out _).Service();
+
+        IReadOnlyList<string>? advice = service.Search(request).Advice;
+
+        Assert.Equal(said != null, advice?.Any(a => a.Contains(said ?? "snippet_chars", StringComparison.Ordinal)) == true);
     }
 
     [Fact]
     public void SweepCoverage_DefaultFolderSet_IsPinnedAndSelfDescribing()
     {
-        // The default set is the freshness contract of every non-folder-scoped search
-        // (soak fix 13): the four folders mail lands in without user action. Widening
-        // it is a decision (cost: ~10 ms per folder per store), not a refactor - and
-        // the scope string agents read must keep naming exactly these folders.
+        // Where a search of more than one folder looks for new mail (soak fix 13): the four folders mail
+        // lands in without user action, and the Outbox, which is read whole. Widening it is a decision
+        // (cost: ~10 ms per folder per store), not a refactor - and the scope string agents read must
+        // keep naming exactly these folders.
         Assert.Equal(
             new[] { "inbox", "sent", "deleted", "junk" },
             OutlookComSession.DefaultSweepFolderKinds);
 
         Assert.Equal(
-            "default folders (Inbox, Sent Items, Deleted Items, Junk Email)",
+            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox)",
             MailService.DefaultSweepScopeDescription);
     }
 

@@ -1,341 +1,93 @@
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
-using System.Reflection;
-
-using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 
 using Xunit;
 
+using static OutlookAI.McpServer.Tests.SearchWorld;
+
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A store scope must be resolved against the profile OUTLOOK has, with the index used only
-/// to decide what the index can contribute.
+/// A mailbox the profile has and the index does not: a data file, a fresh install, a PC where indexing is off or excluded by
+/// policy.
 /// <para>
-/// THE DEFECT, measured 2026-08-18 against a real Outlook on a clean machine: one store, a
-/// PST, not in the Windows Search index, Outlook connected and responsive. <c>list_folders</c>
-/// on that store answered. An UNSCOPED search answered and degraded honestly
-/// (<c>degraded:true</c>, <c>freshness:"partial"</c>, <c>coverageGaps:["no_index_frontier"]</c>,
-/// four folders swept).
-/// Only the ordinary store-SCOPED search failed, every time, with
-/// <c>InvalidArgument: Store 'Outlook Data File' was not found in the local index. Known
-/// stores: . Use list_accounts for the full store list.</c> - three defects in one sentence:
-/// </para>
-/// <list type="number">
-/// <item><description>
-/// The scope was resolved against the LOCAL INDEX rather than against Outlook, so on any
-/// profile whose stores are not indexed - a PST, an archive-only store, a fresh install, a
-/// machine where indexing is off or excluded by policy - every store-scoped
-/// search failed outright. Worse than the unscoped case, which degrades and says so.
-/// </description></item>
-/// <item><description>
-/// A REAL store and a TYPO produced the identical message, so an agent could not choose
-/// between having the store indexed and correcting the name.
-/// </description></item>
-/// <item><description>
-/// <c>Known stores: .</c> - an empty enumeration, because the list came from the index's own
-/// (empty) catalog, and the remedy it offered was a loop: it said to use <c>list_accounts</c>,
-/// which returns the exact name that had just failed.
-/// </description></item>
-/// </list>
-/// <para>
-/// WHY THIS SHIPPED, and why the fixtures below are shaped as they are: every test until now
-/// ran against an index that knew about every store. The profile shape that breaks it - a
-/// store catalog that is EMPTY, or that is missing one store the profile has - had no
-/// coverage at any tier. Both are driven here through the REAL <see cref="MailService"/>
-/// search path, with a stand-in index client and a stand-in Outlook session; no mailbox and
-/// no Windows Search index are touched.
-/// </para>
-/// <para>
-/// The widening question, decided rather than inherited: <c>thread</c>'s <c>store</c> widens
-/// to the whole profile when it does not resolve, because there it is only a speed hint - the
-/// conversation is pinned by id either way, so a wider lookup returns the same conversation.
-/// <c>search</c>'s <c>store</c> is a FILTER on the result set, so widening it would answer
-/// with another account's mail under a scope the caller chose. It therefore proceeds
-/// unindexed for a store the profile has, and refuses a store the profile does not have -
-/// never widens. <see cref="TheIndexTierIsSkippedRatherThanWidened"/> is that guarantee.
+/// A search of it used to fail as if the mailbox did not exist (measured 2026-08-18), and after that it was answered from the
+/// last seven days in Outlook with a flag. Now it is refused, with what is wrong and what repairs it, on every path by which a
+/// search can cover the mailbox (question 260). A store ID the profile does not know stays an error of its own, and the
+/// question is never widened to other mailboxes.
 /// </para>
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class UnindexedStoreScopeTests
 {
-    private const string Sid = AliceMailbox.Sid;
+    private const string Alice = "alice@example.com", Archive = "Archive Old.pst";
 
-    /// <summary>An ordinary Exchange store, present in both the profile and the index.</summary>
-    private const string IndexedStore = AliceMailbox.Store;
-
-    private const string IndexedPrefix = AliceMailbox.StorePrefix;
-
-    /// <summary>The measured case: a local data file the profile has and the index has never seen.</summary>
-    private const string PstStore = "Outlook Data File";
-
-    private static readonly DateTime Frontier = AliceMailbox.Frontier;
-
-    private static readonly ComStoreDetail[] ProfileStores =
+    private static SearchWorld WithAnArchiveTheIndexDoesNotHold(out Folder inbox, out Folder archive)
     {
-        new ComStoreDetail(IndexedStore, "store-alice", 0, true),
-        new ComStoreDetail(PstStore, "store-pst", 3, null),
-    };
+        SearchWorld world = OneDataFile(out inbox);
+        world.PutIndexed(inbox, "invoice of alice", Noon.AddDays(-2));
+        archive = world.DataFile(Archive, indexed: false).Holding(world, "Inbox", 3);
+        return world;
+    }
 
-    // ==================================================== the store the profile has
-
-    [Fact]
-    public void AStoreTheProfileHasAndTheIndexDoesNot_Searches_RatherThanFailing()
+    [Theory]
+    [InlineData("every mailbox")]
+    [InlineData("that mailbox")]
+    [InlineData("a folder of it")]
+    [InlineData("old mail alone")]
+    [InlineData("attachments alone")]
+    [InlineData("new mail cannot be read")]
+    public void EverySearchThatCoversIt_IsRefused_AndNamesIt(string what)
     {
-        // Probe 14 of the measured run, which used to be an outright failure. The index tier
-        // contributes nothing and the freshness sweep is the whole answer - which is a state
-        // this payload already knew how to describe, on the unscoped path, for this very store.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
+        SearchWorld world = WithAnArchiveTheIndexDoesNotHold(out _, out Folder archive);
+        SearchRequest request = Request(what == "that mailbox" ? archive.Mailbox.Id : null, what == "a folder of it" ? archive.Id : null);
+        request.BeforeUtc = what == "old mail alone" ? Noon.AddDays(-90) : null;
+        request.AttachmentHitsOnly = what == "attachments alone";
+        world.Before = (step, _) =>
+        {
+            if (step == "sweep" && what == "new mail cannot be read")
+            {
+                throw new TimeoutException("Outlook took too long.");
+            }
+        };
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(Request(PstStore));
+        SearchRefusal refusal = Refused(service, request).Refusal;
 
-        Assert.Single(outcome.Hits);
-        Assert.Equal("live", outcome.Hits[0].Source);
-        Assert.Equal(PstStore, outcome.Hits[0].Store);
+        Assert.Equal(("notInTheIndex", Archive, archive.Mailbox.Id), (refusal.Reason, refusal.Store, refusal.StoreId));
+        Assert.Null(refusal.AlsoNotComplete);
+
+        // The index is not asked either: it could only answer with another mailbox's mail.
+        Assert.Empty(world.Searched);
     }
 
     [Fact]
-    public void ThatSearch_ReportsTheHoleInFields_NotOnlyInProse()
+    public void TheMailboxBesideIt_AnswersByItself()
     {
-        // Every one of these already existed and already fired on the unscoped path. The fix
-        // is not to invent a report, it is to stop failing before reaching this one.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
+        SearchWorld world = WithAnArchiveTheIndexDoesNotHold(out Folder inbox, out _);
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(Request(PstStore));
+        SearchOutcome outcome = service.Search(Request(inbox.Mailbox.Id));
 
-        Assert.True(outcome.Degraded);
-        Assert.Equal(FreshMerge.FreshnessPartial, outcome.Freshness);
-        Assert.Contains(FreshMerge.GapNoIndexFrontier, outcome.Sweep!.CoverageGaps!);
-        Assert.True(outcome.Sweep.IndexFrontierMissing);
-        Assert.Equal(new[] { PstStore }, outcome.Sweep.StoresWithoutIndex);
-
-        // The one fact none of the above can state: the index tier did not RUN. rowsScanned 0
-        // alone reads as "a statement ran and matched nothing", which points an agent at "no
-        // such mail" when the mailbox was never searched.
-        Assert.True(outcome.Index!.StoreNotIndexed);
-        Assert.Equal(0, outcome.Index.RowsScanned);
-
-        // And the scope block says which shape resolved, so a folder-scoped call cannot claim
-        // a narrowing the index never performed.
-        Assert.Equal("store_not_indexed", outcome.Scope!.Shape);
+        Assert.Equal(new[] { ("invoice of alice", Alice, "index") }, outcome.Hits.Select(h => (h.Subject!, h.Store!, h.Source)));
+        Assert.Null(outcome.Advice);
+        Assert.Null(outcome.NotSearched);
     }
 
     [Fact]
-    public void ThatSearch_SaysFirstThatTheMailboxIsNotIndexed_AndWhatToDo()
+    public void AStoreTheProfileDoesNotHave_IsAnError_ThatNamesTheStoresOutlookHas_AsListFoldersDoes()
     {
-        // The full scan was the only way to search such a mailbox and is gone (question 260), so the answer
-        // may never read as "no such mail": the first line names the store, says what was read instead, and
-        // names the remedy.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
-
-        SearchOutcome outcome = service.Search(Request(PstStore));
-
-        string first = outcome.Advice![0];
-        Assert.StartsWith("NOT IN THE SEARCH INDEX - TELL THE USER:", first, StringComparison.Ordinal);
-        Assert.Contains(PstStore, first, StringComparison.Ordinal);
-        Assert.Contains(
-            "the last " + MailService.EmptyIndexSweepWindow.TotalDays.ToString(System.Globalization.CultureInfo.InvariantCulture) + " days",
-            first, StringComparison.Ordinal);
-        Assert.Contains("does NOT mean the mail does not exist", first, StringComparison.Ordinal);
-        Assert.Contains(MailService.IndexTheStoreRemedy, first, StringComparison.Ordinal);
-        Assert.DoesNotContain(outcome.Advice, a => a.Contains("exhaustive", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheIndexTierIsSkippedRatherThanWidened()
-    {
-        // THE WIDENING DECISION, pinned. The stand-in index answers EVERY search statement
-        // with a mail that lives in the OTHER store, so a scope quietly dropped to null would
-        // show up here as a hit from alice@example.com under store="Outlook Data File" - a
-        // wrong answer wearing the shape of a right one.
-        using MailService service = Service(AliceMailbox.NothingIndexed(searchRows: OneIndexedMailInAlicesStore()));
-
-        SearchOutcome outcome = service.Search(Request(PstStore));
-
-        Assert.DoesNotContain(outcome.Hits, h => h.Store == IndexedStore);
-        Assert.All(outcome.Hits, h => Assert.Equal("live", h.Source));
-        Assert.Equal(0, outcome.Index!.RowsScanned);
-        Assert.Null(outcome.Scope!.Widened);
-    }
-
-    [Fact]
-    public void AFolderInsideThatStore_IsStillSearchable_AndTheSweepIsWhatBoundsIt()
-    {
-        // Probe 16, which failed with the identical message. There is no index folder scope to
-        // build, so the folder bound lives entirely in the sweep - and the shape says so
-        // rather than reporting "folder", which would describe a narrowing that never happened.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
-        SearchRequest request = Request(PstStore);
-        request.FolderId = TestFolders.FolderId(PstStore, "Inbox");
-
-        SearchOutcome outcome = service.Search(request);
-
-        Assert.Single(outcome.Hits);
-        Assert.Equal("Inbox", outcome.Scope!.Folder);
-        Assert.Equal("store_not_indexed", outcome.Scope.Shape);
-        Assert.True(outcome.Index!.StoreNotIndexed);
-    }
-
-    [Fact]
-    public void AStoreMissingFromAnOtherwisePopulatedCatalog_BehavesTheSameWay()
-    {
-        // The second fixture the defect needed and nothing had: an index that knows about one
-        // store and not the other. It is the ordinary mixed profile - an indexed Exchange
-        // account plus a PST - and it is also the shape an indexed-but-small store takes when
-        // the unordered 2000-row discovery sample misses it.
-        using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
-
-        SearchOutcome outcome = service.Search(Request(PstStore));
-
-        Assert.Single(outcome.Hits);
-        Assert.True(outcome.Index!.StoreNotIndexed);
-        Assert.Equal(new[] { PstStore }, outcome.Sweep!.StoresWithoutIndex);
-    }
-
-    [Fact]
-    public void TheStoreTheIndexDoesKnow_IsUnaffected()
-    {
-        // The other half: this must not buy the unindexed store an answer by turning every
-        // search into a sweep. A catalogued store still queries the index tier and still
-        // reports itself live.
-        using MailService service = Service(AliceMailbox.OnlyAliceIndexed(searchRows: OneIndexedMailInAlicesStore()));
-
-        SearchOutcome outcome = service.Search(Request(IndexedStore));
-
-        Assert.Contains(outcome.Hits, h => h.Source == "index" && h.Store == IndexedStore);
-        Assert.Null(outcome.Index!.StoreNotIndexed);
-        Assert.Equal(1, outcome.Index.RowsScanned);
-        Assert.Null(outcome.Scope);
-        Assert.Null(outcome.Sweep!.StoresWithoutIndex);
-    }
-
-    // ================================================ the store that is nowhere at all
-
-    [Fact]
-    public void AStoreTheProfileDoesNotHave_IsStillRefused()
-    {
-        // Probe 15. It must stay an error - the caller asked for something that does not
-        // exist - and it must now be TELLABLE APART from probe 14, which no longer errors at
-        // all. That is the distinction, in the strongest form the payload has.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
-
-        ArgumentException error =
-            Assert.Throws<ArgumentException>(() => service.Search(Request("no-such-store-xyz")));
-
-        Assert.Contains("No store in this Outlook profile has the ID", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("was not found in the local index", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ThatRefusal_NamesTheStoresOutlookHas_NotTheIndexsEmptyCatalog()
-    {
-        // "Known stores: ." was the third defect: the list came from the index catalog, which
-        // on this profile is empty, so the message named nothing and sent the caller to
-        // list_accounts - which returns exactly the names that were missing here.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
-
-        ArgumentException error =
-            Assert.Throws<ArgumentException>(() => service.Search(Request("no-such-store-xyz")));
-
-        Assert.Contains(IndexedStore, error.Message, StringComparison.Ordinal);
-        Assert.Contains(PstStore, error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheRefusal_IsTheSameOneListFoldersUses()
-    {
-        // One shape for one mistake, across the tools that can make it (gap G1's precedent): an unknown
-        // store ID is refused by the one store resolver both share (MailService.PickStore), so the two
-        // messages cannot drift into two vocabularies for one error.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
+        // One shape for one mistake: an unknown store ID is refused by the one resolver both tools share.
+        SearchWorld world = WithAnArchiveTheIndexDoesNotHold(out _, out _);
+        using MailService service = world.Service();
         string unknown = TestFolders.StoreId("no-such-store-xyz");
 
-        ArgumentException bySearch = Assert.Throws<ArgumentException>(() => service.Search(Request("no-such-store-xyz")));
-        ArgumentException byListing = Assert.Throws<ArgumentException>(() => service.ListFolders(unknown));
+        ArgumentException error = Assert.Throws<ArgumentException>(() => service.Search(Request(unknown)));
 
-        Assert.Equal(byListing.Message, bySearch.Message);
-    }
-
-    [Fact]
-    public void WhenOutlookCannotBeReached_TheRefusalSaysTheTwoCasesCannotBeToldApart()
-    {
-        // The honest third answer. With no index scope AND no profile list there is no
-        // evidence either way, and picking one would let a wedged Outlook produce a confident
-        // "that store does not exist" about a store that is sitting right there.
-        using MailService service = new MailService(
-            new DeadGateway(), null, AliceMailbox.NothingIndexed());
-
-        ArgumentException error = Assert.Throws<ArgumentException>(() => service.Search(Request(PstStore)));
-
-        Assert.Contains("Outlook is not answering", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("No store in this Outlook profile has the ID", error.Message, StringComparison.Ordinal);
-    }
-
-    // =================================================================== fixtures
-
-    private static SearchRequest Request(string store)
-    {
-        return new SearchRequest { Query = "test", StoreId = TestFolders.StoreId(store), Top = 25, SnippetChars = 0 };
-    }
-
-    private static MailService Service(StubIndexClient index)
-    {
-        return new MailService(new DirectGateway(StandInSession.Create(ProfileStores, Sweep)), null, index);
-    }
-
-    /// <summary>
-    /// One indexed mail, in the store the caller did NOT ask for. Returned for every search
-    /// statement, so a scope that was dropped instead of honoured shows up as a hit.
-    /// </summary>
-    private static IReadOnlyList<IReadOnlyDictionary<string, object?>> OneIndexedMailInAlicesStore()
-    {
-        return new[]
-        {
-            (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["System.ItemUrl"] = IndexedPrefix + "/0/Inbox/item-1",
-                ["System.Kind"] = new[] { "email" },
-                ["System.Message.DateReceived"] = Frontier,
-                ["System.Subject"] = "a test mail in the OTHER store",
-                ["System.Size"] = 1000L,
-            },
-        };
-    }
-
-    /// <summary>
-    /// The sweep the COM tier would perform: the four arrival-path folders of the requested
-    /// store, one matching mail in the data file. Shaped exactly as
-    /// <c>OutlookComSession.SweepFoldersNewerThan</c> builds it, per-store counters included -
-    /// without those a store-scoped search reads its coverage as zero.
-    /// </summary>
-    private static ComSweepResult Sweep(string? onlyStore)
-    {
-        string store = onlyStore ?? PstStore;
-        return new ComSweepResult(
-            new[]
-            {
-                new ComMailBrief(
-                    entryId: "AA" + store.Length.ToString(CultureInfo.InvariantCulture),
-                    storeDisplayName: store,
-                    storeId: "store-pst",
-                    folderName: "Inbox",
-                    folderKind: "inbox",
-                    subject: "a test mail swept from " + store,
-                    senderName: "Bob",
-                    senderAddress: "bob@example.com",
-                    receivedTime: Frontier,
-                    isRead: true,
-                    hasAttachments: false,
-                    sizeBytes: 2048,
-                    body: "test body"),
-            },
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            sweptFolders: new[] { store + "/Inbox", store + "/Sent Items", store + "/Deleted Items", store + "/Junk Email" },
-            perStore: new[] { new ComStoreSweepCounters(store, foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0) });
+        Assert.Contains("No store in this Outlook profile has the ID", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Alice, error.Message, StringComparison.Ordinal);
+        Assert.Contains(Archive, error.Message, StringComparison.Ordinal);
+        Assert.Equal(Assert.Throws<ArgumentException>(() => service.ListFolders(unknown)).Message, error.Message);
+        Assert.Empty(world.Steps);
     }
 }

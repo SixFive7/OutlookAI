@@ -1,21 +1,20 @@
-using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Text.Json;
 
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
 
 using Xunit;
 
+using static OutlookAI.McpServer.Tests.SearchWorld;
+
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The freshness sweep's mail bodies are bounded at the COM layer, so an answer too big to
-/// send cannot be built in the first place - and every cut is reported.
+/// The mail bodies the check of new mail reads are bounded at the COM layer, so an answer too big to
+/// send cannot be built in the first place - and a cut never passes for "no match".
 /// <para>
 /// THE DEFECT. One <c>SweepFoldersNewerThan</c> answer is ONE frame with a hard 64 MB
 /// ceiling, <c>MailService</c> asks for it with <c>includeBodies: true</c>, and
@@ -31,31 +30,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <c>FreshMerge.MatchesWords</c> can run over mail newer than the index frontier - so
 /// cutting one is not like <c>read</c>'s windowing, which loses nothing because it pages. A
 /// cut here can make a search MISS a real match. That is why the cut is measured per item,
-/// why the payload reports the intersection that could actually have cost a hit, and why
-/// nothing in this file lets a cut body pass as a whole one.
-/// </para>
-/// <para>
-/// Driven through the real <see cref="MailService"/> against a stand-in Outlook session and a
-/// stand-in index client, on the model of <c>SearchCoverageClaimTests</c>. No mailbox and no
-/// Windows Search index are touched.
+/// why a search refuses for a cut mail that does not match and is not in the index yet
+/// (<see cref="SearchAnswerOrRefusalTests"/>), and why nothing in this file lets a cut body pass as a whole one.
 /// </para>
 /// </summary>
 public sealed class SweepBodyCapTests
 {
-    private const string Store = AliceMailbox.Store;
-
-    private const string OtherStore = "Archive Old.pst";
-
-    private const string StorePrefix = AliceMailbox.StorePrefix;
-
-    private static readonly DateTime Frontier = AliceMailbox.Frontier;
-
-    private static readonly ComStoreDetail[] ProfileStores =
-    {
-        new ComStoreDetail(Store, "store-alice", 0, true),
-        new ComStoreDetail(OtherStore, "store-archive", null, false),
-    };
-
     // ============================================================ the bound itself
 
     [Fact]
@@ -182,178 +162,45 @@ public sealed class SweepBodyCapTests
         Assert.Equal(ComHostProtocol.MaxFrameBytes, OutlookComSession.SweepBodyBytesBudget * 2);
     }
 
-    // ================================================== what the payload says when it bites
+    // ================================================== what a cut costs a search
 
-    [Fact]
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void ACutBodyOnAnItemThatDidNotMatch_RaisesTheCode_AndDegradesTheAnswer()
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACutBody_LeavesNoDoubt_WhereNoWordsAreLookedForInIt(bool subjectOnly)
     {
-        // THE CASE THAT MATTERS. The item was swept, its body was cut, and it then failed the
-        // term match - so a term living past the cut would have been missed and this may be a
-        // hit the answer does not contain.
-        using MailService service = Service(_ => SweepOf(Mail("AA1", body: "nothing relevant here", cut: true)));
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a very long newsletter", cut: true, attachments: true);
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(Request("needle"));
+        SearchOutcome outcome = service.Search(
+            subjectOnly ? new SearchRequest { Query = Word, SearchIn = SearchIn.SubjectOnly } : new SearchRequest { From = "bob@example.com" });
 
+        Assert.Equal(!subjectOnly, Subjects(outcome).Contains("a very long newsletter"));
         Assert.Equal(1, outcome.Sweep!.ItemsBodyCapped);
-        Assert.Equal(1, outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Contains(FreshMerge.GapBodyCap, outcome.Sweep.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, outcome.Freshness);
-        Assert.True(outcome.Degraded);
-        Assert.Contains(outcome.Advice!, a => a.Contains("MAY be hits", StringComparison.Ordinal));
+
+        // Nor is there a word to say about the text of its attachments.
+        Assert.Null(outcome.Advice);
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void TheAdvice_QuotesTheCapAndBothCounts_RatherThanRestatingThem()
+    public void AnotherMailboxesCutMail_IsNoDoubtForThisOne()
     {
-        using MailService service = Service(_ => SweepOf(
-            Mail("AA1", body: "nothing relevant here", cut: true),
-            Mail("AA2", body: "needle is right here", cut: true)));
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "invoice of today");
+        Folder other = world.DataFile("Archive").Holding(world, "Inbox", 1);
+        world.Put(other, "a very long newsletter", cut: true);
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(Request("needle"));
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("newMailNotRead", "Archive"), (refusal.Reason, refusal.Store));
 
-        string line = Assert.Single(outcome.Advice!, a => a.Contains("MAY be hits", StringComparison.Ordinal));
-        Assert.Contains(
-            OutlookComSession.SweepBodyCharsCap.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            line,
-            StringComparison.Ordinal);
-
-        // Two cut, one of them unmatched - and the sentence says both, because "some bodies
-        // were cut" and "one of them might have been a hit" are different sizes of problem.
-        Assert.Equal(2, outcome.Sweep!.ItemsBodyCapped);
-        Assert.Equal(1, outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Contains("of 2 just-arrived item(s)", line, StringComparison.Ordinal);
-        Assert.Contains("1 of them did not match", line, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ACutBodyOnAnItemThatMatchedAnyway_IsReportedAsAFact_AndRaisesNothing()
-    {
-        // The cry-wolf guard. These bodies are never displayed, so a cut on an item that
-        // matched cost the answer nothing at all - and a code that fired here would blunt the
-        // one that fires when something really may be missing.
-        using MailService service = Service(_ => SweepOf(Mail("AA1", body: "the needle is here", cut: true)));
-
-        SearchOutcome outcome = service.Search(Request("needle"));
-
-        Assert.Equal(1, outcome.Sweep!.ItemsBodyCapped);
-        Assert.Null(outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Null(outcome.Sweep.CoverageGaps);
-        Assert.Equal(FreshMerge.FreshnessLive, outcome.Freshness);
-        Assert.Null(outcome.Degraded);
-        Assert.DoesNotContain(outcome.Advice ?? Array.Empty<string>(), a => a.Contains("MAY be hits", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ASubjectOnlySearch_NeverRaisesIt_BecauseTheBodyIsNeverConsulted()
-    {
-        using MailService service = Service(_ => SweepOf(Mail("AA1", body: "nothing relevant here", cut: true)));
-
-        SearchOutcome outcome = service.Search(Request("needle", searchIn: SearchIn.SubjectOnly));
-
-        Assert.Equal(1, outcome.Sweep!.ItemsBodyCapped);
-        Assert.Null(outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Null(outcome.Sweep.CoverageGaps);
-        Assert.Equal(FreshMerge.FreshnessLive, outcome.Freshness);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ATermLessSearch_NeverRaisesIt_BecauseEveryItemMatches()
-    {
-        using MailService service = Service(_ => SweepOf(Mail("AA1", body: "anything", cut: true)));
-
-        SearchOutcome outcome = service.Search(Request(query: null, from: "bob@example.com"));
-
-        Assert.Equal(1, outcome.Sweep!.ItemsBodyCapped);
-        Assert.Null(outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Null(outcome.Sweep.CoverageGaps);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnUncutSweep_CarriesNeitherFieldAtAll()
-    {
-        using MailService service = Service(_ => SweepOf(Mail("AA1", body: "the needle is here")));
-
-        SearchOutcome outcome = service.Search(Request("needle"));
-
-        Assert.Null(outcome.Sweep!.ItemsBodyCapped);
-        Assert.Null(outcome.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Null(outcome.Sweep.BodyBudgetExhausted);
-    }
-
-    // ========================================================= which bound, and whose store
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustedBudget_ChangesTheRemedyTheAdviceGives()
-    {
-        // A per-item cut points at ONE enormous mail and read pages the whole of it; an
-        // exhausted budget points at the sweep's own breadth and is answered by narrowing it.
-        using MailService budgetService = Service(
-            _ => SweepOf(new[] { Mail("AA1", body: "nothing relevant", cut: true) }, budgetExhausted: true));
-        using MailService itemService = Service(
-            _ => SweepOf(new[] { Mail("AA1", body: "nothing relevant", cut: true) }, budgetExhausted: false));
-
-        SearchOutcome budget = budgetService.Search(Request("needle"));
-        SearchOutcome perItem = itemService.Search(Request("needle"));
-
-        Assert.True(budget.Sweep!.BodyBudgetExhausted);
-        Assert.Contains(budget.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
-
-        Assert.Null(perItem.Sweep!.BodyBudgetExhausted);
-        Assert.Contains(perItem.Advice!, a => a.Contains("body_offset", StringComparison.Ordinal));
-        Assert.DoesNotContain(perItem.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustedBudget_IsNotReportedToAScopeThatLostNothingByIt()
-    {
-        // The budget belongs to the FRAME, which spans every store the sweep visited, so a
-        // store-scoped answer that lost nothing must not import another account's condition -
-        // the cross-store leak the per-store counters exist to prevent.
-        using MailService service = Service(
-            _ => SweepOf(
-                new[] { Mail("AA1", body: "the needle is here"), Mail("ZZ1", store: OtherStore, body: "x", cut: true) },
-                budgetExhausted: true));
-
-        SearchOutcome outcome = service.Search(Request("needle", store: Store));
-
-        Assert.Null(outcome.Sweep!.ItemsBodyCapped);
-        Assert.Null(outcome.Sweep.BodyBudgetExhausted);
-        Assert.Null(outcome.Sweep.CoverageGaps);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnotherStoresCutBody_IsNeverCountedInThisStoresAnswer()
-    {
-        // Counted inside the store filter, so a cached all-stores sweep serving a
-        // store-scoped request reports this store's cuts and not the sweep's total.
-        using MailService service = Service(
-            _ => SweepOf(
-                Mail("AA1", body: "the needle is here"),
-                Mail("ZZ1", store: OtherStore, body: "nothing relevant", cut: true)));
-
-        SearchOutcome scoped = service.Search(Request("needle", store: Store));
-        Assert.Null(scoped.Sweep!.ItemsBodyCapped);
-        Assert.Null(scoped.Sweep.CoverageGaps);
-
-        // Unscoped, the same sweep does report it - the loss is real, it just belongs to the
-        // other store.
-        using MailService unscoped = Service(
-            _ => SweepOf(
-                Mail("AA1", body: "the needle is here"),
-                Mail("ZZ1", store: OtherStore, body: "nothing relevant", cut: true)));
-        SearchOutcome all = unscoped.Search(Request("needle"));
-        Assert.Equal(1, all.Sweep!.ItemsBodyCapped);
-        Assert.Equal(1, all.Sweep.ItemsBodyCappedUnmatched);
-        Assert.Contains(FreshMerge.GapBodyCap, all.Sweep.CoverageGaps!);
+        // The one check of every mailbox serves this search too, and the cut mail in it is not this mailbox's.
+        SearchOutcome outcome = service.Search(Request(inbox.Mailbox.Id));
+        Assert.Equal((true, null), (outcome.Sweep!.Cached, outcome.Sweep.ItemsBodyCapped));
+        Assert.Equal(new[] { "invoice of today" }, Subjects(outcome));
     }
 
     // ============================================================== the body cache
@@ -368,12 +215,11 @@ public sealed class SweepBodyCapTests
         // this pins the behaviour rather than the structure, because that is what a future
         // refactor would break.
         const string Whole = "the needle is in the part that was cut";
-        using MailService service = Service(
-            _ => SweepOf(Mail("AA1", body: "the needle is in the p", cut: true)),
-            entryId => Detail(entryId, Whole));
-
-        SearchOutcome outcome = service.Search(Request("needle"));
-        HitSummary hit = Assert.Single(outcome.Hits);
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "invoice with a long text", body: "the needle is in the p", cut: true);
+        world.Opened = mail => Detail(mail, inbox, Whole);
+        using MailService service = world.Service();
+        HitSummary hit = Assert.Single(service.Search(Request()).Hits);
 
         // THE CONTINUATION READ FIRST, and the order is the whole test. An offset-0 read
         // always goes to Outlook and refreshes the cache, so it would paper over a truncated
@@ -400,16 +246,16 @@ public sealed class SweepBodyCapTests
         // Decided 2026-11-18 (option (a)): read printed Outlook's own FolderPath - the store's name, backslashes and
         // Outlook's escapes - where every other tool prints the folder's names joined by '/'. The store and its
         // storeId are beside it already.
-        const string Whole = "the needle";
-        using MailService service = Service(
-            _ => SweepOf(Mail("AA1", body: Whole)),
-            entryId => Detail(entryId, Whole, "\\\\" + Store + "\\Inbox\\Projects\\a%2Fb 50%25"));
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "invoice of today");
+        world.Opened = mail => Detail(mail, inbox, "text", "\\\\" + inbox.Mailbox.Name + "\\Inbox\\Projects\\a%2Fb 50%25");
+        using MailService service = world.Service();
 
-        HitSummary hit = Assert.Single(service.Search(Request("needle")).Hits);
+        HitSummary hit = Assert.Single(service.Search(Request()).Hits);
         ReadOutcome read = service.Read(hit.Id!);
 
         Assert.Equal("Inbox/Projects/a/b 50%", read.Folder);
-        Assert.Equal(Store, read.Store);
+        Assert.Equal(inbox.Mailbox.Name, read.Store);
     }
 
     [Fact]
@@ -420,16 +266,18 @@ public sealed class SweepBodyCapTests
         // the conversation walk printed only its folder's own name - "Projects" for mail an
         // index hit shows as "Inbox/Projects". The producer hands up the path its walk knows (or read's
         // reading of Outlook's FolderPath); a hit shows the folder's own name only when no path came with it.
-        ComMailBrief withPath = new ComMailBrief(
-            "AA1", Store, "store-alice", "a/b 50%", null, "a filed mail", "Bob", "bob@example.com", Frontier, true, false,
-            2048, "the needle", folderEntryId: null, folderPath: "Inbox/Projects/a/b 50%");
-        ComMailBrief withoutPath = Mail("AA2", body: "the needle");
-        using MailService service = Service(_ => SweepOf(withPath, withoutPath));
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder projects = inbox.Mailbox.Holding(world, "Inbox/Projects/50% off", 0);
+        Folder unknown = inbox.Mailbox.Holding(world, "Inbox/Projects/Somewhere", 0);
+        unknown.PathUnknown = true;
+        world.Put(projects, "invoice that was filed");
+        world.Put(unknown, "invoice that is somewhere");
+        using MailService service = world.Service();
 
-        IReadOnlyList<HitSummary> hits = service.Search(Request("needle")).Hits;
+        IReadOnlyList<HitSummary> hits = service.Search(Request(folderId: inbox.Id)).Hits;
 
-        Assert.Equal("Inbox/Projects/a/b 50%", Assert.Single(hits, h => h.Subject == "a filed mail").Folder);
-        Assert.Equal("Inbox", Assert.Single(hits, h => h.Subject == "a test mail").Folder);
+        Assert.Equal("Inbox/Projects/50% off", Assert.Single(hits, h => h.Subject == "invoice that was filed").Folder);
+        Assert.Equal("Somewhere", Assert.Single(hits, h => h.Subject == "invoice that is somewhere").Folder);
         Assert.All(hits, h => Assert.Equal("live", h.Source));
     }
 
@@ -447,116 +295,27 @@ public sealed class SweepBodyCapTests
 
     // ===================================================================== fixtures
 
-    private static SearchRequest Request(
-        string? query = "needle",
-        string? store = null,
-        string? from = null,
-        SearchIn searchIn = SearchInValues.Default)
-    {
-        return new SearchRequest
-        {
-            Query = query,
-            SearchIn = searchIn,
-            StoreId = store == null ? null : TestFolders.StoreId(store),
-            From = from,
-            Top = 25,
-            SnippetChars = 0,
-        };
-    }
-
-    private static ComSweepResult SweepOf(params ComMailBrief[] items)
-    {
-        return SweepOf(items, budgetExhausted: false);
-    }
-
-    private static ComSweepResult SweepOf(ComMailBrief[] items, bool budgetExhausted)
-    {
-        int cut = 0;
-        foreach (ComMailBrief item in items)
-        {
-            if (item.BodyTruncated == true)
-            {
-                cut++;
-            }
-        }
-
-        return new ComSweepResult(
-            items,
-            foldersSwept: 8,
-            foldersSkipped: 0,
-            sweptFolders: new[] { Store + "/Inbox", OtherStore + "/Inbox" },
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(Store, 4, 0, 0, 0),
-                new ComStoreSweepCounters(OtherStore, 4, 0, 0, 0),
-            },
-            bodiesTruncated: cut,
-            bodyBudgetExhausted: budgetExhausted);
-    }
-
-    private static ComMailBrief Mail(string entryId, string? body = null, bool cut = false, string store = Store)
-    {
-        return new ComMailBrief(
-            entryId: entryId,
-            storeDisplayName: store,
-            storeId: store == Store ? "store-alice" : "store-archive",
-            folderName: "Inbox",
-            folderKind: "inbox",
-            subject: "a test mail",
-            senderName: "Bob",
-            senderAddress: "bob@example.com",
-            receivedTime: Frontier,
-            isRead: true,
-            hasAttachments: false,
-            sizeBytes: 2048,
-            body: body,
-            messageClass: null,
-            bodyTruncated: cut ? true : (bool?)null);
-    }
-
-    private static ComItemDetail Detail(string entryId, string body, string? folderPath = null)
+    private static ComItemDetail Detail(Mail mail, Folder folder, string body, string? folderPath = null)
     {
         return new ComItemDetail(
-            entryId: entryId,
-            storeDisplayName: Store,
-            folderPath: folderPath ?? "\\\\" + Store + "\\Inbox",
+            entryId: mail.EntryId,
+            storeDisplayName: folder.Mailbox.Name,
+            folderPath: folderPath ?? "\\\\" + folder.Mailbox.Name + "\\" + folder.Path,
             itemClass: 43,
-            subject: "a test mail",
+            subject: mail.Subject,
             senderName: "Bob",
             senderAddress: "bob@example.com",
-            receivedTime: Frontier,
-            sentTime: Frontier,
+            receivedTime: mail.ReceivedUtc,
+            sentTime: mail.ReceivedUtc,
             recipients: Array.Empty<ComRecipientInfo>(),
             body: body,
             bodyTotalChars: body.Length,
             bodyOrigin: "text",
             attachments: Array.Empty<ComAttachmentInfo>(),
-            sizeBytes: 2048,
+            sizeBytes: mail.Size,
             isRead: true,
             conversationId: null,
             internetMessageId: null,
             headers: null);
-    }
-
-    private static MailService Service(
-        Func<string?, ComSweepResult> sweep,
-        Func<string, ComItemDetail>? read = null)
-    {
-        return new MailService(
-            new DirectGateway(StandInSession.Create(ProfileStores, sweep, read == null ? null
-                // Argument 0 is entryIdHex and argument 4 is the out error; see IOutlookSession.TryReadItem. The
-                // read always succeeds here - what this fixture exists to show is that the read goes to Outlook at
-                // all rather than being served the sweep's truncated copy.
-                : standIn => standIn.Answering(nameof(IOutlookSession.TryReadItem), args =>
-                {
-                    if (args != null && args.Length > 4)
-                    {
-                        args[4] = null;
-                    }
-
-                    return read((string)args![0]!);
-                }))),
-            null,
-            new StubIndexClient(new[] { StorePrefix }, Frontier, everyScope: true));
     }
 }
