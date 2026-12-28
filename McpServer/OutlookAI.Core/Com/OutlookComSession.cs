@@ -2256,11 +2256,6 @@ namespace OutlookAI.Core.Com
         /// seconds per search. These four cost 135 ms across all 5 stores (86 ms for
         /// the pre-fix Inbox+Sent pair).
         /// </para>
-        /// <para>
-        /// The set is identical for every store, which is what lets a cached all-stores
-        /// sweep serve a store-scoped request (SweepCache): both cover the same folders
-        /// per store.
-        /// </para>
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {
@@ -2306,7 +2301,7 @@ namespace OutlookAI.Core.Com
         /// Wall-clock budget for a folder-scoped sweep's subtree walk, evaluated PER
         /// FOLDER: a folder that yields no rows never
         /// reaches an inner loop, so folder-level checking is the only thing that bounds
-        /// a wide low-yield subtree.
+        /// a wide low-yield subtree. And between two mails (<see cref="SweepTally.IsTimeUp"/>), for a folder with many.
         /// <para>
         /// 2 s is deliberately far above any healthy sweep and small, because this walk runs
         /// INLINE on every folder-scoped search. Measured: a folder walk costs
@@ -2693,12 +2688,12 @@ namespace OutlookAI.Core.Com
         /// <paramref name="perFolderCap"/> per folder.
         /// <para>
         /// Scope follows the SEARCH scope (soak fix 13): with
-        /// <paramref name="folderPath"/> set (which requires
-        /// <paramref name="onlyStoreDisplayName"/>) the sweep covers exactly that folder
+        /// <paramref name="folderEntryId"/> set the sweep covers exactly that folder
         /// AND its subfolders - the index tier's SCOPE= predicate is recursive, so the
         /// sweep must be too or a folder-scoped search would keep missing fresh mail.
-        /// Without a folder path it covers <see cref="DefaultSweepFolderKinds"/> in every
-        /// store (or in the named store).
+        /// Without a folder it covers <see cref="DefaultSweepFolderKinds"/> in every
+        /// store, or in the one of <paramref name="onlyStore"/>. A store is always meant by its
+        /// entry id: two can carry one name, and the other one's mail is no answer.
         /// </para>
         /// <para>
         /// Never throws for a missing folder/store: an unresolvable scope is reported as
@@ -2719,16 +2714,14 @@ namespace OutlookAI.Core.Com
         /// is a property of ONE store's ingestion - measured 2026-08-18, three stores on this
         /// profile spanned 45.4 hours of frontier - so a single profile-wide start swept a
         /// lagging store back only as far as the busiest store's clock and left the rest of
-        /// its gap in neither tier. Matching is case-insensitive on the display name, which
-        /// is how the caller names a store everywhere else.
+        /// its gap in neither tier. The key is the store's entry id.
         /// </para>
         /// </summary>
         public ComSweepResult SweepFoldersNewerThan(
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
-            string? onlyStoreDisplayName,
-            IReadOnlyList<string>? folderPath = null,
+            SweptStore? onlyStore,
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
@@ -2738,13 +2731,6 @@ namespace OutlookAI.Core.Com
             if (perFolderCap < 1)
             {
                 throw new ArgumentOutOfRangeException(nameof(perFolderCap));
-            }
-
-            if (folderPath != null && folderPath.Count > 0 && onlyStoreDisplayName == null)
-            {
-                throw new ArgumentException(
-                    "A folder-scoped sweep needs the store the folder lives in.",
-                    nameof(onlyStoreDisplayName));
             }
 
             IReadOnlyDictionary<string, DateTime> windows = NormalizeSweepWindows(perStoreSinceUtc);
@@ -2765,45 +2751,26 @@ namespace OutlookAI.Core.Com
                 if (!string.IsNullOrEmpty(folderEntryId))
                 {
                     // The folder by its ID (Q131-Q136): opened by entry id, its store read off the
-                    // folder itself - never looked up by a name two stores may share.
-                    string scopedStore = SweepScopedFolderById(
-                        ns, folderEntryId!, onlyStoreDisplayName, windows, sinceUtc, perFolderCap, includeBodies,
+                    // folder itself. It stands in ONE store, so the whole tally is that store's. Reported
+                    // per store anyway: the caller then has one rule for reading counters, instead of one
+                    // rule per sweep shape.
+                    StoreSweepBucket only = SweepScopedFolderById(
+                        ns, folderEntryId!, windows, sinceUtc, perFolderCap, includeBodies,
                         includeSubfolders, items, sweptFolders, ref skipped, tally);
+                    only.Swept = sweptFolders.Count;
+                    only.Skipped = skipped;
+                    only.Failed = tally.Failed;
+                    only.RowsUnreadable = tally.RowsUnreadable;
+                    only.SweptFolders.AddRange(sweptFolders);
+                    only.ItemCapped.AddRange(tally.ItemCapped);
+                    only.ItemCappedUnsorted.AddRange(tally.ItemCappedUnsorted);
                     return BuildSweepResult(
                         tally,
                         items,
                         sweptFolders,
                         foldersSkipped: skipped,
                         foldersAbsent: 0,
-                        perStore: new[]
-                        {
-                            new ComStoreSweepCounters(
-                                scopedStore, sweptFolders.Count, skipped, tally.Failed, 0, tally.RowsUnreadable),
-                        });
-                }
-
-                if (folderPath != null && folderPath.Count > 0)
-                {
-                    SweepScopedFolder(
-                        ns, onlyStoreDisplayName!, folderPath,
-                        WindowFor(windows, onlyStoreDisplayName!, sinceUtc), perFolderCap, includeBodies,
-                        includeSubfolders, items, sweptFolders, ref skipped, tally);
-
-                    // A folder-scoped sweep covers ONE store, so the whole tally is that
-                    // store's. Reported per store anyway: the caller then has one rule for
-                    // reading counters, instead of one rule per sweep shape.
-                    return BuildSweepResult(
-                        tally,
-                        items,
-                        sweptFolders,
-                        foldersSkipped: skipped,
-                        foldersAbsent: 0,
-                        perStore: new[]
-                        {
-                            new ComStoreSweepCounters(
-                                onlyStoreDisplayName!, sweptFolders.Count, skipped, tally.Failed, 0,
-                                tally.RowsUnreadable),
-                        });
+                        perStore: new[] { only.ToCounters() });
                 }
 
                 // The counters, attributed to the store they happened in. The scalar
@@ -2844,11 +2811,11 @@ namespace OutlookAI.Core.Com
                             // Question 243: a store that will not open used to throw out of this loop and fail
                             // every unscoped search. Its mail is not swept, and that is a hole: its default folders
                             // count as skipped, in a bucket under its label, and the answer says which store and
-                            // why. A SCOPED sweep leaves it alone, as it leaves an unnamed store: it can be neither
-                            // matched against the requested store nor ruled out.
-                            if (onlyStoreDisplayName == null)
+                            // why. A SCOPED sweep leaves it alone: it can be neither matched against the requested
+                            // store nor ruled out.
+                            if (onlyStore == null)
                             {
-                                StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName);
+                                StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName, entry.StoreId);
                                 unopened.Skipped = DefaultSweepFolders.Length;
                                 skipped += DefaultSweepFolders.Length;
                                 buckets.Add(unopened);
@@ -2873,16 +2840,12 @@ namespace OutlookAI.Core.Com
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
-                        if (onlyStoreDisplayName != null
-                            && (nameUnreadable
-                                || !string.Equals(storeName, onlyStoreDisplayName, StringComparison.OrdinalIgnoreCase)))
+                        if (onlyStore != null && !onlyStore.Is(storeId))
                         {
-                            // A store that will not say its name can be neither matched
-                            // against the requested one nor ruled out of it, so a SCOPED
-                            // sweep leaves it alone - sweeping it would answer a
-                            // store-scoped search with another store's mail. It is not
-                            // counted as this store's skip either: the requested store's
-                            // own coverage is untouched by it.
+                            // Another store, whatever its name. One that will not say its id can be neither
+                            // matched nor ruled out, and sweeping it would answer a store-scoped search with
+                            // another store's mail. It is not counted as this store's skip either: the
+                            // requested store's own coverage is untouched by it.
                             continue;
                         }
 
@@ -2891,7 +2854,7 @@ namespace OutlookAI.Core.Com
                             storesUnnamed++;
                         }
 
-                        StoreSweepBucket bucket = new StoreSweepBucket(storeName);
+                        StoreSweepBucket bucket = new StoreSweepBucket(storeName, storeId);
                         buckets.Add(bucket);
 
                         // One per store, so its ExchangeStoreType is read once. It
@@ -2945,7 +2908,7 @@ namespace OutlookAI.Core.Com
                                 SweepOutcome outcome = SweepFolder(
                                     ns, folder!, storeName, storeId, folderKind,
                                     defaultFolderPath.Length == 0 ? null : defaultFolderPath,
-                                    WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
+                                    WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
                                     tally,
                                     out int rowsUnreadable,
                                     out bool sortApplied,
@@ -2971,10 +2934,12 @@ namespace OutlookAI.Core.Com
                                 }
 
                                 sweptFolders.Add(label);
+                                bucket.SweptFolders.Add(label);
                                 bucket.Swept++;
                                 if (outcome == SweepOutcome.ItemCapped)
                                 {
                                     tally.ItemCapped.Add(label);
+                                    bucket.ItemCapped.Add(label);
                                     if (!sortApplied)
                                     {
                                         // Only where BOTH happened: an unsorted folder
@@ -2982,6 +2947,7 @@ namespace OutlookAI.Core.Com
                                         // sorted folder that hit it lost its oldest end,
                                         // which is exactly what the advice already says.
                                         tally.ItemCappedUnsorted.Add(label);
+                                        bucket.ItemCappedUnsorted.Add(label);
                                     }
                                 }
                             }
@@ -3006,21 +2972,13 @@ namespace OutlookAI.Core.Com
                     Release(stores);
                 }
 
-                List<ComStoreSweepCounters> perStore = new List<ComStoreSweepCounters>(buckets.Count);
-                foreach (StoreSweepBucket bucket in buckets)
-                {
-                    perStore.Add(new ComStoreSweepCounters(
-                        bucket.StoreDisplayName, bucket.Swept, bucket.Skipped, bucket.Failed, bucket.Absent,
-                        bucket.RowsUnreadable));
-                }
-
                 return BuildSweepResult(
                     tally,
                     items,
                     sweptFolders,
                     foldersSkipped: skipped,
                     foldersAbsent: absent,
-                    perStore: perStore,
+                    perStore: buckets.Select(b => b.ToCounters()).ToList(),
                     storesUnnamed: storesUnnamed,
                     storesUnopened: storesUnopened);
             });
@@ -3081,15 +3039,15 @@ namespace OutlookAI.Core.Com
                 tally.BodyBudgetExhausted,
                 tally.SweepBudgetExpired,
                 tally.SortRefused,
-                storesUnopened);
+                storesUnopened,
+                tally.StoppedInTime);
         }
 
         /// <summary>
-        /// The per-store sweep windows, re-keyed case-insensitively. The map arrives over a
-        /// JSON boundary, so it comes back with an ORDINAL comparer whatever the sender used,
-        /// and store display names are compared case-insensitively everywhere else in this
-        /// server - an "Archive.PST" window that silently failed to match store "Archive.pst"
-        /// would hand that store the fallback window with nothing saying so.
+        /// The per-store sweep windows, by the stores' entry ids, re-keyed case-insensitively. The map
+        /// arrives over a JSON boundary, so it comes back with an ORDINAL comparer whatever the sender
+        /// used, and ids are compared case-insensitively everywhere else in this server - a window that
+        /// silently failed to match its store would hand that store the fallback with nothing saying so.
         /// <para>
         /// A duplicate that differs only in case keeps the EARLIER start. Two spellings of one
         /// store cannot both be right and the wider window is the one that cannot hide mail.
@@ -3134,14 +3092,14 @@ namespace OutlookAI.Core.Com
         /// a mailbox.
         /// </summary>
         public static DateTime WindowFor(
-            IReadOnlyDictionary<string, DateTime> windows, string storeDisplayName, DateTime fallbackUtc)
+            IReadOnlyDictionary<string, DateTime> windows, string storeEntryId, DateTime fallbackUtc)
         {
             if (windows == null)
             {
                 throw new ArgumentNullException(nameof(windows));
             }
 
-            return storeDisplayName != null && windows.TryGetValue(storeDisplayName, out DateTime since)
+            return storeEntryId != null && windows.TryGetValue(storeEntryId, out DateTime since)
                 ? since
                 : fallbackUtc;
         }
@@ -3156,12 +3114,21 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private sealed class StoreSweepBucket
         {
-            internal StoreSweepBucket(string storeDisplayName)
+            internal StoreSweepBucket(string storeDisplayName, string storeEntryId)
             {
                 StoreDisplayName = storeDisplayName;
+                StoreEntryId = storeEntryId;
             }
 
             internal string StoreDisplayName { get; }
+
+            internal string StoreEntryId { get; }
+
+            internal List<string> SweptFolders { get; } = new List<string>();
+
+            internal List<string> ItemCapped { get; } = new List<string>();
+
+            internal List<string> ItemCappedUnsorted { get; } = new List<string>();
 
             internal int Swept { get; set; }
 
@@ -3172,6 +3139,12 @@ namespace OutlookAI.Core.Com
             internal int Absent { get; set; }
 
             internal int RowsUnreadable { get; set; }
+
+            internal ComStoreSweepCounters ToCounters()
+            {
+                return new ComStoreSweepCounters(
+                    StoreDisplayName, Swept, Skipped, Failed, Absent, RowsUnreadable, StoreEntryId, SweptFolders, ItemCapped, ItemCappedUnsorted);
+            }
         }
 
         /// <summary>
@@ -3230,6 +3203,32 @@ namespace OutlookAI.Core.Com
                 }
 
                 SweepBudgetExpired = true;
+                return true;
+            }
+
+            /// <summary>The clock of a folder-scoped walk, which has less time than the whole sweep; null in a sweep of whole mailboxes.</summary>
+            internal Stopwatch? WalkClock { get; set; }
+
+            /// <summary>The folders whose reading stopped between two mails because the time was up, by entry id.</summary>
+            internal List<string> StoppedInTime { get; } = new List<string>();
+
+            /// <summary>
+            /// Whether the time is up, asked between two mails as well as between folders: every mail takes some tens of
+            /// milliseconds and one to many people half a second, so one folder can take many times what a walk may.
+            /// </summary>
+            internal bool IsTimeUp()
+            {
+                if (CheckSweepDeadline())
+                {
+                    return true;
+                }
+
+                if (WalkClock == null || DecideSweepWalk(0, 0, WalkClock.Elapsed) != SweepWalkVerdict.TimeBudget)
+                {
+                    return false;
+                }
+
+                TimeBudgetExceeded = true;
                 return true;
             }
 
@@ -3338,6 +3337,7 @@ namespace OutlookAI.Core.Com
             {
                 _tally = tally;
                 _clock = Stopwatch.StartNew();
+                tally.WalkClock = _clock;
             }
 
             /// <summary>Folders REACHED so far - mail, non-mail and unreadable alike.</summary>
@@ -3405,87 +3405,24 @@ namespace OutlookAI.Core.Com
 
             /// <summary>The folder's table could not be read - no coverage at all.</summary>
             Failed = 2,
+
+            /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedInTime"/>).</summary>
+            OutOfTime = 3,
         }
 
         /// <summary>
-        /// STA-side folder-scoped sweep: walks to the requested folder and sweeps it,
-        /// plus its subfolders when <paramref name="includeSubfolders"/> is set (bounded
-        /// by <see cref="MaxScopedSweepFolders"/> visits, <see cref="FolderWalkDepthGuard"/>
-        /// levels and <see cref="ScopedSweepTimeBudgetMs"/> of wall clock - see
-        /// <see cref="DecideSweepWalk"/>). Only
-        /// mail folders (DefaultItemType 0) are swept, but non-mail folders still get
-        /// their subtrees visited, which is precisely why the walk is bounded by folders
-        /// VISITED rather than by folders swept.
+        /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when
+        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits,
+        /// <see cref="FolderWalkDepthGuard"/> levels and <see cref="ScopedSweepTimeBudgetMs"/> of wall clock - see
+        /// <see cref="DecideSweepWalk"/>). Only mail folders (DefaultItemType 0) are swept, but non-mail folders
+        /// still get their subtrees visited, which is precisely why the walk is bounded by folders VISITED rather
+        /// than by folders swept. The store - its name for showing, its id for the counters and for re-opening
+        /// the hits - is read off the folder. A folder that will not open is one skipped folder.
+        /// Returns the store's counters, still to be filled in.
         /// </summary>
-        private void SweepScopedFolder(
-            dynamic ns,
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            DateTime sinceUtc,
-            int perFolderCap,
-            bool includeBodies,
-            bool includeSubfolders,
-            List<ComMailBrief> items,
-            List<string> sweptFolders,
-            ref int skipped,
-            SweepTally tally)
-        {
-            string? storeId = null;
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
-            if (store != null)
-            {
-                try
-                {
-                    storeId = (string)store.StoreID;
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(store);
-                }
-            }
-
-            if (storeId == null)
-            {
-                skipped++;
-                return;
-            }
-
-            object? root = WalkToFolder(storeDisplayName, folderPath, out string? walkError);
-            if (root == null)
-            {
-                // Folder gone/renamed: the index tier still answers, so this degrades to
-                // "one folder could not be swept" rather than failing the search.
-                skipped++;
-                return;
-            }
-
-            try
-            {
-                SweepFolderTree(
-                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath), string.Join("/", folderPath),
-                    sinceUtc, perFolderCap, includeBodies, includeSubfolders,
-                    0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
-                    items, sweptFolders, ref skipped, tally);
-            }
-            finally
-            {
-                Release(root);
-            }
-        }
-
-        /// <summary>
-        /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when asked. The
-        /// store - its name for the counters, its id for re-opening the hits - is read off the folder. A
-        /// folder that will not open is one skipped folder, exactly as a path that did not resolve was.
-        /// Returns the store's display name (the hint when the folder would not open).
-        /// </summary>
-        private string SweepScopedFolderById(
+        private StoreSweepBucket SweepScopedFolderById(
             dynamic ns,
             string folderEntryId,
-            string? storeNameHint,
             IReadOnlyDictionary<string, DateTime> windows,
             DateTime sinceUtc,
             int perFolderCap,
@@ -3500,7 +3437,7 @@ namespace OutlookAI.Core.Com
             if (folder == null)
             {
                 skipped++;
-                return storeNameHint ?? string.Empty;
+                return new StoreSweepBucket(string.Empty, string.Empty);
             }
 
             object? store = null;
@@ -3509,9 +3446,7 @@ namespace OutlookAI.Core.Com
                 object opened = folder;
                 store = ((dynamic)opened).Store;
                 object storeObject = store!;
-                // The caller's name for the store when it gave one - the name its search filters and counts
-                // under, which the index may spell differently (an ANSI PST, a store named in the profile only).
-                string storeName = storeNameHint ?? TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
+                string storeName = TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
                 (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
@@ -3528,10 +3463,10 @@ namespace OutlookAI.Core.Com
                 // would print as a folder it is not.
                 SweepFolderTree(
                     ns, opened, storeName, storeId, string.Join("/", segments), complete ? string.Join("/", segments) : null,
-                    WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
+                    WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
-                return storeName;
+                return new StoreSweepBucket(storeName, storeId);
             }
             finally
             {
@@ -7751,7 +7686,10 @@ namespace OutlookAI.Core.Com
                         {
                         }
 
-                        infos.Add(new ComAttachmentInfo(i, fileName, size));
+                        string? shownAs = string.IsNullOrEmpty(fileName) && TryReadString(() => (string?)a.DisplayName, out string? shown)
+                            ? shown ?? string.Empty
+                            : null;
+                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs));
                         if (fileName == null && size == null)
                         {
                             unread++;
@@ -9147,7 +9085,8 @@ namespace OutlookAI.Core.Com
             string? wholeKind = IsReadWhole(folderKind) ? folderKind : null;
             if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
             {
-                return ReadWaitingMail(folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, out rowsUnreadable, out sortApplied);
+                return ReadWaitingMail(
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, tally, out rowsUnreadable, out sortApplied);
             }
 
             // Year-first UTC literal (DaslDateLiteral). This one is the dangerous one to get
@@ -9193,8 +9132,14 @@ namespace OutlookAI.Core.Com
                 }
 
                 int taken = 0;
+                int readBefore = results.Count;
                 while (!(bool)t.EndOfTable && taken < cap)
                 {
+                    if (taken > 0 && tally.IsTimeUp())
+                    {
+                        return StopInTime(results, readBefore, sortApplied, sweptFolderEntryId, tally);
+                    }
+
                     object? row = null;
                     object? member = null;
                     try
@@ -9259,6 +9204,22 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// Ends the reading of a folder whose time is up. Newest first, what was read is whole from the oldest of it on, as at the
+        /// cap. Some mails of an unsorted table say nothing about which are missing: that folder was not read.
+        /// </summary>
+        private static SweepOutcome StopInTime(List<ComMailBrief> results, int readBefore, bool sorted, string? folderEntryId, SweepTally tally)
+        {
+            if (sorted && folderEntryId != null)
+            {
+                tally.StoppedInTime.Add(folderEntryId);
+                return SweepOutcome.OutOfTime;
+            }
+
+            results.RemoveRange(readBefore, results.Count - readBefore);
+            return SweepOutcome.Failed;
+        }
+
         /// <param name="folderPathHint">
         /// The containing folder as every tool prints one - store-relative names joined by <c>/</c> - when
         /// the caller's walk knows it already (a sweep, a scan): one value per folder, never a read per
@@ -9297,7 +9258,7 @@ namespace OutlookAI.Core.Com
             // 200 x 4 x N worst case is ~60 s at eight reads before this one is counted. So
             // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
-            string? subject = TryGetString(() => (string?)item.Subject);
+            bool subjectRead = TryReadString(() => (string?)item.Subject, out string? subject);
             DateTime? received = receivedHint ?? TryGetDateTime(() => (DateTime)item.ReceivedTime);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
@@ -9327,18 +9288,12 @@ namespace OutlookAI.Core.Com
 
             bool? hasAttachments = null;
             object? attachments = null;
-            List<string> attachmentNames = new List<string>();
             try
             {
                 attachments = item.Attachments;
-                int attachmentCount = (int)((dynamic)attachments!).Count;
-                hasAttachments = attachmentCount > 0;
-                if (includeBody)
-                {
-                    ReadAttachmentNames(attachments!, attachmentCount, attachmentNames);
-                }
+                hasAttachments = (int)((dynamic)attachments!).Count > 0;
             }
-            catch (COMException)
+            catch (Exception ex) when (IsComCallFailure(ex))
             {
             }
             finally
@@ -9403,8 +9358,15 @@ namespace OutlookAI.Core.Com
             ComSearchFields? searchFields = null;
             if (includeBody)
             {
-                searchFields = ReadSearchFields(itemObject, attachmentNames);
-                body = TryGetString(() => (string?)item.Body);
+                bool bodyRead = TryReadString(() => (string?)item.Body, out body);
+                bool attachmentsRead = true;
+                IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
+                    ? Array.Empty<ComAttachmentInfo>()
+                    : SnapshotAttachments(itemObject, out attachmentsRead);
+                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out DateTime? deliveredUtc);
+
+                // A bounce, a receipt and a task request have no ReceivedTime of their own.
+                received ??= WallClock(deliveredUtc);
                 if (bodyBudget != null)
                 {
                     body = bodyBudget.SpendOnBody(body, out bool cut);
@@ -9434,114 +9396,10 @@ namespace OutlookAI.Core.Com
                 TryGetNonEmptyString(() => (string?)item.ConversationID));
         }
 
-        /// <summary>
-        /// The properties a search looks in that no other read of the sweep gives, asked in ONE call a mail: who the
-        /// mail is from and who sent it - the name, the address, and the SMTP address where an Exchange one stands in
-        /// the address - then the categories, a meeting's place and a flagged mail's to-do title.
-        /// </summary>
-        private static readonly string[] SearchFieldProperties =
+        /// <summary>A moment by the clock on the wall, as an opened item gives its times.</summary>
+        private static DateTime? WallClock(DateTime? utc)
         {
-            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME: From
-            "http://schemas.microsoft.com/mapi/proptag/0x0065001F", // PR_SENT_REPRESENTING_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME: Sender
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F", // PR_SENDER_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D01001F", // PR_SENDER_SMTP_ADDRESS
-            "urn:schemas-microsoft-com:office:office#Keywords",
-            "http://schemas.microsoft.com/mapi/id/{00062002-0000-0000-C000-000000000046}/8208001F", // PidLidLocation
-            "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85A4001F", // PidLidToDoTitle
-        };
-
-        /// <summary>How many of <see cref="SearchFieldProperties"/> are the sender's: names and addresses by turns of three.</summary>
-        private const int SearchFieldSenderProperties = 6;
-
-        private static ComSearchFields ReadSearchFields(object item, List<string> attachmentNames)
-        {
-            List<string> senderNames = new List<string>();
-            List<string> senderAddresses = new List<string>();
-            List<string> others = new List<string>(attachmentNames);
-            object? accessor = null;
-            try
-            {
-                accessor = ((dynamic)item).PropertyAccessor;
-                object?[] values = (object?[])((dynamic)accessor!).GetProperties(SearchFieldProperties);
-                for (int i = 0; i < values.Length; i++)
-                {
-                    // A property the mail does not have comes back as an error number, which is no text.
-                    foreach (string text in Texts(values[i]))
-                    {
-                        if (i >= SearchFieldSenderProperties)
-                        {
-                            others.Add(text);
-                        }
-                        else if (i % 3 == 0)
-                        {
-                            senderNames.Add(text);
-                        }
-                        else if (IsSmtpAddress(text))
-                        {
-                            senderAddresses.Add(text);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-            finally
-            {
-                Release(accessor);
-            }
-
-            List<string> recipientNames = new List<string>();
-            List<string> recipientAddresses = new List<string>();
-            foreach (ComRecipientInfo recipient in MailRecipients.Read(item))
-            {
-                recipientNames.AddRange(Texts(recipient.Name));
-                recipientAddresses.AddRange(Texts(recipient.Address).Where(IsSmtpAddress));
-            }
-
-            return new ComSearchFields(senderNames, senderAddresses, recipientNames, recipientAddresses, others);
-        }
-
-        /// <summary>The texts in a property's value: one string, or the strings of a property with several.</summary>
-        private static IEnumerable<string> Texts(object? value)
-        {
-            IEnumerable<object?> values = value as object?[] ?? new[] { value };
-            return values.OfType<string>().Where(text => text.Length > 0);
-        }
-
-        /// <summary>Whether an address is one a person knows; Exchange's own form (<c>/o=...</c>) is not, and nobody searches for it.</summary>
-        private static bool IsSmtpAddress(string address)
-        {
-            return address.IndexOf('@') >= 0;
-        }
-
-        private static void ReadAttachmentNames(object attachments, int count, List<string> names)
-        {
-            for (int i = 1; i <= count; i++)
-            {
-                object? attachment = null;
-                try
-                {
-                    attachment = ((dynamic)attachments)[i];
-                    dynamic a = (dynamic)attachment!;
-
-                    // An attached mail has no file name, only the name it is shown by.
-                    string? name = TryGetNonEmptyString(() => (string?)a.FileName) ?? TryGetNonEmptyString(() => (string?)a.DisplayName);
-                    if (name != null)
-                    {
-                        names.Add(name);
-                    }
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(attachment);
-                }
-            }
+            return utc.HasValue ? DateTime.SpecifyKind(utc.Value.ToLocalTime(), DateTimeKind.Unspecified) : (DateTime?)null;
         }
 
         private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)

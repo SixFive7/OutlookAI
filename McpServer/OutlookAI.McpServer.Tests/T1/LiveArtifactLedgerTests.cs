@@ -301,7 +301,7 @@ public sealed class LiveArtifactLedgerTests
                 helper + " takes an item by its EntryID and records it nowhere");
         }
 
-        foreach (string helper in new[] { "DeleteItemByEntryId", "MoveTaggedItemToDeletedItems", "AppendToDraftBody", "SetDraftHtmlBody", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "FileTaggedItemInNewTestFolder" })
+        foreach (string helper in new[] { "DeleteItemByEntryId", "MoveTaggedItemToDeletedItems", "AppendToDraftBody", "SetDraftHtmlBody", "LabelTaggedMail", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "FileTaggedItemInNewTestFolder" })
         {
             string body = SourceText.CodeOnly(MailerBody(lines, helper));
             int record = body.IndexOf("LiveArtifactLedger.Record(", StringComparison.Ordinal);

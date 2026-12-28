@@ -341,9 +341,8 @@ public sealed class ThreadAnswerOrRefusalTests
         // The index has all of that folder, so the member in it is no sign that Outlook's conversation lacks something.
         AssertMembers(service.Thread(Talk, asked.EntryId, null), 1, 2);
 
-        // An old mail, which the check of new mail does not read there. Outlook's numbers are used again for ten seconds.
+        // An old mail, which the check of new mail does not read there.
         world.Put(folder, "a mail of last week", Noon.AddDays(-7), conversation: Another);
-        service.ClearSweepCache();
         SearchRefusal refusal = AssertRefused("behind", alice.Mailbox, () => service.Thread(Talk, asked.EntryId, null)).Refusal;
         Assert.Equal("Deleted Items", refusal.Folder);
     }

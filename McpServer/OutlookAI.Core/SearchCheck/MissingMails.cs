@@ -141,6 +141,12 @@ namespace OutlookAI.Core.SearchCheck
             return (text.Length > OutlookComSession.TableTextLimit ? text.Substring(0, OutlookComSession.TableTextLimit) : text).TrimEnd();
         }
 
+        /// <summary>Whether a mail and an index entry have the same subject, as far as Outlook's table gives one.</summary>
+        internal static bool SameSubject(string? subject, IndexFolderRow entry)
+        {
+            return string.Equals(TextKey(subject), TextKey(entry.Subject), StringComparison.Ordinal);
+        }
+
         private static long SecondOf(DateTime? moment)
         {
             return moment.HasValue ? moment.Value.Ticks / TimeSpan.TicksPerSecond : -1;

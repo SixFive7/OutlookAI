@@ -148,24 +148,14 @@ namespace OutlookAI.Core.Services
             query.FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths;
             GivenByOutlook? given = walk == null ? null : new GivenByOutlook(
                 walk.StoreEntryId, (mailbox, judgedBy, newMail) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy, newMail));
-            for (bool anew = false; ; anew = true)
-            {
-                bool freshly = anew;
-                ProvenSearch proven = Prove(
-                    request, ground.IndexAddressable ? query : null, folderScope,
-                    again => CheckNewMail(
-                        request, null, null, null, ground.Staleness, again || freshly,
-                        mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
-                    given);
-                UseOutlookStoreNames(proven.Index.Hits);
-
-                // By numbers some seconds old the index can hold a folder whole and lack the mail Outlook has just given.
-                SearchRefusedException? wrong = AnotherConversation(conversationId, proven, walk, top);
-                if (wrong == null || anew || proven.Sweep?.Cached != true)
-                {
-                    return wrong == null ? proven : throw wrong;
-                }
-            }
+            ProvenSearch proven = Prove(
+                request, ground.IndexAddressable ? query : null, folderScope,
+                () => CheckNewMail(
+                    request, null, null, null, ground.Staleness,
+                    mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
+                given);
+            UseOutlookStoreNames(proven.Index.Hits);
+            return AnotherConversation(conversationId, proven, walk, top) is SearchRefusedException wrong ? throw wrong : proven;
         }
 
         private static IndexQuery AskForConversation(string conversationId, string scope, int top)
@@ -277,7 +267,7 @@ namespace OutlookAI.Core.Services
             {
                 SearchCheckScope scope = new SearchCheckScope
                 {
-                    StoreEntryId = walk.StoreEntryId, FolderEntryId = folder.EntryId, NewMail = judgedBy.NewMail, Counted = judgedBy.Counted, Looks = judgedBy.Looks,
+                    StoreEntryId = walk.StoreEntryId, FolderEntryId = folder.EntryId, NewMail = judgedBy.NewMail, Looks = judgedBy.Looks,
                 };
                 SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null), scope);
                 left.AddRange(standing.Judgement.Failure == null ? standing.Mailboxes : throw SearchRefusalTexts.Of(standing));

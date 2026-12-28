@@ -18,8 +18,8 @@ namespace OutlookAI.Core.IndexSearch
         SubjectOnly = 1,
 
         /// <summary>
-        /// <c>System.Search.Contents</c> alone, the text with the text of the attachments - for a word that is
-        /// noisy in subjects (alert prefixes, ticket tags).
+        /// The text of the mail and that of its attachments (<c>System.Search.Contents</c>,
+        /// <c>System.Message.AttachmentContents</c>) - for a word that is noisy in subjects (alert prefixes, ticket tags).
         /// </summary>
         BodyOnly = 2,
     }
@@ -211,6 +211,13 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>The words searched for, all required; null for a search by filters alone.</summary>
         public SearchWords? Words { get; set; }
+
+        /// <summary>
+        /// The number of the language the words are asked in, which decides where Windows cuts them
+        /// (<see cref="SearchLanguage"/>). <see cref="IndexSearchService"/> fills it in when it is null; a statement with
+        /// words is never built without one.
+        /// </summary>
+        public int? WordLanguage { get; set; }
 
         /// <summary>Where <see cref="Words"/> are looked for. Default: every property Outlook's box looks in.</summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;

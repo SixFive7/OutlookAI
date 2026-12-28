@@ -198,9 +198,8 @@ public sealed class SweepBodyCapTests
         SearchRefusal refusal = Refused(service).Refusal;
         Assert.Equal(("newMailNotRead", "Archive"), (refusal.Reason, refusal.Store));
 
-        // The one check of every mailbox serves this search too, and the cut mail in it is not this mailbox's.
         SearchOutcome outcome = service.Search(Request(inbox.Mailbox.Id));
-        Assert.Equal((true, null), (outcome.Sweep!.Cached, outcome.Sweep.ItemsBodyCapped));
+        Assert.Null(outcome.Sweep!.ItemsBodyCapped);
         Assert.Equal(new[] { "invoice of today" }, Subjects(outcome));
     }
 

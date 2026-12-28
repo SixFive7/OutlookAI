@@ -53,7 +53,7 @@ public sealed class SweepScopeAndWindowTests
     private static SweepInfo Applied(ComSweepResult result, string? store)
     {
         SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, result, store);
+        MailService.ApplySweepCounters(info, result.ById(), store == null ? null : new SweptStore(SweepResults.IdOf(store)));
         return info;
     }
 
@@ -66,7 +66,6 @@ public sealed class SweepScopeAndWindowTests
     [Fact]
     public void TheTally_IsThatOfTheMailboxSearched_AndNeverAnotherOnes()
     {
-        // One check of every mailbox also serves a search of one of them.
         ComSweepResult result = ThreeStores();
 
         Assert.Equal((4, 0, 0, null, 0, 4, null), Tally(result, StoreA));
@@ -249,12 +248,12 @@ public sealed class SweepScopeAndWindowTests
         // over a sweep that swept back eleven minutes.
         Dictionary<string, DateTime> windows = new(StringComparer.OrdinalIgnoreCase)
         {
-            [StoreA] = NowUtc.AddMinutes(-11),
-            [StoreB] = NowUtc.AddHours(-9),
-            [StoreC] = NowUtc.AddMinutes(-40),
+            [SweepResults.IdOf(StoreA)] = NowUtc.AddMinutes(-11),
+            [SweepResults.IdOf(StoreB)] = NowUtc.AddHours(-9),
+            [SweepResults.IdOf(StoreC)] = NowUtc.AddMinutes(-40),
         };
 
-        ComSweepResult visited = ThreeStores();
+        ComSweepResult visited = ThreeStores().ById();
         Assert.Equal(
             NowUtc.AddHours(-9),
             MailService.WindowActuallyUsed(visited, requestedStore: null, NowUtc.AddDays(-7), windows));
@@ -262,7 +261,7 @@ public sealed class SweepScopeAndWindowTests
         // A store-scoped request reads ITS window out of a broad sweep, not the widest.
         Assert.Equal(
             NowUtc.AddMinutes(-11),
-            MailService.WindowActuallyUsed(visited, StoreA, NowUtc.AddDays(-7), windows));
+            MailService.WindowActuallyUsed(visited, new SweptStore(SweepResults.IdOf(StoreA)), NowUtc.AddDays(-7), windows));
     }
 
     [Fact]

@@ -24,11 +24,17 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its ID.</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>The folder it is about.</summary>
+        /// <summary>The folder it is about; of several <see cref="Folders"/> the one that holds the first of <see cref="Mails"/>.</summary>
         public string? Folder { get; set; }
 
         /// <summary>Its ID.</summary>
         public string? FolderId { get; set; }
+
+        /// <summary>
+        /// The folders behind the two numbers, where the index files more than one folder of one name as the same; null for a
+        /// folder that stands by itself.
+        /// </summary>
+        public IReadOnlyList<RefusedFolder>? Folders { get; set; }
 
         /// <summary>Mails Outlook counts there.</summary>
         public long? InOutlook { get; set; }
@@ -53,6 +59,16 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Leaving this mailbox out of searches, where that is offered.</summary>
         public SearchFixOffer? LeaveOut { get; set; }
+    }
+
+    /// <summary>One of several folders a refusal is about.</summary>
+    public sealed class RefusedFolder
+    {
+        /// <summary>Its path.</summary>
+        public string Folder { get; set; } = string.Empty;
+
+        /// <summary>Its ID.</summary>
+        public string FolderId { get; set; } = string.Empty;
     }
 
     /// <summary>A repair a refusal names: the tool and what to give it. It is started only after the user's yes.</summary>

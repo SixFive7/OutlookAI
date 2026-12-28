@@ -408,8 +408,8 @@ public sealed class MoveUnreadableMailTests
     }
 
     /// <summary>
-    /// The index files a shared mailbox's folders by their name alone, so two of one name are one place there, and a refusal names
-    /// the first of the two.
+    /// The index files a shared mailbox's folders by their name alone, so two of one name are one place there. The refusal names
+    /// both, and offers the repair for the one that holds the mail.
     /// </summary>
     [Fact]
     public void OfTwoFoldersTheIndexCannotTellApart_OnlyTheOneThatHoldsTheMailIsRepaired()
@@ -421,21 +421,59 @@ public sealed class MoveUnreadableMailTests
         Folder first = sales.Holding(world, "Inbox/Offers", 3);
         Folder second = sales.Holding(world, "Old/Offers", 3);
         world.Put(second, "Damaged offer", Noon.AddDays(-9));
-        using MailService service = Refusing(world);
-        Assert.Equal(first.Id, Refused(service).Refusal.Repair!.Arguments["folder_id"]);
+        using MailService service = world.Service();
+        SearchRefusedException behind = Refused(service);
+        Assert.Equal(("behind", 7L, 6L), (behind.Refusal.Reason, behind.Refusal.InOutlook, behind.Refusal.InIndex));
+        Assert.Contains("mail in 'Inbox/Offers' or 'Old/Offers' of 'Sales' has just changed", behind.Message, StringComparison.Ordinal);
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal(("unreadableMails", "Old/Offers", second.Id), (refused.Refusal.Reason, refused.Refusal.Folder, refused.Refusal.FolderId));
+        Assert.Equal(new[] { ("Inbox/Offers", first.Id), ("Old/Offers", second.Id) }, refused.Refusal.Folders!.Select(f => (f.Folder, f.FolderId)));
+        Assert.Equal(second.Id, refused.Refusal.Repair!.Arguments["folder_id"]);
+        Assert.Equal((second.Id, "Old/Offers"), (Assert.Single(refused.Refusal.Mails!).FolderId, refused.Refusal.Mails![0].Folder));
+        Assert.Contains("cannot read 1 mail in 'Old/Offers' of 'Sales', so no search finds it", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("The index files 'Inbox/Offers' and 'Old/Offers' as one folder, because they have the same name.", refused.Message, StringComparison.Ordinal);
 
         SearchFixRefusedException other = NotMoved(service, Move(first, words: Words));
         Assert.Equal(("otherFolder", 0), (other.Reason, world.Times("move")));
-        Assert.Contains("find_folder lists the folders of that name", other.Message, StringComparison.Ordinal);
+        Assert.Contains("What it lacks stands in 'Old/Offers', which the index files as the same folder", other.Message, StringComparison.Ordinal);
+        Assert.Equal(second.Id, other.Instead!.Arguments["folder_id"]);
 
-        // This folder by itself is looked at for the first time. A search of the whole mailbox meanwhile does not start its time again.
-        Assert.Equal("behind", NotMoved(service, Move(second, words: Words)).Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
-        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
         SearchFixOutcome done = service.FixSearch(Move(second, words: Words));
 
         Assert.Equal(("done", second.Id), (done.Status, Assert.Single(done.Moved!).FromFolderId));
         Assert.Equal((3, 3, 1), (first.InOutlook.Count, second.InOutlook.Count, sales["Not searchable"].InOutlook.Count));
+        Assert.Empty(service.Search(Request()).Hits);
+    }
+
+    [Fact]
+    public void WhenBothFoldersOfOneNameHoldSuchMail_EachIsRepairedByItself_AndNoMailIsMovedInTheOthersName()
+    {
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        Folder first = sales.Holding(world, "Inbox/Offers", 3);
+        Folder second = sales.Holding(world, "Old/Offers", 3);
+        world.Put(first, "Damaged offer", Noon.AddDays(-9));
+        world.Put(second, "Another damaged offer", Noon.AddDays(-8));
+        using MailService service = Refusing(world);
+
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal((first.Id, 2), (refused.Refusal.Repair!.Arguments["folder_id"], refused.Refusal.MailsInAll));
+        Assert.Contains("cannot read 2 mails in 'Inbox/Offers' and 'Old/Offers' of 'Sales'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("The repair does one folder at a time: this one is for 'Inbox/Offers'.", refused.Message, StringComparison.Ordinal);
+
+        Assert.Equal(first.Id, Assert.Single(service.FixSearch(Move(first, words: Words)).Moved!).FromFolderId);
+        Assert.Equal(new[] { "Damaged offer" }, InOutlook(sales["Not searchable"]));
+
+        // The numbers are others now, and Windows Search gets its time for them.
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        refused = Refused(service);
+        Assert.Equal((second.Id, 1), (refused.Refusal.Repair!.Arguments["folder_id"], refused.Refusal.MailsInAll));
+        Assert.Equal(second.Id, Assert.Single(service.FixSearch(Move(second, words: Words)).Moved!).FromFolderId);
         Assert.Empty(service.Search(Request()).Hits);
     }
 }

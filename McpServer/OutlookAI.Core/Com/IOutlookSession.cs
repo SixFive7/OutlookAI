@@ -75,9 +75,10 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index
         /// has not caught up with. <paramref name="perStoreSinceUtc"/> overrides that start
-        /// per store (each store's own index frontier); <paramref name="sinceUtc"/> is what
-        /// a store not named in it gets.
+        /// per store, by its entry id (each store's own index frontier); <paramref name="sinceUtc"/>
+        /// is what a store not named in it gets.
         /// </summary>
+        /// <param name="onlyStore">The one store to sweep, or null for all.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
         /// boundary and returns what it covered, with
@@ -95,8 +96,7 @@ namespace OutlookAI.Core.Com
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
-            string? onlyStoreDisplayName,
-            IReadOnlyList<string>? folderPath = null,
+            SweptStore? onlyStore,
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
@@ -337,7 +337,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether it is
         /// after the draft (question 260). Only those that stand in this Drafts folder at that moment are opened, so that a
-        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
+        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer, and
+        /// neither is one it did not come to in <see cref="OutlookComSession.ScopedSweepTimeBudgetMs"/>.
         /// <paramref name="storeName"/> and <paramref name="folderPath"/> are given back with each. Throws when the folder
         /// does not open.
         /// </summary>

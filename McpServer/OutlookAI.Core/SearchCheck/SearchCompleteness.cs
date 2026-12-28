@@ -188,6 +188,12 @@ namespace OutlookAI.Core.SearchCheck
                 || SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>The path in Outlook of one of its folders; <paramref name="otherwise"/> for an id it does not know.</summary>
+        internal string PathOf(string folderEntryId, string otherwise)
+        {
+            return Folders.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? otherwise;
+        }
+
         /// <summary>An index path of this mailbox as a path below the mailbox: without the name a shared one is filed under.</summary>
         internal string PathBelow(string indexPath)
         {

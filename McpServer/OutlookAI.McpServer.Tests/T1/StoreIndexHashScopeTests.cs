@@ -94,7 +94,7 @@ public sealed class StoreIndexHashScopeTests
     {
         // As with an IMAP account's .ost, which is no Exchange store: D55 handed one to the name rule, Q113 (a) does not.
         SearchWorld world = new();
-        Mailbox imap = world.DataFile("carol@example.com", indexed: false, file: @"C:\Data\carol@example.com.ost");
+        Mailbox imap = world.DataFile("carol@example.com", indexed: false, at: @"C:\Data\carol@example.com.ost");
         imap.Holding(world, "Inbox", 3);
         world.PutIndexed(world.OldCopy(imap, "22222222").Holding(world, "Inbox", 3), "invoice of another store", Noon.AddDays(-2));
         using MailService service = world.Service();
@@ -115,7 +115,7 @@ public sealed class StoreIndexHashScopeTests
         Assert.Equal(StoreHash.Compute(TestFolders.PstStoreEntryId(pathA)), StoreHash.Compute(TestFolders.PstStoreEntryId(pathB)));
         SearchWorld world = OneDataFile(out Folder inbox);
         world.PutIndexed(inbox, "invoice of alice", Noon.AddDays(-2));
-        Mailbox a = world.DataFile("Archive A", ownName: "Archive", file: pathA), b = world.DataFile("Archive B", ownName: "Archive", file: pathB);
+        Mailbox a = world.DataFile("Archive A", ownName: "Archive", at: pathA), b = world.DataFile("Archive B", ownName: "Archive", at: pathB);
         a.Holding(world, "Inbox", 3);
         b.Holding(world, "Inbox", 3);
         using MailService service = world.Service();
@@ -134,7 +134,7 @@ public sealed class StoreIndexHashScopeTests
     public void TwoStoresOfOneName_AreToldApartByTheirIds_AndEachIsSearchedAtItsOwnPlace()
     {
         SearchWorld world = new();
-        Mailbox a = world.DataFile("Shared", file: @"C:\Data\shared-a.pst"), b = world.DataFile("Shared", file: @"C:\Data\shared-b.pst");
+        Mailbox a = world.DataFile("Shared", at: @"C:\Data\shared-a.pst"), b = world.DataFile("Shared", at: @"C:\Data\shared-b.pst");
         world.PutIndexed(a.Holding(world, "Inbox", 3), "invoice in the first", Noon.AddDays(-2));
         world.PutIndexed(b.Holding(world, "Inbox", 3), "invoice in the second", Noon.AddDays(-3));
         using MailService service = world.Service();

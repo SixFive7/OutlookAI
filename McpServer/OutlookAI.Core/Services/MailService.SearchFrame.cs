@@ -26,7 +26,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The most drafts one search opens, of which neither the beginning of their text nor the index can say whether they are
-        /// hits. One takes some 15 ms, so this is less than half a second.
+        /// hits. One to a few people takes some tens of milliseconds, and after two seconds Outlook opens no other
+        /// (<see cref="IOutlookSession.ReadDrafts"/>).
         /// </summary>
         internal const int MostDraftsOpened = 25;
 
@@ -42,9 +43,6 @@ namespace OutlookAI.Core.Services
 
             /// <summary>What it read per folder, for the comparison; null when it read nothing.</summary>
             internal NewMailRead? Read { get; set; }
-
-            /// <summary>Outlook's numbers per folder, which are used again with the check itself; null when it read nothing.</summary>
-            internal CountedFolders? Counted { get; set; }
 
             /// <summary>Every mail it read in the search's scope.</summary>
             internal List<ComMailBrief> Seen { get; } = new List<ComMailBrief>();
@@ -147,21 +145,19 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Runs <paramref name="query"/> where every mail is accounted for, and refuses otherwise. A null query is a mailbox the
-        /// index has no place for: that answers only when no mail is there. <paramref name="checkNewMail"/> is told whether it
-        /// has to look anew, and <paramref name="given"/> is what Outlook already gave of one mailbox.
-        /// <para>
-        /// What Outlook gave in the last ten seconds, new mail and numbers alike, is good enough for an answer and never for a
-        /// refusal: where it does not come out, Outlook is asked again, all of it, and that decides.
-        /// </para>
+        /// index has no place for: that answers only when no mail is there. Outlook is asked once, for new mail and for its
+        /// numbers, and once more for the folders in which something came in meanwhile; nothing of it is kept for the next search.
+        /// <paramref name="given"/> is what Outlook already gave of one mailbox.
         /// </summary>
         private ProvenSearch Prove(
-            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<bool, NewMailCheck> checkNewMail, GivenByOutlook? given = null)
+            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<NewMailCheck> checkNewMail, GivenByOutlook? given = null)
         {
             SearchCheckScope scope = new SearchCheckScope
             {
                 StoreEntryId = request.ScopeStoreEntryId,
                 FolderEntryId = request.ScopeFolderEntryId,
                 IncludeSubfolders = request.IncludeSubfolders,
+                Looks = MailByMail.ForASearch,
             };
             LeftOutHere leftOut = LookAtLeftOut(scope);
             scope.LeavingOut = leftOut.Out.Select(m => m.StoreEntryId).ToList();
@@ -170,37 +166,15 @@ namespace OutlookAI.Core.Services
                 throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]));
             }
 
-            NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail(false);
-            if (newMail?.Info.Cached == true)
-            {
-                try
-                {
-                    scope.Looks = MailByMail.Not;
-                    return Prove(request, query, folderScope, checkNewMail, given, scope, leftOut, newMail);
-                }
-                catch (SearchRefusedException old) when (SearchRefusalTexts.GoesByNumbers(old.Refusal))
-                {
-                    newMail = checkNewMail(true);
-                }
-            }
+            NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail();
 
-            scope.Looks = MailByMail.ForASearch;
-            return Prove(request, query, folderScope, checkNewMail, given, scope, leftOut, newMail);
-        }
-
-        private ProvenSearch Prove(
-            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<bool, NewMailCheck> checkNewMail,
-            GivenByOutlook? given, SearchCheckScope scope, LeftOutHere leftOut, NewMailCheck? newMail)
-        {
-            // An attachment is matched by the index alone, and so is everything when the caller wants the index alone. What is
-            // some seconds old is not asked for again in part.
-            bool askedAgain = request.IndexOnly || request.AttachmentHitsOnly || scope.Looks == MailByMail.Not;
+            // An attachment is matched by the index alone, and so is everything when the caller wants the index alone.
+            bool askedAgain = request.IndexOnly || request.AttachmentHitsOnly;
             IndexFolderCounts? counts = null;
             OutlookSide? outlook = null;
             for (int round = 1; ; round++)
             {
                 scope.NewMail = newMail?.Read;
-                scope.Counted = newMail?.Counted;
                 SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null, counts, ref outlook), scope);
                 counts = null;
                 if (standing.Judgement.Failure == null && standing.Judgement.Reading.Running && standing.Mailboxes.Count == 0 && leftOut.Out.Count > 0)
@@ -235,16 +209,9 @@ namespace OutlookAI.Core.Services
 
                     // A mail that came in since Outlook was asked shows as missing: these few folders are read once more.
                     askedAgain = true;
-                    CountedFolders? before = scope.Counted;
-                    newMail = checkNewMail(true);
+                    newMail = checkNewMail();
                     OutlookSide side = outlook;
-                    IReadOnlyDictionary<string, long?> fresh = OrRefuse(
-                        "Outlook's count per folder", () => CountAgain(side, new HashSet<string>(notComplete, StringComparer.OrdinalIgnoreCase)));
-                    if (before != null)
-                    {
-                        newMail.Counted?.TakeOver(before, fresh);
-                    }
-
+                    OrRefuse("Outlook's count per folder", () => CountAgain(side, new HashSet<string>(notComplete, StringComparer.OrdinalIgnoreCase)));
                     continue;
                 }
 
@@ -268,6 +235,7 @@ namespace OutlookAI.Core.Services
                 if (query.FolderPathsAnyOf != null)
                 {
                     query.FolderPathsAnyOf = FoldersCompared(standing);
+                    _index.Value.MakeItFit(query);
                 }
 
                 IndexSearchResult found = OrRefuse("the index's answer to the search", () => SearchIndex(query, standing, folderScope));
@@ -323,14 +291,15 @@ namespace OutlookAI.Core.Services
                 return found;
             }
 
-            IReadOnlyList<string>? paths = FoldersCompared(standing);
-            if (paths == null)
+            query.Scope = searched.Mailbox.IndexStore!.StorePrefix;
+            query.FolderPathsAnyOf = FoldersCompared(standing);
+
+            // Without the paths another folder with such an address would count as this one.
+            if (query.FolderPathsAnyOf == null || !_index.Value.Fits(query))
             {
                 throw SearchRefusalTexts.AddressLeadsNowhere(searched.Mailbox.Name, searched.Mailbox.StoreId, folderScope!.RequestedFolder!);
             }
 
-            query.Scope = searched.Mailbox.IndexStore!.StorePrefix;
-            query.FolderPathsAnyOf = paths;
             return _index.Value.Search(query, SearchIndexTimeoutSeconds);
         }
 
@@ -369,16 +338,16 @@ namespace OutlookAI.Core.Services
 
             // Of several servers that find it searchable at the same moment, the one that takes the mark away says so.
             answer.CameBack.AddRange(leftOut.Back.Where(m => LeftOut.TakeBack(m.StoreEntryId)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase));
-            LookAtTheOthers(standing);
             return answer;
         }
 
         /// <summary>
         /// Settles what the check could not tell of mails in the Outbox and in Drafts. First by the index: a mail it holds exactly
         /// as it is, by subject, size and last change, was searched there. Then by the draft itself, which is opened; a mail in
-        /// the Outbox never is, because that can stop it from being sent. What is left stays in doubt until Windows Search has
-        /// been idle for longer than it takes to hear of a change. From then on the index has them as well as it ever will: the
-        /// search goes by what it has and says so, and refuses for a mail it has nothing of.
+        /// the Outbox never is, because that can stop it from being sent. What is left, a draft to more people than are read
+        /// among it, stays in doubt until Windows Search has been idle for longer than it takes to hear of a change. From then on
+        /// the index has them as well as it ever will: the search goes for these mails by what it has and says so, and refuses
+        /// for one it has nothing of.
         /// </summary>
         private FoldersReadWhole SettleFoldersReadWhole(NewMailCheck? newMail, SearchStanding standing, LeftOutHere leftOut)
         {
@@ -427,7 +396,7 @@ namespace OutlookAI.Core.Services
                     newMail.Doubtful.RemoveAll(m => ids.Contains(m.EntryId));
                     newMail.Doubtful.AddRange(sifted.Doubtful);
                     newMail.Matching.AddRange(sifted.Matching);
-                    continue;
+                    left = left.Where(m => !ids.Contains(m.EntryId)).Concat(sifted.Doubtful).ToList();
                 }
 
                 TimeSpan stood = _differences.StoodFor(
@@ -442,13 +411,15 @@ namespace OutlookAI.Core.Services
                 var missing = new HashSet<string>(pairs.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 if (left.Any(m => missing.Contains(m.EntryId)))
                 {
-                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, pairs, mails.Count, entries.Count, stood) }));
+                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, doubtful.Key!, pairs, mails.Count, entries.Count, stood) }));
                 }
 
                 var gone = new HashSet<string>(pairs.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+
+                // These mails alone: what Outlook showed of the others is newer than what the index has of them.
                 GoByTheIndex(
-                    mails.Select(m => m.EntryId).Where(id => !missing.Contains(id)).ToList(),
-                    entries.Select(e => e.ItemUrl).OfType<string>().Where(url => !gone.Contains(url)).ToList());
+                    left.Select(m => m.EntryId).ToList(),
+                    entries.Where(e => left.Any(m => MissingMails.SameSubject(m.Subject, e))).Select(e => e.ItemUrl).OfType<string>().Where(url => !gone.Contains(url)).ToList());
                 settled.AsTheyWere.Add(SearchRefusalTexts.SearchedAsTheyWere(left.Count, folder.Path, mailbox.Compared.Mailbox.Name));
             }
 
@@ -464,14 +435,14 @@ namespace OutlookAI.Core.Services
 
         /// <summary>A mailbox that cannot answer because the index has nothing of a mail that waits to be sent, or of a draft.</summary>
         private static MailboxStanding NotInTheIndex(
-            MailboxStanding mailbox, FolderVerdict folder, MissingMailsResult pairs, int inOutlook, int inIndex, TimeSpan stood)
+            MailboxStanding mailbox, FolderVerdict folder, string folderEntryId, MissingMailsResult pairs, int inOutlook, int inIndex, TimeSpan stood)
         {
             return new MailboxStanding(
                 mailbox.Compared, SearchVerdict.UnreadableMails, folder,
                 new MissingMailsView
                 {
                     Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = inOutlook, InIndex = inIndex,
-                    Missing = pairs.Missing.Select(DescribeMissing).ToList(),
+                    Missing = pairs.Missing.Select(m => DescribeMissing(m, folderEntryId, mailbox.Compared.Mailbox.PathOf(folderEntryId, folder.Path))).ToList(),
                 },
                 SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done, mailToSend: true))
             {

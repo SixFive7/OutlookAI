@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 
@@ -98,6 +100,69 @@ namespace OutlookAI.Core.Services
                 Folded(item.SearchFields?.RecipientAddresses ?? Array.Empty<string>()));
         }
 
+        /// <summary>
+        /// Whether a mail read through Outlook is one the search is after, or could still be one: a word or a person it does not
+        /// show may stand in what Outlook did not give of it. Such a mail is not "no match" but not checked, and a search may
+        /// not pass over it without a word.
+        /// </summary>
+        public static bool MayMatch(ComMailBrief item, SearchWords? words, SearchIn searchIn, SearchWords? sender, SearchWords? recipient)
+        {
+            return (MatchesWords(item, words, searchIn) || WordsMayBeUnread(item, words!, searchIn))
+                && (MatchesSender(item, sender) || SenderMayBeUnread(item, sender!))
+                && (MatchesRecipient(item, recipient) || RecipientMayBeUnread(item, recipient!));
+        }
+
+        private static bool WordsMayBeUnread(ComMailBrief item, SearchWords words, SearchIn searchIn)
+        {
+            if (searchIn != SearchIn.SubjectOnly && item.BodyTruncated == true)
+            {
+                return true;
+            }
+
+            // Read without its fields, as no search reads one: there is nothing to say of them.
+            if (item.SearchFields == null)
+            {
+                return false;
+            }
+
+            return searchIn switch
+            {
+                SearchIn.SubjectOnly => !item.SearchFields.OthersComplete && item.Subject == null,
+                SearchIn.BodyOnly => !item.SearchFields.OthersComplete && item.Body == null,
+                _ => !item.SearchFields.OthersComplete || !item.SearchFields.RecipientsComplete || !item.SearchFields.AttachmentsComplete
+                    || (AskForAnAddress(words, orADomain: false) && (SenderAddressIsUnknown(item) || !item.SearchFields.RecipientAddressesKnown)),
+            };
+        }
+
+        private static bool SenderMayBeUnread(ComMailBrief item, SearchWords sender)
+        {
+            return item.SearchFields != null
+                && (!item.SearchFields.OthersComplete || (AskForAnAddress(sender, orADomain: true) && SenderAddressIsUnknown(item)));
+        }
+
+        private static bool RecipientMayBeUnread(ComMailBrief item, SearchWords recipient)
+        {
+            return item.SearchFields != null
+                && (!item.SearchFields.RecipientsComplete || (AskForAnAddress(recipient, orADomain: true) && !item.SearchFields.RecipientAddressesKnown));
+        }
+
+        /// <summary>
+        /// Whether one of the words has the shape of an address, or of its domain. A name that is known answers a search for a
+        /// name, but not one for the address beside it.
+        /// </summary>
+        private static bool AskForAnAddress(SearchWords words, bool orADomain)
+        {
+            return words.Words.Any(word => word.InOnePlace.IndexOf('@') >= 0 || (orADomain && Domain.IsMatch(word.InOnePlace)));
+        }
+
+        private static readonly Regex Domain = new Regex(@"[^\W\d_]\.[^\W\d_]", RegexOptions.CultureInvariant);
+
+        /// <summary>More names than addresses: somebody is known by name alone, as in Exchange when Outlook gives no SMTP address.</summary>
+        private static bool SenderAddressIsUnknown(ComMailBrief item)
+        {
+            return Folded(SenderNames(item)).Distinct().Count() > Folded(SenderAddresses(item)).Distinct().Count();
+        }
+
         private static IEnumerable<string?> SenderNames(ComMailBrief item)
         {
             return new[] { item.SenderName }.Concat(item.SearchFields?.SenderNames ?? Array.Empty<string>());
@@ -105,8 +170,7 @@ namespace OutlookAI.Core.Services
 
         private static IEnumerable<string?> SenderAddresses(ComMailBrief item)
         {
-            // An address without @ is Exchange's own form, which nobody searches for.
-            string? address = item.SenderAddress != null && item.SenderAddress.IndexOf('@') >= 0 ? item.SenderAddress : null;
+            string? address = MailRecipients.IsSmtpAddress(item.SenderAddress) ? item.SenderAddress : null;
             return new[] { address }.Concat(item.SearchFields?.SenderAddresses ?? Array.Empty<string>());
         }
 
@@ -132,7 +196,11 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(hit));
             }
 
-            if (!string.Equals(item.StoreDisplayName, ResolveHitStore(hit), StringComparison.OrdinalIgnoreCase))
+            // By the stores' ids where both are known: one mail to two people whose mailboxes carry one name is two mails.
+            bool sameStore = string.IsNullOrEmpty(item.StoreId) || string.IsNullOrEmpty(hit.StoreEntryId)
+                ? string.Equals(item.StoreDisplayName, ResolveHitStore(hit), StringComparison.OrdinalIgnoreCase)
+                : string.Equals(item.StoreId, hit.StoreEntryId, StringComparison.OrdinalIgnoreCase);
+            if (!sameStore)
             {
                 return false;
             }

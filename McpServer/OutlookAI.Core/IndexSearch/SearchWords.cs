@@ -19,18 +19,19 @@ namespace OutlookAI.Core.IndexSearch
     /// <list type="bullet">
     /// <item><b>A word</b> is cut at every character that is not a letter, a digit or an underscore, and each
     /// piece has to BEGIN a word somewhere in the mail. The pieces may stand in different places:
-    /// <c>report.pdf</c> asks for <c>report</c> and for <c>pdf</c>.</item>
-    /// <item><b>Words in double quotes</b> are one phrase of whole words, in that order, their marks read as
-    /// spaces. A <c>*</c> before the closing quote leaves the last word open.</item>
+    /// <c>report.pdf</c> asks for <c>report</c> and for <c>pdf</c>. An amount (<c>1.234,56</c>, <c>3.5</c>) stays whole.</item>
+    /// <item><b>Words in double quotes</b>, straight or curly, are one phrase of whole words, in that order, their
+    /// marks read as spaces. A <c>*</c> before the closing quote leaves every word of it open: <c>"annual rep*"</c>
+    /// finds <c>annually reported</c>, in the box too.</item>
     /// <item>Every word and every phrase is required.</item>
     /// <item><b>In <c>from</c> and <c>to</c></b> a word that marks cut stands in one name or address as typed, or its pieces
     /// stand in the names: <c>alice@example.com</c> is not found in <c>Alice &lt;bob@example.com&gt;</c>.</item>
-    /// <item>Capitals and accents make no difference.</item>
+    /// <item>Capitals and accents make no difference, nor does the way a letter is written: <c>ss</c> for <c>ß</c>.</item>
     /// </list>
     /// <para>
     /// What the box can and this rule cannot - <c>OR</c>, <c>NOT</c>, a leading minus, <c>from:</c> - is
-    /// REFUSED, with what to do instead. Taken as ordinary words they gave a list that was short and did not
-    /// say so.
+    /// REFUSED, with what to do instead, and so is what other mail programs read as one. Taken as ordinary words
+    /// they gave a list that was short and did not say so.
     /// </para>
     /// </summary>
     public sealed class SearchWords
@@ -42,14 +43,29 @@ namespace OutlookAI.Core.IndexSearch
         public const int MaxLength = 128;
 
         /// <summary>
-        /// What Outlook's box reads as "look in this field" when it stands before a colon, and what other mail
-        /// programs do: the words an agent writes into a query out of habit, each a parameter here.
+        /// What Outlook's box, or another mail program, reads as "look in this field" when it stands before a colon: the
+        /// words an agent writes into a query out of habit, each with what to do instead. A word that ordinary text puts
+        /// before a colon (<c>Re:</c>, <c>Betreff:</c>) is not in it.
         /// </summary>
-        private static readonly HashSet<string> FieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        private static readonly IReadOnlyDictionary<string, string> FieldNames = Fields(
+            ("Give the sender's name or address in the parameter from.", "from van von"),
+            ("Give the name or address in the parameter to, which looks in To, Cc and Bcc.", "to cc bcc aan an"),
+            ("Use the parameter search_in (subject or body), which goes for the whole query.", "subject body"),
+            ("Use the parameters after and before.", "received sent before after date older newer older_than newer_than"),
+            ("Use the parameter unread_only; no parameter filters on anything else of that kind.", "read isread is"),
+            ("Use the parameter has_attachments.", "has attachments hasattachment hasattachments"),
+            ("Give the file's name as a word; for mails with any attachment there is has_attachments.", "attachment filename"),
+            ("Give the category's name as a word.", "category label"),
+            ("Use the parameter folder_id.", "in folder"),
+            (
+                "No parameter filters on that: leave it out and choose among the hits.",
+                "kind importance priority sensitivity size messagesize larger smaller hasflag isflagged followupflag due duedate"));
+
+        private static IReadOnlyDictionary<string, string> Fields(params (string Instead, string Names)[] groups)
         {
-            "from", "to", "cc", "bcc", "subject", "body", "attachment", "attachments", "hasattachment", "hasattachments",
-            "received", "sent", "before", "after", "category", "read", "has", "is", "in", "folder", "filename",
-        };
+            return groups.SelectMany(group => group.Names.Split(' ').Select(name => (name, group.Instead)))
+                .ToDictionary(field => field.name, field => field.Instead, StringComparer.OrdinalIgnoreCase);
+        }
 
         private SearchWords(IReadOnlyList<SearchWord> words)
         {
@@ -75,7 +91,9 @@ namespace OutlookAI.Core.IndexSearch
 
             List<SearchWord> words = new List<SearchWord>();
             int at = 0;
-            string typed = text!;
+
+            // Curly quotes are quotes to the box as well: they come with text copied from a mail.
+            string typed = text!.Replace('\u201C', '"').Replace('\u201D', '"').Replace('\u201E', '"').Replace('\u201F', '"');
             while (at < typed.Length)
             {
                 if (char.IsWhiteSpace(typed[at]))
@@ -137,7 +155,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(fields));
             }
 
-            IReadOnlyList<string> texts = WithHyphensJoined(fields);
+            IReadOnlyList<string> texts = WithWordsJoined(fields);
             return Words.All(word => word.MatchedBy(texts));
         }
 
@@ -147,19 +165,20 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> addresses)
         {
-            IReadOnlyList<string> nameTexts = WithHyphensJoined(names ?? throw new ArgumentNullException(nameof(names)));
-            IReadOnlyList<string> all = nameTexts.Concat(WithHyphensJoined(addresses ?? throw new ArgumentNullException(nameof(addresses)))).ToList();
+            IReadOnlyList<string> nameTexts = WithWordsJoined(names ?? throw new ArgumentNullException(nameof(names)));
+            IReadOnlyList<string> all = nameTexts.Concat(WithWordsJoined(addresses ?? throw new ArgumentNullException(nameof(addresses)))).ToList();
             return Words.All(word => word.MatchedByPeople(nameTexts, all));
         }
 
-        private static IReadOnlyList<string> WithHyphensJoined(IReadOnlyList<string> fields)
+        private static IReadOnlyList<string> WithWordsJoined(IReadOnlyList<string> fields)
         {
-            return fields.Concat(fields.Select(JoinHyphens).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
+            return fields.Concat(fields.Select(JoinWords).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
         }
 
         /// <summary>
-        /// <paramref name="text"/> without its capitals and accents, as the index compares words
-        /// (<c>zébrafinch</c> and <c>Zebrafinch</c> find each other in the box). Only for comparing. Pure.
+        /// <paramref name="text"/> without its capitals and accents, and with each letter in its plainest spelling, as
+        /// the index compares words (<c>zébrafinch</c> and <c>Zebrafinch</c>, <c>Hauptstraße</c> and <c>Hauptstrasse</c>
+        /// find each other in the box). Only for comparing. Pure.
         /// </summary>
         public static string Fold(string? text)
         {
@@ -177,27 +196,56 @@ namespace OutlookAI.Core.IndexSearch
                     continue;
                 }
 
-                if (char.IsSurrogate(c))
+                if (char.IsSurrogate(c) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7A3))
                 {
-                    // A cut body may end in half a pair, which Normalize refuses.
+                    // Half a pair, which Normalize refuses and a cut body may end in; and Chinese and Korean, which have
+                    // no capitals or accents, and whose syllables would fall apart.
                     folded.Append(c);
                     continue;
                 }
 
-                if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
+                if (PlainSpelling.TryGetValue(c, out string? plain))
+                {
+                    folded.Append(plain);
+                    continue;
+                }
+
+                UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(c);
+                if (category == UnicodeCategory.NonSpacingMark)
                 {
                     continue; // The accent of a letter written as letter and accent.
                 }
 
-                string parts = c.ToString().Normalize(NormalizationForm.FormD);
-                char letter = parts.Length > 1 && CharUnicodeInfo.GetUnicodeCategory(parts[1]) == UnicodeCategory.NonSpacingMark
-                    ? parts[0]
-                    : c;
-                folded.Append(char.ToUpperInvariant(letter));
+                if (!char.IsLetterOrDigit(c) && category != UnicodeCategory.SpacingCombiningMark)
+                {
+                    folded.Append(c);
+                    continue;
+                }
+
+                // The letter without its accents, a ligature as its letters, a full-width letter as the ordinary one.
+                foreach (char part in c.ToString().Normalize(NormalizationForm.FormKD))
+                {
+                    if (CharUnicodeInfo.GetUnicodeCategory(part) != UnicodeCategory.NonSpacingMark)
+                    {
+                        folded.Append(char.ToUpperInvariant(part));
+                    }
+                }
             }
 
             return folded.ToString();
         }
+
+        /// <summary>The letters Unicode does not take apart and a comparison without accents does.</summary>
+        private static readonly IReadOnlyDictionary<char, string> PlainSpelling = new Dictionary<char, string>
+        {
+            ['\u00DF'] = "SS", ['\u1E9E'] = "SS", // Sharp s.
+            ['\u00C6'] = "AE", ['\u00E6'] = "AE", ['\u0152'] = "OE", ['\u0153'] = "OE",
+            ['\u00D8'] = "O", ['\u00F8'] = "O", // O with a stroke.
+            ['\u0141'] = "L", ['\u0142'] = "L", // L with a stroke.
+            ['\u0110'] = "D", ['\u0111'] = "D", ['\u00D0'] = "D", ['\u00F0'] = "D", // D with a stroke, and eth.
+            ['\u00DE'] = "TH", ['\u00FE'] = "TH", // Thorn.
+            ['\u0131'] = "I", // I without its dot.
+        };
 
         private static void Add(List<SearchWord> words, SearchWord? word, string parameterName)
         {
@@ -224,40 +272,51 @@ namespace OutlookAI.Core.IndexSearch
         {
             string bare = token.Trim('(', ')');
             string? problem = null;
-            if (bare == "OR" || bare == "NOT")
+            if (bare == "OR" || bare == "NOT" || bare == "ODER" || bare == "NICHT")
             {
-                problem = "'" + bare + "' is an operator";
+                problem = "'" + bare + "' is an operator in Outlook's own search box";
             }
-            else if (bare.Length > 0 && bare[0] == '-' && (bare.Length > 1 ? IsWordCharacter(bare[1]) : opensQuote))
+            else if (bare.IndexOf('|') >= 0)
             {
-                problem = "'" + token + "' starts with a minus, an operator";
+                problem = "'" + token + "' holds '|', which other programs read as OR";
+            }
+            else if (bare.Length > 0 && bare[0] == '-' && (bare.Length > 1 ? IsWordCharacter(bare, 1) : opensQuote))
+            {
+                problem = "'" + token + "' starts with a minus, an operator in Outlook's own search box";
             }
 
             if (problem != null)
             {
                 throw new ArgumentException(
-                    problem + " in Outlook's own search box, and " + parameterName + " has no operators: every word in it has to be "
+                    problem + ", and " + parameterName + " has no operators: every word in it has to be "
                     + "in the mail. For OR, run one search per alternative; for NOT, leave the word out and pass over the "
                     + "hits that have it. To search for the text itself, put it in double quotes.");
             }
 
             int colon = bare.IndexOf(':');
-            if (colon > 0 && FieldNames.Contains(bare.Substring(0, colon)))
+            if (colon > 0 && FieldNames.TryGetValue(bare.Substring(0, colon), out string? instead))
             {
                 throw new ArgumentException(
-                    "'" + token + "' names a field, and " + parameterName + " takes words only. Use the parameters: from, to, "
-                    + "search_in (subject or body), after, before, has_attachments, unread_only, folder_id. To search for the "
-                    + "text itself, put it in double quotes.");
+                    "'" + token + "' names a field, and " + parameterName + " takes words only. " + instead + " The parameters are "
+                    + "from, to, search_in (subject or body), after, before, has_attachments, unread_only and folder_id. To "
+                    + "search for the text itself, put it in double quotes.");
             }
         }
 
         /// <summary>
-        /// <paramref name="text"/> with the hyphens inside its words left out: Windows files <c>zebra-finch</c> under
-        /// <c>zebra</c>, <c>finch</c> and <c>zebrafinch</c>, and the box finds it by all three. Pure.
+        /// The marks that hold one word together: the hyphen as typed, the one that shows only at the end of a line, the
+        /// printer's, the one that does not break, and both apostrophes.
         /// </summary>
-        internal static string JoinHyphens(string text)
+        private static readonly char[] InsideWords = { '-', '\u00AD', '\u2010', '\u2011', '\'', '\u2019' };
+
+        /// <summary>
+        /// <paramref name="text"/> with the hyphens and apostrophes inside its words left out: Windows files
+        /// <c>zebra-finch</c> under <c>zebra</c>, <c>finch</c> and <c>zebrafinch</c>, and the box finds it by all three,
+        /// as it finds <c>O'Brien</c> by <c>OBrien</c>. Pure.
+        /// </summary>
+        internal static string JoinWords(string text)
         {
-            if (text.IndexOf('-') < 0)
+            if (text.IndexOfAny(InsideWords) < 0)
             {
                 return text;
             }
@@ -265,7 +324,7 @@ namespace OutlookAI.Core.IndexSearch
             StringBuilder joined = new StringBuilder(text.Length);
             for (int i = 0; i < text.Length; i++)
             {
-                if (text[i] != '-' || i == 0 || i == text.Length - 1 || !char.IsLetter(text[i - 1]) || !char.IsLetter(text[i + 1]))
+                if (Array.IndexOf(InsideWords, text[i]) < 0 || i == 0 || i == text.Length - 1 || !char.IsLetter(text[i - 1]) || !char.IsLetter(text[i + 1]))
                 {
                     joined.Append(text[i]);
                 }
@@ -274,16 +333,38 @@ namespace OutlookAI.Core.IndexSearch
             return joined.ToString();
         }
 
-        /// <summary>A letter or a digit: what words are made of in a mail, where an underscore stands between two.</summary>
-        internal static bool IsLetterOrDigit(char c)
+        /// <summary>
+        /// Whether the character at <paramref name="at"/> belongs to a word in a mail, where an underscore stands between
+        /// two: a letter, a digit, or a mark written on one - an accent, a vowel sign of Hindi. The sign that makes a
+        /// picture of the character before it (U+FE0F, in most emoji) is none of these.
+        /// </summary>
+        internal static bool IsInAWord(string text, int at)
         {
-            return char.IsLetterOrDigit(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark;
+            char c = text[at];
+            if (c < 0x80)
+            {
+                return char.IsLetterOrDigit(c);
+            }
+
+            if (char.IsLowSurrogate(c) && at > 0 && char.IsHighSurrogate(text[at - 1]))
+            {
+                at--; // The second half of a letter that takes two characters.
+            }
+
+            if (char.IsLetterOrDigit(text, at))
+            {
+                return true;
+            }
+
+            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(text, at);
+            return category == UnicodeCategory.SpacingCombiningMark
+                || (category == UnicodeCategory.NonSpacingMark && !(c >= 0xFE00 && c <= 0xFE0F));
         }
 
-        /// <summary>A letter, a digit or an underscore: everything else cuts a word that is typed, as in the box.</summary>
-        internal static bool IsWordCharacter(char c)
+        /// <summary>As <see cref="IsInAWord"/>, or an underscore: everything else cuts a word that is typed, as in the box.</summary>
+        internal static bool IsWordCharacter(string text, int at)
         {
-            return c == '_' || IsLetterOrDigit(c);
+            return text[at] == '_' || IsInAWord(text, at);
         }
     }
 
@@ -296,24 +377,25 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The whole word or phrase, its pieces one after another.</summary>
         private readonly Run _whole;
 
-        /// <summary>The same with the hyphens inside the word left out, or null when there are none.</summary>
+        /// <summary>The same with the hyphens and apostrophes inside the word left out, or null when there are none.</summary>
         private readonly SearchWord? _joined;
 
-        private SearchWord(IReadOnlyList<string> pieces, bool isPhrase, bool lastIsOpen, string? inOnePiece, SearchWord? joined)
+        private SearchWord(IReadOnlyList<string> pieces, bool isPhrase, bool isOpen, string? inOnePiece, SearchWord? joined)
         {
             Pieces = pieces;
             IsPhrase = isPhrase;
-            LastIsOpen = lastIsOpen;
+            IsOpen = isOpen;
+            HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(c => c == '_' || char.IsDigit(c)));
             _joined = joined;
-            _whole = new Run(pieces, lastIsOpen);
+            _whole = new Run(pieces, isOpen);
             _runs = isPhrase
                 ? new[] { _whole }
                 : pieces.Select(piece => new Run(new[] { piece }, true)).ToArray();
             AllOf = isPhrase
-                ? new[] { string.Join(" ", pieces) + (lastIsOpen ? "*" : string.Empty) }
+                ? new[] { string.Join(" ", pieces) + (isOpen ? "*" : string.Empty) }
                 : pieces.Select(piece => piece + "*").ToArray();
             OrInOnePiece = inOnePiece;
-            InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (lastIsOpen ? "*" : string.Empty);
+            InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (isOpen ? "*" : string.Empty);
         }
 
         /// <summary>The words that marks cut it into, as typed.</summary>
@@ -322,8 +404,14 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>True for words in quotes: whole, and in this order.</summary>
         public bool IsPhrase { get; }
 
-        /// <summary>True when a phrase's last word may go on (<c>"annual rep*"</c>). A word outside quotes always may.</summary>
-        public bool LastIsOpen { get; }
+        /// <summary>True when each of its words may go on (<c>"annual rep*"</c>). A word outside quotes always may.</summary>
+        public bool IsOpen { get; }
+
+        /// <summary>
+        /// True when it holds a digit, an underscore or a mark between its pieces: where Windows cuts it depends on the
+        /// language it is asked in (<c>3.5</c>, <c>v1.2.3</c>, <c>O'Brien</c>), and a word of letters alone has nothing to cut.
+        /// </summary>
+        public bool HoldsDigitOrMark { get; }
 
         /// <summary>What the index is asked for, all of it: each a phrase for <c>CONTAINS</c> without its double quotes.</summary>
         public IReadOnlyList<string> AllOf { get; }
@@ -342,7 +430,7 @@ namespace OutlookAI.Core.IndexSearch
         internal static SearchWord? Typed(string token)
         {
             IReadOnlyList<string> pieces = Cut(token, out string? inOnePiece);
-            string joined = SearchWords.JoinHyphens(token);
+            string joined = SearchWords.JoinWords(token);
             return pieces.Count == 0
                 ? null
                 : new SearchWord(
@@ -356,7 +444,7 @@ namespace OutlookAI.Core.IndexSearch
             string trimmed = quoted.TrimEnd();
             bool open = trimmed.Length > 0 && trimmed[trimmed.Length - 1] == '*';
             IReadOnlyList<string> pieces = Cut(quoted, out string? inOnePiece);
-            string joined = SearchWords.JoinHyphens(quoted);
+            string joined = SearchWords.JoinWords(quoted);
             return pieces.Count == 0
                 ? null
                 : new SearchWord(
@@ -395,9 +483,9 @@ namespace OutlookAI.Core.IndexSearch
             int at = 0;
             while (at < text.Length)
             {
-                if (!SearchWords.IsWordCharacter(text[at]))
+                if (text[at] != '_' && !char.IsLetterOrDigit(text, at))
                 {
-                    at++;
+                    at++; // Marks, one written on a letter included when it has none before it.
                     continue;
                 }
 
@@ -405,14 +493,14 @@ namespace OutlookAI.Core.IndexSearch
                 if (end == at)
                 {
                     end = at + 1;
-                    while (end < text.Length && SearchWords.IsWordCharacter(text[end]))
+                    while (end < text.Length && SearchWords.IsWordCharacter(text, end))
                     {
                         end++;
                     }
                 }
 
                 string piece = text.Substring(at, end - at);
-                if (piece.Any(SearchWords.IsLetterOrDigit))
+                if (Enumerable.Range(0, piece.Length).Any(i => char.IsLetterOrDigit(piece, i)))
                 {
                     pieces.Add(piece);
                     first = first < 0 ? at : first;
@@ -424,66 +512,89 @@ namespace OutlookAI.Core.IndexSearch
 
             string whole = first < 0 ? string.Empty : text.Substring(first, last - first);
             bool askable = whole.Length <= SearchWords.MaxLength && whole.All(c => !char.IsControl(c) && c != '*');
-            inOnePiece = askable && whole.Any(c => !SearchWords.IsWordCharacter(c) && c != ' ') && pieces.Count > 1 ? whole : null;
+            bool marked = Enumerable.Range(0, whole.Length).Any(i => whole[i] != ' ' && !SearchWords.IsWordCharacter(whole, i));
+            inOnePiece = askable && marked && pieces.Count > 1 ? whole : null;
             return pieces;
         }
 
         /// <summary>
         /// THE PLACE FOR THE RULE ON NUMBERS. Where the amount that starts at <paramref name="at"/> ends, or
-        /// <paramref name="at"/> itself when none starts there: digits with points or commas between them, and no
-        /// letter, digit or further mark of that kind on either side. Outlook sent <c>1.234,56</c> whole and cut
-        /// <c>28-12-2026</c>, <c>12:30</c> and <c>v1.2</c> as any other word.
+        /// <paramref name="at"/> itself when none starts there. The box asks an amount whole, and cut into its numbers
+        /// one is not found (<c>1.234,56</c>); so what has the shape of an amount stays whole, with no letter, digit or
+        /// further mark of that kind on either side. Everything else that points and commas hold together - a date, an
+        /// address, a version, a telephone number - is cut as any other word: its pieces, or the whole as typed, which
+        /// finds what the whole alone does and more.
         /// </summary>
         private static int AmountEnd(string text, int at)
         {
-            bool IsMark(char c) => c == '.' || c == ',';
-            if (at > 0 && (SearchWords.IsWordCharacter(text[at - 1]) || (IsMark(text[at - 1]) && at > 1 && SearchWords.IsWordCharacter(text[at - 2]))))
+            bool IsMark(int i) => text[i] == '.' || text[i] == ',';
+            if (at > 0 && (SearchWords.IsWordCharacter(text, at - 1) || (IsMark(at - 1) && at > 1 && SearchWords.IsWordCharacter(text, at - 2))))
             {
                 return at;
             }
 
             int end = at;
-            bool marked = false;
-            while (end < text.Length)
+            while (end < text.Length
+                && (char.IsDigit(text[end]) || (end > at && IsMark(end) && end + 1 < text.Length && char.IsDigit(text[end + 1]))))
             {
-                if (char.IsDigit(text[end]))
-                {
-                    end++;
-                }
-                else if (end > at && IsMark(text[end]) && end + 1 < text.Length && char.IsDigit(text[end + 1]))
-                {
-                    marked = true;
-                    end++;
-                }
-                else
-                {
-                    break;
-                }
+                end++;
             }
 
-            return marked && (end == text.Length || !SearchWords.IsWordCharacter(text[end])) ? end : at;
+            bool goesOn = end < text.Length
+                && (SearchWords.IsWordCharacter(text, end) || (IsMark(end) && end + 1 < text.Length && SearchWords.IsWordCharacter(text, end + 1)));
+            return !goesOn && IsAmount(text.Substring(at, end - at)) ? end : at;
         }
 
-        /// <summary>Words that have to stand in one field one after another; the last may go on when it is open.</summary>
+        /// <summary>
+        /// Whether digits and marks have the shape of an amount: one mark (<c>3.5</c>, <c>1.234</c>), or thousands in
+        /// threes with one mark between them and perhaps the other mark before the rest (<c>1.234.567</c>,
+        /// <c>1,234.56</c>). Pure.
+        /// </summary>
+        private static bool IsAmount(string number)
+        {
+            int[] marks = Enumerable.Range(0, number.Length).Where(i => number[i] == '.' || number[i] == ',').ToArray();
+            if (marks.Length == 0)
+            {
+                return false;
+            }
+
+            if (marks.Length == 1)
+            {
+                // 020.1234567 is a telephone number; 0.5 is not.
+                return number[0] != '0' || marks[0] == 1;
+            }
+
+            bool hasRest = number[marks[marks.Length - 1]] != number[marks[0]];
+            string[] thousands = (hasRest ? number.Substring(0, marks[marks.Length - 1]) : number).Split(number[marks[0]]);
+            return thousands[0].Length <= 3 && thousands[0][0] != '0' && thousands.Skip(1).All(group => group.Length == 3 && group.All(char.IsDigit))
+                && !(thousands.Length == 4 && !hasRest && thousands.All(group => group.Length < 3 || string.CompareOrdinal(group, "255") <= 0)); // 192.168.100.200
+        }
+
+        /// <summary>Words that have to stand in one field one after another; each may go on when the run is open.</summary>
         private sealed class Run
         {
             private readonly IReadOnlyList<string> _words;
-            private readonly bool _lastIsOpen;
+            private readonly bool _isOpen;
 
-            internal Run(IEnumerable<string> pieces, bool lastIsOpen)
+            internal Run(IEnumerable<string> pieces, bool isOpen)
             {
                 // The index parts words at an underscore, which a typed word keeps: zebrafinch_part is a phrase there.
                 _words = pieces.SelectMany(piece => SearchWords.Fold(piece).Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries)).ToArray();
-                _lastIsOpen = lastIsOpen;
+                _isOpen = isOpen;
             }
 
             internal bool StandsIn(string field)
             {
+                if (_words.Count == 0)
+                {
+                    return true; // No word, no condition.
+                }
+
                 string first = _words[0];
                 for (int at = field.IndexOf(first, StringComparison.Ordinal); at >= 0;
                     at = at + 1 < field.Length ? field.IndexOf(first, at + 1, StringComparison.Ordinal) : -1)
                 {
-                    bool aWordStarts = at == 0 || !SearchWords.IsLetterOrDigit(field[at - 1]) || StandsAlone(field[at]);
+                    bool aWordStarts = at == 0 || !SearchWords.IsInAWord(field, at - 1) || StandsAlone(field[at]);
                     if (aWordStarts && GoesOnFrom(field, at))
                     {
                         return true;
@@ -504,13 +615,18 @@ namespace OutlookAI.Core.IndexSearch
                     }
 
                     at += word.Length;
-                    bool last = i == _words.Count - 1;
-                    if (at < field.Length && SearchWords.IsLetterOrDigit(field[at]) && !(last && _lastIsOpen) && !StandsAlone(field[at]))
+                    if (!_isOpen && at < field.Length && SearchWords.IsInAWord(field, at) && !StandsAlone(field[at]))
                     {
                         return false; // A longer word than the one asked for.
                     }
 
-                    while (!last && at < field.Length && !SearchWords.IsLetterOrDigit(field[at]))
+                    bool last = i == _words.Count - 1;
+                    while (!last && _isOpen && at < field.Length && SearchWords.IsInAWord(field, at) && !StandsAlone(field[at]))
+                    {
+                        at++; // The rest of the word that was asked for by its beginning.
+                    }
+
+                    while (!last && at < field.Length && !SearchWords.IsInAWord(field, at))
                     {
                         at++;
                     }
@@ -519,10 +635,14 @@ namespace OutlookAI.Core.IndexSearch
                 return true;
             }
 
-            /// <summary>A character of a script written without spaces (Chinese, Japanese, Thai): a word may start at each.</summary>
+            /// <summary>
+            /// A character of a script written without spaces (Chinese, Japanese, Thai, Burmese, Khmer): a word may start at
+            /// each. The last range is the first half of the Chinese characters that take two.
+            /// </summary>
             private static bool StandsAlone(char c)
             {
-                return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x0E00 && c <= 0x0EFF);
+                return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x0E00 && c <= 0x0EFF)
+                    || (c >= 0x1000 && c <= 0x109F) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0xD840 && c <= 0xD8BF);
             }
         }
     }

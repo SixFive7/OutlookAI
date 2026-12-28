@@ -224,15 +224,19 @@ namespace OutlookAI.Core.IndexSearch
     {
         private readonly IIndexClient _client;
         private readonly IIndexClient _countingClient;
+        private readonly Func<int> _wordLanguage;
 
         /// <summary>
         /// Creates a service over an explicit client (tests inject fakes here). <paramref name="countingClient"/> runs
         /// the statement that counts per folder, and is the same client when it is null.
+        /// <paramref name="wordLanguage"/> says in which language words are asked, <see cref="SearchLanguage.OfThisPc"/>
+        /// when it is null.
         /// </summary>
-        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null)
+        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null, Func<int>? wordLanguage = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _countingClient = countingClient ?? client;
+            _wordLanguage = wordLanguage ?? SearchLanguage.OfThisPc;
         }
 
         /// <summary>Provider that serves this service's queries.</summary>
@@ -262,6 +266,8 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(query));
             }
 
+            query.WordLanguage = query.WordLanguage ?? _wordLanguage();
+
             // The Kind predicate no longer fences the statement (attachment rows carry the
             // attachment's kind - v3.MD block (q)), so admission happens in code and the
             // statement over-fetches candidates to keep "TOP n" meaning n ADMITTED rows.
@@ -278,6 +284,33 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Leaves the list of folders out of a query that holds more conditions than Windows takes with it, so that the whole of
+        /// its <see cref="IndexQuery.Scope"/> is asked: for a caller that drops what stands in another folder itself. Throws, as
+        /// <see cref="Search(IndexQuery, int?)"/> would, where there are too many without it as well. It asks the index nothing, so
+        /// a caller that has much to do before it searches knows it at once.
+        /// </summary>
+        public void MakeItFit(IndexQuery query)
+        {
+            if (!Fits(query))
+            {
+                query.FolderPathsAnyOf = null;
+                WsSqlBuilder.Build(query);
+            }
+        }
+
+        /// <summary>Whether Windows takes this query in one statement.</summary>
+        public bool Fits(IndexQuery query)
+        {
+            if (query == null)
+            {
+                throw new ArgumentNullException(nameof(query));
+            }
+
+            query.WordLanguage = query.WordLanguage ?? _wordLanguage();
+            return WsSqlBuilder.Fits(query);
         }
 
         /// <summary>How much more a statement asks for when the first left too few rows.</summary>

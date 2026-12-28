@@ -287,6 +287,54 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(FolderId, refused.Refusal.Repair!.Arguments["folder_id"]);
     }
 
+    [Fact]
+    public void WhereTheIndexFilesSeveralFoldersAsOne_EachIsNamed_AndTheOneThatHoldsTheMailIsTheOneToRepair()
+    {
+        string[] paths = { "Inbox/Offers", "Old/Offers", "2024/Offers", "2025/Offers", "2026/Offers" };
+        MailboxStanding Of(SearchVerdict verdict, int folders, int? lookedAt, params int[] holding)
+        {
+            MailboxToJudge box = Box();
+            box.Folders = paths.Take(folders).Select(p => new OutlookFolderCount(p, "Offers", TestFolders.FolderEntryId(Mailbox, p), 20)).ToList();
+            FolderVerdict folder = new(paths[0], box.Folders.Select(f => f.EntryId!).ToList(), 100, 98, verdict, TimeSpan.Zero);
+            return new MailboxStanding(
+                new MailboxVerdict(box, verdict, new[] { folder }), verdict, folder,
+                new MissingMailsView { Missing = holding.Select(i => new MissingMailView { EntryId = "AA" + i, Subject = "Offer", FolderId = TestFolders.FolderId(Mailbox, paths[i]) }).ToList() },
+                SearchRemedies.For(verdict, null, WindowsSearchCondition.Done))
+            {
+                MailsMissing = 2, FolderMissing = 2, LookedAtInSeconds = lookedAt,
+            };
+        }
+
+        SearchRefusedException Refused(MailboxStanding standing)
+        {
+            SearchRefusedException refused = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, standing);
+            Reads(refused, standing.LookedAtInSeconds == null ? standing.Remedy : null);
+            return refused;
+        }
+
+        SearchRefusedException two = Refused(Of(SearchVerdict.UnreadableMails, 2, null, 1, 1));
+        Assert.Equal(("Old/Offers", TestFolders.FolderId(Mailbox, "Old/Offers")), (two.Refusal.Folder, two.Refusal.FolderId));
+        Assert.Equal(two.Refusal.FolderId, two.Refusal.Repair!.Arguments["folder_id"]);
+        Assert.Equal(paths.Take(2), two.Refusal.Folders!.Select(f => f.Folder));
+        Assert.Contains("cannot read 2 mails in 'Old/Offers' of 'alice@example.com'", two.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("one folder at a time", two.Message, StringComparison.Ordinal);
+
+        SearchRefusedException both = Refused(Of(SearchVerdict.UnreadableMails, 2, null, 1, 0));
+        Assert.Contains("cannot read 2 mails in 'Inbox/Offers' and 'Old/Offers' of 'alice@example.com'", both.Message, StringComparison.Ordinal);
+        Assert.Contains("one folder at a time: this one is for 'Old/Offers'.", both.Message, StringComparison.Ordinal);
+        Assert.Equal("Old/Offers", both.Refusal.Folder);
+
+        // Which of them it is about is not known yet.
+        Assert.Contains("mail in 'Inbox/Offers', 'Old/Offers', '2024/Offers' or 2 more of", Refused(Of(SearchVerdict.Behind, 5, null)).Message, StringComparison.Ordinal);
+        SearchRefusedException looking = Refused(Of(SearchVerdict.Behind, 5, 90));
+        Assert.Contains("is comparing 'Inbox/Offers', 'Old/Offers', '2024/Offers' and 2 more of", looking.Message, StringComparison.Ordinal);
+        Assert.Equal(5, looking.Refusal.Folders!.Count);
+
+        SearchRefusedException one = Refused(Of(SearchVerdict.UnreadableMails, 1, null, 0));
+        Assert.Null(one.Refusal.Folders);
+        Assert.DoesNotContain("as one folder", one.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(1, "In Outlook the user can send or delete it.")]
     [InlineData(2, "In Outlook the user can send or delete them.")]

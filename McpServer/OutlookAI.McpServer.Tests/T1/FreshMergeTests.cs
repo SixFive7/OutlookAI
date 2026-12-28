@@ -93,7 +93,8 @@ public sealed class FreshMergeTests
                 new[] { "desk@example.com" },
                 new[] { "Dave Smith" },
                 new[] { "dave@example.com" },
-                new[] { "report.pdf", "Travel" }));
+                new[] { "report.pdf", "Travel" },
+                recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
 
         foreach (string query in new[] { "hello", "world", "baker", "carol@example.com", "office", "desk@example.com", "smith", "dave@example.com", "report.pdf", "travel" })
         {
@@ -154,7 +155,9 @@ public sealed class FreshMergeTests
     {
         ComMailBrief item = Brief(
             subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
-            searchFields: new ComSearchFields(new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, null, null));
+            searchFields: new ComSearchFields(
+                new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, null, null,
+                recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
 
         Assert.Equal(expected, FreshMerge.MatchesSender(item, SearchWords.Parse(from, "from")));
     }
@@ -170,7 +173,9 @@ public sealed class FreshMergeTests
     {
         ComMailBrief item = Brief(
             subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
-            searchFields: new ComSearchFields(null, null, new[] { "Dave Smith" }, new[] { "dave@example.com" }, null));
+            searchFields: new ComSearchFields(
+                null, null, new[] { "Dave Smith" }, new[] { "dave@example.com" }, null,
+                recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
 
         Assert.Equal(expected, FreshMerge.MatchesRecipient(item, SearchWords.Parse(to, "to")));
     }

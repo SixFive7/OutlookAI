@@ -27,11 +27,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Reads what a sweep handed back. <paramref name="sinceUtc"/> gives the moment the sweep looked back to in a
-        /// mailbox, by its name. A folder in which the sweep stopped at <paramref name="perFolderCap"/> mails, newest
-        /// first, was read whole from the oldest of those on; one Outlook would not sort was not, and is left out.
+        /// mailbox, by its entry id. A folder in which the sweep stopped at <paramref name="perFolderCap"/> mails or because its
+        /// time was up, newest first, was read whole from the oldest of those on; one Outlook would not sort was not, and is
+        /// left out.
         /// <paramref name="toUtc"/> turns the wall-clock time Outlook gives a mail into UTC.
         /// </summary>
-        public static NewMailRead Of(ComSweepResult sweep, Func<string, DateTime> sinceUtc, int perFolderCap, Func<DateTime?, DateTime?> toUtc)
+        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc, int perFolderCap, Func<DateTime?, DateTime?> toUtc)
         {
             if (sweep == null)
             {
@@ -50,13 +51,14 @@ namespace OutlookAI.Core.SearchCheck
 
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var stoppedInTime = new HashSet<string>(sweep.FoldersStoppedInTime, StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
                 if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {
-                    // Read from its first item to its last, whenever each was written. At the cap it was not, and then
-                    // it goes by the index like a folder the check read nothing in.
-                    if (folder.Count() < OutlookComSession.WholeFolderCap)
+                    // Read from its first item to its last, whenever each was written. At the cap, or when its time was up, it
+                    // was not, and then it goes by the index like a folder the check read nothing in.
+                    if (folder.Count() < OutlookComSession.WholeFolderCap && !stoppedInTime.Contains(folder.Key))
                     {
                         readWhole[folder.Key] = folder.Count();
                     }
@@ -70,8 +72,8 @@ namespace OutlookAI.Core.SearchCheck
                     continue;
                 }
 
-                DateTime from = sinceUtc(folder.First().StoreDisplayName);
-                if (folder.Count() >= perFolderCap)
+                DateTime from = sinceUtc(folder.First().StoreId);
+                if (folder.Count() >= perFolderCap || stoppedInTime.Contains(folder.Key))
                 {
                     if (sweep.ItemCappedFoldersUnsorted.Count > 0)
                     {

@@ -429,7 +429,6 @@ public sealed class LiveDisconnectRecoveryTests
                 }
                 else
                 {
-                    service.ClearSweepCache();
                     SearchRefusedException refused = clock.Step(
                         "search while the installer mutex is held (D34)",
                         () => Assert.Throws<SearchRefusedException>(() => service.Search(new SearchRequest

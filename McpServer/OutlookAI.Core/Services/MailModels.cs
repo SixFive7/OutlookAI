@@ -57,8 +57,7 @@ namespace OutlookAI.Core.Services
         /// decision, soak fix 15) - it matches what the index tier always did.
         /// <para>
         /// Honored by both tiers: index (recursive SCOPE vs SCOPE + folder-path
-        /// equality) and freshness sweep (subtree walk vs single folder - and the flag is part
-        /// of the sweep cache key).
+        /// equality) and freshness sweep (subtree walk vs single folder).
         /// Ignored without a <see cref="Folder"/>: a whole store is recursive either way.
         /// </para>
         /// <para>
@@ -212,16 +211,6 @@ namespace OutlookAI.Core.Services
     {
         /// <summary>Whether it ran; <see cref="Error"/> says why it did not.</summary>
         public bool Performed { get; set; }
-
-        /// <summary>
-        /// True when this result was served from the short-lived sweep cache (D34) - no
-        /// COM call was made; the swept data is at most <see cref="SweepCache.DefaultTimeToLive"/>
-        /// old. Omitted (null) when the sweep ran live.
-        /// </summary>
-        public bool? Cached { get; set; }
-
-        /// <summary>Age of the cached sweep data in seconds (present only when Cached=true).</summary>
-        public double? CacheAgeSeconds { get; set; }
 
         /// <summary>
         /// Sweep window start (UTC): the WIDEST window this sweep opened. An unscoped sweep opens one per mailbox, each from

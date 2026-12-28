@@ -54,31 +54,6 @@ public sealed class LiveMcpToolShapeTests
         _output.WriteLine($"search: hits={hits.GetArrayLength()} indexMs={search.GetProperty("indexElapsedMs").GetInt64()} "
             + $"sweepMs={sweep.GetProperty("elapsedMs").GetInt64()} folders={sweep.GetProperty("foldersSwept").GetInt32()}");
 
-        // --- search again (store-scoped, rapid): the D34 sweep cache serves the sweep.
-        // A frontier advance between the two calls (new mail indexed on this live
-        // machine) legitimately invalidates the cache, so retry the rapid pair.
-        bool cachedProven = false;
-        for (int attempt = 0; attempt < 3 && !cachedProven; attempt++)
-        {
-            _ = await client.CallWhenReadyAsync("search", new { query = _settings.ProbeTerm, top = 5 });
-            JsonElement cachedSearch = await client.CallWhenReadyAsync("search", new
-            {
-                query = _settings.ProbeTerm,
-                store_id = WireIds.StoreId(_settings.TestHubStoreDisplayName),
-                top = 5,
-            });
-            JsonElement cachedSweep = cachedSearch.GetProperty("sweep");
-            Assert.True(cachedSweep.GetProperty("performed").GetBoolean());
-            cachedProven = cachedSweep.TryGetProperty("cached", out JsonElement cachedFlag) && cachedFlag.GetBoolean();
-            if (cachedProven)
-            {
-                _output.WriteLine($"search (cached sweep, attempt {attempt + 1}): "
-                    + $"cacheAgeSeconds={cachedSweep.GetProperty("cacheAgeSeconds").GetDouble()}");
-            }
-        }
-
-        Assert.True(cachedProven, "a rapid follow-up search must be served from the sweep cache (D34)");
-
         // --- read: full golden shape on the first fast hit.
         JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 1500 });
         Assert.True(read.GetProperty("entryId").GetString()!.Length >= 48);

@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <see cref="LiveDelegateFolderScopeTests"/> on 2026-10-03 (Q74 B1): those two tests can only run
 /// on the read-only workstation, and this class's collection fixture writes.</item>
 /// <item><b>include_subfolders (hub writes).</b> Recursion and narrowing hold in the
-/// freshness sweep, and the sweep cache keeps the two apart.</item>
+/// freshness sweep.</item>
 /// <item><b>Escaping, and never a silent nothing.</b> An apostrophe in a folder name is
 /// searchable instead of throwing; an ID no folder has is refused; and a mailbox the index does
 /// not hold is refused with the reason (question 260).</item>
@@ -174,11 +174,7 @@ public sealed class LiveFolderScopeTests
             Assert.Equal(childFolderId, movedItem.ToFolderId);
             _output.WriteLine($"seed filed into '{childFolder}' (made with create_folder, moved by its ID)");
 
-            // --- FRESHNESS SWEEP tier, and the cache key (constraint C6). Order matters:
-            // the SHALLOW sweep runs FIRST and populates the cache, so if the flag were
-            // missing from the key the recursive search below would be served the shallow
-            // entry - and would not find the seed.
-            Service.ClearSweepCache();
+            // --- FRESHNESS SWEEP tier: the flag decides what it walks.
             SearchOutcome shallowSweep = FolderSearch(parentFolder, includeSubfolders: false, probeTerm);
             Assert.Equal("folder (no subfolders)", shallowSweep.Sweep!.Scope);
             Assert.Equal(1, shallowSweep.Sweep.FoldersSwept);
@@ -187,8 +183,7 @@ public sealed class LiveFolderScopeTests
             SearchOutcome recursiveSweep = FolderSearch(parentFolder, includeSubfolders: true, probeTerm);
             Assert.Equal("folder", recursiveSweep.Sweep!.Scope);
             Assert.True(recursiveSweep.Sweep.FoldersSwept >= 2,
-                $"the recursive sweep did not walk the subtree (swept {recursiveSweep.Sweep.FoldersSwept}) - "
-                + "a shallow cache entry may have answered a recursive query (C6)");
+                $"the recursive sweep did not walk the subtree (swept {recursiveSweep.Sweep.FoldersSwept})");
             HitSummary live = Assert.Single(recursiveSweep.Hits, h => h.Subject == seedSubject);
 
             // The contract under test is the SCOPE (C6): the recursive query walks the
@@ -250,8 +245,6 @@ public sealed class LiveFolderScopeTests
             MoveItemView movedItem = Assert.Single(moved.Items);
             Assert.True(movedItem.Ok, movedItem.Error);
             entryId = movedItem.NewEntryId!;
-
-            Service.ClearSweepCache();
             SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
@@ -305,7 +298,6 @@ public sealed class LiveFolderScopeTests
             string storeId = LiveIds.StoreId(Service, Hub);
             SearchRequest inTheFolder = FolderRequest(folder, includeSubfolders: false, probeTerm);
             SearchRequest nothing = new() { Query = "sfxnosuchword" + Marker, StoreId = storeId, Top = 10, SnippetChars = 0 };
-            Service.ClearSweepCache();
             if (LiveSearches.IndexHoldsTheHub(_fixture.Settings))
             {
                 Assert.Contains(Service.SearchWhenReady(inTheFolder).Hits, h => h.Subject == seedSubject);
@@ -345,7 +337,6 @@ public sealed class LiveFolderScopeTests
         // Q131-Q136: a folder is named by its ID, so "a path that resolves to nothing" cannot be asked
         // any more; the nearest question is an ID no folder has, and it must be refused, never answered
         // as an empty folder - nor may a NAME be taken for one.
-        Service.ClearSweepCache();
         ArgumentException unknown = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxabsent" + Marker,

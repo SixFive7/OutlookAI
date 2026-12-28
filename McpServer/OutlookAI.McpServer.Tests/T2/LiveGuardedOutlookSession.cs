@@ -235,13 +235,12 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         DateTime sinceUtc,
         int perFolderCap,
         bool includeBodies,
-        string? onlyStoreDisplayName,
-        IReadOnlyList<string>? folderPath = null,
+        SweptStore? onlyStore,
         bool includeSubfolders = true,
         IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
         int timeBudgetMs = 0,
         string? folderEntryId = null)
-        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStoreDisplayName, folderPath, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
+        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
 
     /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)

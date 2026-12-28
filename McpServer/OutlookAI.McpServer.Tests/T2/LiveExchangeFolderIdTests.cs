@@ -92,7 +92,6 @@ public sealed class LiveExchangeFolderIdTests
     [Trait("Writes", "Nothing")]
     public void ASearchScopedToAnExchangeFolderId_Answers_AndAnIdNoFolderHasIsRefused()
     {
-        Service.ClearSweepCache();
         string inbox = LiveIds.FolderId(Service, Hub, "Inbox");
         SearchOutcome scoped = Service.SearchWhenReady(new SearchRequest
         {

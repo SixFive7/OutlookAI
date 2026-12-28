@@ -333,20 +333,20 @@ Now measure the thing itself. A `search` against the corpus store with no index 
 takes the fallback window, so the sweep selects the plan's `7d=` count.
 
 Record from the payload: `sweep.elapsedMs`, `sweep.performed`, `sweep.itemsSeen`,
-`sweep.folderCapReached`, `sweep.itemCappedFolders`, `sweep.itemsBodyCapped`,
-`sweep.bodyBudgetExhausted`, `sweep.coverageGaps`, and from `outlook_health`,
+`sweep.itemCappedFolders`, `sweep.itemsBodyCapped`, and from `outlook_health`,
 `comHost.largestFrameBytes`.
 
 Three traps to avoid, all of which will otherwise produce a wrong number that looks right:
 
-1. **`SweepCache` has a 10-second TTL.** Two identical searches inside 10 s give the second one
-   `sweep.cached: true` and `elapsedMs: 0`. Vary the query or wait.
+1. **A sweep of a build from before 2026-12-28 was used again for 10 s.** The second of two identical
+   searches inside 10 s then gave `sweep.cached: true` and `elapsedMs: 0`: vary the query or wait. Later
+   builds sweep for every search.
 2. **A cold COM host gets a connect floor of 90 s on top of the budget**
    (`allowConnectFloor: true`). The first sweep after a host start is not comparable to the
    rest. Discard it, or record it separately and label it.
 3. **The 200-items-per-folder cap may or may not bite.** With the default corpus the seven-day
    window holds roughly 8 % of the corpus, spread over four folders, so at 40 000 items each
-   folder is well past 200 and `folderCapReached` should be true. That is deliberate: it is
+   folder is well past 200 and `itemCappedFolders` should name all four. That is deliberate: it is
    the first measurement of what a capped sweep costs when the cap is actually reached, which
    the developer profile has never done (0 of 215 sweeps hit it).
 

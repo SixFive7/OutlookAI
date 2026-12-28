@@ -642,7 +642,6 @@ public sealed class LiveFolderIdentityTests
     private void AssertSearchedById(string folderId, string subject, string when)
     {
         SearchRequest request = new() { Query = Marker, FolderId = folderId, Top = 10, SnippetChars = 0 };
-        Service.ClearSweepCache();
         if (!LiveSearches.IndexHoldsTheHub(_fixture.Settings))
         {
             _output.WriteLine("search by folder_id " + when + ": refused, " + LiveSearches.AssertRefusedWithoutAnIndex(() => Service.Search(request), Hub).Reason);

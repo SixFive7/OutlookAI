@@ -74,6 +74,12 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>What kind of folder it stands in, where the search knows: "outbox" for a mail that waits to be sent, else null.</summary>
         public string? FolderKind { get; internal set; }
 
+        /// <summary>
+        /// The entry id of the Outlook store the hit's <see cref="StorePrefix"/> belongs to; null when nothing ties the two, as
+        /// for a shared mailbox. Two stores can have one name, and never one id.
+        /// </summary>
+        public string? StoreEntryId { get; internal set; }
+
         /// <summary>Whole-store scope prefix parsed from the item URL.</summary>
         public string? StorePrefix { get; internal set; }
 

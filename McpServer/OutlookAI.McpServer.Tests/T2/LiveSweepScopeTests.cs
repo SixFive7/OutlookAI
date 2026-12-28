@@ -132,7 +132,6 @@ public sealed class LiveSweepScopeTests
             _output.WriteLine($"seed filed into non-default folder '{_fixture.TestFolderName}'");
 
             // --- folder-scoped search: the sweep follows the scope and finds it live.
-            Service.ClearSweepCache();
             SearchOutcome folderScoped = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
@@ -216,7 +215,7 @@ public sealed class LiveSweepScopeTests
             });
             Assert.Equal("folder", repeat.Sweep!.Scope);
             Assert.Contains(repeat.Hits, h => h.Subject == seedSubject);
-            _output.WriteLine($"repeat folder-scoped search: cached={repeat.Sweep.Cached} ({repeat.Sweep.ElapsedMs} ms)");
+            _output.WriteLine($"repeat folder-scoped search: {repeat.Sweep.ElapsedMs} ms");
         }
         finally
         {
@@ -251,7 +250,6 @@ public sealed class LiveSweepScopeTests
         // Before Q131-Q136 a folder PATH that matched nothing reached the sweep, which skipped it with
         // advice. A folder ID is looked up first - through the index for a local mail file, through
         // Outlook otherwise - and one no folder has is refused with nothing searched.
-        Service.ClearSweepCache();
         ArgumentException refused = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxnothing" + Marker,
@@ -271,7 +269,7 @@ public sealed class LiveSweepScopeTests
         // The default set is the freshness contract for every non-folder-scoped search:
         // Inbox, Sent Items, Deleted Items and Junk Email of each store in scope.
         ComSweepResult hubSweep = _fixture.VerifySession.SweepFoldersNewerThan(
-            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStoreDisplayName: Hub);
+            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
 
         // Every folder in the set is accounted for, in one of three ways: swept, skipped
         // (there and unreadable - a coverage hole) or absent (the store has no such default
@@ -290,7 +288,7 @@ public sealed class LiveSweepScopeTests
         // All stores, timed: this runs on EVERY unscoped search, so it has to stay cheap.
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         ComSweepResult allStores = _fixture.VerifySession.SweepFoldersNewerThan(
-            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStoreDisplayName: null);
+            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: null);
         clock.Stop();
 
         Assert.True(allStores.FoldersSwept >= hubSweep.FoldersSwept);
@@ -305,7 +303,6 @@ public sealed class LiveSweepScopeTests
 
     private IReadOnlyList<HitSummary> SearchHits(string query, SearchIn searchIn)
     {
-        Service.ClearSweepCache();
         return Service.SearchWhenReady(new SearchRequest
         {
             Query = query,

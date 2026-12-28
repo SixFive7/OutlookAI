@@ -54,7 +54,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Same(root, match.Root);
         Assert.Null(match.Note);
         Assert.Empty(map.Unclaimed);
-        Assert.Equal("identity@vm.invalid", map.StoreNameForPrefix(root.StorePrefix));
+        Assert.Equal("identity@vm.invalid", map.StoreForPrefix(root.StorePrefix)!.DisplayName);
 
         // Control: matched against the PROFILE's name instead, the same root is not this store's.
         StoreIndexMatch byProfileName = Assert.Single(StoreIndexMatcher.Match(
@@ -131,7 +131,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Equal(new[] { "Archive B" }, map.Stores[0].SharedWith);
         Assert.Equal(new[] { "Archive A" }, map.Stores[1].SharedWith);
         Assert.Equal(2, map.Unmatchable.Count);
-        Assert.Null(map.StoreNameForPrefix(shared.StorePrefix));
+        Assert.Null(map.StoreForPrefix(shared.StorePrefix));
         Assert.Empty(map.Unclaimed); // the index store is this profile's - only not attributable
 
         // Control: either store alone is tied by name and hash.

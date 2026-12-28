@@ -24,7 +24,7 @@ public static class LiveCollections
     /// <summary>Index-search discovery, decode-verify, recall and the completeness oracle.</summary>
     public const string Phase1 = "LivePhase1";
 
-    /// <summary>Search/read round trips, health, freshness and the sweep cache.</summary>
+    /// <summary>Search/read round trips, health and freshness.</summary>
     public const string Phase2 = "LivePhase2";
 
     /// <summary>Search scope on subject and body, show-me, the UI search backend, the sort probe.</summary>

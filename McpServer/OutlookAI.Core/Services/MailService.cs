@@ -16,8 +16,7 @@ namespace OutlookAI.Core.Services
 {
     /// <summary>
     /// Host-neutral orchestrator behind the MCP L1/L2 tools (v3.MD section 0.5): index
-    /// search + always-on COM gap-sweep merge (D19/D34 - the sweep is cached ~10 s and
-    /// is refused when COM is unavailable, question 260), lazy hit
+    /// search + always-on COM gap-sweep merge (D19/D34 - it is refused when COM is unavailable, question 260), lazy hit
     /// location with caching (Phase-1 guidance: locate cost avg ~2 s - never locate
     /// eagerly, always cache), EntryID-based reads, attachment saving, thread lookup,
     /// account/folder listing and staleness self-reporting. No MCP types, no console
@@ -313,7 +312,6 @@ namespace OutlookAI.Core.Services
         private readonly ServerDraftRegistry _draftRegistry = new ServerDraftRegistry();
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
-        private readonly SweepCache _sweepCache = new SweepCache();
         private readonly BodyCache _bodies = new BodyCache();
         private readonly ConcurrentDictionary<string, CachedHit> _hits =
             new ConcurrentDictionary<string, CachedHit>(StringComparer.Ordinal);
@@ -646,9 +644,12 @@ namespace OutlookAI.Core.Services
                 // Message rows of EVERY item class in both message-bearing shapes (gap B3):
                 // meeting requests, NDRs, receipts and posts are mail a user asks about by
                 // name, and the freshness sweep beside this query has always returned them.
+                // An attachment's own row has the file's name for a subject, which no box and no agent means by it.
                 Kinds = request.AttachmentHitsOnly
                     ? KindFilter.AttachmentsOnly
-                    : request.IncludeAttachmentHits ? KindFilter.MessagesAndAttachments : KindFilter.MessagesOnly,
+                    : request.IncludeAttachmentHits && request.SearchIn != SearchIn.SubjectOnly
+                        ? KindFilter.MessagesAndAttachments
+                        : KindFilter.MessagesOnly,
                 Sender = sender,
                 Recipient = recipient,
                 ReceivedOnOrAfterUtc = request.AfterUtc,
@@ -661,9 +662,20 @@ namespace OutlookAI.Core.Services
                 Top = top + 1,
             };
 
+            if (ground.IndexAddressable)
+            {
+                // Before anything is counted: more words than Windows takes is wrong with the request itself. With a long list of
+                // folders it takes fewer, and then the whole mailbox is asked: what stands in other folders is no hit here either.
+                OrRefuse("the index", () =>
+                {
+                    _index.Value.MakeItFit(query);
+                    return true;
+                });
+            }
+
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                again => CheckNewMail(request, words, sender, recipient, ground.Staleness, again));
+                () => CheckNewMail(request, words, sender, recipient, ground.Staleness));
             IndexSearchResult indexResult = proven.Index;
             UseOutlookStoreNames(indexResult.Hits);
 
@@ -697,7 +709,7 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(proven.AsTheyWere);
-            int attachmentsNotRead = words != null && request.SearchIn == SearchIn.Everywhere ? proven.NewMailWithAttachments : 0;
+            int attachmentsNotRead = words != null && request.SearchIn != SearchIn.SubjectOnly ? proven.NewMailWithAttachments : 0;
             if (attachmentsNotRead > 0)
             {
                 advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(attachmentsNotRead));
@@ -1037,32 +1049,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Drops the cached freshness sweep so the next search sweeps live. Test and
-        /// diagnostic use (arrival-latency measurements); agents never need it - the
-        /// cache self-invalidates on frontier advance or after its ~10 s TTL (D34).
-        /// </summary>
-        public void ClearSweepCache()
-        {
-            _sweepCache.Clear();
-        }
-
-        /// <summary>
-        /// Runs something that changes mail, after which the next search looks anew: what this server has just made, changed or
-        /// moved is found at once. What the user or another program does within the ten seconds a check is used again is not.
-        /// </summary>
-        private T RunChange<T>(Func<IOutlookSession, T> change, int? limitMs = null)
-        {
-            try
-            {
-                return limitMs.HasValue ? _gateway.Run(change, limitMs.Value, allowConnectFloor: true) : _gateway.Run(change);
-            }
-            finally
-            {
-                _sweepCache.Clear();
-            }
-        }
-
-        /// <summary>
         /// The sweep window(s) for one search: one start per store in scope, plus the fallback
         /// a store with no index frontier gets, plus what could not be established at all.
         /// </summary>
@@ -1071,35 +1057,8 @@ namespace OutlookAI.Core.Services
             /// <summary>Window start for a store with no frontier of its own (unclamped).</summary>
             internal DateTime FallbackBaseUtc { get; set; }
 
-            /// <summary>
-            /// The stable value the sweep CACHE is keyed on - the index frontier of the scope
-            /// being searched, which is the profile-wide one for an unscoped search.
-            /// <para>
-            /// SEPARATE FROM <see cref="FallbackBaseUtc"/> BECAUSE THE TWO ARE DIFFERENT JOBS,
-            /// and conflating them is what made the cache unreachable. The fallback is a WINDOW
-            /// - the widest one, handed to a store whose frontier could not be measured - so it
-            /// has to be read off the wall clock (<see cref="EmptyIndexSweepWindow"/> back from
-            /// now), and a wall-clock value differs on every call. The key is an IDENTITY - "the
-            /// index has not moved since the sweep I already have" - so it has to be stable
-            /// while the index is stable and to change exactly when the index ingests something.
-            /// Keying on the wall clock meant no two unscoped searches ever shared a key and
-            /// every one of them paid a full COM sweep; keying the fallback WINDOW on the
-            /// frontier would hand the one store whose window cannot be measured the narrowest
-            /// window on the profile. So they are two fields, not one.
-            /// </para>
-            /// <para>
-            /// A frontier that could not be established at all falls back to the same wall-clock
-            /// value, which cannot repeat - so a profile the index knows nothing about keeps
-            /// sweeping live, exactly as it does today. That is the safe direction and it is
-            /// deliberate: with no frontier there is nothing whose advance could invalidate an
-            /// entry, and the TTL alone is a weaker promise than this cache makes elsewhere.
-            /// </para>
-            /// </summary>
-            internal DateTime CacheKeyBaseUtc { get; set; }
-
-            /// <summary>Per-store window starts (unclamped), empty for a store-scoped search.</summary>
+            /// <summary>Per-store window starts (unclamped), by the store's entry id; empty for a store-scoped search.</summary>
             internal Dictionary<string, DateTime>? PerStoreBaseUtc { get; set; }
-
         }
 
         /// <summary>
@@ -1141,18 +1100,13 @@ namespace OutlookAI.Core.Services
 
             if (request.ScopeStoreName != null)
             {
-                // Scoped: the search's own probe was already scoped to this store, so the
-                // window and the key are the same value - this store's frontier.
+                // Scoped: the search's own probe was already scoped to this store.
                 plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
-                plan.CacheKeyBaseUtc = plan.FallbackBaseUtc;
                 return plan;
             }
 
-            // Unscoped: the fallback WINDOW is the widest one (wall clock), and the cache KEY
-            // is the profile frontier. See SweepWindowPlan.CacheKeyBaseUtc for why those are
-            // two values rather than one.
+            // Unscoped: the fallback window is the widest one, off the wall clock.
             plan.FallbackBaseUtc = emptyIndexBase;
-            plan.CacheKeyBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
             if (!staleness.NewestIndexedReceivedUtc.HasValue)
             {
                 // The profile-wide probe found no mail ANYWHERE: an unindexed profile, which
@@ -1163,13 +1117,9 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                // Each of the profile's stores by its OWN index store (Q92/Q99), keyed by the name
-                // the sweep's counters carry - Outlook's. Without a map, the index's stores by the
-                // index's names, as before: other profiles' stores then cost a probe each and key
-                // nothing, and a store whose index name differs from Outlook's keeps the widest
-                // window, which over-covers.
+                // Each of the profile's stores by its OWN index store (Q92/Q99).
                 StoreIndexMap? map = TryGetStoreIndexMap(SearchIndexTimeoutSeconds);
-                foreach ((string storeName, string storePrefix) in StoreFrontierScopes(map))
+                foreach ((string storeEntryId, string storePrefix) in StoreFrontierScopes(map))
                 {
                     IndexStalenessReport scoped =
                         _index.Value.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
@@ -1180,13 +1130,13 @@ namespace OutlookAI.Core.Services
                     }
 
                     plan.PerStoreBaseUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                    if (!plan.PerStoreBaseUtc.TryGetValue(storeName, out DateTime existing)
+                    if (!plan.PerStoreBaseUtc.TryGetValue(storeEntryId, out DateTime existing)
                         || scoped.NewestIndexedReceivedUtc.Value < existing)
                     {
-                        // Two prefixes keyed by one store name cannot both be this store's
+                        // Two places in the index found for one store by its name cannot both be its
                         // frontier; the earlier one is the window that cannot hide mail, so it
                         // wins.
-                        plan.PerStoreBaseUtc[storeName] = scoped.NewestIndexedReceivedUtc.Value;
+                        plan.PerStoreBaseUtc[storeEntryId] = scoped.NewestIndexedReceivedUtc.Value;
                     }
                 }
             }
@@ -1203,12 +1153,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
-        /// is after. <paramref name="again"/> reads it anew and not from the cache. <paramref name="isMember"/> decides in
-        /// place of the words and filters where the question is which mails are of one conversation. A failure is
-        /// <see cref="SweepInfo.Error"/>: whether that costs anything is shown by the comparison of the numbers.
+        /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
+        /// by what Outlook gave some seconds ago would miss it and call itself complete. A failure is <see cref="SweepInfo.Error"/>:
+        /// whether that costs anything is shown by the comparison of the numbers. <paramref name="isMember"/> decides in place of
+        /// the words and filters where the question is which mails are of one conversation.
         /// </summary>
         private NewMailCheck CheckNewMail(
-            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness, bool again,
+            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
             Func<ComMailBrief, bool?>? isMember = null)
         {
             SweepInfo info = new SweepInfo();
@@ -1217,12 +1168,6 @@ namespace OutlookAI.Core.Services
             SweepWindowPlan windows = ResolveSweepWindows(request, staleness);
             DateTime baseGapStart = windows.FallbackBaseUtc - SweepSafetyMargin;
 
-            // The key the sweep cache is looked up and stored under, which is the frontier of
-            // the scope being searched rather than the fallback WINDOW above. They are the
-            // same value for a store-scoped search and deliberately different for an unscoped
-            // one - see SweepWindowPlan.CacheKeyBaseUtc. The safety margin is subtracted from
-            // both so the key stays what it has always been: a window base, not a raw frontier.
-            DateTime cacheKeyBase = windows.CacheKeyBaseUtc - SweepSafetyMargin;
             Dictionary<string, DateTime>? perStoreBase = null;
             if (windows.PerStoreBaseUtc != null)
             {
@@ -1257,246 +1202,151 @@ namespace OutlookAI.Core.Services
             // folders of the store(s) in scope. Before the fix every search swept
             // Inbox + Sent Items only, so mail a server-side rule filed elsewhere on
             // arrival was invisible until the index caught up.
-            // Keyed by the folder's entry id: the one name of a folder a rename does not change.
-            string? folderKey = request.ScopeFolderEntryId;
+            //
+            // The mailbox goes by its entry id: two can carry one name, and the other one's mail is no answer. One without an id
+            // that reads is swept by nothing, and then the comparison of the numbers says what is missing. A folder stands in one
+            // mailbox, so everything that is read of it counts.
+            SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
+            SweptStore? countedStore = request.ScopeFolderEntryId == null ? onlyStore : null;
 
             // The default folder set is shallow by construction (SweepFolder, not
             // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
-            bool sweepRecursive = folderKey != null && request.IncludeSubfolders;
+            bool oneFolder = request.ScopeFolderEntryId != null;
+            bool sweepRecursive = oneFolder && request.IncludeSubfolders;
 
             // Gap E2. The token and the sentence are set in ONE statement from ONE classifier,
             // so the branchable field and the prose describe the same breadth by construction.
             // Both stay paired with the sweep that was PLANNED - a refused or failed sweep
             // returns before this and carries neither, because "it covered the default
             // folders" is a claim about coverage, and those paths covered nothing.
-            info.ScopeShape = ClassifySweepScope(folderKey != null, request.IncludeSubfolders);
+            info.ScopeShape = ClassifySweepScope(oneFolder, request.IncludeSubfolders);
             info.Scope = DescribeSweepScope(info.ScopeShape);
 
-            // D34 sweep cache: rapid-fire iterative searches reuse one sweep for up to
-            // ~10 s (keyed on the frontier-derived window base + store scope + folder
-            // scope), so repeat calls run at index speed. Bodies are always fetched by
-            // cacheable sweeps, so a term-less sweep can serve later termed searches
-            // too. A cached all-stores sweep serves store-scoped requests via the
-            // client-side store filter below (same folder set in every store); a
-            // folder-scoped sweep only ever serves that same folder scope. Item-level
-            // After/Before filters also apply below, so a wider cached window never
-            // over-returns.
-            //
-            // MonotonicClock, and deliberately NOT the same clock as baseGapStart above. That
-            // one is a real calendar instant because it becomes a DASL date compared against
-            // mail Outlook received; this one is only ever subtracted from itself - the cache
-            // TTL and the reported cache age - so a wall-clock jump would either hold a stale
-            // sweep past its 10 s window or throw away a fresh one. Read once and used for
-            // both the TryGet below and the Store further down, so an entry is always aged on
-            // the clock it was stamped with.
-            DateTime nowUtc = MonotonicClock.UtcNow;
-            ComSweepResult effectiveResult;
-            IReadOnlyList<ComMailBrief> sweptItems;
-            if (!again
-                && _sweepCache.TryGet(
-                    cacheKeyBase, request.ScopeStoreName, folderKey, sweepRecursive, nowUtc,
-                    out SweepCache.CachedSweep? cachedSweep, perStoreBase)
-                && cachedSweep != null)
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            ComSweepResult sweepResult;
+            try
             {
-                info.Performed = true;
-                info.Cached = true;
-                info.CacheAgeSeconds = Math.Round((nowUtc - cachedSweep.FetchedAtUtc).TotalSeconds, 1);
-                info.ElapsedMs = 0;
-                ApplySweepCounters(info, cachedSweep.Result, request.ScopeStoreName);
-                effectiveResult = cachedSweep.Result;
-                sweptItems = cachedSweep.Result.Items;
-                check.Counted = cachedSweep.Counted;
-            }
-            else
-            {
-                Stopwatch stopwatch = Stopwatch.StartNew();
-                ComSweepResult sweepResult;
-                try
-                {
-                    // Two budgets, one relationship. The inner one is what the walk itself
-                    // measures and stops on gracefully; the outer one is the gateway
-                    // deadline that reclaims a host which did not answer at all. The gap
-                    // between them is the return trip, so a slow sweep always ends as
-                    // partial coverage rather than as a timeout and a killed host.
-                    sweepResult = _gateway.Run(
+                // Two budgets, one relationship. The inner one is what the walk itself
+                // measures and stops on gracefully; the outer one is the gateway
+                // deadline that reclaims a host which did not answer at all. The gap
+                // between them is the return trip, so a slow sweep always ends as
+                // partial coverage rather than as a timeout and a killed host.
+                sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
-                        baseGapStart, SweepPerFolderCap, includeBodies: true, request.ScopeStoreName, null, sweepRecursive,
+                        baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
                         perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId),
                     SweepBudgetMs,
                     allowConnectFloor: true);
-                }
-                catch (OutlookUnavailableException ex)
-                {
-                    info.Performed = false;
-                    info.Error = ex.Message;
-                    return check;
-                }
-                catch (TimeoutException ex)
-                {
-                    // A bounded COM failure: the operation exceeded its budget and the COM
-                    // host was restarted. Its message already says what timed out and what
-                    // was done about it, so surface that rather than a bare type name -
-                    // this text reaches the agent, and through it the user.
-                    info.Performed = false;
-                    info.Error = ex.Message;
-                    return check;
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    // Any failure is a content-free error here (S4), and what it costs is shown by the
-                    // comparison of the numbers. Late-bound COM maps some HRESULTs to plain .NET
-                    // exception types (e.g. E_INVALIDARG -> ArgumentException).
-                    info.Performed = false;
-                    info.Error = ComObjects.DescribeFailure(ex);
-                    return check;
-                }
-
-                stopwatch.Stop();
-                info.Performed = true;
-                info.ElapsedMs = stopwatch.ElapsedMilliseconds;
-                ApplySweepCounters(info, sweepResult, request.ScopeStoreName);
-                effectiveResult = sweepResult;
-                sweptItems = sweepResult.Items;
-
-                check.Counted = _sweepCache.Store(
-                    cacheKeyBase, request.ScopeStoreName, folderKey, sweepRecursive, sweepResult, info.ElapsedMs, nowUtc,
-                    perStoreBase)?.Counted;
+            }
+            catch (OutlookUnavailableException ex)
+            {
+                info.Performed = false;
+                info.Error = ex.Message;
+                return check;
+            }
+            catch (TimeoutException ex)
+            {
+                // A bounded COM failure: the operation exceeded its budget and the COM
+                // host was restarted. Its message already says what timed out and what
+                // was done about it, so surface that rather than a bare type name -
+                // this text reaches the agent, and through it the user.
+                info.Performed = false;
+                info.Error = ex.Message;
+                return check;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Any failure is a content-free error here (S4), and what it costs is shown by the
+                // comparison of the numbers. Late-bound COM maps some HRESULTs to plain .NET
+                // exception types (e.g. E_INVALIDARG -> ArgumentException).
+                info.Performed = false;
+                info.Error = ComObjects.DescribeFailure(ex);
+                return check;
             }
 
-            check.Read = NewMailOf(
-                effectiveResult, store => perStoreBase != null && perStoreBase.TryGetValue(store, out DateTime since) ? since : baseGapStart);
+            stopwatch.Stop();
+            info.Performed = true;
+            info.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            ApplySweepCounters(info, sweepResult, countedStore);
+
+            check.Read = NewMailOf(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
 
             // What the sweep ACTUALLY looked back to, now that the stores it visited are
             // known: the planned value has to assume the fallback window applies to someone,
             // and on a fully catalogued profile it applies to no one. Reporting the plan
             // would say "swept back 7 days" over a sweep that swept back eleven minutes.
-            info.GapStartUtc = WindowActuallyUsed(effectiveResult, request.ScopeStoreName, baseGapStart, perStoreBase)
+            info.GapStartUtc = WindowActuallyUsed(sweepResult, countedStore, baseGapStart, perStoreBase)
                 ?? plannedGapStart;
 
-            SiftNewMail(request, words, sender, recipient, sweptItems, false, check, isMember);
+            SiftNewMail(request, words, sender, recipient, countedStore, sweepResult.Items, check, isMember);
             check.Sift = opened =>
             {
-                NewMailCheck again = new NewMailCheck(new SweepInfo());
-                SiftNewMail(request, words, sender, recipient, opened, true, again, isMember);
-                return again;
+                NewMailCheck sifted = new NewMailCheck(new SweepInfo());
+                SiftNewMail(request, words, sender, recipient, countedStore, opened, sifted, isMember);
+                return sifted;
             };
             return check;
         }
 
         /// <summary>
-        /// Says of each of these mails whether the search is after it. <paramref name="opened"/>: they were read from the mails
-        /// themselves, where those of a folder read whole come from its table, which knows people by their names alone.
+        /// Says of each of these mails whether the search is after it. Those of a <paramref name="countedStore"/> alone.
         /// <paramref name="isMember"/> decides for thread, which looks for no words; null is that it cannot be said.
         /// </summary>
         private static void SiftNewMail(
-            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IReadOnlyList<ComMailBrief> sweptItems, bool opened,
-            NewMailCheck check, Func<ComMailBrief, bool?>? isMember)
+            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, SweptStore? countedStore,
+            IReadOnlyList<ComMailBrief> sweptItems, NewMailCheck check, Func<ComMailBrief, bool?>? isMember)
         {
             SweepInfo info = check.Info;
-
-            // The COM layer bounds each body it reads so a frame too big to send cannot be built
-            // (OutlookComSession.SweepBodyCharsCap / SweepBodyBytesBudget). A cut body can cost a hit only where the
-            // words are looked for in it.
-            bool termsReachTheBody = words != null && request.SearchIn != SearchIn.SubjectOnly;
             foreach (ComMailBrief item in sweptItems)
             {
-                // A folder-scoped sweep covered that one folder, opened by its ID - its store is
-                // the folder's own, whatever name the index gave it. Two stores can share a name, and then
-                // the id decides.
-                if (request.ScopeStoreName != null
-                    && request.ScopeFolderEntryId == null
-                    && (!string.Equals(item.StoreDisplayName, request.ScopeStoreName, StringComparison.OrdinalIgnoreCase)
-                        || (request.ScopeStoreEntryId != null && !string.IsNullOrEmpty(item.StoreId)
-                            && !string.Equals(item.StoreId, request.ScopeStoreEntryId, StringComparison.OrdinalIgnoreCase))))
+                if (countedStore != null && !countedStore.Is(item.StoreId))
                 {
-                    continue; // Cached all-stores sweep serving a store-scoped request.
+                    continue;
                 }
 
                 info.ItemsSeen++;
                 check.Seen.Add(item);
+
+                // The COM layer bounds each body it reads so a frame too big to send cannot be built
+                // (OutlookComSession.SweepBodyCharsCap / SweepBodyBytesBudget).
                 if (item.BodyTruncated == true && item.FolderKind != OutlookComSession.WholeSweptFolderKind)
                 {
                     info.ItemsBodyCapped = (info.ItemsBodyCapped ?? 0) + 1;
                 }
 
-                if (isMember != null)
+                bool? isAsked = isMember != null ? isMember(item) : IsAsked(item, request, words, sender, recipient);
+                if (isAsked != false)
                 {
-                    bool? member = isMember(item);
-                    if (member != false)
-                    {
-                        (member == true ? check.Matching : check.Doubtful).Add(item);
-                    }
-
-                    continue;
+                    (isAsked == true ? check.Matching : check.Doubtful).Add(item);
                 }
-
-                if (!FreshMerge.MatchesWords(item, words, request.SearchIn))
-                {
-                    if (item.BodyTruncated == true && termsReachTheBody)
-                    {
-                        check.Doubtful.Add(item);
-                    }
-
-                    continue;
-                }
-
-                if (!FreshMerge.MatchesSender(item, sender) || !FreshMerge.MatchesRecipient(item, recipient))
-                {
-                    if (!opened && OutlookComSession.IsReadWhole(item.FolderKind) && (HoldsAnAddress(request.From) || HoldsAnAddress(request.To)))
-                    {
-                        check.Doubtful.Add(item);
-                    }
-
-                    continue;
-                }
-
-                // A filter that needs a property Outlook did not give decides nothing: such a mail is no hit, and no miss either.
-                DateTime? receivedUtc = ToUtc(item.ReceivedTime);
-                if ((request.BeforeUtc.HasValue || request.AfterUtc.HasValue) && receivedUtc == null)
-                {
-                    check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.BeforeUtc.HasValue && receivedUtc!.Value >= request.BeforeUtc.Value)
-                {
-                    continue;
-                }
-
-                if (request.AfterUtc.HasValue && receivedUtc!.Value < request.AfterUtc.Value)
-                {
-                    continue;
-                }
-
-                if (request.UnreadOnly == true && item.IsRead == null)
-                {
-                    check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.UnreadOnly == true && item.IsRead != false)
-                {
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments == null)
-                {
-                    check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments.Value)
-                {
-                    continue;
-                }
-
-                check.Matching.Add(item);
             }
         }
 
-        private static bool HoldsAnAddress(string? asked)
+        /// <summary>
+        /// Whether a search is after this mail; null when what was read of it does not say. What is certain goes first: a mail
+        /// that one thing asked for rules out is no hit, whatever could not be read of it.
+        /// </summary>
+        private static bool? IsAsked(ComMailBrief item, SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient)
         {
-            return asked != null && asked.IndexOf('@') >= 0;
+            DateTime? receivedUtc = ToUtc(item.ReceivedTime);
+            if (!FreshMerge.MayMatch(item, words, request.SearchIn, sender, recipient)
+                || (request.BeforeUtc.HasValue && receivedUtc >= request.BeforeUtc.Value)
+                || (request.AfterUtc.HasValue && receivedUtc < request.AfterUtc.Value)
+                || (request.UnreadOnly == true && item.IsRead == true)
+                || (request.HasAttachments.HasValue && item.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments))
+            {
+                return false;
+            }
+
+            bool everythingWasRead = !((request.BeforeUtc.HasValue || request.AfterUtc.HasValue) && receivedUtc == null)
+                && !(request.UnreadOnly == true && item.IsRead == null)
+                && !(request.HasAttachments.HasValue && item.HasAttachments == null);
+            return everythingWasRead
+                && FreshMerge.MatchesWords(item, words, request.SearchIn)
+                && FreshMerge.MatchesSender(item, sender)
+                && FreshMerge.MatchesRecipient(item, recipient)
+                ? true
+                : (bool?)null;
         }
 
         /// <summary>
@@ -1613,11 +1463,11 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The widest window over the stores the sweep ACTUALLY visited, or null when it
         /// visited none it can name (a folder-scoped sweep of an unnameable store, or a sweep
-        /// that reached nothing). Pure over the COM result, so T1 pins it without a mailbox.
+        /// that reached nothing). Stores go by their entry ids. Pure over the COM result, so T1 pins it without a mailbox.
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
-            string? requestedStore,
+            SweptStore? requestedStore,
             DateTime fallbackUtc,
             IReadOnlyDictionary<string, DateTime>? perStoreUtc)
         {
@@ -1629,16 +1479,12 @@ namespace OutlookAI.Core.Services
             DateTime? widest = null;
             foreach (ComStoreSweepCounters counters in result.PerStore)
             {
-                if (requestedStore != null
-                    && !string.Equals(counters.StoreDisplayName, requestedStore, StringComparison.OrdinalIgnoreCase))
+                if (requestedStore != null && !requestedStore.Is(counters.StoreEntryId))
                 {
-                    continue; // A cached all-stores sweep serving a store-scoped request.
+                    continue;
                 }
 
-                DateTime window = perStoreUtc != null
-                    && perStoreUtc.TryGetValue(counters.StoreDisplayName, out DateTime since)
-                    ? since
-                    : fallbackUtc;
+                DateTime window = WindowOf(counters.StoreEntryId, perStoreUtc, fallbackUtc);
                 if (widest == null || window < widest.Value)
                 {
                     widest = window;
@@ -1646,6 +1492,12 @@ namespace OutlookAI.Core.Services
             }
 
             return widest;
+        }
+
+        /// <summary>From when on a store was swept: its own start, by its entry id, or the one for every store without.</summary>
+        private static DateTime WindowOf(string? storeEntryId, IReadOnlyDictionary<string, DateTime>? perStoreUtc, DateTime fallbackUtc)
+        {
+            return storeEntryId != null && perStoreUtc != null && perStoreUtc.TryGetValue(storeEntryId, out DateTime since) ? since : fallbackUtc;
         }
 
         /// <summary>
@@ -2104,27 +1956,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The <c>store/folder</c> labels of a sweep that are IN SCOPE: all of them, or only the requested
-        /// store's when a cached all-stores sweep is serving a store-scoped request.
-        /// Never null - the list cap is applied by the caller, so "too long to carry" and
-        /// "nothing in scope" stay distinguishable.
-        /// </summary>
-        private static IReadOnlyList<string> InScope(IReadOnlyList<string> folders, string? store)
-        {
-            return store == null
-                ? folders
-                : folders.Where(f => f.IndexOf('/') is int end && end >= 0 && string.Equals(f.Substring(0, end), store, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-
-        /// <summary>
         /// Copies what the check of new mail did onto the answer. Whether it cost the answer anything is not told by these
         /// counters: the numbers of mails are compared for that, and a search that lacks one is refused (question 260).
         /// <para>
-        /// EVERYTHING HERE IS SCOPED TO <paramref name="store"/>. The sweep result may be
-        /// broader than the request - a cached all-stores sweep serves store-scoped
-        /// searches (SweepCache), which is safe for the DATA because a superset contains
-        /// what was asked - but the counters describe COVERAGE, and coverage of another
-        /// store is no answer about this one. They are attributed per store in the COM layer
+        /// EVERYTHING HERE IS SCOPED TO <paramref name="store"/>, a store's entry id: the counters describe COVERAGE, and
+        /// coverage of another store is no answer about this one. They are attributed per store in the COM layer
         /// (<see cref="ComSweepResult.PerStore"/>) and picked out here.
         /// </para>
         /// <para>
@@ -2133,7 +1969,7 @@ namespace OutlookAI.Core.Services
         /// folder that will not open, which no CI runner has.
         /// </para>
         /// </summary>
-        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result, string? store)
+        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result, SweptStore? store)
         {
             if (info == null)
             {
@@ -2158,29 +1994,21 @@ namespace OutlookAI.Core.Services
             int absent = perStore ? scoped?.FoldersAbsent ?? 0 : result.FoldersAbsent;
             info.FoldersAbsent = absent > 0 ? absent : (int?)null;
 
-            IReadOnlyList<string> inScope = InScope(result.SweptFolders, store);
+            IReadOnlyList<string> inScope = perStore ? scoped?.SweptFolders ?? Array.Empty<string>() : result.SweptFolders;
             info.Folders = inScope.Count == 0 || inScope.Count > SweptFolderListCap ? null : inScope;
             info.FolderListOmitted = inScope.Count > SweptFolderListCap ? true : (bool?)null;
 
-            IReadOnlyList<string> capped = InScope(result.ItemCappedFolders, store);
+            IReadOnlyList<string> capped = perStore ? scoped?.ItemCappedFolders ?? Array.Empty<string>() : result.ItemCappedFolders;
             info.ItemCappedFolders = capped.Count == 0 ? null : capped;
 
             // Of the whole sweep: it says whether Table.Sort works at all, which is about the call and not about a store.
             info.SortRefusedFolders = result.SortRefusedFolders > 0 ? result.SortRefusedFolders : (int?)null;
         }
 
-        /// <summary>This store's counters, or null when the sweep never reached it.</summary>
-        private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, string store)
+        /// <summary>This store's counters, by its entry id, or null when the sweep never reached it.</summary>
+        private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, SweptStore store)
         {
-            foreach (ComStoreSweepCounters entry in result.PerStore)
-            {
-                if (string.Equals(entry.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
-                {
-                    return entry;
-                }
-            }
-
-            return null;
+            return result.PerStore.FirstOrDefault(entry => store.Is(entry.StoreEntryId));
         }
 
         /// <summary>
@@ -2270,7 +2098,7 @@ namespace OutlookAI.Core.Services
             ComDraftOptions options = new(
                 ccList, bccList, subjectOverride: null, ParseImportance(importance), requestReadReceipt,
                 files.Select(f => f.Path).ToList());
-            ComDraftCreateResult created = RunChange(s =>
+            ComDraftCreateResult created = _gateway.Run(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateNewDraft(
                     account, toList, subject!, draftBody, display, signatureOverride, options,
@@ -2483,7 +2311,7 @@ namespace OutlookAI.Core.Services
                 files.Select(f => f.Path).ToList());
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             IReadOnlyList<string> toList = to ?? Array.Empty<string>();
-            ComDraftCreateResult created = RunChange(s =>
+            ComDraftCreateResult created = _gateway.Run(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateDerivedDraft(
                     entryId, storeId, kind, toList, draftBody, display, signatureOverride, options,
@@ -3071,7 +2899,7 @@ namespace OutlookAI.Core.Services
             string? lastComError = null;
             try
             {
-                updated = RunChange(s =>
+                updated = _gateway.Run(s =>
                 {
                     // Record the intent BEFORE the first mutating call, because the whole
                     // point is that it outlives the process making that call. The pre-image
@@ -3388,7 +3216,7 @@ namespace OutlookAI.Core.Services
                     + "in Outlook instead.");
             }
 
-            ComDraftDiscardResult discarded = RunChange(s =>
+            ComDraftDiscardResult discarded = _gateway.Run(s =>
             {
                 string? error = null;
                 ComDraftDiscardResult? r = s.TryDiscardDraft(entryId, storeId, out error);
@@ -3923,7 +3751,7 @@ namespace OutlookAI.Core.Services
             ComSendResult? sent;
             try
             {
-                sent = RunChange(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
+                sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
             }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
@@ -4604,13 +4432,14 @@ namespace OutlookAI.Core.Services
                 }
 
                 ComArchiveFolderInfo target = archive.Info;
-                (ComMoveItemResult? moved, string? moveError) = RunChange(
+                (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
                     s =>
                     {
                         ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
                         return (r, e);
                     },
-                    itemBudgetMs);
+                    itemBudgetMs,
+                    allowConnectFloor: true);
                 if (moved == null)
                 {
                     return FailedItem(
@@ -7538,39 +7367,47 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index scopes whose frontiers set an unscoped search's per-store sweep windows, each
-        /// keyed by the store name the sweep's counters carry. With a map: a tied store by its own
-        /// index store under Outlook's name; a store the index does not hold, or whose mail it cannot
-        /// attribute, by nothing, so it keeps the widest window rather than another store's clock;
-        /// and the name rule's stores (the Exchange exception, delegates) by the index stores of
-        /// their name. Without a map, the whole catalog under the index's names.
+        /// The index scopes whose frontiers set an unscoped search's per-store sweep windows, each with
+        /// the entry id of the store it is for. With a map: a tied store by its own index store; a store
+        /// the index does not hold, or whose mail it cannot attribute, by nothing, so it keeps the widest
+        /// window rather than another store's clock; and the name rule's stores (the Exchange exception,
+        /// delegates) by the index stores of their name. Without a map, every open store by the index
+        /// stores of its name, and one whose index name differs keeps the widest window. Two stores of
+        /// one name that only their name ties then have each other's place too, and the earlier of the
+        /// two frontiers, which over-covers.
         /// </summary>
-        private IEnumerable<(string Store, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
+        private IEnumerable<(string StoreEntryId, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
         {
+            var scopes = new List<(string StoreEntryId, string Prefix)>();
+            var byName = new List<(string? EntryId, string Name)>();
             if (map == null)
             {
-                return GetCatalog(SearchIndexTimeoutSeconds).Select(s => (s.StoreDisplayName, s.StorePrefix)).ToList();
+                byName.AddRange((LastKnownStoreDetails() ?? Array.Empty<ComStoreDetail>()).Select(d => ((string?)d.StoreId, d.DisplayName)));
             }
 
-            var scopes = new List<(string Store, string Prefix)>();
-            HashSet<string>? byName = null;
-            foreach (StoreIndexMatch m in map.Stores)
+            foreach (StoreIndexMatch m in map?.Stores ?? Array.Empty<StoreIndexMatch>())
             {
                 if ((m.Kind == StoreIndexMatchKind.NameAndHash || m.Kind == StoreIndexMatchKind.StoreHash) && m.Root != null)
                 {
-                    scopes.Add((m.Store.DisplayName, m.Root.StorePrefix));
+                    if (!string.IsNullOrEmpty(m.Store.StoreEntryId))
+                    {
+                        scopes.Add((m.Store.StoreEntryId!, m.Root.StorePrefix));
+                    }
                 }
                 else if (m.Kind == StoreIndexMatchKind.NameRule || m.Kind == StoreIndexMatchKind.Delegate)
                 {
-                    (byName ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(m.Store.DisplayName);
+                    byName.Add((m.Store.StoreEntryId, m.Store.DisplayName));
                 }
             }
 
-            if (byName != null)
+            if (byName.Count > 0)
             {
-                scopes.AddRange(IndexStoresOf(map)
-                    .Where(s => byName.Contains(s.StoreDisplayName))
-                    .Select(s => (s.StoreDisplayName, s.StorePrefix)));
+                IReadOnlyList<StoreScopeInfo> indexStores = map == null ? GetCatalog(SearchIndexTimeoutSeconds) : IndexStoresOf(map);
+                scopes.AddRange(byName
+                    .Where(s => !string.IsNullOrEmpty(s.EntryId))
+                    .SelectMany(s => indexStores
+                        .Where(i => string.Equals(i.StoreDisplayName, s.Name, StringComparison.OrdinalIgnoreCase))
+                        .Select(i => (s.EntryId!, i.StorePrefix))));
             }
 
             return scopes;
@@ -7578,7 +7415,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Rewrites each hit's store name from the INDEX's name for the store to the name Outlook
-        /// gives it - the name every tool takes back as <c>store</c> - when the map ties the hit's
+        /// gives it, and gives the hit that store's entry id, when the map ties the hit's
         /// store prefix to a store. Delegate hits (store type 1) are left alone: their store is
         /// named by their first folder segment, not by the prefix.
         /// <para>
@@ -7610,10 +7447,11 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                string? outlookName = map.StoreNameForPrefix(hit.StorePrefix);
-                if (outlookName != null)
+                StoreIndexIdentity? store = map.StoreForPrefix(hit.StorePrefix);
+                if (store != null)
                 {
-                    hit.StoreDisplayName = outlookName;
+                    hit.StoreDisplayName = store.DisplayName;
+                    hit.StoreEntryId = store.StoreEntryId;
                 }
             }
         }

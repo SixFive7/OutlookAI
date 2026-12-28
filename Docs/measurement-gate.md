@@ -145,12 +145,10 @@ rather than taking them. `-Template` prints the skeleton. The mapping:
 | `comHost.largestFrameBytes` | `outlook_health`'s `comHost.largestFrameBytes`, read **after** the sweep |
 | `connect.*`, `move.*`, `transport.*` | the connect timings, the hub-only move batch, and the live inbox-arrival round trip |
 
-**Three traps that will otherwise produce a wrong number that looks right** (all from
-`Docs/corpus-measurement-plan.md` step 3, and all still true):
+**Three traps that will otherwise produce a wrong number that looks right** (the last two from
+`Docs/corpus-measurement-plan.md` step 3, and both still true):
 
-1. **`SweepCache` has a 10-second TTL.** Two identical searches inside 10 s give the second one
-   `sweep.cached: true` and `elapsedMs: 0`. Vary the query or wait.
-   **And since 2026-12-28 (question 260) only an answer has a `sweep` object.** A search over a store the
+1. **Since 2026-12-28 (question 260) only an answer has a `sweep` object.** A search over a store the
    index does not hold is refused, so on the guest without an index the `sweep.*` keys cannot be filled
    from it: leave them out there, and take the wall time and the frame high-water.
 2. **A cold COM host gets a 90 s connect floor on top of the budget.** The first sweep after a
