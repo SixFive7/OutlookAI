@@ -446,10 +446,15 @@ namespace OutlookAI.Core.SearchCheck
 
         private static SearchRefusedException Refuse(SearchRefusal refusal, string what, string? help, string? works)
         {
+            refusal.What = what;
             string? also = refusal.AlsoNotComplete == null ? null : "Not complete either: " + string.Join(", ", refusal.AlsoNotComplete.Select(Quote)) + ".";
-            string? again = refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
-            refusal.WhatIsWrong = Join(what, again);
-            return new SearchRefusedException(refusal, Opening + Join(what, again, help, also, works));
+            return new SearchRefusedException(refusal, Opening + Join(what, WhenToSearchAgain(refusal), help, also, works));
+        }
+
+        /// <summary>The sentence for <see cref="SearchRefusal.AskAgainInSeconds"/>; null where searching again does not help.</summary>
+        internal static string? WhenToSearchAgain(SearchRefusal refusal)
+        {
+            return refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
         }
 
         internal static string Join(params string?[] sentences)

@@ -12,6 +12,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What is wrong, as a word to branch on: a <see cref="SearchRemedies"/> reason or one of <see cref="SearchRefusalTexts"/>'.</summary>
         public string Reason { get; set; } = string.Empty;
 
+        /// <summary>What is wrong, in the words of the message, for a repair that has to say why it does not fit.</summary>
+        internal string What { get; set; } = string.Empty;
+
         /// <summary>The mailbox it is about, by its name in Outlook; null when it is about none in particular.</summary>
         public string? Store { get; set; }
 
@@ -47,12 +50,6 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Leaving this mailbox out of searches, where that is offered.</summary>
         public SearchFixOffer? LeaveOut { get; set; }
-
-        /// <summary>
-        /// The part of the message that says what is wrong, and when to search again: a repair that does not fit answers with
-        /// it. Not part of the tool's answer.
-        /// </summary>
-        internal string WhatIsWrong { get; set; } = string.Empty;
     }
 
     /// <summary>A repair a refusal names: the tool and what to give it. It is started only after the user's yes.</summary>

@@ -157,7 +157,8 @@ namespace OutlookAI.Core.Services.SearchFixes
                 wrong.Reason,
                 SearchRefusalTexts.Join(
                     name + " was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps.",
-                    Capitalised(wrong.WhatIsWrong),
+                    Capitalised(wrong.What),
+                    SearchRefusalTexts.WhenToSearchAgain(wrong),
                     repair,
                     may == LeavingOut.WhenTheRepairIsRefused
                         ? "Only when the user says no to that, or it cannot be done, call this again with other_fix_refused=true."
