@@ -58,6 +58,7 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "read from its server":
                 mailbox = Holding(world, world.Add(new Mailbox(new ComStoreDetail(Address, "AA40", 0, false), null, Address, null)));
+                Connect(world, mailbox, 800);
                 break;
             case "a shared mailbox the index holds nothing of":
                 Mailbox account = world.Account(Address, "AA40", "1a2b");
@@ -280,6 +281,19 @@ public sealed class LeaveMailboxOutTests
             "'Archive' was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps. 'Archive' holds mail on "
             + "this PC, and Windows Search has not taken it into the index yet. Search again in 5 minutes.",
             Refused(service, Asked(mailbox)).Message);
+    }
+
+    [Fact]
+    public void AMailboxOutlookDoesNotOpen_HasNoIdToLeaveItOutBy_SoNoRefusalOffersThat()
+    {
+        SearchWorld world = OneDataFile(out _);
+        ComStoreDetail unopened = OutlookComSession.UnopenedStoreDetail(2, "COMException 0x8004011D");
+        world.Add(new Mailbox(unopened, null, unopened.DisplayName, null));
+        using MailService service = world.Service();
+        SearchRefusedException refused = SearchWorld.Refused(service);
+        Assert.Equal(("notOpened", unopened.DisplayName, null), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Null(refused.Refusal.LeaveOut);
+        Assert.DoesNotContain("left out", refused.Message, StringComparison.Ordinal);
     }
 
     // ================================================================ one that is on the list
