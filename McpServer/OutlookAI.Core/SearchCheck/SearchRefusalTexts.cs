@@ -326,7 +326,7 @@ namespace OutlookAI.Core.SearchCheck
                         + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + "."
                         + FiledAsOne(refusal);
                     break;
-                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
+                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done || worst.FolderMissing == 0:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
                     what = "mail in " + AllFolders(refusal, "or") + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet."

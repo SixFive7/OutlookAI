@@ -347,7 +347,7 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(new[] { "invoice that is there" }, Subjects(first));
         Assert.False(first.Truncated);
         Assert.Equal(new[] { "invoice that is there" }, Subjects(service.Search(Request())));
-        Assert.Equal((1, 1), (world.Times("mails"), world.Times("entries")));
+        Assert.Equal((1, 2), (world.Times("mails"), world.Times("entries")));
     }
 
     [Fact]
@@ -367,7 +367,9 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRefusal refusal = Refused(service).Refusal;
         Assert.Equal(("unreadableMails", 3L, 2L), (refusal.Reason, refusal.InOutlook, refusal.InIndex));
         Assert.Equal("Damaged offer", Assert.Single(refusal.Mails!).Subject);
-        Assert.Equal(1, world.Times("mails"));
+
+        // Looked at once by each of the two searches, and what is missing is looked for once more at the end of it.
+        Assert.Equal(4, world.Times("mails"));
     }
 
     [Fact]
@@ -383,7 +385,7 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Empty(service.Search(Request()).Hits);
 
         // Outlook's folder was read once, for the first search; the second asked the index alone which entries are left.
-        Assert.Equal((1, 2), (world.Times("mails"), world.Times("entries")));
+        Assert.Equal((1, 3), (world.Times("mails"), world.Times("entries")));
 
         // With the entries subtracted, a mail that goes missing is seen.
         inbox.InIndex.RemoveAll(m => m.Subject == "Old mail 1");

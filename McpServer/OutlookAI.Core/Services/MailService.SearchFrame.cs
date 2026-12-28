@@ -136,7 +136,6 @@ namespace OutlookAI.Core.Services
                 StoreEntryId = request.ScopeStoreEntryId,
                 FolderEntryId = request.ScopeFolderEntryId,
                 IncludeSubfolders = request.IncludeSubfolders,
-                Looks = MailByMail.ForASearch,
             };
             LeftOutHere leftOut = LookAtLeftOut(scope);
             scope.LeavingOut = leftOut.Out.Select(m => m.StoreEntryId).ToList();
@@ -582,7 +581,7 @@ namespace OutlookAI.Core.Services
 
             SearchCheckScope theirs = new SearchCheckScope
             {
-                Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true, Looks = MailByMail.ForASearch,
+                Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true, Looks = MailByMail.SmallFoldersOnly,
             };
             SearchStanding standing = Settle(JudgeSearch(theirs, SearchIndexTimeoutSeconds, null, null), theirs);
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)

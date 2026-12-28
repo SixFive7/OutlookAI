@@ -50,6 +50,31 @@ public sealed class MissingMailsTests
         Assert.Equal(new[] { "a" }, Ids(MissingMails.Pair(new[] { first, second }, new[] { Entry("Report", 100, Noon, Noon.AddHours(2)) }).Missing));
     }
 
+    /// <summary>An entry with the address it is known by.</summary>
+    private static IndexFolderRow At(string url, string subject) => new(subject, 100, Noon, Noon, url);
+
+    [Fact]
+    public void WhatChangedWhileAFolderWasRead_IsNeitherMissingNorLeftOver()
+    {
+        ComFolderRow[] read = { Mail("a", "Stays", 100, Noon, Noon), Mail("b", "Went after it was read", 100, Noon, Noon), Mail("c", "Damaged", 100, Noon, Noon) };
+        IndexFolderRow stays = At("1", "Stays"), old = At("2", "Deleted long ago");
+        MissingMailsResult found = MissingMails.Pair(
+            read,
+            new[] { stays, old, At("3", "Went after it was read"), At("4", "Went before it was read") },
+            new[] { old, stays, At("5", "Came after it was read") });
+        Assert.Equal(new[] { "c" }, Ids(found.Missing));
+        Assert.Equal(new[] { "2" }, found.LeftoverEntries.Select(e => e.ItemUrl));
+    }
+
+    [Fact]
+    public void OfEntriesThatAreAlike_TheSameOneIsLeftOver_InWhateverOrderTheIndexGivesThem()
+    {
+        IndexFolderRow first = At("1", "Offer"), second = At("2", "Offer");
+        MissingMailsResult found = MissingMails.Pair(new[] { Mail("a", "Offer", 100, Noon, Noon) }, new[] { first, second }, new[] { second, first });
+        Assert.Empty(found.Missing);
+        Assert.Single(found.LeftoverEntries);
+    }
+
     [Theory]
     [InlineData(0.4)]
     [InlineData(-0.4)]

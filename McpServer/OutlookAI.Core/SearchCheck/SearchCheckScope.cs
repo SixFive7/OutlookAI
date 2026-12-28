@@ -6,11 +6,17 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>How far a comparison goes where a folder's two numbers leave open whether a mail is missing.</summary>
     internal enum MailByMail
     {
-        /// <summary>It looks at every mail of the folder, however long that takes: a repair, which acts on what it finds.</summary>
-        Whole = 0,
-
         /// <summary>It looks at small folders. A large one is looked at beside it, and the search refuses until that is done.</summary>
-        ForASearch = 1,
+        ForASearch = 0,
+
+        /// <summary>
+        /// It looks at every mail of the folder, however long that takes, and never goes by an earlier look: a repair, which acts on
+        /// what it finds.
+        /// </summary>
+        Whole = 1,
+
+        /// <summary>It looks at small folders and lets the large ones be: whether a mailbox that is left out can come back.</summary>
+        SmallFoldersOnly = 2,
     }
 
     /// <summary>What a search covers, for the search check: the same folders are counted, and no others.</summary>
@@ -42,5 +48,11 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>What is done where the numbers leave something open.</summary>
         internal MailByMail Looks { get; set; }
+
+        /// <summary>The folders that were looked at mail by mail for this scope, by their key: what such a look says is of now.</summary>
+        internal HashSet<string> LookedAt { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>How many mails those folders hold: a search looks at so many while somebody waits for it, and at no more.</summary>
+        internal long MailsLookedAt { get; set; }
     }
 }

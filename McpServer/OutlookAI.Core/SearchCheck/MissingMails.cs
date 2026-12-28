@@ -41,6 +41,26 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public static class MissingMails
     {
+        /// <summary>
+        /// Pairs a folder's mails with what the index held right <paramref name="before"/> they were read and right
+        /// <paramref name="after"/>. Reading takes a minute in a large folder, and mail comes and goes meanwhile: missing is what
+        /// neither list holds, and left over what stands in both and answers to no mail. Which of several equal entries is left does
+        /// not depend on the order the index gives them in.
+        /// </summary>
+        internal static MissingMailsResult Pair(
+            IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> before, IReadOnlyList<IndexFolderRow> after)
+        {
+            static List<IndexFolderRow> InOrder(IReadOnlyList<IndexFolderRow> index) => index.OrderBy(e => e.ItemUrl, StringComparer.Ordinal).ToList();
+            MissingMailsResult first = Pair(outlook, InOrder(before));
+            MissingMailsResult last = Pair(outlook, InOrder(after));
+            var missing = new HashSet<string>(first.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+            var left = new HashSet<string>(first.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+            return new MissingMailsResult(
+                last.Missing.Where(m => missing.Contains(m.EntryId)).ToList(),
+                last.IndexedAsItWas,
+                last.LeftoverEntries.Where(e => e.ItemUrl != null && left.Contains(e.ItemUrl)).ToList());
+        }
+
         /// <summary>Pairs the two lists.</summary>
         public static MissingMailsResult Pair(IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index)
         {
