@@ -4936,11 +4936,12 @@ namespace OutlookAI.Core.Services
                 _updateIntents.Settle(intentKey);
                 throw;
             }
-            catch (Exception ex) when (ex is Com.OutlookBusyException || ex is OperationCanceledException)
+            catch (Exception ex) when (
+                ex is Com.OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException)
             {
-                // The update was never sent: it waited for an earlier request until its time was up, or the client
-                // cancelled before that. An intent this call recorded has nothing to finish; one from an earlier
-                // attempt still does.
+                // The update was never sent: it waited for an earlier request until its time was up, Outlook is closed
+                // while OutlookAI is being updated, or the client cancelled before that. An intent this call recorded
+                // has nothing to finish; one from an earlier attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -6281,8 +6282,19 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                MoveItemView item = moveOne(id, itemBudgetMs, out bool auditFailed);
-                auditBroken |= auditFailed;
+                MoveItemView item;
+                try
+                {
+                    item = moveOne(id, itemBudgetMs, out bool auditFailed);
+                    auditBroken |= auditFailed;
+                }
+                catch (OutlookUnavailableException ex) when (items.Count > 0)
+                {
+                    // Outlook closed and setup began between two mails. This one never went out; the answer has to
+                    // keep what became of the ones before it.
+                    item = FailedItem(id, ex.Message);
+                }
+
                 items.Add(item);
             }
 

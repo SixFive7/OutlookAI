@@ -2762,6 +2762,10 @@ published under the MIT License and stay under it.
   If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
   how many seconds to wait, instead of blocking for up to a minute and a half. Outlook is started in
   the background meanwhile, and searches keep working from the index.
+  While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is being
+  updated and to try again when setup has finished. v3.1.0.325 said so in the name of an internal lock,
+  and the builds after it said that Outlook was being started, for as long as setup ran. When setup
+  begins halfway through a batch of moves, the answer still says which mails were moved.
 
 - ⚡ **Once Outlook is known to be stuck, mail requests answer at once instead of each paying the wait.**
   Previously each request discovered the problem on its own, so a stuck Outlook made every search

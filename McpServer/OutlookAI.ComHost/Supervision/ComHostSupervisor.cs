@@ -35,6 +35,7 @@ namespace OutlookAI.ComHost.Supervision
         private const string ChildExeName = "OutlookAI.ComHost.exe";
 
         private readonly bool _allowStartingOutlook;
+        private readonly Func<bool> _setupIsRunning;
         private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
         private readonly OutlookLivenessState? _forcedLiveness;
 
@@ -78,11 +79,14 @@ namespace OutlookAI.ComHost.Supervision
         /// <param name="allowStartingOutlook">Whether a request may start Outlook when it is not running.</param>
         /// <param name="childEnvironment">Test seam: extra variables for the child, e.g. an injected fault. Production passes none.</param>
         /// <param name="forcedLiveness">Test seam: <see cref="LivenessOverrideVariable"/> for this supervisor alone.</param>
+        /// <param name="setupIsRunning">Test seam: whether OutlookAI's setup is running. Production asks Windows.</param>
         internal ComHostSupervisor(
             bool allowStartingOutlook,
             IReadOnlyDictionary<string, string>? childEnvironment = null,
-            OutlookLivenessState? forcedLiveness = null)
+            OutlookLivenessState? forcedLiveness = null,
+            Func<bool>? setupIsRunning = null)
         {
+            _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
             _allowStartingOutlook = allowStartingOutlook;
             _childEnvironment = childEnvironment;
             _forcedLiveness = forcedLiveness ?? LivenessOverride;
@@ -220,6 +224,14 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
+            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            {
+                // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
+                // but its answer never came out: this gate had already said "Outlook is being started", for as long
+                // as setup ran.
+                throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
+            }
+
             switch (verdict)
             {
                 case LivenessVerdict.Proceed:
@@ -244,9 +256,7 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException(
-                            "Outlook is not running and may not be started right now (the OutlookAI installer is running, "
-                            + "or autostart is disabled). Retry shortly.");
+                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
                     }
 
                     throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
