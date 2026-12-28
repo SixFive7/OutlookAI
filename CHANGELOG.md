@@ -1388,33 +1388,33 @@ published under the MIT License and stay under it.
   improvised script.
 
 - ✅ **The two Outlook test machines are built from scripts, each step proven and saved.**
-  One machine holds its mail in Windows Search and the other is kept out of it, so that both of the
-  product's ways of searching are tested. Each step ends in a saved state that a later step can
-  start again from. Outlook's "a program is trying to access email address information" prompt is
-  answered by a documented Outlook security policy, on the test machines only: they have no network,
-  so their antivirus is permanently out of date, and Outlook then stops every outside program that
-  reads an address, a message body or a recipient on an Allow/Deny prompt that nobody is there to
-  click. The check of that step does what the tests do, it reads an account's address, and fails if
-  the prompt appears; with the policy absent it caught the prompt within a second. The three Outlook
-  settings that keep the classic, scriptable Outlook in place, once lost to a script run by hand,
-  are set and stay put across restarts. The rebuild instructions restart a machine by the route that
-  closes Outlook first, because a plain `shutdown /r` force-closes it exactly as killing it would.
-  The local mail server is installed and starts with the machine. Outlook does not log in to it
-  without a stored password: it asks for one before it ever connects, so mail would never have been
-  collected. The account setup therefore stores one, any value, since the server compares it with
-  nothing, and the server's own log shows Outlook logging in with it. The add-in is installed from
-  the same commit as the tests, trusted without a prompt, and confirmed running inside Outlook. A
-  second mail account, the one the tests use to check that a draft is written from the right
-  account, files into its own mailbox and has its own default signature, set by the signature tool
-  on the account itself and read back from there. The machine builds and runs the test suite by
-  itself, from staged media with no network, with a settings file made from the mailbox names read
-  off it. On the machine with a search index Outlook has to run without administrator rights for its
-  mail to be searchable, so every check that talks to it runs without them as well, and the index
-  was checked unchanged after every step that started Outlook. What the first builds got wrong is
-  repaired, each in an entry of its own: test mail filed in a hidden folder, a default signature set
-  on a mail file that only carried the account's address as its name, and a census that made folders
-  in the mailboxes it was meant to count. Both machines have run the whole live suite since
-  2026-10-03.
+  One machine holds its mail in Windows Search and the other is kept out of it, so that a search
+  that answers and one that has to refuse are both tested. Each step ends in a saved state that a
+  later step can start again from. Outlook's "a program is trying to access email address
+  information" prompt is answered by a documented Outlook security policy, on the test machines
+  only: they have no network, so their antivirus is permanently out of date, and Outlook then stops
+  every outside program that reads an address, a message body or a recipient on an Allow/Deny prompt
+  that nobody is there to click. The check of that step does what the tests do, it reads an
+  account's address, and fails if the prompt appears; with the policy absent it caught the prompt
+  within a second. The three Outlook settings that keep the classic, scriptable Outlook in place,
+  once lost to a script run by hand, are set and stay put across restarts. The rebuild instructions
+  restart a machine by the route that closes Outlook first, because a plain `shutdown /r`
+  force-closes it exactly as killing it would. The local mail server is installed and starts with
+  the machine. Outlook does not log in to it without a stored password: it asks for one before it
+  ever connects, so mail would never have been collected. The account setup therefore stores one,
+  any value, since the server compares it with nothing, and the server's own log shows Outlook
+  logging in with it. The add-in is installed from the same commit as the tests, trusted without a
+  prompt, and confirmed running inside Outlook. A second mail account, the one the tests use to
+  check that a draft is written from the right account, files into its own mailbox and has its own
+  default signature, set by the signature tool on the account itself and read back from there. The
+  machine builds and runs the test suite by itself, from staged media with no network, with a
+  settings file made from the mailbox names read off it. On the machine with a search index Outlook
+  has to run without administrator rights for its mail to be searchable, so every check that talks
+  to it runs without them as well, and the index was checked unchanged after every step that started
+  Outlook. What the first builds got wrong is repaired, each in an entry of its own: test mail filed
+  in a hidden folder, a default signature set on a mail file that only carried the account's address
+  as its name, and a census that made folders in the mailboxes it was meant to count. Both machines
+  have run the whole live suite since 2026-10-03.
 
 - ✅ **The test machines get a local mail server, so the thirteen tests that send mail run as written.**
   The product's own send tool is among those tests. The test machines have no network, so the server
