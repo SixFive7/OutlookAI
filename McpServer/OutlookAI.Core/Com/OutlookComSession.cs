@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -4655,10 +4656,10 @@ namespace OutlookAI.Core.Com
                     // From here on a draft is in the mailbox: the compose saves it first, then re-opens it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false);
+                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
-                    List<string> unresolved = new List<string>();
+                    List<string> unresolved = before.NotFoundAgain.Select(r => r.Text).ToList();
                     AddRecipients(draft, toRecipients, 1, unresolved);
                     AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
                     AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
@@ -4726,6 +4727,7 @@ namespace OutlookAI.Core.Com
                         conversationTopicPreserved: null,
                         attachments: SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
+                        recipientsRestored: before.RecipientsRestored,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
                         signatureOutcome: signatureOutcome);
                 }
@@ -4886,9 +4888,9 @@ namespace OutlookAI.Core.Com
                     // From here on a draft may be in the mailbox: the compose saves it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, null, body, signature, justDerived: true);
+                        ComposeReopened(ref mail, null, body, signature, justDerived: true, out DraftBefore before);
                     draft = mail!;
-                    List<string> unresolved = new List<string>();
+                    List<string> unresolved = before.NotFoundAgain.Select(r => r.Text).ToList();
                     if (kind == ComDerivedDraftKind.Forward)
                     {
                         AddRecipients(draft, toRecipients, 1, unresolved);
@@ -4906,13 +4908,16 @@ namespace OutlookAI.Core.Com
                     // the subject write and before Save(). ConversationIndex itself is
                     // never touched: Reply()/Forward() already produced the correct child.
                     bool? topicPreserved = null;
-                    if (!string.IsNullOrWhiteSpace(options?.SubjectOverride))
+                    string? subjectToWrite = string.IsNullOrWhiteSpace(options?.SubjectOverride)
+                        ? SubjectChangedWhileComposing(before, draft)
+                        : options!.SubjectOverride;
+                    if (subjectToWrite != null)
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
                             ?? TryGetPropertyString(sourceItem, ConversationTopicDasl);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
 
-                        draft.Subject = options!.SubjectOverride;
+                        draft.Subject = subjectToWrite;
 
                         // Order matters: index first (it carries the GUID the desktop
                         // groups by), topic second (the fallback grouping key).
@@ -4921,7 +4926,9 @@ namespace OutlookAI.Core.Com
                             && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes);
                         bool topicRestored = !string.IsNullOrEmpty(sourceTopic)
                             && TrySetPropertyString(draft, ConversationTopicDasl, sourceTopic!);
-                        topicPreserved = indexRestored && topicRestored;
+                        topicPreserved = string.IsNullOrWhiteSpace(options?.SubjectOverride)
+                            ? (bool?)null
+                            : indexRestored && topicRestored;
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
@@ -5003,6 +5010,7 @@ namespace OutlookAI.Core.Com
                         topicPreserved,
                         SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
+                        recipientsRestored: before.RecipientsRestored,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
                         signatureOutcome: signatureOutcome);
                 }
@@ -6681,7 +6689,10 @@ namespace OutlookAI.Core.Com
 
                     List<string> changed = new List<string>();
                     List<string> unresolved = new List<string>();
+
+                    // What the draft holds now: the recipients and the subject the writing must leave alone.
                     DraftBefore before = DraftBefore.Read(item!);
+                    DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
                     bool wordPlaced = false;
                     bool overrideApplied = false;
@@ -6744,7 +6755,7 @@ namespace OutlookAI.Core.Com
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false, before);
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false, before, out opened);
                         if (!ok)
                         {
                             capturedError = composeError ?? "BodyReplaceFailed";
@@ -6775,6 +6786,18 @@ namespace OutlookAI.Core.Com
                     // edits, so saving it cannot undo them.
                     fresh = OpenItem(entryIdHex, storeId);
                     dynamic draft = fresh!;
+                    if (opened?.OnScreen == true)
+                    {
+                        before.TakeHeadOf(fresh!);
+                    }
+                    else
+                    {
+                        // One that could not be found again is named, unless this call replaces its whole kind below.
+                        before.RestoreRecipients(fresh!);
+                        unresolved.AddRange(before.NotFoundAgain
+                            .Where(r => (r.Type == 1 ? toRecipients : r.Type == 2 ? ccRecipients : bccRecipients) == null)
+                            .Select(r => r.Text));
+                    }
 
                     // Attachments: ADDITIONS FIRST, then removals, and both from a plan
                     // computed against what the draft carries right now.
@@ -6839,7 +6862,8 @@ namespace OutlookAI.Core.Com
                     // its thread - capture the draft's OWN index/topic and write them back
                     // afterwards (live-proven on this build in batch A).
                     bool? topicPreserved = null;
-                    if (subject != null)
+                    string? subjectToWrite = subject ?? SubjectChangedWhileComposing(before, draft);
+                    if (subjectToWrite != null)
                     {
                         // On a REPEAT the live values are worthless: if the interrupted
                         // attempt got as far as assigning Subject, Outlook has already
@@ -6853,8 +6877,11 @@ namespace OutlookAI.Core.Com
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        draft.Subject = subject;
-                        changed.Add("subject");
+                        draft.Subject = subjectToWrite;
+                        if (subject != null)
+                        {
+                            changed.Add("subject");
+                        }
 
                         byte[]? indexBytes = Hex.TryDecode(currentIndex, out byte[] currentIndexBytes) ? currentIndexBytes : null;
                         if (indexBytes != null || !string.IsNullOrEmpty(currentTopic))
@@ -6863,7 +6890,7 @@ namespace OutlookAI.Core.Com
                                 && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes!);
                             bool topicRestored = !string.IsNullOrEmpty(currentTopic)
                                 && TrySetPropertyString(draft, ConversationTopicDasl, currentTopic!);
-                            topicPreserved = indexRestored && topicRestored;
+                            topicPreserved = subject == null ? (bool?)null : indexRestored && topicRestored;
                         }
                     }
 
@@ -6932,7 +6959,8 @@ namespace OutlookAI.Core.Com
                         null,
                         topicPreserved,
                         imagesDropped,
-                        signatureOutcome);
+                        signatureOutcome,
+                        before.RecipientsRestored);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -7233,13 +7261,15 @@ namespace OutlookAI.Core.Com
             out bool promotedWindowless,
             DraftEditorGate editorGate,
             bool justDerived,
-            DraftBefore? stored)
+            DraftBefore? stored,
+            out DraftAsOpened? opened)
         {
             textBeforeTouch = 0;
             textAfterTouch = 0;
             accountDefaultApplied = false;
             signatureRemoved = false;
             promotedWindowless = false;
+            opened = null;
             dynamic draft = draftObject;
             object? inspector = null;
             object? document = null;
@@ -7247,7 +7277,6 @@ namespace OutlookAI.Core.Com
             bool flushed = false;
             bool openOnScreen = false;
             bool changed = false;
-            DraftAsOpened? opened = null;
             DraftEditorRoute route = DraftEditorRoute.Promote;
             try
             {
@@ -7288,7 +7317,8 @@ namespace OutlookAI.Core.Com
                     return (false, "NoInspector");
                 }
 
-                // Outlook hands out the window the person has the draft open in, when there is one. Only an update can meet
+                // Outlook hands out the window the person has the draft open in, when there is one. What was typed there is the
+                // person's own and stays; keys that strayed into a hidden window are not (DraftBefore). Only an update can meet
                 // one: nobody has seen a draft its creator is still writing.
                 openOnScreen = stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
 
@@ -8033,6 +8063,7 @@ namespace OutlookAI.Core.Com
         /// promotion of the Outlook process, the signature and the body placed in Word, and the route's commit -
         /// <c>Close(olSave)</c> after the form page, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
         /// the Word path cannot be had, the body goes in by the HTML splice instead, on the same re-opened item.
+        /// Either way the draft has the recipients afterwards that it had before (<see cref="DraftBefore.RestoreRecipients"/>).
         /// <para>
         /// ⚠ WHY: IT IS A CRASH (2026-10-04, from the test guests' first crash dumps - runbook section
         /// 4.6). The compose this replaced held an inspector on the creator's object and closed it with
@@ -8061,7 +8092,8 @@ namespace OutlookAI.Core.Com
             string? storeId,
             ComDraftBody body,
             AddIn.SignatureDecision signature,
-            bool justDerived)
+            bool justDerived,
+            out DraftBefore before)
         {
             dynamic created = mail!;
             created.Save();
@@ -8084,6 +8116,7 @@ namespace OutlookAI.Core.Com
             {
                 // No id came back, or it did not open: the body still goes in - by the HTML splice, on the
                 // object as it stands, and never through an inspector on it.
+                before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
                 return (false, 0, 0, false, "DraftNotReopenable", false, false,
                     ComSignatureOutcome.From(signature, null));
@@ -8092,6 +8125,7 @@ namespace OutlookAI.Core.Com
             Release(mail);
             mail = reopened;
             dynamic draft = mail!;
+            before = DraftBefore.Read(mail!);
 
             // The signature DecideSignature chose: the agent's, or the effective default. Outlook would
             // inject a default only into a compose inspector on the creator's object - the inspector this
@@ -8104,7 +8138,8 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null);
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null,
+                out DraftAsOpened? _);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
@@ -8112,6 +8147,8 @@ namespace OutlookAI.Core.Com
                 // it was saved - and carries no signature, which the outcome says.
                 ComposeByHtmlSplice(draft, body);
             }
+
+            before.RestoreRecipients(mail!);
 
             // SurfacePromoted: the editor was had through the invisible promotion of an Outlook with no window on
             // screen. It used to read "placed", so every Word compose since 2026-10-04 audited as promoted.
@@ -8175,6 +8212,18 @@ namespace OutlookAI.Core.Com
                 Release(store);
                 Release(parent);
             }
+        }
+
+        /// <summary>
+        /// The subject to write back when it changed while the text was written - keys a person typed in Outlook went into
+        /// the hidden mail - or null when it is as it was.
+        /// </summary>
+        private static string? SubjectChangedWhileComposing(DraftBefore before, object draft)
+        {
+            string? now = TryGetString(() => (string?)((dynamic)draft).Subject);
+            return before.Subject == null || now == null || string.Equals(before.Subject, now, StringComparison.Ordinal)
+                ? null
+                : before.Subject;
         }
 
         /// <summary>

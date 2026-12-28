@@ -1316,11 +1316,13 @@ namespace OutlookAI.Core.Com
             bool? conversationTopicPreserved = null,
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             bool composeSurfacePromoted = false,
+            int recipientsRestored = 0,
             string? composeSurfaceError = null,
             ComSignatureOutcome? signatureOutcome = null)
         {
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
+            RecipientsRestored = recipientsRestored;
             ComposeSurfaceError = composeSurfaceError;
             Attachments = attachments ?? Array.Empty<ComAttachmentInfo>();
             Draft = draft;
@@ -1402,6 +1404,12 @@ namespace OutlookAI.Core.Com
         /// composition is observable rather than merely assumed to work.
         /// </summary>
         public bool ComposeSurfacePromoted { get; }
+
+        /// <summary>
+        /// How many recipients were taken out of the draft, or put back as they were, because keys somebody typed in Outlook
+        /// while the text was written had landed in its To line (<see cref="DraftBefore"/>).
+        /// </summary>
+        public int RecipientsRestored { get; }
 
         /// <summary>
         /// D49: content-free reason the Word compose surface could not be obtained, set
@@ -1995,9 +2003,11 @@ namespace OutlookAI.Core.Com
             string? signatureOverrideError,
             bool? conversationTopicPreserved,
             int inlineImagesDropped = 0,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            int recipientsRestored = 0)
         {
             SignatureOutcome = signatureOutcome;
+            RecipientsRestored = recipientsRestored;
             InlineImagesDropped = inlineImagesDropped;
             Draft = draft;
             ChangedFields = changedFields;
@@ -2066,6 +2076,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Content-free reason a requested override failed.</summary>
         public string? SignatureOverrideError { get; }
+
+        /// <summary>As <see cref="ComDraftCreateResult.RecipientsRestored"/>.</summary>
+        public int RecipientsRestored { get; }
 
         /// <summary>Which signature the revision put in or took out, and why (null when the signature was left alone).</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }

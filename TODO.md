@@ -21,10 +21,9 @@
 - [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
   `mcp__outlookai__*` into his own Claude Code settings.**
 
-- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
+- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
   the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
-  picture as an attachment that is not marked hidden (6 of 6). (3) Keys typed in Outlook itself while an agent makes a draft
-  can become recipients of that draft (4 of 4). (1) and (2) go with the drafts that keep their objects, (3) with question 223.
+  picture as an attachment that is not marked hidden (6 of 6). Both go with the drafts that keep their objects.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.

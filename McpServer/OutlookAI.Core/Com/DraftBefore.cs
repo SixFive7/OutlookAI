@@ -4,7 +4,21 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
-    /// <summary>What a saved draft held before an update wrote in it, read without an inspector (question 223, 2026-12-28).</summary>
+    /// <summary>
+    /// What a draft held before its text was written, read without an inspector, so that what the writing brought in by
+    /// accident can be told from it and taken out again (question 223, 2026-12-28).
+    /// <para>
+    /// While a draft is written, its hidden window has the keyboard inside Outlook for 0.1 to 0.9 seconds. Nothing on the
+    /// screen shows it, and it touches only a person who is typing in Outlook itself at that moment: the keys go into the
+    /// hidden mail, into its To line in every one of 12 drafts measured, and Outlook made recipients of them when the window
+    /// closed, or changed the one that was there. They are taken out here. What the person was typing misses those keys: that
+    /// cannot be repaired from here.
+    /// </para>
+    /// <para>
+    /// A draft the person has open is another matter: Outlook hands out his window, and what he typed there and did not save
+    /// yet is his (<see cref="TakeHeadOf"/>).
+    /// </para>
+    /// </summary>
     internal sealed class DraftBefore
     {
         /// <summary>Where the quoted mail starts in <see cref="PlainText"/>; -1 when none is known there.</summary>
@@ -13,8 +27,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Where the signature stands in <see cref="PlainText"/>; null when none is known there.</summary>
         private readonly (int Start, int End)? _plainSignature;
 
-        internal DraftBefore(string? html, string? plainText, IReadOnlyCollection<string> signatures)
+        internal DraftBefore(
+            IReadOnlyList<RecipientKey>? recipients, string? subject, string? html, string? plainText, IReadOnlyCollection<string> signatures)
         {
+            Recipients = recipients;
+            Subject = subject;
             Html = html == null ? null : StoredBody.OfHtml(html);
             PlainText = plainText;
             _plainQuote = UnmarkedQuote.FindHeader(plainText);
@@ -22,6 +39,23 @@ namespace OutlookAI.Core.Com
                 ? null
                 : UnmarkedSignature.Find(plainText, _plainQuote < 0 ? plainText.Length : _plainQuote, signatures);
         }
+
+        /// <summary>The recipients, or null when Outlook would not say: then none is touched.</summary>
+        internal IReadOnlyList<RecipientKey>? Recipients { get; private set; }
+
+        /// <summary>
+        /// The recipients put back that Outlook could not find again, by address or by name: they stand in the draft as text.
+        /// </summary>
+        internal List<RecipientKey> NotFoundAgain { get; } = new List<RecipientKey>();
+
+        /// <summary>
+        /// How many recipients <see cref="RestoreRecipients"/> took out or put back as they were: more than none means that
+        /// somebody was typing in Outlook while the text was written. For the log.
+        /// </summary>
+        internal int RecipientsRestored { get; private set; }
+
+        /// <summary>The subject.</summary>
+        internal string? Subject { get; private set; }
 
         /// <summary>The body of an HTML draft; null for one in another format.</summary>
         internal StoredBody? Html { get; }
@@ -50,9 +84,90 @@ namespace OutlookAI.Core.Com
         {
             bool plain = HasNoMarkers(DraftFormat.Of(item));
             return new DraftBefore(
+                ReadRecipients(item),
+                OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
                 plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) ?? string.Empty : null,
                 plain ? UnmarkedSignature.ReadInstalled() : Array.Empty<string>());
+        }
+
+        /// <summary>
+        /// For a draft that was open in a window of the person's: its recipients and its subject are as <paramref name="item"/>,
+        /// opened again after that window was saved, has them. What was typed there is the person's own, and nothing of it is
+        /// taken out or put back.
+        /// </summary>
+        internal void TakeHeadOf(object item)
+        {
+            Recipients = ReadRecipients(item);
+            Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject);
+        }
+
+        /// <summary>
+        /// Gives <paramref name="item"/> the recipients it had before its text was written, and counts the ones that had to go
+        /// (<see cref="RecipientsRestored"/>). The item is not saved here.
+        /// </summary>
+        internal void RestoreRecipients(object item)
+        {
+            IReadOnlyList<RecipientKey>? now = Recipients == null ? null : ReadRecipients(item);
+            RecipientRepair? repair = now == null ? null : RecipientRepair.Plan(Recipients!, now);
+            if (repair == null || repair.Remove.Count == 0)
+            {
+                return;
+            }
+
+            object? recipients = null;
+            try
+            {
+                recipients = ((dynamic)item).Recipients;
+                foreach (int position in repair.Remove)
+                {
+                    ((dynamic)recipients!).Remove(position);
+                }
+
+                foreach (RecipientKey again in repair.PutBack)
+                {
+                    // By its address, which is one person's; by its name only where Outlook cannot find the address.
+                    if (!Add(recipients!, again.Address, again.Type, keepAnyway: false)
+                        && !Add(recipients!, again.Text, again.Type, keepAnyway: true)
+                        && again.Address.Length > 0)
+                    {
+                        NotFoundAgain.Add(again);
+                    }
+                }
+
+                RecipientsRestored = repair.Remove.Count;
+            }
+            finally
+            {
+                ComObjects.Release(recipients);
+            }
+        }
+
+        /// <summary>Adds a recipient and has Outlook find it. True when it did; when not, it stays only where asked.</summary>
+        private static bool Add(object recipients, string text, int type, bool keepAnyway)
+        {
+            if (text.Length == 0)
+            {
+                return false;
+            }
+
+            object? recipient = null;
+            try
+            {
+                recipient = ((dynamic)recipients).Add(text);
+                ((dynamic)recipient!).Type = type;
+                bool found = (bool)((dynamic)recipient).Resolve();
+                if (!found && !keepAnyway)
+                {
+                    ((dynamic)recipient).Delete();
+                }
+
+                return found;
+            }
+            finally
+            {
+                ComObjects.Release(recipient);
+            }
         }
 
         /// <summary>
@@ -60,5 +175,41 @@ namespace OutlookAI.Core.Com
         /// format, where Word finds them again and nothing else reads them.
         /// </summary>
         private static bool HasNoMarkers(int format) => format == DraftFormat.Plain || format == DraftFormat.RichText;
+
+        /// <summary>Every recipient, or null when Outlook would not say all of them: half a list must never decide who is removed.</summary>
+        private static IReadOnlyList<RecipientKey>? ReadRecipients(object item)
+        {
+            object? recipients = null;
+            try
+            {
+                recipients = ((dynamic)item).Recipients;
+                int count = (int)((dynamic)recipients!).Count;
+                List<RecipientKey> read = new List<RecipientKey>(count);
+                for (int i = 1; i <= count; i++)
+                {
+                    object? recipient = null;
+                    try
+                    {
+                        recipient = ((dynamic)recipients)[i];
+                        dynamic one = (dynamic)recipient!;
+                        read.Add(new RecipientKey((int)one.Type, (string?)one.Name, OutlookComSession.TryGetString(() => (string?)one.Address)));
+                    }
+                    finally
+                    {
+                        ComObjects.Release(recipient);
+                    }
+                }
+
+                return read;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                ComObjects.Release(recipients);
+            }
+        }
     }
 }

@@ -3278,6 +3278,17 @@ published under the MIT License and stay under it.
   signature or the quoted mail. A write that Word or the disk refuses halfway leaves Outlook's marks
   as they were, so a signature that is still there is still known to be one.
 
+- 🐛 **Keys you type in Outlook while an assistant makes a draft no longer become its recipients.**
+  While a draft is written, its hidden window has the keyboard inside Outlook for 0.1 to 0.9 seconds.
+  Nothing shows it, and it touches only somebody who is typing in Outlook itself at that moment: the
+  keys went into the draft's To line in 12 of 12 drafts measured, and Outlook made recipients of
+  them, or changed the one that was there. OutlookAI now gives the draft the recipients and the
+  subject it had before the text went in, and the audit log counts the recipients it put right in
+  `recipientsRestored`. What you were typing in Outlook still misses those keys, and a key that lands
+  in the middle of an address, where Outlook then reads another address, is not recognised. Your keys
+  in any other program are not touched. In a draft you have open yourself, the recipients and the
+  subject you typed there are yours and stay as they are.
+
 - 🐛 **A change that fails leaves the draft you have open on screen as it was.**
   When `update_draft` met a draft you had open and could not finish, it closed your window without
   saving, and what you had typed there since the last save was gone. Now the window stays open, with

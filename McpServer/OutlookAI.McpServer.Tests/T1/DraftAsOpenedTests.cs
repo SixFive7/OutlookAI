@@ -44,7 +44,7 @@ public sealed class DraftAsOpenedTests
         DraftAsOpened nothing = Opened("Mine\r\n", onScreen: false);
         const string quoted = "<p><a name=\"_MailOriginal\">Quoted</a></p>";
         const string signature = "<p><a name=\"_MailAutoSig\">Sig</a></p>";
-        DraftBefore Stored(string html) => new("<body><p>Mine</p>" + html + "</body>", plainText: null, Signatures);
+        DraftBefore Stored(string html) => new(null, "S", "<body><p>Mine</p>" + html + "</body>", plainText: null, Signatures);
 
         Assert.Null(Stored(signature + quoted).NotShownIn(all));
         Assert.Equal("signature", Stored(signature + quoted).NotShownIn(noSignature));
@@ -55,7 +55,7 @@ public sealed class DraftAsOpenedTests
         // The mark of a signature inside the quoted mail is its sender's.
         Assert.Null(Stored(quoted + signature).NotShownIn(noSignature));
 
-        DraftBefore plain = new(html: null, "Mine\r\nJ. Voorbeeld\r\n" + Quote, Signatures);
+        DraftBefore plain = new(null, "S", html: null, "Mine\r\nJ. Voorbeeld\r\n" + Quote, Signatures);
         Assert.Null(plain.NotShownIn(all));
         Assert.Equal("signature", plain.NotShownIn(noSignature));
         Assert.Equal("quoted mail", plain.NotShownIn(nothing));

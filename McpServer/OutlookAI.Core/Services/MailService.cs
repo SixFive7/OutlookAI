@@ -4619,13 +4619,12 @@ namespace OutlookAI.Core.Services
                     ("composeSurface", created.BodyPlacedViaWordEditor
                         ? (created.ComposeSurfacePromoted ? "wordEditorPromoted" : "wordEditor")
                         : "htmlFallback"),
+                    ("recipientsRestored", CountOrNothing(created.RecipientsRestored)),
                     ("composeSurfaceError", created.BodyPlacedViaWordEditor ? null : created.ComposeSurfaceError),
                     ("bodyFormat", body.FormatName),
                     ("displayed", created.Displayed ? "true" : "false"),
                     ("recipients", created.Draft.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("unresolvedRecipients", created.UnresolvedRecipients.Count > 0
-                        ? created.UnresolvedRecipients.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("unresolvedRecipients", CountOrNothing(created.UnresolvedRecipients.Count)),
                     ("conversationTopicPreserved", created.ConversationTopicPreserved?.ToString().ToLowerInvariant()),
                     ("movedToDrafts", created.MovedToDrafts ? "true" : "false"),
                     ("initialFolder", created.InitialSaveFolderName),
@@ -4638,6 +4637,12 @@ namespace OutlookAI.Core.Services
                     "The draft was created (EntryID " + created.Draft.EntryId
                     + ") but the audit line could not be written: " + ex.Message, ex);
             }
+        }
+
+        /// <summary>A count for the log, or null - and so no field - when there is none.</summary>
+        private static string? CountOrNothing(int count)
+        {
+            return count > 0 ? count.ToString(CultureInfo.InvariantCulture) : null;
         }
 
         private DraftOutcome ToDraftOutcome(
@@ -5372,22 +5377,15 @@ namespace OutlookAI.Core.Services
                     ("changed", updated.ChangedFields.Count > 0 ? string.Join("+", updated.ChangedFields) : "none"),
                     ("bodyFormat", body?.FormatName),
                     ("bodyPlacement", updated.BodyReplaced ? (updated.BodyPlacedViaWordEditor ? "wordEditor" : "html") : null),
+                    ("recipientsRestored", CountOrNothing(updated.RecipientsRestored)),
                     ("signature", updated.SignatureOverrideName),
                     ("signatureRemoved", updated.SignatureOutcome?.Removed?.ToString().ToLowerInvariant()),
-                    ("attachmentsAdded", updated.AttachmentsAdded.Count > 0
-                        ? updated.AttachmentsAdded.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
-                    ("attachmentsRemoved", updated.AttachmentsRemoved.Count > 0
-                        ? updated.AttachmentsRemoved.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
-                    ("attachmentsFailed", updated.AttachmentsFailed.Count > 0
-                        ? updated.AttachmentsFailed.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("attachmentsAdded", CountOrNothing(updated.AttachmentsAdded.Count)),
+                    ("attachmentsRemoved", CountOrNothing(updated.AttachmentsRemoved.Count)),
+                    ("attachmentsFailed", CountOrNothing(updated.AttachmentsFailed.Count)),
                     ("attachmentsTotal", updated.Attachments.Count.ToString(CultureInfo.InvariantCulture)),
                     ("recipients", updated.Draft.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("unresolvedRecipients", updated.UnresolvedRecipients.Count > 0
-                        ? updated.UnresolvedRecipients.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("unresolvedRecipients", CountOrNothing(updated.UnresolvedRecipients.Count)),
                     ("conversationTopicPreserved", updated.ConversationTopicPreserved?.ToString().ToLowerInvariant()),
                     ("inlineImagesDropped", updated.InlineImagesDropped > 0
                         ? updated.InlineImagesDropped.ToString(CultureInfo.InvariantCulture)

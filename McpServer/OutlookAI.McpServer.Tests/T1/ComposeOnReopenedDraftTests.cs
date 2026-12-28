@@ -183,7 +183,7 @@ public sealed class ComposeOnReopenedDraftTests
             update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int stored && stored >= 0
             && stored < update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
             "TryUpdateDraft must read the stored draft before its editor is had");
-        Assert.Contains("justDerived: false, before)", update, StringComparison.Ordinal);
+        Assert.Contains("justDerived: false, before, out opened)", update, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -213,6 +213,30 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Equal(3, Count(body, "openOnScreen && changed"));
         Assert.Equal(1, Count(body, "error + OpenWindowLost"));
         Assert.Equal(1, Count(body, "changed ? OpenWindowLost"));
+    }
+
+    [Fact]
+    public void EveryDraft_HasItsOwnRecipientsBack_BeforeAnyAreAdded()
+    {
+        // Keys a person types in Outlook while a draft is written land in its To line: they go before the asked ones come.
+        string reopened = CodeOnly(MemberBody("ComposeReopened"));
+        int revise = reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
+        Assert.True(
+            reopened.IndexOf("before = DraftBefore.Read(mail!);", StringComparison.Ordinal) is int read && read >= 0 && read < revise
+            && reopened.IndexOf("before.RestoreRecipients(mail!)", StringComparison.Ordinal) > revise,
+            "ComposeReopened must read the recipients before the revision and put them back after it");
+        string update = CodeOnly(MemberBody("TryUpdateDraft"));
+        int written = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
+        int restored = update.IndexOf("before.RestoreRecipients(fresh!)", StringComparison.Ordinal);
+        Assert.True(
+            update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int first && first >= 0 && first < written
+            && restored > written && update.IndexOf("ReplaceRecipients(", StringComparison.Ordinal) > restored,
+            "TryUpdateDraft must read the recipients before the revision and put them back before it changes any");
+
+        // In a window of the person's own nothing is a stray key: what the draft holds after its save is his.
+        int own = update.IndexOf("if (opened?.OnScreen == true)", StringComparison.Ordinal);
+        int taken = update.IndexOf("before.TakeHeadOf(fresh!)", StringComparison.Ordinal);
+        Assert.True(own > written && taken > own && restored > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
     }
 
     /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>
