@@ -558,6 +558,7 @@ public sealed class LivePaneTests
                 _ = WaitFor<string>("the pane's word that the signature holds something else", () => PaneControls.ReadStatus(opened.Window),
                     st => st.Contains(DraftReplacement.SignatureQuestion, StringComparison.Ordinal));
                 Thread.Sleep(1000); // no double-click any more, as in PressDraftNewEmailTwice
+                _output.WriteLine("MEASURED the keyboard, after the question: " + PaneControls.Describe(LiveComposeProbe.KeyboardIsAt()));
                 OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
                 Assert.Equal(before.SignatureText, kept.SignatureText);
                 Assert.Equal(before.SignaturePictures, kept.SignaturePictures);
@@ -606,6 +607,7 @@ public sealed class LivePaneTests
             // 1. A request that takes its time: the pane counts, and Stop ends it and what it started.
             standIn.Behave(StandInBehaviour.Silent);
             string counted = WaitForAWorkingRequest(standIn, opened.Window, edit);
+            _output.WriteLine("MEASURED the keyboard, while Claude works: " + PaneControls.Describe(LiveComposeProbe.KeyboardIsAt()));
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
             _output.WriteLine($"a request that takes its time: pane status \"{counted}\", {PaneControls.Describe(stop)}, {PaneControls.Describe(edit)}");
             Assert.True(PaneControls.IsVisible(stop), "Stop must show while a request runs");

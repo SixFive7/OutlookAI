@@ -3083,6 +3083,17 @@ published under the MIT License and stay under it.
   buttons, before Claude is asked anything, and a second press replaces all of it. The same goes for what
   you add while Claude chooses. v3.1.0.325 replaces it without asking.
 
+- 🐛 **The AI pane says what you can do when something fails, and works better with the keyboard.**
+  When Outlook gave the pane no way to the mail's text, or a signature would not go in, the line
+  under the buttons showed "Could not access email editor." or an internal code; it now says to
+  click in the mail and try again. After you press a button, the keyboard goes to Stop, and back to
+  that button when the request is done, unless you went on in the mail; before, it was left on a
+  button that was off. The box you type your instruction in has a name for a screen reader. The tip
+  of a quick button, which is its whole prompt, is broken into lines and stays for half a minute,
+  where it was one line across the screen for five seconds. The message behind "update error" stays
+  in front of Outlook, and says that it is about an update. The copy of the debug log says that it
+  worked, and no longer ends in an error window when another program holds the clipboard.
+
 - 🐛 **The AI pane shows an `&` where there is one.**
   A signature named "R&D" was "RD" in the text under the buttons, because Windows takes that sign for a
   shortcut key unless it is told not to. That text and the names of your own quick buttons now show it.

@@ -45,6 +45,12 @@ namespace OutlookAI.TaskPane
         /// <summary>Ends the request that runs, or null while none does. Only the UI thread sets it.</summary>
         private CancellationTokenSource _stop;
 
+        /// <summary>
+        /// What had the keyboard when an action began, or null: it is off while the action runs, and a control that is off has no
+        /// keyboard. Stop has it meanwhile, and it comes back here at the end.
+        /// </summary>
+        private Control _pressed;
+
         /// <summary>Whether the last request ended because the person pressed Stop.</summary>
         private bool _stoppedByPerson;
 
@@ -247,8 +253,17 @@ namespace OutlookAI.TaskPane
                 lblVersion.Click -= lblVersion_Click;
                 lblVersion.Click += (s, ev) =>
                 {
-                    if (_debugLog.Length > 0)
+                    if (_debugLog.Length == 0)
+                        return;
+                    try
+                    {
                         Clipboard.SetText(_debugLog.ToString());
+                        ShowStatus("The debug log is on the clipboard.", false);
+                    }
+                    catch (ExternalException)
+                    {
+                        ShowStatus("Another program is using the clipboard. Click again to copy the debug log.", true);
+                    }
                 };
             }
         }
@@ -311,7 +326,7 @@ namespace OutlookAI.TaskPane
         {
             var error = UpdateService.LastError;
             if (error != null)
-                MessageBox.Show(error, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "OutlookAI could not get an update.\n\n" + error, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         public void ResetForNewEmail()
@@ -418,7 +433,7 @@ namespace OutlookAI.TaskPane
                     // The tip IS the prompt. It used to be a second hand-written copy of the same
                     // wording, which could only ever drift once the prompt became editable.
                     if (_toolTip != null)
-                        _toolTip.SetToolTip(btn, button.Prompt);
+                        _toolTip.SetToolTip(btn, PaneLayout.TipLines(button.Prompt));
                 }
             }
             finally
@@ -716,6 +731,9 @@ namespace OutlookAI.TaskPane
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
 
+        /// <summary>What the pane says when Outlook gives it no way to the mail's text.</summary>
+        private const string NoMailText = "OutlookAI cannot reach the text of this mail. Click in it and try again.";
+
         // === D38: Select the best signature ===
 
         /// <summary>
@@ -834,7 +852,7 @@ namespace OutlookAI.TaskPane
         {
             if (capturedDoc == null)
             {
-                ShowStatus("Could not access email editor.", true);
+                ShowStatus(NoMailText, true);
                 return false;
             }
 
@@ -851,13 +869,13 @@ namespace OutlookAI.TaskPane
             if (applied.Applied)
                 return true;
 
-            Debug.WriteLine("ApplySignatureToDocument: " + applied.Error);
+            DebugLog("ApplySignature failed", extra: applied.Error);
             if (applied.Error == "SignatureFileMissing")
                 ShowStatus("The signature's file no longer exists.", true);
             else if (applied.Error == "InsertFileAddedNothing")
                 ShowStatus("The signature file inserted no content.", true);
             else
-                ShowStatus("Could not apply signature (" + applied.Error + ").", true);
+                ShowStatus("The signature could not be put in. Click in the text of the mail and try again.", true);
             return false;
         }
 
@@ -1246,6 +1264,7 @@ namespace OutlookAI.TaskPane
             _isProcessing = true;
             object preAsyncDoc = null;
             bool applied = false;
+            _pressed = ContainsFocus ? ActiveControl : null;
             try
             {
                 SetUIEnabled(false);
@@ -1258,7 +1277,7 @@ namespace OutlookAI.TaskPane
                     doc = GetWordDocument();
                     if (doc == null)
                     {
-                        ShowStatus("Could not access email editor.", true);
+                        ShowStatus(NoMailText, true);
                         return false;
                     }
 
@@ -1297,7 +1316,11 @@ namespace OutlookAI.TaskPane
                 ThisAddIn.ReleaseCom(preAsyncDoc);
                 _isProcessing = false;
                 if (!_disposed && !IsDisposed)
+                {
                     SetUIEnabled(true);
+                    _pressed?.Focus();
+                }
+                _pressed = null;
             }
 
             return applied;
@@ -1324,6 +1347,8 @@ namespace OutlookAI.TaskPane
             btnStop.Enabled = true;
             if (showsProgress)
             {
+                if (_pressed != null)
+                    btnStop.Focus();
                 ShowProgress();
                 _requestTimer.Start();
             }
@@ -1340,6 +1365,9 @@ namespace OutlookAI.TaskPane
                         return;
                     _stop = null;
                     _requestTimer.Stop();
+                    // The person went on in the mail meanwhile, and the keyboard stays there.
+                    if (!btnStop.Focused && !_stoppedByPerson)
+                        _pressed = null;
                     btnStop.Visible = false;
                 });
                 stop.Dispose();
@@ -1588,12 +1616,14 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void SetupTooltips()
         {
-            _toolTip = new ToolTip();
+            // A quick button's tip is its whole prompt, which takes longer to read than the five seconds a tip stands by
+            // itself: the longest Windows takes.
+            _toolTip = new ToolTip { AutoPopDelay = short.MaxValue };
             _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nIt replaces the draft. When there is something in it, you are asked to press again.");
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
-            _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
+            _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nClaude is told what you asked for before in this mail.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nClaude writes the whole draft anew with that change in it, so look the rest over too.");
-            _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched.");
+            _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
             // The interval is asked for, never restated: it used to be spelled out here in
             // English, on screen, where changing PollInterval would have left it lying. The
             // trailing clause is there for the same reason - the automatic check now slows down

@@ -110,6 +110,7 @@ namespace OutlookAI.TaskPane
             this.grpInstruction.Text = "Instruction";
 
             // txtPrompt
+            this.txtPrompt.AccessibleName = "Instruction";
             this.txtPrompt.Font = new System.Drawing.Font("Segoe UI", 8F);
             this.txtPrompt.Location = new System.Drawing.Point(10, 22);
             this.txtPrompt.Multiline = true;
