@@ -8,7 +8,7 @@ namespace OutlookAI.Core.Services.SearchFixes
     internal static class SearchFixTexts
     {
         /// <summary>The refusal's reason when there is nothing to repair.</summary>
-        internal const string NothingToRepair = "nothing_to_repair";
+        internal const string NothingToRepair = "nothingToRepair";
 
         /// <summary>
         /// Why a repair is not done over these mailboxes as they are now, and what fits instead: nothing is wrong, something else
@@ -29,6 +29,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 refusal.Reason,
                 SearchRefusalTexts.Join(
                     "Nothing was changed, because this repair does not help with what is wrong now: " + refusal.What,
+                    refusal.ByHand,
                     refusal.AskAgainInSeconds == null
                         ? null
                         : "Search again in " + SearchRefusalTexts.Seconds(refusal.AskAgainInSeconds.Value) + ": a refusal names the repair, if one is needed.",

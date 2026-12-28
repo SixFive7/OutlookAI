@@ -571,12 +571,13 @@ namespace OutlookAI.Core.Services
                 if (facts.IsExchange != false)
                 {
                     mailbox.NotEstablished = MailboxReadiness.DownloadNotEstablished;
-                    ComAccountConnection? account = connection?.Accounts.FirstOrDefault(a =>
-                        string.Equals(a.DeliveryStoreEntryId, store.StoreId, StringComparison.OrdinalIgnoreCase));
+                    ComAccountConnection? account = AccountOf(store, connection);
                     facts.ConnectionMode = account?.Mode ?? connection?.ProfileMode;
-                    facts.KeepsAllMail = account != null
-                        ? periods?.KeepsAllMail(account.SmtpAddress)
-                        : periods?.SharedMailboxKeepsAllMail(connection?.Accounts.Select(a => a.SmtpAddress) ?? Array.Empty<string?>());
+                    IReadOnlyList<string?> follows = account != null
+                        ? new[] { account.SmtpAddress }
+                        : connection?.Accounts.Select(a => a.SmtpAddress).ToArray() ?? Array.Empty<string?>();
+                    facts.KeepsAllMail = account != null ? periods?.KeepsAllMail(account.SmtpAddress) : periods?.SharedMailboxKeepsAllMail(follows);
+                    facts.WaitsForRestart = facts.KeepsAllMail == false && periods!.WaitsForRestart(follows);
                 }
             }
         }

@@ -47,6 +47,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>A data file of which the index holds nothing where it is now, and one of its name at another place.</summary>
         IndexedAtAnotherPlace = 13,
+
+        /// <summary>
+        /// Outlook is set to keep all its mail on this PC, and runs since before that was set. It reads the setting when it
+        /// starts, so until then only the mail of the old offline period is here.
+        /// </summary>
+        OutlookNotRestarted = 16,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -70,8 +76,11 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public bool? IsCached { get; set; }
 
-        /// <summary>Whether the offline period keeps all mail.</summary>
+        /// <summary>Whether Outlook keeps all its mail on this PC, by the offline period.</summary>
         public bool? KeepsAllMail { get; set; }
+
+        /// <summary>With <see cref="KeepsAllMail"/> false: whether the period is All and only Outlook has not been restarted since.</summary>
+        public bool WaitsForRestart { get; set; }
 
         /// <summary>OlExchangeConnectionMode of the account it belongs to.</summary>
         public int? ConnectionMode { get; set; }
@@ -143,7 +152,7 @@ namespace OutlookAI.Core.SearchCheck
                 }
                 else if (facts.KeepsAllMail == false)
                 {
-                    found.Add(MailboxObstacle.KeptOnlyPartly);
+                    found.Add(facts.WaitsForRestart ? MailboxObstacle.OutlookNotRestarted : MailboxObstacle.KeptOnlyPartly);
                 }
 
                 switch (ReadConnection(facts.ConnectionMode))
@@ -237,6 +246,8 @@ namespace OutlookAI.Core.SearchCheck
                     return name + " is not kept on this PC but read from its server, so the index does not hold it.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "Outlook keeps only part of " + name + " on this PC. The account's setting \"Download email for the past\" has to be All.";
+                case MailboxObstacle.OutlookNotRestarted:
+                    return "Outlook is set to keep all of " + name + " on this PC and has not been restarted since, so only a part of it is here.";
                 case MailboxObstacle.OfflinePeriodUnknown:
                     return "How much of " + name + " Outlook keeps on this PC could not be read.";
                 case MailboxObstacle.NotConnected:

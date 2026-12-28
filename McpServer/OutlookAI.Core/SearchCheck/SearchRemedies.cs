@@ -85,6 +85,8 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy("notKeptOnThisPc", null, LeavingOut.AtOnce);
                 case MailboxObstacle.KeptOnlyPartly:
                     return new SearchRemedy("keptOnlyPartly", SearchFixNames.KeepAllMail, LeavingOut.WhenTheRepairIsRefused);
+                case MailboxObstacle.OutlookNotRestarted:
+                    return new SearchRemedy("outlookNotRestarted", null, LeavingOut.Never);
                 case MailboxObstacle.HeadersOnly:
                     return new SearchRemedy("headersOnly", null, LeavingOut.AtOnce);
                 case MailboxObstacle.LeftOutOfWindowsSearch:

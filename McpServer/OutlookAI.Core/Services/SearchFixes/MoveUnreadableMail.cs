@@ -37,7 +37,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             if (NotSearchableFolder.Holds(path))
             {
                 throw new SearchFixRefusedException(
-                    "already_not_searchable",
+                    "alreadyNotSearchable",
                     "Nothing was changed: " + where + " is the folder these mails are moved to, or stands in it, and searches leave it out already.");
             }
 
@@ -71,7 +71,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             }
             catch (OperationOutcomeException ex) when (ex.Outcome == MutationOutcome.Unchanged)
             {
-                throw NotDone(folder, "folder_not_made", "The folder " + Aside + " could not be made in " + SearchRefusalTexts.Quote(folder.StoreDisplayName) + ". " + ex.Message);
+                throw NotDone(folder, "folderNotMade", "The folder " + Aside + " could not be made in " + SearchRefusalTexts.Quote(folder.StoreDisplayName) + ". " + ex.Message);
             }
 
             IReadOnlyList<MissingMailView> mails = plan.Mails ?? Array.Empty<MissingMailView>();
@@ -82,7 +82,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 throw NotDone(
                     folder,
-                    "nothing_moved",
+                    "nothingMoved",
                     "No mail could be moved out of " + where + ". " + results[0].Error + (made ? " The folder " + Aside + " was made and is empty." : string.Empty));
             }
 
@@ -129,7 +129,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     && _mail.FindMissingMails(folderId).Missing.Count > 0)
                 {
                     throw new SearchFixRefusedException(
-                        "other_folder",
+                        "otherFolder",
                         "Nothing was changed: the index holds every mail of " + where + ". What it lacks stands in another folder that the index files at the same place, "
                         + "because it has the same name. find_folder lists the folders of that name, each with its folderId.");
                 }
@@ -154,7 +154,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             throw NotDone(
                 folder,
-                "mail_to_send",
+                "mailToSend",
                 (folder.HoldsMailToSend == true
                     ? where + " holds mail that is still to be sent"
                     : "Outlook did not say which folders of " + SearchRefusalTexts.Quote(folder.StoreDisplayName) + " are Drafts and the Outbox, so " + where + " could be one of them")

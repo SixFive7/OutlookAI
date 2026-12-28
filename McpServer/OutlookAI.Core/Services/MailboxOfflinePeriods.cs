@@ -17,18 +17,26 @@ namespace OutlookAI.Core.Services
         private readonly int? _policyMonths;
         private readonly int? _policyDays;
         private readonly bool _sharedKeptWhole;
+        private readonly IReadOnlyCollection<string> _notTakenOver;
 
         /// <summary>
         /// Creates a reading. <paramref name="sharedKeptWhole"/> is Outlook's setting that a shared mailbox keeps all its
         /// mail whatever the offline period (<see cref="CachedModeSettings.DisableSyncSliderForSharedMailbox"/>).
+        /// <paramref name="notTakenOver"/> are the accounts whose period was changed while the Outlook that runs now was
+        /// running (<see cref="IOfflinePeriodChanges"/>).
         /// </summary>
-        public MailboxOfflinePeriods(IReadOnlyList<ProfileSection> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole)
+        public MailboxOfflinePeriods(
+            IReadOnlyList<ProfileSection> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole, IReadOnlyCollection<string>? notTakenOver = null)
         {
             _sections = sections ?? throw new ArgumentNullException(nameof(sections));
             _policyMonths = policyMonths;
             _policyDays = policyDays;
             _sharedKeptWhole = sharedKeptWhole;
+            _notTakenOver = notTakenOver ?? Array.Empty<string>();
         }
+
+        /// <summary>Whether a policy sets the period for every account, so that an account's own does nothing.</summary>
+        public bool SetByPolicy => _policyMonths.HasValue || _policyDays.HasValue;
 
         /// <summary>Reads this PC's profile and policies. Null when the registry would not answer.</summary>
         public static MailboxOfflinePeriods? TryRead()
@@ -41,7 +49,8 @@ namespace OutlookAI.Core.Services
                     new LiveProfileSectionRegistry().ReadSections(),
                     FirstDword(policies, CachedModeSettings.SyncWindowSetting),
                     FirstDword(policies, CachedModeSettings.SyncWindowSettingDays),
-                    FirstDword(policies.Concat(new[] { CachedModeSettings.UserKeyPath(version) }), CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
+                    FirstDword(policies.Concat(new[] { CachedModeSettings.UserKeyPath(version) }), CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1,
+                    new OfflinePeriodChanges().NotTakenOver());
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -50,16 +59,37 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// For the account with this address: true when its period is All, false when it is shorter, null when it would
-        /// not read or more than one section claims it.
+        /// For the account with this address: true when its period is All, false when it is shorter or was changed to All and
+        /// Outlook has not been restarted since, null when it would not read or more than one section claims it.
         /// </summary>
         public bool? KeepsAllMail(string? accountAddress)
         {
-            if (_policyMonths.HasValue || _policyDays.HasValue)
+            if (SetByPolicy)
             {
                 return IsAll(_policyMonths, _policyDays);
             }
 
+            bool? set = IsSetToAll(accountAddress);
+            return set == true && IsNotTakenOver(accountAddress) ? false : set;
+        }
+
+        /// <summary>
+        /// Of a mailbox that is not kept whole, by the accounts it follows: whether each of them is set to All, so that only
+        /// a restart of Outlook is wanting.
+        /// </summary>
+        public bool WaitsForRestart(IEnumerable<string?> accountAddresses)
+        {
+            if (accountAddresses == null)
+            {
+                throw new ArgumentNullException(nameof(accountAddresses));
+            }
+
+            List<string?> addresses = accountAddresses.ToList();
+            return !SetByPolicy && addresses.All(a => IsSetToAll(a) == true) && addresses.Any(IsNotTakenOver);
+        }
+
+        private bool? IsSetToAll(string? accountAddress)
+        {
             if (string.IsNullOrWhiteSpace(accountAddress))
             {
                 return null;
@@ -67,6 +97,11 @@ namespace OutlookAI.Core.Services
 
             IReadOnlyList<ProfileSection> own = AccountOfflinePeriodWriter.SectionsOf(_sections, accountAddress!);
             return own.Count == 1 ? PeriodOf(own[0]) : null;
+        }
+
+        private bool IsNotTakenOver(string? accountAddress)
+        {
+            return _notTakenOver.Any(a => ProfileAccountEntries.AddressEquals(a, accountAddress));
         }
 
         /// <summary>

@@ -321,7 +321,7 @@ namespace OutlookAI.Core.SearchCheck
                         obstacle == MailboxObstacle.NotInTheIndex || obstacle == MailboxObstacle.IndexedAtAnotherPlace
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
                             : null,
-                        obstacle == null ? "outlook_health says more." : ForObstacle(obstacle.Value, working),
+                        obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working),
                         remedy.Fix == null ? null : AskFirst("repair"));
                     break;
             }
@@ -330,7 +330,7 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>What a person can do about an obstacle, by hand where nothing here does it.</summary>
-        private static string? ForObstacle(MailboxObstacle obstacle, bool working)
+        internal static string? ForObstacle(MailboxObstacle obstacle, bool working)
         {
             switch (obstacle)
             {
@@ -341,6 +341,8 @@ namespace OutlookAI.Core.SearchCheck
                         + "the mailbox on this PC after a restart, and Windows Search then takes it in, which can take hours.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
+                case MailboxObstacle.OutlookNotRestarted:
+                    return "The user has to restart Outlook. It then downloads the rest, which can take hours, and it does not say when it is done.";
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:

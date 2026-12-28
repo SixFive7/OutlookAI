@@ -15,6 +15,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What is wrong, in the words of the message, for a repair that has to say why it does not fit.</summary>
         internal string What { get; set; } = string.Empty;
 
+        /// <summary>What a person can do about it where no repair does it, in the words of the message; null when there is nothing.</summary>
+        internal string? ByHand { get; set; }
+
         /// <summary>The mailbox it is about, by its name in Outlook; null when it is about none in particular.</summary>
         public string? Store { get; set; }
 

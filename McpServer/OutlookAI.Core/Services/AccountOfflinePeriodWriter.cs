@@ -135,6 +135,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Written, but the values read back differently.</summary>
         ReadBackMismatch,
+
+        /// <summary>The months were written and the days not, and the months could not be put back.</summary>
+        HalfWritten,
     }
 
     /// <summary>What one write did, and what it found before it.</summary>
@@ -202,8 +205,8 @@ namespace OutlookAI.Core.Services
     /// of the eleven pairs and nothing else; a days write that fails puts the months value back.
     /// </para>
     /// <para>
-    /// <b>Who calls it.</b> Nobody yet. The add-in, which lives in Outlook and is where a user picks a
-    /// period, references Core since the code-sharing refactor's first stage (Q167 (a)), but may call
+    /// <b>Who calls it.</b> The mail server's repair keep_all_mail (question 260). Not the add-in yet, which lives in
+    /// Outlook and is where a user picks a period: it references Core since the code-sharing refactor's first stage (Q167 (a)), but may call
     /// only the namespace OutlookAI.Core.AddIn (Q164 (a)), which this must move into first; until
     /// then the add-in's seam, <c>IAccountOfflinePeriods</c> in that namespace, keeps telling the
     /// user how to set the period in Account Settings.
@@ -326,12 +329,14 @@ namespace OutlookAI.Core.Services
             {
                 // Never leave half a pair: Outlook always writes both, and (12, 7) is no period at all.
                 string putBack = "its months value could not be put back either";
+                bool half = true;
                 if (monthsBefore.HasValue)
                 {
                     try
                     {
                         registry.SetBinary(section.Key, MonthsValueName, EncodeLong(monthsBefore.Value));
                         putBack = "its months value was put back";
+                        half = false;
                     }
                     catch (Exception again) when (!(again is OutOfMemoryException))
                     {
@@ -339,7 +344,7 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return new AccountOfflinePeriodResult(AccountOfflinePeriodOutcome.NotWritten,
+                return new AccountOfflinePeriodResult(half ? AccountOfflinePeriodOutcome.HalfWritten : AccountOfflinePeriodOutcome.NotWritten,
                     "The days half of the offline period of " + address.Trim() + " could not be written (" + ex.Message + "); " + putBack + ".",
                     section.Key, monthsBefore, daysBefore);
             }

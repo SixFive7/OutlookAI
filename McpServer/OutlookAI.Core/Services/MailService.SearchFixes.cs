@@ -54,6 +54,7 @@ namespace OutlookAI.Core.Services
             {
                 new MoveUnreadableMail(this),
                 new RestartWindowsSearch(this, new WindowsSearchService()),
+                new KeepAllMail(this, new LiveProfileSectionRegistry(), new OfflinePeriodChanges()),
                 // new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;
@@ -102,7 +103,7 @@ namespace OutlookAI.Core.Services
             {
                 if (string.Equals(name, SearchFixNames.LeaveMailboxOut, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new SearchFixRefusedException("not_built", "Leaving a mailbox out of searches is not built yet. Nothing was changed.");
+                    throw new SearchFixRefusedException("notBuilt", "Leaving a mailbox out of searches is not built yet. Nothing was changed.");
                 }
 
                 throw new ArgumentException(
@@ -146,7 +147,7 @@ namespace OutlookAI.Core.Services
 
             UserApproval.Answer answer = UserApproval.Decide(code, direction, ThingOf(fix, plan), StateOf(plan));
             bool changed = answer.CodeMisfit == ApprovalCodeFit.Changed;
-            string? misfit = answer.CodeMisfit == null ? null : changed ? "state_changed" : "wrong_confirm_token";
+            string? misfit = answer.CodeMisfit == null ? null : changed ? "stateChanged" : "wrongConfirmToken";
             return answer.By == null
                 ? throw new SearchFixRefusedException(misfit!, changed ? FixStateChangedMessage : WrongFixCodeMessage)
                 : new FixApproval(plan, answer.By, direction, misfit);
@@ -158,7 +159,7 @@ namespace OutlookAI.Core.Services
             if (!Monitor.TryEnter(_fixGate))
             {
                 throw new SearchFixRefusedException(
-                    "fix_running", "Another repair of the search is still running. Nothing was changed by this call. Try again when that one has answered.");
+                    "fixRunning", "Another repair of the search is still running. Nothing was changed by this call. Try again when that one has answered.");
             }
 
             try
@@ -282,6 +283,23 @@ namespace OutlookAI.Core.Services
             }
 
             return DescribeFolderOrThrow(folderId!, DecodeFolderIdOrThrow(folderId, "folder_id"), "folder_id");
+        }
+
+        /// <summary>The mailbox a repair is asked for, as Outlook lists it now.</summary>
+        internal ComStoreDetail MailboxToRepair(string? storeId)
+        {
+            return string.IsNullOrWhiteSpace(storeId)
+                ? throw new ArgumentException(
+                    "store_id is required for this repair: the ID of the mailbox a refused search names (refused.storeId).", "store_id")
+                : ResolveStoreId(storeId!, "store_id");
+        }
+
+        /// <summary>The account whose mail lands in this mailbox; null for one that is no account's own, as a shared mailbox is.</summary>
+        internal ComAccountConnection? AccountOf(ComStoreDetail store) => AccountOf(store, _gateway.Run(s => s.ReadConnectionModes()));
+
+        private static ComAccountConnection? AccountOf(ComStoreDetail store, ComConnectionModes? connection)
+        {
+            return connection?.Accounts.FirstOrDefault(a => string.Equals(a.DeliveryStoreEntryId, store.StoreId, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>The ID of the mailbox a folder stands in.</summary>

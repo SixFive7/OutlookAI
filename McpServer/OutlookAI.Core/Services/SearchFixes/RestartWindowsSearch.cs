@@ -38,7 +38,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             if (remedy.Fix != Name)
             {
                 throw new SearchFixRefusedException(
-                    "windows_search_works",
+                    "windowsSearchWorks",
                     "Nothing was changed. A restart helps only when Windows Search is stuck or its service does not run, and now " + Doing(judged)
                         + ". Search again: a refusal names the repair, if one is needed.");
             }
@@ -61,11 +61,11 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 case ServiceRestart.PromptRefused:
                     throw new SearchFixRefusedException(
-                        "prompt_refused",
+                        "promptRefused",
                         "Nothing was changed: the prompt of Windows for administrator rights was refused, or nobody answered it in time. Tell the user, and try again only when they say so.");
                 case ServiceRestart.NotStarted:
                     throw new SearchFixRefusedException(
-                        "not_started",
+                        "notStarted",
                         "Nothing was changed: Windows did not start the restart" + why + ". It needs somebody who is logged on at this PC. Restarting the PC restarts the service too.");
                 case ServiceRestart.Disabled:
                     throw Disabled();
@@ -115,7 +115,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         private static SearchFixRefusedException Disabled()
         {
             return new SearchFixRefusedException(
-                "service_disabled",
+                "serviceDisabled",
                 "Nothing was changed: " + TheService + " is disabled on this PC. Somebody chose that, so no repair changes it. " + ByHand);
         }
 
