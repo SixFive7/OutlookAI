@@ -31,19 +31,33 @@ before this format, and stay as they were published.
 
 ## Unreleased
 
-OutlookAI is an Outlook add-in with an AI writing sidebar. It also installs a local mail server that
-lets an AI assistant such as Claude Code search and read your mail and prepare drafts for you to
-send.
+OutlookAI is an add-in for classic Outlook on Windows. It puts an AI writing pane beside every mail
+you write, and it installs a local mail server that lets AI apps such as Claude Code and Codex
+search and read your mail and prepare drafts for you to send.
 
-Most of the changes since v3.1.0.325 are in that server. When it cannot finish something, it now
-says what it did and whether your mail changed. It works on POP3, IMAP and local data-file (.pst)
-mailboxes without creating folders in them, and it no longer hangs when Outlook stops answering. The
-assistant can now read OutlookAI's audit log. The slow full scan of a mailbox (`exhaustive`) is gone:
-a mailbox Windows Search has not indexed is now named as one that cannot be searched in full.
+In the pane you can now go on typing while Claude works: it takes your changes into its answer. The
+pane shows how long Claude has been at work, has a Stop button and no longer gives up after 2
+minutes. It uses the newest Claude Opus, or another model you choose, and picks the signature that
+suits the mail. You can edit every prompt and quick button in OutlookAI Settings.
 
-In the add-in, OutlookAI Settings has tabs, and you can edit every prompt and quick button. You can
-also pick the Claude model, check for updates yourself, and see and change Outlook's Cached Mode
-settings without administrator rights.
+OutlookAI now registers its mail server by itself in the AI apps it finds on your PC: Claude Code,
+Codex and DeepSeek Harness. Those apps may use every one of its tools without asking you, sending
+mail included; OutlookAI tells the AI to show you a mail and ask you before it sends it. You can
+switch off both, the registration and the free use, on the AI apps tab of OutlookAI Settings.
+
+The mail server answers within 45 seconds, and slow work goes on behind that answer. It no longer
+hangs when Outlook stops answering. When it cannot finish something, it says what it did and whether
+your mail changed. It works on POP3, IMAP and local data-file (.pst) mailboxes without creating
+folders in them. The slow full scan of a mailbox (`exhaustive`) is gone: a mailbox Windows Search has
+not indexed is now named as one that cannot be searched in full.
+
+If you use 3.1.0.325, this release also repairs its dates. On a PC that writes the day before the
+month, as most of Europe does, that version gets the date wrong on nearly all of the first 12 days
+of a month when it looks for mail Windows Search has not indexed yet. From 2 to 12 January, for
+example, it finds none of that mail and does not say so.
+
+The update installs itself after you close Outlook, takes about half a minute and keeps your
+settings. A Claude Code session that was open then needs Reconnect in `/mcp`, or a new session.
 
 Releases are now built and signed on the maintainer's own computer, so they no longer carry GitHub's
 build-provenance attestation. Many of the entries are about the test machines the project now runs
