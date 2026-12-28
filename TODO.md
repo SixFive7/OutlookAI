@@ -9,9 +9,6 @@
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
   mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
 
-- [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
-  `mcp__outlookai__*` into his own Claude Code settings.**
-
 - [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
   Keys typed in Outlook itself while an agent makes a draft can become recipients of that draft (4 of 4). (3)
@@ -363,13 +360,6 @@
   7 of the runbook's section 3b with the choice: the empty folders stay, because a guest's hub is rebuilt only for a
   new frozen checkpoint and no test sees them. Done when a T1 test holds the new line.
 
-- [ ] **May rule 9 of "Mailbox Safety" in `AGENTS.md` go? The maintainer decides.** It sends every agent to the local
-  file `v3.MD` and calls it the authoritative contract. That file is of August: it lets tests write to one of his own
-  mailboxes on his PC, which Q81 and Q116 forbid since, so an agent that follows it breaks the rules above it.
-  Advised: take rule 9 out and put in its place the one thing the plan has and `AGENTS.md` lacks: a picture of the
-  screen shows only test data, never another mailbox's folders, list or search. The file stays on his disk, ignored by
-  git. Done when `AGENTS.md` no longer names it.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
@@ -377,12 +367,11 @@
   the history's rewrite, right after it, when no branch is open. Done when a T1 test fails for a source file without
   the line.
 
-- [ ] **OutlookAI handles everything to do with contacts** (asked for by the maintainer 2026-12-27: *"OutlookAI should
-  be able to handle that. Send a message to the OutlookAI chat for a feature request to, handle everything to do with
-  contacts."*). Reading them, finding doubles and whose number or address something is, over all mailboxes; and
-  creating, changing, merging, moving, deleting to Deleted Items, photos, .vcf and archive files, many at once with a
-  trial run and an undo. What the asking chat needed and what it met is in `Docs/research/contacts.md`. The design
-  goes to the maintainer first, with the order in which it is built; no code before his answer.
+- [ ] **OutlookAI reads, makes, changes, moves and deletes contacts (questions 271 to 274, decided by the maintainer
+  2026-12-28).** Plain tools and nothing clever: a list with a filter, one contact in full, create, change, move, and delete to
+  Deleted Items, many at once, in every mailbox he may write in - a shared one only when the call names it - with a copy kept
+  for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
+  asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
 
 - [ ] **An update leaves its installer, 44 to 48 MB, in `%TEMP%`, and another copy at every Windows shutdown before it got
   through.** From the release review of 2026-12-28, like the items below it. `UpdateService` downloads to a new random name each

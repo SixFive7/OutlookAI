@@ -310,6 +310,36 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-28, afternoon - questions 271 to 274 and 278 to 281: contacts, one release when everything is in, and two clean-ups
+
+**The maintainer's words, 15:03:** *"280b - but: A lot of times you run for a long time to run all the test and when all is good
+there are still some minor issues open. I'd rather discuss (if need be) and fix all major and minor issues before running the long
+heavy test suite. Double check the todo tree is empty please. Tell me what work is left. / 281\* / 271\* / 272\* / 273 we provide only
+basic CRUD tools around contacts. The calling AI then reads all values and does the merging and other smarts. Contacts are small. So
+an agent can easily hold all data in context and produce merged output. I would not put that kind of high level tooling in our
+outlookai product. Do you agree? / 274 build everything in one go using max paralllissation. no intermediate releases. we only
+release once you are done with all the major and minor work and the todo tree is fully empty and I have decided not to add further
+features. / 278\* / 279\*"*
+
+- **The order of work (274 and 280).** Everything open goes into one release: the search that answers or refuses, the drafts,
+  contacts, and every item of `TODO.md`. The long round of tests comes once, when all of it is in; until then a branch lands on its build,
+  the guards, one run of the non-live suite and the live tests of what it changed. Then he does all nine manual checks (280 (b)), and
+  it is published as 3.2.0 (281 (b)) once he has said that he adds nothing more.
+- **How far OutlookAI may go with contacts: 271 (a).** Create, change, delete and move, in every mailbox he may write in, a shared one only
+  when it is named. A deleted contact goes to Deleted Items and never further. Each contact is copied before it is touched, the copy is
+  kept for 90 days on the PC, and a run can be undone. Not chosen: his own mailboxes only; reading and adding only.
+- **When it asks first: 272 (a).** As with sending mail (question 257): what he ordered happens at once, what the AI picked itself it
+  shows once and waits for his yes, and nothing mechanical blocks an order of his. Not chosen: a window of our own; never asking.
+- **Doubles: 273, none of the three options.** OutlookAI offers plain tools, and the calling AI finds doubles and merges. So there is no
+  tool for doubles, no merge, and no reading or writing of .vcf or archive files in the product. What stays is what an AI cannot do
+  itself: reading every value, a list it can filter and page through, writing, the copy and the undo, and a refusal to overwrite a contact
+  that changed since it was read.
+- **274 is also his go** for the safety rules for contacts in `AGENTS.md`, a made-up address book on the two Outlook test guests, and test
+  contacts in the test account on the Exchange VM, made and removed by the tests.
+- **278 (a):** rule 9 of "Mailbox Safety" no longer names his local plan of August, which contradicted the rules above it. In its place stands
+  the one thing only the plan had: a picture of the screen shows only test data.
+- **279 (a):** the testbed's .NET 10 checkpoints and the two old clones may go, 67 GB, for good.
+
 ### 2026-12-27 and 28 - questions 16 and 17 of the RegisterAI chat: OutlookAI takes its own entry out, and carries RegisterAI 1.0.1
 
 **What this is.** The maintainer's choice of 2026-12-27, 00:02, typed in the RegisterAI chat: *"16b"* and *"17\*"*, checked in that
