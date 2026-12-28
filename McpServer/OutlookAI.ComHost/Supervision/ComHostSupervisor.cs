@@ -35,6 +35,7 @@ namespace OutlookAI.ComHost.Supervision
         private const string ChildExeName = "OutlookAI.ComHost.exe";
 
         private readonly bool _allowStartingOutlook;
+        private readonly Func<bool> _setupIsRunning;
         private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
         private readonly OutlookLivenessState? _forcedLiveness;
 
@@ -78,11 +79,14 @@ namespace OutlookAI.ComHost.Supervision
         /// <param name="allowStartingOutlook">Whether a request may start Outlook when it is not running.</param>
         /// <param name="childEnvironment">Test seam: extra variables for the child, e.g. an injected fault. Production passes none.</param>
         /// <param name="forcedLiveness">Test seam: <see cref="LivenessOverrideVariable"/> for this supervisor alone.</param>
+        /// <param name="setupIsRunning">Test seam: whether OutlookAI's setup is running. Production asks Windows.</param>
         internal ComHostSupervisor(
             bool allowStartingOutlook,
             IReadOnlyDictionary<string, string>? childEnvironment = null,
-            OutlookLivenessState? forcedLiveness = null)
+            OutlookLivenessState? forcedLiveness = null,
+            Func<bool>? setupIsRunning = null)
         {
+            _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
             _allowStartingOutlook = allowStartingOutlook;
             _childEnvironment = childEnvironment;
             _forcedLiveness = forcedLiveness ?? LivenessOverride;
@@ -220,6 +224,14 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
+            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            {
+                // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
+                // but its answer never came out: this gate had already said "Outlook is being started", for as long
+                // as setup ran.
+                throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
+            }
+
             switch (verdict)
             {
                 case LivenessVerdict.Proceed:
@@ -244,9 +256,7 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException(
-                            "Outlook is not running and may not be started right now (the OutlookAI installer is running, "
-                            + "or autostart is disabled). Retry shortly.");
+                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
                     }
 
                     throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
@@ -429,6 +439,8 @@ namespace OutlookAI.ComHost.Supervision
                 }
 
                 _runningOperation = operation;
+                bool readsOnly = ComSessionOperations.IsRetryable(operation);
+                deadline = ComHostPolicy.DeadlineAfterQueue(readsOnly, operationClass, deadline);
 
                 // The first operation on a fresh child also pays for establishing the COM
                 // session, which may cold-start OUTLOOK.EXE, so it gets a wider floor than the
@@ -457,7 +469,6 @@ namespace OutlookAI.ComHost.Supervision
 
                 // How long the CALLER still waits, its time in the queue counted: a request that only reads never takes
                 // longer than its budget - outlook_health's 5 s are 5 s of health.
-                bool readsOnly = ComSessionOperations.IsRetryable(operation);
                 long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queuedMilliseconds);
                 if (patience <= 0)
                 {
@@ -470,9 +481,13 @@ namespace OutlookAI.ComHost.Supervision
                 // the floor gives way to a budget the CALLER declared, on the same terms as the
                 // connect floor above. Without that, outlook_health's explicit 5 s could spend
                 // 10 s in handshake before its own clock even started.
+                //
+                // It takes no notice of a cancel, which the next line answers. A caller that left used to end the start
+                // half way, and that counted as a host that would not start: the repeat of its draft was given
+                // "the COM host did not connect", and three of them paused every start. A host that is up
+                // within a second or two serves whoever comes next.
                 bool callerDeclaredBudget = deadlineOverrideMilliseconds is > 0 && !allowConnectFloor;
-                await EnsureStartedAsync(
-                        ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget), cancellationToken)
+                await EnsureStartedAsync(ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget))
                     .ConfigureAwait(false);
 
                 // The last point where a cancel means it never happened. After it, a request that changes something
@@ -488,7 +503,7 @@ namespace OutlookAI.ComHost.Supervision
                     deadline,
                     CurrentGeneration(),
                     countsTowardUnresponsive: ComHostPolicy.TimeoutIndicatesUnresponsiveness(
-                        operationClass, deadlineOverrideMilliseconds));
+                        operationClass, readsOnly ? deadlineOverrideMilliseconds : deadline));
                 if (!_pending.TryAdd(id, pending))
                 {
                     throw new InvalidOperationException("Duplicate request id.");
@@ -693,7 +708,7 @@ namespace OutlookAI.ComHost.Supervision
                     TaskScheduler.Default);
         }
 
-        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds)
         {
             DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
                 _state,
@@ -721,7 +736,7 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             // Only the request that holds the turn comes here, so nobody else is starting a child.
-            await StartChildAsync(handshakeBudgetMilliseconds, cancellationToken).ConfigureAwait(false);
+            await StartChildAsync(handshakeBudgetMilliseconds).ConfigureAwait(false);
         }
 
         private int CurrentGeneration()
@@ -732,7 +747,7 @@ namespace OutlookAI.ComHost.Supervision
             }
         }
 
-        private async Task StartChildAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task StartChildAsync(long handshakeBudgetMilliseconds)
         {
             TearDownChild();
             Volatile.Write(ref _childHasServed, false);
@@ -816,7 +831,7 @@ namespace OutlookAI.ComHost.Supervision
             try
             {
                 using CancellationTokenSource connectCts =
-                    CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, childCts.Token);
+                    CancellationTokenSource.CreateLinkedTokenSource(childCts.Token);
                 connectCts.CancelAfter(TimeSpan.FromMilliseconds(handshakeBudgetMilliseconds));
                 await pipe.WaitForConnectionAsync(connectCts.Token).ConfigureAwait(false);
             }
@@ -843,8 +858,7 @@ namespace OutlookAI.ComHost.Supervision
 
             try
             {
-                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget), cancellationToken)
-                    .ConfigureAwait(false);
+                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

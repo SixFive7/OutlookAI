@@ -769,11 +769,16 @@ namespace OutlookAI.Services
                 // Only one thing cancels anything here: a deadline of ours expiring. Said
                 // plainly, because "The operation was canceled." on the update line tells a
                 // user nothing about which operation or why.
+                _etag = null; // as below
                 LastError = "Update check timed out.";
                 Status = null;
             }
             catch (Exception ex)
             {
+                // The release was read and its installer did not arrive. With the ETag kept, the next check would hear
+                // "not modified", clear this error and never try again while this Outlook runs. A file that arrived
+                // and was refused keeps the ETag: fetching the same 48 MB every ten minutes would not change it.
+                _etag = null;
                 LastError = ex.InnerException?.Message ?? ex.Message;
                 Status = null;
             }

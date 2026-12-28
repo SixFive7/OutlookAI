@@ -563,6 +563,17 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
+        /// The deadline a request is sent with once it has its turn. One that changes something always gets the
+        /// whole deadline of its class. What its caller had left - after its own earlier steps, or after a wait behind another
+        /// request - bounds its wait for the turn and no more: at the deadline the child is ended whatever it is doing,
+        /// and a draft that had waited 290 s behind a scan was sent with 10 and could be ended half way.
+        /// </summary>
+        internal static long DeadlineAfterQueue(bool readsOnly, ComHostOperationClass operationClass, long deadlineMilliseconds)
+        {
+            return readsOnly ? deadlineMilliseconds : Math.Max(deadlineMilliseconds, DeadlineFor(operationClass, null));
+        }
+
+        /// <summary>
         /// How long a caller still waits for its request once it has its turn, given how long it waited for it.
         /// A request that only reads takes no longer than its deadline in all, and with less than
         /// <see cref="MinimumDispatchDeadlineMilliseconds"/> left it is not worth sending: 0. One that changes
