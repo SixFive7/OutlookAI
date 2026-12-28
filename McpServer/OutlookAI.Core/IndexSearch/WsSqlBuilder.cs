@@ -490,8 +490,7 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement probing whether the index holds ANY row for a folder scope - the
-        /// non-silent zero-row guard (v3.MD probe block, constraint C7). Deliberately
+        /// Statement probing whether the index holds ANY row for a folder scope. Deliberately
         /// carries no term/date/sender predicates: it answers "does this folder scope
         /// resolve at all", never "does the search match".
         /// </summary>

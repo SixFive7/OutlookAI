@@ -79,10 +79,8 @@ namespace OutlookAI.Core.Services
         public string? Scope { get; }
 
         /// <summary>
-        /// The whole-store SCOPE this folder lives under. The zero-row guard falls back to
-        /// it: rows here but none under the folder bound means the FOLDER did not resolve,
-        /// which is a different answer from "the folder holds no match". Null under
-        /// <see cref="FolderScopeKind.StoreNotIndexed"/>, where there is no such scope.
+        /// The whole-store SCOPE this folder lives under, for a question about the store. Null
+        /// under <see cref="FolderScopeKind.StoreNotIndexed"/>, where there is no such scope.
         /// </summary>
         public string? StoreScope { get; }
 
@@ -456,23 +454,6 @@ namespace OutlookAI.Core.Services
                 true,
                 normalized,
                 comFolderPathsTruncated);
-        }
-
-        /// <summary>
-        /// Advice text for the non-silent zero-row guard (v3.MD constraint C7): the index has no row for the
-        /// folder although it has rows elsewhere in the store. An empty folder and a folder the index does not
-        /// cover yet both explain that, so the sentence names both and ranks neither (question 11 (b), decided
-        /// 2026-12-16). It does not say the search found nothing: the guard is judged on the index tier's own
-        /// rows, so the freshness sweep may have found mail in the folder (gap G5), which is why the first cause
-        /// is "no mail other than what this answer lists".
-        /// </summary>
-        public static string DescribeUnresolvedFolder(string? folder, string store)
-        {
-            return "The index has no rows for the folder '" + folder + "' in store '" + store
-                + "', although it has rows elsewhere in that store. The folder may hold no mail other than what this "
-                + "answer lists, or the index may not cover it yet: a folder created, renamed or moved a moment ago is "
-                + "re-filed within seconds, and one that has never held indexed mail has no rows at all. To tell the two "
-                + "apart, look at the folder's item count in list_folders, or retry shortly.";
         }
 
         /// <summary>

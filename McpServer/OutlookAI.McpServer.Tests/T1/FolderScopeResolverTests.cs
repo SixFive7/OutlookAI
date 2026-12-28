@@ -348,37 +348,4 @@ public sealed class FolderScopeResolverTests
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/a/b" }, narrowed.FolderPaths!);
         Assert.Equal(FolderScopeKind.WholeStore, FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, null, true, null).Kind);
     }
-
-    [Fact]
-    public void UnresolvedFolderAdvice_NamesBothCauses_AndRanksNeither()
-    {
-        // Since Q131-Q136 the folder is named by its ID and is known to exist, so the guard no longer
-        // blames a path. Its two probes find that the index has no rows for the folder although it has
-        // rows elsewhere in the store, and an empty folder explains that as well as a folder the index
-        // does not cover yet: the sentence names both and ranks neither (question 11 (b), 2026-12-16).
-        string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
-
-        Assert.Contains("'Inbox/Typo'", advice, StringComparison.Ordinal);
-        Assert.Contains("'Sam Delegate'", advice, StringComparison.Ordinal);
-        Assert.Contains("may hold no mail", advice, StringComparison.Ordinal);
-        Assert.Contains("may not cover it yet", advice, StringComparison.Ordinal);
-        Assert.DoesNotContain("rather than", advice, StringComparison.Ordinal);
-        // What keeps the index behind (a folder created, renamed or moved a moment ago is re-filed within
-        // seconds), and the two ways to tell the causes apart.
-        Assert.Contains("a moment ago", advice, StringComparison.Ordinal);
-        Assert.Contains("item count in list_folders", advice, StringComparison.Ordinal);
-        Assert.Contains("retry shortly", advice, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void UnresolvedFolderAdvice_ClaimsNoEmptyAnswer()
-    {
-        // The guard is judged on the index tier's own rows, so it also speaks when the freshness sweep
-        // found mail in the folder (gap G5, SearchCoverageClaimTests): the sentence may not open with
-        // "No results", as it did until 2026-12-16.
-        string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
-
-        Assert.DoesNotContain("No results", advice, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("other than what this answer lists", advice, StringComparison.Ordinal);
-    }
 }
