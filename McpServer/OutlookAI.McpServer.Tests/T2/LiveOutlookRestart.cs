@@ -553,6 +553,23 @@ public static class LiveOutlookRestart
         return false;
     }
 
+    /// <summary>
+    /// Waits, after input a test made itself, until the desktop has had none for as long as a stop asks before it closes a window.
+    /// </summary>
+    internal static void WaitUntilNobodyIsAtTheKeyboard()
+    {
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(600);
+        while (WindowProbe.UserIdleSeconds() < IdleSecondsBeforeClosing + 2)
+        {
+            if (!wait.HasTimeLeft)
+            {
+                throw new InvalidOperationException("the desktop kept receiving input");
+            }
+
+            Thread.Sleep(5_000);
+        }
+    }
+
     /// <summary>Waits for OUTLOOK.EXE to end after a rung, and settles when it did.</summary>
     private static bool Ended(TimeSpan budget, string after, Action<string> log)
     {

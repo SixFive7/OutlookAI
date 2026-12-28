@@ -244,7 +244,7 @@ public sealed class LiveWindowPlaceMeasurementTests
             ThePersonClosesTheDrafts();
         }
 
-        WaitUntilNobodyIsAtTheKeyboard();
+        LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         Assert.True(_step > 8, "the cell ended early, after " + _step.ToString(CultureInfo.InvariantCulture) + " steps");
     }
 
@@ -275,17 +275,6 @@ public sealed class LiveWindowPlaceMeasurementTests
         _ = TestInput.Press(TestInput.EscapeKey);
         Thread.Sleep(1_000);
         Observe("and Escape", new HashSet<IntPtr>(), events: null, tool: null);
-    }
-
-    /// <summary>Waits until the desktop has had no input for as long as the shared stop asks before it closes a window.</summary>
-    private void WaitUntilNobodyIsAtTheKeyboard()
-    {
-        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(600);
-        while (WindowProbe.UserIdleSeconds() < LiveOutlookRestart.IdleSecondsBeforeClosing + 2)
-        {
-            Assert.True(wait.HasTimeLeft, "the desktop kept receiving input");
-            Thread.Sleep(5_000);
-        }
     }
 
     /// <summary>Whether the cell runs, its lines' names, and the released server's exe when it drives that one.</summary>

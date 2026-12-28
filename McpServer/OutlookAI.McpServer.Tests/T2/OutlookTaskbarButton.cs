@@ -31,28 +31,18 @@ internal static class OutlookTaskbarButton
     /// </summary>
     internal static string? Click()
     {
-        ProcessStartInfo start = new("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Finder)) })
+        if (LivePowerShell.Run(TimeSpan.FromSeconds(60), out string found, out string refused,
+            "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Finder))) is string problem)
         {
-            start.ArgumentList.Add(argument);
+            return "the taskbar did not answer: " + problem;
         }
 
-        using Process finder = Process.Start(start) ?? throw new InvalidOperationException("powershell.exe did not start");
-        Task<string> found = finder.StandardOutput.ReadToEndAsync();
-        Task<string> refused = finder.StandardError.ReadToEndAsync();
-        if (!finder.WaitForExit(60_000))
-        {
-            // The test's own helper, never Outlook.
-            finder.Kill();
-            return "the taskbar did not answer within 60 s";
-        }
-
-        string[] buttons = found.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] buttons = found.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string? outlook = buttons.FirstOrDefault(b => b.Contains("OUTLOOK", StringComparison.OrdinalIgnoreCase));
         if (outlook == null)
         {
             return "no Outlook button among the taskbar's " + buttons.Length.ToString(CultureInfo.InvariantCulture) + ": " + string.Join("; ", buttons)
-                + (refused.Result.Length == 0 ? string.Empty : " (" + refused.Result.Trim() + ")");
+                + (refused.Length == 0 ? string.Empty : " (" + refused.Trim() + ")");
         }
 
         int[] place = outlook.Split('|')[^4..].Select(n => int.Parse(n, CultureInfo.InvariantCulture)).ToArray();
