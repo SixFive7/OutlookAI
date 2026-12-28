@@ -212,8 +212,6 @@ namespace OutlookAI.Core.AddIn
             "authentication failed", "api key", "invalid key",
         };
 
-        private static readonly string[] MissingWords = { "not recognized", "not found", "no such file" };
-
         /// <summary>Claude Code is not where OutlookAI looks for it.</summary>
         public static string NotInstalled(string path)
         {
@@ -274,8 +272,6 @@ namespace OutlookAI.Core.AddIn
                 return "Node.js is required for Claude Code CLI but was not found.\n\n" +
                        "Install Node.js from https://nodejs.org\n\n" +
                        "Then restart Outlook.";
-            if (ContainsAny(stderr, MissingWords))
-                return "Claude Code CLI is not installed or not on PATH.\n\n" + InstallInstructions;
             if (ContainsAny(stderr, SignInWords))
                 return NotSignedIn;
             if (ContainsAny(stderr, new[] { "rate limit", "too many" }))

@@ -162,6 +162,11 @@ public sealed class ClaudeRequestTests
         Assert.Contains("exited with code 7", new ClaudeStream().Answer("", 7).Error, StringComparison.Ordinal);
         Assert.Contains("boom", new ClaudeStream().Answer("boom", 1).Error, StringComparison.Ordinal);
         Assert.Contains("empty response", new ClaudeStream().Answer("", 0).Error, StringComparison.Ordinal);
+
+        // Claude Code is there, or it could not have said this: what is missing is something else, a hook's program here.
+        Assert.Equal(
+            "Claude Code error: 'mytool' is not recognized as an internal or external command",
+            new ClaudeStream().Answer("'mytool' is not recognized as an internal or external command\r\n", 1).Error);
     }
 
     [Fact]

@@ -3232,6 +3232,14 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The pane no longer says Claude Code is not installed when it is.**
+  When a request ended without an answer and Claude Code's error output held "not found", "not
+  recognized" or "no such file", the pane said "Claude Code CLI is not installed or not on PATH" and how
+  to install it. That was never right: OutlookAI starts Claude Code only after it has found it, and does
+  not look on PATH. What was missing was something else, such as a program that one of your hooks
+  calls. The pane now shows what Claude Code said. A Claude Code that is not there still gets its own
+  message, with where OutlookAI looked.
+
 - 🐛 **A finished answer no longer waits 10 seconds for a program Claude Code left running.**
   A program that Claude Code starts, for a hook of yours for example, holds Claude Code's output open
   for as long as it runs. The pane had the answer and still waited up to 10 seconds for the end of that
