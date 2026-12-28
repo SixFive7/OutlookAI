@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -255,7 +254,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The stdio entry as one line — used when splicing into a file we did not format.</summary>
         public static string RenderEntryInline(string command)
         {
-            return "{ \"type\": \"stdio\", \"command\": \"" + EscapeJsonString(command ?? "")
+            return "{ \"type\": \"stdio\", \"command\": \"" + JsonText.Escape(command)
                    + "\", \"args\": [], \"env\": {} }";
         }
 
@@ -269,40 +268,12 @@ namespace OutlookAI.Core.AddIn
                  + "  \"" + ServersProperty + "\": {\n"
                  + "    \"" + ServerName + "\": {\n"
                  + "      \"type\": \"stdio\",\n"
-                 + "      \"command\": \"" + EscapeJsonString(command ?? "") + "\",\n"
+                 + "      \"command\": \"" + JsonText.Escape(command) + "\",\n"
                  + "      \"args\": [],\n"
                  + "      \"env\": {}\n"
                  + "    }\n"
                  + "  }\n"
                  + "}\n";
-        }
-
-        /// <summary>JSON string-body escaping (the surrounding quotes are the caller's).</summary>
-        public static string EscapeJsonString(string s)
-        {
-            if (s == null)
-                return "";
-            var sb = new StringBuilder(s.Length + 8);
-            foreach (char c in s)
-            {
-                switch (c)
-                {
-                    case '"': sb.Append("\\\""); break;
-                    case '\\': sb.Append("\\\\"); break;
-                    case '\b': sb.Append("\\b"); break;
-                    case '\f': sb.Append("\\f"); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    default:
-                        if (c < ' ')
-                            sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-                        else
-                            sb.Append(c);
-                        break;
-                }
-            }
-            return sb.ToString();
         }
 
         // ===== Builders =====

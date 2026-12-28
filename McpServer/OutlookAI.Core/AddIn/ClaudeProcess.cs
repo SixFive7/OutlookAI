@@ -1,24 +1,51 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace OutlookAI.Core.AddIn
 {
+    /// <summary>What kind of trouble left a request without an answer, for whoever may ask again.</summary>
+    public enum ClaudeTrouble
+    {
+        /// <summary>None: it answered, or it was stopped.</summary>
+        None,
+
+        /// <summary>What it was given is more than Claude takes at once.</summary>
+        TooMuch,
+
+        /// <summary>Anthropic refused what it was given, for another reason than its size.</summary>
+        Refused,
+
+        /// <summary>It may lie in what the conversation holds, or Claude Code has gone: a new one that gets everything may do.</summary>
+        Conversation,
+
+        /// <summary>Anything a new conversation does not change: the sign-in, a limit, the service, a refusal, silence.</summary>
+        Other,
+    }
+
     /// <summary>What a pane request came to.</summary>
     public sealed class ClaudeRun
     {
-        internal ClaudeRun(ClaudeAnswer answer, bool stopped, string? modelNotice, string error)
+        internal ClaudeRun(ClaudeAnswer answer, bool stopped, string? modelNotice, string error, ClaudeTrouble trouble, string? removedMedia)
         {
             Answer = answer;
             Stopped = stopped;
             ModelNotice = modelNotice;
             Error = error;
+            Trouble = trouble;
+            RemovedMedia = removedMedia;
+        }
+
+        internal static ClaudeRun Failed(string words, string error = "", ClaudeTrouble trouble = ClaudeTrouble.Other)
+        {
+            return new ClaudeRun(ClaudeAnswer.Failed(words), false, null, error, trouble, null);
+        }
+
+        internal static ClaudeRun StoppedByCaller(string error = "")
+        {
+            return new ClaudeRun(ClaudeAnswer.Failed(ClaudeProgressText.Stopped), true, null, error, ClaudeTrouble.None, null);
         }
 
         /// <summary>The text, or the words for the person.</summary>
@@ -32,17 +59,31 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>What Claude Code wrote to stderr.</summary>
         public string Error { get; }
+
+        /// <summary>What kind of trouble left it without an answer.</summary>
+        public ClaudeTrouble Trouble { get; }
+
+        /// <summary>
+        /// "document" or "image" when Claude Code took a file out of the request because Anthropic refused it, and went on
+        /// without; else null. It drops every other file of that message too from the next request on (measured on 2.1.358,
+        /// 2026-12-28), so such a conversation has ended.
+        /// </summary>
+        public string? RemovedMedia { get; }
+
+        /// <summary>What the person has to know about a file that Claude could not read, or null.</summary>
+        public string? FileNotice { get; private set; }
+
+        internal ClaudeRun WithFileNotice(string notice)
+        {
+            return new ClaudeRun(Answer, Stopped, ModelNotice, Error, Trouble, RemovedMedia) { FileNotice = notice };
+        }
     }
 
     /// <summary>
-    /// One request to the Claude Code CLI, in a process of its own: started directly, never through a shell, with no
-    /// window, in the folder it is given, the prompt on stdin and the events on stdout.
+    /// One request to the Claude Code CLI, in a process of its own (<see cref="ClaudeRunning"/>), with the prompt on stdin.
     /// <para>
-    /// <b>There is no limit on how long a request may take, only on how long it may be silent.</b> Every line Claude Code
-    /// writes is a sign of life (<see cref="ClaudeStream"/>). A request without one for the limit, or one the caller
-    /// stops, is ended with every process it started. All of them are in a job (<see cref="ChildJobObject"/>) that
-    /// Windows ends when this process does, so none outlives Outlook, also when Outlook crashes. A request that
-    /// answered lets go of the job instead: what a person's own hook left running is theirs.
+    /// <b>There is no limit on how long a request may take, only on how long it may be silent.</b> A request without a sign
+    /// of life for the limit, or one the caller stops, is ended with every process it started.
     /// </para>
     /// <para>
     /// <see cref="Ask"/> blocks its thread until the request is over, so the add-in never calls it on Outlook's own.
@@ -50,13 +91,8 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public sealed class ClaudeProcess
     {
-        /// <summary>The only file name this class starts.</summary>
+        /// <summary>The only file name that is started.</summary>
         public const string FileName = "claude.exe";
-
-        private const int PollMs = 250;
-
-        /// <summary>How long Claude Code gets to exit, and its pipes to close, once there is nothing more to wait for.</summary>
-        private static readonly TimeSpan Grace = TimeSpan.FromSeconds(10);
 
         private readonly string _executable;
         private readonly string _workFolder;
@@ -72,7 +108,7 @@ namespace OutlookAI.Core.AddIn
             _environment = environment;
         }
 
-        /// <summary>Whether <paramref name="path"/> is one this class may start: a full path to a file named claude.exe.</summary>
+        /// <summary>Whether <paramref name="path"/> is one that may be started: a full path to a file named claude.exe.</summary>
         public static bool MayStart(string path)
         {
             if (!RegisterAiTool.IsFullPath(path))
@@ -98,17 +134,26 @@ namespace OutlookAI.Core.AddIn
         /// <param name="progress">Told what Claude Code is doing, on a background thread; may be null.</param>
         public ClaudeRun Ask(string? model, string prompt, TimeSpan silence, CancellationToken stop, Action<string?>? progress)
         {
-            if (!MayStart(_executable) || !File.Exists(_executable))
-                return new ClaudeRun(ClaudeAnswer.Failed(ClaudeFailure.NotInstalled(_executable)), false, null, "");
+            return WithOptionsItKnows((List<string> without, out string? unknown) =>
+                RunOnce(ClaudeCommand.Arguments(model, without), prompt, silence, stop, progress, out unknown));
+        }
 
+        /// <summary>One request, without the options in <paramref name="without"/>; says which one Claude Code did not know.</summary>
+        internal delegate ClaudeRun Attempt(List<string> without, out string? unknownOption);
+
+        /// <summary>
+        /// Asks, and asks again without an option this Claude Code does not know when the request can do without it.
+        /// </summary>
+        internal static ClaudeRun WithOptionsItKnows(Attempt ask)
+        {
             var without = new List<string>();
             while (true)
             {
-                ClaudeRun run = RunOnce(ClaudeCommand.Arguments(model, without), prompt, silence, stop, progress, out string? unknown);
+                ClaudeRun run = ask(without, out string? unknown);
                 if (unknown == null)
                     return run;
                 if (!ClaudeCommand.MayRunWithout(unknown) || without.Contains(unknown))
-                    return new ClaudeRun(ClaudeAnswer.Failed(ClaudeFailure.TooOld(unknown)), false, null, run.Error);
+                    return ClaudeRun.Failed(ClaudeFailure.TooOld(unknown), run.Error);
                 without.Add(unknown);
             }
         }
@@ -117,190 +162,45 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<string> arguments, string prompt, TimeSpan silence, CancellationToken stop, Action<string?>? progress, out string? unknownOption)
         {
             unknownOption = null;
-            var utf8 = new UTF8Encoding(false);
-            var start = new ProcessStartInfo(_executable)
+            var turn = new ClaudeTurn(progress);
+            Func<bool> stopped = () => stop.IsCancellationRequested;
+            using (ClaudeRunning? running = ClaudeRunning.Start(_executable, _workFolder, _environment, arguments, turn, out string? notStarted))
             {
-                Arguments = WindowsCommandLine.Join(arguments),
-                WorkingDirectory = _workFolder,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = utf8,
-                StandardErrorEncoding = utf8,
-            };
-            if (_environment != null)
-            {
-                foreach (KeyValuePair<string, string> pair in _environment)
-                    start.EnvironmentVariables[pair.Key] = pair.Value;
-            }
+                if (running == null)
+                    return ClaudeRun.Failed(notStarted!);
 
-            using (var process = new Process { StartInfo = start })
-            using (ChildJobObject job = ChildJobObject.CreateOrInert())
-            using (var outputEnded = new ManualResetEventSlim())
-            {
-                var gate = new object();
-                var stream = new ClaudeStream();
-                var error = new StringBuilder();
-                bool heard = false;
-                process.OutputDataReceived += (s, e) =>
+                running.Send(input => WritePrompt(input, prompt), last: true);
+                TurnEnd end = running.Await(turn, silence, stopped);
+                int? exitCode = null;
+                if (end == TurnEnd.Stopped || end == TurnEnd.Silent)
+                    running.End();
+                else
                 {
-                    if (e.Data == null)
-                    {
-                        try { outputEnded.Set(); }
-                        catch (ObjectDisposedException) { }
-                        return;
-                    }
-
-                    string? detail;
-                    lock (gate)
-                    {
-                        heard = true;
-                        stream.Read(e.Data);
-                        detail = stream.Detail;
-                    }
-
-                    progress?.Invoke(detail);
-                };
-                process.ErrorDataReceived += (s, e) =>
-                {
-                    if (e.Data == null)
-                        return;
-                    lock (gate)
-                    {
-                        heard = true;
-                        error.AppendLine(e.Data);
-                    }
-                };
-
-                try
-                {
-                    process.Start();
-                }
-                catch (Win32Exception ex)
-                {
-                    return new ClaudeRun(ClaudeAnswer.Failed("Claude Code could not be started: " + ex.Message), false, null, "");
+                    // The code of one that lingers after its answer says nothing about the answer.
+                    if (end == TurnEnd.Exited || running.ExitsWithin(ClaudeRunning.PollMs))
+                        exitCode = running.ExitCode;
+                    if (!running.Leave(stopped) || stopped())
+                        end = TurnEnd.Stopped;
                 }
 
-                bool inJob = job.TryAssign(process);
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                SendPrompt(process, prompt, utf8);
+                string said = running.Error;
+                if (end == TurnEnd.Stopped)
+                    return ClaudeRun.StoppedByCaller(said);
+                if (end == TurnEnd.Silent)
+                    return ClaudeRun.Failed(ClaudeProgressText.NoSignOfLife(silence), said);
 
-                Stopwatch clock = Stopwatch.StartNew();
-                var watch = new SilenceWatch(silence, TimeSpan.Zero);
-                TimeSpan? answered = null;
-                bool stopped = false;
-                bool silent = false;
-                while (!process.WaitForExit(PollMs))
-                {
-                    bool signOfLife;
-                    bool hasResult;
-                    lock (gate)
-                    {
-                        signOfLife = heard;
-                        heard = false;
-                        hasResult = stream.HasResult;
-                    }
-
-                    if (stop.IsCancellationRequested)
-                        stopped = true;
-                    else if (hasResult)
-                    {
-                        // The answer is in: Claude Code gets a moment to exit, and the person does not wait for more.
-                        answered = answered ?? clock.Elapsed;
-                        if (clock.Elapsed - answered.Value < Grace)
-                            continue;
-                    }
-                    else if (watch.Look(clock.Elapsed, signOfLife))
-                        silent = true;
-                    else
-                        continue;
-
-                    End(process, job, inJob);
-                    break;
-                }
-
-                stopped = stopped || stop.IsCancellationRequested;
-                if (stopped || silent)
-                {
-                    End(process, job, inJob);
-                    return new ClaudeRun(
-                        ClaudeAnswer.Failed(stopped ? ClaudeProgressText.Stopped : ClaudeProgressText.NoSignOfLife(silence)), stopped, null, Text(gate, error));
-                }
-
-                // Bounded: a process a hook left behind can hold the pipe open for good.
-                outputEnded.Wait(Grace);
-                int? exitCode = answered.HasValue || !process.HasExited ? (int?)null : process.ExitCode;
-                job.LetGo();
-                lock (gate)
-                {
-                    string said = error.ToString();
-                    if (!stream.HasResult)
-                        unknownOption = ClaudeCommand.UnknownOption(said);
-                    return new ClaudeRun(stream.Answer(said, exitCode), false, stream.ModelNotice, said);
-                }
+                if (!turn.HasResult)
+                    unknownOption = ClaudeCommand.UnknownOption(said);
+                return turn.Run(said, exitCode);
             }
         }
 
-        private static string Text(object gate, StringBuilder text)
+        private static void WritePrompt(Stream input, string prompt)
         {
-            lock (gate)
-            {
-                return text.ToString();
-            }
-        }
-
-        /// <summary>
-        /// Writes the prompt and closes stdin, on a thread of its own: a Claude Code that does not read would hold a long
-        /// one, and then neither Stop nor the silence limit would be reached.
-        /// </summary>
-        private static void SendPrompt(Process process, string prompt, Encoding encoding)
-        {
-            Stream input = process.StandardInput.BaseStream;
-            Task.Run(() =>
-            {
-                try
-                {
-                    using (var writer = new StreamWriter(input, encoding))
-                        writer.Write(prompt);
-                }
-                catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is InvalidOperationException)
-                {
-                    // It ended first; what it said is the answer.
-                }
-            });
-        }
-
-        /// <summary>Ends Claude Code and every process it started.</summary>
-        private static void End(Process process, ChildJobObject job, bool inJob)
-        {
-            try
-            {
-                if (inJob)
-                    job.End();
-                else if (!process.HasExited)
-                {
-                    using (Process? taskkill = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
-                        Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    }))
-                    {
-                        taskkill?.WaitForExit((int)Grace.TotalMilliseconds);
-                    }
-                }
-
-                if (!process.WaitForExit((int)Grace.TotalMilliseconds))
-                    process.Kill();
-            }
-            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
-            {
-                // Gone already.
-            }
+            // Not disposed: stdin is closed by the one that opened it.
+            var writer = new StreamWriter(input, new UTF8Encoding(false));
+            writer.Write(prompt);
+            writer.Flush();
         }
     }
 }

@@ -23,6 +23,11 @@ namespace OutlookAI.Core.AddIn
     /// 2.1.358, 2026-12-26). What outranks both is the same variable in <c>--settings</c>, so it goes there too.
     /// </para>
     /// <para>
+    /// <b>No shortening.</b> Claude Code puts a summary in the place of a conversation that grows full, and of one that a
+    /// request became too large in, and the pictures and files in it are gone then. DISABLE_COMPACT switches that off, and
+    /// a full conversation ends with an error instead (measured on 2.1.358 against a stand-in for the API, 2026-12-28).
+    /// </para>
+    /// <para>
     /// <b>The events.</b> <c>stream-json</c> with partial messages is what tells a request that works from one that
     /// hangs: without the partial messages the API's keep-alives and the first byte are not passed on.
     /// </para>
@@ -42,7 +47,7 @@ namespace OutlookAI.Core.AddIn
         public const string Effort = "max";
 
         /// <summary>The settings of a run, which outrank the person's own.</summary>
-        private const string Settings = "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\"}}";
+        private const string Settings = "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\",\"DISABLE_COMPACT\":\"1\"}}";
 
         /// <summary>
         /// The options a request can do without, each with its value. The effort is asked for in <c>--settings</c> too,
@@ -70,7 +75,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Every argument of a request, in order.</summary>
         /// <param name="model">The model, or null for none; an id that is not well formed is refused.</param>
         /// <param name="without">The options this Claude Code said it does not know (<see cref="MayRunWithout"/>), or null.</param>
-        public static IReadOnlyList<string> Arguments(string? model, ICollection<string>? without = null)
+        /// <param name="conversation">Whether it takes one message after another on stdin, each a JSON document on a line.</param>
+        public static IReadOnlyList<string> Arguments(string? model, ICollection<string>? without = null, bool conversation = false)
         {
             if (model != null && !ModelCatalog.IsWellFormedModelId(model))
                 throw new ArgumentException("Not a model id.", nameof(model));
@@ -84,6 +90,8 @@ namespace OutlookAI.Core.AddIn
                 "--no-session-persistence",
                 "--settings", Settings,
             };
+            if (conversation)
+                arguments.InsertRange(1, new[] { "--input-format", "stream-json" });
             foreach (string[] option in Dispensable)
             {
                 if (without == null || !without.Contains(option[0]))

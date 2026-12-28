@@ -470,7 +470,7 @@ OutlookAI uses the **fire-and-forget** approach: each request starts its own `cl
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --max-turns 1 --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}} --effort max`, and ` --model <value>` unless you let Claude Code decide
+- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --max-turns 1 --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"}} --effort max`, and ` --model <value>` unless you let Claude Code decide
 - No tools, no MCP servers, no saved transcript, no file read because a mail names it with `@`, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
 - Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
 - Output: one JSON event a line; the answer is the `result` of the last one

@@ -53,7 +53,7 @@ public sealed class ClaudeRequestTests
     {
         "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}""",
+        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"}}""",
         "--max-turns", "1", "--effort", "max",
     };
 
@@ -78,6 +78,78 @@ public sealed class ClaudeRequestTests
             TheLine.Where(a => a.StartsWith('-') && ClaudeCommand.MayRunWithout(a)));
         Assert.False(ClaudeCommand.MayRunWithout("--model"));
         Assert.False(ClaudeCommand.MayRunWithout(null));
+    }
+
+    [Fact]
+    public void AConversationHasTheSameLine_WithItsMessagesOnStdin()
+    {
+        Assert.Equal(
+            TheLine.Take(1).Concat(new[] { "--input-format", "stream-json" }).Concat(TheLine.Skip(1)).Concat(new[] { "--model", "opus" }),
+            ClaudeCommand.Arguments("opus", conversation: true));
+        Assert.False(ClaudeCommand.MayRunWithout("--input-format"));
+    }
+
+    /// <summary>
+    /// What a caller may try after a request without an answer. The documents are what Claude Code 2.1.358 printed for these
+    /// answers of a stand-in for the API (2026-12-28), cut to what is read.
+    /// </summary>
+    [Theory]
+    [InlineData(Success, ClaudeTrouble.None)]
+    [InlineData("""{"type":"result","is_error":true,"api_error":"prompt_too_long","terminal_reason":"blocking_limit","result":"Prompt is too long"}""", ClaudeTrouble.TooMuch)]
+    [InlineData("""{"type":"result","is_error":true,"api_error":"request_too_large","api_error_status":413,"result":"Request too large"}""", ClaudeTrouble.TooMuch)]
+    [InlineData("""{"type":"result","is_error":true,"api_error":"pdf_too_large","api_error_status":400,"result":"PDF too large"}""", ClaudeTrouble.TooMuch)]
+    [InlineData("""{"type":"result","is_error":true,"api_error_status":413,"result":"x"}""", ClaudeTrouble.TooMuch)]
+    [InlineData("""{"type":"result","is_error":true,"api_error":"pdf_password_protected","api_error_status":400,"result":"x"}""", ClaudeTrouble.Refused)]
+    [InlineData("""{"type":"result","is_error":true,"api_error_status":400,"result":"API Error: 400 something else"}""", ClaudeTrouble.Refused)]
+    [InlineData("""{"type":"result","is_error":true,"api_error_status":401,"result":"Please run /login"}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":true,"api_error_status":429,"result":"x"}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":true,"api_error_status":529,"result":"x"}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":true,"result":"Not logged in"}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":false,"stop_reason":"refusal","result":"x"}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":false,"result":""}""", ClaudeTrouble.Other)]
+    [InlineData("""{"type":"result","is_error":true,"result":"something new"}""", ClaudeTrouble.Conversation)]
+    [InlineData("""{"type":"system","subtype":"status"}""", ClaudeTrouble.Conversation)]
+    public void ARequestWithoutAnAnswer_SaysWhatKindOfTroubleItWas(string line, ClaudeTrouble trouble)
+    {
+        var stream = new ClaudeStream();
+        stream.Read(line);
+        Assert.Equal(trouble, stream.Trouble(null));
+    }
+
+    [Fact]
+    public void ARequestTriedAgainInVain_IsTroubleOfTheService_AndAConversationThatWasShortenedCannotGoOn()
+    {
+        const string failed = """{"type":"result","is_error":true,"result":"something new"}""";
+        const string again = """{"type":"system","subtype":"api_retry","attempt":10,"max_retries":10}""";
+        var service = new ClaudeStream();
+        service.Read(again);
+        service.Read(failed);
+        Assert.Equal(ClaudeTrouble.Other, service.Trouble(null));
+
+        var later = new ClaudeStream();
+        later.Read(again);
+        later.Read("""{"type":"stream_event","event":{"type":"message_start"}}""");
+        later.Read(failed);
+        Assert.Equal(ClaudeTrouble.Conversation, later.Trouble(null));
+
+        var shortened = new ClaudeStream();
+        shortened.Read("""{"type":"system","subtype":"compact_boundary"}""");
+        shortened.Read(Success);
+        Assert.Equal("Dear all", shortened.Answer("", null).Text);
+        Assert.Equal(ClaudeTrouble.Conversation, shortened.Trouble(null));
+    }
+
+    /// <summary>The only sign that Claude Code took a file out of a request: a document that looks like the assistant's.</summary>
+    [Fact]
+    public void AFileThatAnthropicRefused_IsNoticed_ThoughTheResultIsASuccess()
+    {
+        var stream = new ClaudeStream();
+        stream.Read("""{"type":"assistant","message":{"content":[]}}""");
+        Assert.Null(stream.RemovedMedia);
+        stream.Read("""{"type":"assistant","is_api_error_message":true,"error":"invalid_request","api_error":"media_removed","api_error_params":{"media":"image","media_reason":"unprocessable"}}""");
+        stream.Read(Success);
+        Assert.Equal("image", stream.RemovedMedia);
+        Assert.Equal(ClaudeTrouble.None, stream.Trouble(null));
     }
 
     [Fact]
@@ -433,8 +505,44 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     }
 }
 
-/// <summary>The stub program, made once for the class.</summary>
-public sealed class ClaudeStub : IDisposable
+/// <summary>A program named claude.exe, compiled from its source into a folder of its own, made once for a class of tests.</summary>
+public abstract class StubProgram : IDisposable
+{
+    protected StubProgram(string source)
+    {
+        Folder = Path.Combine(Path.GetTempPath(), "p-claude-stub-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Folder);
+        string file = Path.Combine(Folder, "stub.cs");
+        File.WriteAllText(file, source, new UTF8Encoding(false));
+        T2.ClaudeCliStandIn.Compile(file, Executable);
+    }
+
+    public string Folder { get; }
+
+    public string Executable => Path.Combine(Folder, "claude.exe");
+
+    /// <summary>A folder to run it in.</summary>
+    public string EmptyFolder() => Directory.CreateDirectory(Path.Combine(Folder, "work")).FullName;
+
+    public void Dispose()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Folder, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
+}
+
+/// <summary>The stub that answers one prompt and ends.</summary>
+public sealed class ClaudeStub : StubProgram
 {
     private const string Source = """
         using System;
@@ -494,17 +602,9 @@ public sealed class ClaudeStub : IDisposable
         """;
 
     public ClaudeStub()
+        : base(Source)
     {
-        Folder = Path.Combine(Path.GetTempPath(), "p-claude-stub-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Folder);
-        string source = Path.Combine(Folder, "stub.cs");
-        File.WriteAllText(source, Source, new UTF8Encoding(false));
-        T2.ClaudeCliStandIn.Compile(source, Executable);
     }
-
-    public string Folder { get; }
-
-    public string Executable => Path.Combine(Folder, "claude.exe");
 
     /// <summary>What the stub was started with: its arguments, its folder and its stdin.</summary>
     public sealed record Call(IReadOnlyList<string> Arguments, string Folder, byte[] StandardInput);
@@ -515,9 +615,6 @@ public sealed class ClaudeStub : IDisposable
         byte[][] lines = File.ReadAllText(Path.Combine(Folder, "given.txt")).Split('\n').Select(l => Convert.FromBase64String(l.Substring(1))).ToArray();
         return new Call(lines.Skip(2).Select(l => Encoding.UTF8.GetString(l)).ToList(), Encoding.UTF8.GetString(lines[0]), lines[1]);
     }
-
-    /// <summary>A folder to run it in.</summary>
-    public string EmptyFolder() => Directory.CreateDirectory(Path.Combine(Folder, "work")).FullName;
 
     private string Processes => Path.Combine(Folder, "ids.txt");
 
@@ -536,21 +633,5 @@ public sealed class ClaudeStub : IDisposable
         }
 
         return null;
-    }
-
-    public void Dispose()
-    {
-        for (int attempt = 0; attempt < 20; attempt++)
-        {
-            try
-            {
-                Directory.Delete(Folder, recursive: true);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(250);
-            }
-        }
     }
 }
