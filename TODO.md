@@ -338,7 +338,7 @@
   asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
 
 - [ ] **The copy of the person's Claude Code configuration that v3.1.0.325 made stays for good.** `~/.claude.json.outlookai-backup` is
-  a full copy from the day that version first changed the file, so it can hold other programs' keys. Nothing reads it, no later
+  a full copy from the day that version last changed the file, so it can hold other programs' keys. Nothing reads it, no later
   version writes it, and it stays after an uninstall. The maintainer decides whether OutlookAI deletes it, and when.
 
 - [ ] **The AI apps tab shows some states wrongly.** (1) An app whose program is gone but whose file still holds OutlookAI's entry keeps a
