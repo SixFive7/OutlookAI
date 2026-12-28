@@ -61,7 +61,7 @@ namespace OutlookAI.Core.IndexSearch
 
         // Q125 triage of CA2100, 2026-10-04: a false positive, suppressed here and only here.
         [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-            Justification = "Every statement this runs is built by WsSqlBuilder, which admits a search term only through an allow-list of characters and doubles the single quote in every string literal it emits (WsSqlBuilderTests pins both). Search.CollatorDSO takes no command parameters, so escaping is the only way a value can travel, and WS-SQL is SELECT-only over the user's own security-trimmed SystemIndex.")]
+            Justification = "Every statement this runs is built by WsSqlBuilder, which takes a search only as SearchWords cuts it - words of letters, digits and underscores, and the word as typed without double quotes, stars and control characters, inside phrase quotes - and doubles every single quote in every string literal it emits (WsSqlBuilderTests pins both). Search.CollatorDSO takes no command parameters, so escaping is the only way a value can travel, and WS-SQL is SELECT-only over the user's own security-trimmed SystemIndex.")]
         public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
         {
             if (sql == null)

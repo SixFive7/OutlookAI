@@ -754,9 +754,12 @@ namespace OutlookAI.Core.Services
                 // Message rows of EVERY item class in both message-bearing shapes (gap B3):
                 // meeting requests, NDRs, receipts and posts are mail a user asks about by
                 // name, and the freshness sweep beside this query has always returned them.
+                // An attachment's own row has the file's name for a subject, which no box and no agent means by it.
                 Kinds = request.AttachmentHitsOnly
                     ? KindFilter.AttachmentsOnly
-                    : request.IncludeAttachmentHits ? KindFilter.MessagesAndAttachments : KindFilter.MessagesOnly,
+                    : request.IncludeAttachmentHits && request.SearchIn != SearchIn.SubjectOnly
+                        ? KindFilter.MessagesAndAttachments
+                        : KindFilter.MessagesOnly,
                 Sender = sender,
                 Recipient = recipient,
                 ReceivedOnOrAfterUtc = request.AfterUtc,
@@ -768,6 +771,16 @@ namespace OutlookAI.Core.Services
                 // making the truncated flag definite (section 12 has-more discipline).
                 Top = top + 1,
             };
+
+            if (indexAddressable)
+            {
+                // Before anything is counted: more words than Windows takes is wrong with the request itself.
+                OrRefuse("the index", () =>
+                {
+                    _index.Value.RefuseTooLarge(query);
+                    return true;
+                });
+            }
 
             // The frontier is measured over the SCOPE being searched, not over the profile
             // (StalenessScopeFor): it sets this search's sweep window, and a busy store's
@@ -815,7 +828,7 @@ namespace OutlookAI.Core.Services
             // is complete.
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
-            int attachmentsNotRead = words != null && request.SearchIn == SearchIn.Everywhere ? proven.NewMailWithAttachments : 0;
+            int attachmentsNotRead = FreshMerge.AttachmentTextMatchable(request.SearchIn, words != null) ? proven.NewMailWithAttachments : 0;
             if (attachmentsNotRead > 0)
             {
                 advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(attachmentsNotRead));
