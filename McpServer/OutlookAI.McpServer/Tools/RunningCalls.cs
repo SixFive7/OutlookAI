@@ -47,9 +47,10 @@ namespace OutlookAI.McpServer.Tools;
 /// </para>
 /// <para>
 /// WHEN THE CALLER GOES (an Esc, or the app's own limit), the work is told to stop once nobody waits for it
-/// and nobody was given a value to ask by. A read stops. A change stops only between its steps: what Outlook already
-/// has is waited for to its answer (<c>ComHostSupervisor.InvokeAsync</c>). The end of the server is the same for
-/// every call at once, and waits <see cref="EndsWithin"/> for the change Outlook has (<see cref="EndAsync"/>).
+/// and nobody was given a value to ask by. It stops at its next step. What Outlook is already working on runs to its
+/// end or its deadline, and other calls wait for that. A change waits for its answer, a read does not
+/// (<c>ComHostSupervisor.InvokeAsync</c>). The end of the server is the same for every call at once, and waits
+/// <see cref="EndsWithin"/> for the change Outlook has (<see cref="EndAsync"/>).
 /// </para>
 /// </summary>
 internal sealed class RunningCalls

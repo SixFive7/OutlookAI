@@ -56,27 +56,27 @@ published under the MIT License and stay under it.
 ### Added
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
-  Decided by the maintainer: "make everything either fast or async for slow calls so they become fast
-  as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps give
-  up on a tool that takes long, each at its own limit: DeepSeek Harness after 60 seconds, Codex after
-  300. The answer was then lost, and the work went on unseen. Now a call that is not done after 45
-  seconds answers `still_running` with a value in `call`, and the new tool `wait_for_result` gives that
-  call's own result as soon as it is there, or says after another 45 seconds that it still runs. The
-  same call made again meanwhile joins the first one. A draft, a move or a send that finished after
-  the app had given up, or after an Esc, gives the repeated call its result and is not done a second
-  time. That answer then says that nothing was done just now and how long ago the first call finished,
-  because you may have changed the draft or closed the window since, and that the next such call does
-  run. A read always runs again, because an old answer would hide newer mail. When nobody waits for a call
-  any more, a read stops, and a change stops only between its steps, never while Outlook is at work
-  on one. The result of such a call can be fetched once, stays in memory for at most an hour and is
-  never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max 1
-  hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random bits,
-  so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two agents
-  that ask the same at once each get a value of their own, and each fetches the result by it. Of 19,188
-  calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the
-  same with the same words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock
-  of their own, and `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or
-  hangs.
+  Decided by the maintainer: "make everything either fast or async for slow calls so they become
+  fast as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps
+  give up on a tool that takes long, each at its own limit: DeepSeek Harness after 60 seconds, Codex
+  after 300. The answer was then lost, and the work went on unseen. Now a call that is not done
+  after 45 seconds answers `still_running` with a value in `call`, and the new tool
+  `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
+  seconds that it still runs. The same call made again meanwhile joins the first one. A draft, a
+  move or a send that finished after the app had given up, or after an Esc, gives the repeated call
+  its result and is not done a second time. That answer then says that nothing was done just now and
+  how long ago the first call finished, because you may have changed the draft or closed the window
+  since, and that the next such call does run. A read always runs again, because an old answer would
+  hide newer mail. A call nobody waits for any more stops at its next step: what Outlook is already
+  working on runs to its end, and other calls wait for it. The result of such a call can be fetched
+  once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
+  to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
+  fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
+  and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
+  a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
+  one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
+  words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
+  `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -3250,36 +3250,37 @@ published under the MIT License and stay under it.
   the build VM, against its own index, a question with a limit of 1 second ended after 1.1.
 
 - 🐛 **A draft whose app gave up waiting is still registered and logged.**
-  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while Outlook
-  was making the draft, the mail server stopped waiting too. Outlook finished the draft, and it stood
-  in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had not made,
-  and a repeated call made a second one. Moves and edits lost their line in the same way. Now a
-  cancel ends the wait of a call that only reads, and of any call Outlook does not have yet, which
-  then never happens. A change Outlook has is waited for to its answer or its time limit. A `send`
-  cancelled before Outlook had it is written down as not sent, where the log used to say the outcome
-  was unknown. A cancel while the helper process is still starting lets the start finish for the next
-  call; it used to count as a failed start, which the same call made again was told of without a
-  try. A chat that closes while Outlook is at work on a change has the server stay up to 10 seconds
-  for it, so that the change is logged. v3.1.0.325 does not have this fault: it did not stop at a
-  cancelled call. The tests cancel a new draft, a reply and a forward half way, with a stand-in for
-  Outlook behind the real helper, and close the server while a draft is made and while one hangs.
+  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while
+  Outlook was making the draft, the mail server stopped waiting too. Outlook finished the draft, and
+  it stood in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had
+  not made, and a repeated call made a second one. Moves and edits lost their line in the same way.
+  Now a cancel ends the wait of a call that only reads, and of any call Outlook does not have yet,
+  which then never happens. A change Outlook has is waited for to its answer or its time limit. A
+  `send` cancelled before Outlook had it is written down as not sent, where the log used to say the
+  outcome was unknown. A cancel while the helper process is still starting lets the start finish for
+  the next call; it used to count as a failed start, which the same call made again was told of
+  without a try. A chat that closes while Outlook is at work on a change has the server stay up to
+  10 seconds for it, so that the change is logged. v3.1.0.325 does not have this fault: it did not
+  stop at a cancelled call. The tests cancel a new draft, a reply and a forward half way, with a
+  stand-in for Outlook behind the real helper, and close the server while a draft is made and while
+  one hangs.
 
 - 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
   The mail server hands Outlook one request at a time, through a helper process. Requests that came
   in meanwhile were passed on at once and waited there with their time limits running, and when a
   limit was reached the helper was ended, whatever it was doing. So `outlook_health`, whose question
-  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during a
-  longer call. That happens when agents of one chat work side by side: of 19,188 calls in this PC's
-  logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found by
-  reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in
-  the server for its turn and its limit starts when Outlook gets it. One whose time is up before that
-  gives up on its own wait, says which request it waited for and that nothing was changed
+  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during
+  a longer call. That happens when agents of one chat work side by side: of 19,188 calls in this
+  PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found
+  by reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits
+  in the server for its turn and its limit starts when Outlook gets it. One whose time is up before
+  that gives up on its own wait, says which request it waited for and that nothing was changed
   (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, in
-  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`, which
-  it could not ask. A draft, a move or a send always gets its whole
-  limit of 300 seconds from the moment Outlook has it, however long it waited or its earlier steps
-  took. A request that hangs is still ended at its own limit. The tests in `T3/ComHostTurnTests` run
-  the real helper with a stand-in for Outlook that answers after a set time.
+  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`,
+  which it could not ask. A draft, a move or a send always gets its whole limit of 300 seconds from
+  the moment Outlook has it, however long it waited or its earlier steps took. A request that hangs
+  is still ended at its own limit. The tests in `T3/ComHostTurnTests` run the real helper with a
+  stand-in for Outlook that answers after a set time.
 
 - 🐛 **An empty or refused answer from Claude no longer empties your draft.**
   An answer without text was written into the mail as it came. It is now an error message and the
