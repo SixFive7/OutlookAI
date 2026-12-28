@@ -337,8 +337,6 @@ $script:Catalogue = @(
         -Description 'freshness class hard deadline - the threshold the sweep budget is judged against. Derived as SearchBudgetMs + ResultReturnHeadroomMs; narrowing the sweep budget must move it too.'),
     (New-SourceConstant -Id 'source.SweepPerFolderCap' -File $MailService -Pattern 'SweepPerFolderCap\s*=\s*([0-9_]+)' -Unit 'items' `
         -Description 'items per folder the sweep will open.'),
-    (New-SourceConstant -Id 'source.ScopedSweepTimeBudgetMs' -File $Session -Pattern 'ScopedSweepTimeBudgetMs\s*=\s*([0-9_]+)' `
-        -Description 'subtree walk budget for a scoped sweep.'),
     (New-SourceConstant -Id 'source.SweepBodyCharsCap' -File $Session -Pattern 'SweepBodyCharsCap\s*=\s*([0-9_]+)' -Unit 'chars' `
         -Description 'per-body character cut in the sweep.'),
     (New-SourceConstant -Id 'source.SweepBodyBytesBudgetMiB' -File $Session -Pattern 'SweepBodyBytesBudget\s*=\s*([0-9_]+)L?\s*\*\s*1024\s*\*\s*1024' -Unit 'MiB' `

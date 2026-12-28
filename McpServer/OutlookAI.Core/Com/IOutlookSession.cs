@@ -337,8 +337,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether it is
         /// after the draft (question 260). Only those that stand in this Drafts folder at that moment are opened, so that a
-        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer, and
-        /// neither is one it did not come to in <see cref="OutlookComSession.ScopedSweepTimeBudgetMs"/>.
+        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
         /// <paramref name="storeName"/> and <paramref name="folderPath"/> are given back with each. Throws when the folder
         /// does not open.
         /// </summary>

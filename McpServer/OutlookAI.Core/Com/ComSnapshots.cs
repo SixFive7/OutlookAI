@@ -1913,9 +1913,9 @@ namespace OutlookAI.Core.Com
             bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
             IReadOnlyList<string>? storesUnopened = null,
-            IReadOnlyList<string>? foldersStoppedInTime = null)
+            IReadOnlyList<string>? foldersStoppedEarly = null)
         {
-            FoldersStoppedInTime = foldersStoppedInTime ?? Array.Empty<string>();
+            FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
             SweepBudgetExpired = sweepBudgetExpired;
@@ -1978,10 +1978,11 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> StoresUnopened { get; }
 
         /// <summary>
-        /// The folders whose reading stopped between two mails because the time was up, by entry id: read newest first, so
-        /// whole from the oldest of their <see cref="Items"/> on and not before it.
+        /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
+        /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it, except for one in
+        /// <see cref="ItemCappedFoldersUnsorted"/>.
         /// </summary>
-        public IReadOnlyList<string> FoldersStoppedInTime { get; }
+        public IReadOnlyList<string> FoldersStoppedEarly { get; }
 
         /// <summary>
         /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the

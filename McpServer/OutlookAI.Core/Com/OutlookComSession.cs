@@ -2298,24 +2298,6 @@ namespace OutlookAI.Core.Com
         public const int GetTableProbeMaxRows = 500;
 
         /// <summary>
-        /// Wall-clock budget for a folder-scoped sweep's subtree walk, evaluated PER
-        /// FOLDER: a folder that yields no rows never
-        /// reaches an inner loop, so folder-level checking is the only thing that bounds
-        /// a wide low-yield subtree. And between two mails (<see cref="SweepTally.IsTimeUp"/>), for a folder with many.
-        /// <para>
-        /// 2 s is deliberately far above any healthy sweep and small, because this walk runs
-        /// INLINE on every folder-scoped search. Measured: a folder walk costs
-        /// ~10 ms per folder, so the 40-folder cap implies ~400 ms of intended work, and
-        /// whole sweeps through the service measured 33-614 ms. The budget therefore
-        /// leaves roughly 5x headroom over the worst legitimate walk - it should never
-        /// fire on a real tree - while capping a pathological one at ~2 s instead of "as
-        /// long as it takes". It also stays well inside the 10 s sweep-cache TTL, so a
-        /// budget-stopped sweep is cached rather than re-paid by every follow-up search.
-        /// </para>
-        /// </summary>
-        public const int ScopedSweepTimeBudgetMs = 2_000;
-
-        /// <summary>
         /// Longest body a single swept item may carry across the COM-host pipe. Anything past
         /// it is dropped and the item is marked <see cref="ComMailBrief.BodyTruncated"/>.
         /// <para>
@@ -2527,9 +2509,6 @@ namespace OutlookAI.Core.Com
             /// <summary>Inside every bound - visit the folder.</summary>
             Visit = 0,
 
-            /// <summary>The wall-clock budget is spent.</summary>
-            TimeBudget = 1,
-
             /// <summary>The tree is deeper than the recursion guard allows.</summary>
             DepthLimit = 2,
 
@@ -2544,20 +2523,16 @@ namespace OutlookAI.Core.Com
         /// <c>ComposeSurface.SelectWindowsToHide</c> is pure).
         /// <para>
         /// <paramref name="foldersVisited"/> counts folders REACHED, mail, non-mail and
-        /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root;
-        /// <paramref name="elapsed"/> is the walk's wall clock.
+        /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root. Time is no bound of
+        /// its own here: the walk had 2 seconds of it until 2026-12-28, which one folder of new mail
+        /// can take, and a search of one folder then read less than a search of everything.
         /// </para>
         /// </summary>
-        public static SweepWalkVerdict DecideSweepWalk(int foldersVisited, int depth, TimeSpan elapsed)
+        public static SweepWalkVerdict DecideSweepWalk(int foldersVisited, int depth)
         {
-            // Most global bound first, so the reason reported is stable when several
-            // apply at the same folder. The budget is spent only once elapsed
-            // has PASSED it, never exactly at it.
-            if (elapsed > TimeSpan.FromMilliseconds(ScopedSweepTimeBudgetMs))
-            {
-                return SweepWalkVerdict.TimeBudget;
-            }
-
+            // Most global bound first, so the reason reported is stable when both
+            // apply at the same folder.
+            //
             // Same guard, same comparison as the full-tree walk (CollectFolders): real
             // trees are a handful of levels, and C# recursion cannot survive a cyclic or
             // pathological one - a StackOverflowException is uncatchable and would take
@@ -2583,8 +2558,7 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// A non-positive budget means unbounded - that is what an in-process caller with a
         /// bound of its own asks for, and "no budget" must never become "no folders". The
-        /// comparison matches <see cref="DecideSweepWalk"/> exactly: the budget is spent only once elapsed has
-        /// PASSED it, never exactly at it, so "budget" means one thing in this file.
+        /// budget is spent only once elapsed has PASSED it, never exactly at it.
         /// </para>
         /// </summary>
         public static bool SweepBudgetSpent(int timeBudgetMs, long elapsedMilliseconds)
@@ -3041,7 +3015,7 @@ namespace OutlookAI.Core.Com
                 tally.SweepBudgetExpired,
                 tally.SortRefused,
                 storesUnopened,
-                tally.StoppedInTime);
+                tally.StoppedEarly);
         }
 
         /// <summary>
@@ -3188,8 +3162,8 @@ namespace OutlookAI.Core.Com
             /// boundary - a folder
             /// whose restriction matches nothing never reaches an inner loop, so
             /// boundary-level checking is the only thing that bounds a wide low-yield
-            /// profile. The budget is spent only once
-            /// elapsed has PASSED it, never exactly at it.
+            /// profile - and between two mails, each of which takes some tens of milliseconds, and
+            /// half a second when it is to many people.
             /// </summary>
             internal bool CheckSweepDeadline()
             {
@@ -3207,31 +3181,8 @@ namespace OutlookAI.Core.Com
                 return true;
             }
 
-            /// <summary>The clock of a folder-scoped walk, which has less time than the whole sweep; null in a sweep of whole mailboxes.</summary>
-            internal Stopwatch? WalkClock { get; set; }
-
-            /// <summary>The folders whose reading stopped between two mails because the time was up, by entry id.</summary>
-            internal List<string> StoppedInTime { get; } = new List<string>();
-
-            /// <summary>
-            /// Whether the time is up, asked between two mails as well as between folders: every mail takes some tens of
-            /// milliseconds and one to many people half a second, so one folder can take many times what a walk may.
-            /// </summary>
-            internal bool IsTimeUp()
-            {
-                if (CheckSweepDeadline())
-                {
-                    return true;
-                }
-
-                if (WalkClock == null || DecideSweepWalk(0, 0, WalkClock.Elapsed) != SweepWalkVerdict.TimeBudget)
-                {
-                    return false;
-                }
-
-                TimeBudgetExceeded = true;
-                return true;
-            }
+            /// <summary>The folders whose reading stopped before their last mail, at the cap or because the time was up, by entry id.</summary>
+            internal List<string> StoppedEarly { get; } = new List<string>();
 
             internal int Failed { get; set; }
 
@@ -3271,7 +3222,7 @@ namespace OutlookAI.Core.Com
             /// <summary>The subtree walk refused a folder deeper than the recursion guard.</summary>
             internal bool DepthLimitReached { get; set; }
 
-            /// <summary>The subtree walk stopped on <see cref="ScopedSweepTimeBudgetMs"/>.</summary>
+            /// <summary>Never set since the subtree walk has no time of its own.</summary>
             internal bool TimeBudgetExceeded { get; set; }
 
             /// <summary>
@@ -3323,8 +3274,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Bounds state for ONE folder-scoped subtree walk: the visit counter and the
-        /// wall clock <see cref="DecideSweepWalk"/> is asked about. Every bound that
+        /// Bounds state for ONE folder-scoped subtree walk: the visit counter
+        /// <see cref="DecideSweepWalk"/> is asked about. Every bound that
         /// fires is LATCHED on the tally, so the search response reports why the
         /// walk stopped instead of implying full freshness coverage (section-12
         /// no-silent-caps).
@@ -3332,13 +3283,10 @@ namespace OutlookAI.Core.Com
         private sealed class ScopedSweepWalk
         {
             private readonly SweepTally _tally;
-            private readonly Stopwatch _clock;
 
             internal ScopedSweepWalk(SweepTally tally)
             {
                 _tally = tally;
-                _clock = Stopwatch.StartNew();
-                tally.WalkClock = _clock;
             }
 
             /// <summary>Folders REACHED so far - mail, non-mail and unreadable alike.</summary>
@@ -3352,7 +3300,7 @@ namespace OutlookAI.Core.Com
             /// fetching it still pays for a folder it will never sweep.
             /// </summary>
             internal bool CanVisit(int depth) =>
-                !_tally.CheckSweepDeadline() && Record(DecideSweepWalk(Visited, depth, _clock.Elapsed));
+                !_tally.CheckSweepDeadline() && Record(DecideSweepWalk(Visited, depth));
 
             /// <summary>
             /// Admits the folder at <paramref name="depth"/> and counts the visit, or
@@ -3360,14 +3308,8 @@ namespace OutlookAI.Core.Com
             /// </summary>
             internal bool TryVisit(int depth)
             {
-                // The WHOLE sweep's budget outranks this walk's own: it is the outer of the
-                // two, and stopping on it is what keeps the answer partial instead of lost.
-                if (_tally.CheckSweepDeadline())
-                {
-                    return false;
-                }
-
-                if (!Record(DecideSweepWalk(Visited, depth, _clock.Elapsed)))
+                // Stopping on the budget is what keeps the answer partial instead of lost.
+                if (!CanVisit(depth))
                 {
                     return false;
                 }
@@ -3380,9 +3322,6 @@ namespace OutlookAI.Core.Com
             {
                 switch (verdict)
                 {
-                    case SweepWalkVerdict.TimeBudget:
-                        _tally.TimeBudgetExceeded = true;
-                        return false;
                     case SweepWalkVerdict.DepthLimit:
                         _tally.DepthLimitReached = true;
                         return false;
@@ -3407,16 +3346,15 @@ namespace OutlookAI.Core.Com
             /// <summary>The folder's table could not be read - no coverage at all.</summary>
             Failed = 2,
 
-            /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedInTime"/>).</summary>
+            /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedEarly"/>).</summary>
             OutOfTime = 3,
         }
 
         /// <summary>
         /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when
-        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits,
-        /// <see cref="FolderWalkDepthGuard"/> levels and <see cref="ScopedSweepTimeBudgetMs"/> of wall clock - see
-        /// <see cref="DecideSweepWalk"/>). Only mail folders (DefaultItemType 0) are swept, but non-mail folders
-        /// still get their subtrees visited, which is precisely why the walk is bounded by folders VISITED rather
+        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits and
+        /// <see cref="FolderWalkDepthGuard"/> levels - see <see cref="DecideSweepWalk"/>). Only mail folders
+        /// (DefaultItemType 0) are swept, but non-mail folders still get their subtrees visited, which is precisely why the walk is bounded by folders VISITED rather
         /// than by folders swept. The store - its name for showing, its id for the counters and for re-opening
         /// the hits - is read off the folder. A folder that will not open is one skipped folder.
         /// Returns the store's counters, still to be filled in.
@@ -9132,15 +9070,18 @@ namespace OutlookAI.Core.Com
                     return SweepOutcome.Failed;
                 }
 
-                int taken = 0;
+                // Every row counts, one that gives no mail as well: a folder of mails that do not open would
+                // otherwise be tried to its end, whatever the cap.
+                int rowsTried = 0;
                 int readBefore = results.Count;
-                while (!(bool)t.EndOfTable && taken < cap)
+                while (!(bool)t.EndOfTable && rowsTried < cap)
                 {
-                    if (taken > 0 && tally.IsTimeUp())
+                    if (rowsTried > 0 && tally.CheckSweepDeadline())
                     {
                         return StopInTime(results, readBefore, sortApplied, sweptFolderEntryId, tally);
                     }
 
+                    rowsTried++;
                     object? row = null;
                     object? member = null;
                     try
@@ -9182,7 +9123,6 @@ namespace OutlookAI.Core.Com
                         }
 
                         results.Add(brief);
-                        taken++;
                     }
                     finally
                     {
@@ -9192,7 +9132,17 @@ namespace OutlookAI.Core.Com
                 }
 
                 // The cap is only a truncation when the table still had rows to give.
-                return taken >= cap && !(bool)t.EndOfTable ? SweepOutcome.ItemCapped : SweepOutcome.Complete;
+                if ((bool)t.EndOfTable)
+                {
+                    return SweepOutcome.Complete;
+                }
+
+                if (sweptFolderEntryId != null)
+                {
+                    tally.StoppedEarly.Add(sweptFolderEntryId);
+                }
+
+                return SweepOutcome.ItemCapped;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -9213,7 +9163,7 @@ namespace OutlookAI.Core.Com
         {
             if (sorted && folderEntryId != null)
             {
-                tally.StoppedInTime.Add(folderEntryId);
+                tally.StoppedEarly.Add(folderEntryId);
                 return SweepOutcome.OutOfTime;
             }
 

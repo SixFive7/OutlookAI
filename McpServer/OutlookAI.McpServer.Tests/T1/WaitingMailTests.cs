@@ -127,20 +127,20 @@ public sealed class WaitingMailTests
     {
         foreach (string kind in new[] { OutlookComSession.WholeSweptFolderKind, OutlookComSession.DraftsFolderKind })
         {
-            // The limit of new mail per folder, 2 here, is not this folder's: it has one of its own.
+            // The limit of new mail per folder is not this folder's: it has one of its own.
             object?[][] rows = Enumerable.Range(0, OutlookComSession.WholeFolderCap).Select(i => Waiting("AB" + i.ToString("X4"))).ToArray();
             List<ComMailBrief> waiting = PageOf(kind, OutlookComSession.WaitingMailTexts, rows).Select(m => m!).ToList();
             ComSweepResult sweep = new(waiting.Skip(1).ToList(), 1, 0);
-            NewMailRead read = NewMailRead.Of(sweep, _ => Noon.AddDays(5), 2, time => time);
+            NewMailRead read = NewMailRead.Of(sweep, _ => Noon.AddDays(5), time => time);
             Assert.Equal(OutlookComSession.WholeFolderCap - 1, read.CountReadWhole(Outbox));
             Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));
             Assert.True(read.HasRead("ab0002"));
 
             // Its time was up before the end: the same mails, and not all there are.
-            Assert.Null(NewMailRead.Of(new ComSweepResult(sweep.Items, 1, 0, foldersStoppedInTime: new[] { Outbox }), _ => Noon, 2, time => time).CountReadWhole(Outbox));
+            Assert.Null(NewMailRead.Of(new ComSweepResult(sweep.Items, 1, 0, foldersStoppedEarly: new[] { Outbox }), _ => Noon, time => time).CountReadWhole(Outbox));
 
             // It stopped at its limit, so there can be more: the folder goes by the index then.
-            Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, 2, time => time).CountReadWhole(Outbox));
+            Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, time => time).CountReadWhole(Outbox));
         }
     }
 }

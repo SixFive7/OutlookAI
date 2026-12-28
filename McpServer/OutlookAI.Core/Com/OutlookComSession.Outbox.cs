@@ -79,7 +79,7 @@ namespace OutlookAI.Core.Com
                 int taken = 0;
                 while (!(bool)t.EndOfTable && taken < WholeFolderCap)
                 {
-                    if (taken > 0 && tally.IsTimeUp())
+                    if (taken > 0 && tally.CheckSweepDeadline())
                     {
                         return StopInTime(results, readBefore, sorted, folderEntryId, tally);
                     }
@@ -147,22 +147,17 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    SweepTally budget = new SweepTally(ScopedSweepTimeBudgetMs);
+                    // Only for the size of the answer: so few drafts need no clock, though one to many people takes half a second.
+                    SweepTally tally = new SweepTally(timeBudgetMs: 0);
                     foreach (string id in here)
                     {
-                        if (drafts.Count > 0 && budget.IsTimeUp())
-                        {
-                            // The rest is not in the answer either: a draft to many people takes half a second.
-                            break;
-                        }
-
                         object? item = null;
                         try
                         {
                             item = ((dynamic)_namespace!).GetItemFromID(id, storeEntryId);
                             object draft = item!;
                             drafts.Add(SnapshotBrief(
-                                _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, budget, folderEntryId, folderPath,
+                                _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, tally, folderEntryId, folderPath,
                                 TryGetDateTime(() => (DateTime)((dynamic)draft).LastModificationTime)));
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))

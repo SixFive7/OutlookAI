@@ -1339,9 +1339,7 @@ namespace OutlookAI.Core.Services
                         break;
 
                     case FreshMerge.GapTimeBudget:
-                        advice.Add("Freshness sweep stopped at its "
-                            + (OutlookComSession.ScopedSweepTimeBudgetMs / 1000).ToString(CultureInfo.InvariantCulture)
-                            + " s time budget after " + sweep.FoldersSwept.ToString(CultureInfo.InvariantCulture)
+                        advice.Add("Freshness sweep stopped at its time budget after " + sweep.FoldersSwept.ToString(CultureInfo.InvariantCulture)
                             + " folder(s), so the rest of the subtree has no freshness coverage - index results still cover it, "
                             + "but brand-new mail there may be missing. Scope the search to a narrower folder, or pass "
                             + "include_subfolders:false to sweep just the named folder.");

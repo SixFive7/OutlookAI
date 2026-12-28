@@ -337,28 +337,4 @@ public sealed class NewMailFieldsTests
         Assert.Equal(new[] { "Offer" }, Subjects(answer));
         Assert.Equal(SearchRefusalTexts.SearchedAsTheyWere(1, "Drafts", "alice@example.com"), Assert.Single(answer.Advice!));
     }
-
-    /// <summary>
-    /// A folder in which the check stopped because its time was up counts like one that reached its limit: from the oldest mail
-    /// it read on, and not from the moment it looked back to.
-    /// </summary>
-    [Fact]
-    public void AFolderStoppedInTime_CountsFromTheOldestMailThatWasRead()
-    {
-        string inbox = TestFolders.FolderEntryId("alice@example.com", "Inbox");
-        ComMailBrief Arrived(string id, DateTime receivedUtc) => new(
-            id, "alice@example.com", "store", "Inbox", "inbox", "Subject", null, null, DateTime.SpecifyKind(receivedUtc, DateTimeKind.Unspecified), null, null, null, null,
-            folderEntryId: inbox);
-        ComMailBrief[] items = { Arrived("A1", Noon), Arrived("A2", Noon.AddMinutes(-1)) };
-        NewMailRead Of(params string[] stopped) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, foldersStoppedInTime: stopped), _ => Noon.AddMinutes(-10), 200,
-            time => time.HasValue ? DateTime.SpecifyKind(time.Value, DateTimeKind.Utc) : null);
-
-        Assert.Equal(2, Of().CountSince(new[] { inbox }, Of().BorderUtc(new[] { inbox })!.Value));
-        Assert.True(Of().BorderUtc(new[] { inbox }) < Noon.AddMinutes(-9));
-
-        NewMailRead stopped = Of(inbox.ToLowerInvariant());
-        Assert.True(stopped.BorderUtc(new[] { inbox }) > Noon.AddMinutes(-1));
-        Assert.Equal(1, stopped.CountSince(new[] { inbox }, stopped.BorderUtc(new[] { inbox })!.Value));
-    }
 }
