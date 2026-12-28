@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 
@@ -303,21 +304,34 @@ public sealed class ComHostSupervisionCiTests
     /// <summary>
     /// A write that Outlook does not answer does not keep a server whose client has left. The server waits for
     /// a write to its deadline whoever gives up, so the draft it makes is registered and logged; here that
-    /// deadline is two minutes and the client closes the connection at once.
+    /// deadline is two minutes, and the client closes the connection while the call is still open, or after the
+    /// answer that it is still being worked on.
     /// </summary>
-    [Fact]
-    public async Task AWriteInFlight_DoesNotHoldUpTheShutdown()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWriteInFlight_DoesNotHoldUpTheShutdown(bool answeredStillRunning)
     {
         Dictionary<string, string> environment = Fault("hang:TryCreateNewDraft");
         environment["OUTLOOKAI_COMHOST_DEADLINE_MS"] = "120000";
+        environment[RunningCalls.AnswerWithinVariable] = "10000";
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromSeconds(180), environment, McpStdioClient.OutlookReachingToolsAllowed);
+        client.WaitsForSlowCalls = false;
 
-        _ = await client.SendRequestAsync(
-            "tools/call",
-            new { name = "new_draft", arguments = new { account = "me@example.com", to = "you@example.com", subject = "A subject", body = "A body" } });
-        _ = await ComHostOfAsync(client.ServerProcess.Id, TimeSpan.FromSeconds(60));
-        await Task.Delay(TimeSpan.FromSeconds(5));
+        // The server refuses the first drafting call of every process, to hand over the writing rules.
+        await client.PrimeWritingRulesGateAsync();
+        object draft = new { name = "new_draft", arguments = new { account = "me@example.com", to = "you@example.com", subject = "A subject", body = "A body" } };
+        if (answeredStillRunning)
+        {
+            Assert.NotNull(McpStdioClient.StillRunningCall(await client.RoundTripAsync("tools/call", draft)));
+        }
+        else
+        {
+            _ = await client.SendRequestAsync("tools/call", draft);
+            _ = await ComHostOfAsync(client.ServerProcess.Id, TimeSpan.FromSeconds(60));
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
 
         Stopwatch shutdown = Stopwatch.StartNew();
         Assert.True(
