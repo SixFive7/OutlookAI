@@ -985,7 +985,7 @@
   neither of those** - one INDEXED mailbox plus one UNINDEXED data file, so that the profile-wide
   frontier probe succeeds while one store is still absent from the index catalog. That is the
   ordinary "Exchange account plus archive.pst" desktop, it is what T1
-  `UnindexedStoreReportingTests` models with a stand-in index client, and no machine to hand can
+  `SearchAnswerOrRefusalTests` models with a made-up profile, and no machine to hand can
   produce it live. What T1 cannot exercise is the real chain: a live `DiscoverStoreScopes` whose
   sample returns one store's prefixes and not the other's, and `StoreHasIndexRows` answering
   false against a real SystemIndex for a mounted PST.

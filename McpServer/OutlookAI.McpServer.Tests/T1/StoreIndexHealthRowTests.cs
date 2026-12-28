@@ -118,8 +118,8 @@ public sealed class StoreIndexHealthRowTests
         // The problem outlook_health raises names both, and says what happens to searches.
         string problem = MailService.DescribeUnmatchableStores(new[] { "Archive A", "Archive B" });
         Assert.Contains("Archive A, Archive B", problem, StringComparison.Ordinal);
-        Assert.Contains("refused", problem, StringComparison.Ordinal);
-        Assert.Contains("leave that index store's mail out", problem, StringComparison.Ordinal);
+        Assert.Contains("a search that covers one is refused while it holds mail", problem, StringComparison.Ordinal);
+        Assert.Contains("Rename one store of each pair in Outlook", problem, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -199,7 +199,7 @@ public sealed class UnopenedStoreReportingTests
 
         // Anything else is said by its type and what it said, the same way the store_id refusal says it.
         Assert.Equal(
-            "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. Search still returns indexed results meanwhile.",
+            "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. A search is refused until that works.",
             MailService.DescribeStoreProbeFailure(new InvalidOperationException("broken."), 5000));
         Assert.Equal(
             "Outlook's store list could not be read (InvalidOperationException: broken)",

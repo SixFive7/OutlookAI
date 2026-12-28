@@ -57,6 +57,10 @@ it is marked, so the history of what was silent stays legible.
 > What the numbers cannot show is in the same part of the README: they count mails and not the words in
 > them, and a missing mail beside an entry too many in one folder cancels out until that folder has been
 > looked at once.
+>
+> Four T1 classes the rows name went with the sentences they pinned (`SearchCoverageClaimTests`,
+> `StalenessAndUnindexedStoreTests`, `TierSemanticsReportingTests`, `UnindexedStoreReportingTests`): their
+> cases stand as refusals in `SearchAnswerOrRefusalTests` and `UnindexedStoreScopeTests`.
 
 Closed so far: **A1**, **A2**, **A3**, **A4**, **B1**, **B2**, **B3**, **B6**, **C1**, **C2**, **C3**, **C4**, **E1**, **E2**, **F1**, **F3**,
 **F4**, **F5**, **G1**, **G2**, **G3**, **G4**, **G5**, **G6**, **H1**, **H2**, **I1** (2026-08-18), **F2** (2026-08-19),
