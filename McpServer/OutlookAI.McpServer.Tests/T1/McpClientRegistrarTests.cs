@@ -323,13 +323,13 @@ public sealed class McpClientRegistrarTests
     [Theory]
     [InlineData("approve", "It runs OutlookAI's tools without asking.")]
     [InlineData("none", "Its entry says nothing about asking, so the app decides.")]
-    [InlineData("prompt", "\"prompt\"")]
-    [InlineData(null, null)]
-    public void WhetherTheAppAsksIsSaidInWords(string? word, string? said)
+    [InlineData("prompt", "\"prompt\".")]
+    [InlineData(null, "has OutlookAI's mail server registered.")]
+    public void WhetherTheAppAsksIsSaidInWords(string? word, string said)
     {
         string text = McpClientRegistrar.Describe(Result(null, Entry("ours", Docs.Server, word)), true);
 
-        Assert.EndsWith(said == null ? Docs.Server + "." : said + (word == "prompt" ? "." : ""), text, StringComparison.Ordinal);
+        Assert.EndsWith(said, text, StringComparison.Ordinal);
     }
 
     // ===== Asking RegisterAI =====
