@@ -1088,7 +1088,7 @@ public sealed class LivePaneTests
     /// The pane's controls, found under the compose window by their Win32 class and caption - WinForms
     /// controls are real windows - and worked with the messages a person's typing and clicking send.
     /// </summary>
-    private static class PaneControls
+    internal static class PaneControls
     {
         private const uint WmSetText = 0x000C;
         private const uint BmClick = 0x00F5;

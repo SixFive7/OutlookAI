@@ -37,12 +37,16 @@ public sealed class LiveOutlookHandleGrowthTests
     /// <summary>How long one step's calls may take in all.</summary>
     private static readonly TimeSpan StepBudget = TimeSpan.FromMinutes(10);
 
+    /// <summary>How long a draft's window stands before it is closed again: the add-in's pane comes in as it is activated.</summary>
+    private static readonly TimeSpan ShownFor = TimeSpan.FromSeconds(2);
+
     /// <summary>How long Outlook is left alone before the last reading.</summary>
     private static readonly TimeSpan IdleWait = TimeSpan.FromMinutes(4);
 
     private readonly LiveQ149Fixture _fixture;
     private readonly ITestOutputHelper _output;
     private int _step;
+    private int _windowsWithThePane;
 
     public LiveOutlookHandleGrowthTests(LiveQ149Fixture fixture, ITestOutputHelper output)
     {
@@ -143,6 +147,52 @@ public sealed class LiveOutlookHandleGrowthTests
         }
 
         Reading(Leg, "after the plain client let go, against the leg's start", legStart, pid);
+    }
+
+    /// <summary>
+    /// Whether Outlook gets back the window objects a draft's window takes, of which Windows allows a program 10,000 USER
+    /// and 10,000 GDI: 200 drafts shown for two seconds and closed, the counts after every twenty of them, and after one,
+    /// five and ten minutes with nobody calling. With -WithAddIn every window has the tested add-in's pane; with
+    /// -WithoutAddIn it is what Outlook itself leaves.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "Transport")]
+    public void TwoHundredDraftsShownAndClosed()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        FreshWindowedOutlook();
+        const string Leg = "shown";
+        string source = Q149Drafts.SeedSelfSentSource(Run, "handles-shown", out _);
+        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
+        int pid = OnlyOutlook();
+        using Q149OutlookClient client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
+        Begins(Leg, client);
+        string store = Q149Drafts.HubStoreId(Run, client);
+        List<string> replies = Enumerable.Range(0, 20).Select(i => SaveDerived(client, source, store, forward: false, i)).ToList();
+
+        // Once, unmeasured, as in the plain leg: what Outlook and the add-in load the first time.
+        OnDraft(client, replies[0], store, DraftStep.Show, 0);
+        ProcessHandleReading first = Settled(pid);
+        _windowsWithThePane = 0;
+        for (int part = 1; part <= 10; part++)
+        {
+            Step(Leg, "a saved reply: " + Describe(DraftStep.Show) + ", part " + part.ToString(CultureInfo.InvariantCulture), replies.Count,
+                i => OnDraft(client, replies[i], store, DraftStep.Show, i));
+        }
+
+        Run.Log("handles, " + Leg + ": the add-in's pane stood in " + _windowsWithThePane.ToString(CultureInfo.InvariantCulture) + " of the 200 windows");
+        Reading(Leg, "after the 200", first, pid);
+        foreach ((int wait, int idle) in new[] { (1, 1), (4, 5), (5, 10) })
+        {
+            Thread.Sleep(TimeSpan.FromMinutes(wait));
+            Reading(Leg, "after " + idle.ToString(CultureInfo.InvariantCulture) + " idle minute(s)", first, pid);
+        }
     }
 
     [Fact]
@@ -729,6 +779,9 @@ public sealed class LiveOutlookHandleGrowthTests
 
         /// <summary>Open, Display, Close(olDiscard) on its inspector.</summary>
         Display,
+
+        /// <summary>Display, with the window left standing for <see cref="ShownFor"/> before the close.</summary>
+        Show,
     }
 
     private static string Describe(DraftStep step) => step switch
@@ -741,6 +794,7 @@ public sealed class LiveOutlookHandleGrowthTests
         DraftStep.Editor => "GetInspector, the form page and Word's editor, closed discarding",
         DraftStep.EditAndSave => "edited in Word's editor, closed saving",
         DraftStep.Display => "displayed, closed discarding",
+        DraftStep.Show => "shown for two seconds, closed discarding",
         _ => step.ToString(),
     };
 
@@ -764,7 +818,7 @@ public sealed class LiveOutlookHandleGrowthTests
                     return;
                 }
 
-                if (step == DraftStep.Display)
+                if (step is DraftStep.Display or DraftStep.Show)
                 {
                     ((dynamic)item).Display(false);
                 }
@@ -774,6 +828,15 @@ public sealed class LiveOutlookHandleGrowthTests
                 bool save = false;
                 try
                 {
+                    if (step == DraftStep.Show)
+                    {
+                        Thread.Sleep(ShownFor);
+                        if (LivePaneTests.PaneControls.Find(LiveComposeProbe.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
+                        {
+                            _windowsWithThePane++;
+                        }
+                    }
+
                     if (step is DraftStep.FormPage or DraftStep.Editor or DraftStep.EditAndSave)
                     {
                         Q149Editor.AddMessageFormPage(inspector, new Q149Attempt("handles-form-page", i));
@@ -1145,7 +1208,9 @@ public sealed class LiveOutlookHandleGrowthTests
         Run.Write(line);
         Run.Log("handles, " + leg + ": " + name + " x" + calls.ToString(CultureInfo.InvariantCulture) + ": "
             + (all / (double)calls).ToString("0.00", CultureInfo.InvariantCulture) + " a call (" + ProcessHandleCensus.Describe(growth) + "), "
-            + (ms / calls).ToString(CultureInfo.InvariantCulture) + " ms a call, " + after.Total.ToString(CultureInfo.InvariantCulture) + " in all");
+            + (ms / calls).ToString(CultureInfo.InvariantCulture) + " ms a call, " + after.Total.ToString(CultureInfo.InvariantCulture) + " in all; USER "
+            + before.UserObjects.ToString(CultureInfo.InvariantCulture) + " -> " + after.UserObjects.ToString(CultureInfo.InvariantCulture) + ", GDI "
+            + before.GdiObjects.ToString(CultureInfo.InvariantCulture) + " -> " + after.GdiObjects.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>
