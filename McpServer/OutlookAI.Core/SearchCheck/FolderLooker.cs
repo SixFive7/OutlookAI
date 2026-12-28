@@ -59,7 +59,8 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Looks at a folder, and says in how many seconds that is done as far as is known. The look is started once however often
-        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook was closed did not fail: the next call starts it anew.
+        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook was closed, was closing or did not answer did not fail:
+        /// the next call starts it anew.
         /// </summary>
         /// <param name="folder">The folder's key.</param>
         /// <param name="mails">How many mails it holds.</param>
@@ -128,7 +129,7 @@ namespace OutlookAI.Core.SearchCheck
                 lock (_lock)
                 {
                     _running = null;
-                    if (failure != null && !(failure is OutlookUnavailableException))
+                    if (failure != null && !(failure is IOutlookAway) && !ComGateway.IsDisconnectException(failure))
                     {
                         _failed[job.Folder] = failure;
                     }
