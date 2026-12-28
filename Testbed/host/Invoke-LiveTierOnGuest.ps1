@@ -240,9 +240,9 @@
     round, T2.LiveHuntDerivedDraftTests, which makes derived drafts in a loop for -HuntLegMinutes or until Outlook ends,
     one attempt line a draft: ProductLoop, the control - the product's reply_draft and forward_draft in the windowed
     Outlook; OtherFolder - the same with the main window on the Calendar; NoWindow - the same in an Outlook COM started,
-    with no window; NoFormPage - the product's direct route made by the object model without the "Message" form page;
-    BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the product's drafts beside a
-    compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
+    with no window; NoFormPage - the direct route made by the object model, without the "Message" form page the product
+    added until 2026-12-28; BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the
+    product's drafts beside a compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
     again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
     Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
     makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the

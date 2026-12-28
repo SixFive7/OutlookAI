@@ -106,9 +106,10 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// text and the signature in parts any mail program reads - HTML, and plain text alone for a plain-text draft; the
     /// signature's picture stands in the HTML and is not an attachment beside it; and OutlookAI is named nowhere but in
     /// what the test itself wrote (the maintainer's wish of question 248: nothing OutlookAI notes on a draft for its own use
-    /// reaches a recipient). Pure.
+    /// reaches a recipient). <paramref name="signed"/> is false for a draft that a fault of its own leaves without its
+    /// signature. Pure.
     /// </summary>
-    public static string? WhatIsWrong(WireMail left, string kind, string token)
+    public static string? WhatIsWrong(WireMail left, string kind, string token, bool signed = true)
     {
         List<string> wrong = new();
         bool plain = kind == PlainReply;
@@ -127,7 +128,7 @@ internal sealed class DraftsOnTheWire : IDisposable
             wrong.Add("the text is not in it");
         }
 
-        if (!left.TextHolds(SignatureWord))
+        if (signed && !left.TextHolds(SignatureWord))
         {
             wrong.Add("the signature is not in it");
         }

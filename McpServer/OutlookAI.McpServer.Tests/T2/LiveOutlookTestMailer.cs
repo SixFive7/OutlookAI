@@ -4836,10 +4836,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3). Every compose since Q208 B (2026-11-18) that reads its editor without activating commits
-    /// through the inspector's "Message" form page and <c>Close(olSave)</c>; a form page could make the item a one-off
-    /// form, which is sent as a TNEF attachment. Q149's B3 and W7 found none (100 of 100), on drafts saved by the close
-    /// alone; the product's new drafts, replies and forwards are saved once more after it, which this reads.
+    /// checked first, S3): <see cref="LiveComposeProbe.FormPropertiesPresent"/>. A draft with a form of its own is sent as
+    /// plain text with a winmail.dat.
     /// </summary>
     public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {

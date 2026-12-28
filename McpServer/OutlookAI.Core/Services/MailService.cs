@@ -4728,7 +4728,8 @@ namespace OutlookAI.Core.Services
         /// because the D48 defect was precisely that this degradation was invisible.
         /// </summary>
         internal const string ComposeSurfaceDegradedAdvice =
-            "Outlook's Word compose surface could not be obtained, so this draft was composed by the HTMLBody fallback: "
+            "Outlook's Word compose surface could not be obtained, or did not keep the text (EditNotKept), so this draft was "
+            + "composed by the HTMLBody fallback: "
             + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
             + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
             + "The draft was still created and nothing was lost. Retry once. If it keeps happening, composeSurfaceError carries "
