@@ -86,6 +86,9 @@ internal sealed class SearchWorld
 
         /// <summary>The folder's path below the index store: a shared mailbox is filed under an account, without its own nesting.</summary>
         internal string IndexPath => Mailbox.SharedUnder == null ? Path : Mailbox.Name + "/" + Name;
+
+        /// <summary>How the index writes the folder in the addresses of its mails, where that is not its path.</summary>
+        internal string? Address { get; set; }
     }
 
     /// <summary>One mailbox of the profile, with its place in the index; <see cref="IndexPrefix"/> is null where it has none.</summary>
@@ -615,7 +618,7 @@ internal sealed class SearchWorld
         private static string PathOf(Folder folder) => "/" + folder.Mailbox.IndexName + "/" + folder.IndexPath;
 
         /// <summary>Below a store its own folders stand under 0, and a shared mailbox's under 1.</summary>
-        private static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + folder.IndexPath;
+        private static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
 
         private static string UrlOf(Folder folder, Mail mail) => UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(Convert.FromHexString(mail.EntryId));
 

@@ -249,7 +249,7 @@ namespace OutlookAI.Core.Services
                     query.FolderPathsAnyOf = FoldersCompared(standing);
                 }
 
-                IndexSearchResult found = OrRefuse("the index's answer to the search", () => _index.Value.Search(query, SearchIndexTimeoutSeconds));
+                IndexSearchResult found = OrRefuse("the index's answer to the search", () => SearchIndex(query, standing, folderScope));
                 IReadOnlyList<StoreScopeInfo> indexStores = outlook!.IndexStores;
                 counts = OrRefuse("the index's count per folder", () => CountIndex(indexStores, SearchIndexTimeoutSeconds));
                 bool tooMany = found.CandidatesExhausted && found.RowsScanned >= WsSqlBuilder.MaxTop;
@@ -264,6 +264,34 @@ namespace OutlookAI.Core.Services
                     throw stoodStill ? SearchRefusalTexts.NotAllSifted(tooMany) : SearchRefusalTexts.IndexChanging();
                 }
             }
+        }
+
+        /// <summary>
+        /// Asks the index. A folder is counted by the path the index shows for it, and searched by its address, which is quicker. An
+        /// address that leads nowhere would be an empty answer beside numbers that come out, so where nothing was found and the
+        /// folder holds mail, the address is tried by itself. One that holds nothing at all is given up for the paths that were
+        /// counted.
+        /// </summary>
+        private IndexSearchResult SearchIndex(IndexQuery query, SearchStanding standing, FolderScopeResolution? folderScope)
+        {
+            IndexSearchResult found = _index.Value.Search(query, SearchIndexTimeoutSeconds);
+            MailboxVerdict? searched = folderScope?.RequestedFolder == null || found.RowsScanned > 0
+                ? null
+                : standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Mailbox.IndexStore != null && m.Folders.Any(f => f.Held > 0 && f.InOutlook != 0));
+            if (searched == null || _index.Value.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
+            {
+                return found;
+            }
+
+            IReadOnlyList<string>? paths = FoldersCompared(standing);
+            if (paths == null)
+            {
+                throw SearchRefusalTexts.AddressLeadsNowhere(searched.Mailbox.Name, searched.Mailbox.StoreId, folderScope!.RequestedFolder!);
+            }
+
+            query.Scope = searched.Mailbox.IndexStore!.StorePrefix;
+            query.FolderPathsAnyOf = paths;
+            return _index.Value.Search(query, SearchIndexTimeoutSeconds);
         }
 
         private ProvenSearch Answer(

@@ -31,6 +31,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>See <see cref="IndexChangingReason"/>: the user left the mailbox out.</summary>
         internal const string LeftOutReason = "leftOut";
 
+        /// <summary>See <see cref="IndexChangingReason"/>: the index has the folder's mails, and nothing at the folder's address.</summary>
+        internal const string AddressReason = "folderNotFound";
+
         /// <summary>See <see cref="IndexChangingReason"/>: a search in <see cref="NotSearchableFolder"/>.</summary>
         internal const string NotSearchableFolderReason = "notSearchableFolder";
 
@@ -168,6 +171,19 @@ namespace OutlookAI.Core.SearchCheck
                     "the index answered only part of the search.",
                     null,
                     OtherPlacesWork);
+        }
+
+        /// <summary>
+        /// The index has the mails of a folder and nothing at the address of that folder, and there are more folders below it than
+        /// one search can name by their paths.
+        /// </summary>
+        internal static SearchRefusedException AddressLeadsNowhere(string store, string? storeId, string folder)
+        {
+            return Refuse(
+                new SearchRefusal { Reason = AddressReason, Store = store, StoreId = storeId, Folder = folder },
+                "Windows Search files the folder " + Quote(folder) + " of " + Quote(store) + " in a way that this search does not find it.",
+                "Search one of the folders below it, or the whole mailbox by its store_id.",
+                null);
         }
 
         /// <summary>What was counted and what would be searched are two places in the index, or nothing says which one is the mailbox's.</summary>

@@ -684,6 +684,47 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
+    public void AFolderTheIndexWritesInAnotherWayInItsAddresses_IsSearchedByThePathThatWasCounted()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder odd = inbox.Mailbox.Holding(world, "Offers", 3);
+        world.PutIndexed(odd, "invoice in the odd folder", Noon.AddDays(-2));
+        Folder other = inbox.Mailbox.Holding(world, "Elsewhere", 1);
+        world.PutIndexed(other, "invoice in another odd folder", Noon.AddDays(-2));
+        (odd.Address, other.Address) = ("~Offers", "~Elsewhere");
+        using MailService service = world.Service();
+
+        // The numbers come out, and the address holds nothing: the paths that were counted are asked for, and no other.
+        Assert.Equal(new[] { "invoice in the odd folder" }, Subjects(service.Search(Request(folderId: odd.Id))));
+        Assert.Equal(2, world.Times("search"));
+
+        // An address that is right and holds no hit is asked once.
+        Assert.Empty(service.Search(Request(folderId: inbox.Id)).Hits);
+        Assert.Equal(3, world.Times("search"));
+    }
+
+    [Fact]
+    public void AFolderAtAnotherAddress_WithMoreFoldersThanASearchCanName_IsARefusal_AndNoEmptyAnswer()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder top = inbox.Mailbox.Holding(world, "Projects", 1);
+        world.PutIndexed(top, "invoice of a project", Noon.AddDays(-2));
+        for (int i = 0; i < FolderScopeResolver.DelegateFolderOrSetCap; i++)
+        {
+            inbox.Mailbox.Holding(world, "Projects/" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), 0);
+        }
+
+        top.Address = "~Projects";
+        using MailService service = world.Service();
+
+        SearchRefusal refusal = Refused(service, Request(folderId: top.Id)).Refusal;
+        Assert.Equal(("folderNotFound", "Projects", inbox.Mailbox.Id), (refusal.Reason, refusal.Folder, refusal.StoreId));
+
+        // What the refusal advises finds the mail.
+        Assert.Equal(new[] { "invoice of a project" }, Subjects(service.Search(Request(storeId: refusal.StoreId))));
+    }
+
+    [Fact]
     public void ASharedMailbox_IsFoundInTheIndex_HoweverMuchMailAnotherMailboxHolds()
     {
         // The first 2,000 mails of the index are all the archive's, so a sample of them knows no account.
