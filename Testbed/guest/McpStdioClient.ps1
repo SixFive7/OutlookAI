@@ -87,6 +87,9 @@ function Start-McpStdioServer {
     $psi.CreateNoWindow = $true
     $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
     $psi.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
+    # In a console set to UTF-8, Windows PowerShell's .NET writes a byte-order mark to the server before the first
+    # line, and the server then cannot read that line.
+    if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object Text.UTF8Encoding($false) }
     $process = [Diagnostics.Process]::Start($psi)
     $stdin = New-Object IO.StreamWriter($process.StandardInput.BaseStream, (New-Object Text.UTF8Encoding($false)))
     $stdin.AutoFlush = $true

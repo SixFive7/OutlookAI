@@ -708,7 +708,8 @@ if ($AnswerIsoPath -and -not (Test-Path -LiteralPath $AnswerIsoPath)) {
 # Measured the first time this script was ever run, 2026-09-15.
 $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
 if ($AnswerIsoPath) { $AnswerIsoPath = (Resolve-Path -LiteralPath $AnswerIsoPath).ProviderPath }
-if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named '$Name' already exists. Refusing to touch it." }
+# Every VM asked for, not this one: a question that fails must stop this, never read as "the name is free" (2026-12-28).
+if (@(Get-VM -ErrorAction Stop | Where-Object { $_.Name -eq $Name }).Count -gt 0) { throw "A VM named '$Name' already exists. Refusing to touch it." }
 if (Test-Path -LiteralPath $layout.Folder) { throw "'$($layout.Folder)' exists already. A new VM gets a folder of its own; refusing to write into this one." }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $VhdPath) | Out-Null
