@@ -64,6 +64,11 @@ SetupMutex=OutlookAISetup
 CloseApplications=yes
 RestartApplications=no
 CreateAppDir=yes
+; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
+; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
+; Windows Settings passes, so a silent update that went wrong left nothing to read.
+SetupLogging=yes
+UninstallLogging=yes
 
 [Files]
 ; One recursive rule covers the whole payload: the VSTO publish output at the top level

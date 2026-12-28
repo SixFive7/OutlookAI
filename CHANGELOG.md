@@ -2699,6 +2699,12 @@ published under the MIT License and stay under it.
   Starting a check in OutlookAI Settings now updates the sidebar immediately and vice versa, instead
   of both places noticing within a second by checking over and over.
 
+- 🔧 **Setup and the uninstaller always write a log, into your `%TEMP%` folder.**
+  They are called `Setup Log` and `Uninstall Log` with the date and a number. Until now both wrote one
+  only when they were started with `/LOG`, which neither a silent update nor Windows Settings does. So
+  an update that went wrong left nothing to read, and the lines on the AI apps and on the .NET runtime
+  went nowhere.
+
 - 🔧 **Uninstalling OutlookAI keeps your settings in the registry.**
   Your prompts, quick buttons, Outlook tuning preferences and mail-server registration state now
   stay in the registry instead of being removed, so reinstalling picks up where you left off. This
