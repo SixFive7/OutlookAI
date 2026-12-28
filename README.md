@@ -176,7 +176,7 @@ The add-in checks for updates automatically:
 - When a new version is found, downloads the installer to a temp directory
 - Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
 - Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time)
-- The version label at the bottom of the task pane, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
+- The version label at the bottom of the sidebar, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
 - **check for updates** in the task pane, or **Check for updates** on the **Updates** tab, checks at once
 - Click the "update error" link (if visible) to see error details
 

@@ -112,7 +112,7 @@ $OtherRule = 'Bash(git status)'
 # The person's choices: a prompt of the new version's, the switch for bigger data files, and a value no version knows.
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
 # What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
-$OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) = '
+$OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
 
 # =================================================================================================
@@ -223,6 +223,8 @@ function Invoke-SelfTest {
 
     $d = Compare-Lines @('k\a = 1', 'k\b = x = y') @('k\b = x = y', 'k\a = 1', 'k\c = 3')
     Assert-SelfTestTrue 'nothing lost when every value is still there, an equals sign in one too' (@($d.Lost).Count -eq 0 -and $d.New -contains 'k\c')
+    $d = Compare-Lines @('k\OutlookAI\Mcp\Status = 1', 'k\OutlookAI\Mcp\StatusBox = 1') @()
+    Assert-SelfTestEqual 'what the released version noted for itself may go, and nothing else' 'k\OutlookAI\Mcp\StatusBox is gone' (@($d.Lost | Where-Object { $_ -notmatch $OldNotes }) -join '; ')
     $d = Compare-Lines @('k\a = 1', 'k\b = 2') @('k\a = 0')
     Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
     Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
@@ -1167,8 +1169,9 @@ try {
             . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
             try {
                 $agent = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
-                $reply = Invoke-McpToolCall -Session $agent -Tool 'list_accounts'
-                Add-Check 'an agent''s mail server of the released version is connected to Outlook' (-not $reply.error -and -not $reply.result.isError) (([string]@($reply.result.content)[0].text) -replace '\s+', ' ')
+                # On a busy PC Outlook can turn the first question down, and 3.1.0.325 marks no answer as an error.
+                $connected = Wait-Until 60 { $script:said = ([string]@((Invoke-McpToolCall -Session $agent -Tool 'list_accounts').result.content)[0].text) -replace '\s+', ' '; $script:said -match '"accounts"' }
+                Add-Check 'an agent''s mail server of the released version is connected to Outlook' ([bool]$connected) $script:said
             }
             catch { Add-Check 'an agent''s mail server of the released version is connected to Outlook' $false $_.Exception.Message }
         }

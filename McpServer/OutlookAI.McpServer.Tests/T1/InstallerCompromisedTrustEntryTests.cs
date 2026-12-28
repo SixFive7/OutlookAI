@@ -96,7 +96,7 @@ public sealed class InstallerCompromisedTrustEntryTests
         // In ssPostInstall after InstallCertificate, outside the interactive-only block: a silent
         // auto-update runs it too.
         Assert.Matches(@"InstallCertificate;\s+(?://[^\n]*\n\s*)*RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", Routine(iss, "procedure", "CurStepChanged"));
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin\s+RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;\s+end;", Routine(iss, "procedure", "CurUninstallStepChanged"));
+        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+(?:\w+;|//[^\n]*))*\s+RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", Routine(iss, "procedure", "CurUninstallStepChanged"));
     }
 
     [Fact]
