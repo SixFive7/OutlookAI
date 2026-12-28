@@ -348,6 +348,24 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **One command shows an installed OutlookAI updating itself to a release before it is released.**
+  Every installed copy reaches a release through the updater of the release before it, and no test of
+  today's code runs that one. The clean-machine test of August 2026 stopped at the download, because
+  the Outlook in that machine would not close. `Testbed/host/Invoke-ReleaseRehearsal.ps1` takes the
+  signed installer a release dry run made and an Outlook test guest, puts the latest published
+  release on it as a person does, and lets it find the candidate, download it, accept it and install
+  it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns Claude Code's
+  switch off and on, has the pane write a mail with the live pane tests' stand-in for Claude Code,
+  looks at the pane at 150 % scaling and uninstalls. The guest has no network: a server inside it
+  answers for GitHub, with GitHub's own answer for the latest release and the candidate in its
+  place, under a certificate only that guest trusts, so the installed version is unchanged. Every
+  step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to three candidates:
+  Outlook ended about a second after its window was closed, setup started by itself 6 to 7 seconds
+  later, asked nothing and took about 30 seconds, and all 43 settings values were as before. It also
+  found two faults of the candidate, both listed under Fixed: an uninstall after such an update
+  deleted every setting, and the new sidebar was cut off at its right edge. Runbook section 4.19 has
+  what it does, what it cannot show and what was seen.
+
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
   level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps

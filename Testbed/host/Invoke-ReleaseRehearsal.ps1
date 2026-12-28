@@ -21,11 +21,12 @@
                  runtime package, held to the length and SHA-512 the product pins - each kept in
                  .work\media, so fetched once; GitHub's own "latest release" answer, with the candidate in
                  the place of the release; and the stand-in for Claude Code, taken from the live pane
-                 tests' own class (T2/ClaudeCliStandIn.cs).
+                 tests' own class (T2/ClaudeCliStandIn.cs) of the checkout the candidate was built in.
       3. WAIT    its turn, as the runners do: the pause switch, the host's load, the testbed's queue, a
                  lease. Holds nothing while it waits.
       4. RUN     the guest's frozen checkpoint, the files, then Testbed/guest/Measure-ReleaseRehearsal.ps1
-                 phase by phase - its header says what each does and checks - results fetched after each.
+                 phase by phase - its header says what each does and checks - results fetched after each;
+                 the checkpoint again for each of the cases (-Cases).
       5. REST    on every path: the checkpoint restored, the guest saved, the lease released.
 
     The guest has no network before, during or after: a server inside it answers for GitHub and Microsoft.
@@ -45,6 +46,25 @@
 .PARAMETER NoAgent
     Leaves out the agent's mail server that is otherwise connected to Outlook when Outlook is closed.
 
+.PARAMETER AiApps
+    A folder with claude.exe and codex.exe, copies of the two programs and nothing else: no login goes into a
+    guest. They are put on the guest, so the run says what stands in their settings after the update, after a
+    click on a switch in OutlookAI Settings and after the uninstall. By default .work\media\ai-apps when it is
+    there; without it the guest has no AI app, and the run says so.
+
+.PARAMETER ClaudeCodeOff
+    The person had told the released version not to register in Claude Code. Without it Claude Code has the
+    entry the released version writes.
+
+.PARAMETER Cases
+    Some of the cases instead of all, in the order given:
+      Update           the whole path of an update, the new version's Settings, pane and AI apps, its uninstall
+                       and an install after that
+      BrokenUninstall  an uninstall ended half-way, made good by the next setup
+      FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
+      RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
+      RuntimeStalls    the update while its download stops half-way: as long as setup's own limit, 20 minutes
+
 .PARAMETER Execute
     Without it the script checks and gathers, says what it would do and touches no guest.
 
@@ -56,6 +76,9 @@ param(
     [string] $Candidate,
     [string] $VMName,
     [switch] $NoAgent,
+    [string] $AiApps,
+    [switch] $ClaudeCodeOff,
+    [string[]] $Cases,
     [int]    $QueueTimeoutMinutes = 360,
     [string] $CredentialRepoRoot,
     [switch] $Execute,
@@ -72,7 +95,15 @@ $Repository = 'SixFive7/OutlookAI'
 $GuestDir = 'C:\OutlookAI-Q5\release-rehearsal'
 $LeaseReasonPrefix = 'Invoke-ReleaseRehearsal'
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; INFRA = 3; REFUSED = 4 }
-$Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'Uninstall')
+# What is run, each case on the restored guest: its phases, what the guest's stand-in for Microsoft does with the .NET
+# runtime, and whether the AI apps are there.
+$AllCases = [ordered]@{
+    Update          = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain'); Runtime = 'served'; Apps = $true }
+    BrokenUninstall = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'BrokenUninstall'); Runtime = 'served'; Apps = $true }
+    FreshInstall    = @{ Phases = @('Prepare', 'FreshInstall'); Runtime = 'served'; Apps = $false }
+    RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
+    RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
+}
 $PhaseTimeoutSeconds = 1500
 $InstallerCapBytes = 50MB
 
@@ -85,6 +116,14 @@ function Get-InstallerVersion([string] $Path) {
     $m = [regex]::Match([System.IO.Path]::GetFileName($Path), '^OutlookAI-v(\d+\.\d+\.\d+\.\d+)\.exe$')
     if ($m.Success) { return $m.Groups[1].Value }
     return ''
+}
+
+# The checkout a release dry run made this candidate in, by where it lies - <checkout>\.work\release\v<version> -
+# or $Own when it lies elsewhere. What belongs to the candidate's own code is taken from there.
+function Get-CandidateCheckout([string] $Path, [string] $Own) {
+    $m = [regex]::Match($Path, '^(.+)\\\.work\\release\\[^\\]+\\[^\\]+$')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $Own
 }
 
 # Whether the updater offers -New to a machine that has -Old: it compares the first three parts alone.
@@ -132,7 +171,11 @@ function Get-RuntimePin([string] $RuntimeClass, [string] $PackageClass) {
     $sha = [regex]::Match($PackageClass, 'const string PinnedSha512 = "([0-9a-f]{128})"').Groups[1].Value
     $length = [regex]::Match($PackageClass, 'const long PinnedLength = (\d+)').Groups[1].Value
     if (-not $version -or -not $sha -or -not $length) { throw 'the pins of the .NET runtime package are not where this script reads them (ServerDotnetRuntime.cs, PrivateRuntime.cs).' }
-    return [pscustomobject]@{ Version = $version; Sha512 = $sha; Length = [long]$length; File = "dotnet-runtime-$version-win-x64.zip"; Path = "/dotnet/Runtime/$version/dotnet-runtime-$version-win-x64.zip" }
+    # How long setup's helper gives the whole of it; 20 minutes when it says so in another way than this.
+    $limit = 1200
+    $m = [regex]::Match($PackageClass, 'RunTimeout = TimeSpan\.From(Minutes|Seconds)\((\d+)\)')
+    if ($m.Success) { $limit = [int]$m.Groups[2].Value; if ($m.Groups[1].Value -eq 'Minutes') { $limit *= 60 } }
+    return [pscustomobject]@{ LimitSeconds = $limit; Version = $version; Sha512 = $sha; Length = [long]$length; File = "dotnet-runtime-$version-win-x64.zip"; Path = "/dotnet/Runtime/$version/dotnet-runtime-$version-win-x64.zip" }
 }
 
 function Get-PhaseCommand([string] $Phase) { return "& '$GuestDir\Measure-ReleaseRehearsal.ps1' -Phase $Phase -Dir '$GuestDir' -Execute" }
@@ -141,6 +184,8 @@ function Invoke-SelfTest {
     Start-SelfTest
     Assert-SelfTestEqual 'a release''s installer names its version' '3.2.0.1900' (Get-InstallerVersion 'C:\x\OutlookAI-v3.2.0.1900.exe')
     Assert-SelfTestEqual 'another file does not' '' (Get-InstallerVersion 'C:\x\OutlookAI-3.2.0.exe')
+    Assert-SelfTestEqual 'a dry run''s installer belongs to the checkout it lies in' 'C:\repo\wt' (Get-CandidateCheckout 'C:\repo\wt\.work\release\v3.2.0.1900\OutlookAI-v3.2.0.1900.exe' 'C:\own')
+    Assert-SelfTestEqual 'one that was copied out belongs to this one' 'C:\own' (Get-CandidateCheckout 'C:\x\OutlookAI-v3.2.0.1900.exe' 'C:\own')
     Assert-SelfTestTrue 'the updater goes by three parts' ((Test-UpdaterOffers '3.2.0.1' '3.1.0.325') -and -not (Test-UpdaterOffers '3.1.0.900' '3.1.0.325') -and (Test-UpdaterOffers '3.10.0.1' '3.9.0.1'))
 
     $github = '{"html_url":"https://github.com/a/b/releases/tag/v3.1.0.325","tag_name":"v3.1.0.325","name":"v3.1.0.325","created_at":"2026-01-01T00:00:00Z","draft":false,"assets":[{"name":"notes.txt"},{"name":"OutlookAI-v3.1.0.325.exe","size":1,"digest":"sha256:x","browser_download_url":"https://github.com/x","content_type":"application/x-msdownload"}],"body":"old"}'
@@ -153,14 +198,15 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'the pane tests'' stand-in is found, every place filled in' ($source.Contains('static int Main') -and $source.Contains('"standin-body"') -and $source.Contains('"standin-log"') -and -not [regex]::IsMatch($source, '%[A-Z]+%'))
     $guest = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\Measure-ReleaseRehearsal.ps1'))
     foreach ($f in @('standin-body', 'standin-signature', 'standin-log')) { Assert-SelfTestTrue "the guest script names $f too" $guest.Contains("'$f'") }
-    foreach ($p in $Phases) { Assert-SelfTestTrue "the guest script has the phase $p" $guest.Contains("`$Phase -eq '$p'") }
+    foreach ($p in @($AllCases.Values | ForEach-Object { $_.Phases } | Select-Object -Unique)) { Assert-SelfTestTrue "the guest script has the phase $p" $guest.Contains("`$Phase -eq '$p'") }
+    foreach ($c in $AllCases.Keys) { Assert-SelfTestTrue "the case $c prepares the guest first, and names an answer the stand-in knows" ($AllCases[$c].Phases[0] -eq 'Prepare' -and @('served', 'refused', 'stalls') -contains $AllCases[$c].Runtime) }
     $pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
-    Assert-SelfTestTrue 'the runtime package''s pins are read from the product' ($pin.Version -match '^\d+\.\d+\.\d+$' -and $pin.Length -gt 1MB -and $pin.Path.EndsWith($pin.File))
+    Assert-SelfTestTrue 'the runtime package''s pins are read from the product' ($pin.Version -match '^\d+\.\d+\.\d+$' -and $pin.Length -gt 1MB -and $pin.LimitSeconds -ge 60 -and $pin.Path.EndsWith($pin.File))
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     $runCode = $own.Substring($own.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
     Assert-SelfTestTrue 'a run waits for the gate and its turn before it takes a lease' ($runCode.IndexOf('Test-TestbedGate') -gt 0 -and $runCode.IndexOf('Test-TestbedGate') -lt $runCode.IndexOf('Get-TestbedQueueTurn') -and $runCode.IndexOf('Get-TestbedQueueTurn') -lt $runCode.IndexOf('Enter-TestbedLeaseClaim'))
-    Assert-SelfTestTrue 'the guest is restored on the way in, and at rest' (([regex]::Matches($runCode, 'Restore-TestbedCheckpoint -Name \$guest -Checkpoint \$checkpoint')).Count -eq 2)
+    Assert-SelfTestTrue 'the guest is restored before each case, and at rest' (([regex]::Matches($runCode, 'Restore-TestbedCheckpoint -Name \$guest -Checkpoint \$checkpoint')).Count -eq 2 -and $runCode.IndexOf('foreach ($case in $Cases)') -lt $runCode.IndexOf('Restore-TestbedCheckpoint'))
     exit (Complete-SelfTest)
 }
 if ($SelfTest) { Invoke-SelfTest }
@@ -173,9 +219,10 @@ if (-not $Candidate -or -not (Test-Path -LiteralPath $Candidate -PathType Leaf))
 $Candidate = (Resolve-Path -LiteralPath $Candidate).ProviderPath
 $version = Get-InstallerVersion $Candidate
 if (-not $version) { Stop-Refused "$(Split-Path -Leaf $Candidate) is not named OutlookAI-v<a.b.c.d>.exe, as the release script names an installer." }
+$tree = Get-CandidateCheckout $Candidate $repo
 $length = (Get-Item -LiteralPath $Candidate).Length
 if ($length -gt $InstallerCapBytes) { Stop-Refused "the candidate is $length bytes, over the 50 MB an installed updater accepts." }
-$pinned = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repo 'OutlookAI.csproj')), '<ManifestCertificateThumbprint>([0-9A-Fa-f]{40})<').Groups[1].Value
+$pinned = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $tree 'OutlookAI.csproj')), '<ManifestCertificateThumbprint>([0-9A-Fa-f]{40})<').Groups[1].Value
 $signer = (Get-AuthenticodeSignature -LiteralPath $Candidate).SignerCertificate
 if (-not $signer -or $signer.Thumbprint -ne $pinned) { Stop-Refused "the candidate is signed by '$(if ($signer) { $signer.Thumbprint })', not by the certificate OutlookAI.csproj pins, $pinned - an installed updater deletes it." }
 $candidates = @($TestbedPools['unindexed'])
@@ -212,8 +259,19 @@ function Get-Media([string] $File, [string] $Url, [string] $Algorithm, [string] 
 $asset = @($latest.assets | Where-Object { $_.name -eq $releasedFile })[0]
 if (-not $asset -or -not ([string]$asset.digest).StartsWith('sha256:')) { Stop-Refused "the release v$released has no $releasedFile with a sha256 digest." }
 $releasedPath = Get-Media $releasedFile ([string]$asset.browser_download_url) 'SHA256' ([string]$asset.digest).Substring(7)
-$pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
+$pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
 $runtimePath = Get-Media $pin.File "https://builds.dotnet.microsoft.com$($pin.Path)" 'SHA512' $pin.Sha512
+if (-not $AiApps -and (Test-Path -LiteralPath (Join-Path $media 'ai-apps'))) { $AiApps = Join-Path $media 'ai-apps' }
+$apps = @()
+if ($AiApps) {
+    $apps = @(@('claude.exe', 'codex.exe') | ForEach-Object { Join-Path $AiApps $_ })
+    foreach ($a in $apps) { if (-not (Test-Path -LiteralPath $a -PathType Leaf)) { Stop-Refused "-AiApps has no $(Split-Path -Leaf $a): $AiApps" } }
+}
+$claudeCode = 'on'
+if ($ClaudeCodeOff -or -not $AiApps) { $claudeCode = 'off' }
+if (-not $Cases) { $Cases = @($AllCases.Keys) }
+$Cases = @($Cases | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
 $candidateSha = (Get-FileHash -LiteralPath $Candidate -Algorithm SHA256).Hash
 $notesPath = Join-Path (Split-Path -Parent $Candidate) 'release-notes.md'
 $notes = "OutlookAI v$version"
@@ -226,6 +284,8 @@ $runDir = Join-Path $runsRoot $runId
 Write-Host "== Invoke-ReleaseRehearsal: an installed $released updates itself to $version, on $($candidates -join ' or ')"
 Write-Host "   candidate $Candidate ($length bytes, sha256 $candidateSha)"
 Write-Host "   release   $releasedPath, as GitHub publishes it"
+Write-Host "   AI apps   $(if ($AiApps) { "$AiApps; the released version registered in Claude Code: $claudeCode" } else { 'none on the guest: -AiApps' })"
+Write-Host "   cases     $($Cases -join ', ')"
 Write-Host "   results   $runDir"
 if (-not $Execute) { Write-Host 'DRY RUN - no guest touched. Add -Execute to run it.'; exit 0 }
 
@@ -234,16 +294,16 @@ $stage = Join-Path $runDir 'stage'
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $stage 'latest.json'), (ConvertTo-CandidateRelease -Json $json -Version $version -Notes $notes -Length $length -Sha256 $candidateSha.ToLowerInvariant() -NowUtc ([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))), $utf8)
-[System.IO.File]::WriteAllText((Join-Path $stage 'claude-stand-in.cs'), (Get-ClaudeStandInSource ([System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\ClaudeCliStandIn.cs')))), $utf8)
-[System.IO.File]::WriteAllText((Join-Path $stage 'rehearsal.json'), ([ordered]@{
-            candidateFile = (Split-Path -Leaf $Candidate); candidateVersion = $version; candidateTag = "v$version"; candidateSha256 = $candidateSha
-            releasedFile = $releasedFile; releasedVersion = $released
-            latestPath = "/repos/$Repository/releases/latest"; downloadPath = "/$Repository/releases/download/v$version/OutlookAI-v$version.exe"
-            runtimeFile = $pin.File; runtimePath = $pin.Path; runtimeVersion = $pin.Version
-            profile = 'OutlookAI-Tier'; withServer = (-not $NoAgent)
-        } | ConvertTo-Json), $utf8)
-$files = @($Candidate, $releasedPath, $runtimePath, (Join-Path $stage 'latest.json'), (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $stage 'rehearsal.json'))
-$files += @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\McpStdioClient.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs') | ForEach-Object { Join-Path $repo $_ }
+[System.IO.File]::WriteAllText((Join-Path $stage 'claude-stand-in.cs'), (Get-ClaudeStandInSource ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.McpServer.Tests\T2\ClaudeCliStandIn.cs')))), $utf8)
+$settings = [ordered]@{
+    candidateFile = (Split-Path -Leaf $Candidate); candidateVersion = $version; candidateTag = "v$version"; candidateSha256 = $candidateSha
+    releasedFile = $releasedFile; releasedVersion = $released
+    latestPath = "/repos/$Repository/releases/latest"; downloadPath = "/$Repository/releases/download/v$version/OutlookAI-v$version.exe"
+    runtimeFile = $pin.File; runtimePath = $pin.Path; runtimeVersion = $pin.Version; runtimeLimitSeconds = $pin.LimitSeconds
+    profile = 'OutlookAI-Tier'; withServer = (-not $NoAgent)
+}
+$files = @($Candidate, $releasedPath, $runtimePath, (Join-Path $stage 'latest.json'), (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $tree 'Testbed\guest\McpStdioClient.ps1'))
+$files += @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs') | ForEach-Object { Join-Path $repo $_ }
 
 # =================================================================================================
 # 3. WAIT, 4. RUN, 5. REST.
@@ -307,39 +367,57 @@ try {
     $checkpoint = Get-RestingCheckpoint $guest $testbed
     if (-not $checkpoint -or -not (Get-VMSnapshot -VMName $guest -Name $checkpoint -ErrorAction SilentlyContinue)) { throw "$guest has no frozen checkpoint '$checkpoint'" }
     if (@(Get-VMNetworkAdapter -VMName $guest | Where-Object { $_.SwitchName }).Count -gt 0) { throw "$guest has a network - the released version must reach no real GitHub from there" }
-    $touched = $true
-    [void](Restore-TestbedCheckpoint -Name $guest -Checkpoint $checkpoint -Start)
-    Say "restored $checkpoint and running"
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $guest
-    $deadline = (Get-Date).AddMinutes(3)
-    while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $guest -Credential $credential -ErrorAction Stop }
-        catch { if ((Get-Date) -gt $deadline) { throw "PowerShell Direct did not answer within 3 minutes: $($_.Exception.Message)" }; Start-Sleep -Seconds 3 }
-    }
-    Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force -Path (Join-Path $d 'results') | Out-Null } -ArgumentList $GuestDir
-    foreach ($f in $files) { Copy-Item -LiteralPath $f -Destination (Join-Path $GuestDir (Split-Path -Leaf $f)) -ToSession $session -Force }
-    Say "staged $($files.Count) files"
-
-    foreach ($phase in $Phases) {
+    $touched = $true
+    foreach ($case in $Cases) {
+        $caseDir = Join-Path $runDir $case
+        New-Item -ItemType Directory -Force -Path $caseDir | Out-Null
+        $withApps = ($apps.Count -gt 0 -and $AllCases[$case].Apps)
+        $settings.runtime = $AllCases[$case].Runtime
+        $settings.aiApps = $withApps
+        $settings.claudeCode = 'off'
+        if ($withApps) { $settings.claudeCode = $claudeCode }
+        $rehearsal = Join-Path $caseDir 'rehearsal.json'
+        [System.IO.File]::WriteAllText($rehearsal, ($settings | ConvertTo-Json), $utf8)
         & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Minutes 60 -Reason $reason | Out-Null
-        Say "phase $phase"
-        $text = Invoke-Command -Session $session -ScriptBlock {
-            param($dir, $command, $elevated, $timeout)
-            $ErrorActionPreference = 'Continue'
-            Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-            if ($elevated) { & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$command; exit `$LASTEXITCODE" 2>&1 | Out-String -Width 400 }
-            else { try { & (Join-Path $dir 'Register-InteractiveTask.ps1') -Script $command -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" } }
-        } -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($phase -eq 'Prepare'), $PhaseTimeoutSeconds 2>&1 | Out-String -Width 400
-        [System.IO.File]::WriteAllText((Join-Path $runDir "$phase.out.txt"), $text)
-        Copy-Item -Path "$GuestDir\results\*" -Destination $runDir -FromSession $session -Recurse -Force -ErrorAction SilentlyContinue
-        $record = Join-Path $runDir "$phase.json"
-        if (-not (Test-Path -LiteralPath $record)) { $done += [pscustomobject]@{ Phase = $phase; Ok = $false; Checks = @([pscustomobject]@{ what = 'the phase wrote its record'; ok = $false; seen = "$phase.out.txt" }) } }
-        else { $r = [System.IO.File]::ReadAllText($record) | ConvertFrom-Json; $done += [pscustomobject]@{ Phase = $phase; Ok = [bool]$r.ok; Checks = @($r.checks) } }
-        foreach ($c in @($done[-1].Checks | Where-Object { -not $_.ok })) { Say "  FAIL $($c.what) - $($c.seen)" }
-        # Without the ground prepared nothing after it means anything; past that, every phase says what it finds.
-        if ($phase -eq 'Prepare' -and -not $done[-1].Ok) { throw 'the guest could not be prepared' }
+        if ($null -ne $session) { Remove-PSSession $session -ErrorAction SilentlyContinue; $session = $null }
+        [void](Restore-TestbedCheckpoint -Name $guest -Checkpoint $checkpoint -Start)
+        Say "case ${case}: restored $checkpoint and running"
+        $deadline = (Get-Date).AddMinutes(3)
+        while ($null -eq $session) {
+            try { $session = New-PSSession -VMName $guest -Credential $credential -ErrorAction Stop }
+            catch { if ((Get-Date) -gt $deadline) { throw "PowerShell Direct did not answer within 3 minutes: $($_.Exception.Message)" }; Start-Sleep -Seconds 3 }
+        }
+        Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force -Path (Join-Path $d 'results') | Out-Null } -ArgumentList $GuestDir
+        $toStage = @($files) + $rehearsal
+        if ($withApps) { $toStage += $apps }
+        foreach ($f in $toStage) { Copy-Item -LiteralPath $f -Destination (Join-Path $GuestDir (Split-Path -Leaf $f)) -ToSession $session -Force }
+        Say "staged $($toStage.Count) files"
+
+        foreach ($phase in $AllCases[$case].Phases) {
+            & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Minutes 60 -Reason $reason | Out-Null
+            Say "phase $phase"
+            $timeout = $PhaseTimeoutSeconds
+            if ($phase -eq 'UpdateStalls') { $timeout += $pin.LimitSeconds }
+            $text = Invoke-Command -Session $session -ScriptBlock {
+                param($dir, $command, $elevated, $timeout)
+                $ErrorActionPreference = 'Continue'
+                Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+                if ($elevated) { & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$command; exit `$LASTEXITCODE" 2>&1 | Out-String -Width 400 }
+                else { try { & (Join-Path $dir 'Register-InteractiveTask.ps1') -Script $command -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" } }
+            } -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($phase -eq 'Prepare'), $timeout 2>&1 | Out-String -Width 400
+            [System.IO.File]::WriteAllText((Join-Path $caseDir "$phase.out.txt"), $text)
+            Copy-Item -Path "$GuestDir\results\*" -Destination $caseDir -FromSession $session -Recurse -Force -ErrorAction SilentlyContinue
+            $record = Join-Path $caseDir "$phase.json"
+            if (-not (Test-Path -LiteralPath $record)) { $done += [pscustomobject]@{ Phase = "$case, $phase"; Ok = $false; Checks = @([pscustomobject]@{ what = 'the phase wrote its record'; ok = $false; seen = "$phase.out.txt" }) } }
+            else { $r = [System.IO.File]::ReadAllText($record) | ConvertFrom-Json; $done += [pscustomobject]@{ Phase = "$case, $phase"; Ok = [bool]$r.ok; Checks = @($r.checks) } }
+            foreach ($c in @($done[-1].Checks | Where-Object { -not $_.ok })) { Say "  FAIL $($c.what) - $($c.seen)" }
+            # Without the ground prepared nothing after it means anything; past that, every phase says what it finds.
+            if ($phase -eq 'Prepare' -and -not $done[-1].Ok) { throw 'the guest could not be prepared' }
+        }
+        Say "case $case done"
     }
-    if (@($done | Where-Object { -not $_.Ok }).Count -eq 0) { $verdict = 'PASS' } else { $verdict = 'FAIL'; $why = (@($done | Where-Object { -not $_.Ok } | ForEach-Object { $_.Phase }) -join ', ') + ' did not hold' }
+    if (@($done | Where-Object { -not $_.Ok }).Count -eq 0) { $verdict = 'PASS' } else { $verdict = 'FAIL'; $why = (@($done | Where-Object { -not $_.Ok } | ForEach-Object { $_.Phase }) -join '; ') + ' did not hold' }
 }
 catch { $why = $_.Exception.Message; Say "STOPPED: $why" }
 finally {
@@ -354,7 +432,7 @@ finally {
     }
     if ($guest) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Release -Reason $reason | Out-Null; Say "released the lease on $guest" }
 }
-$summary = @("$verdict - an installed $released updating itself to $version on ${guest}, $(Get-Date -Format 'yyyy-MM-dd HH:mm')$(if ($why) { " - $why" })", "candidate sha256 $candidateSha")
+$summary = @("$verdict - an installed $released updating itself to $version on ${guest}, $(if ($apps.Count) { "Claude Code and Codex there, the released version registered in Claude Code: $claudeCode" } else { 'no AI app there' }), $(Get-Date -Format 'yyyy-MM-dd HH:mm')$(if ($why) { " - $why" })", "candidate sha256 $candidateSha")
 foreach ($d in $done) { $summary += "$($d.Phase)"; foreach ($c in $d.Checks) { $summary += "  $(if ($c.ok) { 'ok  ' } else { 'FAIL' }) $($c.what) - $($c.seen)" } }
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $summary)
 Say "VERDICT: $verdict$(if ($why) { " - $why" }) - $(Join-Path $runDir 'summary.txt')"
