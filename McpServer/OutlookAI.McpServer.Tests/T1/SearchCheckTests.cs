@@ -560,14 +560,17 @@ public sealed class SearchCheckTests
 
     /// <summary>
     /// As on a real PC (2026-12-28): one mailbox is an account of its own and, listed first and by another name, a shared
-    /// mailbox of another account. The index holds it in both places, and under the shared name 59 mails where Outlook
-    /// has 3: 48 filed under no folder, and the rest in folders that are gone, but for two.
+    /// mailbox of another account. Outlook gives the two entries one StoreID and top folders of one provider. The index
+    /// holds the mailbox in both places, and under the shared name 59 mails where Outlook has 3: 48 filed under no folder,
+    /// and the rest in folders that are gone, but for three.
     /// </summary>
     private static MailService ListedTwice(bool ownPlaceInTheIndex, WindowsSearchReading windows)
     {
+        string top = TestFolders.RootEntryId("info");
         ComStoreDetail[] stores =
         {
-            new("Info", "AA80", 1, false), new(Mail, "AA10", 0, true), new("info@example.com", "AA80", 4, true),
+            new("Info", "AA80", 1, false, rootFolderEntryId: top), new(Mail, "AA10", 0, true),
+            new("info@example.com", "AA80", 4, true, rootFolderEntryId: top),
         };
         Dictionary<string, StandInFolder[]> folders = new()
         {

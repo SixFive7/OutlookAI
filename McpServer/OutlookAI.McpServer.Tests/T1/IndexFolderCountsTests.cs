@@ -45,6 +45,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void TheStatement_CountsMessagesPerFolder_WithTheGroupingColumnInTheSelect()
     {
         Assert.Equal(
@@ -63,6 +64,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void OneStatementServesEveryStore_WhenEachHasItsOwnName()
     {
         StoreScopeInfo alice = Store("alice@example.com", "1a"), archive = Store("Archive", "2b");
@@ -85,6 +87,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void TwoIndexStoresOfOneName_AreCountedApart_ByTheScopeThatCarriesTheirHash()
     {
         // A rebuilt data file's old copy beside the live one: the same folder paths under both.
@@ -121,6 +124,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void MoreFoldersThanWereRead_IsSaid()
     {
         StoreScopeInfo a = Store("a", "1");
@@ -142,6 +146,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void OnlyTheCountPerFolder_GoesThroughTheCountingClient()
     {
         // System.Data.OleDb cannot read a GROUP ON answer, so production counts through ADODB and asks the rest as before.
@@ -157,6 +162,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AnAnswerWithoutACount_IsRefused()
     {
         StubIndexClient client = new(Array.Empty<string>(), new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc))

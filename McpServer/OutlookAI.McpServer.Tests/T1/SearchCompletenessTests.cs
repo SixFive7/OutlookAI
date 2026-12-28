@@ -75,16 +75,19 @@ public sealed class SearchCompletenessTests
         Assert.Equal(TimeSpan.FromSeconds(30), Look(5, 3, true, 30));
         Assert.Equal(TimeSpan.FromSeconds(30), watch.StoodFor("INBOX", 5, 3, true, Start.AddSeconds(30)));
 
-        // Either number moving, work for Windows Search and equal numbers each start it again.
+        // Either number moving and equal numbers each start it again.
         Assert.Equal(TimeSpan.Zero, Look(6, 3, true, 40));
         Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 50));
-        Assert.Equal(TimeSpan.Zero, Look(6, 4, false, 60));
-        Assert.Equal(TimeSpan.FromSeconds(10), Look(6, 4, true, 70));
-        Assert.Equal(TimeSpan.Zero, Look(6, 6, true, 80));
+        Assert.Equal(TimeSpan.Zero, Look(6, 6, true, 60));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 70));
+
+        // So does work for Windows Search, and the time then counts from the first look that finds it idle.
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, false, 80));
         Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 90));
+        Assert.Equal(TimeSpan.FromSeconds(10), Look(6, 4, true, 100));
 
         // Another folder is another clock.
-        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(95)));
+        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(105)));
     }
 
     [Fact]

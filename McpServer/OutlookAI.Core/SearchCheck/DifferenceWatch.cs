@@ -25,8 +25,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// How long this folder's numbers have been what they are now, over the looks this server took; zero at the first
-        /// look, after a change of either number, and whenever Windows Search has work. <paramref name="nowUtc"/> comes
-        /// from a clock that never goes back.
+        /// look, after a change of either number, whenever Windows Search has work, and at the first look that finds it idle
+        /// again: it can finish between the index's count and the look at its state, and that count is then an old one.
+        /// <paramref name="nowUtc"/> comes from a clock that never goes back.
         /// </summary>
         public TimeSpan StoodFor(string folder, long inOutlook, long inIndex, bool windowsIdle, DateTime nowUtc)
         {
@@ -37,13 +38,13 @@ namespace OutlookAI.Core.SearchCheck
 
             lock (_lock)
             {
-                if (inOutlook == inIndex)
+                if (inOutlook == inIndex || !windowsIdle)
                 {
                     _standing.Remove(folder);
                     return TimeSpan.Zero;
                 }
 
-                if (!windowsIdle || !_standing.TryGetValue(folder, out Standing? seen) || seen.InOutlook != inOutlook || seen.InIndex != inIndex)
+                if (!_standing.TryGetValue(folder, out Standing? seen) || seen.InOutlook != inOutlook || seen.InIndex != inIndex)
                 {
                     _standing[folder] = new Standing(inOutlook, inIndex, nowUtc);
                     return TimeSpan.Zero;
