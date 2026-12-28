@@ -7018,8 +7018,14 @@ that a signature's mark below the start of the quoted mail is never the draft's 
 therefore guards against a case Outlook did not make; what it does repair is a signature a person moved down there. A
 default signature for replies, set while Outlook ran, did not go into a reply that Outlook then made in its window.
 
-**Not measured:** an Exchange account; rich-text mail and mail signed in Outlook on Office LTSC 2021; and what an edit
-that changes no text (a picture alone) looks like to the product's own look at the draft, which cannot see one.
+**The whole class on the release's tree, on both Office versions.** `20261228-124445-indexed-743035226a09`
+(`OutlookAI-Indexed`, Office LTSC 2024) and `20261228-124456-unindexed-743035226a09` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`), both PASS without the add-in, 220 of 220 mails right on each. Office LTSC 2021 gave the same numbers
+in every row: Outlook dropped the senders' marks there too, 10 of 10, and the same rich-text mails left with a
+`winmail.dat`, made by hand or by the product.
+
+**Not measured:** an Exchange account; and what an edit that changes no text (a picture alone) looks like to the
+product's own look at the draft, which cannot see one.
 
 ## 5. Which tests are in which bucket, and how to find out
 
