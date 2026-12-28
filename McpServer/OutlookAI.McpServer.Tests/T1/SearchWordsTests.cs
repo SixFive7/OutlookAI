@@ -199,6 +199,95 @@ public sealed class SearchWordsTests
         Assert.Equal(Labels(box), Found(mail => FreshMerge.MatchesWords(mail, words, SearchIn.SubjectOnly)));
     }
 
+    /// <summary>
+    /// The mails of the second measurement (<c>guest-q8-language-numbers.txt</c>): numbers, dates, names and letters, some
+    /// beside a mail that holds only the pieces.
+    /// </summary>
+    private static readonly IReadOnlyList<ComMailBrief> MarkedMails = new[]
+    {
+        Mail("amount", "in total 1.234,56 now"),
+        Mail("amountpieces", "first 1 then 234 then 56"),
+        Mail("rate", "a rate of 3.5 points"),
+        Mail("ratecomma", "a rate of 3,5 points"),
+        Mail("ratepieces", "3 and 5"),
+        Mail("host", "host 192.0.2.10 is up"),
+        Mail("version", "build v1.2.3 is out"),
+        Mail("date", "on 28-12-2026 we met"),
+        Mail("datepieces", "28 people, 12 rooms, year 2026"),
+        Mail("dateiso", "on 2026-12-28 we met"),
+        Mail("dateslash", "on 28/12/2026 we met"),
+        Mail("datepoints", "am 28.12.2026"),
+        Mail("datepointspieces", "28 Leute, 12 R\u00E4ume, 2026"),
+        Mail("time", "at 12:30 sharp"),
+        Mail("timepieces", "12 chairs, 30 tables"),
+        Mail("phone", "call +31 20 1234567"),
+        Mail("phonepoints", "Tel 020.123.4567"),
+        Mail("name", "then O'Brien called"),
+        Mail("namejoined", "then OBrien called"),
+        Mail("namecurly", "then O\u2019Brien called"),
+        Mail("percent", "about 45% less"),
+        Mail("euro", "it costs \u20AC50 now"),
+        Mail("order", "order 4711-0815 left"),
+        Mail("orderpieces", "4711 left and 0815 stayed"),
+        Mail("tag", "a #hashtag here"),
+        Mail("street", "Hauptstra\u00DFe 5"),
+        Mail("hindi", "\u0939\u093F\u0928\u094D\u0926\u0940 \u092D\u093E\u0937\u093E"),
+        Mail("underscored", "code part_number"),
+        Mail("yearly", "annually reported"),
+        Mail("warning", subject: "\u26A0\uFE0F Server down"),
+    };
+
+    [Theory]
+    [InlineData("1.234,56", "amount")]
+    [InlineData("1.234", "amount")]
+    [InlineData("234", "amountpieces")]
+    [InlineData("3.5", "rate")]
+    [InlineData("28-12-2026", "date dateiso datepieces datepoints datepointspieces dateslash")]
+    [InlineData("28.12.2026", "date dateiso datepieces datepoints datepointspieces dateslash")] // The box's list with an English or a Dutch keyboard.
+    [InlineData("\"28-12-2026\"", "date datepoints dateslash")]
+    [InlineData("12:30", "timepieces")]
+    [InlineData("OBrien", "name namejoined")]
+    [InlineData("45%", "percent phonepoints")]
+    [InlineData("4711-0815", "order orderpieces")]
+    [InlineData("\"4711-0815\"", "order")]
+    [InlineData("#hashtag", "tag")]
+    [InlineData("\u26A0\uFE0F Server down", "warning")]
+    [InlineData("Hauptstrasse", "street")]
+    [InlineData("Hauptstra\u00DFe", "street")]
+    [InlineData("\"\u0939\u093F\u0928\u094D\u0926\u0940 \u092D\u093E\u0937\u093E\"", "hindi")]
+    [InlineData("number", "underscored")]
+    [InlineData("\"annual rep*\"", "yearly")]
+    public void NumbersNamesAndLetters_FindAtLeastWhatTheBoxShowed(string query, string box)
+    {
+        Assert.Empty(Labels(box).Except(FoundAmong(MarkedMails, query)));
+    }
+
+    [Theory]
+    [InlineData("3,5", "ratecomma")]
+    [InlineData("192.0.2.10", "host")]
+    [InlineData("192.0", "host")]
+    [InlineData("v1.2.3", "version")]
+    [InlineData("12:30", "time")]
+    [InlineData("+31 20 1234567", "phone")]
+    [InlineData("020.123.4567", "phonepoints")]
+    [InlineData("O'Brien", "name namejoined namecurly")]
+    [InlineData("O\u2019Brien", "name namejoined namecurly")]
+    [InlineData("\u20AC50", "euro")]
+    [InlineData("50", "euro")]
+    public void WhatAMailHoldsAsTyped_IsFound_AlsoWhereTheBoxMissesIt(string query, string mails)
+    {
+        Assert.Empty(Labels(mails).Except(FoundAmong(MarkedMails, query)));
+    }
+
+    [Theory]
+    [InlineData("1.234,56", "amount")]
+    [InlineData("3.5", "rate")]
+    [InlineData("\u201Cannual report\u201D", None)]
+    public void AnAmountAndAClosedPhrase_FindNoMore(string query, string mails)
+    {
+        Assert.Equal(Labels(mails), FoundAmong(MarkedMails, query));
+    }
+
     // ------------------------------------------------------------ what the index is asked for
 
     [Theory]
@@ -215,6 +304,11 @@ public sealed class SearchWordsTests
     [InlineData("\"  annual   report \"", "annual report", null)]
     [InlineData("\"report.pdf\"", "report pdf", "report.pdf")]
     [InlineData("\"year-end rep*\"", "year end rep*", "year-end rep*")]
+    [InlineData("\u201Cannual report\u201D", "annual report", null)]
+    [InlineData("\u201Eannual report\u201C", "annual report", null)]
+    [InlineData("28.12.2026", "28*|12*|2026*", "28.12.2026*")]
+    [InlineData("1.234,56", "1.234,56*", null)]
+    [InlineData("\u20AC3,50", "3,50*", null)]
     public void OneWord_GivesItsPiecesOrTheWholeAsTyped(string typed, string allOf, string? inOnePiece)
     {
         SearchWord word = Assert.Single(SearchWords.Parse(typed, "query")!.Words);
@@ -239,6 +333,15 @@ public sealed class SearchWordsTests
     [InlineData("\"annual report\"2026", "annual report|2026")]
     [InlineData("invoice \"april", "invoice|april")] // A quote nobody closed.
     [InlineData("invoice\u00A0april", "invoice|april")] // A space that does not break.
+    [InlineData("\u26A0\uFE0F Server down", "Server|down")] // An emoji, whose second character is a mark on the first.
+    [InlineData("invoice \u2764\uFE0F", "invoice")]
+    [InlineData("\u26A0\uFE0Finvoice", "invoice")]
+    [InlineData("1\uFE0F\u20E3 step", "1|step")] // The 1 in a box.
+    [InlineData("invoice \u0301", "invoice")] // An accent on nothing.
+    [InlineData("invoice _\u0301", "invoice")]
+    [InlineData("re\u0301sume\u0301", "re\u0301sume\u0301")] // An accent on its letter is part of the word.
+    [InlineData("\u0939\u093F\u0928\u094D\u0926\u0940", "\u0939\u093F\u0928\u094D\u0926\u0940")] // So is a vowel sign of Hindi.
+    [InlineData("\uD842\uDFB7\u91CE", "\uD842\uDFB7\u91CE")] // A letter of two characters.
     public void ATextIsReadWordByWord(string typed, string words)
     {
         Assert.Equal(words.Split('|'), SearchWords.Parse(typed, "query")!.Words.Select(word => string.Join(" ", word.Pieces)));
@@ -251,7 +354,24 @@ public sealed class SearchWordsTests
     [InlineData("28-12-2026", "28|12|2026")]
     [InlineData("12:30", "12|30")]
     [InlineData("v1.2", "v1|2")]
-    public void AnAmountStaysWhole_AndADateIsCut(string typed, string pieces)
+    [InlineData("3.5", "3.5")]
+    [InlineData("0,75", "0,75")]
+    [InlineData("1.234", "1.234")]
+    [InlineData("1234.56", "1234.56")]
+    [InlineData("1,234,567.89", "1,234,567.89")]
+    [InlineData("1.234.567.890", "1.234.567.890")]
+    [InlineData("28.12.2026", "28|12|2026")]
+    [InlineData("192.0.2.10", "192|0|2|10")]
+    [InlineData("192.168.100.200", "192|168|100|200")]
+    [InlineData("1.2.3", "1|2|3")]
+    [InlineData("1.2.x", "1|2|x")]
+    [InlineData("020.123.4567", "020|123|4567")]
+    [InlineData("020.1234567", "020|1234567")]
+    [InlineData("0.123.456", "0|123|456")]
+    [InlineData("10,20,30", "10|20|30")]
+    [InlineData("1,23,456", "1|23|456")]
+    [InlineData("1.234,567.890", "1|234|567|890")]
+    public void AnAmountStaysWhole_AndEveryOtherNumberIsCut(string typed, string pieces)
     {
         Assert.Equal(pieces.Split('|'), Assert.Single(SearchWords.Parse(typed, "query")!.Words).Pieces);
     }
@@ -264,6 +384,11 @@ public sealed class SearchWordsTests
     [InlineData("(invoice OR receipt)", "'OR'")]
     [InlineData("invoice -receipt", "'-receipt'")]
     [InlineData("invoice -\"annual report\"", "minus")]
+    [InlineData("Rechnung ODER Quittung", "'ODER'")]
+    [InlineData("Rechnung NICHT Quittung", "'NICHT'")]
+    [InlineData("invoice | receipt", "'|'")]
+    [InlineData("invoice || receipt", "'||'")]
+    [InlineData("invoice|receipt", "'invoice|receipt'")]
     public void AnOperator_IsRefused_WithWhatToDoInstead(string typed, string named)
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse(typed, "query"));
@@ -285,6 +410,34 @@ public sealed class SearchWordsTests
     }
 
     [Theory]
+    [InlineData("from:alice", "the parameter from")]
+    [InlineData("van:alice", "the parameter from")]
+    [InlineData("Von:alice", "the parameter from")]
+    [InlineData("aan:alice", "the parameter to")]
+    [InlineData("date:today", "after and before")]
+    [InlineData("older_than:7d", "after and before")]
+    [InlineData("read:no", "unread_only")]
+    [InlineData("isread:no", "unread_only")]
+    [InlineData("hasattachments:yes", "has_attachments")]
+    [InlineData("attachment:report.pdf", "file's name as a word")]
+    [InlineData("filename:report.pdf", "file's name as a word")]
+    [InlineData("category:travel", "category's name as a word")]
+    [InlineData("kind:email", "leave it out")]
+    [InlineData("importance:high", "leave it out")]
+    [InlineData("size:>1MB", "leave it out")]
+    [InlineData("messagesize:large", "leave it out")]
+    [InlineData("hasflag:true", "leave it out")]
+    [InlineData("followupflag:follow", "leave it out")]
+    [InlineData("due:today", "leave it out")]
+    public void AFieldName_IsRefused_WithWhatToDoInstead(string typed, string instead)
+    {
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse("invoice " + typed, "query"));
+        Assert.Contains("'" + typed + "' names a field", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(instead, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("double quotes", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("invoice or receipt")]
     [InlineData("\"invoice OR receipt\"")]
     [InlineData("\"-receipt\"")]
@@ -293,6 +446,13 @@ public sealed class SearchWordsTests
     [InlineData("year-end")]
     [InlineData("Re: from alice")]
     [InlineData("https://example.com/from:alice")]
+    [InlineData("Betreff: Rechnung")]
+    [InlineData("Fwd: AW: invoice")]
+    [InlineData("12:30")]
+    [InlineData("mailto:alice@example.com")]
+    [InlineData("oder nicht")]
+    [InlineData("\"invoice | receipt\"")]
+    [InlineData("\u201Cfrom:alice\u201D")]
     public void OrdinaryTextThatLooksLikeOne_IsNotRefused(string typed)
     {
         Assert.NotNull(SearchWords.Parse(typed, "query"));
@@ -304,6 +464,10 @@ public sealed class SearchWordsTests
     [InlineData("AND")]
     [InlineData("___")]
     [InlineData("\"")]
+    [InlineData("\u2764\uFE0F")]
+    [InlineData("\u0301")]
+    [InlineData("_\u0301")]
+    [InlineData("\"\u2764\uFE0F\"")]
     public void ATextWithNothingToSearchFor_IsRefused(string typed)
     {
         Assert.Contains("nothing to search for", Assert.Throws<ArgumentException>(() => SearchWords.Parse(typed, "query")).Message, StringComparison.Ordinal);
@@ -329,6 +493,16 @@ public sealed class SearchWordsTests
     [InlineData("Ze\u0301bra", "ZEBRA")]
     [InlineData("ÅNGSTRÖM", "ANGSTROM")]
     [InlineData("日本語", "日本語")]
+    [InlineData("Stra\u00DFe", "STRASSE")]
+    [InlineData("Sm\u00F8rrebr\u00F8d", "SMORREBROD")]
+    [InlineData("\u0141\u00F3d\u017A", "LODZ")]
+    [InlineData("\u00C6r\u00F8", "AERO")]
+    [InlineData("\u0153uvre", "OEUVRE")]
+    [InlineData("\uFB01nal", "FINAL")] // One sign for f and i.
+    [InlineData("\uFF21\uFF11", "A1")] // Full-width.
+    [InlineData("\uD55C\uAE00", "\uD55C\uAE00")] // A Korean syllable stays one.
+    [InlineData("\u2122 \u00BD", "\u2122 \u00BD")] // A sign is not a letter.
+    [InlineData("\u26A0\uFE0F", "\u26A0")]
     [InlineData("\uD83D", "\uD83D")] // Half a character, where a long body was cut.
     [InlineData(null, "")]
     public void TextIsComparedWithoutCapitalsAndAccents(string? text, string folded)
@@ -349,6 +523,16 @@ public sealed class SearchWordsTests
     [InlineData("zebrafinch_part", "zebrafinch and part", false)]
     [InlineData("email", "an e-mail", true)]
     [InlineData("28122026", "28-12-2026", false)]
+    [InlineData("zebrafinch", "a zebra\u00ADfinch", true)] // A hyphen that shows at the end of a line only.
+    [InlineData("\"annual rep*\"", "annually reported", true)] // The star opens every word, as in the box.
+    [InlineData("\"annual report\"", "annually report", false)]
+    [InlineData("\"annual rep*\"", "biannually reported", false)]
+    [InlineData("\"annual rep*\"", "annually we reported", false)]
+    [InlineData("strasse", "Hauptstra\u00DFe", false)] // Not the beginning of a word.
+    [InlineData("resume", "my r\u00E9sum\u00E9", true)]
+    [InlineData("re\u0301sume\u0301", "my r\u00E9sum\u00E9", true)]
+    [InlineData("\u0928", "\u0939\u093F\u0928\u094D\u0926\u0940", false)] // Inside a word of Hindi, behind a vowel sign.
+    [InlineData("\u91CE", "\uD842\uDFB7\u91CE\u5BB6", true)]
     public void AFieldHoldsAWordOrAPhrase(string typed, string field, bool expected)
     {
         Assert.Equal(expected, SearchWords.Parse(typed, "query")!.MatchedBy(new[] { SearchWords.Fold(field) }));
@@ -368,6 +552,13 @@ public sealed class SearchWordsTests
     private static IEnumerable<string> Found(Func<ComMailBrief, bool> matches)
     {
         return Mails.Where(matches).Select(mail => mail.EntryId).OrderBy(label => label, StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<string> FoundAmong(IReadOnlyList<ComMailBrief> mails, string query)
+    {
+        SearchWords? words = SearchWords.Parse(query, "query");
+        return mails.Where(mail => FreshMerge.MatchesWords(mail, words, SearchIn.Everywhere)).Select(mail => mail.EntryId)
+            .OrderBy(label => label, StringComparer.Ordinal);
     }
 
     /// <summary>One of the guest's mails: its label is its id, and what is not given holds none of the words.</summary>
