@@ -119,6 +119,11 @@
   past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
   `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
 
+- [ ] **Two leftovers of our live tests still stand in the test account, and no sweep took them away.** Seen read-only on
+  2026-12-28: one tagged mail in its Outbox, made on 2026-11-18 at 03:35, and an empty folder `OutlookAI-McpTest-Folder-Nested`
+  in its Deleted Items. Every live run has to end with nothing tagged left. With the next run on the Exchange VM: find out why
+  the sweep and the check after it miss an Outbox item that old and a folder inside Deleted Items, fix that with a test, and let
+  the tested sweep remove both.
 - [ ] **The notices are held to the payload by a file's place, not by its version.** Found by stream S
   while landing the licence files (2026-12-21). `Get-UnnoticedPayloadFiles` in
   `Testbed/host/Publish-AddInPayload.ps1` refuses a program file of another maker that
