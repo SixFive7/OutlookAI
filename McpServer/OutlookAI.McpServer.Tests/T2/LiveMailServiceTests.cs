@@ -42,7 +42,7 @@ public sealed class LiveMailServiceTests
     /// test guest, none Exchange - is tied to its index store by its OWN name AND its hash, and a
     /// search scoped to it reaches that index store and comes back with its mail under its own
     /// name. Read-only: health and index-only searches. A store the rule could not tie would read
-    /// <c>none</c> here and <c>storeNotIndexed</c> in its search - which is what a root-folder name
+    /// <c>none</c> here and have its search refused - which is what a root-folder name
     /// that differs from the index's spelling would do, the one input this rule adds that no
     /// earlier guest run read.
     /// </summary>
@@ -69,16 +69,14 @@ public sealed class LiveMailServiceTests
             Assert.False(string.IsNullOrEmpty(row.IndexStore));
             Assert.True(row.InLocalIndex);
 
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
                 IncludeAttachmentHits = false,
                 Top = 3,
             });
-            _output.WriteLine("indexed store #" + i + ": scoped search hits=" + outcome.Hits.Count
-                + " storeNotIndexed=" + outcome.Index?.StoreNotIndexed);
-            Assert.NotEqual(true, outcome.Index?.StoreNotIndexed);
+            _output.WriteLine("indexed store #" + i + ": scoped search hits=" + outcome.Hits.Count);
             Assert.NotEmpty(outcome.Hits);
             Assert.All(outcome.Hits, h => Assert.Equal(store, h.Store, ignoreCase: true));
         }
@@ -94,7 +92,7 @@ public sealed class LiveMailServiceTests
         List<HitSummary> hits = new();
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -108,7 +106,7 @@ public sealed class LiveMailServiceTests
         hits = hits.Take(10).ToList();
         if (hits.Count < 10)
         {
-            SearchOutcome extra = Service.Search(new SearchRequest
+            SearchOutcome extra = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, Indexed[0]),
@@ -172,7 +170,7 @@ public sealed class LiveMailServiceTests
         ReadOutcome? full = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -255,7 +253,7 @@ public sealed class LiveMailServiceTests
             List<HitSummary> candidates;
             try
             {
-                candidates = Service.Search(new SearchRequest
+                candidates = Service.SearchWhenReady(new SearchRequest
                 {
                     IndexOnly = true,
                     StoreId = LiveIds.StoreId(Service, store),
@@ -270,7 +268,7 @@ public sealed class LiveMailServiceTests
                 // ORDER BY System.Size unsupported would surface here - fall back to a
                 // date-ordered pull filtered by size.
                 _output.WriteLine($"size ordering failed ({ex.GetType().Name}); falling back to client-side size filter");
-                candidates = Service.Search(new SearchRequest
+                candidates = Service.SearchWhenReady(new SearchRequest
                 {
                     IndexOnly = true,
                     StoreId = LiveIds.StoreId(Service, store),
@@ -313,7 +311,7 @@ public sealed class LiveMailServiceTests
         HitSummary? attachmentHit = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 Query = _fixture.Settings.ProbeTerm,
@@ -463,7 +461,7 @@ public sealed class LiveMailServiceTests
         List<HitSummary> candidates = new();
         foreach (string store in Indexed)
         {
-            candidates.AddRange(Service.Search(new SearchRequest
+            candidates.AddRange(Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -483,7 +481,7 @@ public sealed class LiveMailServiceTests
         ThreadOutcome? byHit = null;
         foreach (HitSummary candidate in candidates.Take(5))
         {
-            byHit = Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId);
+            byHit = LiveSearches.WhenReady(() => Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId), Thread.Sleep);
             _output.WriteLine($"thread(hit) source={byHit.Source} members={byHit.Hits.Count} walked={byHit.Live!.MembersWalked} notWhole={byHit.Live.Error} ms={byHit.ElapsedMs}");
             if (byHit.Live.Performed)
             {

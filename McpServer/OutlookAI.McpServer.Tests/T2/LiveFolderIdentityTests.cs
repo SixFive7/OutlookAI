@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -565,20 +566,15 @@ public sealed class LiveFolderIdentityTests
             Assert.Equal(child.FolderId, moved.ToFolderId);
             Assert.Equal(child.Folder, moved.ToFolder);
 
-            SearchOutcome before = SearchFolder(child.FolderId, subject);
-            Assert.Contains(before.Hits, h => h.Subject == subject);
-            Assert.Equal(child.FolderId, before.Scope!.FolderId);
-            _output.WriteLine("search by folder_id before the rename: found via " + before.Scope.FolderFoundVia + ", folder '" + before.Scope.Folder + "'");
+            AssertSearchedById(child.FolderId, subject, "before the rename");
 
             string childEntryId = DecodedEntryId(child.FolderId);
             TestFolderChange change = LiveOutlookTestMailer.RenameTestFolder(Hub, childEntryId, renamed);
             Assert.True(FolderEntryIdLayout.SameBytes(change.EntryIdAfter ?? childEntryId, childEntryId), "a rename changed the folder's id");
-            SearchOutcome after = SearchFolder(child.FolderId, subject);
-            Assert.Contains(after.Hits, h => h.Subject == subject);
+            AssertSearchedById(child.FolderId, subject, "after the rename");
             FolderCandidateView afterRename = Assert.Single(Service.FindFolder(renamed, hubId).Candidates, c => c.Match == "exact");
             Assert.Equal(child.FolderId, afterRename.FolderId);
-            _output.WriteLine("after the rename: the same ID found the mail via " + after.Scope!.FolderFoundVia
-                + " and find_folder shows it as '" + afterRename.Folder + "'");
+            _output.WriteLine("after the rename find_folder shows it as '" + afterRename.Folder + "'");
         }
         finally
         {
@@ -591,12 +587,12 @@ public sealed class LiveFolderIdentityTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "MailAccount")]
-    public void AFolderId_IsSearchedThroughTheIndexAlone_WithNoOutlookCall()
+    public void AFolderId_IsFoundThroughItsOwnIndexRow_AndWithoutOutlookTheSearchIsRefused()
     {
-        // Q132 (i), "searching one folder while Outlook is closed", proven with the product's own search and
-        // the machine's real index, while Outlook - for this one service - answers nothing: its gateway
-        // refuses every call. A local data file's folder is found by its own index row; an Exchange folder
-        // is refused, saying it needs Outlook (measured: the index keeps nothing its ID leads to).
+        // Q132 (i): a local data file's folder is found by its own index row, with no walk of Outlook's folders; an
+        // Exchange folder is asked of Outlook (measured: the index keeps nothing its ID leads to). The same decision had
+        // a folder searched while Outlook is closed. Since question 260 no search is: only Outlook can say how many mails
+        // the index should hold, so without it - for one service whose gateway refuses every call - the search is refused.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         List<string> entryIds = new();
         try
@@ -621,41 +617,15 @@ public sealed class LiveFolderIdentityTests
                 Top = 10,
                 SnippetChars = 0,
             };
+            SearchRefusedException refused = Assert.Throws<SearchRefusedException>(() => withoutOutlook.Search(request));
+            Assert.Equal("outlookDoesNotAnswer", refused.Refusal.Reason);
 
-            if (folder.FolderId[0] != OutlookIds.PstFolderKind)
-            {
-                ArgumentException refused = Assert.Throws<ArgumentException>(() => withoutOutlook.Search(request));
-                Assert.Contains("needs Outlook", refused.Message, StringComparison.Ordinal);
-                _output.WriteLine("an Exchange folder without Outlook: refused - " + refused.Message);
-                return;
-            }
-
-            Stopwatch waited = Stopwatch.StartNew();
-            SearchOutcome? outcome = null;
-            while (waited.Elapsed.TotalSeconds < IndexWaitSeconds)
-            {
-                try
-                {
-                    outcome = withoutOutlook.Search(request);
-                    if (outcome.Hits.Any(h => h.Subject == subject))
-                    {
-                        break;
-                    }
-                }
-                catch (ArgumentException ex) when (ex.Message.Contains("no row for the folder itself", StringComparison.Ordinal))
-                {
-                    // The index has not filed the new folder yet.
-                }
-
-                Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
-            }
-
-            Assert.True(outcome != null && outcome.Hits.Any(h => h.Subject == subject),
-                "the folder's mail was not found through the index alone within " + IndexWaitSeconds + " s");
-            Assert.Equal("index", outcome!.Scope!.FolderFoundVia);
+            // The first answer can come in the very call in which the index took the folder in; the second starts with it.
+            Assert.Contains(Service.SearchWhenReady(request).Hits, h => h.Subject == subject);
+            SearchOutcome outcome = Service.SearchWhenReady(request);
+            Assert.Contains(outcome.Hits, h => h.Subject == subject);
+            Assert.Equal(folder.FolderId[0] == OutlookIds.PstFolderKind ? "index" : "outlook", outcome.Scope!.FolderFoundVia);
             Assert.Equal(Prefix + "-FidIdx", outcome.Scope.Folder);
-            _output.WriteLine("MEASURED: a folder search with no Outlook call found the mail after " + waited.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)
-                + " s, through the folder's own index row (" + outcome.IndexElapsedMs + " ms in the index tier)");
         }
         finally
         {
@@ -665,16 +635,23 @@ public sealed class LiveFolderIdentityTests
         AssertHubClean();
     }
 
-    /// <summary>A search of one folder by its ID, through the full product (index and freshness sweep).</summary>
-    private SearchOutcome SearchFolder(string folderId, string subject)
+    /// <summary>
+    /// That a search of one folder by its ID, through the full product, finds the mail in it and names the folder. On the
+    /// guest without an index that search is refused, which is asserted instead.
+    /// </summary>
+    private void AssertSearchedById(string folderId, string subject, string when)
     {
-        return Service.Search(new SearchRequest
+        SearchRequest request = new() { Query = Marker, FolderId = folderId, Top = 10, SnippetChars = 0 };
+        if (!LiveSearches.IndexHoldsTheHub(_fixture.Settings))
         {
-            Query = Marker,
-            FolderId = folderId,
-            Top = 10,
-            SnippetChars = 0,
-        });
+            _output.WriteLine("search by folder_id " + when + ": refused, " + LiveSearches.AssertRefusedWithoutAnIndex(() => Service.Search(request), Hub).Reason);
+            return;
+        }
+
+        SearchOutcome outcome = Service.SearchWhenReady(request);
+        Assert.Contains(outcome.Hits, h => h.Subject == subject);
+        Assert.Equal(folderId, outcome.Scope!.FolderId);
+        _output.WriteLine("search by folder_id " + when + ": found via " + outcome.Scope.FolderFoundVia + ", folder '" + outcome.Scope.Folder + "'");
     }
 
     /// <summary>The entry id (hex) a folder ID carries.</summary>

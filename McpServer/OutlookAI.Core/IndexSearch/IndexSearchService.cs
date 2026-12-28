@@ -443,9 +443,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// True when the index holds at least one row for a folder scope (scope plus
-        /// optional folder-path equalities), ignoring every search filter. The non-silent
-        /// zero-row guard uses this to tell "this folder holds no match" apart from "this
-        /// folder path matched nothing in the index" (v3.MD constraint C7).
+        /// optional folder-path equalities), ignoring every search filter. It tells "this
+        /// folder holds no match" apart from "nothing stands at this address in the index".
         /// </summary>
         public bool FolderScopeHasAnyItem(string? scope, IReadOnlyList<string>? folderPaths, int? commandTimeoutSeconds = null)
         {

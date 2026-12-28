@@ -21,7 +21,7 @@ internal static class SweepResults
                 s.StoreDisplayName, s.FoldersSwept, s.FoldersSkipped, s.FoldersFailed, s.FoldersAbsent, s.RowsUnreadable, (idOf ?? IdOf)(s.StoreDisplayName),
                 Of(sweep.SweptFolders, s), Of(sweep.ItemCappedFolders, s), Of(sweep.ItemCappedFoldersUnsorted, s))).ToList(),
             sweep.RowsUnreadable, sweep.StoresUnnamed, sweep.ItemCappedFoldersUnsorted, sweep.BodiesTruncated, sweep.BodyBudgetExhausted,
-            sweep.SweepBudgetExpired, sweep.SortRefusedFolders, sweep.StoresUnopened, sweep.FoldersStoppedEarly);
+            sweep.SweepBudgetExpired, sweep.SortRefusedFolders, sweep.StoresUnopened, sweep.FoldersStoppedEarly, sweep.FoldersReadWhole);
     }
 
     private static List<string> Of(IReadOnlyList<string> folders, ComStoreSweepCounters store) =>

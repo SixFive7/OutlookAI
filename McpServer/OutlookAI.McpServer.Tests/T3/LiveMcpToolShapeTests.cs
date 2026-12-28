@@ -32,9 +32,9 @@ public sealed class LiveMcpToolShapeTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-        // --- search: hits with ids, staleness block, sweep diagnostics (D34: always
+        // --- search: hits with ids, sweep diagnostics (D34: always
         // fresh - no mode field on the wire in either direction).
-        JsonElement search = await client.CallToolAsync("search", new
+        JsonElement search = await client.CallWhenReadyAsync("search", new
         {
             query = _settings.ProbeTerm,
             top = 10,
@@ -48,7 +48,6 @@ public sealed class LiveMcpToolShapeTests
         Assert.Matches("^h[0-9]+$", hitId);
         Assert.False(string.IsNullOrEmpty(firstIndexHit.GetProperty("store").GetString()));
         Assert.True(search.GetProperty("indexElapsedMs").GetInt64() >= 0);
-        Assert.True(search.GetProperty("staleness").TryGetProperty("outlookRunning", out _));
         JsonElement sweep = search.GetProperty("sweep");
         Assert.True(sweep.GetProperty("performed").GetBoolean(), "gap sweep must run live");
         Assert.True(sweep.GetProperty("foldersSwept").GetInt32() >= 1);
@@ -71,14 +70,14 @@ public sealed class LiveMcpToolShapeTests
         object threadArgs = firstIndexHit.TryGetProperty("conversationId", out JsonElement conv)
             ? new { conversation_id = conv.GetString(), id = hitId, store_id = firstIndexHit.GetProperty("storeId").GetString() }
             : new { id = hitId };
-        JsonElement thread = await client.CallToolAsync("thread", threadArgs);
+        JsonElement thread = await client.CallWhenReadyAsync("thread", threadArgs);
         Assert.True(thread.GetProperty("hits").GetArrayLength() >= 1);
         string threadSource = thread.GetProperty("source").GetString()!;
         Assert.True(threadSource is "index" or "com");
         _output.WriteLine($"thread: source={threadSource} members={thread.GetProperty("hits").GetArrayLength()} ms={thread.GetProperty("elapsedMs").GetInt64()}");
 
         // --- save_attachment: find a mail with attachments, save the first one.
-        JsonElement withAttachments = await client.CallToolAsync("search", new
+        JsonElement withAttachments = await client.CallWhenReadyAsync("search", new
         {
             has_attachments = true,
             include_attachment_hits = false,

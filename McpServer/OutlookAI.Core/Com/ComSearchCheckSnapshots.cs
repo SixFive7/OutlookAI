@@ -115,8 +115,10 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public ComFolderCount(string path, string name, string? entryId, long? items, bool isMailFolder = true, bool isSyncIssues = false)
+        public ComFolderCount(
+            string path, string name, string? entryId, long? items, bool isMailFolder = true, bool isSyncIssues = false, bool isOutbox = false)
         {
+            IsOutbox = isOutbox;
             IsSyncIssues = isSyncIssues;
             IsMailFolder = isMailFolder;
             Path = path;
@@ -145,6 +147,9 @@ namespace OutlookAI.Core.Com
         /// and for every folder below it. Known only when a whole store was counted.
         /// </summary>
         public bool IsSyncIssues { get; }
+
+        /// <summary>True for the Outbox, whatever its name. Known only when a whole store was counted.</summary>
+        public bool IsOutbox { get; }
     }
 
     /// <summary>One page of a folder's own table (COM-free data).</summary>

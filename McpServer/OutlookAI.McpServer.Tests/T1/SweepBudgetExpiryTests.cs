@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -11,20 +8,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The freshness sweep runs out of time GRACEFULLY, and says so.
+/// The check of new mail runs out of time GRACEFULLY.
 /// <para>
 /// THE BEHAVIOUR THIS REPLACES, observed on the maintainer's real profile. The whole-profile
 /// sweep had no budget of its own - only the gateway deadline above it - so a sweep that ran
 /// long produced a <c>TimeoutException</c>, the supervisor concluded the COM host was wedged,
 /// killed and replaced it, and every folder the sweep HAD already covered was thrown away.
-/// A big mailbox therefore lost its freshness tier entirely rather than getting a partial
-/// one, and it cost a host restart and two strikes toward the breaker each time.
+/// It cost a host restart and two strikes toward the breaker each time.
 /// </para>
 /// <para>
-/// It now stops at the next store or folder boundary, returns what it covered, and reports
-/// the shortfall as a coverage gap. Two halves are pinned here: the BOUNDARY the COM walk stops on (pure, because
-/// the walk itself only exists over live folders), and the REPORTING chain from the COM
-/// result through the payload to the sentence an agent reads.
+/// It now stops at the next store or folder boundary and returns what it covered. Pinned here is the BOUNDARY the COM walk
+/// stops on (pure, because the walk itself only exists over live folders). What it did not come to is judged by the numbers of
+/// mails like any other folder: a search refuses where one is missing, and only there
+/// (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </para>
 /// </summary>
 public sealed class SweepBudgetExpiryTests
@@ -101,97 +97,14 @@ public sealed class SweepBudgetExpiryTests
             $"the sweep budget ({MailService.SweepBudgetMs} ms) must hold at least {MeasuredSweepHeadroomFactor}x the "
             + $"measured whole-profile sweep ({extrapolated} ms = {MeasuredProfileStores} stores x "
             + $"{MeasuredSweepPerStoreMs} ms). Below that the budget expires during ordinary use, which is not a bound - "
-            + "it is a coverage hole on every search, and before 2026-08-19 it was a killed COM host as well.");
+            + "it is new mail left unread on every search, and before 2026-08-19 it was a killed COM host as well.");
 
         // And the INNER budget - the one the walk actually stops on - still clears the
         // measurement itself with room, so an ordinary whole-profile sweep finishes rather
-        // than reporting partial coverage every time.
+        // than leaving folders unread every time.
         Assert.True(
             MailService.SweepWorkBudgetMs > extrapolated,
             $"the sweep's own soft budget ({MailService.SweepWorkBudgetMs} ms) must exceed the measured whole-profile "
-            + $"sweep ({extrapolated} ms), or every search reports a coverage gap");
-    }
-
-    [Fact]
-    public void AnExpiredSweepBudget_ReachesThePayloadAsAPartialAnswerRatherThanAFailure()
-    {
-        SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, ExpiredSweep(), store: null);
-
-        // The fact itself, on the block an agent reads.
-        Assert.True(info.SweepBudgetExpired);
-
-        // And the folders it DID cover are still reported - that is the whole point of
-        // stopping rather than failing.
-        Assert.Equal(6, info.FoldersSwept);
-
-        IReadOnlyList<string> gaps = FreshMerge.DescribeCoverageGaps(info)!;
-        Assert.Contains(FreshMerge.GapSweepBudget, gaps);
-
-        // Machine-readable pair, not just prose: an agent reading fields must be told the
-        // answer is partial.
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(info));
-
-        // A different hole from the subtree walk's own 2 s bound, because the remedies point
-        // in different directions.
-        Assert.DoesNotContain(FreshMerge.GapTimeBudget, gaps);
-    }
-
-    [Fact]
-    public void AStoreScopedRequest_IsStillToldTheSweepRanOutOfTime()
-    {
-        // Deliberately NOT attributed per store. The budget is spent across every store the
-        // sweep visited, and the stores it never reached are exactly the ones with no entry
-        // to attribute it to - so a store-scoped request served by a cached all-stores sweep
-        // would otherwise read its own zero coverage as "nothing was there" rather than as
-        // "we ran out of time before reaching you".
-        SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, ExpiredSweep(), store: new("unvisited-store"));
-
-        Assert.True(info.SweepBudgetExpired);
-        Assert.Equal(0, info.FoldersSwept);
-        Assert.Contains(FreshMerge.GapSweepBudget, FreshMerge.DescribeCoverageGaps(info)!);
-    }
-
-    [Fact]
-    public void TheAdviceQuotesTheBudgetThatActuallyStoppedIt_AndDoesNotSayTheHostFailed()
-    {
-        SweepInfo info = new SweepInfo
-        {
-            Performed = true,
-            FoldersSwept = 6,
-            SweepBudgetExpired = true,
-            CoverageGaps = new[] { FreshMerge.GapSweepBudget },
-        };
-
-        string line = Assert.Single(MailService.DescribeSweepCoverage(info, "12 minutes", folderScoped: false));
-
-        // Derived from the constant, so the sentence cannot quote a budget the sweep no
-        // longer runs under.
-        Assert.Contains(
-            (MailService.SweepWorkBudgetMs / 1000).ToString(CultureInfo.InvariantCulture) + " s",
-            line,
-            StringComparison.Ordinal);
-
-        // The remedy is about SCOPE, not about retrying a broken host - and it must not
-        // borrow the subtree walk's advice, which cannot be acted on over a default-folder
-        // sweep that is shallow by construction.
-        Assert.Contains("store", line, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("include_subfolders", line, StringComparison.Ordinal);
-    }
-
-    /// <summary>A sweep that covered six folders and then ran out of its own budget.</summary>
-    private static ComSweepResult ExpiredSweep()
-    {
-        return new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 6,
-            foldersSkipped: 0,
-            sweptFolders: Enumerable.Range(1, 6).Select(i => "store-a/Folder" + i).ToArray(),
-            perStore: new[]
-            {
-                new ComStoreSweepCounters("store-a", foldersSwept: 6, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0),
-            },
-            sweepBudgetExpired: true);
+            + $"sweep ({extrapolated} ms), or every search leaves folders unread");
     }
 }

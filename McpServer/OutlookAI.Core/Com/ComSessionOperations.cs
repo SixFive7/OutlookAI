@@ -130,6 +130,15 @@ namespace OutlookAI.Core.Com
         public static IReadOnlyCollection<string> MutatingOperations => MutatingNames;
 
         /// <summary>
+        /// Whether <paramref name="operationName"/> is one step of a longer reading, which began while Outlook ran and goes on beside
+        /// the tools: once the user has closed Outlook it ends there, and no step starts Outlook again.
+        /// </summary>
+        public static bool NeverStartsOutlook(string? operationName)
+        {
+            return operationName == nameof(IOutlookSession.ReadFolderRows);
+        }
+
+        /// <summary>
         /// Whether <paramref name="operationName"/> may be re-run against a rebuilt session.
         /// Fail-closed: a name in neither set answers false, so a contract method added
         /// without a decision loses its retry rather than gaining a second execution.

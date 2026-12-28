@@ -58,7 +58,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Up to so many missing mails count as just come in, more as an index that is being built.</summary>
         private const int FewMails = 50;
 
-        private const string Opening = "No answer, because mail could be missing from it: ";
+        /// <summary>How every refusal begins.</summary>
+        internal const string Opening = "No answer, because mail could be missing from it: ";
 
         private const string OtherPlacesWork =
             "What still works: a search in another mailbox (store_id) or folder (folder_id), show_search_results, which searches with Outlook itself, "
@@ -209,6 +210,33 @@ namespace OutlookAI.Core.SearchCheck
             return Count(mails, "mail") + " in " + Quote(folder) + " of " + Quote(mailbox) + (mails == 1 ? " was" : " were")
                 + " searched as Windows Search last read " + (mails == 1 ? "it, and has" : "them, and have") + " changed since: a word that was written in "
                 + (mails == 1 ? "it" : "them") + " after that is not found.";
+        }
+
+        /// <summary>
+        /// What an answer says of mail that waits in the Outbox, which never makes one refuse: how many mails were searched as far as
+        /// the folder's table shows them, how many were not read at all, and what to leave alone where a hit is
+        /// <paramref name="amongHits"/>. Empty when there is nothing to say.
+        /// </summary>
+        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long notRead, bool amongHits)
+        {
+            List<string> said = new List<string>();
+            if (readInPart > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(readInPart, "mail") + (readInPart == 1 ? " was" : " were")
+                    + " searched by subject, names and the beginning of the text only.");
+            }
+
+            if (notRead > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
+            }
+
+            if (amongHits)
+            {
+                said.Add(WaitingInTheOutbox);
+            }
+
+            return said;
         }
 
         /// <summary>What an answer says of hits that wait to be sent.</summary>

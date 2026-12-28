@@ -124,16 +124,26 @@ public sealed class SearchedPlacesTests
     [Fact]
     public void AFolderReadWholeFromOutlook_GivesNoHitsOfTheIndex_ButTheMailsItHoldsAsTheyAre()
     {
-        string[] inTheIndex = { "/alice@example.com/Outbox" };
-        MailboxToJudge box = Box(Alice, Folder("Outbox", items: 2, readWhole: true));
-        IndexHit held = Hit(Alice + "/0/Outbox", 1);
+        string[] inTheIndex = { "/alice@example.com/Drafts" };
+        MailboxToJudge box = Box(Alice, Folder("Drafts", items: 2, readWhole: true));
+        IndexHit held = Hit(Alice + "/0/Drafts", 1);
 
         // As many in the index as in Outlook shows nothing.
-        Assert.False(Places(true, inTheIndex, Standing(box, heldWhole: new[] { "id of Outbox" })).Admits(held));
+        Assert.False(Places(true, inTheIndex, Standing(box, heldWhole: new[] { "id of Drafts" })).Admits(held));
         SearchedPlaces one = Places(true, inTheIndex, new[] { held.ItemUrl }, Standing(box));
         Assert.True(one.Admits(held));
-        Assert.True(one.Admits(Hit(Alice + "/0/Outbox", 1, "offer.pdf", null)));
-        Assert.False(one.Admits(Hit(Alice + "/0/Outbox", 2)));
+        Assert.True(one.Admits(Hit(Alice + "/0/Drafts", 1, "offer.pdf", null)));
+        Assert.False(one.Admits(Hit(Alice + "/0/Drafts", 2)));
+    }
+
+    [Fact]
+    public void NothingTheIndexHoldsOfTheOutbox_IsAHit_AlsoWhereItWasNotRead()
+    {
+        MailboxToJudge box = Box(Alice, Folder("Inbox"), new OutlookFolderCount("To send", "To send", "an id", 2, isOutbox: true));
+        SearchedPlaces places = Places(true, new[] { "/alice@example.com/Inbox", "/alice@example.com/To send" }, Standing(box));
+        Assert.True(places.Admits(Hit(Alice + "/0/Inbox")));
+        Assert.False(places.Admits(Hit(Alice + "/0/To send")));
+        Assert.False(places.Admits(Hit(Alice + "/0/To send", 1, "offer.pdf", null)));
     }
 
     // ------------------------------------------------------------------ a page is filled past what is no hit

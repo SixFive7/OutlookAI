@@ -214,7 +214,7 @@ namespace OutlookAI.Core.Com
                 throw new ObjectDisposedException(nameof(ComGateway));
             }
 
-            OutlookComSession session = GetOrConnect();
+            OutlookComSession session = GetOrConnect(mayStartOutlook: recovery != ComSessionRecovery.WhileOutlookRuns);
             try
             {
                 return operation(session);
@@ -222,7 +222,7 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (IsDisconnectException(ex))
             {
                 Invalidate(session);
-                if (recovery != ComSessionRecovery.RebuildOnce)
+                if (recovery == ComSessionRecovery.None)
                 {
                     throw;
                 }

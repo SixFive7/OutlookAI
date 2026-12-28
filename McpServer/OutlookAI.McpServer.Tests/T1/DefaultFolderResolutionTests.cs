@@ -12,7 +12,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// How the freshness sweep tells "this store has no Junk Email folder" from "this folder
 /// is there and will not open" (<see cref="OutlookComSession.ClassifyDefaultFolder"/>),
-/// and what each verdict does to the coverage counters, the gap codes and the advice.
+/// and what each verdict does to the counters of the new-mail check. Whether a search may answer is decided by the numbers of
+/// mails (<see cref="SearchAnswerOrRefusalTests"/>): a mailbox without a Junk Email folder never refuses one.
 /// <para>
 /// WHAT IS PROVEN HERE AND WHAT IS NOT. The classification is a pure function and every
 /// case of it is pinned below, including the accounting the sweep loop builds on top of
@@ -36,11 +37,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// THE DEFECT. Resolution used to be one try/catch: a null answer was dereferenced one
 /// line later, the C# dynamic binder turned that into a RuntimeBinderException, and the
 /// catch counted it as a SKIPPED folder - identical to a folder that genuinely would not
-/// open. Once folders_skipped became one of the coverage codes that set
-/// <c>degraded: true</c> and <c>freshness: "partial"</c>, every non-folder-scoped search on
-/// a profile holding one store without a Junk Email or Deleted Items folder reported itself
-/// degraded, and <c>degraded</c> is the field the search tool tells an agent to relay to the
-/// user. A flag that cries wolf is worse than no flag.
+/// open, and every search on a profile holding one store without a Junk Email or Deleted
+/// Items folder reported itself incomplete.
 /// </para>
 /// </summary>
 public sealed class DefaultFolderResolutionTests
@@ -128,7 +126,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void AStoreMissingItsJunkFolder_ContributesThreeSweptAndNothingSkipped()
     {
-        // THE case that made every search report itself degraded: Inbox, Sent Items and
+        // THE case that made every search report itself incomplete: Inbox, Sent Items and
         // Deleted Items open; the store has no Junk Email folder at all.
         SweepAccounting tally = SweepDefaultFolders(
             Answer.Resolved(), Answer.Resolved(), Answer.Resolved(), Answer.Absent());
@@ -142,7 +140,7 @@ public sealed class DefaultFolderResolutionTests
     public void AnUnreadableFolder_IsStillSkipped()
     {
         // The other half of the split, unchanged: a folder that is there and will not open
-        // has no freshness coverage, so it must keep being counted and reported.
+        // was not checked for new mail, so it must keep being counted and reported.
         SweepAccounting tally = SweepDefaultFolders(
             Answer.Resolved(), Answer.Resolved(), Answer.Failed(), Answer.Resolved());
 
@@ -186,125 +184,6 @@ public sealed class DefaultFolderResolutionTests
         // a named folder that does not resolve is a skip, and the default is 0.
         ComSweepResult scoped = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 1, foldersSkipped: 0);
         Assert.Equal(0, scoped.FoldersAbsent);
-    }
-
-    [Fact]
-    public void AnAbsentFolder_RaisesNoGapCode_AndKeepsTheSearchUndegraded()
-    {
-        // The end of the chain, and the whole point of the fix.
-        SweepInfo sweep = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 3,
-            FoldersSkipped = 0,
-            FoldersAbsent = 1,
-        };
-
-        sweep.CoverageGaps = FreshMerge.DescribeCoverageGaps(sweep);
-
-        Assert.Null(sweep.CoverageGaps);
-        Assert.Equal(FreshMerge.FreshnessLive, FreshMerge.ClassifyFreshness(sweep));
-        Assert.Empty(MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped: false));
-    }
-
-    [Fact]
-    public void AnUnreadableFolder_StillRaisesFoldersSkipped_AndStillDegrades()
-    {
-        // The regression guard on the other side: the fix must not buy quiet by dropping a
-        // real coverage hole.
-        SweepInfo sweep = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 3,
-            FoldersSkipped = 1,
-        };
-
-        sweep.CoverageGaps = FreshMerge.DescribeCoverageGaps(sweep);
-
-        Assert.NotNull(sweep.CoverageGaps);
-        Assert.Contains(FreshMerge.GapFoldersSkipped, sweep.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(sweep));
-        Assert.Contains(
-            MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped: false),
-            line => line.Contains("skipped 1 folder(s)", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void AStoreWithoutASingleDefaultFolder_SweepsNothing_AndIsNotDegradedForIt()
-    {
-        // This test used to assert the opposite, and the reversal is deliberate. It read:
-        // "absence is not a gap, but a sweep that ended up covering NOTHING is - the answer
-        // really was not checked against live Outlook, whatever the reason." The "whatever
-        // the reason" is the part that did not survive contact.
-        //
-        // While the counters were whole-sweep totals this shape needed a profile with no
-        // arrival-path folder ANYWHERE, which is close enough to nonexistent that saying
-        // "partial" cost nothing. Once the counters became per store (2026-08-18) the same
-        // arithmetic described an everyday store - a PST, an archive-only store, a shared
-        // mailbox mounted without the four defaults - and every search naming one came back
-        // degraded: true over four folders that cannot hold mail because they do not exist.
-        //
-        // The rule that survives is the one the absent counter was added for: the sweep
-        // covered everything in its scope, and its scope was empty. Nothing was withheld.
-        SweepInfo sweep = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 0,
-            FoldersSkipped = 0,
-            FoldersAbsent = OutlookComSession.DefaultSweepFolderKinds.Count,
-        };
-
-        sweep.CoverageGaps = FreshMerge.DescribeCoverageGaps(sweep);
-
-        Assert.Null(sweep.CoverageGaps);
-        Assert.Equal(FreshMerge.FreshnessLive, FreshMerge.ClassifyFreshness(sweep));
-        Assert.Empty(MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped: false));
-    }
-
-    [Fact]
-    public void ASweepThatCoveredNothing_ForAnyReasonOtherThanAbsence_IsStillReportedAsNoCoverage()
-    {
-        // The guard on the reversal above. "Nothing swept" keeps its meaning everywhere it
-        // still has one: folders that exist and went uncovered, and a scope the sweep never
-        // reached at all (every counter zero - a store name that matches nothing).
-        SweepInfo unreadable = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 0,
-            FoldersSkipped = OutlookComSession.DefaultSweepFolderKinds.Count,
-        };
-        unreadable.CoverageGaps = FreshMerge.DescribeCoverageGaps(unreadable);
-        Assert.Contains(FreshMerge.GapNothingSwept, unreadable.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(unreadable));
-
-        SweepInfo neverReached = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 0,
-        };
-        neverReached.CoverageGaps = FreshMerge.DescribeCoverageGaps(neverReached);
-        Assert.Contains(FreshMerge.GapNothingSwept, neverReached.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(neverReached));
-
-        // And absence next to a real hole does not launder it: three folders missing, one
-        // unreadable, nothing swept - that one folder is still unaccounted for.
-        SweepInfo mixed = new SweepInfo
-        {
-            Performed = true,
-            Scope = MailService.DefaultSweepScopeDescription,
-            FoldersSwept = 0,
-            FoldersFailed = 1,
-            FoldersAbsent = OutlookComSession.DefaultSweepFolderKinds.Count - 1,
-        };
-        mixed.CoverageGaps = FreshMerge.DescribeCoverageGaps(mixed);
-        Assert.Contains(FreshMerge.GapNothingSwept, mixed.CoverageGaps!);
-        Assert.Contains(FreshMerge.GapFoldersFailed, mixed.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(mixed));
     }
 
     // --- a model of the shipped default-folder loop, driven by the pure classification ---

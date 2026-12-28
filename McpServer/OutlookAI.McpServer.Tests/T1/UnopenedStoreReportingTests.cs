@@ -1,8 +1,9 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 
 using Xunit;
@@ -44,7 +45,7 @@ public sealed class UnopenedStoreReportingTests
     public void ListAccounts_ListsAStoreThatWouldNotOpen_WithWhatItAnswered_AndWhoseMailboxItIs()
     {
         IOutlookSession session = StandInSession.Create(
-            Listing, script: s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Accounts));
+            Listing, s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Accounts));
         using MailService service = new MailService(new DirectGateway(session), null, AliceMailbox.Index());
 
         AccountsOutcome outcome = service.ListAccounts();
@@ -86,7 +87,7 @@ public sealed class UnopenedStoreReportingTests
     {
         // The bug's second half on master: one store that would not open made the store list throw, and in a server
         // that had never listed its stores every store_id was refused. The list now arrives, and the IDs in it work.
-        IOutlookSession session = StandInSession.Create(Listing, script: s => s.Answering(
+        IOutlookSession session = StandInSession.Create(Listing, s => s.Answering(
             nameof(IOutlookSession.ListFolders),
             _ => new ComFolderTree(Array.Empty<ComFolderInfo>())));
         using MailService service = new MailService(new DirectGateway(session), null, AliceMailbox.Index());
@@ -109,36 +110,25 @@ public sealed class UnopenedStoreReportingTests
         Assert.DoesNotContain("would not open", MailService.DescribeFolderNotOpened("folder_id", "F123", "FolderNotFound", Listing.Take(1).ToList()), StringComparison.Ordinal);
     }
 
-    // ============================================================== an unscoped search
+    // ============================================================== a search
 
     [Fact]
-    public void AnUnscopedSearch_SaysWhichStoreItCouldNotCheckLive_AndAStoreScopedOneDoesNot()
+    [Trait("TimeZone", "Machine")]
+    public void ASearchOfEveryMailbox_IsRefusedForAStoreThatWouldNotOpen_AndOneOfAnotherMailboxIsNot()
     {
-        ComSweepResult sweep = new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 4,
-            foldersSkipped: 4,
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(AliceMailbox.Store, 4, 0, 0, 0),
-                new ComStoreSweepCounters("(store 2, would not open)", 0, 4, 0, 0),
-            },
-            storesUnopened: new[] { "(store 2, would not open): " + StoreOpenFailures.Describe("COMException 0x80040111") });
+        // It used to be left out, with a sentence that the answer was incomplete. It goes by its place now, so that it can be left out.
+        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+        world.PutIndexed(inbox, "invoice of alice", SearchWorld.Noon.AddDays(-2));
+        world.Add(new SearchWorld.Mailbox(Listing[1], null, string.Empty, null));
+        using MailService service = world.Service();
 
-        SweepInfo all = new SweepInfo();
-        MailService.ApplySweepCounters(all, sweep, null);
-        Assert.Equal(sweep.StoresUnopened, all.StoresUnopened);
-        Assert.Equal(4, all.FoldersSkipped);
+        SearchRefusedException refused = SearchWorld.Refused(service);
+        Assert.Equal(
+            ("notOpened", UnopenedMailbox.NameOf(2), "UNOPENED:2:80040111"),
+            (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Contains("MAPI_E_LOGON_FAILED", refused.Message, StringComparison.Ordinal);
 
-        SweepInfo alice = new SweepInfo();
-        MailService.ApplySweepCounters(alice, sweep.ById(), new SweptStore(SweepResults.IdOf(AliceMailbox.Store)));
-        Assert.Null(alice.StoresUnopened);
-        Assert.Equal(0, alice.FoldersSkipped);
-
-        string advice = MailService.DescribeUnopenedStores(all.StoresUnopened)!;
-        Assert.StartsWith("INCOMPLETE RESULTS - TELL THE USER: 1 store(s) of this profile would not open", advice, StringComparison.Ordinal);
-        Assert.Contains("MAPI_E_LOGON_FAILED", advice, StringComparison.Ordinal);
-        Assert.Null(MailService.DescribeUnopenedStores(null));
+        Assert.Equal(new[] { "invoice of alice" }, SearchWorld.Subjects(service.Search(SearchWorld.Request(inbox.Mailbox.Id))));
     }
 
     // ============================================================== list_folders
@@ -209,7 +199,7 @@ public sealed class UnopenedStoreReportingTests
 
         // Anything else is said by its type and what it said, the same way the store_id refusal says it.
         Assert.Equal(
-            "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. Search still returns indexed results meanwhile.",
+            "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. A search is refused until that works.",
             MailService.DescribeStoreProbeFailure(new InvalidOperationException("broken."), 5000));
         Assert.Equal(
             "Outlook's store list could not be read (InvalidOperationException: broken)",
@@ -253,50 +243,22 @@ public sealed class UnopenedStoreReportingTests
     [Trait("TimeZone", "Machine")]
     public void ALocatedHit_IsReopenedInTheStoreItWasFoundIn_NotLookedUpAgainByName()
     {
-        // The store list says Alice's store is "store-alice"; the folder the hit was found in says it is
-        // "STORE-OF-THE-FOLDER". The read must use the second: it was the store the item was just opened in. The old
-        // code looked the store up again by its display name in the store list - a walk one store that would not
-        // open was enough to fail, and which this test makes fail outright once the search is done.
-        bool listingFails = false;
-        string? readWithStore = null;
-        MethodInfo readItem = typeof(IOutlookSession).GetMethod(nameof(IOutlookSession.TryReadItem))!;
-        IOutlookSession session = StandInSession.Create(
-            AliceMailbox.ProfileStores,
-            AliceMailbox.EmptySweep,
-            s => s
-                .Answering(nameof(IOutlookSession.GetStoreDetails), _ => listingFails
-                    ? throw new COMException("logon failed", unchecked((int)0x80040111))
-                    : TestFolders.WithRoots(AliceMailbox.ProfileStores))
-                .Answering(nameof(IOutlookSession.TryResolveByPath), _ =>
-                    new ComOpenResult("LOCATED1", "a located hit", AliceMailbox.Frontier.AddHours(-1), 43, storeId: "STORE-OF-THE-FOLDER"))
-                .Answering(nameof(IOutlookSession.TryReadItem), args =>
-                {
-                    readWithStore = args?[1] as string;
-                    ProxyArgs.SetOut(readItem, args, "error", ComErrorTokens.ItemNotFound);
-                    return null;
-                }));
-        using MailService service = new MailService(
-            new DirectGateway(session), null, AliceMailbox.OnlyAliceIndexed(new[] { IndexRow() }));
-
-        string hitId = service.Search(new SearchRequest { Query = "located", Top = 25, SnippetChars = 0 }).Hits
-            .Single(h => h.Store == AliceMailbox.Store).Id!;
-        listingFails = true;
-
-        InvalidOperationException notThere = Assert.Throws<InvalidOperationException>(() => service.Read(hitId));
-
-        Assert.Equal("STORE-OF-THE-FOLDER", readWithStore);
-        Assert.Contains(ComErrorTokens.ItemNotFound, notThere.Message, StringComparison.Ordinal);
-    }
-
-    private static IReadOnlyDictionary<string, object?> IndexRow()
-    {
-        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        // The folder the hit was found in says which store it is, and the read uses that. The old code looked the store up
+        // again by its display name in the store list - a walk one store that would not open was enough to fail, and which
+        // fails outright here once the search is done.
+        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+        world.PutIndexed(inbox, "invoice of alice", SearchWorld.Noon.AddDays(-2));
+        string? readIn = null;
+        world.ReadAs = (_, storeEntryId) =>
         {
-            ["System.ItemUrl"] = AliceMailbox.StorePrefix + "/0/Inbox/located-hit",
-            ["System.Kind"] = new[] { "email" },
-            ["System.Message.DateReceived"] = AliceMailbox.Frontier.AddHours(-1),
-            ["System.Subject"] = "a located hit",
-            ["System.Size"] = 2048L,
+            readIn = storeEntryId;
+            throw new InvalidOperationException("that far, and no further");
         };
+        using MailService service = world.Service();
+        string hitId = Assert.Single(service.Search(SearchWorld.Request()).Hits).Id;
+        world.OutlookIsGone = true;
+
+        Assert.Equal("that far, and no further", Assert.Throws<InvalidOperationException>(() => service.Read(hitId)).Message);
+        Assert.Equal(inbox.Mailbox.StoreEntryId, readIn);
     }
 }

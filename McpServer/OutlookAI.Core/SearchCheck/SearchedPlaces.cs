@@ -11,7 +11,7 @@ namespace OutlookAI.Core.SearchCheck
     /// Which entries of the index may be hits of a search: those of the mailboxes that were compared with Outlook, from the
     /// very place in the index that was counted. Left out are index stores no open mailbox owns, mailboxes the user left out,
     /// <see cref="NotSearchableFolder"/>, Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail
-    /// that is gone, and a folder the new-mail check read whole, but for the mails the index was shown to hold as they are. The index can
+    /// that is gone, the Outbox, and Drafts where the new-mail check read it whole, but for the drafts the index was shown to hold as they are. The index can
     /// name a folder in its address in a way the count does not know; such an entry stays, because a mail must not be dropped without a
     /// word. Pure.
     /// </summary>
@@ -48,7 +48,7 @@ namespace OutlookAI.Core.SearchCheck
                     mailbox,
                     new HashSet<string>(
                         mailbox.Folders
-                            .Where(f => f.Items != 0 && !f.ReadWhole)
+                            .Where(f => f.Items != 0 && !f.ReadWhole && !f.IsOutbox)
                             .Select(mailbox.IndexPathOf),
                         StringComparer.OrdinalIgnoreCase),
                     new HashSet<string>(mailbox.Folders.Where(f => !f.IsMailFolder).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase),

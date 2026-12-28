@@ -143,7 +143,7 @@ public sealed class SearchCheckTests
         IReadOnlyDictionary<string, ComFolderRow[]>? rows = null, List<string?>? counted = null, List<(int? Position, int BudgetMs)>? calls = null,
         Func<string, int, ComFolderRows>? page = null)
     {
-        return StandInSession.Create(stores, null, s =>
+        return StandInSession.Create(stores, s =>
         {
             s.Answering(nameof(IOutlookSession.CountFolders), args =>
             {
@@ -433,7 +433,7 @@ public sealed class SearchCheckTests
     [InlineData("index", "more than 10,000 folders")]
     public void AMailboxThatIsNotCountedWhole_SaysWhy(string what, string expected)
     {
-        IOutlookSession session = StandInSession.Create(new[] { DataFile(Mail) }, null, s =>
+        IOutlookSession session = StandInSession.Create(new[] { DataFile(Mail) }, s =>
         {
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
             s.Answering(nameof(IOutlookSession.CountFolders), _ => new ComFolderCounts(
@@ -529,6 +529,20 @@ public sealed class SearchCheckTests
         // Whether there is any mail: none of theirs is opened to see, or this folder would fail for want of a table.
         ComFolderCounts any = OutlookComSession.CountFrom(new WalkedFolder("top", null, logs), null, true, 100, untilMail: true, timeBudgetMs: 0, new[] { "0logs" });
         Assert.Equal((true, false, 3), (any.AllRead, any.MailFound, any.Folders.Count));
+    }
+
+    [Fact]
+    public void TheCount_SaysWhichFolderIsTheOutbox_AndTakesNothingInItForAMail()
+    {
+        ComFolderCounts counts = OutlookComSession.CountFrom(
+            new WalkedFolder("top", null, new WalkedFolder("1"), new WalkedFolder("to send")), null, true, 100, untilMail: false, timeBudgetMs: 0,
+            outboxEntryId: "0TO SEND");
+        Assert.Equal(new[] { ("1", false), ("to send", true) }, counts.Folders.Select(f => (f.Path, f.IsOutbox)));
+
+        // It is not opened to see whether a mail is there, or this folder would fail for want of a table.
+        ComFolderCounts any = OutlookComSession.CountFrom(
+            new WalkedFolder("top", null, new WalkedFolder("to send")), null, true, 100, untilMail: true, timeBudgetMs: 0, outboxEntryId: "0to send");
+        Assert.Equal((true, false, 1), (any.AllRead, any.MailFound, any.Folders.Count));
     }
 
     [Fact]
@@ -1152,10 +1166,11 @@ public sealed class SearchCheckTests
             rows.Rows.Select(r => (r.EntryId, r.Subject, r.MessageClass, r.Size, r.ReceivedUtc, r.ModifiedUtc)));
         Assert.Equal(DateTimeKind.Utc, rows.Rows[0].ReceivedUtc!.Value.Kind);
 
-        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true) }, allRead: false, mailFound: true, timeUsedUp: true));
+        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true));
         Assert.Equal((false, true, true), (counts.AllRead, counts.MailFound, counts.TimeUsedUp));
         ComFolderCount old = Assert.Single(counts.Folders);
-        Assert.Equal(("Contacts/Old", "Old", "01", null, false, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues));
+        Assert.Equal(
+            ("Contacts/Old", "Old", "01", null, false, true, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues, old.IsOutbox));
     }
 
     [Fact]

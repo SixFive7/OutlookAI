@@ -618,8 +618,10 @@ namespace OutlookAI.Core.Com
             bool? bodyTruncated = null,
             string? folderEntryId = null,
             string? folderPath = null,
-            ComSearchFields? searchFields = null)
+            ComSearchFields? searchFields = null,
+            string? conversationId = null)
         {
+            ConversationId = conversationId;
             SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
             FolderEntryId = folderEntryId;
@@ -691,6 +693,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Plain-text body - populated only when the sweep needs term matching.</summary>
         public string? Body { get; }
+
+        /// <summary>
+        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Null for a mail in the Outbox or in
+        /// Drafts, of which only the folder's list is read, and for an item Outlook gives none.
+        /// </summary>
+        public string? ConversationId { get; }
 
         /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>
         public ComSearchFields? SearchFields { get; }
@@ -1822,9 +1830,8 @@ namespace OutlookAI.Core.Com
     /// One store's share of a sweep's folder counters.
     /// <para>
     /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not. They drive the coverage codes and with them
-    /// <c>degraded</c>, so another store's unreadable folder must not count as this search's gap.
-    /// A store is found here by its entry id: two can carry one name.
+    /// <c>store/path</c>), the counters were not. A folder that would not read refuses the search it belongs to, so each
+    /// store's share has to be its own. A store is found here by its entry id: two can carry one name.
     /// </para>
     /// </summary>
     public sealed class ComStoreSweepCounters
@@ -1913,8 +1920,10 @@ namespace OutlookAI.Core.Com
             bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
             IReadOnlyList<string>? storesUnopened = null,
-            IReadOnlyList<string>? foldersStoppedEarly = null)
+            IReadOnlyList<string>? foldersStoppedEarly = null,
+            IReadOnlyList<string>? foldersReadWhole = null)
         {
+            FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
@@ -1978,6 +1987,12 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> StoresUnopened { get; }
 
         /// <summary>
+        /// The entry ids of the folders that were read from their first item to their last, whenever each was written - the Outbox and
+        /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
+        /// </summary>
+        public IReadOnlyList<string> FoldersReadWhole { get; }
+
+        /// <summary>
         /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
         /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it, except for one in
         /// <see cref="ItemCappedFoldersUnsorted"/>.
@@ -1992,9 +2007,8 @@ namespace OutlookAI.Core.Com
         /// Deliberately NOT attributed per store, unlike every counter beside it. The budget
         /// is spent against ONE frame carrying every store the sweep visited, so an item cut
         /// in store B was cut because store A's mail was already in the frame - the loss has
-        /// no single owner. What IS attributable is the per-item flag, and the payload's
-        /// store-scoped counters are built from that instead
-        /// (<c>MailService.RunGapSweep</c>).
+        /// no single owner. What IS attributable is the per-item flag, and a search goes by
+        /// that one.
         /// </para>
         /// </summary>
         public int BodiesTruncated { get; }

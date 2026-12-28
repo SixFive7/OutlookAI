@@ -93,7 +93,7 @@ public sealed class LiveExchangeFolderIdTests
     public void ASearchScopedToAnExchangeFolderId_Answers_AndAnIdNoFolderHasIsRefused()
     {
         string inbox = LiveIds.FolderId(Service, Hub, "Inbox");
-        SearchOutcome scoped = Service.Search(new SearchRequest
+        SearchOutcome scoped = Service.SearchWhenReady(new SearchRequest
         {
             Query = "oaiexchangefolderprobe",
             FolderId = inbox,

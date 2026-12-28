@@ -104,7 +104,7 @@ public sealed class LiveSearchWordsTests
             _output.WriteLine($"a From other than its Sender: {(hasAnotherFrom ? "taken" : "Outlook does not let it be written")}");
 
             // As the sweep reads it, through the product: what arrived is found by its file name at once.
-            SearchOutcome atOnce = Service.Search(Request("quarterplan.txt", indexOnly: false));
+            SearchOutcome atOnce = Service.SearchWhenReady(Request("quarterplan.txt", indexOnly: false));
             Assert.Contains(atOnce.Hits, hit => hit.Subject == subject);
             _output.WriteLine($"found by its file name on arrival, source {atOnce.Hits.First(hit => hit.Subject == subject).Source}");
 
@@ -310,7 +310,7 @@ public sealed class LiveSearchWordsTests
         SearchRequest request = Request(string.Empty, indexOnly: true);
         request.From = from ? text : null;
         request.To = from ? null : text;
-        bool inIndex = Service.Search(request).Hits.Any(hit => hit.Subject == subject);
+        bool inIndex = Service.SearchWhenReady(request).Hits.Any(hit => hit.Subject == subject);
         string line = $"{(from ? "from" : "to")} filter, {(expected ? "the hub" : "somebody else")}: expected={expected} outlook={inOutlook} index={inIndex}";
         _output.WriteLine(line);
         if (inOutlook != expected || inIndex != expected)
@@ -323,7 +323,7 @@ public sealed class LiveSearchWordsTests
     {
         SearchRequest request = Request(query, indexOnly: true);
         request.SearchIn = searchIn;
-        IReadOnlyList<HitSummary> hits = Service.Search(request).Hits;
+        IReadOnlyList<HitSummary> hits = Service.SearchWhenReady(request).Hits;
         return (hits.Count(hit => !hit.IsAttachmentHit && hit.Subject == subject), hits.Count(hit => hit.IsAttachmentHit));
     }
 

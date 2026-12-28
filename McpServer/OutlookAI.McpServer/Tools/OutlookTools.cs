@@ -41,6 +41,9 @@ internal static class ServerRuntime
 
     internal static MailService Service => LazyService.Value;
 
+    /// <summary><see cref="MailService.SomebodyWaits"/>; null before the first tool that needs the service, which is not made for this.</summary>
+    internal static IDisposable? SomebodyWaits() => LazyService.IsValueCreated ? LazyService.Value.SomebodyWaits() : null;
+
     /// <summary>The COM-host gateway, for health reporting that must not go through the service layer.</summary>
     internal static RemoteComGateway Gateway => LazyGateway.Value;
 
@@ -282,7 +285,7 @@ public static partial class OutlookTools
         + "lookup keys - pass BOTH when available: conversation_id is the fast index path (every search hit already carries it), "
         + "and id has Outlook itself read the conversation in the mailbox that mail stands in - COM cannot look up a "
         + "conversation by id string, it needs a mail to start from. With id, thread also answers while Windows Search is "
-        + "still taking in mail of that mailbox.\n\n"
+        + "still taking in mail of that mailbox. New mail in every mailbox is read from Outlook, as in a search.\n\n"
         + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete. "
         + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
         + "then. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
@@ -291,7 +294,7 @@ public static partial class OutlookTools
     public static async Task<CallToolResult> Thread(
         [Description("ConversationId from a search hit or read result - the fast index path. Pass when you have it.")] string? conversation_id = null,
         [Description("Hit id (e.g. h12) or EntryID of any mail in the conversation. Pass it whenever you have one: without it thread is refused more often, because only the index can answer then.")] string? id = null,
-        [Description("storeId (from list_accounts, or the hit's own storeId) to have the index asked about that mailbox alone. Leave it out for the whole conversation: with it, mails in other mailboxes are not looked for, and scopeStore says so. It is also the way on when another mailbox makes thread refuse. A store that cannot be looked up widens the lookup to every mailbox and reports scopeWidened:true; a value that is not a store ID - a name - is refused.")] string? store_id = null,
+        [Description("storeId (from list_accounts, or the hit's own storeId) to have the index asked about that mailbox alone. Leave it out for the whole conversation: with it, mails in other mailboxes are not looked for, and scopeStore says so. It is also the way on when another mailbox makes thread refuse. An ID Outlook has no mailbox for, and a name, are errors.")] string? store_id = null,
         [Description("Max thread members (default 50, max 200); the newest are kept.")] int top = 50,
         CancellationToken cancellationToken = default)
     {
@@ -401,8 +404,8 @@ public static partial class OutlookTools
     // an agent to call it and to read the answer. Everything that explained what a value
     // MEANS moved out to where the payload already states it: outlook.state carries the
     // liveness wording itself, problems spells out a hung Outlook, a COM host restart and
-    // its lastFailure, a stopped WSearch and an unwritable audit log, and advice carries the
-    // index-freshness guidance including that search covers a gap with its own sweep. Kept
+    // its lastFailure, a stopped WSearch and an unwritable audit log, and searchCheck says of
+    // each mailbox whether a search can answer. Kept
     // deliberately small because the client truncates descriptions at 2048 UTF-16 code units
     // silently and mid-sentence (measured 2026-08-18 against client 2.1.234); this one had
     // reached 80% of that, and a later insertion had already landed mid-sentence inside the
@@ -412,16 +415,16 @@ public static partial class OutlookTools
     // officeVersion follows that same rule and is why it is only NAMED here: the field costs
     // eight words in the coverage list plus four in the degradation list, and the sentence
     // explaining what an absent one implies lives in HealthReporting.NoOfficeVersionProblem,
-    // which the payload already carries whenever it applies. Measured 2026-12-28: 1658
+    // which the payload already carries whenever it applies. Measured 2026-12-28: 1776
     // units of the 2048 client cap.
     [McpServerTool(Name = "outlook_health")]
-    [Description("One-call, read-only health and freshness report covering everything this server depends on: Outlook "
+    [Description("One-call, read-only health report covering everything this server depends on: Outlook "
         + "itself (running, installed version, its Office registry major as officeVersion, probed COM session liveness, "
         + "reachable stores, whether it runs headless "
         + "- tray icon only, no window, which a normal Outlook launch promotes - and the state/responding pair Windows "
         + "itself answers for rather than a call attempt), the helper process this server drives Outlook through and "
-        + "can restart (comHost: state, pid, restartCount, lastFailure), index freshness globally and per store, the "
-        + "Windows Search (WSearch) service, audit-log writability, the OutlookAI tuning state incl. the effective UI "
+        + "can restart (comHost: state, pid, restartCount, lastFailure), whether the index holds every mail of each mailbox "
+        + "(searchCheck) and its newest mail in all and per store, the Windows Search (WSearch) service, audit-log writability, the OutlookAI tuning state incl. the effective UI "
         + "search backend, the add-in installer mutex, and the OutlookAI sessions attached to Outlook with the hidden "
         + "window drafts keep it running by and what will end Outlook (outlook.sessions).\n\n"
         + "Attaches only to an Outlook that is ALREADY running and NEVER starts one, and it is bounded (the COM probe "
@@ -430,9 +433,9 @@ public static partial class OutlookTools
         + "READING IT: status=ok means every dependency is available; otherwise status=degraded and problems names each "
         + "degradation in words - Outlook not responding (anything needing it is then refused immediately rather than "
         + "left waiting, and restarting Outlook clears that), a COM host restart and what wedged it, a stopped WSearch, "
-        + "an unwritable audit log, no supported Office version (registry answers then read EMPTY). advice carries the "
-        + "freshness guidance. Read both and relay whatever concerns the "
-        + "user. searchCheck.notSearched names the mailboxes the user left out of searches.")]
+        + "an unwritable audit log, no supported Office version (registry answers then read EMPTY). searchCheck says of each "
+        + "mailbox whether a search over it can answer, and why not; searchCheck.notSearched names those the user left out "
+        + "of searches. Read problems, advice and searchCheck, and relay whatever concerns the user.")]
     public static async Task<CallToolResult> OutlookHealth(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
@@ -1222,6 +1225,7 @@ public static partial class OutlookTools
         // failure that carries no operation name of its own - a bare COMException, a stray
         // cancellation - can still be told apart from a read.
         using IDisposable trace = ComHostRequestContext.TraceOperations();
+        using IDisposable? first = ServerRuntime.SomebodyWaits();
         try
         {
             // The ambient context is established here, on the caller's execution context,

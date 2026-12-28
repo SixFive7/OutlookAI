@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Reflection;
 
 using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 
 using Xunit;
@@ -13,27 +12,22 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The store list and the folder walk are not allowed to lose things quietly - gaps G2, G3
-/// and G4 of <c>Docs/completeness-gaps.md</c>, which are one subject: everything in this
+/// The store list and the folder walk are not allowed to lose things quietly - gaps G2 and
+/// G3 of <c>Docs/completeness-gaps.md</c>, which are one subject: everything in this
 /// server is keyed by a store DISPLAY NAME and bounded by one folder walk, so a store that
 /// cannot be named and a walk that stopped early both went missing without a field to say so.
 /// <para>
-/// WHAT THE THREE LOOKED LIKE BEFORE. <b>G2</b>: a store whose <c>DisplayName</c> read threw
-/// was dropped from <c>list_folders</c> outright - its whole folder tree simply absent - and
-/// in the freshness sweep its four default folders were added to the SKIPPED total and to no
-/// per-store bucket, so an unscoped search lost that store's fresh mail with nothing
-/// attributing the loss. <b>G3</b>: <c>CollectFolders</c> / <c>CollectFolderPaths</c> stopped
+/// WHAT THE TWO LOOKED LIKE BEFORE. <b>G2</b>: a store whose <c>DisplayName</c> read threw
+/// was dropped from <c>list_folders</c> outright - its whole folder tree simply absent.
+/// <b>G3</b>: <c>CollectFolders</c> / <c>CollectFolderPaths</c> stopped
 /// at the 10 000-folder walk cap and at depth 64 with no flag, and <c>FoldersOutcome.Truncated</c>
 /// was computed as "is this page short of the LIST" - a list the walk had already truncated -
 /// so the only truncation it could not see was the one that lost folders rather than deferring
-/// them. <b>G4</b>: the delegate folder-NAME list comes from that same walk, and the delegate
-/// index namespace is FLAT, so a short list is not a short listing but folders no tier looks
-/// in; <c>scope.folderNamesMatched</c> is a count and reads identically either way.
+/// them. A search meets the same two through the count of its mails (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </para>
 /// <para>
-/// Everything below drives the REAL <see cref="MailService"/> - its paging, its scope
-/// resolver, its advice and its sweep attribution - through a stand-in Outlook session and a
-/// stand-in index client. No mailbox and no Windows Search index are touched. The one half
+/// Everything below drives the REAL <see cref="MailService"/> - its paging and its advice -
+/// through a stand-in Outlook session. No mailbox and no Windows Search index are touched. The one half
 /// that cannot be reached from here is the COM read that FAILS in the first place: producing
 /// a store whose <c>DisplayName</c> throws, a profile of 10 000 folders or a cyclic folder
 /// tree needs a live profile. So the COM layer's job is to hand up the label and the bounds,
@@ -43,14 +37,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class FolderWalkReportingTests
 {
-    // The owner's mailbox is the shared test mailbox's (Support/AliceMailbox, Q154), beside two stores of this suite's own.
-    private const string Sid = AliceMailbox.Sid;
-    private const string OwnerStore = AliceMailbox.Store;
-    private const string OwnerPrefix = AliceMailbox.StorePrefix;
     private const string DelegateStore = "Shared Mailbox";
     private const string NamedStore = "Store A";
-
-    private static readonly DateTime Frontier = AliceMailbox.Frontier;
 
     /// <summary>The label the COM layer gives the second store of a profile when it will not name it.</summary>
     private static readonly string Unnamed = StoreNaming.LabelForUnnamedStore(2);
@@ -121,47 +109,6 @@ public sealed class FolderWalkReportingTests
         StoreFoldersView store = Assert.Single(outcome.Stores);
         Assert.True(store.NameUnreadable);
         Assert.Contains(outcome.Advice!, a => a.Contains("storeId addresses it", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheSweep_AttributesAnUnnameableStore_AndSaysSoWithoutCryingWolf()
-    {
-        // The sweep half of G2. Those four folders now land in a bucket and the store is
-        // SWEPT, so there is no coverage hole to raise - the loss is that the caller cannot
-        // scope a follow-up to it, which is a fact about the next call, not this one.
-        SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, SweepWithUnnamedStore(), store: null);
-
-        Assert.Equal(1, info.StoresUnnamed);
-        Assert.Equal(4, info.FoldersSwept);
-        Assert.Equal(0, info.FoldersSkipped);
-        Assert.Null(FreshMerge.DescribeCoverageGaps(info));
-    }
-
-    [Fact]
-    public void AStoreScopedSearch_DoesNotInheritAnotherStoresNamingFailure()
-    {
-        // The sweep cache can serve an all-stores sweep to a store-scoped request, which is
-        // how a counter leaks across accounts. A SCOPED sweep never reaches an unnameable
-        // store at all, so a non-zero count can only have come from the wider one.
-        SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, SweepWithUnnamedStore(), store: new(NamedStore));
-
-        Assert.Null(info.StoresUnnamed);
-    }
-
-    [Fact]
-    public void TheUnnamedStoreSentence_NamesTheLabelAndTheConsequence()
-    {
-        Assert.Null(MailService.DescribeUnnamedStores(null));
-        Assert.Null(MailService.DescribeUnnamedStores(0));
-
-        string sentence = MailService.DescribeUnnamedStores(2)!;
-        Assert.Contains("2 store(s)", sentence, StringComparison.Ordinal);
-        Assert.Contains(StoreNaming.UnnamedStorePrefix, sentence, StringComparison.Ordinal);
-
-        // The consequence since Q133: the label is not an address, and list_accounts gives the one that is.
-        Assert.Contains("list_accounts gives each its storeId", sentence, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -271,145 +218,32 @@ public sealed class FolderWalkReportingTests
         Assert.Equal(3, all.Count);
     }
 
-    // ================================================ G4: a delegate scope built from a stub
+    // ================================================ a shared mailbox's folder, matched by its name
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ADelegateFolderScope_SaysWhenItsNameListCameFromATruncatedWalk()
+    public void ANameListFromACutWalk_IsMarked_SoThatNoQueryIsBoundByIt()
     {
-        // The delegate index namespace is FLAT, so this scope is an OR of folder NAMES read
-        // out of the COM tree. A name the walk never reached is a folder searched by no tier
-        // at all - and folderNamesMatched, being a count, reads the same either way.
-        using MailService service = DelegateService(folderTreeTruncated: true);
-
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "test",
-            StoreId = TestFolders.StoreId(DelegateStore),
-            FolderId = TestFolders.FolderId(DelegateStore, "Archive"),
-            Top = 25,
-            SnippetChars = 0,
-        });
-
-        Assert.True(outcome.Scope!.FolderNamesTruncated);
-        Assert.Equal("delegate_folders", outcome.Scope.Shape);
-        Assert.True(outcome.Degraded);
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("INCOMPLETE SCOPE", StringComparison.Ordinal)
-                && a.Contains("matched by folder NAME", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheSameScopeFromACompleteWalk_StaysSilent()
-    {
-        using MailService service = DelegateService(folderTreeTruncated: false);
-
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "test",
-            StoreId = TestFolders.StoreId(DelegateStore),
-            FolderId = TestFolders.FolderId(DelegateStore, "Archive"),
-            Top = 25,
-            SnippetChars = 0,
-        });
-
-        Assert.Null(outcome.Scope!.FolderNamesTruncated);
-        Assert.DoesNotContain(outcome.Advice ?? Array.Empty<string>(), a => a.Contains("INCOMPLETE SCOPE", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [Trait("TimeZone", "Machine")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADelegateFolderWhoseNameHoldsASlash_IsScopedByItsWholeName_FromTheNamesOutlookAndTheWalkGive(bool includeSubfolders)
-    {
-        // Carried over from the Q99 follow-up: Archive > "2024/25" and Archive > 2024 > 25 print the same
-        // joined path. Outlook gives the folder a folder ID opens as its names, and the walk gives every
-        // folder's names beside its joined path, so the flat equality names "2024/25" and never "25".
-        ComFolderPathList paths = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024/25", "Archive/2024/25/Q1", "Archive/2024", "Archive/2024/25" },
-            false,
-            false,
-            new IReadOnlyList<string>[]
-            {
-                new[] { "Archive" },
-                new[] { "Archive", "2024/25" },
-                new[] { "Archive", "2024/25", "Q1" },
-                new[] { "Archive", "2024" },
-                new[] { "Archive", "2024", "25" },
-            });
-        RecordingDelegateIndexClient index = new RecordingDelegateIndexClient(OwnerPrefix + "/1/" + DelegateStore);
-        using MailService service = new MailService(
-            new DirectGateway(FolderSession.Create(new ComFolderTree(Array.Empty<ComFolderInfo>()), paths)), null, index);
-
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "test",
-            FolderId = TestFolders.FolderIdOfNames(DelegateStore, "Archive", "2024/25"),
-            IncludeSubfolders = includeSubfolders,
-            Top = 25,
-            SnippetChars = 0,
-        });
-
-        Assert.Equal("delegate_folders", outcome.Scope!.Shape);
-        List<string> bounded = index.Statements
-            .Where(s => s.Contains("System.ItemFolderPathDisplay", StringComparison.Ordinal))
-            .ToList();
-        Assert.NotEmpty(bounded);
-        Assert.All(bounded, s => Assert.Contains("/" + DelegateStore + "/2024/25'", s, StringComparison.Ordinal));
-        Assert.All(bounded, s => Assert.DoesNotContain("/" + DelegateStore + "/25'", s, StringComparison.Ordinal));
-        Assert.Equal(includeSubfolders, bounded[0].Contains("/" + DelegateStore + "/Q1'", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheTruncationFlag_ChangesTheReport_NeverTheScope()
-    {
-        // Narrowing further would drop mail; widening would answer with the whole delegate
-        // mailbox under a folder scope the caller chose. So the predicates are identical and
-        // only the report differs - which is what makes this fix free of behaviour risk.
+        // The index files a shared mailbox's folders flat, by name. A name the walk never reached is a folder the query
+        // would leave out, so the mark keeps the query from being bound by the list (gap G4); the list itself is the same.
+        const string Root = AliceMailbox.StorePrefix + "/1/" + DelegateStore;
         string[] tree = { "Archive", "Archive/2024", "Archive/2025" };
 
-        FolderScopeResolution complete = FolderScopeResolver.ForDelegateStore(
-            OwnerPrefix + "/1/" + DelegateStore, "Archive", includeSubfolders: true, tree, false);
-        FolderScopeResolution cut = FolderScopeResolver.ForDelegateStore(
-            OwnerPrefix + "/1/" + DelegateStore, "Archive", includeSubfolders: true, tree, true);
+        FolderScopeResolution complete = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, false);
+        FolderScopeResolution cut = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, true);
 
-        Assert.Equal(complete.Kind, cut.Kind);
-        Assert.Equal(complete.Scope, cut.Scope);
+        Assert.Equal((complete.Kind, complete.Scope), (cut.Kind, cut.Scope));
         Assert.Equal(complete.FolderPaths, cut.FolderPaths);
-        Assert.False(complete.FolderTreeTruncated);
-        Assert.True(cut.FolderTreeTruncated);
+        Assert.Equal((false, true), (complete.FolderTreeTruncated, cut.FolderTreeTruncated));
     }
 
     [Fact]
-    public void ATruncatedWalkIsNotAnUnavailableOne()
+    public void AFolderWhoseNameHoldsASlash_IsCountedAndAskedForByItsWholeName()
     {
-        // Unavailable means there was no tree to read and the scope WIDENS - over-return, the
-        // safe direction. Truncated means the tree was read and is short, so the scope
-        // narrows. Reporting them as one flag would send a caller the wrong remedy.
-        FolderScopeResolution cut = FolderScopeResolver.ForDelegateStore(
-            OwnerPrefix + "/1/" + DelegateStore, "Archive", includeSubfolders: true,
-            new[] { "Archive" }, true);
+        // Archive > "2024/25" and Archive > 2024 > 25 print the same path. The index files them as "2024/25" and "25".
+        MailboxToJudge mailbox = new() { Name = DelegateStore, FiledAs = DelegateStore };
 
-        Assert.True(cut.FolderTreeTruncated);
-        Assert.False(cut.FolderTreeUnavailable);
-        Assert.False(cut.Widened);
-    }
-
-    [Fact]
-    public void TheScopeSentence_IsPure()
-    {
-        Assert.Null(MailService.DescribeTruncatedFolderNames(null));
-        Assert.Null(MailService.DescribeTruncatedFolderNames(
-            FolderScopeResolver.ForDelegateStore(
-                OwnerPrefix + "/1/" + DelegateStore, "Archive", true, new[] { "Archive" }, false)));
-
-        string sentence = MailService.DescribeTruncatedFolderNames(
-            FolderScopeResolver.ForDelegateStore(
-                OwnerPrefix + "/1/" + DelegateStore, "Archive", true, new[] { "Archive" }, true))!;
-        Assert.Contains("include_subfolders:false", sentence, StringComparison.Ordinal);
+        Assert.Equal(DelegateStore + "/2024/25", mailbox.IndexPathOf(new OutlookFolderCount("Archive/2024/25", "2024/25", "AA01", 1)));
+        Assert.Equal(DelegateStore + "/25", mailbox.IndexPathOf(new OutlookFolderCount("Archive/2024/25", "25", "AA02", 1)));
     }
 
     [Fact]
@@ -454,127 +288,16 @@ public sealed class FolderWalkReportingTests
         return new ComFolderTree(folders, walkCapReached, depthLimitReached, storesUnnamed);
     }
 
-    /// <summary>An all-stores sweep that covered an unnameable store under its label.</summary>
-    private static ComSweepResult SweepWithUnnamedStore()
-    {
-        return new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            sweptFolders: new[] { Unnamed + "/Inbox" },
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(Unnamed, foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0),
-            },
-            storesUnnamed: 1);
-    }
-
     private static MailService Service(ComFolderTree tree)
     {
+        ComStoreDetail[] stores =
+        {
+            new ComStoreDetail(NamedStore, "store-a", 0, true),
+            new ComStoreDetail(Unnamed, "store-unnamed", 3, null, nameUnreadable: true),
+            new ComStoreDetail(DelegateStore, "store-delegate", 1, true),
+        };
         return new MailService(
-            new DirectGateway(FolderSession.Create(tree, new ComFolderPathList(Array.Empty<string>()))),
-            null,
-            new DelegateIndexClient(Array.Empty<string>(), delegateScope: null));
-    }
-
-    /// <summary>
-    /// A profile whose only indexed store is an owner mailbox carrying a delegate subtree, so
-    /// <c>search</c> resolves <see cref="DelegateStore"/> through the delegate branch and the
-    /// COM folder walk is what supplies the folder names.
-    /// </summary>
-    private static MailService DelegateService(bool folderTreeTruncated)
-    {
-        ComFolderPathList paths = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024", "Archive/2025" }, folderTreeTruncated, false);
-        return new MailService(
-            new DirectGateway(FolderSession.Create(new ComFolderTree(Array.Empty<ComFolderInfo>()), paths)),
-            null,
-            new DelegateIndexClient(new[] { OwnerPrefix }, OwnerPrefix + "/1/" + DelegateStore));
-    }
-
-    /// <summary>
-    /// The index of the owner's stores, which also holds - the branch this fixture exists for - the
-    /// delegate's subtree, and whose reachability probe finds an item in whatever scope it names.
-    /// </summary>
-    private class DelegateIndexClient : StubIndexClient
-    {
-        private readonly string? _delegateScope;
-
-        internal DelegateIndexClient(IReadOnlyList<string> knownPrefixes, string? delegateScope)
-            : base(knownPrefixes, FolderWalkReportingTests.Frontier)
-        {
-            _delegateScope = delegateScope;
-        }
-
-        protected override bool Knows(string scope)
-        {
-            if (_delegateScope != null
-                && (string.Equals(scope, _delegateScope, StringComparison.OrdinalIgnoreCase)
-                    || scope.StartsWith(_delegateScope + "/", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-
-            return base.Knows(scope);
-        }
-
-        protected override string ProbedItemUrl(string sql)
-        {
-            return (IndexRows.ScopeOf(sql) ?? string.Empty) + "/probed-item";
-        }
-    }
-
-    /// <summary>The same index, keeping every statement it was asked, so a test can read the predicates a search built.</summary>
-    private sealed class RecordingDelegateIndexClient : DelegateIndexClient
-    {
-        internal RecordingDelegateIndexClient(string delegateScope)
-            : base(new[] { OwnerPrefix }, delegateScope)
-        {
-        }
-
-        internal List<string> Statements { get; } = new List<string>();
-
-        public override IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(
-            string sql, int maxRows, int? commandTimeoutSeconds = null)
-        {
-            lock (Statements)
-            {
-                Statements.Add(sql);
-            }
-
-            return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
-        }
-    }
-
-    /// <summary>
-    /// A session that answers the two folder walks, the profile store list and a sweep that
-    /// found nothing. A <see cref="DispatchProxy"/> rather than a stub per contract method, so
-    /// a method added to <c>IOutlookSession</c> needs no change here: a script on the shared
-    /// <see cref="StandInSession"/>.
-    /// </summary>
-    private static class FolderSession
-    {
-        internal static IOutlookSession Create(ComFolderTree tree, ComFolderPathList paths) =>
-            StandInSession.Create(
-                new[]
-                {
-                    new ComStoreDetail(NamedStore, "store-a", 0, true),
-                    new ComStoreDetail(Unnamed, "store-unnamed", 3, null, nameUnreadable: true),
-                    new ComStoreDetail(DelegateStore, "store-delegate", 1, true),
-                },
-                store => new ComSweepResult(
-                    Array.Empty<ComMailBrief>(),
-                    foldersSwept: 4,
-                    foldersSkipped: 0,
-                    sweptFolders: new[] { "swept/Inbox" },
-                    perStore: new[]
-                    {
-                        new ComStoreSweepCounters(
-                            store ?? NamedStore,
-                            foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0),
-                    }),
-                standIn => standIn
-                    .Answering(nameof(IOutlookSession.ListFolders), _ => tree)
-                    .Answering(nameof(IOutlookSession.ListFolderPaths), _ => paths));
+            new DirectGateway(StandInSession.Create(stores, standIn => standIn.Answering(nameof(IOutlookSession.ListFolders), _ => tree))),
+            null, new StubIndexClient(Array.Empty<string>(), AliceMailbox.Frontier));
     }
 }

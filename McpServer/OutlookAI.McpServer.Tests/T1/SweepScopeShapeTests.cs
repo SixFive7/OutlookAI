@@ -1,29 +1,21 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
-using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
 
 using Xunit;
 
-using static OutlookAI.McpServer.Tests.AliceMailbox;
-
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What the freshness sweep's default folder set says about itself.
+/// What the check of new mail says about where it looked.
 /// <para>
-/// GAP E2 - the sweep's default folder set is four arrival-path folders per store and it does
-/// not descend, so mail a server-side rule files into a subfolder before the indexer reaches
-/// it is in neither tier. That was stated only as an English sentence in <c>sweep.scope</c>,
-/// which an agent can only branch on by comparing against prose. It is now a token beside it,
-/// rendered from ONE classifier so the two cannot describe different breadths - and
-/// deliberately NOT a coverage code, because this shape holds for nearly every search and a
-/// flag that fires always devalues the ones that fire rarely (the B2 rule).
+/// GAP E2 - the default folder set is the arrival-path folders of each store and it does not descend. Stated as a token beside
+/// the sentence in <c>sweep.scope</c>, both rendered from ONE classifier so that they cannot describe different breadths. Mail a
+/// rule files elsewhere before the index has it is not lost any more: the numbers of mails differ and the search is refused
+/// until the index has it (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </para>
 /// </summary>
 public sealed class SweepScopeShapeTests
@@ -76,79 +68,35 @@ public sealed class SweepScopeShapeTests
 
     // ================================================================ E2: through the tool
 
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnUnscopedSearch_SaysItSweptTheShallowDefaultSet()
-    {
-        using MailService service = Service();
-
-        SearchOutcome outcome = service.Search(new SearchRequest { Query = "test", Top = 25, SnippetChars = 0 });
-
-        Assert.Equal(MailService.SweepScopeDefaultFolders, outcome.Sweep!.ScopeShape);
-        Assert.Equal(MailService.DefaultSweepScopeDescription, outcome.Sweep.Scope);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheShallowDefaultSet_IsNotACoverageHole_AndDoesNotDegradeTheSearch()
-    {
-        // The decision this row turned on. It is the breadth of the tier rather than a hole
-        // in what the sweep was asked to do, and ClassifyFreshness derives 'partial' from the
-        // code list - so a code here would make almost every search this product answers
-        // permanently degraded and blunt the flags that mean something.
-        using MailService service = Service();
-
-        SearchOutcome outcome = service.Search(new SearchRequest { Query = "test", Top = 25, SnippetChars = 0 });
-
-        Assert.Null(outcome.Sweep!.CoverageGaps);
-        Assert.Equal(FreshMerge.FreshnessLive, outcome.Freshness);
-        Assert.Null(outcome.Degraded);
-    }
-
     [Theory]
     [Trait("TimeZone", "Machine")]
-    [InlineData(true, MailService.SweepScopeFolder)]
-    [InlineData(false, MailService.SweepScopeFolderOnly)]
-    public void AFolderScopedSearch_ReportsWhichOfTheTwoFolderBreadthsItUsed(
-        bool includeSubfolders, string expected)
+    [InlineData(false, true, MailService.SweepScopeDefaultFolders)]
+    [InlineData(true, true, MailService.SweepScopeFolder)]
+    [InlineData(true, false, MailService.SweepScopeFolderOnly)]
+    public void ASearch_SaysWhereItLookedForNewMail(bool oneFolder, bool includeSubfolders, string expected)
     {
-        using MailService service = Service();
+        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+        SearchRequest request = SearchWorld.Request(folderId: oneFolder ? inbox.Mailbox.Holding(world, "Projects/2026", 1).Id : null);
+        request.IncludeSubfolders = includeSubfolders;
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "test",
-            StoreId = TestFolders.StoreId(Store),
-            FolderId = TestFolders.FolderId(Store, "Projects/2026"),
-            IncludeSubfolders = includeSubfolders,
-            Top = 25,
-            SnippetChars = 0,
-        });
+        SearchOutcome outcome = service.Search(request);
 
-        Assert.Equal(expected, outcome.Sweep!.ScopeShape);
-        Assert.Equal(MailService.DescribeSweepScope(expected), outcome.Sweep.Scope);
+        Assert.Equal((expected, MailService.DescribeSweepScope(expected)), (outcome.Sweep!.ScopeShape, outcome.Sweep.Scope));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void ASweepThatCouldNotRun_ClaimsNoBreadthAtAll()
+    public void ACheckThatDidNotRun_SaysNowhere()
     {
-        // Paired with sweep.scope, which has always been absent here: "it covered the default
-        // folders" is a claim about coverage, and a refused sweep covered nothing. That is
-        // the one way this differs from attachmentTextCovered, which survives every early
-        // return because it states a capability instead.
-        using MailService service = Service();
+        // Only the index has an attachment's text, so a search of attachments alone reads no new mail.
+        SearchRequest request = SearchWorld.Request();
+        request.AttachmentHitsOnly = true;
+        using MailService service = SearchWorld.OneDataFile(out _).Service();
 
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "test",
-            AttachmentHitsOnly = true,
-            Top = 25,
-            SnippetChars = 0,
-        });
+        SweepInfo sweep = service.Search(request).Sweep!;
 
-        Assert.False(outcome.Sweep!.Performed);
-        Assert.Null(outcome.Sweep.Scope);
-        Assert.Null(outcome.Sweep.ScopeShape);
+        Assert.Equal((false, null, null), (sweep.Performed, sweep.Scope, sweep.ScopeShape));
     }
 
     // ===================================================================== fixtures

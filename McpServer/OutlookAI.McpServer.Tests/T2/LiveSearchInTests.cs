@@ -110,9 +110,9 @@ public sealed class LiveSearchInTests
     [Trait("Writes", "Nothing")]
     public void Sf6DiscoveryCase_ToolTier_DefaultQueryReturnsHits_BodyScopeReturnsNone()
     {
-        SearchOutcome byDefault = Service.Search(NewProbeRequest(SearchInValues.Default));
-        SearchOutcome bySubject = Service.Search(NewProbeRequest(SearchIn.SubjectOnly));
-        SearchOutcome byBody = Service.Search(NewProbeRequest(SearchIn.BodyOnly));
+        SearchOutcome byDefault = Service.SearchWhenReady(NewProbeRequest(SearchInValues.Default));
+        SearchOutcome bySubject = Service.SearchWhenReady(NewProbeRequest(SearchIn.SubjectOnly));
+        SearchOutcome byBody = Service.SearchWhenReady(NewProbeRequest(SearchIn.BodyOnly));
 
         _output.WriteLine(
             $"tool tier: default={byDefault.Hits.Count}(truncated={byDefault.Truncated}, {byDefault.IndexElapsedMs} ms) "
@@ -201,9 +201,9 @@ public sealed class LiveSearchInTests
 
     private void AssertToolTierSeparation(string term, bool expectedInSubjectScope)
     {
-        int byDefault = Service.Search(NewHubRequest(term, SearchInValues.Default)).Hits.Count;
-        int bySubject = Service.Search(NewHubRequest(term, SearchIn.SubjectOnly)).Hits.Count;
-        int byBody = Service.Search(NewHubRequest(term, SearchIn.BodyOnly)).Hits.Count;
+        int byDefault = Service.SearchWhenReady(NewHubRequest(term, SearchInValues.Default)).Hits.Count;
+        int bySubject = Service.SearchWhenReady(NewHubRequest(term, SearchIn.SubjectOnly)).Hits.Count;
+        int byBody = Service.SearchWhenReady(NewHubRequest(term, SearchIn.BodyOnly)).Hits.Count;
 
         _output.WriteLine($"tool tier: default={byDefault} subject={bySubject} body={byBody} (subjectSide={expectedInSubjectScope})");
 

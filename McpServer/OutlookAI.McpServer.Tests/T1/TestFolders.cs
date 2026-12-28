@@ -97,7 +97,8 @@ internal static class TestFolders
     /// a mail folder nothing refuses. Sets the out slot; <c>FolderNotFound</c> for an id it never made. The store's name is
     /// the one the ids were drawn from, or <paramref name="storeName"/>.
     /// </summary>
-    internal static ComFolderDetail? Describe(object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false, string? storeName = null)
+    internal static ComFolderDetail? Describe(
+        object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false, string? storeName = null, string? refusedAsTarget = null)
     {
         string entryId = (args?[0] as string) ?? string.Empty;
         if (!Known.TryGetValue(entryId, out (string Store, string[] Names) folder))
@@ -118,7 +119,7 @@ internal static class TestFolders
         string[] segments = folder.Names;
         return new ComFolderDetail(
             entryId, segments[^1], segments, storeName ?? folder.Store, storeEntryId, RootEntryId(folder.Store),
-            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget: null, holdsMailToSend: holdsMailToSend);
+            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget, holdsMailToSend: holdsMailToSend);
     }
 
     private static string EntryId(string store, uint nid)

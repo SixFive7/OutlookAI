@@ -55,7 +55,10 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public string? NotWhole { get; }
 
-        /// <summary>The folders of that mailbox whose mail Outlook leaves out of a conversation, or may leave out.</summary>
+        /// <summary>
+        /// The folders of that mailbox whose mail Outlook leaves out of a conversation, or may leave out, and the Outbox, whose
+        /// mail is not opened.
+        /// </summary>
         public IReadOnlyList<ComDefaultFolderInfo> FoldersApart { get; }
     }
 }

@@ -7157,17 +7157,24 @@ Six guards arm themselves; none needs remembering.
   the test looks at windows at all**, so a run that starts with no Outlook window open is covered
   too - it used to make Outlook exit with neither count taken.
 * **Since 2026-10-03 (Q101) the `PROVED NOTHING:` handful also includes** `T3/OutlookAvailabilityLiveTests`
-  - its retry-guidance check whenever Outlook is healthy, and its freshness contract when this
-  machine's Windows Search index cannot be reached at all - `T3/ComHostSupervisionLiveTests.NoComHostSurvivesTheServer`
+  - its retry-guidance check whenever Outlook is healthy, and until 2026-12-28 its freshness contract
+  when this machine's Windows Search index could not be reached at all (now a refusal, which that test
+  asserts) - `T3/ComHostSupervisionLiveTests.NoComHostSurvivesTheServer`
   when no COM host was started (Outlook not running), `LiveUiSearchBackendTests` when a policy-hive
   `DisableServerAssistedSearch` overrides the value it flips, and `LiveHeadlessGuaranteeTests`' read
   and thread window checks when no hub hit opens or the one that did carries no conversation. Each
   used to pass green, most without a line. On a `Production` profile each now FAILS instead - and
   **read the first one before trusting a Production run**: the retry-guidance check can only run
   while Outlook is starting, hung or unavailable, so on a machine whose Outlook is healthy that test
-  now fails by design. Its search test also FAILS on any `search` error other than an unreachable
-  index (outlook_health reporting `index.provider` as `unavailable: ...`); it used to pass on every
-  error, the one thing "search must degrade, never fail" is there to catch.
+  now fails by design. Its search test, `SearchAnswersOrIsRefused_AndNeverAnythingElse` since
+  2026-12-28 (question 260), passes on an answer and on a refusal that carries its reason, and fails on
+  every other error and on an answer that calls itself incomplete.
+* **A search that is refused is asked again by `T2/LiveSearches`** (2026-12-28, question 260), after the
+  seconds the refusal names and a few times at most, because the index needs some seconds for a mail a
+  test has just made or moved. What is still refused then fails the test with the refusal's own text.
+  **On the guest without an index every search over a mailbox with mail in it is refused**
+  (`notInTheIndex` or `leftOutOfWindowsSearch`), and the live tests that run there assert exactly that;
+  what needs an answer carries `Requires=SearchIndex` and does not run there.
 * `SKIP (user protection):` - `LiveDisconnectRecoveryTests` standing aside for a person: recent
   keyboard or mouse input with Outlook windows open, an open Inspector, a window appearing while
   Outlook restarts headless, a second window beside the one the test opened, or the installer mutex
