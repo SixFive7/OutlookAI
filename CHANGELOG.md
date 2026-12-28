@@ -961,23 +961,26 @@ published under the MIT License and stay under it.
   numbers were decided on the maintainer's behalf. Since that day the processors also go to the runs
   in the order they queued, whatever machine each wants. Before, whichever run looked first took the
   4 processors a build machine gave back, an Outlook machine needs 6, and at 04:19 that night ten
-  live runs waited while more build runs queued. A run that came earlier and cannot start for
-  another reason, because its machines are busy or the memory does not hold one, is passed over. In
-  use is a machine with a live lease, taken by hand or by a process that still runs, and a machine
-  may always start while none is in use. The third is the memory (236 (d)): what the host has
-  available must cover the new machine's realistic size and what the machines in use will still take
-  as they grow to theirs, with 16 GB kept free. Realistic is what a machine holds once a run has it
-  going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about 6 GB of its
-  dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. The sizes come from
-  one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, and a run that waits
-  asks Hyper-V nothing. Whether the process of a lease still lives is asked by its id, 0.4 ms where
-  `Get-Process` took 21 ms (238 (b)). `pwsh -File Testbed/host/Set-TestbedPause.ps1 -On` holds every
-  new run back until `-Off`, for when the maintainer needs the PC, for gaming for example, and runs
-  already going finish. The build runner looks at the switch and the load on every turn of its
-  queue, before it touches a build machine; the live runner before its build and on every turn of
-  its wait for a guest; the clone maker before it takes its source. A waiting run holds no machine's
-  lock or lease, keeps its place in the queue, sleeps until a file of the testbed changes or 30
-  seconds pass, says what it waits for and since when once a minute, and is listed by
+  live runs waited while more build runs queued. An earlier run whose machines are all busy is
+  passed over. One that waits for processors or memory is passed only by a run that takes nothing it
+  will need: with that run at work too, it still fits as soon as the first of the machines at work
+  is free. Without that rule two Outlook machines at work and a third one's run first in line held
+  ten build runs back at 17:25 that day with 4 processors free, and now 12 - 6 + 4 + 6 is 16 and a
+  build run goes. In use is a machine with a live lease, taken by hand or by a process that still
+  runs, and a machine may always start while none is in use. The third is the memory (236 (d)): what
+  the host has available must cover the new machine's realistic size and what the machines in use
+  will still take as they grow to theirs, with 16 GB kept free. Realistic is what a machine holds
+  once a run has it going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about
+  6 GB of its dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. The sizes
+  come from one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, and a run
+  that waits asks Hyper-V nothing. Whether the process of a lease still lives is asked by its id,
+  0.4 ms where `Get-Process` took 21 ms (238 (b)). `pwsh -File Testbed/host/Set-TestbedPause.ps1
+  -On` holds every new run back until `-Off`, for when the maintainer needs the PC, for gaming for
+  example, and runs already going finish. The build runner looks at the switch and the load on every
+  turn of its queue, before it touches a build machine; the live runner before its build and on
+  every turn of its wait for a guest; the clone maker before it takes its source. A waiting run
+  holds no machine's lock or lease, keeps its place in the queue, sleeps until a file of the testbed
+  changes or 30 seconds pass, says what it waits for and since when once a minute, and is listed by
   `Set-TestbedPause.ps1`.
 
 - ✅ **An old test item is gone from the real mailbox on the Exchange test machine.**

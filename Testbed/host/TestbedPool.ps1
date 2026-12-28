@@ -49,7 +49,8 @@
         and every other run waits on the queue's files only. A run of a checkout from before the
         queue takes no ticket and takes a free VM as it always did;
       - lets a run that queued before it, whatever machine that one wants, have its share of the test
-        VMs' processor budget first (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
+        VMs' processor budget first, and passes one that cannot start yet only where that costs
+        that one nothing (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
       - asks whether a VM is free of FILES only - a build VM's lock, a lease, the queue - and the
         host's memory of GlobalMemoryStatusEx; what Hyper-V must tell it - whether its VMs exist,
         their ids, their startup memory - it asks once, before it starts waiting;
