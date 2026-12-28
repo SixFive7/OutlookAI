@@ -400,15 +400,19 @@ published under the MIT License and stay under it.
   release on it as a person does, and lets it find the candidate, download it, accept it and install
   it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns Claude Code's
   switch off and on, has the pane write a mail with the live pane tests' stand-in for Claude Code,
-  looks at the pane at 150 % scaling and uninstalls. The guest has no network: a server inside it
-  answers for GitHub, with GitHub's own answer for the latest release and the candidate in its
-  place, under a certificate only that guest trusts, so the installed version is unchanged. Every
-  step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to three candidates:
-  Outlook ended about a second after its window was closed, setup started by itself 6 to 7 seconds
-  later, asked nothing and took about 30 seconds, and all 43 settings values were as before. It also
-  found two faults of the candidate, both listed under Fixed: an uninstall after such an update
-  deleted every setting, and the new sidebar was cut off at its right edge. Runbook section 4.19 has
-  what it does, what it cannot show and what was seen.
+  looks at the pane at 125 and 150 % scaling, uninstalls, and installs again. Four more cases follow
+  on the restored guest: an uninstall broken off halfway, the candidate on a PC that never had
+  OutlookAI, and an update while Microsoft's .NET runtime is refused or its download hangs. The guest
+  has no network: a server inside it answers for GitHub and Microsoft, with GitHub's own answer for
+  the latest release and the candidate in its place, under a certificate only that guest trusts, so
+  the installed version is unchanged. Every step has its checks and a picture. On 2026-12-28 v3.1.0.325
+  updated itself to three candidates: Outlook ended about a second after its window was closed, setup
+  started by itself 6 to 7 seconds later, asked nothing and took about 30 seconds, and all 43 settings
+  values were as before. It also found four faults of the candidates, all listed under Fixed: an
+  uninstall after such an update deleted every setting, the new sidebar was cut off at its right edge,
+  a .NET runtime that could not be fetched was never tried again, and setup waited more than twenty
+  minutes for a download that had stopped. Runbook section 4.19 has what it does, what it cannot show
+  and what was seen.
 
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
