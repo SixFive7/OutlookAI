@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -47,6 +48,9 @@ public sealed class LiveDraftOnTheWireTests
     private const string Attached = "with a file attached";
     private const string Unsigned = "without a signature";
     private const string UnsignedRevised = "without a signature, revised by update_draft";
+    private const string SignedLater = "without a signature, given one by update_draft";
+    private const string ByDefault = "with the account's default signature";
+    private const string ByHand = "made in Outlook's window, revised by update_draft";
 
     /// <summary>The controls: the harness's own steps, each with one thing left out or put in.</summary>
     private const string WithThePage = "control: with the Message page";
@@ -71,6 +75,10 @@ public sealed class LiveDraftOnTheWireTests
     private string _scratch = string.Empty;
     private string _attached = string.Empty;
     private string _label = "wire-";
+
+    /// <summary>What the mails to answer hold besides the shared words, from the top down: each sender's text and signature.</summary>
+    private string[] _senders = Array.Empty<string>();
+    private string _about = string.Empty;
     private int _mails;
     private int _failures;
 
@@ -157,6 +165,70 @@ public sealed class LiveDraftOnTheWireTests
             {
                 Mail(place, 1, DraftsOnTheWire.RichForward, Unsigned);
                 Mail(place, 2, DraftsOnTheWire.PlainReplyAll, Sent);
+            });
+        });
+    }
+
+    /// <summary>
+    /// The most ordinary mail there is: written and signed in Outlook, or an answer that was. Outlook sends its hidden mark of
+    /// the signature along, and in an answer the one of the quoted mail, and neither is the draft's when that mail is answered:
+    /// the new text and signature go above all of it, no update takes any of it, and the add-in's pane follows the same rule
+    /// in a reply a person started. Which marks a fresh reply has, and where, goes to the output.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AReplyOrForwardOfAMailSignedInOutlook_KeepsItsSendersTextAndSignature()
+    {
+        Measure("sender-", () =>
+        {
+            using TestSignature first = TestSignature.Create(Run.Marker, "S1", withLink: true);
+            using TestSignature second = TestSignature.Create(Run.Marker, "S2");
+            string mail = SignedSource("EERSTE", first, answers: null);
+            string answer = SignedSource("TWEEDE", second, answers: mail);
+            string[] ofTheMail = { "EERSTE" + Run.Marker, Tail(first) };
+            foreach ((string source, string about, string[] senders) in new[]
+            {
+                (mail, " to a signed mail", ofTheMail),
+                (answer, " to a signed answer", new[] { "TWEEDE" + Run.Marker, Tail(second) }.Concat(ofTheMail).ToArray()),
+            })
+            {
+                _htmlSource = source;
+                _senders = senders;
+                _about = about;
+                Show("fresh reply" + about, Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, source, _storeId, forward: false, "sender-fresh").EntryId);
+                Show("fresh forward" + about, Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, source, _storeId, forward: true, "sender-fresh").EntryId);
+                AsThePaneWritesIt("reply" + about, forward: false);
+                AsThePaneWritesIt("forward" + about, forward: true);
+                foreach (string kind in new[] { DraftsOnTheWire.Reply, DraftsOnTheWire.ReplyAll, DraftsOnTheWire.Forward })
+                {
+                    Mail("window", 1, kind, Sent);
+                    Mail("window", 1, kind, Unsigned);
+                    Mail("window", 1, kind, Revised);
+                }
+
+                foreach (string how in new[] { UnsignedRevised, Resigned, SignedLater, ByHand })
+                {
+                    Mail("window", 1, DraftsOnTheWire.Reply, how);
+                }
+
+                WithADefaultSignature(() =>
+                {
+                    AsThePaneWritesIt("reply" + about + ", a default signature set", forward: false);
+                    foreach (string kind in new[] { DraftsOnTheWire.Reply, DraftsOnTheWire.ReplyAll, DraftsOnTheWire.Forward })
+                    {
+                        Mail("window", 1, kind, ByDefault);
+                    }
+                });
+            }
+
+            StartWithoutAWindow(state: "no window, start 1", place =>
+            {
+                Mail(place, 1, DraftsOnTheWire.Reply, Sent);
+                Mail(place, 2, DraftsOnTheWire.Forward, Unsigned);
+                Mail(place, 3, DraftsOnTheWire.Reply, Revised);
             });
         });
     }
@@ -288,7 +360,7 @@ public sealed class LiveDraftOnTheWireTests
 
         int n = ++_mails;
         bool windowless = state != "window";
-        string row = "ROW " + n + " | " + state + " | " + round + " | " + kind + " | " + how + " | ";
+        string row = "ROW " + n + " | " + state + " | " + round + " | " + kind + _about + " | " + how + " | ";
         Q149Attempt attempt = new("WIRE", n);
         attempt.Set("state", state).Set("round", round).Set("kind", kind).Set("how", how);
         string token = "WIRE" + n.ToString("000", CultureInfo.InvariantCulture) + Run.Marker;
@@ -323,7 +395,7 @@ public sealed class LiveDraftOnTheWireTests
                 {
                     WithThePage => left.HasTnef ? null : "the control left without a winmail.dat: the reader proves nothing",
                     Rich or RichRevised => null,
-                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token) }.Where(w => w != null)),
+                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token), LacksOfTheSenders(left, how, token) }.Where(w => w != null)),
                 };
             wrong = string.IsNullOrEmpty(wrong) ? null : wrong;
             string? arrived = Arrival(subject);
@@ -350,7 +422,7 @@ public sealed class LiveDraftOnTheWireTests
         }
         finally
         {
-            string what = (windowless ? "no window" : state) + " | " + kind + " | " + how;
+            string what = (windowless ? "no window" : state) + " | " + kind + _about + " | " + how;
             (int right, int all) = _tally.TryGetValue(what, out (int Right, int All) so) ? so : (0, 0);
             _tally[what] = (right + (wrong == null ? 1 : 0), all + 1);
             if (wrong != null)
@@ -383,12 +455,19 @@ public sealed class LiveDraftOnTheWireTests
         return how switch
         {
             Typed when !left.TextHolds(TypedByHand.Trim()) => "what was typed in the window is not in it",
-            Revised or UnsignedRevised when left.TextHolds("eerst" + token) => "the text update_draft replaced is still in it",
+            Revised or UnsignedRevised or ByHand when left.TextHolds("eerst" + token) => "the text update_draft replaced is still in it",
             Attached when !left.Root.All().Any(p => p.Name == AttachedName && p.Bytes.Length > 0) => "the attached file is not in it",
             Unsigned when left.TextHolds(DraftsOnTheWire.SignatureWord) => "a signature nobody asked for is in it",
             _ => null,
         };
     }
+
+    /// <summary>The text, the draft's own signature and all that the mail's senders wrote and signed: each once, in that order.</summary>
+    private string? LacksOfTheSenders(WireMail left, string how, string token) => _senders.Length == 0
+        ? null
+        : DraftsOnTheWire.NotOnceInOrder(
+            DraftsOnTheWire.PlainTextOf(left),
+            new[] { token }.Concat(IsSigned(how) ? new[] { DraftsOnTheWire.SignatureWord } : Array.Empty<string>()).Concat(_senders).ToArray());
 
     /// <summary>After a failed mail: a client whose thread is stuck is left alone, and an Outlook that is gone is started again.</summary>
     private void Recover(Exception failure)
@@ -447,9 +526,21 @@ public sealed class LiveDraftOnTheWireTests
             return (draft, "as it was made", null);
         }
 
+        if (how == ByHand)
+        {
+            string draft = StartedByHand(source!, "eerst" + token);
+            Show("a person's own reply" + _about + ", saved", draft);
+            LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
+            UpdateDraftOutcome update = Service.UpdateDraft(draft, bodyHtml: DraftsOnTheWire.Body(kind, token).Html, signature: _wire!.Signature.Name, display: false);
+            Run.Allow(update.EntryId);
+            return (update.EntryId, "placed by " + update.BodyPlacement, null);
+        }
+
         int shows = _windows?.Shows ?? 0;
         int foreground = _windows?.ForegroundToOutlook ?? 0;
-        DraftOutcome made = _wire!.Make(Service, kind, source, IsRevised(how) ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null, IsSigned(how));
+        DraftOutcome made = _wire!.Make(
+            Service, kind, source, IsRevised(how) ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null,
+            IsSigned(how) && how != SignedLater, how == ByDefault);
         Run.Allow(made.EntryId);
         string entryId = made.EntryId;
         string? placement = made.BodyPlacement;
@@ -467,6 +558,11 @@ public sealed class LiveDraftOnTheWireTests
             UpdateDraftOutcome without = Service.UpdateDraft(entryId, signature: "none", display: false);
             Assert.False(Holds(without.EntryId, DraftsOnTheWire.SignatureWord), "wire: update_draft left the signature in");
             entryId = Service.UpdateDraft(without.EntryId, signature: _wire.Signature.Name, display: false).EntryId;
+        }
+        else if (how == SignedLater)
+        {
+            LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
+            entryId = Service.UpdateDraft(entryId, signature: _wire.Signature.Name, display: false).EntryId;
         }
 
         Run.Allow(entryId);
@@ -958,6 +1054,202 @@ public sealed class LiveDraftOnTheWireTests
         return sent;
     }
 
+    /// <summary>
+    /// A mail to answer that was written and signed as OutlookAI and Outlook do it - Word's own HTML, with its picture and
+    /// Outlook's hidden marks - then sent to the hub and received: a new mail, or an answer to <paramref name="answers"/>.
+    /// </summary>
+    private string SignedSource(string word, TestSignature signature, string? answers)
+    {
+        string label = "sender-source-" + word;
+        string draft = answers == null
+            ? Q149Drafts.CreateTaggedDraft(Run, _client!, label, htmlBody: null, addressToHub: true).EntryId
+            : Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, answers, _storeId, forward: false, label).EntryId;
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire signed mail");
+        _ = WithDocument(draft, save: true, document =>
+        {
+            _ = answers != null && UnmarkedQuote.MarkWhatIsThere(document);
+            Assert.Equal((true, null), ComposeDocument.ApplySignature(document, signature.FilePath));
+            Assert.Equal((true, null), ComposeDocument.WriteDraftHtml(
+                document, "<p>" + DraftsOnTheWire.QuotedWords + " " + word + Run.Marker + "</p><p>Tweede regel.</p>", replaceToEndWhenNoBoundary: true));
+            _ = ComposeDocument.EmbedLinkedPictures(document);
+            return string.Empty;
+        });
+        Show("the mail " + word + " before it is sent", draft);
+        (string subject, _) = Leave(new Q149Attempt("WIRE", 0), draft, fromTheWindow: false);
+        string arrived = Arrival(subject) ?? throw new TimeoutException("wire: the signed mail did not arrive");
+        string html = HtmlOf(arrived);
+        Say("SOURCE " + word + " as it arrived: " + MarksIn(html));
+        Assert.True(html.Contains(ComposeDocument.SignatureBookmark, StringComparison.Ordinal), "wire: the mail to answer arrived without the mark of its signature, so nothing here would show what a reply does with it");
+        return arrived;
+    }
+
+    /// <summary>The last word of a test signature, which no other text of the run has.</summary>
+    private static string Tail(TestSignature signature) => signature.BodyMarker[(signature.BodyMarker.LastIndexOf(' ') + 1)..];
+
+    /// <summary>Outlook's hidden marks in a mail's HTML, in the order they stand.</summary>
+    private static string MarksIn(string html) =>
+        string.Join(" ", Regex.Matches(html, "name=\"?(_[A-Za-z_]+)").Select(m => m.Groups[1].Value + " at " + m.Index)) + " of " + html.Length;
+
+    private string HtmlOf(string entryId)
+    {
+        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
+        return _client!.Run((_, ns) =>
+        {
+            dynamic? item = null;
+            try
+            {
+                item = ns.GetItemFromID(entryId, _storeId);
+                return (string?)item.HTMLBody ?? string.Empty;
+            }
+            finally
+            {
+                Q149Com.Release((object?)item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The add-in's pane in a reply or forward a person has just started: its own steps on the document of Outlook's open
+    /// window, a text, a signature and a second text, each of which must leave all that the senders wrote. Never saved.
+    /// </summary>
+    private void AsThePaneWritesIt(string what, bool forward)
+    {
+        const string text = "PANEELTEKST";
+        string own = _wire!.Signature.FilePath;
+        _ = InAFreshWindow(_htmlSource, forward, document =>
+        {
+            Say("DOC in Outlook's window, " + what + " | " + Describe(document));
+            foreach ((string step, string[] mine, Func<(bool, string?)> write) in new (string, string[], Func<(bool, string?)>)[]
+            {
+                ("a text", new[] { text }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true)),
+                ("a signature", new[] { text, DraftsOnTheWire.SignatureWord }, () => ComposeDocument.ApplySignature(document, own)),
+                ("a second text", new[] { text, DraftsOnTheWire.SignatureWord }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true)),
+            })
+            {
+                (bool done, string? error) = write();
+                bool signedByOutlook = step == "a text" && what.Contains("default", StringComparison.Ordinal);
+                string whole = ComposeDocument.ReadWholeText(document);
+                string? wrong = done ? DraftsOnTheWire.NotOnceInOrder(whole, mine.Concat(_senders).ToArray()) : error;
+                string row = "PANE " + what + ", " + step + ": " + (wrong ?? "all of the quoted mail is there")
+                    + (signedByOutlook ? "; Outlook's own signature is " + (whole.Contains(DraftsOnTheWire.SignatureWord, StringComparison.Ordinal) ? "there" : "not there") : string.Empty);
+                Say(row);
+                if (wrong != null)
+                {
+                    _wrong.Add(row);
+                }
+            }
+
+            return (object?)null;
+        });
+    }
+
+    /// <summary>A reply a person started in Outlook's window and typed in, saved as a draft.</summary>
+    private string StartedByHand(string source, string typed)
+    {
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
+        string entryId = (string)InAFreshWindow(source, forward: false, document =>
+        {
+            dynamic windows = ((dynamic)document).Windows;
+            dynamic window = windows.Item(1);
+            dynamic selection = window.Selection;
+            selection.TypeText(typed);
+            Q149Com.Release((object)selection);
+            Q149Com.Release((object)window);
+            Q149Com.Release((object)windows);
+            return "save";
+        })!;
+        Run.Allow(entryId);
+        return entryId;
+    }
+
+    /// <summary>
+    /// A reply or forward made and shown as Outlook's own buttons do it, <paramref name="work"/> on its document, and its window
+    /// closed again: thrown away, or saved when the work gives "save"; then the answer is the draft's id.
+    /// </summary>
+    private object? InAFreshWindow(string source, bool forward, Func<object, object?> work)
+    {
+        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
+        return _client!.Run((_, ns) =>
+        {
+            dynamic? item = null;
+            dynamic? derived = null;
+            dynamic? inspector = null;
+            object? document = null;
+            bool closed = false;
+            try
+            {
+                item = ns.GetItemFromID(source, _storeId);
+                derived = forward ? item.Forward() : item.Reply();
+                Q149Drafts.Refuse(Q149ProbeGuards.RefuseSubject((string?)derived.Subject, Run.Marker));
+                Q149Drafts.SetSendUsingHub(ns, derived, Run.HubAddress);
+                derived.Display(false);
+                inspector = derived.GetInspector;
+                Q149EditorRead read = Q149Editor.ReadEditor((object)inspector, 10_000, 250);
+                document = read.Document ?? throw new InvalidOperationException("wire: no editor in the window (" + Q149Editor.DescribeRead(read) + ")");
+                PumpedStaRunner.PumpedWait(1000);
+                object? made = work(document);
+                if (made is "save")
+                {
+                    derived.Save();
+                    made = (string)derived.EntryID;
+                }
+
+                inspector.Close(LiveComposeProbe.OlDiscard);
+                closed = true;
+                return made;
+            }
+            finally
+            {
+                if (!closed && inspector != null)
+                {
+                    try
+                    {
+                        inspector!.Close(LiveComposeProbe.OlDiscard);
+                    }
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                    {
+                    }
+                }
+
+                Q149Com.Release(document);
+                Q149Com.Release((object?)inspector);
+                Q149Com.Release((object?)derived);
+                Q149Com.Release((object?)item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The hub account's default signature for replies and forwards is the run's own while <paramref name="work"/> runs, set by
+    /// the product's manage_signature and put back afterwards exactly as it was.
+    /// </summary>
+    private void WithADefaultSignature(Action work)
+    {
+        string profile = _client!.Run((_, ns) => (string)ns.CurrentProfileName);
+        SignatureDefaultsRow row = new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
+            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Run.HubAddress))
+            ?? throw new InvalidOperationException("wire: the running profile's account list has no hub");
+        RawRegistryValues before = LivePhase4Fixture.CaptureDefaults(row);
+        try
+        {
+            Service.ManageSignature(new ManageSignatureRequest
+            {
+                Action = "set_default",
+                Name = _wire!.Signature.Name,
+                DefaultForProfile = profile,
+                DefaultForAccount = row.Account,
+                DefaultForScope = "reply",
+            });
+            work();
+        }
+        finally
+        {
+            before.Restore();
+        }
+
+        LivePhase4Fixture.AssertDefaultsAre(row);
+    }
+
     /// <summary>The sent copy of <paramref name="draft"/>: the same item moved, or a new one in Sent Items; null after a minute.</summary>
     private string? SentCopy(string draft, string subject)
     {
@@ -1017,36 +1309,39 @@ public sealed class LiveDraftOnTheWireTests
     private void Show(string what, string entryId)
     {
         string format = Facts(entryId, export: null)["bodyFormat"];
-        Say("DOC " + what + " | format " + format + " | " + WithDocument(entryId, save: false, document =>
+        Say("DOC " + what + " | format " + format + " | " + WithDocument(entryId, save: false, Describe));
+    }
+
+    /// <summary>A document's hidden bookmarks with their places, and its first paragraphs.</summary>
+    private static string Describe(object document)
+    {
+        dynamic doc = document;
+        List<string> seen = new();
+        dynamic names = doc.Bookmarks;
+        names.ShowHidden = true;
+        for (int i = 1; i <= (int)names.Count; i++)
         {
-            dynamic doc = document;
-            List<string> seen = new();
-            dynamic names = doc.Bookmarks;
-            names.ShowHidden = true;
-            for (int i = 1; i <= (int)names.Count; i++)
-            {
-                dynamic name = names.Item(i);
-                dynamic at = name.Range;
-                seen.Add("bookmark " + (string)name.Name + " " + (int)at.Start + "-" + (int)at.End);
-                Q149Com.Release((object)at);
-                Q149Com.Release((object)name);
-            }
+            dynamic name = names.Item(i);
+            dynamic at = name.Range;
+            seen.Add("bookmark " + (string)name.Name + " " + (int)at.Start + "-" + (int)at.End);
+            Q149Com.Release((object)at);
+            Q149Com.Release((object)name);
+        }
 
-            dynamic paragraphs = doc.Paragraphs;
-            for (int i = 1; i <= Math.Min(14, (int)paragraphs.Count); i++)
-            {
-                dynamic paragraph = paragraphs.Item(i);
-                dynamic range = paragraph.Range;
-                string text = ((string?)range.Text ?? string.Empty).Replace("\r", "<p>", StringComparison.Ordinal).Replace("\v", "<br>", StringComparison.Ordinal);
-                seen.Add((int)range.Start + ": " + string.Concat(text.Select(c => char.IsControl(c) ? "<" + (int)c + ">" : c.ToString())) + TopBorder((object)paragraph));
-                Q149Com.Release((object)range);
-                Q149Com.Release((object)paragraph);
-            }
+        dynamic paragraphs = doc.Paragraphs;
+        for (int i = 1; i <= Math.Min(20, (int)paragraphs.Count); i++)
+        {
+            dynamic paragraph = paragraphs.Item(i);
+            dynamic range = paragraph.Range;
+            string text = ((string?)range.Text ?? string.Empty).Replace("\r", "<p>", StringComparison.Ordinal).Replace("\v", "<br>", StringComparison.Ordinal);
+            seen.Add((int)range.Start + ": " + string.Concat(text.Select(c => char.IsControl(c) ? "<" + (int)c + ">" : c.ToString())) + TopBorder((object)paragraph));
+            Q149Com.Release((object)range);
+            Q149Com.Release((object)paragraph);
+        }
 
-            Q149Com.Release((object)paragraphs);
-            Q149Com.Release((object)names);
-            return string.Join(" | ", seen);
-        }));
+        Q149Com.Release((object)paragraphs);
+        Q149Com.Release((object)names);
+        return string.Join(" | ", seen);
     }
 
     private static string TopBorder(object paragraph)

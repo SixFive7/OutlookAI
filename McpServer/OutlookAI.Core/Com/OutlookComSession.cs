@@ -7358,12 +7358,17 @@ namespace OutlookAI.Core.Com
                     wordBefore = ComposeDocument.ReadWholeText(document!);
                 }
 
-                if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)
+                // Outlook marks no quoted mail in a plain-text draft, and without a mark all of it counts as the text that is
+                // replaced below. A mail that was written in Outlook brings Outlook's marks along in its HTML, which are not
+                // the draft's. In a reply or forward Outlook has just made, all there is is the quoted mail; in a saved draft
+                // the person's text stands above it, so only the line Outlook puts above a quote tells. Before the first write.
+                if (error == null && justDerived)
                 {
-                    // Outlook marks no quoted mail in a plain-text draft, and without a mark all of it counts as the text that is
-                    // replaced below. In a reply or forward Outlook has just made, all there is is that mail; in a saved draft the
-                    // person's text stands above it, so only the line Outlook puts above a quote tells. Before the first write.
-                    _ = justDerived ? UnmarkedQuote.MarkWhatIsThere(document!) : UnmarkedQuote.MarkFromItsHeader(document!);
+                    _ = UnmarkedQuote.MarkWhatIsThere(document!);
+                }
+                else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)
+                {
+                    _ = UnmarkedQuote.MarkFromItsHeader(document!);
                 }
 
                 if (error == null && removeSignature)
