@@ -5639,6 +5639,51 @@ kept the last run waiting for about half an hour, where all six together were do
 slow is the full host. A run on a build VM does not suffer from the builds either: its suite took 10 to 15 minutes that
 night both with six builds beside it and with one or two.
 
+**The testbed's own load at low priority (question 268, 2026-12-28).** The maintainer, the same night: *"run our
+load as low prio as well where possible"*.
+
+*On the host it already did, but for two things.* A rule of his own on this PC starts Claude Code and Codex below
+normal priority, 6 where a normal program has 8, and what they start inherits it: the runners, git, `dotnet`,
+MSBuild and its nodes, the guards, a release an agent starts. The idle-saver's scheduled task runs below normal too.
+A look at the running processes that night found two of ours at 8: the C# compiler server `VBCSCompiler.exe`, which
+Roslyn starts at normal priority whoever asks for it, and the build runner's janitor, which WMI starts at normal. So a
+build of the server's projects outside Visual Studio now compiles in processes of its own, seen running at 6
+(`UseSharedCompilation` in `McpServer/Directory.Build.props`), and the runner starts its janitor below normal
+(`Start-DetachedProcess`). The price is time: the whole test project, built three times each way on the host 99 to
+100 % busy, took 98, 71 and 73 s with the compiler server and 140, 120 and 116 s without it. The server had gone
+before every other low-priority program, and it keeps the compiler and the analysers loaded.
+
+*Below normal, and not lower.* `OutlookAI.Core` built at each priority, without the compiler server, on the host
+85 to 100 % busy:
+
+| Priority of the build | round 1 | round 2 | round 3 |
+| --- | --- | --- | --- |
+| normal | 27.6 s | 12.8 s | 11.9 s |
+| below normal | 54.7 s | 20.5 s | 23.1 s |
+| idle | 395.6 s | 31.3 s | 83.4 s |
+
+At idle a build gets only what every below-normal program leaves, and agents and other low-priority work fill the PC
+at below normal: once it took fourteen times as long as at normal. Windows' efficiency mode is no better. It is set
+per process and a child does not inherit it, so every program of a build would need it, and one busy below-normal
+thread in it did 1,718 units of work a second where a normal one did 2,512.
+
+*A VM cannot be given a lower priority, and a busy one already gives way.* Under the root scheduler Hyper-V's caps and
+weights are not enforced (above), so what is left is the VM's own two processes, `vmmem` and `vmwp`, which only an
+administrator can open. Tried on `OutlookAI-Build2` with its four virtual processors busy, the host 100 % busy:
+
+| `OutlookAI-Build2` | its work a second | three busy normal threads beside it, their work a second |
+| --- | --- | --- |
+| idle | - | 7,511 and 7,778 |
+| busy | 9,385 and 9,910 | 7,542 and 7,682 |
+| busy, both processes set below normal | 10,154 | 7,542 |
+
+Windows accepted the class and it changed nothing: the virtual processors' threads went on moving between 1 and 15.
+And there was nothing to win: the busy VM took nothing measurable from the normal program. So nothing is changed for
+the VMs. Not measured: a VM's processes confined to some of the host's processors, the one lever left. It would take
+an elevated task at every start of a VM, which was weighed for the processor budget on 2026-11-30 and not chosen
+(question 237, option d). Not measured either: more busy normal threads than the 16 processors that the budget leaves
+free of test VMs, where the half of the VMs' time at 15 would show.
+
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
 **Why this section exists.** OutlookAI follows an administrator's signature rules (Q156). A Group Policy or

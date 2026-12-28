@@ -1767,6 +1767,13 @@ work slowed down, and every run took about twice as long. So a run starts only t
   priority like everything agents start here. On a full host six of those builds at once took 8 to 11
   minutes each, and one or two at once 3 to 11: one after another, six would have taken longer (runbook
   section 4.13).
+- **The testbed's own load on this host runs below normal priority** (question 268, 2026-12-28), so that it
+  gives way to the maintainer's programs. What an agent starts inherits that. Two things did not and now
+  do: a build of the server's projects outside Visual Studio compiles in processes of its own instead of in
+  the compiler server, which always runs at normal priority (`McpServer/Directory.Build.props`), and the
+  build runner's janitor, which WMI would start at normal. A VM cannot be given a lower priority: Windows
+  accepts one for its processes and goes on as before, and a busy VM took nothing measurable from a normal
+  program beside it (runbook section 4.13 has the measurements).
 - **The memory budget** (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf
   by the coordinating chat, 2026-12-15). A VM starts only while the host's available memory covers its
   realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free

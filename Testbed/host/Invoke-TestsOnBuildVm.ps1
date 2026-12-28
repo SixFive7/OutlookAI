@@ -717,6 +717,15 @@ function Add-FailedTests {
     if ($all.Count -gt 50) { $Lines.Add("  ... and $($all.Count - 50) more - see $TrxFile") }
 }
 
+# Starts a program through WMI's Win32_Process.Create, so that it is no child of this process and outlives
+# it: hidden, so no console appears, and at below-normal priority. WMI would start it at normal, whatever this
+# process runs at, and the testbed's own load runs at low priority where it can (question 268, 2026-12-28).
+# Returns what Create answers: ReturnValue, 0 when it started, and ProcessId.
+function Start-DetachedProcess([string] $CommandLine) {
+    $startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0; PriorityClass = [uint32]16384 } -ClientOnly
+    return (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine; ProcessStartupInformation = $startup })
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
 
@@ -847,6 +856,15 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'which is no end line: a janitor still watching that run does its work' $false (Test-RunEnded -History ($history + "`r`n2026-11-20 09:32:42  " + $goneLine) -RunId '20261118-203146-3ca41927bf3c')
     Assert-SelfTestEqual 'no gone line for a run whose process runs, nor one that wrote its end line' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner $owner -Alive $true -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = '20261003-041915-ff55a603e9c2'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'))
     Assert-SelfTestEqual 'nor for a janitor''s record, nor the run''s own' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = 'janitor for 20261118-203146-3ca41927bf3c'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner $owner -Alive $false -History $history -RunId '20261118-203146-3ca41927bf3c' -VmName 'OutlookAI-Build'))
+    $detached = $null
+    try {
+        $made = Start-DetachedProcess ('"{0}" -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 60"' -f (Get-Process -Id $PID).Path)
+        Assert-SelfTestEqual 'a program started detached - the janitor - starts' 0 $made.ReturnValue
+        $detached = Get-Process -Id $made.ProcessId
+        Assert-SelfTestEqual 'below normal priority, which WMI alone would not give it' 6 $detached.BasePriority
+    }
+    finally { if ($null -ne $detached) { $detached.Kill() } }
+    Assert-SelfTestTrue 'and the janitor is started that way' ($mainCode.Contains('$created = Start-DetachedProcess $janitorCommand'))
     $runOwner = '[ordered]@{ runId = $runId; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = $Ref'
     Assert-SelfTestEqual 'a run''s owner file says when its process started, as a queue ticket does, and so does a janitor''s' $true ($mainCode.Contains($runOwner) -and $mainCode.Contains('[ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds();'))
     Assert-SelfTestEqual 'the gone line is written before the run writes its own owner file over the old one' $true ($mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -gt 0 -and $mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -lt $mainCode.IndexOf($runOwner))
@@ -1856,14 +1874,13 @@ Say "VM: $BuildVmName is ours$queueText"
 Write-History "start  $runId  $Ref  $repo  $BuildVmName"
 
 # The janitor, for the case this process is stopped part-way (the banner). Through WMI, so it is
-# no child of this process and survives whatever stops it; hidden, so no console appears. A run
-# that cannot start one still runs, and says so.
+# no child of this process and survives whatever stops it (Start-DetachedProcess). A run that cannot start
+# one still runs, and says so.
 if (-not $KeepVmRunning) {
     try {
         $shellExe = (Get-Process -Id $PID).Path
         $janitorCommand = '"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{1}" -JanitorForPid {2} -JanitorRunId {3} -JanitorVmName {4}' -f $shellExe, $PSCommandPath, $PID, $runId, $BuildVmName
-        $hidden = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0 } -ClientOnly
-        $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $janitorCommand; ProcessStartupInformation = $hidden }
+        $created = Start-DetachedProcess $janitorCommand
         if ($created.ReturnValue -ne 0) { Say "janitor: Win32_Process.Create returned $($created.ReturnValue) - this run has none, and if it is stopped part-way the VM stays running until the next run" }
         else { Write-Verbose "janitor pid $($created.ProcessId)" }
     }

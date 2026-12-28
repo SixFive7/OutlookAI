@@ -1793,6 +1793,20 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **Builds that agents start on the maintainer's PC compile below normal priority.**
+  He asked for it on 2026-12-28 (question 268): "run our load as low prio as well where possible". What
+  an agent starts on that PC already runs below normal priority and gives way to his own programs. Two
+  things did not: the C# compiler server, which Roslyn starts at normal priority whoever asks for it, and
+  the build runner's janitor, which WMI starts at normal. A build of the mail server's projects outside
+  Visual Studio now compiles in processes of its own, which inherit the priority of the build, and the
+  janitor is started below normal. The price is time: on a full PC the test project took 98, 71 and 73 s
+  to build with the compiler server and 140, 120 and 116 s without it.
+  Two lower settings were measured and left: at idle priority a build that took 28 s at normal took
+  396 s, because every other low-priority program goes before it, and Windows' efficiency mode is not
+  handed down to the programs a build starts. For the virtual machines nothing works and nothing is
+  needed: Windows accepts a lower priority for a machine's two processes and goes on as before, and a
+  busy machine took nothing measurable from a normal program beside it (runbook section 4.13).
+
 - 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
   test runners had left in each checkout: archives of the commit, package feeds, published payloads,

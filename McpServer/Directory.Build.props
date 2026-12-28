@@ -35,6 +35,19 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevelSecurity>11.0-all</AnalysisLevelSecurity>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(BuildingInsideVisualStudio)' != 'true'">
+    <!--
+      A build outside Visual Studio compiles in processes of its own, which run at the priority of whoever
+      started the build: below normal for everything an agent starts on the maintainer's PC (question 268,
+      2026-12-28: run our load at low priority where possible). The compiler server that builds share by
+      default runs at normal priority whoever asks it - Roslyn starts it with NORMAL_PRIORITY_CLASS, which
+      neither its parent's class nor a Windows rule on the program's name changes - so with it every agent's
+      compile competed with his own programs. The price, measured that night on a full PC: the test project
+      took 98, 71 and 73 s to build with the server and 140, 120 and 116 s without it. Visual Studio keeps
+      its own.
+    -->
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OutlookAI.McpServer' and '$(SelfContained)' != 'true'">
     <!--
       THE RUNTIME THE INSTALLED SERVER STARTS ON (Q172, decided by the maintainer 2026-11-18). The SDK
