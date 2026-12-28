@@ -451,6 +451,12 @@ function Test-ForeignProgramFile {
     return (($leaf -match '\.(dll|exe)(\.deploy)?$') -and ($leaf -notlike 'OutlookAI*'))
 }
 
+# A file's place in the form the list gives it: the deployment folder without its version.
+function ConvertTo-NoticePlace {
+    param([string] $RelativePath)
+    return ($RelativePath -replace '^Application Files\\OutlookAI_[^\\]+\\', 'Application Files\OutlookAI_<version>\')
+}
+
 # The files the list does not name, each in the form the list would give it: the program files of
 # other makers, and the packages' own notice files copied under package-notices\ (Q218 (a)).
 function Get-UnnoticedPayloadFiles {
@@ -459,7 +465,7 @@ function Get-UnnoticedPayloadFiles {
     foreach ($relative in $RelativePaths) {
         $isPackageNotice = $relative.StartsWith($PackageNoticesFolder + '\', [System.StringComparison]::OrdinalIgnoreCase)
         if (-not $isPackageNotice -and -not (Test-ForeignProgramFile -RelativePath $relative)) { continue }
-        $listed = $relative -replace '^Application Files\\OutlookAI_[^\\]+\\', 'Application Files\OutlookAI_<version>\'
+        $listed = ConvertTo-NoticePlace -RelativePath $relative
         if (-not [regex]::IsMatch($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '\s')) { $missing += $listed }
     }
     return $missing
@@ -482,15 +488,14 @@ function Test-PackageNoticeFileName {
     return [bool]($Name -match '^third-?party-?notices(\.txt|\.md)?$')
 }
 
-# The packages a build's restore records - each obj\project.assets.json, parsed - say provide any of
-# the given file names: each package's key, id/version, whose runtime files carry one of them in any
-# target. A name two packages provide gives both, so no notice is missed; a name none provides - the
-# files from Visual Studio, OutlookAI's own - gives none.
-function Get-ProvidingPackages {
+# The packages a build's restore records - each obj\project.assets.json, parsed - say provide the given
+# file names: for each name, in lower case, the runtime files of that name in any target, each with its
+# package's key, id/version, and its path in the package. A name two packages provide gives both, so no
+# notice is missed; a name none provides - the files from Visual Studio, OutlookAI's own - gives none.
+function Get-ProvidedFiles {
     param([object[]] $AssetsRecords, [string[]] $FileNames)
-    $wanted = @{}
-    foreach ($n in $FileNames) { $wanted[$n.ToLowerInvariant()] = $true }
     $found = @{}
+    foreach ($n in $FileNames) { $found[$n.ToLowerInvariant()] = [ordered]@{} }
     foreach ($record in $AssetsRecords) {
         if ($null -eq $record -or $null -eq $record.targets) { continue }
         foreach ($target in $record.targets.PSObject.Properties) {
@@ -500,13 +505,87 @@ function Get-ProvidingPackages {
                     $files = $library.Value.$section
                     if ($null -eq $files) { continue }
                     foreach ($file in $files.PSObject.Properties) {
-                        if ($wanted.ContainsKey(($file.Name -split '/')[-1].ToLowerInvariant())) { $found[$library.Name] = $true }
+                        $name = ($file.Name -split '/')[-1].ToLowerInvariant()
+                        if ($found.ContainsKey($name)) { $found[$name]["$($library.Name)|$($file.Name)"] = [pscustomobject]@{ Key = $library.Name; Path = $file.Name } }
                     }
                 }
             }
         }
     }
-    return @($found.Keys | Sort-Object)
+    return $found
+}
+
+# Those packages' keys, once each.
+function Get-ProvidingPackages {
+    param([object[]] $AssetsRecords, [string[]] $FileNames)
+    $provided = Get-ProvidedFiles -AssetsRecords $AssetsRecords -FileNames $FileNames
+    return @($provided.Values | ForEach-Object { $_.Values } | ForEach-Object { $_.Key } | Sort-Object -Unique)
+}
+
+# The folder a package was restored to, by the restore records and the package folders they name.
+function Get-PackageFolder {
+    param([object[]] $AssetsRecords, [string] $Key)
+    foreach ($record in $AssetsRecords) {
+        if ($null -eq $record.libraries -or $null -eq $record.packageFolders) { continue }
+        $library = $record.libraries.PSObject.Properties[$Key]
+        if ($null -eq $library) { continue }
+        foreach ($root in $record.packageFolders.PSObject.Properties) {
+            $candidate = Join-Path $root.Name ([string]$library.Value.path).Replace('/', '\')
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
+    }
+    throw "No package folder the restore records name holds $Key."
+}
+
+# WHERE A FILE OF THE PAYLOAD COMES FROM, as THIRD-PARTY-NOTICES.txt names it in its second column: the
+# package and version whose file it is, byte for byte. When no package's file of that name has its bytes, it
+# is every package that provides the name, and with none 'Visual Studio', whose tools put the rest there.
+# $Provided is Get-ProvidedFiles' for the payload's names.
+function Get-PayloadFileOrigins {
+    param([object[]] $AssetsRecords, [hashtable] $Provided, [string] $Path)
+    $name = ((Split-Path -Leaf $Path) -replace '\.deploy$', '').ToLowerInvariant()
+    $candidates = @()
+    if ($Provided.ContainsKey($name)) { $candidates = @($Provided[$name].Values) }
+    if ($candidates.Count -eq 0) { return @('Visual Studio') }
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    $same = @($candidates | Where-Object {
+            $file = Join-Path (Get-PackageFolder -AssetsRecords $AssetsRecords -Key $_.Key) $_.Path.Replace('/', '\')
+            (Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $hash })
+    if ($same.Count -gt 0) { $candidates = $same }
+    return @($candidates | ForEach-Object { $_.Key -replace '/', ' ' } | Sort-Object -Unique)
+}
+
+# THE LIST NAMES THE VERSION THE INSTALLER CARRIES (2026-12-28). $Origins says of each program file of
+# another maker, by its place, where it comes from (above). Reported: a listed file whose line names
+# something else, and any other place in the notices that names one of those packages with another version -
+# the heading over a licence, for one. A file with no line at all is Get-UnnoticedPayloadFiles'. Pure.
+function Get-WrongNotices {
+    param([System.Collections.IDictionary] $Origins, [string] $NoticesText)
+    $problems = @()
+    $onAFilesLine = @{}
+    foreach ($relative in $Origins.Keys) {
+        $listed = ConvertTo-NoticePlace -RelativePath $relative
+        $line = [regex]::Match($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '[ \t]+(\S+(?: \S+)*)')
+        if (-not $line.Success) { continue }
+        $onAFilesLine[$line.Groups[1].Index] = $true
+        $from = @($Origins[$relative])
+        if ($from -notcontains $line.Groups[1].Value) { $problems += "$listed is from $($from -join ' or '), and the list says $($line.Groups[1].Value)" }
+    }
+    $versions = @{}
+    foreach ($from in @($Origins.Values | ForEach-Object { $_ })) {
+        $id, $version = $from -split ' (?=\d\S*$)', 2
+        if (-not $version) { continue }
+        if (-not $versions.ContainsKey($id)) { $versions[$id] = @() }
+        if ($versions[$id] -notcontains $version) { $versions[$id] += $version }
+    }
+    foreach ($id in @($versions.Keys | Sort-Object)) {
+        foreach ($m in [regex]::Matches($NoticesText, '(?<![\w.])' + [regex]::Escape($id) + ' (\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?)')) {
+            if ($versions[$id] -contains $m.Groups[1].Value -or $onAFilesLine.ContainsKey($m.Index)) { continue }
+            $at = $NoticesText.Substring(0, $m.Index).Split("`n").Count
+            $problems += "line $at names $($m.Value), and the installer carries $id $($versions[$id] -join ' and ')"
+        }
+    }
+    return $problems
 }
 
 # The name a package's notice file gets under package-notices\: after the repository and commit its
@@ -547,18 +626,7 @@ function Get-PackageNotices {
     param([object[]] $AssetsRecords, [string[]] $FileNames)
     $notices = @()
     foreach ($key in (Get-ProvidingPackages -AssetsRecords $AssetsRecords -FileNames $FileNames)) {
-        $folder = $null
-        foreach ($record in $AssetsRecords) {
-            if ($null -eq $record.libraries -or $null -eq $record.packageFolders) { continue }
-            $library = $record.libraries.PSObject.Properties[$key]
-            if ($null -eq $library) { continue }
-            foreach ($root in $record.packageFolders.PSObject.Properties) {
-                $candidate = Join-Path $root.Name ([string]$library.Value.path).Replace('/', '\')
-                if (Test-Path -LiteralPath $candidate) { $folder = $candidate; break }
-            }
-            if ($folder) { break }
-        }
-        if (-not $folder) { throw "No package folder the restore records name holds $key." }
+        $folder = Get-PackageFolder -AssetsRecords $AssetsRecords -Key $key
         $id, $version = $key -split '/', 2
         $files = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { Test-PackageNoticeFileName -Name $_.Name })
         if ($files.Count -eq 0) { continue }
@@ -882,6 +950,23 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'nothing to copy gives nothing' 0 (Get-NoticeCopyPlan -Notices @()).Copies.Count
     Assert-SelfTestEqual 'a copied notice the list does not name is reported' 'package-notices\o-r-1234567.txt' (@(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText $noticesSample) -join ',')
     Assert-SelfTestEqual 'one it names passes' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText "notices`n  package-notices\o-r-1234567.txt     A 1.0.0`n").Count
+    Write-Host ''
+    Write-Host '== the notices name the version the installer carries (2026-12-28) =='
+    $versionNotices = "notices`n  McpServer\Lib.dll     Lib 1.0.0     MIT`n  McpServer\Lib.Core.dll     Lib.Core 1.0.0     MIT`n  setup.exe     Visual Studio     Microsoft's`n  Application Files\OutlookAI_<version>\Lib.dll.deploy     Lib 1.0.0     MIT`n`nLib and Lib.Core 1.0.0 - MIT`n"
+    $carried = [ordered]@{ 'McpServer\Lib.dll' = @('Lib 1.0.0'); 'McpServer\Lib.Core.dll' = @('Lib.Core 1.0.0'); 'setup.exe' = @('Visual Studio'); 'Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy' = @('Lib 1.0.0') }
+    Assert-SelfTestEqual 'a list that names each file''s package and version passes' 0 @(Get-WrongNotices -Origins $carried -NoticesText $versionNotices).Count
+    $newer = [ordered]@{ 'McpServer\Lib.dll' = @('Lib 1.1.0'); 'Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy' = @('Lib 1.1.0') }
+    Assert-SelfTestEqual 'a newer version than the list names stops the build, by the file and both versions' @(
+        'McpServer\Lib.dll is from Lib 1.1.0, and the list says Lib 1.0.0',
+        'Application Files\OutlookAI_<version>\Lib.dll.deploy is from Lib 1.1.0, and the list says Lib 1.0.0') @(Get-WrongNotices -Origins $newer -NoticesText $versionNotices)
+    Assert-SelfTestEqual 'and so does the heading over a licence that names the old one' @(
+        'McpServer\Lib.Core.dll is from Lib.Core 1.1.0, and the list says Lib.Core 1.0.0',
+        'line 7 names Lib.Core 1.0.0, and the installer carries Lib.Core 1.1.0') @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Lib.Core.dll' = @('Lib.Core 1.1.0') }) -NoticesText $versionNotices)
+    Assert-SelfTestEqual 'a file that comes from another package now is one too' 'setup.exe is from Lib 1.0.0, and the list says Visual Studio' (@(Get-WrongNotices -Origins ([ordered]@{ 'setup.exe' = @('Lib 1.0.0') }) -NoticesText $versionNotices) -join '|')
+    Assert-SelfTestEqual 'where two packages provide the name and neither has the bytes, either passes' 0 @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Lib.dll' = @('Lib 0.9.0', 'Lib 1.0.0') }) -NoticesText $versionNotices).Count
+    Assert-SelfTestEqual 'a file the list does not name at all is the other check''s' 0 @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Other.dll' = @('Other 1.0.0') }) -NoticesText $versionNotices).Count
+    Assert-SelfTestEqual 'the repository''s notices name RegisterAI at the pinned version, and refuse it at another' '0|1' ('{0}|{1}' -f @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @("RegisterAI $RegisterAiVersion") }) -NoticesText $realNotices).Count, @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @('RegisterAI 99.0.0') }) -NoticesText $realNotices).Count)
+
     # Real files, in a scratch directory under %TEMP% that is removed afterwards: the one place these
     # cases touch a disk, because what is pinned is reading a package folder and its .nuspec.
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-notices-selftest-' + [guid]::NewGuid().ToString('N'))
@@ -901,6 +986,21 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         $thrown = ''
         try { Get-PackageNotices -AssetsRecords @($diskJson.Replace('"path":"plain/3.0.0"', '"path":"gone/3.0.0"') | ConvertFrom-Json) -FileNames @('Plain.dll') | Out-Null } catch { $thrown = $_.Exception.Message }
         Assert-SelfTestEqual 'a package whose folder is gone from the cache stops the build' $true ($thrown.Contains('Plain/3.0.0'))
+        # Two versions of one package beside each other, as two projects of one build may restore them.
+        $payload = New-Item -ItemType Directory -Force -Path (Join-Path $scratch 'payload')
+        foreach ($v in '1.0.0', '1.1.0') {
+            $lib = New-Item -ItemType Directory -Force -Path (Join-Path $cache "lib\$v\lib\net48")
+            [System.IO.File]::WriteAllText((Join-Path $lib.FullName 'Lib.dll'), "Lib $v")
+        }
+        foreach ($f in @(@('Lib.dll', 'Lib 1.1.0'), @('Lib.dll.deploy', 'Lib 1.0.0'), @('setup.exe', 'x'))) { [System.IO.File]::WriteAllText((Join-Path $payload.FullName $f[0]), $f[1]) }
+        New-Item -ItemType Directory -Force -Path (Join-Path $payload.FullName 'changed') | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $payload.FullName 'changed\Lib.dll'), 'neither')
+        $two = $diskJson.Replace('"net48":{', '"net48":{"Lib/1.1.0":{"type":"package","runtime":{"lib/net48/Lib.dll":{}}},').Replace('"libraries":{', '"libraries":{"Lib/1.1.0":{"type":"package","path":"lib/1.1.0"},') | ConvertFrom-Json
+        $names = Get-ProvidedFiles -AssetsRecords @($two) -FileNames @('Lib.dll', 'setup.exe')
+        $originOf = { param([string] $f) @(Get-PayloadFileOrigins -AssetsRecords @($two) -Provided $names -Path (Join-Path $payload.FullName $f)) -join ' or ' }
+        Assert-SelfTestEqual 'a file is of the version whose bytes it has, and so is its deployment copy' 'Lib 1.1.0|Lib 1.0.0' ('{0}|{1}' -f (& $originOf 'Lib.dll'), (& $originOf 'Lib.dll.deploy'))
+        Assert-SelfTestEqual 'with the bytes of neither it may be either' 'Lib 1.0.0 or Lib 1.1.0' (& $originOf 'changed\Lib.dll')
+        Assert-SelfTestEqual 'and a file no package provides is Visual Studio''s' 'Visual Studio' (& $originOf 'setup.exe')
     }
     finally { if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force } }
 
@@ -1427,7 +1527,16 @@ else {
         throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
     }
     $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
-    Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there"
+    $origins = [ordered]@{}
+    $provided = Get-ProvidedFiles -AssetsRecords $assetsRecords -FileNames $programNames
+    foreach ($f in $foreign) { $origins[$f] = @(Get-PayloadFileOrigins -AssetsRecords $assetsRecords -Provided $provided -Path (Join-Path $publishRoot $f)) }
+    $registerAiPlace = "$RegisterAiPublishFolder\$RegisterAiFileName"
+    if ($origins.Contains($registerAiPlace)) { $origins[$registerAiPlace] = @("RegisterAI $RegisterAiVersion") }
+    $wrong = @(Get-WrongNotices -Origins $origins -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
+    if ($wrong.Count -gt 0) {
+        throw ('REFUSING TO BUILD: THIRD-PARTY-NOTICES.txt names another version or source than the installer carries, in {0} place(s): {1}. Correct each, and look whether the licence reproduced there is still that version''s (Q218 (a)).' -f $wrong.Count, ($wrong -join '; '))
+    }
+    Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there, each file with the version it is"
 }
 
 # ---------------------------------------------------------------------------------------------

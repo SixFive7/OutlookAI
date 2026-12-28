@@ -319,6 +319,26 @@ function Invoke-SelfTest {
     try { [void](Get-FrozenClockRecord $noUnix 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'the text instant alone is not read - the Unix count is required' $true $threw.Contains("no 'frozenUnix'")
 
+    Write-Host '== the reading of the guest''s clock (2026-12-28), the guest stood in for =='
+    & {
+        # The session opens at the third try, 0.2 s each: none of that is in the time between the host's two readings.
+        $TestbedConnectPauseSeconds = 0
+        $guest = @{ Tries = 0; Calls = 0; Closed = 0; OpenedAt = [DateTime]::MaxValue }
+        function New-PSSession {
+            param([string] $VMName, [string] $VMId, $Credential, $ErrorAction)
+            $guest.Tries++
+            Start-Sleep -Milliseconds 200
+            if ($guest.Tries -lt 3) { throw 'Opening the remote session failed with an unexpected state. State Broken.' }
+            $guest.OpenedAt = [DateTime]::UtcNow
+            return 'a session'
+        }
+        function Invoke-Command { param($Session, $ErrorAction, [scriptblock] $ScriptBlock) $guest.Calls++; & $ScriptBlock }
+        function Remove-PSSession { param($Session, $ErrorAction) $guest.Closed++ }
+        $clock = Read-TestbedGuestClock -VMName 'OutlookAI-Indexed' -Credential ([System.Management.Automation.PSCredential]::Empty)
+        Assert-SelfTestEqual 'it is read once the session is open, with one call for the zone and one for the time, and the session closed' 'True|3|2|1' "$($clock.HostUtc -ge $guest.OpenedAt)|$($guest.Tries)|$($guest.Calls)|$($guest.Closed)"
+        Assert-SelfTestEqual 'and set against the middle of that call, in the guest''s zone' 'True|True' "$([Math]::Abs($clock.Skew.TotalSeconds) -lt 1)|$($clock.Zone -eq (Get-TimeZone).Id)"
+    }
+
     Write-Host '== the verdict =='
     $f = $rec.FrozenUtc
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddSeconds(-2)
@@ -392,24 +412,17 @@ if ($making -and ($NewCheckpoint -notmatch '^[A-Za-z0-9._-]{1,80}$')) { Say "REF
 # ---------------------------------------------------------------------------------------------
 function Get-VmState { return [string](Get-VM -Name $VMName -ErrorAction Stop).State }
 
-# The guest's clock against the host's, the host read on both sides of the call.
-function Read-GuestClock {
-    $h0 = [DateTime]::UtcNow
-    $g = Invoke-Command -VMName $VMName -Credential $script:Cred -ErrorAction Stop -ScriptBlock {
-        $tz = Get-TimeZone
-        [pscustomobject]@{ Ticks = [DateTime]::UtcNow.Ticks; Zone = $tz.Id; OffsetMinutes = [int]$tz.GetUtcOffset([DateTime]::UtcNow).TotalMinutes }
-    }
-    $h1 = [DateTime]::UtcNow
-    $host_ = $h0.AddTicks([long](($h1 - $h0).Ticks / 2))
-    $guest = [DateTime]::new([long]$g.Ticks, [DateTimeKind]::Utc)
-    return [pscustomobject]@{ GuestUtc = $guest; HostUtc = $host_; Skew = ($guest - $host_); Zone = [string]$g.Zone; OffsetMinutes = [int]$g.OffsetMinutes }
+# The guest's clock against the host's (TestbedPool.ps1's Read-TestbedGuestClock). -Minutes 0 is one try at the
+# session, where the loop around it asks again.
+function Read-GuestClock([double] $Minutes = $TestbedConnectMinutes) {
+    return (Read-TestbedGuestClock -VMName $VMName -Credential $script:Cred -Minutes $Minutes -Say { param($line) Say "  $line" })
 }
 
 function Wait-GuestAnswers([int] $Minutes) {
     $deadline = (Get-Date).AddMinutes($Minutes)
     while ((Get-Date) -lt $deadline) {
         if ((Get-VmHeartbeatStatus $VMName) -eq 'OK') {
-            try { return (Read-GuestClock) } catch { }
+            try { return (Read-GuestClock 0) } catch { }
         }
         Start-Sleep -Seconds 2
     }
@@ -527,7 +540,9 @@ try {
     # Every run stages the commit's server, tools and suite into the restored guest, that swap refuses
     # while Outlook runs, and a run may not restart the guest to close it: so no running Outlook in a
     # frozen checkpoint. Close it in the base first (Restart-Guest.ps1 -Execute), then checkpoint that.
-    $outlooks = Invoke-Command -VMName $VMName -Credential $script:Cred -ErrorAction Stop -ScriptBlock { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count }
+    $session = Open-TestbedSession -VMName $VMName -Credential $script:Cred -Say { param($line) Say "  $line" }
+    try { $outlooks = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count } }
+    finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
     if ([int]$outlooks -gt 0) { throw "OUTLOOK.EXE runs in '$FromCheckpoint'. Every run stages into the restored guest, staging refuses while Outlook runs, and a run may not restart the guest - freeze a checkpoint taken with Outlook closed" }
     Say '  OUTLOOK.EXE not running - a run can stage into it'
 
