@@ -36,12 +36,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The entries its folders hold of mail that is gone, by their address in the index: no hit of a search.</summary>
         internal IReadOnlyCollection<string> LeftoverUrls { get; set; } = Array.Empty<string>();
 
-        /// <summary>
-        /// The folders, by Outlook's id, of which the index holds every mail by itself, without what the new-mail check read. That
-        /// goes by numbers, so it says nothing of one mail that has just come in: another can have gone meanwhile.
-        /// </summary>
-        internal IReadOnlyCollection<string> HeldWhole { get; set; } = Array.Empty<string>();
-
         /// <summary>How many of its mails a search would miss, over all its folders and without the entries of mail that is gone.</summary>
         internal long MailsMissing { get; set; }
 

@@ -611,6 +611,7 @@ namespace OutlookAI.Core.Services
             SearchWords? sender = SearchWords.Parse(request.From, "from");
             SearchWords? recipient = SearchWords.Parse(request.To, "to");
 
+            request.HeldBackAs = SameSearch(request);
             SearchGround ground = FindGround(request);
             FolderScopeResolution? folderScope = ground.FolderScope;
             IndexQuery query = new IndexQuery
@@ -661,6 +662,7 @@ namespace OutlookAI.Core.Services
                 () => CheckNewMail(request, words, sender, recipient, ground.Staleness));
             IndexSearchResult indexResult = proven.Index;
             UseOutlookStoreNames(indexResult.Hits);
+            string? notOnThisPc = GoThrough(request, proven);
 
             bool truncated = indexResult.Hits.Count > top;
             List<HitSummary> summaries = new List<HitSummary>(Math.Min(indexResult.Hits.Count, top));
@@ -725,6 +727,7 @@ namespace OutlookAI.Core.Services
             advice.AddRange(SearchRefusalTexts.OfWaitingMail(proven.WaitingInDoubt.Count, proven.WaitingNotRead, proven.NewMail.Any(WaitsToBeSent)));
             return new SearchOutcome
             {
+                NotOnThisPc = notOnThisPc,
                 Hits = summaries,
                 Truncated = truncated,
                 NotSearched = proven.NotSearched,

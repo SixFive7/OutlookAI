@@ -661,7 +661,7 @@ namespace OutlookAI.Core.Services
                 if (!facts.Opened)
                 {
                     mailbox.FoldersNotReadBecause = StoreOpenFailures.Describe(store.OpenFailure);
-                    mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
+                    mailbox.Obstacles = ObstaclesOf(mailbox, facts);
                     continue;
                 }
 
@@ -676,7 +676,7 @@ namespace OutlookAI.Core.Services
                 {
                     // As if it held mail and every folder had been read: what still stands against it needs no count.
                     facts.HoldsMail = true;
-                    mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
+                    mailbox.Obstacles = ObstaclesOf(mailbox, facts);
                     facts.HoldsMail = false;
                     if (mailbox.Obstacles.Count > 0)
                     {
@@ -696,7 +696,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 ReadFacts(store, mailbox, facts, match, map, counts, connection, periods, history, windowsSearch);
-                mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
+                mailbox.Obstacles = ObstaclesOf(mailbox, facts);
             }
 
             return mailboxes;
@@ -1033,12 +1033,20 @@ namespace OutlookAI.Core.Services
             return new SearchCheckView
             {
                 Verdict = NameOf(worst),
-                Message = verdicts.Count == 0 ? "No mailbox is open in Outlook that searches cover." : MessageFor(worst, verdicts, reading, windows),
+                Message = verdicts.Count == 0
+                    ? "No mailbox is open in Outlook that searches cover."
+                    : SearchRefusalTexts.Join(MessageFor(worst, verdicts, reading, windows), NotOnThisPc(verdicts)),
                 WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
                 AskAgainInSeconds = NextLook(verdicts, windows)?.Seconds,
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
                 ElapsedMs = elapsedMs,
             };
+        }
+
+        /// <summary>Whatever the numbers say, they are those of the mail that is here.</summary>
+        private static string? NotOnThisPc(IReadOnlyList<MailboxVerdict> verdicts)
+        {
+            return SearchRefusalTexts.NotOnThisPc(verdicts.Select(v => v.Mailbox), "counted");
         }
 
         /// <summary>
@@ -1084,7 +1092,7 @@ namespace OutlookAI.Core.Services
                 Obstacles = verdict.Mailbox.Obstacles.Count == 0
                     ? null
                     : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name, verdict.Mailbox.FoldersNotReadBecause)).ToList(),
-                NotEstablished = verdict.Mailbox.NotEstablished,
+                NotEstablished = verdict.Mailbox.Gaps.Count > 0 ? MailboxReadiness.NotEstablishedBy(verdict.Mailbox.Gaps[0]) : verdict.Mailbox.NotEstablished,
                 FoldersCompared = verdict.Folders.Count,
                 InOutlook = judged || verdict.Folders.Count > 0 ? verdict.InOutlook : (long?)null,
                 InIndex = judged || verdict.Folders.Count > 0 ? verdict.InIndex : (long?)null,
@@ -1124,7 +1132,7 @@ namespace OutlookAI.Core.Services
                     long gone = verdicts.Sum(v => v.Leftover);
                     long LacksOf(MailboxVerdict v) => v.SetAside.Sum(f => Math.Max(0, (f.InOutlook ?? 0) - f.InIndex));
                     long setAside = verdicts.Sum(LacksOf);
-                    string notEstablished = NamesOf(v => v.Mailbox.NotEstablished != null);
+                    string notEstablished = NamesOf(v => v.Mailbox.NotEstablished != null && v.Mailbox.Gaps.Count == 0);
                     return "Every folder that holds mail in Outlook on this PC holds as many in the index. That counts mails, not the words in them."
                         + (gone == 0
                             ? string.Empty

@@ -73,18 +73,12 @@ namespace OutlookAI.Core.Services
             SettledFolder? worst = null;
             long missing = 0;
             List<string> leftovers = new List<string>();
-            List<string> heldWhole = new List<string>();
             List<string> notComplete = new List<string>();
             long missingSetAside = 0;
             foreach (FolderVerdict folder in compared.Searched)
             {
                 SettledFolder one = SettleFolder(compared.Mailbox, folder, judged, scope);
                 leftovers.AddRange(one.LeftoverUrls);
-                if (one.HeldWhole)
-                {
-                    heldWhole.AddRange(folder.FolderEntryIds);
-                }
-
                 if (one.Verdict < SearchVerdict.NoAnswer && compared.SetAside.Contains(folder))
                 {
                     // Said in the answer, and no reason to refuse. What stands in the way of every number does so here too.
@@ -111,7 +105,6 @@ namespace OutlookAI.Core.Services
             return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
             {
                 LeftoverUrls = leftovers,
-                HeldWhole = heldWhole,
                 MailsMissing = missing,
                 MissingSetAside = missingSetAside,
                 FolderMissing = worst?.Missing ?? 0,
@@ -230,7 +223,6 @@ namespace OutlookAI.Core.Services
                     Stood = stood,
                     LookedAtInSeconds = dropped && off >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo() ? LookBeside() : (int?)null,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
-                    HeldWhole = heldWhole,
                     LeftoverUrls = UrlsOf(look),
                 };
             }
@@ -301,7 +293,6 @@ namespace OutlookAI.Core.Services
                 LookedAtInSeconds = lookedAt,
                 Found = missing.Count == look!.Found.Missing.Count ? look.Found : look.Found.With(missing),
                 Missing = missing.Count,
-                HeldWhole = look.Found.Missing.Count == 0,
                 LeftoverUrls = UrlsOf(look),
             };
         }
@@ -385,9 +376,6 @@ namespace OutlookAI.Core.Services
 
             /// <summary>How long what it waits for takes, where that is known.</summary>
             internal int InSeconds => LookedAtInSeconds ?? ReadAgainInSeconds ?? 0;
-
-            /// <summary>Whether the index holds every mail by itself (<see cref="MailboxStanding.HeldWhole"/>).</summary>
-            internal bool HeldWhole { get; set; }
 
             internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
         }

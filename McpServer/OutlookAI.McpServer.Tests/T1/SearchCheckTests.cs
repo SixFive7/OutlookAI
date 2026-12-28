@@ -1058,16 +1058,28 @@ public sealed class SearchCheckTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void AMailboxKeptInPart_OrNotConnected_CannotBeJudged()
+    public void AMailboxKeptInPart_OrOfAnUnknownPeriod_CannotBeJudged()
     {
         using MailService partly = Service(Exchange(700), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(12));
         Assert.All(partly.CheckSearch().Mailboxes!, m => Assert.Equal("cannotJudge", m.Verdict));
 
-        using MailService offline = Service(Exchange(200), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(0));
-        Assert.All(offline.CheckSearch().Mailboxes!, m => Assert.Equal("cannotJudge", m.Verdict));
-
         using MailService unknown = Service(Exchange(700), ExchangeIndex(), new FakeWindowsSearch(Idle()), periods: null);
         Assert.All(unknown.CheckSearch().Mailboxes!, m => Assert.Equal("cannotJudge", m.Verdict));
+    }
+
+    /// <summary>
+    /// The numbers of the mail that is here say whether a search finds all of it, and the report says that later mail is in neither. A shared
+    /// mailbox goes by the connection of the profile.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AMailboxOutlookIsNotConnectedFor_IsComparedByWhatIsHere()
+    {
+        using MailService offline = Service(Exchange(200), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(0));
+        SearchCheckView check = offline.CheckSearch();
+        Assert.Equal(new[] { "complete", "complete", "cannotJudge" }, check.Mailboxes!.Select(m => m.Verdict));
+        Assert.EndsWith(
+            " Outlook is not connected for '" + Mail + "' and 'Sales', so mail that came in later is not here and is not counted.", check.Message, StringComparison.Ordinal);
     }
 
     private static ProfileSection Section(string key, string address, int months, int days) => new(key, new Dictionary<string, object?>

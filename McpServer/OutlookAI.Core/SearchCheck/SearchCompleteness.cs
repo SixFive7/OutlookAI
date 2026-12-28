@@ -179,6 +179,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
 
+        /// <summary>Why mail of it can be on its server alone, where it is judged by what is on this PC all the same (<see cref="MailboxReadiness.IsGap"/>).</summary>
+        internal IReadOnlyList<MailboxObstacle> Gaps { get; set; } = Array.Empty<MailboxObstacle>();
+
         /// <summary>
         /// Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>), or what a mailbox Outlook does not
         /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.

@@ -47,8 +47,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Most waiting mails an answer tells by when they were made; it says how many there are.</summary>
         private const int WaitingMailsNamed = 3;
 
-        /// <summary>Most folders a sentence names.</summary>
-        private const int FoldersNamed = 3;
+        /// <summary>Most folders or mailboxes a sentence names; it says how many more there are.</summary>
+        private const int MostNamed = 3;
 
         /// <summary>For what is over once Windows Search has heard of a change in Outlook.</summary>
         internal static readonly int SoonSeconds = (int)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds;
@@ -275,7 +275,7 @@ namespace OutlookAI.Core.SearchCheck
                     .OfType<DateTime>()
                     .OrderByDescending(made => made)
                     .Take(WaitingMailsNamed)
-                    .Select(made => made.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC")
+                    .Select(Minute)
                     .ToList();
                 string more = inDoubt == named.Count ? string.Empty : " and " + Number(inDoubt - named.Count) + " more";
                 said.Add("Whether " + Count(inDoubt, "mail") + " waiting in the Outbox to be sent" + (inDoubt == 1 ? " belongs" : " belong")
@@ -308,6 +308,40 @@ namespace OutlookAI.Core.SearchCheck
         internal static string OlderMailStillComing(string mailbox)
         {
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
+        }
+
+        /// <summary>
+        /// The search of mailboxes with a gap, held back once (<see cref="MailboxReadiness.IsGap"/>): every gap of it in one refusal, so that one
+        /// repeat is enough. <paramref name="notOnThisPc"/> is what the answer will say first.
+        /// </summary>
+        internal static SearchRefusedException HeldBack(IReadOnlyList<MailboxToJudge> withGaps, string notOnThisPc)
+        {
+            MailboxToJudge first = withGaps[0];
+            string help = Join(withGaps.SelectMany(m => m.Gaps).Distinct().Select(g => ForObstacle(g, false)).ToArray());
+            return new SearchRefusedException(
+                new SearchRefusal
+                {
+                    Reason = SearchRemedies.For(SearchVerdict.CannotJudge, first.Gaps[0], WindowsSearchCondition.Done)!.Reason,
+                    What = notOnThisPc,
+                    ByHand = help,
+                    Store = first.Name,
+                    StoreId = first.StoreId,
+                },
+                Services.HeldBackException.Say(Join(notOnThisPc, help), "The answer will be without that mail."));
+        }
+
+        /// <summary>
+        /// What an answer says first: one sentence for each kind of gap, with all <paramref name="mailboxes"/> that have it; null when none has one. A mailbox
+        /// Outlook is not connected for stands with when the <paramref name="newest"/> mail came in that was <paramref name="done"/> there, where that is known.
+        /// </summary>
+        internal static string? NotOnThisPc(IEnumerable<MailboxToJudge> mailboxes, string done, Func<MailboxToJudge, DateTime?>? newest = null)
+        {
+            List<MailboxToJudge> away = mailboxes.Where(m => m.Gaps.Contains(MailboxObstacle.NotConnected)).ToList();
+            string Named(MailboxToJudge mailbox) =>
+                Quote(mailbox.Name) + (newest?.Invoke(mailbox) is DateTime moment ? " (newest mail " + done + ": " + Minute(moment) + ")" : string.Empty);
+            return away.Count == 0
+                ? null
+                : "Outlook is not connected for " + Listed(away, Named, "and") + ", so mail that came in later is not here and is not " + done + ".";
         }
 
         /// <summary>How many mails the index lacks of a mailbox's <see cref="NotSearchableFolder"/>, which makes no search refuse.</summary>
@@ -555,7 +589,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.IndexedAtAnotherPlace:
                     return working ? "The first hours after an account or a data file was added are like that." : null;
                 case MailboxObstacle.NotConnected:
-                    return "The PC needs a connection, and \"Work Offline\" in Outlook's Send/Receive tab has to be off. Then search again.";
+                    return "That does not change by waiting: the PC needs a connection, and \"Work Offline\" in Outlook's Send/Receive tab has to be off.";
                 default:
                     return "If it stays like this, outlook_health says more.";
             }
@@ -652,12 +686,14 @@ namespace OutlookAI.Core.SearchCheck
                 : " The index files " + AllFolders(refusal, "and") + " as one folder, because they have the same name.";
         }
 
-        private static string NamesOf(IReadOnlyList<string> names, string word)
+        private static string NamesOf(IReadOnlyList<string> names, string word) => Listed(names, Quote, word);
+
+        private static string Listed<T>(IReadOnlyList<T> all, Func<T, string> name, string word)
         {
-            List<string> named = names.Take(FoldersNamed).Select(Quote).ToList();
-            if (names.Count > FoldersNamed)
+            List<string> named = all.Take(MostNamed).Select(name).ToList();
+            if (all.Count > MostNamed)
             {
-                named.Add(Number(names.Count - FoldersNamed) + " more");
+                named.Add(Number(all.Count - MostNamed) + " more");
             }
 
             return named.Count == 1 ? named[0] : string.Join(", ", named.Take(named.Count - 1)) + " " + word + " " + named[named.Count - 1];
@@ -765,6 +801,12 @@ namespace OutlookAI.Core.SearchCheck
         internal static string Count(long number, string unit)
         {
             return Number(number) + " " + unit + (number == 1 ? string.Empty : "s");
+        }
+
+        /// <summary>A moment as a sentence names it, to the minute.</summary>
+        private static string Minute(DateTime momentUtc)
+        {
+            return momentUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
         }
 
         private static string Minutes(TimeSpan time)
