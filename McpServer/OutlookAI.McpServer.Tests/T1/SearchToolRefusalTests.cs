@@ -35,7 +35,7 @@ public sealed class SearchToolRefusalTests
         Assert.StartsWith("No answer, because mail could be missing from it: ", error.GetProperty("message").GetString(), StringComparison.Ordinal);
         Assert.Equal(first.GetProperty("refused").GetProperty("askAgainInSeconds").GetInt32(), error.GetProperty("retryAfterSeconds").GetInt32());
 
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         JsonElement refused = (await Answer(service, isError: true)).GetProperty("refused");
         Assert.Equal(("unreadableMails", "Inbox", 6, 5, 1), (
             refused.GetProperty("reason").GetString(), refused.GetProperty("folder").GetString(), refused.GetProperty("inOutlook").GetInt32(),

@@ -465,8 +465,10 @@ namespace OutlookAI.Core.Services
             HashSet<string>? there = pairs.Missing.Count == 0
                 ? null
                 : new HashSet<string>(ReadAll().Select(r => r.Mail.EntryId), StringComparer.OrdinalIgnoreCase);
+            Func<string, string?> address = AddressesIn(mailbox, indexPath, mails, pairs.Missing, entries);
             List<MissingMailView> missing = pairs.Missing.Where(m => there!.Contains(m.EntryId)).Select(Describe).ToList();
-            MissingMailView Describe(ComFolderRow mail) => DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath));
+            MissingMailView Describe(ComFolderRow mail) =>
+                DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath), address(mail.EntryId));
             return new MissingMailsView
             {
                 Folder = folderPath,
@@ -533,13 +535,25 @@ namespace OutlookAI.Core.Services
             return mails;
         }
 
-        private static MissingMailView DescribeMissing(ComFolderRow mail, string folderEntryId, string folderPath)
+        private static MissingMailView DescribeMissing(ComFolderRow mail, string folderEntryId, string folderPath, string? indexUrl)
         {
             return new MissingMailView
             {
                 EntryId = mail.EntryId, Subject = mail.Subject, ReceivedUtc = mail.ReceivedUtc, SizeBytes = mail.Size,
-                Folder = folderPath, FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId) ?? folderEntryId,
+                Folder = folderPath, FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId) ?? folderEntryId, IndexUrl = indexUrl,
             };
+        }
+
+        /// <summary>
+        /// <see cref="MissingMails.AddressesIn"/> for <paramref name="mails"/>, all of one folder. A shared mailbox's folder has an
+        /// address of its own kind, which only an entry of it tells.
+        /// </summary>
+        private static Func<string, string?> AddressesIn(
+            MailboxToJudge mailbox, string indexPath, IReadOnlyList<ComFolderRow> mails, IReadOnlyList<ComFolderRow> missing, IReadOnlyList<IndexFolderRow> entries)
+        {
+            return MissingMails.AddressesIn(
+                mails.Except(missing).Select(m => m.EntryId).ToList(), entries,
+                mailbox.FiledAs != null ? null : mailbox.IndexStore!.StorePrefix + "/0/" + MapiUrlSegment.EncodePath(indexPath));
         }
 
         /// <summary>Every store root the index lists, once: those tied to a mailbox, those claimed by two, and the rest.</summary>
@@ -859,11 +873,7 @@ namespace OutlookAI.Core.Services
                     }
 
                     wholeHoldsMail = whole ? HoldsMail(all.Where(f => !f.IsSyncIssues)) : (bool?)null;
-                    ILookup<bool, OutlookFolderCount> setAside =
-                        (whole && !mailbox.WholeMailbox ? FiledWith(mailbox, all, folder!.EntryId, above, scope.IncludeSubfolders) : all)
-                        .ToLookup(f => NotSearchableFolder.Holds(f.Path));
-                    mailbox.Folders = setAside[false].ToList();
-                    mailbox.NotSearchableMails = setAside[true].Sum(f => f.Items ?? 0);
+                    mailbox.Folders = whole && !mailbox.WholeMailbox ? FiledWith(mailbox, all, folder!.EntryId, above, scope.IncludeSubfolders) : all;
 
                     // Of a shared mailbox Outlook can keep the calendar here and read the mail from the server. The index then
                     // holds the one and not the other, and that is no mail Windows Search failed to read.
@@ -993,6 +1003,14 @@ namespace OutlookAI.Core.Services
                 return _late ? true : included;
             }
 
+            /// <summary>
+            /// <see cref="IWindowsSearch.ReadAgain"/>. When it is late the questions still go on, so then it counts as having taken them all.
+            /// </summary>
+            internal IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls)
+            {
+                return Ask(() => _windowsSearch.ReadAgain(urls), urls.Select(url => true).ToList());
+            }
+
             private T Ask<T>(Func<T> ask, T whenLate)
             {
                 if (_late)
@@ -1114,11 +1132,17 @@ namespace OutlookAI.Core.Services
             {
                 case SearchVerdict.Complete:
                     long gone = verdicts.Sum(v => v.Leftover);
+                    long LacksOf(MailboxVerdict v) => v.SetAside.Sum(f => Math.Max(0, (f.InOutlook ?? 0) - f.InIndex));
+                    long setAside = verdicts.Sum(LacksOf);
                     string notEstablished = NamesOf(v => v.Mailbox.NotEstablished != null);
                     return "Every folder that holds mail in Outlook on this PC holds as many in the index. That counts mails, not the words in them."
                         + (gone == 0
                             ? string.Empty
                             : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + " entries of folders that are empty or gone in Outlook.")
+                        + (setAside == 0
+                            ? string.Empty
+                            : " Not counted: " + setAside.ToString(CultureInfo.InvariantCulture) + " mail(s) in the folder '" + NotSearchableFolder.Name + "' of "
+                                + NamesOf(v => LacksOf(v) > 0) + " that the index does not have.")
                         + (notEstablished.Length == 0
                             ? string.Empty
                             : " Not checked: whether Outlook has everything of " + notEstablished + " from the server.");
@@ -1126,7 +1150,7 @@ namespace OutlookAI.Core.Services
                     return "The index holds entries of mail that is no longer in Outlook, in " + names + ". Such an entry can hide that a mail is missing.";
                 case SearchVerdict.UnreadableMails:
                     return "Windows Search is done and " + missing + " mail(s) are not in the index, in " + names
-                        + ": it cannot read them. Searches do not find them.";
+                        + ". A search there has Windows Search read them again, and says what can be done when that does not help.";
                 case SearchVerdict.Behind when windows == WindowsSearchCondition.Done:
                     (int seconds, bool final) = NextLook(verdicts, windows)!.Value;
                     return "Outlook and the index do not hold the same mails in " + names + ", and " + missing + " mail(s) are not in the index. "

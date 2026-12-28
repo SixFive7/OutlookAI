@@ -210,9 +210,9 @@ public static partial class OutlookTools
         + "check the words: one Windows Search did not read, in an attachment for one, is not found. Mail that came in just now is read from Outlook, which is started when "
         + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
         + "it names is started only after the user's yes, or when they told you up front.\n\n"
-        + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Mails in a mailbox's folder "
-        + "'Not searchable' are left out too, because Windows Search cannot read them, and so is Outlook's own 'Sync Issues' "
-        + "unless folder_id names it; advice says how many.\n\n"
+        + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Outlook's own 'Sync Issues' is "
+        + "left out too unless folder_id names it, and so is what Windows Search could not read in a mailbox's folder "
+        + "'Not searchable'; advice says how many.\n\n"
         + "RESULTS: each hit's id feeds read, thread, save_attachment, open_in_outlook, move_mail and "
         + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
     public static async Task<CallToolResult> Search(

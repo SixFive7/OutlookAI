@@ -244,7 +244,7 @@ namespace OutlookAI.Core.Services
             bool sameId = string.Equals(conversationId, walk.ConversationId, StringComparison.OrdinalIgnoreCase);
             if (sameId
                 && (proven.Index.Hits.Count > top
-                    || !walk.Members.Any(m => m.FolderEntryId != null && proven.HeldWhole.Contains(m.FolderEntryId) && IsMailTheIndexTakes(m))))
+                    || !walk.Members.Any(m => m.FolderEntryId != null && proven.HeldWhole.Contains(m.FolderEntryId) && OutlookComSession.IsMailItemClass(m.MessageClass))))
             {
                 return null;
             }
@@ -314,12 +314,6 @@ namespace OutlookAI.Core.Services
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
                     || members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
-        }
-
-        /// <summary>Whether the index has to hold this member: a contact or an appointment it may leave out, and a mail in "Not searchable" it cannot read.</summary>
-        private static bool IsMailTheIndexTakes(ComMailBrief member)
-        {
-            return OutlookComSession.IsMailItemClass(member.MessageClass) && !NotSearchableFolder.Holds(member.FolderPath);
         }
 
         /// <summary>

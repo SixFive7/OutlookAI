@@ -624,11 +624,6 @@ namespace OutlookAI.Core.Services
 
             SearchGround ground = FindGround(request);
             FolderScopeResolution? folderScope = ground.FolderScope;
-            if (NotSearchableFolder.Holds(request.ScopeFolderPath))
-            {
-                throw SearchRefusalTexts.NotSearchable(request.ScopeStoreName ?? string.Empty, null, request.ScopeFolderPath!, request.FolderId);
-            }
-
             IndexQuery query = new IndexQuery
             {
                 // The very place that is counted. Without a scope a statement lists the kinds of item it asks for, to stay off the

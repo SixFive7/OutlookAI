@@ -143,7 +143,7 @@ public sealed class LeaveMailboxOutTests
         switch (wrong)
         {
             case "an unreadable mail":
-                later = DifferenceWatch.AnnouncementTime;
+                world.StaysOut(service);
                 break;
             case "a mail Windows Search is still to take in":
                 world.Windows = Working();
@@ -329,8 +329,7 @@ public sealed class LeaveMailboxOutTests
 
         // One more mail that cannot be read: the user said yes to a mailbox with one.
         world.Put(mailbox["Inbox"], "Another damaged offer", Noon.AddDays(-8));
-        service.CheckSearch();
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(shown.ConfirmToken))).Reason);
         Assert.Empty(service.LeftOut.Read());
 

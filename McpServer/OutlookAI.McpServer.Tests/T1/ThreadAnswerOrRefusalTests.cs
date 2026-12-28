@@ -326,6 +326,8 @@ public sealed class ThreadAnswerOrRefusalTests
         AssertMembers(service.Thread(null, asked.EntryId, alice.Mailbox.Id), 1);
 
         world.Now += DifferenceWatch.AnnouncementTime;
+        AssertRefused("behind", archive.Mailbox, () => service.Thread(Talk, asked.EntryId, null));
+        world.Now += MailsReadAgain.Time;
         SearchRefusal unreadable = AssertRefused("unreadableMails", archive.Mailbox, () => service.Thread(Talk, asked.EntryId, null)).Refusal;
         Assert.Equal((null, 1), (unreadable.AskAgainInSeconds, unreadable.MailsInAll));
 

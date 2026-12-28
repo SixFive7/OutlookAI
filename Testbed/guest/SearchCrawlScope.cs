@@ -469,6 +469,24 @@ namespace OutlookAI.Testbed.SearchScope
             finally { Release(catalog); Release(manager); }
         }
 
+        /// <summary>ISearchCatalogManager::ReindexMatchingURLs, once for each pattern: Windows Search reads what stands under
+        /// it again, one mail for its address with a star behind it. The HRESULT of each. An ordinary
+        /// user may ask, and the call answers before anything was read.</summary>
+        public static int[] ReindexMatchingUrls(string[] patterns)
+        {
+            ISearchManager manager = null;
+            ISearchCatalogManager catalog = null;
+            try
+            {
+                manager = OpenManager();
+                catalog = OpenCatalog(manager);
+                int[] answers = new int[patterns.Length];
+                for (int i = 0; i < patterns.Length; i++) { answers[i] = catalog.ReindexMatchingURLs(patterns[i]); }
+                return answers;
+            }
+            finally { Release(catalog); Release(manager); }
+        }
+
         static bool HasRoot(ISearchCrawlScopeManager scope, string url)
         {
             IEnumSearchRoots roots = null;

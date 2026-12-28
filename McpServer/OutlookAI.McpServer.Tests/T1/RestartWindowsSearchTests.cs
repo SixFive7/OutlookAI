@@ -107,15 +107,16 @@ public sealed class RestartWindowsSearchTests
         world.Windows = Idle();
         world.Windows.ProcessId = Before;
         using MailService service = world.Service();
-        Refused(service);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
 
         world.Windows = Idle();
         world.Windows.ProcessId = After;
         Assert.Equal("behind", Refused(service).Refusal.Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        string address = AddressOf(inbox, inbox.InOutlook[^1]);
+        Assert.Equal(new[] { address, address }, world.ReadAgain);
     }
 
     /// <summary>Asking Windows Search something starts it, without administrator rights; only when that does not is the prompt shown.</summary>

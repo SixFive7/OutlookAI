@@ -125,6 +125,8 @@ public sealed class SearchCheckTests
             AnswersWhen?.Wait();
             return InScope;
         }
+
+        public IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls) => throw new InvalidOperationException("outlook_health only looks.");
     }
 
     private static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };

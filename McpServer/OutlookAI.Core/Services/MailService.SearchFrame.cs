@@ -136,8 +136,8 @@ namespace OutlookAI.Core.Services
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
-            /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with mails in
-            /// <see cref="NotSearchableFolder"/> and for each with <see cref="MailboxToJudge.StillComing"/>, and one for
+            /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
+            /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, and one for
             /// <see cref="MailboxToJudge.SyncIssues"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
@@ -219,7 +219,8 @@ namespace OutlookAI.Core.Services
 
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
-                        || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAtInSeconds != null))
+                        || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAtInSeconds != null
+                            || m.ReadAgainInSeconds != null))
                     {
                         throw SearchRefusalTexts.Of(standing);
                     }
@@ -244,7 +245,7 @@ namespace OutlookAI.Core.Services
                 RefuseWhatIsInDoubt(newMail, alsoInTheIndex, drafts, leftOut);
                 if (query == null)
                 {
-                    MailboxVerdict? held = standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Folders.Any(f => f.Held > 0 && f.InOutlook != 0));
+                    MailboxVerdict? held = standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
                     if (held != null)
                     {
                         throw SearchRefusalTexts.CopiesNotToldApart(held.Mailbox.Name, held.Mailbox.StoreId);
@@ -308,7 +309,7 @@ namespace OutlookAI.Core.Services
             IndexSearchResult found = _index.Value.Search(query, SearchIndexTimeoutSeconds);
             MailboxVerdict? searched = folderScope?.RequestedFolder == null || found.RowsScanned > 0
                 ? null
-                : standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Mailbox.IndexStore != null && m.Folders.Any(f => f.Held > 0 && f.InOutlook != 0));
+                : standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Mailbox.IndexStore != null && m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
             if (searched == null || _index.Value.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
             {
                 return found;
@@ -349,10 +350,10 @@ namespace OutlookAI.Core.Services
                 NewMailWithAttachments =
                     newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
-                    .Select(m => m.Compared.Mailbox)
                     .SelectMany(m => new[]
                     {
-                        m.NotSearchableMails > 0 ? SearchRefusalTexts.StandingApart(m.Name, m.NotSearchableMails) : null, m.StillComing,
+                        m.MissingSetAside > 0 ? SearchRefusalTexts.StandingApart(m.Compared.Mailbox.Name, m.MissingSetAside) : null,
+                        m.Compared.Mailbox.StillComing,
                     })
                     .Append(SyncIssuesNotSearched(asked))
                     .OfType<string>()
@@ -490,7 +491,14 @@ namespace OutlookAI.Core.Services
                 var missing = new HashSet<string>(pairs.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 if (left.Any(m => missing.Contains(m.EntryId)))
                 {
-                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, inFolder.Key!, pairs, mails.Count, entries.Count, stood) }));
+                    Func<string, string?> address = AddressesIn(mailbox.Compared.Mailbox, folder.IndexPath, mails, pairs.Missing, entries);
+                    string path = mailbox.Compared.Mailbox.PathOf(inFolder.Key!, folder.Path);
+                    List<MissingMailView> passedOver = pairs.Missing.Select(m => DescribeMissing(m, inFolder.Key!, path, address(m.EntryId))).ToList();
+                    int? indexer = standing.Judgement.Reading.ProcessId;
+                    AskToReadAgain(passedOver, m => DateTime.MinValue, indexer, SearchCheckClock());
+                    int? readAgain = _readAgain.SecondsLeft(passedOver, indexer, SearchCheckClock());
+                    throw SearchRefusalTexts.Of(new SearchStanding(
+                        standing.Judgement, new[] { NotInTheIndex(mailbox, folder, passedOver, mails.Count, entries.Count, stood, readAgain) }));
                 }
 
                 var gone = new HashSet<string>(pairs.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
@@ -553,26 +561,29 @@ namespace OutlookAI.Core.Services
         {
             return folderEntryId == null
                 ? null
-                : mailbox.Compared.Folders.FirstOrDefault(f => f.FolderEntryIds.Contains(folderEntryId, StringComparer.OrdinalIgnoreCase));
+                : mailbox.Compared.Searched.FirstOrDefault(f => f.FolderEntryIds.Contains(folderEntryId, StringComparer.OrdinalIgnoreCase));
         }
 
-        /// <summary>A mailbox that cannot answer because the index has nothing of a draft.</summary>
+        /// <summary>
+        /// A mailbox that cannot answer because the index has nothing of these drafts: not yet, while Windows Search reads them again.
+        /// </summary>
         private static MailboxStanding NotInTheIndex(
-            MailboxStanding mailbox, FolderVerdict folder, string folderEntryId, MissingMailsResult pairs, int inOutlook, int inIndex, TimeSpan stood)
+            MailboxStanding mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> drafts, int inOutlook, int inIndex, TimeSpan stood, int? readAgain)
         {
+            SearchVerdict verdict = readAgain == null ? SearchVerdict.UnreadableMails : SearchVerdict.Behind;
             return new MailboxStanding(
-                mailbox.Compared, SearchVerdict.UnreadableMails, folder,
+                mailbox.Compared, verdict, folder,
                 new MissingMailsView
                 {
-                    Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = inOutlook, InIndex = inIndex,
-                    Missing = pairs.Missing.Select(m => DescribeMissing(m, folderEntryId, mailbox.Compared.Mailbox.PathOf(folderEntryId, folder.Path))).ToList(),
+                    Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = inOutlook, InIndex = inIndex, Missing = drafts,
                 },
-                SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done, mailToSend: true))
+                SearchRemedies.For(verdict, null, WindowsSearchCondition.Done, mailToSend: true))
             {
-                MailsMissing = pairs.Missing.Count,
-                FolderMissing = pairs.Missing.Count,
+                MailsMissing = drafts.Count,
+                FolderMissing = drafts.Count,
                 FolderStood = stood,
                 FoldersNotComplete = folder.FolderEntryIds,
+                ReadAgainInSeconds = readAgain,
             };
         }
 
@@ -635,7 +646,7 @@ namespace OutlookAI.Core.Services
             return !now.Cut && standing.Mailboxes
                 .Select(m => m.Compared)
                 .Where(m => m.Mailbox.IndexStore != null)
-                .All(m => m.Folders.All(f => now.CountOf(m.Mailbox.IndexStore!, f.IndexPath) == f.Held));
+                .All(m => m.Searched.All(f => now.CountOf(m.Mailbox.IndexStore!, f.IndexPath) == f.Held));
         }
 
         /// <summary>Turns a step that fails into the refusal that names it. What is wrong with the request itself stays its own error.</summary>

@@ -3240,7 +3240,7 @@ namespace OutlookAI.Core.Com
             ref int skipped,
             SweepTally tally)
         {
-            // The mail Windows Search cannot read is left out of searches, by its place, and so is it here.
+            // Of this folder a search says how many mails the index lacks. A mail that was read in part here would make it refuse.
             if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
             {
                 return;

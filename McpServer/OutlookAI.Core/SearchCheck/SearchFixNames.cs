@@ -20,9 +20,9 @@ namespace OutlookAI.Core.SearchCheck
     }
 
     /// <summary>
-    /// The folder at the top of a mailbox that takes the mails Windows Search cannot read. Searches, the check for new mail
-    /// and the count leave it out, with the folders below it, by its place: a folder of this name anywhere else is a folder
-    /// like any other.
+    /// The folder at the top of a mailbox that takes the mails Windows Search cannot read. What the index lacks of it, and of the folders
+    /// below it, makes no search refuse (<see cref="MailboxVerdict.SetAside"/>). It goes by its place: a folder of this name anywhere else
+    /// is a folder like any other.
     /// </summary>
     public static class NotSearchableFolder
     {

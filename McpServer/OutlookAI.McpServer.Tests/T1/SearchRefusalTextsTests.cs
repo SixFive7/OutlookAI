@@ -501,10 +501,6 @@ public sealed class SearchRefusalTextsTests
         Reads(failed, null);
         Assert.Equal(("newMailNotRead", 20, OutlookNextSteps.LookAtIt), (failed.Refusal.Reason, failed.Refusal.AskAgainInSeconds, failed.Refusal.ByHand));
 
-        SearchRefusedException apart = SearchRefusalTexts.NotSearchable(Mailbox, StoreId, NotSearchableFolder.Name, FolderId);
-        Reads(apart, null);
-        Assert.Equal(("notSearchableFolder", null), (apart.Refusal.Reason, apart.Refusal.AskAgainInSeconds));
-
         SearchRefusedException tooMany = SearchRefusalTexts.NotAllSifted(tooMany: true);
         Reads(tooMany, null);
         Assert.Equal(("tooManyToSift", null), (tooMany.Refusal.Reason, tooMany.Refusal.AskAgainInSeconds));

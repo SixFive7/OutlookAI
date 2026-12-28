@@ -180,5 +180,11 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>That folder's ID.</summary>
         public string? FolderId { get; set; }
+
+        /// <summary>
+        /// Where Windows Search files it, by which it is asked to read it (<see cref="MissingMails.AddressesIn"/>); null when that is
+        /// not known. Not part of an answer.
+        /// </summary>
+        internal string? IndexUrl { get; set; }
     }
 }

@@ -229,6 +229,15 @@ internal sealed class SearchWorld
     /// <summary>Whether that service is disabled; null when Windows does not say.</summary>
     internal bool? WindowsSearchIsDisabled { get; set; } = false;
 
+    /// <summary>The addresses Windows Search was asked to read again, in that order (<see cref="AddressOf"/>).</summary>
+    internal List<string> ReadAgain { get; } = new();
+
+    /// <summary>Whether it takes such a question.</summary>
+    internal bool TakesReadAgain { get; set; } = true;
+
+    /// <summary>Where the index files a mail that stands in this folder.</summary>
+    internal static string AddressOf(Folder folder, Mail mail) => Entries.UrlOf(folder, mail);
+
     /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
     internal FakeProfile Profile { get; } = new();
 
@@ -441,6 +450,18 @@ internal sealed class SearchWorld
     /// <summary>The refusal of a search that has to refuse, with its text.</summary>
     internal static SearchRefusedException Refused(MailService service, SearchRequest? request = null) =>
         Xunit.Assert.Throws<SearchRefusedException>(() => service.Search(request ?? Request()));
+
+    /// <summary>
+    /// Goes through what it takes until a mail that stays out of the index is called unreadable: the difference stands, Windows Search
+    /// is asked to read the mail again, and the time it has for that goes by. The search after this one says so.
+    /// </summary>
+    internal void StaysOut(MailService service, SearchRequest? request = null)
+    {
+        Refused(service, request);
+        Now += DifferenceWatch.AnnouncementTime;
+        Refused(service, request);
+        Now += MailsReadAgain.Time;
+    }
 
     /// <summary>The subjects of an answer, in its order.</summary>
     internal static IEnumerable<string?> Subjects(SearchOutcome answer) => answer.Hits.Select(h => h.Subject);
@@ -697,6 +718,12 @@ internal sealed class SearchWorld
         public WindowsSearchReading Read() => _world.Windows;
 
         public bool? Indexes(string url) => _world.InWindowsSearchScope(url);
+
+        IReadOnlyList<bool> IWindowsSearch.ReadAgain(IReadOnlyList<string> urls)
+        {
+            _world.ReadAgain.AddRange(urls);
+            return urls.Select(_ => _world.TakesReadAgain).ToList();
+        }
     }
 
     private sealed class Entries : IIndexClient
@@ -798,7 +825,9 @@ internal sealed class SearchWorld
         /// <summary>Below a store its own folders stand under 0, and a shared mailbox's under 1.</summary>
         private static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
 
-        private static string UrlOf(Folder folder, Mail mail) => UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(Convert.FromHexString(mail.EntryId));
+        /// <summary>As measured: the mail's own id, with EF in the place of its first byte.</summary>
+        internal static string UrlOf(Folder folder, Mail mail) =>
+            UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF }.Concat(Convert.FromHexString(mail.EntryId).Skip(1)).ToArray());
 
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)
             => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);

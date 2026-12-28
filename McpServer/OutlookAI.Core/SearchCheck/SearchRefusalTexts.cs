@@ -35,9 +35,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>See <see cref="IndexChangingReason"/>: the index has the folder's mails, and nothing at the folder's address.</summary>
         internal const string AddressReason = "folderNotFound";
 
-        /// <summary>See <see cref="IndexChangingReason"/>: a search in <see cref="NotSearchableFolder"/>.</summary>
-        internal const string NotSearchableFolderReason = "notSearchableFolder";
-
         /// <summary>See <see cref="IndexChangingReason"/>: more entries than one search goes through.</summary>
         internal const string TooManyToSiftReason = "tooManyToSift";
 
@@ -162,16 +159,6 @@ namespace OutlookAI.Core.SearchCheck
                     + " after the user's yes: " + LeftOutTexts.Why(first.Reason) + ". Not all its mail can be searched yet.",
                 LeftOutTexts.BackByItself + ". The user can take it back sooner in OutlookAI Settings, or with "
                     + SearchFixNames.Tool + " (fix=" + SearchFixNames.LeaveMailboxOut + ", undo=true); a search then says what is wrong now.",
-                OtherPlacesWork);
-        }
-
-        /// <summary>A search in the folder that takes the mails Windows Search cannot read.</summary>
-        internal static SearchRefusedException NotSearchable(string store, string? storeId, string folder, string? folderId)
-        {
-            return Refuse(
-                new SearchRefusal { Reason = NotSearchableFolderReason, Store = store, StoreId = storeId, Folder = folder, FolderId = folderId },
-                Quote(folder) + " of " + Quote(store) + " holds the mails Windows Search cannot read, so no search finds anything in it.",
-                "goto_folder shows the folder in Outlook, and move_mail moves a mail back.",
                 OtherPlacesWork);
         }
 
@@ -323,11 +310,11 @@ namespace OutlookAI.Core.SearchCheck
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
         }
 
-        /// <summary>How many mails searches leave out in a mailbox's <see cref="NotSearchableFolder"/>.</summary>
+        /// <summary>How many mails the index lacks of a mailbox's <see cref="NotSearchableFolder"/>, which makes no search refuse.</summary>
         internal static string StandingApart(string mailbox, long mails)
         {
-            return Count(mails, "mail") + (mails == 1 ? " stands" : " stand") + " in the folder " + Quote(NotSearchableFolder.Name) + " of " + Quote(mailbox)
-                + ", which searches leave out: Windows Search cannot read " + (mails == 1 ? "it." : "them.");
+            return "Not searched: " + Count(mails, "mail") + " in the folder " + Quote(NotSearchableFolder.Name) + " of " + Quote(mailbox)
+                + ", which Windows Search has not read.";
         }
 
         /// <summary>
@@ -430,6 +417,13 @@ namespace OutlookAI.Core.SearchCheck
                         + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + "."
                         + FiledAsOne(refusal);
                     break;
+                case SearchVerdict.Behind when worst.ReadAgainInSeconds != null:
+                    AboutFolder(refusal, worst);
+                    refusal.AskAgainInSeconds = worst.ReadAgainInSeconds;
+                    what = "Windows Search passed over " + Count(worst.FolderMissing, "mail") + " in " + AllFolders(refusal, "and") + " of " + Quote(mailbox.Name)
+                        + " although it says it is done, and OutlookAI has asked it to read " + (worst.FolderMissing == 1 ? "it" : "them") + " again."
+                        + FiledAsOne(refusal);
+                    break;
                 case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done || worst.FolderMissing == 0:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
@@ -458,7 +452,8 @@ namespace OutlookAI.Core.SearchCheck
                         ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say whether it is: "
                             + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
-                        + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + MoveByHand(mails.Count) + " "
+                        + " at the top of the same mailbox. What Windows Search does not read there makes no search refuse, and an answer says how many mails that are. "
+                        + "Nothing is deleted, and a move back is always possible. " + MoveByHand(mails.Count) + " "
                         + (holding.Count > 1 ? "The repair does one folder at a time: this one is for " + Quote(refusal.Folder!) + ". " : string.Empty)
                         + (WarningOf(mails.Count) is string warning ? warning + " " : string.Empty) + AskFirst("repair");
                     break;

@@ -31,8 +31,7 @@ public sealed class SearchFixToolTests
         world = OneDataFile(out inbox);
         world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
         MailService service = world.Service();
-        Refused(service);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         IReadOnlyDictionary<string, object> arguments = Refused(service).Refusal.Repair!.Arguments;
         request = new SearchFixRequest { Fix = (string)arguments["fix"], FolderId = (string)arguments["folder_id"] };
         return service;
