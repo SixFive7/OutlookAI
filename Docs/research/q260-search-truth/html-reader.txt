@@ -1,0 +1,75 @@
+nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800), Windows 10.0.26300.0
+control: plain words
+    [break 3 prop body] control here\n [break 3 prop body] wordone plain wordtwo\n 
+link, address ends in a letter
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link, bare host
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link, address ends in a slash
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc/ [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link, address ends in a digit
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc7 [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link, address with a query
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc?id=xyz [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link to a mail address
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] mailto:help@example.com [break 0 prop body] wordone wordtwo [break 0 prop body]  end\n 
+link, a space before its text
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body]  wordone wordtwo [break 0 prop body]  end\n 
+link, its text in a span
+    [break 3 prop body] control here\n [break 3 prop body] see  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] wordone [break 0 prop body]  wordtwo\n 
+word right after a link
+    [break 3 prop body] control here\n [break 2 prop A.HREF] https://example.com/abc [break 3 prop body] click [break 0 prop body] wordone wordtwo\n 
+image with alt text, then the word
+    [break 3 prop body] control here\n [break 2 prop IMG.ALT] logo [break 2 prop IMG.SRC] https://example.com/logo.png [break 3 prop body] wordone wordtwo\n 
+image without alt text, then the word
+    [break 3 prop body] control here\n [break 2 prop IMG.SRC] https://example.com/logo.png [break 3 prop body] wordone wordtwo\n 
+embedded image, then the word
+    [break 3 prop body] control here\n [break 2 prop IMG.SRC] cid:image001.png@01DC0000.00000000 [break 3 prop body] wordone wordtwo\n 
+new paragraph, no white space
+    [break 3 prop body] control here\n [break 3 prop body] first\n [break 3 prop body] wordone\n [break 3 prop body] wordtwo\n 
+new div, no white space
+    [break 3 prop body] control here\n [break 3 prop body] firstwordonewordtwo 
+line break tag, no white space
+    [break 3 prop body] control here\n [break 3 prop body] first\nwordone\nwordtwo 
+table cells, no white space
+    [break 3 prop body] control here\n [break 3 prop body] first [break 0 prop body] wordone [break 0 prop body] wordtwo 
+list items, no white space
+    [break 3 prop body] control here\n [break 3 prop body] first\n\nwordone\n\nwordtwo\n\n 
+heading, then text
+    [break 3 prop body] control here\n [break 3 prop body] firstwordonewordtwo 
+image in the middle of a line, no spaces
+    [break 3 prop body] control here\n [break 3 prop body] before [break 2 prop IMG.SRC] https://example.com/logo.png [break 0 prop body] wordone wordtwo\n 
+image in the middle, alt text
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop IMG.ALT] logo [break 2 prop IMG.SRC] https://example.com/logo.png [break 0 prop body] wordone wordtwo\n 
+embedded image in the middle
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop IMG.SRC] cid:image001.png@01DC0000.00000000 [break 0 prop body] wordone wordtwo\n 
+embedded image, a space after it
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop IMG.SRC] cid:image001.png@01DC0000.00000000 [break 0 prop body]  wordone wordtwo\n 
+image inside a link, then the word
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc [break 2 prop IMG.SRC] https://example.com/logo.png [break 0 prop body] wordone wordtwo\n 
+two links, no space between
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] wordone [break 2 prop A.HREF] https://example.com/def [break 0 prop body] wordtwo 
+a second word in the link text only
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] x wordone [break 0 prop body] , wordtwo\n 
+link text begins with a bracket
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] (wordone) [break 0 prop body]  wordtwo\n 
+link address ends in = (tracking link)
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc?d=x%3D&r= [break 0 prop body] wordone [break 0 prop body]  wordtwo\n 
+link in Word style (span in a, line break in tag)
+    [break 3 prop body] control here\n [break 3 prop body] before  [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] wordone [break 0 prop body]  wordtwo 
+div, line break between
+    [break 3 prop body] control here\n [break 3 prop body] first  wordone  wordtwo 
+div inside div with br
+    [break 3 prop body] control here\n [break 3 prop body] first\nwordone\nwordtwo 
+Gmail style: div, br
+    [break 3 prop body] control here\n [break 3 prop body] first\nwordonewordtwo 
+table cells, line breaks between
+    [break 3 prop body] control here\n [break 3 prop body]    [break 0 prop body] first [break 0 prop body]    [break 0 prop body] wordone [break 0 prop body]    [break 0 prop body]    [break 0 prop body] wordtwo 
+table cells holding paragraphs
+    [break 3 prop body] control here\n [break 3 prop body] first\n [break 3 prop body] wordone\n [break 3 prop body] wordtwo\n 
+headings with line breaks
+    [break 3 prop body] control here\n [break 3 prop body] first  wordone  wordtwo 
+bold inside a word
+    [break 3 prop body] control here\n [break 3 prop body] before wordone wordtwo\n 
+nbsp before the word
+    [break 3 prop body] control here\n [break 3 prop body] beforeÿ [break 2 prop A.HREF] https://example.com/abc [break 0 prop body] ÿwordone [break 0 prop body] ÿwordtwo\n 
