@@ -164,9 +164,14 @@ namespace OutlookAI.Core.AddIn
         /// <summary>With RegisterAI's own words for it in the log alone.</summary>
         internal static RegisterAiProblem NotUnderstood(string? usage)
         {
+            return NotOurs("it did not understand the command line OutlookAI gave it: " + (usage ?? "<no reason given>"));
+        }
+
+        /// <summary>A RegisterAI of another release than the one this OutlookAI came with, with what shows it in the log alone.</summary>
+        internal static RegisterAiProblem NotOurs(string log)
+        {
             return new RegisterAiProblem(
-                "it did not understand what this OutlookAI asked, so the two do not belong together. Running the OutlookAI installer again puts the right RegisterAI there",
-                "it did not understand the command line OutlookAI gave it: " + (usage ?? "<no reason given>"));
+                "it did not understand what this OutlookAI asked, so the two do not belong together. Running the OutlookAI installer again puts the right RegisterAI there", log);
         }
 
         /// <summary>Put into a sentence, in both texts.</summary>
@@ -282,7 +287,7 @@ namespace OutlookAI.Core.AddIn
 
                 problem = JsonTree.Integer(root, "exitCode") == UsageError
                     ? RegisterAiProblem.NotUnderstood(JsonTree.Text(root, "error"))
-                    : new RegisterAiProblem("it does not say which apps it knows: " + Clip(run.Output));
+                    : RegisterAiProblem.NotOurs("it does not say which apps it knows: " + Clip(run.Output));
             }
 
             problem = WithRun(run, problem!);

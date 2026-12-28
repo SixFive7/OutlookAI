@@ -345,7 +345,12 @@ public sealed class RegisterAiReadingTests
         Assert.Equal(new[] { "claude-code", "lumen-9" }, known);
 
         static string Problem(RegisterAiRun run) => RegisterAiDocument.TryReadHarnesses(run, out _, out RegisterAiProblem? problem) ? "" : problem!.Log;
-        Assert.Contains("does not say which apps it knows", Problem(RegisterAiDocuments.Described(Array.Empty<(string, string)>())), StringComparison.Ordinal);
+        RegisterAiRun older = RegisterAiDocuments.Described(Array.Empty<(string, string)>());
+        Assert.Contains("does not say which apps it knows: {", Problem(older), StringComparison.Ordinal);
+        // An older RegisterAI answers describe with a contract that has no such list: that text is for the log.
+        Assert.False(RegisterAiDocument.TryReadHarnesses(older, out _, out RegisterAiProblem? shown));
+        Assert.StartsWith("it did not understand what this OutlookAI asked, so the two do not belong together. ", shown!.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("{", shown.Text, StringComparison.Ordinal);
         Assert.Contains("'describe' is not a command.", Problem(RegisterAiDocuments.Ran(RegisterAiDocuments.Document("", 2, Array.Empty<object>(), "'describe' is not a command."))), StringComparison.Ordinal);
         Assert.Contains("did not answer in time", Problem(new RegisterAiRun(null, "", "", true, null)), StringComparison.Ordinal);
         Assert.Contains("writes schema 2", Problem(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"harnesses\":[{\"id\":\"codex\"}]}", "", false, null)), StringComparison.Ordinal);

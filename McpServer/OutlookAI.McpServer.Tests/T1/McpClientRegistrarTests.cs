@@ -274,6 +274,23 @@ public sealed class McpClientRegistrarTests
             lines.Select(l => (l.Client, l.Name, l.Found, l.Wanted, l.Text, l.Problem)));
     }
 
+    /// <summary>A switch used since the last check is not told that the app is as the settings say: that was the other way.</summary>
+    [Theory]
+    [InlineData(McpClientOutcome.NothingToUnregister, true, "The last check left lumen-9's name without an entry of OutlookAI's. What it holds now is not known.")]
+    [InlineData(McpClientOutcome.Unregistered, true, "The last check left lumen-9's name without an entry of OutlookAI's. What it holds now is not known.")]
+    [InlineData(McpClientOutcome.Unregistered, false, "What the check said.")]
+    [InlineData(McpClientOutcome.AlreadyRegistered, false, "The last check left OutlookAI's mail server registered in lumen-9's name. What it holds now is not known.")]
+    [InlineData(McpClientOutcome.Registered, false, "The last check left OutlookAI's mail server registered in lumen-9's name. What it holds now is not known.")]
+    [InlineData(McpClientOutcome.SettingsUpdated, false, "The last check left OutlookAI's mail server registered in lumen-9's name. What it holds now is not known.")]
+    [InlineData(McpClientOutcome.AlreadyRegistered, true, "What the check said.")]
+    [InlineData(McpClientOutcome.Failed, false, "What the check said.")]
+    public void WithoutAnAnswerALastCheckForTheOtherSettingIsSaidToBeOne(McpClientOutcome outcome, bool wanted, string text)
+    {
+        McpClientLine line = Assert.Single(McpClientRegistrar.Lines(null, new[] { Last("lumen-9", outcome, "What the check said.") }, new McpClientSettings(wanted ? null : new[] { "lumen-9" })));
+
+        Assert.Equal((wanted, text), (line.Wanted, line.Text));
+    }
+
     [Theory]
     [InlineData("approve", "It runs OutlookAI's tools without asking.")]
     [InlineData("none", "Its entry says nothing about asking, so the app decides.")]

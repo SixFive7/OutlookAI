@@ -381,8 +381,11 @@ namespace OutlookAI.Core.AddIn
         {
             if (document == null)
             {
-                return records.Select(r => new McpClientLine(r.Client, r.Name, r.Outcome != McpClientOutcome.ClientNotFound,
-                    settings.Wants(r.Client), r.Detail, !r.IsWhatWasAskedFor)).ToList();
+                return records.Select(r =>
+                {
+                    bool wanted = settings.Wants(r.Client);
+                    return new McpClientLine(r.Client, r.Name, r.Outcome != McpClientOutcome.ClientNotFound, wanted, Remembered(r, wanted), !r.IsWhatWasAskedFor);
+                }).ToList();
             }
 
             return document.Results.Select(result =>
@@ -393,6 +396,26 @@ namespace OutlookAI.Core.AddIn
                 return new McpClientLine(result.Harness, result.Name, result.Path != null, wanted,
                     still ? last!.Detail : Describe(result, wanted), still || IsProblem(result, wanted));
             }).ToList();
+        }
+
+        /// <summary>
+        /// What the last check of an app said, where RegisterAI gives no answer now. A check made while the switch stood
+        /// the other way is said to be one: its own words, "as OutlookAI Settings say", are not true any more.
+        /// </summary>
+        private static string Remembered(McpClientPassReport last, bool wanted)
+        {
+            switch (last.Outcome)
+            {
+                case McpClientOutcome.Unregistered:
+                case McpClientOutcome.NothingToUnregister:
+                    return wanted ? "The last check left " + last.Name + " without an entry of OutlookAI's. What it holds now is not known." : last.Detail;
+                case McpClientOutcome.Registered:
+                case McpClientOutcome.AlreadyRegistered:
+                case McpClientOutcome.SettingsUpdated:
+                    return wanted ? last.Detail : "The last check left OutlookAI's mail server registered in " + last.Name + ". What it holds now is not known.";
+                default:
+                    return last.Detail;
+            }
         }
 
         /// <summary>Whether what an app holds now is what its last check asked for and did not get.</summary>
