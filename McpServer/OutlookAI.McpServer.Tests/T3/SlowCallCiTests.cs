@@ -89,7 +89,12 @@ public sealed class SlowCallCiTests
         await using McpStdioClient client = await StartAsync("sessionanswer:5000:GetAccounts;sessionanswer:0:*", 60_000);
         (JsonElement answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
         string value = answer.GetProperty("call").GetString()!;
-        (answer, _) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
+        do
+        {
+            (answer, _) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
+        }
+        while (answer.TryGetProperty("status", out _));
+
         Assert.True(answer.TryGetProperty("accounts", out _));
 
         (answer, bool isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
