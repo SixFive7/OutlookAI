@@ -406,8 +406,9 @@ wait - holding no VM's lock or lease, and saying what they wait for and since wh
 processors were 70 % busy or more with work at normal priority or above over the last 30 seconds, the VMs
 other runs took in the last two minutes counted at their size - work at low priority does not count, because
 Windows takes a processor away from it as soon as anything else wants one (question 268, decided 2026-12-28) -
-while the test VMs in use would hold more than 3/8 of the host's logical
-processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - while its available memory
+while the test VMs in use would hold more than half of the host's logical
+processors with the new one, or with what a run queued before it waits for - 16 of its 32 (237 (a), decided on
+his behalf; 12 until 2026-12-28, and first come first served over all kinds of test VM since) - while its available memory
 would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
 kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:
