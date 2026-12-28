@@ -71,7 +71,7 @@ One-click buttons to transform your email draft instantly. These six are what a 
 
 Three ways to use natural-language instructions:
 
-- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh. When the draft already holds text, a picture or a table, the first press only asks: the button reads "Replace the draft? Press again" for 5 seconds, and a second press in that time starts over.
+- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh. When the draft already holds text, a picture or a table, the first press only asks: the button reads "Replace the draft? Press again" for 5 seconds, and a second press in that time starts over. A double-click counts as one press.
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
 - **Edit selection only** — Highlight specific text in the email editor and give an instruction. The AI is told to change only the selected text and to leave every other word as it is. As with every action, the draft comes back as plain text: see [Limitations](#limitations).
 

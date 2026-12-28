@@ -33,6 +33,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The top of the group of quick buttons.</summary>
         public const int QuickActionsTop = 40;
 
+        /// <summary>The height of the status line while its text needs no more: two lines.</summary>
+        public const int StatusHeight = 32;
+
         private const int GroupBottomInset = 8;        // below a group's last control
         private const int Gap = 5;                     // between neighbours, and between groups
         private const int MinQuickButtonWidth = 70;    // sets the number of columns
@@ -41,7 +44,8 @@ namespace OutlookAI.Core.AddIn
 
         private readonly Rectangle[] _quickButtons;
 
-        private PaneLayout(int clientWidth, float scale, int buttons, Func<int, int, Size> measureCaption, PaneHeights heights)
+        private PaneLayout(
+            int clientWidth, float scale, int buttons, Func<int, int, Size> measureCaption, Func<int, int> measureStatus, PaneHeights heights)
         {
             Left = Scaled(Margin, scale);
             Width = Math.Max(0, clientWidth - 2 * Left);
@@ -55,7 +59,8 @@ namespace OutlookAI.Core.AddIn
             QuickActions = new Rectangle(
                 Left, Scaled(QuickActionsTop, scale), Width, SelectSignature.Bottom + Scaled(GroupBottomInset, scale));
             Instruction = new Rectangle(Left, QuickActions.Bottom + gap, Width, heights.Instruction);
-            Status = new Rectangle(Left, Instruction.Bottom + gap, Width, heights.Status);
+            Status = new Rectangle(
+                Left, Instruction.Bottom + gap, Width, Math.Max(Scaled(StatusHeight, scale), measureStatus(Math.Max(1, Width))));
             Stop = new Rectangle(Left, Status.Bottom + gap, Width, heights.Stop);
         }
 
@@ -80,7 +85,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The group with the instruction.</summary>
         public Rectangle Instruction { get; }
 
-        /// <summary>The status line.</summary>
+        /// <summary>The status line, as high as its text: an error can say in five lines what to do about it.</summary>
         public Rectangle Status { get; }
 
         /// <summary>The Stop button.</summary>
@@ -97,10 +102,12 @@ namespace OutlookAI.Core.AddIn
         /// <param name="scale">The display's scale the pane is drawn at; 1 for 100 %.</param>
         /// <param name="buttons">How many quick buttons there are; none is allowed.</param>
         /// <param name="measureCaption">The size of a button's caption, wrapped at the width it is given.</param>
-        /// <param name="heights">What does not follow from the width.</param>
-        public static PaneLayout For(int clientWidth, float scale, int buttons, Func<int, int, Size> measureCaption, PaneHeights heights)
+        /// <param name="measureStatus">The height of the status line's text, wrapped at the width it is given.</param>
+        /// <param name="heights">What follows from neither the width nor a text.</param>
+        public static PaneLayout For(
+            int clientWidth, float scale, int buttons, Func<int, int, Size> measureCaption, Func<int, int> measureStatus, PaneHeights heights)
         {
-            return new PaneLayout(clientWidth, scale, buttons, measureCaption, heights);
+            return new PaneLayout(clientWidth, scale, buttons, measureCaption, measureStatus, heights);
         }
 
         /// <summary>
@@ -187,13 +194,11 @@ namespace OutlookAI.Core.AddIn
     {
         /// <param name="selectSignature">"Select the best signature".</param>
         /// <param name="instruction">The group with the instruction.</param>
-        /// <param name="status">The status line.</param>
         /// <param name="stop">The Stop button.</param>
-        public PaneHeights(int selectSignature, int instruction, int status, int stop)
+        public PaneHeights(int selectSignature, int instruction, int stop)
         {
             SelectSignature = selectSignature;
             Instruction = instruction;
-            Status = status;
             Stop = stop;
         }
 
@@ -202,9 +207,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The group with the instruction.</summary>
         public int Instruction { get; }
-
-        /// <summary>The status line.</summary>
-        public int Status { get; }
 
         /// <summary>The Stop button.</summary>
         public int Stop { get; }

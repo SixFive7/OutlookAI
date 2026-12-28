@@ -762,7 +762,7 @@ public sealed class LivePaneTests
             "no open window shows the draft");
 
     /// <summary>
-    /// The button pressed, and pressed again on its question. A slow machine can let the question lapse between the two, so
+    /// The button pressed, and pressed again on its question once that is no double-click any more. A slow machine can let the question lapse between the two, so
     /// they are tried again until the request comes.
     /// </summary>
     private static void PressDraftNewEmailTwice(ClaudeCliStandIn standIn, IntPtr window, IntPtr fresh)
@@ -772,6 +772,7 @@ public sealed class LivePaneTests
         {
             ClickOnceEnabled(fresh);
             _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+            Thread.Sleep(1000); // Windows' double-click time is 0.5 s unless a person changed it, 0.9 s at most
             ClickOnceEnabled(fresh);
             for (int look = 0; look < 30 && standIn.Prompts().Count == before; look++)
             {

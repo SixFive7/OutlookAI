@@ -466,6 +466,14 @@ namespace OutlookAI.Core.Com
             return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
         }
 
+        /// <summary>
+        /// What a call is told that needs Outlook while setup runs and Outlook is closed (D17). One text for the
+        /// two places that refuse: the gate in front of the COM host, and the connect inside it.
+        /// </summary>
+        public const string BeingUpdatedMessage =
+            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
+            + "setup has finished.";
+
         private static bool MutexExists(string name)
         {
             Mutex? mutex = null;
@@ -646,8 +654,7 @@ namespace OutlookAI.Core.Com
         {
             if (IsInstallerMutexHeld())
             {
-                throw new InvalidOperationException(
-                    "Outlook is not running and the OutlookAISetup installer mutex is held - retry after the add-in update completes (D17).");
+                throw new InvalidOperationException(BeingUpdatedMessage);
             }
 
             if (!allowStartingOutlook)

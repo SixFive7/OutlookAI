@@ -4319,14 +4319,21 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Where the check of a <c>signature</c> argument reads this computer's signatures, policy and roaming
+        /// state. T1 puts one of its own here: a test may not depend on the machine it runs on.
+        /// </summary>
+        internal Func<SignatureEnvironment> ReadSignatureEnvironment { get; set; } = () => SignatureEnvironment.ReadCurrent();
+
+        /// <summary>
         /// Validates the draft tools' <c>signature</c> argument BEFORE any COM work (Q157 (a)): left out
         /// stays null - the sending account's effective default, decided in the COM host where the
         /// account and the running profile are known (update_draft: keep the signature); "none" is no
         /// signature (update_draft: remove it); a name must be installed, allowed by policy (Q156) and -
-        /// when the sending account is already known, as for new_draft - one that account can use.
+        /// when the sending account is already known, as for new_draft - one that account can use. For the
+        /// other three it is the COM host that knows the account and checks this.
         /// Refusals list what IS usable, so the agent can correct itself.
         /// </summary>
-        private static ComSignatureOverride? ResolveSignatureOverride(string? signature, string? knownSendingAccount, bool? replyOrForward)
+        private ComSignatureOverride? ResolveSignatureOverride(string? signature, string? knownSendingAccount, bool? replyOrForward)
         {
             SignatureRequest request = SignatureRequest.Parse(signature);
             if (request.Kind == SignatureRequestKind.AccountDefault)
@@ -4335,7 +4342,7 @@ namespace OutlookAI.Core.Services
             }
 
             SignatureInfo? resolved = SignatureSelector.Validate(
-                SignatureEnvironment.ReadCurrent(), request, knownSendingAccount, replyOrForward);
+                ReadSignatureEnvironment(), request, knownSendingAccount, replyOrForward);
             return request.Kind == SignatureRequestKind.None
                 ? ComSignatureOverride.NoSignature()
                 : new ComSignatureOverride(resolved!.Name, resolved.PreferredFilePath!);
@@ -4929,11 +4936,12 @@ namespace OutlookAI.Core.Services
                 _updateIntents.Settle(intentKey);
                 throw;
             }
-            catch (Exception ex) when (ex is Com.OutlookBusyException || ex is OperationCanceledException)
+            catch (Exception ex) when (
+                ex is Com.OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException)
             {
-                // The update was never sent: it waited for an earlier request until its time was up, or the client
-                // cancelled before that. An intent this call recorded has nothing to finish; one from an earlier
-                // attempt still does.
+                // The update was never sent: it waited for an earlier request until its time was up, Outlook is closed
+                // while OutlookAI is being updated, or the client cancelled before that. An intent this call recorded
+                // has nothing to finish; one from an earlier attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -6274,8 +6282,19 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                MoveItemView item = moveOne(id, itemBudgetMs, out bool auditFailed);
-                auditBroken |= auditFailed;
+                MoveItemView item;
+                try
+                {
+                    item = moveOne(id, itemBudgetMs, out bool auditFailed);
+                    auditBroken |= auditFailed;
+                }
+                catch (OutlookUnavailableException ex) when (items.Count > 0)
+                {
+                    // Outlook closed and setup began between two mails. This one never went out; the answer has to
+                    // keep what became of the ones before it.
+                    item = FailedItem(id, ex.Message);
+                }
+
                 items.Add(item);
             }
 

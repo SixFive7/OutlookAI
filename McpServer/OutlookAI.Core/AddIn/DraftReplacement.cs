@@ -52,7 +52,7 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// "Draft new email" starts over, so on a draft that holds something its first press only asks, and a second press
     /// within <see cref="Window"/> runs it. An empty draft runs at once; a draft that changed in between is asked about
-    /// again. Pure: the caller brings the clock.
+    /// again. A double-click is one press: its second half answers no question. Pure: the caller brings the clock.
     /// </summary>
     public sealed class DraftReplacement
     {
@@ -62,8 +62,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What the button says while it stands.</summary>
         public const string Question = "Replace the draft? Press again";
 
+        private readonly TimeSpan _doubleClick;
         private DraftContent _asked;
         private TimeSpan _askedAt;
+
+        /// <param name="doubleClick">How far apart Windows takes two clicks for one double-click, as the person has it set.</param>
+        public DraftReplacement(TimeSpan doubleClick)
+        {
+            _doubleClick = doubleClick;
+        }
 
         /// <summary>Whether the question stands.</summary>
         public bool IsAsking { get; private set; }
@@ -72,6 +79,8 @@ namespace OutlookAI.Core.AddIn
         public bool Press(TimeSpan now, DraftContent draft)
         {
             bool confirmed = IsAsking && now - _askedAt <= Window && _asked.Equals(draft);
+            if (confirmed && now - _askedAt <= _doubleClick)
+                return false;
             if (confirmed || !draft.HasSomethingToLose)
             {
                 Reset();

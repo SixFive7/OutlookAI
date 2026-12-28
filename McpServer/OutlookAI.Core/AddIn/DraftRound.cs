@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -70,17 +69,20 @@ namespace OutlookAI.Core.AddIn
         /// True when an answer went in.
         /// <para>
         /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing can
-        /// be typed between the two. An exception from any part ends it with the draft as the person has it.
+        /// be typed between the two, and it waits while Outlook asks something about the mail
+        /// (<see cref="WhenOutlookIsFree"/>). An exception from any part ends it with the draft as the person has it.
         /// </para>
         /// </summary>
         /// <param name="first">The first call.</param>
         /// <param name="ask">Makes one call and returns its answer.</param>
         /// <param name="onOutlooksThread">Runs its argument there and waits for it; may not run it when the pane has gone.</param>
+        /// <param name="isFree">Whether Outlook asks nothing about the mail at this moment.</param>
+        /// <param name="waits">Tells the person that the answer waits for that.</param>
         /// <param name="read">Reads the draft as it stands.</param>
         /// <param name="put">Puts the answer of a call in the draft; false, having said why, when it did not go in.</param>
         /// <param name="stop">The person's Stop, which holds for every call and for the moment between two.</param>
         public static async Task<bool> RunAsync(
-            DraftRound first, Func<DraftRound, Task<string>> ask, Action<Action> onOutlooksThread,
+            DraftRound first, Func<DraftRound, Task<string>> ask, Action<Action> onOutlooksThread, Func<bool> isFree, Action waits,
             Func<DraftVersion> read, Func<DraftRound, string, bool> put, CancellationToken stop)
         {
             DraftRound round = first;
@@ -90,24 +92,14 @@ namespace OutlookAI.Core.AddIn
 
                 DraftRound? next = null;
                 bool went = false;
-                ExceptionDispatchInfo? failed = null;
-                onOutlooksThread(() =>
-                {
-                    try
+                await WhenOutlookIsFree.RunAsync(
+                    onOutlooksThread, isFree, waits,
+                    () =>
                     {
-                        if (stop.IsCancellationRequested)
-                            throw new OperationCanceledException(ClaudeProgressText.Stopped);
                         next = round.After(answer, ReadAgain(read));
                         went = next == null && put(round, answer);
-                    }
-                    catch (Exception ex)
-                    {
-                        // Carried over by hand: the way back from Outlook's thread drops some exceptions.
-                        failed = ExceptionDispatchInfo.Capture(ex);
-                    }
-                });
-
-                failed?.Throw();
+                    },
+                    stop);
                 if (next == null)
                     return went;
                 round = next;
