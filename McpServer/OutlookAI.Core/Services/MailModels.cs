@@ -2346,8 +2346,8 @@ namespace OutlookAI.Core.Services
         public string? SignatureError { get; set; }
 
         /// <summary>
-        /// D49: present (true) only when Outlook was window-less and the compose surface had
-        /// to be promoted invisibly to obtain the Word editor. Purely informational - the
+        /// D49: present (true) only when Outlook was window-less and gave the Word editor no other way than through a
+        /// compose window, shown for a moment. Purely informational - the
         /// draft is composed to the full standard either way; it exists so headless
         /// composition is observable instead of assumed.
         /// </summary>
@@ -2644,8 +2644,8 @@ namespace OutlookAI.Core.Services
         public OutlookStartHealthView? Start { get; set; }
 
         /// <summary>
-        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether a compose window has
-        /// been promoted in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
+        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether OutlookAI had Word loaded
+        /// in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
         /// registry file, never through Outlook. Null when Outlook is not running and the registry holds nothing.
         /// </summary>
         public OutlookSessionsHealthView? Sessions { get; set; }
@@ -2738,8 +2738,9 @@ namespace OutlookAI.Core.Services
         public DateTime? PinSinceUtc { get; set; }
 
         /// <summary>
-        /// When OutlookAI first promoted a compose window in this Outlook - the one moment a draft can put a window on
-        /// screen in an Outlook with no window (Q208 B); null while none has been.
+        /// When OutlookAI first had Word loaded in this Outlook, for the drafts it makes while Outlook shows no window:
+        /// with nothing shown, or, where that gave no editor, by a compose window that shows for a moment (Q208 B, question
+        /// 223); null while it has not.
         /// </summary>
         public DateTime? PromotedUtc { get; set; }
 

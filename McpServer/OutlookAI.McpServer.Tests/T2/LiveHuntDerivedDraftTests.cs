@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// main window as Outlook opened it, on the Inbox the source mail is in.</item>
 /// <item>OtherFolder: the same, the main window moved to the Calendar first, so no mail of the Inbox is on screen.</item>
 /// <item>NoWindow: the same in an Outlook that COM started, with no window - the windowed one ended first, after the
-/// source was sent. The product promotes that Outlook's first draft and reads the rest directly.</item>
+/// source was sent. The product loads Word unseen through that Outlook's first draft.</item>
 /// <item>NoFormPage: a reply or forward made by the object model and saved, re-opened by its EntryID, its editor read
 /// and edited and the inspector closed with olSave - the direct route without the "Message" form page the product added
 /// until 2026-12-28, and without what the product does instead, changing the open mail before the close; so the edit is
@@ -28,7 +28,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <item>PersonTyping: the product's drafts while a compose window stays open on screen - a new mail or a reply, by
 /// turns - with a line typed into it before each of them: a person writing in Outlook while an agent drafts.</item>
 /// <item>ColdStarts: Outlook ended and started with no window again and again, the product's reply and forward in
-/// each - the one place the product promotes, its first draft in an Outlook with no window (Q208 B).</item>
+/// each - the one place the product loads Word itself, through its first draft in an Outlook with no window.</item>
 /// <item>AgentLoop: the product's drafts the way an agent makes them, a cycle of reply_draft, update_draft of that reply
 /// and forward_draft, in the runner's windowed Outlook (the coordinator's direction of 2026-12-15).</item>
 /// </list>
@@ -705,12 +705,12 @@ public sealed class LiveHuntDerivedDraftTests
     }
 
     /// <summary>
-    /// ColdStarts: the product's exposure where it promotes. Each cycle ends Outlook through the one graceful stop the
+    /// ColdStarts: the product's exposure where it loads Word (<see cref="ComposeSurface.LoadWordUnseen"/>). Each cycle ends Outlook through the one graceful stop the
     /// live tests share (<see cref="LiveComposeProbe.StopOutlook"/>, through <see cref="LiveOutlookRestart.Stop"/>:
     /// rule 7, the open-Inspector and Outbox checks first and nothing killed), starts it with no window through a COM
     /// client, as an agent's server does when Outlook is not running, and has the product make a reply - that process's
-    /// first draft, which the product promotes - and then a forward, through the direct route: the derived draft after
-    /// a promotion, where every loop's crash struck. One attempt line a start. It ends at a crash, at
+    /// first draft, through which the product loads Word - and then a forward, a derived draft right after it, where every
+    /// loop's crash struck. One attempt line a start. It ends at a crash, at
     /// <see cref="HuntPlan.MostColdStarts"/> starts, or at the leg's minutes.
     /// <para>
     /// With <paramref name="signature"/>, both drafts name it, as a person's account with a default signature has the
@@ -896,9 +896,9 @@ public sealed class LiveHuntDerivedDraftTests
             + ", after " + made.ToString(CultureInfo.InvariantCulture) + " of the product's drafts in all - the crash the hunt is for; its dumps are the run's");
         Assert.True(failedInARow < HuntPlan.MostFailuresInARow, "hunt: " + failedInARow.ToString(CultureInfo.InvariantCulture) + " cold starts in a row failed with Outlook still running - the attempt lines say how");
         Assert.True(
-            promotedFirsts == firstDrafts,
+            promotedFirsts == 0,
             "hunt: the product promoted " + promotedFirsts.ToString(CultureInfo.InvariantCulture) + " of the " + firstDrafts.ToString(CultureInfo.InvariantCulture)
-                + " first drafts its cold starts made - an Outlook it did not promote in is not the exposure this measures; the attempt lines say which");
+                + " first drafts its cold starts made: Word did not load unseen there, and the draft's window was activated; the attempt lines say which");
         Assert.True(
             unsigned == 0,
             "hunt: " + unsigned.ToString(CultureInfo.InvariantCulture) + " of the product's " + made.ToString(CultureInfo.InvariantCulture)

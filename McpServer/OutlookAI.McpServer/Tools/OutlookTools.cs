@@ -962,8 +962,9 @@ public static partial class OutlookTools
             + "goes on first and the old copy is deleted after, so an interruption leaves a duplicate rather than losing "
             + "the file. Names that match nothing come back in attachmentsNotFound instead of failing.")]
         string[]? remove_attachments = null,
-        [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
-            + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]
+        [Description("Show the revised draft in an Outlook window (default true, like the draft tools). Pass false when the "
+            + "user is not watching. A draft the user has open is always changed in that window, which stays open; false then "
+            + "only means that it is not brought to the front.")]
         bool display = true,
         CancellationToken cancellationToken = default)
     {

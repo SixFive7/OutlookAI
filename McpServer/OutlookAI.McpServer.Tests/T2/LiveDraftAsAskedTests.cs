@@ -14,9 +14,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// A saved draft is the draft that was asked for (question 223 (a), 2026-12-28): one that reads back differently is an error
 /// that names what differs (<see cref="DraftReadBack"/>); keys a person types in Outlook at that moment leave no trace in it
-/// (<see cref="DraftBefore"/>); what a person typed in the draft's own window stays; and an update that fails leaves that
-/// window as it was. T1 pins the comparisons and the order of the steps; only Outlook can show that it stores and types as
-/// they expect.
+/// (<see cref="DraftBefore"/>); a draft that is open is changed in its window, which stays open with what a person typed
+/// there; and an update that fails leaves that window as it was. No draft shows a window that was not asked for, the first in
+/// an Outlook with no window included (<see cref="ComposeSurface.LoadWordUnseen"/>). T1 pins the comparisons and the order of
+/// the steps; only Outlook can show that it stores, types and shows as they expect.
 /// <para>In the lifecycle collection because it ends Outlook. Every draft is a tagged one in the hub (S2, S3).</para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
@@ -65,7 +66,7 @@ public sealed class LiveDraftAsAskedTests
     [Trait("Requires", "Transport")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "LocalSignatures")]
-    public void InAnOutlookWithNoWindow_TheFirstDraftOfEveryKindIsRight_AndTheNextShowsNothing()
+    public void InAnOutlookWithNoWindow_TheFirstDraftOfEveryKindIsRight_AndNoneShowsAWindow()
     {
         SignatureDirectorySnapshot signatures = SignatureDirectorySnapshot.Capture();
         using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
@@ -73,20 +74,30 @@ public sealed class LiveDraftAsAskedTests
         try
         {
             string source = AMailToMyself("asked-source");
-            foreach (string kind in new[] { "new", "reply", "replyall", "forward" })
+            string[] kinds = { "new", "reply", "replyall", "forward" };
+            for (int i = 0; i < kinds.Length; i++)
             {
+                string kind = kinds[i];
                 NoWindow("a fresh Outlook for the first " + kind + " draft");
-                DraftOutcome first = null!;
-                Watched(person, "the first draft in this Outlook, " + kind, mayShow: true, () => first = Make(kind, source, "first", signature.Name));
-                AssertIsWhatWasAsked(kind, first, Token(kind, "first"), SignatureWord);
+
+                // Every other time Windows lets any program take the foreground, as it does after a person has not touched the
+                // keyboard for a while: a draft that asks for it then gets it.
+                using Q149ForegroundLock? lockRunOut = i % 2 == 0
+                    ? null
+                    : Q149ForegroundLock.Set(person, 0, new Q149Attempt("ASKED", i), a => _output.WriteLine("lock read back: " + a.Get("lockReadBackMs")));
+                string first = kind + (lockRunOut == null ? string.Empty : ", any program may take the foreground");
+                DraftOutcome made = null!;
+                Watched(person, "the first draft in this Outlook, " + first, () => made = Make(kind, source, "first", signature.Name));
+                AssertIsWhatWasAsked(kind, made, Token(kind, "first"), SignatureWord);
+                Assert.True(made.ComposeSurfacePromoted == null, "Word did not load unseen, so the draft's window was activated");
 
                 DraftOutcome second = null!;
-                Watched(person, "the second, " + kind, mayShow: false, () => second = Make(kind, source, "second", signature.Name));
+                Watched(person, "the second, " + kind, () => second = Make(kind, source, "second", signature.Name));
                 AssertIsWhatWasAsked(kind, second, Token(kind, "second"), SignatureWord);
 
                 string revised = Token(kind, "revised");
-                Watched(person, "update_draft on the first, " + kind, mayShow: false, () => Service.UpdateDraft(first.EntryId, body: "Herzien " + revised, display: false));
-                string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, first.EntryId);
+                Watched(person, "update_draft on the first, " + kind, () => Service.UpdateDraft(made.EntryId, body: "Herzien " + revised, display: false));
+                string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, made.EntryId);
                 AssertInOrder(kind, html, revised, SignatureWord);
                 Assert.DoesNotContain(Token(kind, "first"), html, StringComparison.Ordinal);
             }
@@ -97,6 +108,41 @@ public sealed class LiveDraftAsAskedTests
         }
 
         signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
+    /// The way left when an Outlook with no window refuses a draft's editor, or did not keep an edit: the next draft is made
+    /// through its own window, activated for a moment, and the one after it shows nothing again.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    public void InAnOutlookWithNoWindowThatRefusedAnEditor_OneDraftIsMadeThroughItsWindow_AndTheNextShowsNothing()
+    {
+        using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
+        using Q149ForegroundHolder person = new();
+        try
+        {
+            NoWindow("an Outlook that is told to have refused an editor");
+            using (OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: false))
+            {
+                Assert.True(session.RegisteredOutlook != null, "OutlookAI does not know which Outlook it is in");
+                ComposeSurface.DirectEditNotKept(new DraftEditorGate(OutlookSessionRegistry.Default, session.RegisteredOutlook));
+            }
+
+            DraftOutcome shown = Make("new", source: null, "refused", signature.Name);
+            AssertIsWhatWasAsked("new", shown, Token("new", "refused"), SignatureWord);
+            Assert.True(shown.ComposeSurfacePromoted == true, "the draft after a refused editor was not made through its window");
+
+            DraftOutcome after = null!;
+            Watched(person, "the draft after it", () => after = Make("new", source: null, "afterrefused", signature.Name));
+            AssertIsWhatWasAsked("new", after, Token("new", "afterrefused"), SignatureWord);
+        }
+        finally
+        {
+            CleanUp();
+        }
     }
 
     /// <summary>
@@ -308,6 +354,85 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
+    /// A draft that is open is changed in its window: the window stays, shows the change at once and is saved, whether the
+    /// caller asked to show the draft or not. Beside it stands an Outlook with a window of its own or one with none, where
+    /// closing the draft's window ended Outlook (runbook 4.17). In the end the window is closed without saving, so what is
+    /// read then is what the update itself saved.
+    /// </summary>
+    [Theory]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUpdateToADraftThatIsOpen_IsMadeInItsWindow_WhichStaysOpen(bool outlookHasAWindow)
+    {
+        const int showMinimizedNoActivate = 7; // SW_SHOWMINNOACTIVE
+        SignatureDirectorySnapshot signatures = SignatureDirectorySnapshot.Capture();
+        using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
+        string? open = null;
+        IReadOnlyList<int> outlook = Array.Empty<int>();
+        try
+        {
+            if (outlookHasAWindow)
+            {
+                Windowed();
+            }
+            else
+            {
+                NoWindow("an Outlook whose only window is the draft's");
+            }
+
+            outlook = LiveOutlookRestart.OutlookProcessIds();
+            open = Make("new", source: null, "inwindow", signature.Name).EntryId;
+            Assert.True(Service.UpdateDraft(open, importance: "high", display: true).Displayed, "the draft did not show");
+            Assert.True(TypedInTheWindow(open, " typed", "Zelf getypt. "), "no window shows the draft");
+            IntPtr window = OpenNow(open).Window;
+
+            string revised = Token("new", "revised");
+            UpdateDraftOutcome updated = Service.UpdateDraft(open, body: "Herzien " + revised, display: false);
+            Assert.True(updated.Displayed, "the draft is open, and the answer says it is not shown");
+            Assert.EndsWith(" typed", updated.Subject, StringComparison.Ordinal);
+            OpenDraftReading now = OpenNow(open);
+            Assert.Equal(window, now.Window);
+            Assert.Contains(revised, now.DraftText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Zelf getypt", now.DraftText, StringComparison.Ordinal);
+            Assert.Contains(SignatureWord, now.SignatureText, StringComparison.Ordinal);
+
+            // Without a text: the window is not brought forward either, unless the draft is to be shown.
+            _ = NativeWindows.ShowWindow(window, showMinimizedNoActivate);
+            _ = Service.UpdateDraft(open, importance: "low", display: false);
+            Assert.True(NativeWindows.IsIconic(window), "an update that shows nothing brought the draft's window up");
+            string subject = LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "inwindow changed");
+            updated = Service.UpdateDraft(open, subject: subject, display: true);
+            Assert.True(updated.Displayed && !NativeWindows.IsIconic(window), "the draft's minimized window did not come up");
+            Assert.Equal(window, OpenNow(open).Window);
+
+            Assert.Equal(outlook, LiveOutlookRestart.OutlookProcessIds());
+            Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker), "no window shows the draft");
+            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow(outlook) ? "ended with it" : "runs on"));
+            Windowed();
+            MailMessage stored = Service.Read(open);
+            Assert.Equal(subject, stored.Subject);
+            string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open);
+            AssertInOrder("new", html, revised, SignatureWord);
+            Assert.DoesNotContain("Zelf getypt", html, StringComparison.Ordinal);
+            open = null;
+        }
+        finally
+        {
+            if (open != null && LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker))
+            {
+                _ = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+            }
+
+            CleanUp();
+        }
+
+        signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
     /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that fails
     /// before it wrote anything leaves the window as it was. The failure is made by protecting the document: Word then reads
     /// as always and refuses every change.
@@ -333,10 +458,8 @@ public sealed class LiveDraftAsAskedTests
             string revised = Token("new", "revised");
             Exception failure = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(open, body: "Herzien " + revised, display: false));
             _output.WriteLine("update_draft: " + failure.GetType().Name + ": " + failure.Message);
-            Assert.DoesNotContain("had to be closed", failure.Message, StringComparison.Ordinal);
-            OpenDraftReading? still = LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker);
-            Assert.True(still != null, "the update that failed closed the person's window");
-            Assert.StartsWith("Zelf getypt. ", still!.DraftText, StringComparison.Ordinal);
+            OpenDraftReading still = OpenNow(open);
+            Assert.StartsWith("Zelf getypt. ", still.DraftText, StringComparison.Ordinal);
             Assert.DoesNotContain(revised, still.DraftText, StringComparison.Ordinal);
 
             // Once nothing stands in its way the same update goes in, and the subject typed in the window is still there.
@@ -365,12 +488,11 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>Clicks behind what stands in the To line of the draft's open window and types a name there, as a person does.</summary>
     private void TypeInTheToLine(string draft)
     {
-        OpenDraftReading? open = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft, _fixture.RunMarker);
-        Assert.True(open != null, "no window shows the draft");
+        OpenDraftReading open = OpenNow(draft);
         List<string> boxes = new();
         IntPtr line = IntPtr.Zero;
         _ = TestWin32.EnumChildWindows(
-            open!.Window,
+            open.Window,
             (child, _) =>
             {
                 if (NativeWindows.IsWindowVisible(child))
@@ -398,6 +520,14 @@ public sealed class LiveDraftAsAskedTests
 
     [DllImport("user32.dll")]
     private static extern int GetDlgCtrlID(IntPtr window);
+
+    /// <summary>What the draft's open window holds now.</summary>
+    private OpenDraftReading OpenNow(string draft)
+    {
+        OpenDraftReading? open = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft, _fixture.RunMarker);
+        Assert.True(open != null, "no window shows the draft");
+        return open!;
+    }
 
     /// <summary>True once the draft's window was there to type in: a call returns before its window is up.</summary>
     private bool TypedInTheWindow(string draft, string subject, string text)
@@ -443,11 +573,9 @@ public sealed class LiveDraftAsAskedTests
 
     /// <summary>
     /// One call with a person in a program of his own, and Outlook's windows watched from outside: none may show, not for a
-    /// frame, but for the first draft in an Outlook with no window (<paramref name="mayShow"/>), whose own window shows for a
-    /// moment. Where the keyboard was is reported and not asserted: Windows keeps it with his program while its rule against
-    /// taking the foreground is on, which a guest's desktop may not have in effect.
+    /// frame. For how long the keyboard was not his is reported, not asserted.
     /// </summary>
-    private void Watched(Q149ForegroundHolder person, string step, bool mayShow, Action call)
+    private void Watched(Q149ForegroundHolder person, string step, Action call)
     {
         int outlook = Assert.Single(LiveOutlookRestart.OutlookProcessIds());
         _ = person.TakeForeground();
@@ -458,7 +586,7 @@ public sealed class LiveDraftAsAskedTests
         (long away, string[] changes, _, _) = person.AwaySince(mark);
         _output.WriteLine(step + ": " + watch.Shows.ToString(CultureInfo.InvariantCulture) + " window(s) shown; the person's program without the keyboard for "
             + away.ToString(CultureInfo.InvariantCulture) + " ms" + (changes.Length == 0 ? string.Empty : " (" + string.Join("; ", changes) + ")"));
-        Assert.True(mayShow || watch.Shows == 0, step + ": Outlook showed a window: " + string.Join("; ", watch.Events));
+        Assert.True(watch.Shows == 0, step + ": Outlook showed a window: " + string.Join("; ", watch.Events));
     }
 
     /// <summary>One call with a person typing in <paramref name="window"/>, one of Outlook's own.</summary>

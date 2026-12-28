@@ -354,8 +354,9 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// One fresh start without a window, by the product itself: the first draft has its editor by the promotion, every
-    /// later one directly. Each kind has the first place once, a new mail twice.
+    /// One fresh start without a window, by the product itself: Word is loaded through the first draft
+    /// (<see cref="ComposeSurface.LoadWordUnseen"/>), and no draft shows a window. Each kind has the first place once, a new
+    /// mail twice.
     /// </summary>
     private void WithoutAWindow(int start)
     {
@@ -678,14 +679,9 @@ public sealed class LiveDraftOnTheWireTests
         shows = _windows.Shows - shows;
         foreground = _windows.ForegroundToOutlook - foreground;
         bool promoted = made.ComposeSurfacePromoted == true;
-        if (promoted != (round == 1))
+        if (promoted || shows > 0)
         {
-            unlike.Add(state + ", draft " + round + ": " + (promoted ? "promoted again" : "not promoted"));
-        }
-
-        if (round > 1 && shows > 0)
-        {
-            unlike.Add(shows + " window(s) shown for a draft after the first");
+            unlike.Add(state + ", draft " + round + ": " + (promoted ? "its window activated" : "its editor read directly") + ", " + shows + " window(s) shown");
         }
 
         attempt.Set("placement", placement).Set("signatureApplied", made.SignatureApplied).Set("composeError", made.ComposeSurfaceError)

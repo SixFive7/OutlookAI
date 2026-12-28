@@ -478,8 +478,8 @@ published under the MIT License and stay under it.
   `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones by hand
   first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of v3.1.0.325 and 14
   of 16 as OutlookAI makes them now left with one, all but the two forwards with no picture in them.
-  `T1/WireMailTests` pins the reader and the rule, and `T1/DraftEditTests` that no program of
-  OutlookAI's touches Outlook's form pages.
+  `T1/WireMailTests` pins the reader and the rule, and `T1/DraftEditTests` that OutlookAI names
+  Outlook's form pages in one place only, on a draft it closes without saving.
 
 - ✅ **One command shows an installed OutlookAI updating itself to a release before it is released.**
   Every installed copy reaches a release through the updater of the release before it, and no test
@@ -1751,32 +1751,26 @@ published under the MIT License and stay under it.
   indexed one, on a day its Outlook started slowly, so such an Outlook can settle later than one
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
-- 🔧 **The window a draft is written in shows once per Outlook start, no longer with every draft.**
-  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window of
-  its own, Word lends that window its editor only after a compose window has been activated in the
-  process, and the activation put the window on screen at the top left for 130 to 650 ms: for every
-  draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B), only the
-  first draft after each Outlook start activates its window now, and every later one reads its
-  editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts. While
-  Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not notice
-  an edit made that way, so OutlookAI changes the open mail before it saves and closes it: the
-  mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
-  Message page to the mail instead, which kept every edit too, but stays in the draft as a form of
-  its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72, read at the
-  test machine's mail server, so that everyone without Outlook would have missed the formatting, the
-  links and the signature's picture. No release had it. Should Outlook refuse the editor of a draft
-  that activates nothing, that same draft's window is activated after all, where until then the next
-  one's was. The activation is recorded per Outlook process for every OutlookAI session of the user,
-  and decided under a shared lock, so agents drafting at the same moment make one between them.
-  Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each of the
-  18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one, every
-  edit was kept, and a person typing in another program throughout 30 of the drafts lost none of
-  1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and 2021:
-  the first draft of each start showed its window, and none of the 40 after them did. Windows
-  announced Outlook's windows as the foreground during most drafts, but never made one the
-  foreground window. With Windows' default foreground lock of 200 s in effect, which the test
-  machines do not have, the window took the foreground once in 12 first drafts made after more than
-  200 s without input, and left it on a hidden Outlook window (Q223 (b), measured 2026-12-15).
+- 🔧 **An assistant's draft that is not opened for you shows no window, also when Outlook has none.**
+  OutlookAI writes every draft in a compose window it does not show. An Outlook with no window of its
+  own, such as one OutlookAI started, lends that window no editor, because it has not loaded Word.
+  v3.1.0.325 gets it by activating the draft's window, which then stood on screen for 130 to 650 ms,
+  with every draft: 50 of 50 measured on Office LTSC 2024. The maintainer asked for a way that takes
+  no focus and does not flash (question 223). Outlook's own Message page loads Word with nothing
+  shown, so the first draft after each start of such an Outlook is opened once with that page, closed
+  without saving, and opened again to be written. Every later draft in that Outlook has its editor
+  straight away, from every chat, and while Outlook has a window open nothing of this is needed.
+  Measured on Office LTSC 2024 with the page on a mail that was thrown away: Word loaded in 8 of 8
+  fresh starts, after 0.4 to 8.1 seconds, no window showed, and a person's own program stayed in
+  front all the time, also where Windows let any program come forward; the activated window took his
+  keyboard for 1.3 and 1.5 seconds there. The page never stays in a draft that is kept: Outlook sends
+  such a mail as plain text with a `winmail.dat`, 72 of 72 read at the test machine's mail server, so
+  that everyone without Outlook would have missed the formatting, the links and the signature's
+  picture. Outlook does not notice an edit made in a window it never activated, so OutlookAI changes
+  the open mail before it saves and closes it: the mail's importance is set to another value and
+  back. When the page gives no editor, or Outlook refuses one later, that one draft's window is
+  activated after all. Which Outlook has loaded Word is recorded for all of a user's chats under a
+  shared lock, so those that draft at the same moment load it once.
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does.**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
@@ -2467,7 +2461,7 @@ published under the MIT License and stay under it.
   `Docs/research/q223-word-unseen` is the one the maintainer chose from on 2026-12-28: every way that
   was tried to have Outlook's Word editor with no window seen, on Office LTSC 2024 and 2021, with the
   results of each run. The way he chose, Outlook's "Message" page, turned out that same day to make
-  mails leave as `winmail.dat`, so it is not used; both files say how the runs missed it.
+  mails leave as `winmail.dat` when it stays in the draft; both files say how the runs missed it.
   `Docs/research/q223-drafts-without-the-editor` is the other: drafts written as OutlookAI's own HTML,
   or in a Word of OutlookAI's own, neither of which was built. `Testbed/MEDIA.md` names the Office LTSC
   2021 medium they were measured with.
@@ -3122,12 +3116,17 @@ published under the MIT License and stay under it.
   touched. In a draft you have open yourself, the recipients and the
   subject you typed there are yours and stay as they are.
 
-- 🐛 **A change that fails leaves the draft you have open on screen as it was.**
-  When `update_draft` met a draft you had open and could not finish, it closed your window without
-  saving, and what you had typed there since the last save was gone. Now the window stays open, with
-  your text in it, when nothing had been written yet, and the error says what went wrong. Only when
-  the change broke off half way is the window still closed, because it then holds a draft that is
-  neither yours nor what was asked, and the error says that your unsaved text went with it.
+- 🐛 **Changing a draft you have open no longer closes its window.**
+  `update_draft` wrote the new text in the window you had open and then closed it, and opened another
+  one only when the assistant asked to show the draft. When that window was Outlook's last, Outlook
+  ended with it, and the answer still said that the draft was shown: 5 of 5 on Office LTSC 2024. Now
+  the change goes into your window and is saved, and the window stays open and shows it, whether the
+  assistant asks to show the draft or not. The recipients, the subject and the attachments change
+  there too. `displayed` is true only when a window of the draft is there afterwards. A minimized
+  window comes up only when the draft is to be shown. When a change fails, it is taken back in your
+  window as Ctrl+Z would do it, so what you had typed there since the last save is still there.
+  Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
+  the error says that your window shows a part of the change and that none of it is saved.
 
 - 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
   OutlookAI took everything above the signature for your draft. When you moved the signature below the
@@ -3279,26 +3278,25 @@ published under the MIT License and stay under it.
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
   off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the
   window of a closed mail, hidden, and opens the next mail in it where it stands. To get a draft's
-  editor in an Outlook with no window of its own, OutlookAI shows the draft's window once, and until
-  now it first moved every hidden window of Outlook to the far corner Windows uses for minimized
-  windows, off every monitor, and moved none of them back. So the next draft it showed, an item
-  open_in_outlook opened, or a mail you opened yourself could come up in one of those windows: in
-  the taskbar, and on no monitor. On the test machines' Office LTSC 2024, with v3.1.0.325's own
-  server, the first draft in an Outlook with no window opened there. In an Outlook with its window,
-  once update_draft had revised a draft no window showed, that draft opened there when
-  open_in_outlook or update_draft showed it, and so did a mail opened in Outlook without OutlookAI
-  (runbook section 4.17). Now OutlookAI moves no window of Outlook's off the screen: it hides the
-  draft's window again where it showed. Every window it opens for you, a draft shown by new_draft,
-  by the reply and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's
-  own window for goto_folder and show_search_results, is put within reach on a monitor once it
-  shows, at its own size. Any window of Outlook's on no monitor, left there by an older version or
-  by a monitor since unplugged, is brought back first, to the middle of the main monitor. A
-  minimized window stays minimized, and one you placed half off a screen yourself stays where you
-  put it. The placing is Windows' own, so it does not depend on the Outlook version, but it was
-  measured on Office LTSC 2024 only. On Office LTSC 2021 the first draft after Outlook starts with
-  no window may now show for a moment at its own place, where v3.1.0.325 kept it in the taskbar on
-  no monitor. The live tests `LiveDraftWindowPlaceTests` read every window of Outlook's after each
-  call, hidden ones too, and fail on one that stands on no monitor or showed there for a moment.
+  editor, OutlookAI activated the draft's window, and it first moved every hidden window of Outlook
+  to the far corner Windows uses for minimized windows, off every monitor, and moved none of them
+  back. So the next draft it showed, an item open_in_outlook opened, or a mail you opened yourself
+  could come up in one of those windows: in the taskbar, and on no monitor. On the test machines'
+  Office LTSC 2024, with v3.1.0.325's own server, the first draft in an Outlook with no window
+  opened there. In an Outlook with its window, once update_draft had revised a draft no window
+  showed, that draft opened there when open_in_outlook or update_draft showed it, and so did a mail
+  opened in Outlook without OutlookAI (runbook section 4.17). Now OutlookAI moves no window of
+  Outlook's off the screen. Every window it opens for you, a draft shown by new_draft, by the reply
+  and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's own window
+  for goto_folder and show_search_results, is put within reach on a monitor once it shows, at its
+  own size. Any window of Outlook's on no monitor, left there by an older version or by a monitor
+  since unplugged, is brought back first, to the middle of the main monitor. A minimized window
+  stays minimized, and one you placed half off a screen yourself stays where you put it. When
+  Windows does not say which windows Outlook had or where one stands, only a window that is surely
+  on no monitor is moved. The placing is Windows' own, so it does not depend on the Outlook version,
+  but it was measured on Office LTSC 2024 only. The live tests `LiveDraftWindowPlaceTests` read
+  every window of Outlook's after each call, hidden ones too, and fail on one that stands on no
+  monitor or showed there for a moment.
 
 - 🐛 **A search of one folder says when the search index holds nothing for that folder.**
   The answer already checked for this, but only when it came back empty, so a single just-arrived

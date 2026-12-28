@@ -5343,7 +5343,7 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
                         + "before. The draft is unchanged. Retry: the next attempt takes OutlookAI's other way into the editor. If it "
-                        + "keeps happening, check outlook_health and have the draft closed in Outlook if it is open there.");
+                        + "keeps happening, check outlook_health.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");

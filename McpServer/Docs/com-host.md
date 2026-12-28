@@ -461,9 +461,10 @@ What the measurement below found left behind is now prevented by a **per-user se
   for every session.
 - **The show-me path recognises a pin of any process** by its recorded window (`IsRecordedPin`), which
   the per-process `ComposeSurface.IsPin` could not (S6 below).
-- **The promotion is recorded per Outlook process** (Q208 B): the first draft in a window-less Outlook
-  activates its compose window - the one moment one can show - and every later draft, from any session,
-  reads its editor directly.
+- **That Word is loaded is recorded per Outlook process** (Q208 B, question 223): the first draft in a
+  window-less Outlook has Outlook load it with nothing shown (`ComposeSurface.LoadWordUnseen`), and every
+  later draft, from any session, reads its editor directly. Only where that gives no editor does the draft
+  activate its compose window, which then shows for a moment.
 - **`outlook_health` lists the sessions** attached to the running Outlook, the pin and who made it,
   whether OutlookAI started Outlook, and what will end it - read from the file, never through Outlook.
 

@@ -92,6 +92,30 @@ public sealed class ComposeOnReopenedDraftTests
             new[] { "ComposeReopened", "TryUpdateDraft" },
             MembersContaining("ReviseHeldDocument(").Where(m => m != "ReviseHeldDocument").OrderBy(m => m, StringComparer.Ordinal).ToArray());
         Assert.Contains("OpenItem(", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
+
+        // The one other is for the page that loads Word, on a draft opened by its id while nothing else holds it.
+        string surface = CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.TestProjectDir(), "..", Surface)));
+        Assert.Equal(1, Count(surface, ".GetInspector"));
+        Assert.Contains("openDraft();\n", CodeOnly(MemberBody(Surface, "ThePageGivesAnEditor")).Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        string load = CodeOnly(MemberBody("LoadWordUnseen"));
+        int released = load.IndexOf("Release(held);", StringComparison.Ordinal);
+        int byId = load.IndexOf("return OpenItem(entryId, storeId);", StringComparison.Ordinal);
+        int again = load.IndexOf("draft = OpenItem(entryId, storeId);", StringComparison.Ordinal);
+        Assert.True(released >= 0 && byId > released && again > byId, "LoadWordUnseen must let go of the draft, open it by its id for the page, and open it again after it");
+    }
+
+    /// <summary>Word is loaded before a text is written, in a draft that no window shows, and never in the object a creator returned.</summary>
+    [Fact]
+    public void WordIsLoadedUnseen_BeforeTheDraftIsRead_ByBothWaysToADraft()
+    {
+        string reopened = CodeOnly(MemberBody("ComposeReopened"));
+        int load = reopened.IndexOf("LoadWordUnseen(ref mail, entryId!, reopenStoreId);", StringComparison.Ordinal);
+        Assert.True(load > reopened.IndexOf("mail = reopened;", StringComparison.Ordinal) && load < reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal));
+        string update = CodeOnly(MemberBody("TryUpdateDraft"));
+        load = update.IndexOf("LoadWordUnseen(ref item, entryIdHex, storeId);", StringComparison.Ordinal);
+        int window = update.IndexOf("OpenDraftWindow.MailIn(", StringComparison.Ordinal);
+        Assert.True(window >= 0 && load > window && load < update.IndexOf("DraftBefore.Read(item!)", StringComparison.Ordinal));
+        Assert.Contains("if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))", update[window..load], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,7 +186,7 @@ public sealed class ComposeOnReopenedDraftTests
         int marked = body.IndexOf("UnmarkedSignature.Mark(", StringComparison.Ordinal);
         int read = body.IndexOf("opened = DraftAsOpened.Read(document!, openOnScreen);", StringComparison.Ordinal);
         int refused = body.IndexOf("openOnScreen ? null : stored.NotShownIn(opened)", StringComparison.Ordinal);
-        Assert.True(marked >= 0 && read > marked && refused > read && refused < FirstWrites(body).Min(), "a part the editor does not show must be missed before anything is written over it");
+        Assert.True(marked >= 0 && read > marked && refused > read && refused < FirstWrite(body), "a part the editor does not show must be missed before anything is written over it");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         Assert.True(
             update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int stored && stored >= 0
@@ -173,32 +197,43 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// The window a person has the draft open in holds what he typed since the last save, and nothing else does. So an update
-    /// that fails before it wrote anything leaves the window open, and one that had to close it says what went with it.
+    /// The window a person has the draft open in holds what he typed since the last save, and nothing else does; and closing
+    /// it ended an Outlook that had no other window. So no update closes it: the text goes in as one step that is taken back
+    /// when anything after it fails.
     /// </summary>
     [Fact]
-    public void AnUpdateThatFailsBeforeItWrote_LeavesThePersonsWindowOpen()
+    public void AnUpdate_NeverClosesThePersonsWindow_AndTakesBackWhatFailed()
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
 
-        // Every write says so first: the condition below rests on it.
-        int[] writes = FirstWrites(body).ToArray();
-        Assert.Equal(5, writes.Length);
-        foreach (int write in writes)
-        {
-            int block = body.LastIndexOf("if (error == null", write, StringComparison.Ordinal);
-            Assert.Contains("changed = true;", body[block..write], StringComparison.Ordinal);
-        }
-
-        Assert.Equal(1, Count(body, "changed = !opened!.IsStillIn(document);"));
+        // Three closes: the direct route's, the promoted route's, and the one of a failed revision; none in his window.
+        Assert.Equal(3, Count(body, ".Close("));
+        int own = body.IndexOf("if (error == null && openOnScreen)", StringComparison.Ordinal);
+        int direct = body.IndexOf("else if (error == null && route == DraftEditorRoute.Direct)", StringComparison.Ordinal);
+        Assert.True(own >= 0 && direct > own, "the person's window comes before the routes that close");
+        Assert.Contains("DraftEdit.MarkChanged(inspector!) ?? DraftEdit.Save(inspector!)", body[own..direct], StringComparison.Ordinal);
+        Assert.DoesNotContain(".Close(", body[..direct], StringComparison.Ordinal);
         int last = body.LastIndexOf("finally", StringComparison.Ordinal);
-        int kept = body.IndexOf("if (!flushed && inspector != null && !(openOnScreen && !changed))", last, StringComparison.Ordinal);
-        int closed = body.IndexOf(".Close(ComposeSurface.OlDiscard)", last, StringComparison.Ordinal);
-        Assert.True(kept > last && closed > kept, "a failed update must leave a window open that it did not change");
+        Assert.Contains("if (!flushed && inspector != null && !openOnScreen)", body[last..], StringComparison.Ordinal);
         Assert.Equal(1, Count(body[last..], ".Close("));
-        Assert.Equal(3, Count(body, "openOnScreen && changed"));
-        Assert.Equal(1, Count(body, "error + OpenWindowLost"));
-        Assert.Equal(1, Count(body, "changed ? OpenWindowLost"));
+
+        Assert.Contains("? OneUndoStep.Run(written, \"OutlookAI\", () => WriteInto(", body, StringComparison.Ordinal);
+        Assert.Equal(2, Count(body, "OpenDraftWindow.PutBack(document!, opened!)"));
+        Assert.Equal(2, Count(body, "NotPutBack"));
+    }
+
+    /// <summary>A second object of a draft that stands open leaves the window with the old draft, which its next save puts back.</summary>
+    [Fact]
+    public void ADraftThePersonHasOpen_IsChangedThroughTheMailInHisWindow()
+    {
+        string update = CodeOnly(MemberBody("TryUpdateDraft"));
+        int found = update.IndexOf("OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow)", StringComparison.Ordinal);
+        int revise = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
+        int kept = update.IndexOf("fresh = item;", StringComparison.Ordinal);
+        int beside = update.IndexOf("fresh = OpenItem(entryIdHex, storeId);", StringComparison.Ordinal);
+        Assert.True(found >= 0 && revise > found && kept > revise && beside > kept, "TryUpdateDraft must go on with the window's own mail, and open the draft again only without a window");
+        Assert.Contains("displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);", update, StringComparison.Ordinal);
+        Assert.Contains("displayed = OpenedWindows.Open(", update, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -220,7 +255,7 @@ public sealed class ComposeOnReopenedDraftTests
             "TryUpdateDraft must read the recipients before the revision and put them back before it changes any");
 
         // In a window of the person's own nothing is a stray key: what the draft holds after its save is his.
-        int own = update.IndexOf("if (opened?.OnScreen == true)", StringComparison.Ordinal);
+        int own = update.IndexOf("if (inWindow != null || opened?.OnScreen == true)", StringComparison.Ordinal);
         int taken = update.IndexOf("before.TakeHeadOf(fresh!)", StringComparison.Ordinal);
         Assert.True(own > written && taken > own && restored > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
     }
@@ -241,15 +276,21 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Equal(1, Count(body, "ReadBack(ref "));
     }
 
-    /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>
-    private static IEnumerable<int> FirstWrites(string body)
+    /// <summary>Where the revision first changes the document: every write of its own is in one member, called in two ways.</summary>
+    private static int FirstWrite(string body)
     {
-        return new[]
+        string writes = CodeOnly(MemberBody("WriteInto"));
+        foreach (string write in Writes)
         {
-            "ComposeDocument.RemoveSignature(", "ComposeDocument.ApplySignature(", "ComposeDocument.WriteDraftHtml(", "ComposeDocument.WriteDraftText(",
-            "ComposeDocument.EmbedLinkedPictures(",
-        }.Select(call => body.IndexOf(call, StringComparison.Ordinal)).Where(at => at >= 0);
+            Assert.Contains("ComposeDocument." + write, writes, StringComparison.Ordinal);
+            Assert.DoesNotContain("ComposeDocument." + write, body, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(2, Count(body, "WriteInto(written, "));
+        return body.IndexOf("WriteInto(written, ", StringComparison.Ordinal);
     }
+
+    private static readonly string[] Writes = { "RemoveSignature(", "ApplySignature(", "WriteDraftHtml(", "WriteDraftText(", "EmbedLinkedPictures(" };
 
     // ------------------------------------------------------------------ Q175 (b), Q208 B (2026-11-18)
 
@@ -291,9 +332,10 @@ public sealed class ComposeOnReopenedDraftTests
         // The direct route commits with Close(olSave), and the open mail is changed first: without that Outlook sees
         // nothing to save (B2, 0 of 40). The promoted route commits the way every promoted draft of W6 and W7 did.
         int direct = body.IndexOf("route == DraftEditorRoute.Direct", StringComparison.Ordinal);
-        int marked = body.IndexOf("DraftEdit.MarkChanged(", StringComparison.Ordinal);
+        int marked;
         int closeSave = body.IndexOf(".Close(ComposeSurface.OlSave)", StringComparison.Ordinal);
-        int currentItemSave = body.IndexOf(".CurrentItem", StringComparison.Ordinal);
+        int currentItemSave = body.LastIndexOf("DraftEdit.Save(", StringComparison.Ordinal);
+        marked = body.IndexOf("DraftEdit.MarkChanged(", direct, StringComparison.Ordinal);
         Assert.True(direct >= 0 && marked > direct && closeSave > marked, "the direct route must change the open mail and then commit with Close(olSave)");
         Assert.True(currentItemSave > closeSave, "the promoted route's CurrentItem.Save() follows the direct route's commit");
         Assert.Equal(1, Count(body, ".Close(ComposeSurface.OlSave)"));
@@ -321,10 +363,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(signature > mark);
         mark = signature;
         Assert.Equal(3, body.Split("UnmarkedQuote.").Length);
-        foreach (string write in new[] { "RemoveSignature(", "ApplySignature(", "WriteDraftHtml(", "WriteDraftText(", "EmbedLinkedPictures(" })
-        {
-            Assert.True(body.IndexOf("ComposeDocument." + write, StringComparison.Ordinal) > mark, write + ") must come after the quoted mail is marked");
-        }
+        Assert.True(FirstWrite(body) > mark, "the first write must come after the quoted mail is marked");
 
         Assert.Contains("justDerived: true, out ", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
         Assert.Contains("justDerived: false, out ", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
@@ -349,7 +388,7 @@ public sealed class ComposeOnReopenedDraftTests
         int inspector = body.IndexOf(".GetInspector", StringComparison.Ordinal);
         int kept = body.IndexOf("!DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject))", StringComparison.Ordinal);
         Assert.True(before >= 0 && inspector > before, "the draft's text is read before its inspector is opened, or there is nothing to compare with");
-        Assert.True(kept > body.IndexOf("CurrentItem", StringComparison.Ordinal), "the look whether the edit was kept follows both commits");
+        Assert.True(kept > body.LastIndexOf("DraftEdit.Save(", StringComparison.Ordinal), "the look whether the edit was kept follows both commits");
 
         // A creator puts the text in by the HTML splice when the compose says it was not placed. When the read after the
         // save fails, nobody knows whether it was: that is an error for the caller, never "not placed".

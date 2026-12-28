@@ -24,8 +24,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// <b>Two Outlooks.</b> One with its window, as a person starts it, in which the test puts Outlook's hidden windows where
 /// release 3.1.0.325 left them before each call, and once the draft's own open window - the state the maintainer met. And
-/// one OutlookAI started with no window, where the first draft is the promotion and the person opens a mail of his own right
-/// after it, in the window the promotion used; then his close of the last window ends that Outlook, as Office LTSC 2024 ends
+/// one OutlookAI started with no window, where the first draft loads Word unseen and the person opens a mail of his own right
+/// after it, in a window Outlook kept; then his close of the last window ends that Outlook, as Office LTSC 2024 ends
 /// it, and the next draft starts it again. After every call the test reads each of Outlook's windows from outside
 /// (<see cref="OutlookWindowReadings"/>), hidden ones too, and a watch (<see cref="Q149WindowWatch"/>) sees every show and
 /// move while the call runs: a window shown on no monitor for a moment fails the test as surely as one left there.
@@ -164,17 +164,15 @@ public sealed class LiveDraftWindowPlaceTests
             string own = SaveAMailOfThePersonsOwn("windowless-own");
             DraftOutcome draft = null!;
             Step(
-                "new_draft, not shown: the first draft in this Outlook, so the editor's promotion",
+                "new_draft, not shown: the first draft in this Outlook, which loads Word",
                 "windowless-draft",
                 shows: false,
                 () => draft = NewDraft("windowless-draft", display: false));
-            Assert.True(
-                draft.ComposeSurfacePromoted == true,
-                "the first draft in an Outlook with no window was not promoted - nothing here was about the promotion");
+            Assert.True(draft.ComposeSurfacePromoted == null, "Word did not load unseen, so the draft's window was activated");
 
-            // Right after the promotion, the mail opens in a window Outlook kept: the one the promotion used. Left open, so
-            // that the person's close of the draft below does not close Outlook's last window.
-            Step("a mail of the person's own, right after the promotion", "windowless-own", shows: true, () => ThePersonOpens(own));
+            // Right after it, the mail opens in a window Outlook kept. Left open, so that the person's close of the draft below
+            // does not close Outlook's last window.
+            Step("a mail of the person's own, right after the first draft", "windowless-own", shows: true, () => ThePersonOpens(own));
             Step("open_in_outlook", "windowless-draft", shows: true, () => Service.OpenInOutlook(draft.EntryId));
             ThePersonCloses("windowless-draft");
             Step(
@@ -190,17 +188,11 @@ public sealed class LiveDraftWindowPlaceTests
                 Service,
                 ended ? "OutlookAI starts Outlook again, after the person's close ended it" : "Outlook kept running with no window",
                 _output.WriteLine);
-            DraftOutcome after = null!;
             Step(
                 ended ? "new_draft, shown, in the Outlook started again" : "new_draft, shown, in the Outlook with no window",
                 "windowless-after",
                 shows: true,
-                () => after = NewDraft("windowless-after", display: true));
-            if (ended)
-            {
-                Assert.True(after.ComposeSurfacePromoted == true, "the first draft in the Outlook started again was not promoted");
-            }
-
+                () => _ = NewDraft("windowless-after", display: true));
             _ = ThePersonCloses("windowless-after");
         }
         finally
