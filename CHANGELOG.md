@@ -630,8 +630,11 @@ published under the MIT License and stay under it.
   file, two in all, as the coordinator decided on 2026-12-15. Every build of the installer, the
   release's included, reads the payload first and refuses a program file of another maker, or a
   copied notice, that the notices do not name, so a package that arrives later cannot ship without
-  its licence; a testbed build of an older commit, whose installer carries no notices, skips that
-  check. The build script's self-test holds the RegisterAI release the notices name to the one the
+  its licence. It refuses as well when the notices name another version of a package than the
+  installer carries, in the list or over a licence, and says the file and both versions: which
+  package a file is from is read from what the build restored, by the file's own bytes. A testbed
+  build of an older commit, whose installer carries no notices, skips both checks. The build script's
+  self-test holds the RegisterAI release the notices name to the one the
   installer carries, and `T1/InstallerLicenceFilesTests` pins the two lines of `Installer.iss` that
   install the files.
 
@@ -1361,7 +1364,23 @@ published under the MIT License and stay under it.
   machine, prepares it, runs the tests the safe way, reads the suite's own safety checks as part of
   the verdict, and always puts the machine back to rest and saves it - so a test run no longer
   depends on someone repeating dozens of manual steps correctly. It serves the two Outlook test
-  machines and their copies, and the Exchange test machine. Nothing that ships to users is affected.
+  machines and their copies, and the Exchange test machine.
+  In the night of 2026-12-28, with the PC's processors all busy, one question or one connection that
+  failed could still cost a run, or every run behind it. Hyper-V did not answer whether the two machines
+  a run could use exist; the runner kept that as "there is no such machine", never started, and held up
+  the queue until it was ended by hand. A question that fails is now asked twice more over a new
+  connection, and again on the run's next turn, and only an answer is kept: "there is no such machine"
+  counts only when Hyper-V's list holds this PC itself, which every true list does. A run whose machines
+  are all refused ends at once with exit 4, and a waiting run says why again every ten minutes. Two other
+  runs were lost half an hour in, because a connection to their machine did not open ("State Broken"),
+  one of them with its tests done; why it did not open is in none of the logs. Results are now fetched
+  again over a new connection for as long as the run's lease lasts, half an hour. Every script of the
+  test host opens its connections in one place, `Testbed/host/TestbedPool.ps1`, which tries again for
+  three minutes. Only the opening is repeated, never a command, because one that was sent may have run. A
+  machine that is not running ends it at once, and so does a password refused three times, since every
+  refusal counts towards locking the account. The runner of the build machines, the restart of a guest,
+  the frozen-clock check and the trust probe do the same, and the script that makes a new test machine
+  stops when it cannot learn whether the name is taken. Nothing that ships to users is affected.
 
 - ✅ **It is measured which date the search index gives appointments, contacts and tasks.**
   In a data file (Q98), appointments and tasks get a received date - their creation time - so they
@@ -2117,14 +2136,80 @@ published under the MIT License and stay under it.
   its own alone, those weeks would have left 36 GB, and this way 1 GB. Until now the live runner
   dropped its payloads and build trees after every run, a failed one included, left the add-in
   build, and left everything when it was stopped, which 54 runs were. A run holds a lock file while
-  it goes, so no other run takes its files. A link is never followed, a path over 260 characters is
-  no obstacle, a build tree that holds uncommitted work, or that somebody locked, is left, and a
-  file in use is left and named without changing the verdict. The summary says in one line how much
-  was freed. Of several dumps of one crash the first is kept, which holds the process as it was at
-  the fault; the reading of each stays. The live runner's build keeps no worker process of the build
-  tool alive, because those held a tree's files open past the run. The shared part is
+  it goes, so no other run takes its files, and holds the lock of an earlier run while it clears
+  that one: two runs that started together cleared the same copies until 2026-12-28, and each then
+  listed some 250 files the other was deleting as left. A link is never followed, a path over 260
+  characters is no obstacle, a build tree that holds uncommitted work, or that somebody locked, is
+  left, and a file in use is left and named without changing the verdict. The summary says in one
+  line how much was freed. Of several dumps of one crash the first is kept, which holds the process
+  as it was at the fault; the reading of each stays. The live runner's build keeps no worker process
+  of the build tool alive, because those held a tree's files open past the run. The shared part is
   `Testbed/host/RunCopies.ps1`, and `Testbed/host/Clear-RunCopies.ps1` does the same by hand and
   holds the self-test.
+
+- ⚡ **The build machine runs the suite in two halves at once, with the scripts' self-tests beside them.**
+  One after another they used about one of the machine's four processors: many tests wait on a
+  server they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC,
+  110 are the 178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80.
+  By those numbers a run holds the machine for about 3 minutes where it was 6, and about half as
+  long on a full PC; the first run shows whether it does. The halves are one filter and its
+  opposite, so every test is in exactly one, each writes its own TRX file, and a half without one
+  fails the run, as does a file that does not come back or holds no test.
+  `Tools/Checks/measurement-gate.ps1`, which reads the suite's numbers from the log of `dotnet
+  test`, adds those of both halves: one of the two logs would have said "0 failed" over a failure in
+  the other. The self-tests run in a second copy of the commit, below normal priority, so neither
+  they nor the tests see a file the other made, and everything the machine starts has a hidden
+  console of its own. A shared one had failed the first whole run: `dotnet test` sets the console it
+  runs in to UTF-8, and the self-test of `Set-SignatureSettings.ps1` beside it then put a byte-order
+  mark before its first line to a stand-in server, which could not read it. The scripts' server
+  client, `Testbed/guest/McpStdioClient.ps1`, and the personal-data check's calls of git send no
+  such mark from any console now. The one that measures how busy the machine is waits until the
+  suite has ended, and the pass in the other time zone comes last, alone. A run with a filter of its
+  own keeps the suite in one piece.
+
+- ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
+  The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
+  every whole run started twice: the first try named the three packages the feed lacks, the PC restored
+  and proved every package the revision needs, and the second try ran, with the machine held all along.
+  That cost 1 to 2 minutes a run on a quiet PC and 2.5 to 9 on the full one of the night of 2026-12-28.
+  Now `Testbed/host/PackageFeedStore.ps1` has them ready before the run queues, staged once for all
+  runs, of every checkout, that need the same ones, and the run adds to the machine's feed only what
+  that lacks. Which ones a run needs is decided by the git ids of all project, property and NuGet files
+  of its commit, the SDK's version and the staging script; every use checks the SHA-256 of the copy. The
+  machine still restores offline and still names a package it misses, after which the run stages its own
+  as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
+  New is that a package the feed has only in another version than the commit asks for counts as missing:
+  NuGet takes the other version and only warns (NU1603). A live run takes its packages from the same
+  store: staging them was 43 to 63 seconds of its build on a quiet PC and 185 that night.
+
+- ⚡ **A finished build-machine run is noticed at once, not up to 15 seconds later.**
+  `Testbed/host/Invoke-TestsOnBuildVm.ps1` asked the machine every 15 seconds whether the run was done
+  and slept in between, so a finished run held its machine for 7 or 8 seconds more on average. The question now
+  waits on the machine, for as long, and is answered the moment the run is done: the same number of
+  calls, and no wait after the last.
+
+- ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
+  build of the suite and a list of its tests, and `dotnet test` then built once more before the first
+  test. The second check is there for a machine the first one has just installed the SDK on, and the
+  checkpoints have carried the SDK since 2026-11-18. By the median of each day it cost 24 to 52 seconds
+  on quiet days and the third build 30 to 43; on the night of 2026-12-28, with the PC full, 101 and 62 to
+  76. All of it was time in which the run held the machine. Now the check runs again only when the first
+  one ran the installer or did not find the SDK on `PATH`, and the suite runs with `--no-build`: the
+  folder it runs from was unpacked fresh for this run and built by that check. A suite that does not
+  build is refused as before, with the check's own words.
+
+- ✅ **A live run says how many of its passed tests did their work, and which did not.**
+  A whole tier of 2026-12-28 read "203 passed" while 53 of those tests had not run and 6 had found
+  nothing to check. A measurement that runs only when it is selected alone, or a check whose subject the
+  machine lacks, writes NOT RUN or PROVED NOTHING and passes, and the summary showed none of the 53 and
+  one count of the rest. Now the suite's line reads "203 passed (144 did their work, 53 NOT RUN, 6 PROVED
+  NOTHING)", and below it each reason stands once with the tests that gave it. `summary.json` has every
+  name with its reason. The runner reads this from the output each test left in the TRX file, so a passed
+  test that wrote neither line counts as one that did its work. The exit code stays as it was: these tests
+  are known and allowed. Reporting them as skipped was looked at and left: xunit 2, which the suite uses,
+  cannot skip a test that already runs, and one of the 6 had timed an answer before it found nothing more
+  to check.
 
 - ✅ **The live test that closes Outlook prints which question to the index took how long.**
   In two whole runs of 2026-12-26 a search with Outlook closed took 47 and 53 seconds, and
@@ -2205,39 +2290,42 @@ published under the MIT License and stay under it.
   `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
 - ✅ **Forty-seven scripts' self-tests assert through one strict shared set of helpers.**
-  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves with
-  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of `Test-Case`
-  in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on what is equal.
-  Some took `$null` for an empty string, most took a one-item array for its item, and every one that
-  compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
-  for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
-  `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
-  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same when
-  both are `$null`, both are arrays whose items are the same one by one, or both are scalars whose
-  texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that is no
-  array or an XML node is not compared, since its text does not show what it holds. A condition must
-  be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s self-test
-  pins each of these rules. Forty-seven scripts use the set, each converted in commits of its own, in
-  two batches: first the six in `Tools/` and the add-in installer, the seven `Measure-*.ps1` and the
-  sixth guard, `check-wmi-queries.ps1`; then the rest of the guest scripts and the sixteen in
-  `Testbed/host/`. The six that travel to a machine by themselves - `Set-GuestClockHold.ps1`,
-  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`,
-  `Install-MailSink.ps1` and `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM
-  alone and which says so now - carry exact copies of the shared functions they need, which check 4
-  holds identical. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves
+  with `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
+  `Test-Case` in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on
+  what is equal. Some took `$null` for an empty string, most took a one-item array for its item, and
+  every one that compared text used `-ceq`, which compares as a language does: it took `ab` with a
+  soft hyphen in it for `ab` under both shells, and with a zero-width space in it under PowerShell 7
+  alone. `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`,
+  `Assert-SelfTestEqual`, `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`.
+  Two values are the same when both are `$null`, both are arrays whose items are the same one by
+  one, or both are scalars whose texts match character for character, so `3` and `'3'` still agree.
+  A dictionary, a list that is no array or an XML node is not compared, since its text does not show
+  what it holds. A condition must be a `[bool]`, and a self-test that ran no assertion fails.
+  `Tools/Install-GitHooks.ps1`'s self-test pins each of these rules. Forty-seven scripts use the
+  set, each converted in commits of its own, in two batches: first the six in `Tools/` and the
+  add-in installer, the seven `Measure-*.ps1` and the sixth guard, `check-wmi-queries.ps1`; then the
+  rest of the guest scripts and the sixteen in `Testbed/host/`. The six that travel to a machine by
+  themselves - `Set-GuestClockHold.ps1`, `Set-OutlookCrashDumps.ps1`,
+  `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`, `Install-MailSink.ps1` and
+  `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM alone and which says so
+  now - load the shared file inside their self-test alone, which runs only in a whole checkout, where
+  they carried 608 lines of copies at first; the guards they use on the test machine stay copies
+  that check 4 holds identical, and it refuses a shared function called outside the self-test
+  without one. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
   `Get-ExchangeCredential.ps1` went to `Assert-SelfTestThrows`, the last one's wildcard patterns
-  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for a
-  refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
+  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for
+  a refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
   `Set-GuestClockFrozen.ps1`'s `Check` took the actual value first, and the first compared ignoring
   case; their calls now put the expected value first. 198 of the scripts' cases had passed only
   because the old helpers compared loosely, and now compare with the value the code returns: 134
-  arrays had been compared with their items joined into one text, and 64 results that are nothing with
-  `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test had
-  run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone, since
-  the git hooks run a copy of it by itself. Every converted self-test counts as many assertions as
-  before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests do not use the
-  set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own, and
-  `measurement-gate.ps1`'s, which collects problems rather than making assertions.
+  arrays had been compared with their items joined into one text, and 64 results that are nothing
+  with `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test
+  had run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone,
+  since the git hooks run a copy of it by itself. Every converted self-test counts as many
+  assertions as before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests
+  do not use the set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own,
+  and `measurement-gate.ps1`'s, which collects problems rather than making assertions.
 
 - 📝 **The mail server's README says that a folder with `/` in its name is addressed by its ID.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
@@ -4041,29 +4129,6 @@ published under the MIT License and stay under it.
   Outlook's tooltip, 94 by 18 pixels at 500,402, and its shadow stood on screen after the pane test
   and came up again during the second headless test, which counted 1 window before and after and
   named the two it had left out.
-
-- ✅ **A test run no longer waits for ever because Hyper-V once failed to answer.**
-  Before it takes a test machine, a live run asks Hyper-V whether the machine exists and has the checkpoint
-  the run starts from, and keeps the answer. In the night of 2026-12-28, with the PC's processors all busy,
-  that question failed for both machines a run could use. The runner read the failure as "there is no such
-  machine" and kept that. The run could never start, stood first in the queue, and held up the runs behind
-  it until it was ended by hand. A question that fails is now asked twice more, 2 and 4 seconds later, over
-  a new connection, and after that again on the run's next turn; only an answer is kept. "There is no such
-  machine" counts as an answer only when Hyper-V's list holds this PC itself, which every true list does. A
-  run whose machines are all refused ends at once with exit 4. A run that waits says why again every ten
-  minutes when nothing changes. The runner of the build machines, the restart of a guest, the frozen-clock
-  check and the trust probe ask the same way; they had read a failed question as "none" too.
-
-- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
-  In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
-  results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
-  counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
-  second later, opened; the PC was 99 % busy at that hour, and neither its event logs nor the run's say why
-  one connection failed. The runner of the live tests (`Testbed/host/Invoke-LiveTierOnGuest.ps1`) now
-  fetches the results and the crash events again over a new connection, with a growing pause, for as long
-  as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
-  The build machines' runner tried five times but every time over the same connection; it opens a new one
-  now when the old one has broken, for every call it makes.
 
 - ✅ **The live test that closes Outlook passes when Outlook quits a moment early or late.**
   It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the

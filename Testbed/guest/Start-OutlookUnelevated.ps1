@@ -300,63 +300,10 @@ public static class OaiProcessToken {
     return [OaiProcessToken]::Elevation($ProcessId)
 }
 
-# The shared assertions (Q232 (1)): copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1
-# check 4 holds identical, since this script travels to the guest alone (the travels-alone line above says
-# how). Change ScriptHelpers.ps1 first, then copy the change here.
-function Get-SelfTestConditionMismatch {
-    param($Condition)
-
-    if ($Condition -is [bool]) {
-        if ($Condition) { return $null }
-        return 'expected True, got False'
-    }
-    $kind = 'nothing'
-    if ($null -ne $Condition) { $kind = 'a ' + $Condition.GetType().ToString() }
-    return "expected True, got $kind, which is no bool: a condition is a comparison or a test that gives one"
-}
-
-function Start-SelfTest {
-    $script:SelfTestChecks = 0
-    $script:SelfTestFailures = @()
-}
-
-function Write-SelfTestResult {
-    param([string] $What, $Mismatch)
-
-    $script:SelfTestChecks++
-    if ($null -eq $Mismatch) {
-        Write-Host ('  OK   {0}' -f $What)
-        return
-    }
-    $script:SelfTestFailures += "$What : $Mismatch"
-    Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
-}
-
-function Assert-SelfTestTrue {
-    param([string] $What, $Condition)
-    Write-SelfTestResult $What (Get-SelfTestConditionMismatch $Condition)
-}
-
-function Complete-SelfTest {
-    param([string] $Note)
-
-    $failures = @()
-    if ($null -ne $script:SelfTestFailures) { $failures = @($script:SelfTestFailures) }
-    $checks = 0
-    if ($null -ne $script:SelfTestChecks) { $checks = [int] $script:SelfTestChecks }
-    if ($null -eq $script:SelfTestChecks) { $failures += 'the self-test never started its tally (Start-SelfTest)' }
-    elseif ($checks -eq 0) { $failures += 'no assertion ran' }
-
-    $line = '{0} assertion(s), {1} failure(s)' -f $checks, $failures.Count
-    if ($Note) { $line += '; ' + $Note }
-    Write-Host ''
-    Write-Host ($line + '.')
-    foreach ($failure in $failures) { Write-Host ('  FAILED: {0}' -f $failure) }
-    if ($failures.Count -gt 0) { return 1 }
-    return 0
-}
-
 function Invoke-SelfTest {
+    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
+    # a test machine without that file, and never with -SelfTest.
+    . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
     # The token read the verdict below rests on, against a real token: this process's own reads elevated
     # or not, never "unreadable", and process 0, the idle process, which OpenProcess refuses, reads -1.

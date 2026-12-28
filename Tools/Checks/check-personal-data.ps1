@@ -924,6 +924,8 @@ function Invoke-Git([string[]] $Arguments, [string] $WorkingDirectory, [string] 
     $psi.RedirectStandardInput = $true
     $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $psi.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+    # In a console set to UTF-8, Windows PowerShell's .NET puts a byte-order mark before the first commit git reads.
+    if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) }
     $p = [System.Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
     # Written whole and closed before the output is read: the one command given input here, git log
