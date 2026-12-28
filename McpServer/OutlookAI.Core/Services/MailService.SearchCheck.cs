@@ -40,11 +40,16 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Compares every mailbox Outlook has open with the index, for outlook_health. Every call to Outlook has health's
         /// own time limit, and the mailboxes that are not reached within <see cref="HealthPerStoreIndexBudgetMs"/> are
-        /// said to be so.
+        /// said to be so. The mailboxes the user left out of searches are named and not compared.
         /// </summary>
         public SearchCheckView CheckSearch()
         {
-            return CheckSearch(new SearchCheckScope(), HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs);
+            IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
+            SearchCheckView check = CheckSearch(
+                new SearchCheckScope { LeavingOut = leftOut.Select(m => m.StoreEntryId).ToList() },
+                HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs);
+            NameLeftOut(check, leftOut);
+            return check;
         }
 
         /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>: a sweep of this class's own shape.</summary>
@@ -675,7 +680,7 @@ namespace OutlookAI.Core.Services
             return new SearchCheckView
             {
                 Verdict = NameOf(worst),
-                Message = verdicts.Count == 0 ? "Outlook has no mailbox open to check." : MessageFor(worst, verdicts, reading, windows),
+                Message = verdicts.Count == 0 ? "No mailbox is open in Outlook that searches cover." : MessageFor(worst, verdicts, reading, windows),
                 WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
                 AskAgainInSeconds = SecondsUntilFinal(verdicts, windows),
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
