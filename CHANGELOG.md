@@ -1812,6 +1812,17 @@ published under the MIT License and stay under it.
   the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
   `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
 
+- ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
+  build of the suite and a list of its tests, and `dotnet test` then built once more before the first
+  test. The second check is there for a machine the first one has just installed the SDK on, and the
+  checkpoints have carried the SDK since 2026-11-18. On quiet days it cost 24 to 52 seconds, the
+  middle run of each day, and the third build 30 to 43; on the night of 2026-12-28, with the PC full, 101
+  and 62 to 76. All of it was time in which the run held the machine. Now the check runs again only when the first one ran the
+  installer or did not find the SDK on `PATH`, and the suite runs with `--no-build`: the folder it runs
+  from was unpacked fresh for this run and built by that check, whose test list the run then reads. A
+  suite that does not build is refused as before, with the check's own words.
+
 - ✅ **The PowerShell 5.1 guard refuses a `try` whose errors end up in the wrong `catch`.**
   Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
   under Windows PowerShell 5.1, which after that sends an error to the wrong clause. In the clean-up

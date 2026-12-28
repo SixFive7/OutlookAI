@@ -1196,7 +1196,9 @@ before it touches the guest (uncommitted changes are not in the run, and it says
 out); waits for the guest's lease and never takes over one somebody else holds - in the testbed's
 queue, asking Hyper-V nothing while it waits (`host/TestbedPool.ps1`); restores the guest's
 checkpoint and stages the
-payloads, the settings and the commit's `guest/` scripts; proves the suite TEST-READY; then - from a
+payloads, the settings and the commit's `guest/` scripts; builds the suite there and proves it TEST-READY,
+once a run since 2026-12-28 - the suite's own command then says `--no-build`, and a second look in a new
+session comes only when that proof installed the SDK or did not find it on PATH; then - from a
 FROZEN checkpoint, its default since Q130 (a) - runs `host/Set-GuestClockFrozen.ps1 -Verify`, stops
 unless it says `FROZEN`, and starts Outlook NOT elevated on the tier profile as step 9a would have
 left it, or from any other checkpoint restarts the guest gracefully and runs step 9a; runs the suite exactly as the paragraphs below
