@@ -219,17 +219,28 @@ namespace OutlookAI.Core.Com
                 Array values = (Array)((dynamic)accessor!).GetProperties(FolderCountProperties);
                 int first = values.GetLowerBound(0);
                 string name = values.GetValue(first) as string ?? (string)((dynamic)folder).Name;
-                byte[]? entryId = BinaryValue(values.GetValue(first + 3));
                 return new FolderFacts(
                     name,
                     values.GetValue(first + 1) is int items && items >= 0 ? items : (long?)null,
                     !(values.GetValue(first + 2) is bool hasFolders) || hasFolders,
-                    entryId == null || entryId.Length == 0 ? TryReadFolderEntryId(folder) : Hex.Upper(entryId));
+                    IdText(values.GetValue(first + 3)) ?? TryReadFolderEntryId(folder));
             }
             finally
             {
                 Release(accessor);
             }
+        }
+
+        /// <summary>An id as Outlook hands it over, as text or as bytes, in hex; null when there is none. Pure.</summary>
+        private static string? IdText(object? value)
+        {
+            if (value is string text)
+            {
+                return text.Length > 0 ? text : null;
+            }
+
+            byte[]? bytes = BinaryValue(value);
+            return bytes == null || bytes.Length == 0 ? null : Hex.Upper(bytes);
         }
 
         /// <summary>One folder's answer to <see cref="FolderCountProperties"/>.</summary>
@@ -323,7 +334,7 @@ namespace OutlookAI.Core.Com
             {
                 object? size = page.GetValue(r, column0 + 3);
                 rows.Add(new ComFolderRow(
-                    TableIdText(page.GetValue(r, column0)) ?? string.Empty,
+                    IdText(page.GetValue(r, column0)) ?? string.Empty,
                     page.GetValue(r, column0 + 1) as string,
                     page.GetValue(r, column0 + 2) as string,
                     size is int || size is long ? Convert.ToInt64(size, CultureInfo.InvariantCulture) : (long?)null,
