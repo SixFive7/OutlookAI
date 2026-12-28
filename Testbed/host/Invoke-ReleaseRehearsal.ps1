@@ -395,11 +395,7 @@ try {
         if ($null -ne $session) { Remove-PSSession $session -ErrorAction SilentlyContinue; $session = $null }
         [void](Restore-TestbedCheckpoint -Name $guest -Checkpoint $checkpoint -Start)
         Say "case ${case}: restored $checkpoint and running"
-        $deadline = (Get-Date).AddMinutes(3)
-        while ($null -eq $session) {
-            try { $session = New-PSSession -VMName $guest -Credential $credential -ErrorAction Stop }
-            catch { if ((Get-Date) -gt $deadline) { throw "PowerShell Direct did not answer within 3 minutes: $($_.Exception.Message)" }; Start-Sleep -Seconds 3 }
-        }
+        $session = Open-TestbedSession -VMId (Get-TestbedVmId $guest) -Credential $credential -Say { param($line) Say $line }
         Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force -Path (Join-Path $d 'results') | Out-Null } -ArgumentList $GuestDir
         $toStage = @($files) + $rehearsal
         if ($withApps) { $toStage += $apps }

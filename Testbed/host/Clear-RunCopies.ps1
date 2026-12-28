@@ -29,7 +29,8 @@
 
 .PARAMETER SelfTest
     RunCopies.ps1 on scratch folders under %TEMP%: what goes and what stays, a junction out of the run's
-    folder, a path over 260 characters, a read-only file, a file in use, a run that still goes, the keep time,
+    folder, a path over 260 characters, a read-only file, a file in use, a run that still goes, two runs that
+    clear at once, the keep time,
     which checkouts are looked in, the build trees through a stand-in for git, and that both runners use it as
     it is meant. No git, no Hyper-V. Runs on the build VM with every other -SelfTest.
 
@@ -245,6 +246,24 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'a tree git refuses to remove goes anyway, and git is asked again to let go of it, and of no other' @($false, 0, 2, 0) @((Test-Path -LiteralPath (Join-Path $dir 'tree')), $t.Left.Count, @($script:gitCalls -match 'worktree remove --force').Count, @($script:gitCalls -match 'prune').Count)
 
         Write-Host ''
+        Write-Host '== two runs at once =='
+        [System.IO.Directory]::Delete($root, $true)
+        $dir = New-TestTree '20261226-030009-aaaaaaaaaaaa'
+        New-TestFile (Join-Path $dir $RunLockName) 0
+        $later = [DateTime]::UtcNow.AddMinutes($FailedRunKeepMinutes + 2)
+        $script:second = $null
+        # git, asked in the middle of the first run's clearing: the second run starts its own there.
+        $gitBetween = {
+            param([string[]] $GitArguments)
+            if ($null -eq $script:second) { $script:second = Clear-EarlierRunCopies -Repo $scratch -RunsRoot @(Join-Path $scratch 'guest-live-runs') -NowUtc $later -Git $fakeGit }
+            return (& $fakeGit $GitArguments)
+        }
+        $r = Clear-EarlierRunCopies -Repo $scratch -RunsRoot @($root) -NowUtc $later -Git $gitBetween
+        Assert-SelfTestEqual 'the first clears the old run' @(1, 0, 0, $false) @($r.Runs.Count, $r.Going, $r.Left.Count, (Test-HasRunCopies $dir))
+        Assert-SelfTestEqual 'the second passes over it, and calls nothing of it left' @(0, 1, 0) @($script:second.Runs.Count, $script:second.Going, $script:second.Left.Count)
+        Assert-SelfTestEqual 'and afterwards nobody holds it' 'ended' (Get-RunFolderState $dir)
+
+        Write-Host ''
         Write-Host '== the summary =='
         $ownTally = [pscustomobject]@{ Execute = $true; Bytes = [long](2.55 * 1GB); Files = 9; Left = @('a', 'b', 'c', 'd', 'e', 'f') }
         $earlier = [pscustomobject]@{ Bytes = [long]300MB; Runs = @('x', 'y'); Kept = 0; Going = 0; Unknown = 0; Left = @() }
@@ -300,6 +319,6 @@ foreach ($run in $r.Runs) { Write-Host "  $run" }
 $verb = 'would be freed (-Execute frees it)'
 if ($Execute) { $verb = 'freed' }
 Write-Host "$(Format-DiskSize $r.Bytes) of $($r.Runs.Count) run(s) $verb, in $($roots.Count) folder(s) of runs"
-Write-Host "kept: $($r.Kept) that ended under $KeepMinutes minutes ago, $($r.Going) that still go, $($r.Unknown) without a lock or a summary, while a PowerShell as old as they are still runs"
+Write-Host "kept: $($r.Kept) that ended under $KeepMinutes minutes ago, $($r.Going) that still go or that another run is clearing, $($r.Unknown) without a lock or a summary, while a PowerShell as old as they are still runs"
 foreach ($line in $r.Left) { Write-Host "  left: $line" }
 exit 0

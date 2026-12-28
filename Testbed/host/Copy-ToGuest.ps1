@@ -46,6 +46,9 @@ if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -
 
 $ErrorActionPreference = 'Stop'
 
+# The session to the guest is opened there, and opened again when that fails.
+. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
+
 $resolved = @()
 foreach ($p in $Path) {
     $item = Resolve-Path -LiteralPath $p -ErrorAction SilentlyContinue
@@ -54,7 +57,7 @@ foreach ($p in $Path) {
 }
 
 $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
-$session = New-PSSession -VMName $VMName -Credential $cred
+$session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Write-Host "  $line" }
 try {
     $destDir = Split-Path -Parent $Destination
     if ($resolved.Count -gt 1) { $destDir = $Destination }

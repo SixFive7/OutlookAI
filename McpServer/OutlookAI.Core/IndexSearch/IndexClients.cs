@@ -106,10 +106,17 @@ namespace OutlookAI.Core.IndexSearch
 
     /// <summary>
     /// Fallback client: late-bound ADODB COM (the exact path the section-5 probe scripts
-    /// proved on this machine). Only used when the OleDb provider path fails.
+    /// proved on this machine). Used when the OleDb provider path fails, and always for a GROUP ON
+    /// statement: that answers with a column holding each group's own rows, and System.Data.OleDb
+    /// cannot read past it - 80 of 80 tries on the indexed guest on 2026-12-28 ended in a null
+    /// reference inside the library (RowBinding.FreeChapter) or in 0x80040E25 (rows not released).
+    /// ADODB gave the right counts 10 times out of 10, in about a tenth of a second.
     /// </summary>
     public sealed class AdodbIndexClient : IIndexClient
     {
+        /// <summary>ADO's <c>adChapter</c>: a column that holds rows of its own (DataTypeEnum).</summary>
+        private const int AdoChapterType = 136;
+
         /// <inheritdoc />
         public IndexProviderKind Provider => IndexProviderKind.AdodbCom;
 
@@ -136,10 +143,14 @@ namespace OutlookAI.Core.IndexSearch
                 dynamic fields = recordset.Fields;
                 int fieldCount = fields.Count;
                 string[] names = new string[fieldCount];
+                bool[] chapter = new bool[fieldCount];
                 for (int i = 0; i < fieldCount; i++)
                 {
                     dynamic field = fields.Item(i);
                     names[i] = (string)field.Name;
+
+                    // A GROUP ON statement's column of rows is not read: nothing here asks for the rows.
+                    chapter[i] = (int)field.Type == AdoChapterType;
                 }
 
                 while (rows.Count < maxRows && !(bool)recordset.EOF)
@@ -147,6 +158,11 @@ namespace OutlookAI.Core.IndexSearch
                     Dictionary<string, object?> row = new Dictionary<string, object?>(fieldCount, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < fieldCount; i++)
                     {
+                        if (chapter[i])
+                        {
+                            continue;
+                        }
+
                         object? value = fields.Item(i).Value;
                         row[names[i]] = value is DBNull ? null : value;
                     }
