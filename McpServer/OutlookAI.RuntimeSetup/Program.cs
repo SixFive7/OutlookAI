@@ -11,8 +11,8 @@ namespace OutlookAI.RuntimeSetup
     /// and nothing more.
     /// <para>
     /// Setup runs it for one more step, with <c>--reconcile-clients install|update</c> and, from the
-    /// uninstaller, <c>--unregister-clients</c>: the mail server's entries in Claude Code and the ChatGPT
-    /// app (Q246, Q250, Q252), which are <see cref="McpClientsStep"/>'s.
+    /// uninstaller, <c>--unregister-clients</c>: the mail server's entries in the AI apps
+    /// (Q246, Q250, Q252), which are <see cref="McpClientsStep"/>'s.
     /// </para>
     /// </summary>
     internal static class Program

@@ -562,23 +562,23 @@ begin
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 
-// THE MAIL SERVER IN CLAUDE CODE AND THE CHATGPT APP (Q246, decided by the maintainer 2026-12-15: "do
-// it the same as browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if
-// enabled in the browserai settings and by default it is) to make sure the registration is re-done if
-// need be on every install, update and launch so that it follows the settings as set in browserai").
-// The helper that set up the server's runtime brings OutlookAI's entry in Claude Code and in Codex, the
-// ChatGPT app's agent, to what OutlookAI Settings say - both on, unless a person turned one off -
-// through RegisterAI ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar), which runs each
-// app's own `mcp add` or `mcp remove` and reads the entry back. It reads first and writes only where an
-// entry differs, and never touches an entry OutlookAI did not write. The add-in does the same at every
-// Outlook start. The uninstaller removes only entries of OutlookAI's. Every outcome is logged here by its
-// exit code - the worst of the two apps' - and recorded with its sentence under
-// HKCU\Software\OutlookAI\Mcp\Clients\<app>, which OutlookAI Settings and outlook_health show.
-// McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs has the exit codes.
+// THE MAIL SERVER IN THE AI APPS (Q246, decided by the maintainer 2026-12-15: "do it the same as
+// browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if enabled in the
+// browserai settings and by default it is) to make sure the registration is re-done if need be on every
+// install, update and launch so that it follows the settings as set in browserai").
+// The helper that set up the server's runtime registers it through RegisterAI
+// ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar), in every app RegisterAI knows and
+// finds, but one a person switched off in OutlookAI Settings; nothing here names an app (decided by the
+// maintainer 2026-12-26). RegisterAI writes only where an entry differs, and never touches an entry
+// OutlookAI did not write. The add-in does the same at every Outlook start. The uninstaller removes only
+// entries of OutlookAI's. The helper writes a line per app, with RegisterAI's own error and advice, which
+// goes into this log, and into the uninstaller's; its exit code is the worst of them, and the same
+// sentences are recorded under HKCU\Software\OutlookAI\Mcp\Clients, which OutlookAI Settings and
+// outlook_health show. McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs has the exit codes.
 //
 // Setup runs again for every update - the add-in's updater starts it silently - and nothing limits
 // how long setup waits, so install and update are this one step: WasInstalled only names which it was.
-// No message box on either path: both apps are optional, and Settings says what happened.
+// No message box on either path: every app is optional, and Settings says what happened.
 var
   WasInstalled: Boolean;
 
@@ -590,68 +590,58 @@ begin
   Result := True;
 end;
 
-procedure LogClientsPass(const Verb: String; ResultCode: Integer);
+// Runs the helper hidden, with its lines in the log, and says there what its exit code means.
+procedure RunClientsPass(const Verb: String; const What: String);
+var
+  Helper: string;
+  ResultCode: Integer;
 begin
-  case ResultCode of
-    0: Log('Claude Code and Codex ' + Verb + ': done - each is as OutlookAI Settings say, or is not installed for this user.');
-    20: Log('Claude Code and Codex ' + Verb + ': refused - an outlookai entry OutlookAI did not write, or a configuration that could not be read. Nothing was changed there.');
-    21: Log('Claude Code and Codex ' + Verb + ': failed - RegisterAI or an app did not make the change, or RegisterAI gave no answer.');
-    22: Log('Claude Code and Codex ' + Verb + ': not attempted - RegisterAI, the mail server or its runtime is not installed.');
-  else
-    Log('Claude Code and Codex ' + Verb + ': the helper ended with code ' + IntToStr(ResultCode) + '.');
+  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
+  if not FileExists(Helper) then
+  begin
+    Log('No ' + Helper + ': this OutlookAI has no mail server, so there is nothing to ' + What + ' in the AI apps.');
+    exit;
   end;
-  Log('What happened, in a sentence per app: HKCU\Software\OutlookAI\Mcp\Clients\claude-code and ...\codex.');
+
+  try
+    if not ExecAndLogOutput(Helper, Verb, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
+      ResultCode := -1;
+  except
+    Log(GetExceptionMessage);
+    ResultCode := -1;
+  end;
+
+  case ResultCode of
+    0: Log('AI apps, ' + What + ': done - each is as OutlookAI Settings say, or is not installed for this user.');
+    20: Log('AI apps, ' + What + ': refused - an outlookai entry OutlookAI did not write, or a configuration that could not be read. Nothing was changed there.');
+    21: Log('AI apps, ' + What + ': failed - a change was not made, or RegisterAI gave no answer.');
+    22: Log('AI apps, ' + What + ': not attempted - RegisterAI, the mail server or its runtime is not installed.');
+    23: Log('AI apps, ' + What + ': the entries are done, and an approval or a time limit on one is not as OutlookAI asked.');
+  else
+    Log('AI apps, ' + What + ': the helper ended with code ' + IntToStr(ResultCode) + '.');
+  end;
 end;
 
 procedure ReconcileClients;
-var
-  Helper: string;
-  Pass: string;
-  ResultCode: Integer;
 begin
-  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
-  if not FileExists(Helper) then
-  begin
-    Log('No ' + Helper + ': this installer carries no mail server, so it registers none in Claude Code or Codex.');
-    exit;
-  end;
-
-  if WasInstalled then
-    Pass := 'update'
-  else
-    Pass := 'install';
-
   if not WizardSilent then
   begin
-    WizardForm.StatusLabel.Caption := 'Registering the mail server in Claude Code and the ChatGPT app...';
+    WizardForm.StatusLabel.Caption := 'Registering the mail server in the AI apps on this PC...';
     WizardForm.ProgressGauge.Style := npbstMarquee;
   end;
 
-  if not Exec(Helper, '--reconcile-clients ' + Pass, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := -1;
+  if WasInstalled then
+    RunClientsPass('--reconcile-clients update', 'register at an update')
+  else
+    RunClientsPass('--reconcile-clients install', 'register at an install');
 
   if not WizardSilent then
     WizardForm.ProgressGauge.Style := npbstNormal;
-
-  LogClientsPass('reconcile (' + Pass + ')', ResultCode);
 end;
 
 procedure UnregisterFromClients;
-var
-  Helper: string;
-  ResultCode: Integer;
 begin
-  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
-  if not FileExists(Helper) then
-  begin
-    Log('No ' + Helper + ': nothing of OutlookAI''s to remove from Claude Code or Codex with.');
-    exit;
-  end;
-
-  if not Exec(Helper, '--unregister-clients', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := -1;
-
-  LogClientsPass('unregister', ResultCode);
+  RunClientsPass('--unregister-clients', 'unregister');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -704,8 +694,8 @@ begin
 end;
 
 // Uninstalling removes the compromised key's VSTO trust entries and its certificate too: an
-// uninstall is no reason to go on trusting it. And it takes OutlookAI's entries out of Claude Code
-// and Codex while the helper and RegisterAI are still on disk (Q246).
+// uninstall is no reason to go on trusting it. And it takes OutlookAI's entries out of the AI apps
+// while the helper and RegisterAI are still on disk (Q246).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then

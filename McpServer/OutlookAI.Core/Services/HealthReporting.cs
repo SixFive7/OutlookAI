@@ -599,11 +599,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The registration.registerAi block (Q246, Q250, Q252): what OutlookAI Settings keep each app at,
-        /// what RegisterAI reads each app to hold under OutlookAI's name, at most
-        /// <see cref="McpClientStatusCache.MaxAge"/> old, and each app's last check. <b>It never runs RegisterAI</b> (the coordinator's rule of 2026-12-15, under
-        /// the maintainer's): agents call outlook_health often and on a budget of seconds, and a RegisterAI
-        /// run starts Codex's command line. The reading comes from <see cref="McpClientStatusCache"/>, which
+        /// The registration.registerAi block (Q246, Q250, Q252): the apps a person switched off in OutlookAI
+        /// Settings, what RegisterAI says every app it knows holds under OutlookAI's name, at most
+        /// <see cref="McpClientStatusCache.MaxAge"/> old, and each app's last check. <b>It never runs RegisterAI</b>
+        /// (the coordinator's rule of 2026-12-15, under the maintainer's): agents call outlook_health often and
+        /// on a budget of seconds, and a RegisterAI run starts an app's own program. The reading comes from <see cref="McpClientStatusCache"/>, which
         /// every process of the user shares; when it is older, or there is none, one is started in the
         /// background and the block says so, and the next call has it. The install folder is the one setup
         /// recorded, else the one this server runs from when it sits in an install's <c>McpServer</c>
@@ -613,15 +613,13 @@ namespace OutlookAI.Core.Services
         {
             string? installDir = McpClientRegistrar.InstalledDirectory() ?? InstallDirOf(runningFrom);
             McpClientStatusSnapshot? snapshot = installDir == null ? null : StatusCacheFor(installDir).Current();
-            var lastPasses = new Dictionary<string, McpClientPassReport?>(StringComparer.Ordinal);
-            foreach (string client in McpClients.All)
-                lastPasses[client] = McpClientRecord.Read(client);
             return ReadRegisterAi(
                 installDir,
                 installDir == null ? null : RegisterAiTool.PathUnder(installDir),
                 snapshot,
                 McpClientSettingsStore.Read(),
-                lastPasses);
+                McpClientRecord.ReadAll(),
+                McpClientRecord.ReadProblem());
         }
 
         private static readonly object StatusCacheGate = new object();
@@ -649,40 +647,17 @@ namespace OutlookAI.Core.Services
             string? registerAiPath,
             McpClientStatusSnapshot? snapshot,
             McpClientSettings settings,
-            IReadOnlyDictionary<string, McpClientPassReport?> lastPasses)
+            IReadOnlyList<McpClientPassReport> lastPasses,
+            McpClientPassReport? lastProblem)
         {
             var view = new RegisterAiHealthView
             {
                 InstallDir = installDir,
-                Settings = McpClients.All
-                    .Select(client => new RegisterAiSettingHealthView
-                    {
-                        Client = client,
-                        Registered = settings.Wants(client),
-                        ToolApproval = settings.ToolApprovalWord,
-                    })
-                    .ToList(),
+                SwitchedOff = settings.SwitchedOff.Count > 0 ? settings.SwitchedOff : null,
+                ToolApproval = settings.ToolApprovalWord,
+                LastPasses = lastPasses.Count > 0 ? lastPasses.Select(PassView).ToList() : null,
+                LastProblem = lastProblem == null ? null : PassView(lastProblem),
             };
-
-            var passes = new List<RegisterAiPassHealthView>();
-            foreach (string client in McpClients.All)
-            {
-                McpClientPassReport? last;
-                if (lastPasses == null || !lastPasses.TryGetValue(client, out last) || last == null)
-                    continue;
-                passes.Add(new RegisterAiPassHealthView
-                {
-                    Client = client,
-                    Pass = McpClientPassReport.Word(last.Pass),
-                    Outcome = McpClientPassReport.Word(last.Outcome),
-                    Action = last.Action,
-                    Detail = last.Detail,
-                    Command = last.Command,
-                    Utc = last.Utc == default(DateTime) ? null : DateTime.SpecifyKind(last.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                });
-            }
-
-            view.LastPasses = passes.Count > 0 ? passes : null;
 
             if (installDir == null || snapshot == null)
             {
@@ -706,26 +681,38 @@ namespace OutlookAI.Core.Services
                 return view;
             }
 
-            view.Answered = reading.Answered;
-            view.Problem = reading.Problem;
-            if (reading.Answered)
-            {
-                view.Clients = reading.Readings
-                    .Select(r => new RegisterAiClientHealthView
-                    {
-                        Client = r.Client,
-                        State = r.State,
-                        Command = r.Command,
-                        ResolvesTo = r.ResolvesTo,
-                        ClientPath = r.ClientPath,
-                        Error = r.Error,
-                        Advice = r.AdviceCodes.Count > 0 ? r.AdviceCodes : null,
-                        ToolApproval = r.ToolApproval,
-                    })
-                    .ToList();
-            }
-
+            view.Answered = reading.Document != null;
+            view.Problem = reading.Log;
+            view.Clients = reading.Document?.Results
+                .Select(r => new RegisterAiClientHealthView
+                {
+                    Client = r.Harness,
+                    Name = r.Name,
+                    State = r.After.State,
+                    Command = r.After.Command,
+                    ResolvesTo = r.After.ResolvesTo,
+                    ClientPath = r.Path,
+                    ToolApproval = r.After.ToolApproval,
+                    Error = r.Error,
+                    Advice = r.Advice.Count > 0 ? r.Advice.Select(a => a.Text).ToList() : null,
+                })
+                .ToList();
             return view;
+        }
+
+        private static RegisterAiPassHealthView PassView(McpClientPassReport last)
+        {
+            return new RegisterAiPassHealthView
+            {
+                Client = last.Client.Length > 0 ? last.Client : null,
+                Name = last.Name.Length > 0 ? last.Name : null,
+                Pass = McpClientPassReport.Word(last.Pass),
+                Outcome = McpClientPassReport.Word(last.Outcome),
+                Action = last.Action,
+                Detail = last.Log,
+                Command = last.Command,
+                Utc = last.Utc == default(DateTime) ? null : DateTime.SpecifyKind(last.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+            };
         }
 
         /// <summary>

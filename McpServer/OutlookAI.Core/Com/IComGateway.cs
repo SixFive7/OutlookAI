@@ -58,8 +58,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether the held session's Quit sink is advised; null when no session is held.</summary>
         bool? QuitSinkActive { get; }
 
-        /// <summary>Liveness with a real round trip: true only when Outlook actually answers.</summary>
-        bool ProbeConnected();
+        /// <summary>
+        /// Liveness with a real round trip: true only when Outlook actually answers, null when it was not asked
+        /// because an earlier request still had it.
+        /// </summary>
+        bool? ProbeConnected();
 
         /// <summary>
         /// Runs <paramref name="operation"/> against a live session, connecting when

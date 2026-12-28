@@ -1,5 +1,5 @@
-using System.Data.OleDb;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
@@ -387,12 +387,12 @@ public sealed class LiveAttachmentKindRecallTests
             //
             // An expired statement is ONE LOST POLL, not a failure: this loop has always treated
             // "no rows yet" as ordinary and a timed-out statement is indistinguishable from it.
-            // The catch is narrow on purpose - OleDbException, and only when the statement ran for
+            // The catch is narrow on purpose - ExternalException, and only when the statement ran for
             // the bound before it failed - because a broad one would swallow a real provider fault
             // and re-report it as the very sentence this change exists to stop. SeededCrawlPoll
             // carries all of that: the three numbers and the arithmetic tying them together, why
-            // the type is OleDbException rather than a late-bound COMException, and what a run is
-            // entitled to SAY about a wait that lost polls.
+            // that type covers both index clients, and what a run is entitled to SAY about a wait
+            // that lost polls.
             List<IReadOnlyDictionary<string, object?>> rows = new();
             int pollsCompleted = 0;
             int pollsLost = 0;
@@ -405,8 +405,7 @@ public sealed class LiveAttachmentKindRecallTests
                     rows = client.ExecuteRows(sql, 200, SeededCrawlPoll.StatementTimeoutSeconds).ToList();
                     pollsCompleted++;
                 }
-                catch (OleDbException) when (
-                    SeededCrawlPoll.IsExpiredStatement(client.Provider, statement.Elapsed))
+                catch (ExternalException) when (SeededCrawlPoll.IsExpiredStatement(statement.Elapsed))
                 {
                     pollsLost++;
                 }

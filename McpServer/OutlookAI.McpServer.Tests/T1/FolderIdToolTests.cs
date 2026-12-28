@@ -577,6 +577,22 @@ public sealed class FolderIdToolTests
         Assert.Contains("\"Acme\"", refusal, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The one slow call a word prevents: all 9 calls without a mailbox in the logs of v3.1.0.325 took 17 to
+    /// 37 s, where one mailbox usually takes a second or two.
+    /// </summary>
+    [Fact]
+    public void ListFolders_AsksForOneMailbox()
+    {
+        string description = BudgetCompositionTests.ToolDescription(nameof(OutlookTools.ListFolders));
+
+        Assert.Contains("Pass store_id to name the ONE mailbox you need", description, StringComparison.Ordinal);
+        Assert.Contains(
+            "Omit it only when you need the tree of every store",
+            BudgetCompositionTests.ParameterDescription(nameof(OutlookTools.ListFolders), "store_id"),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void FindFolder_CarriesTheReadOnlyAnnotations_OnItsAttribute()
     {

@@ -382,6 +382,21 @@ public sealed class SendWaysTests
     }
 
     [Fact]
+    public void ASendThatNeverGotItsTurn_IsNotReadAsAMailThatWentOut()
+    {
+        // It waited behind an earlier request until its time was up and was never sent, so the draft that is
+        // gone afterwards is a draft somebody deleted.
+        Draft draft = new Draft { SendThrows = () => new OutlookBusyException(nameof(IOutlookSession.TrySendDraft), null, 5_000) };
+        using MailService service = draft.Service();
+        _ = Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        draft.Gone = true;
+        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ARepeat_AfterALostAnswer_WhenTheDraftIsGone_SaysTheMailVeryProbablyWentOut()
     {
         // On Exchange a sent draft's EntryID stops resolving at all. With a send of ours handed to Outlook
@@ -435,22 +450,24 @@ public sealed class SendWaysTests
     }
 
     [Fact]
-    public void ACancelledCall_IsRecordedAsAnUnknownOutcome_AndTheCancellationGoesOn()
+    public void ACallCancelledBeforeOutlookHadIt_IsRecordedAsNotDispatched_AndTheCancellationGoesOn()
     {
-        // The client stopped waiting (Q179 (b)); the COM host goes on serving the send. The protocol answers
-        // a cancelled request with nothing, so the record is what a repeated call reads.
+        // A cancellation reaches this point only before the send is with Outlook: after that the answer is
+        // waited for (T3 ComHostTurnTests). So a draft gone afterwards is not taken for a mail that went out.
         Draft draft = new Draft { SendThrows = () => new OperationCanceledException("The client cancelled the request.") };
         using MailService service = draft.Service();
 
         Assert.Throws<OperationCanceledException>(() => service.Send(draft.EntryId, userDirection: UserWords));
 
         Assert.True(
-            IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", "reason=\"OperationCanceledException\"") >= 0,
-            "a cancelled send must leave a send_outcome_unknown line");
+            IndexOf(AuditLinesOf(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
+            "a send cancelled before Outlook had it must leave a line that says so");
+        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", string.Empty) < 0);
 
-        draft.ReadsSent = true;
-        Assert.Equal("already_sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
-        Assert.Equal(1, draft.SendCalls);
+        draft.Gone = true;
+        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
     }
 
     [Fact]

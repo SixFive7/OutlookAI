@@ -1383,6 +1383,11 @@ namespace OutlookAI.Core.Services
             {
                 throw;
             }
+            catch (OutlookBusyException ex)
+            {
+                // Never sent: this item waited for an earlier request until its time was up.
+                return FailedItem(id, ex.Message);
+            }
             catch (TimeoutException ex)
             {
                 return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);

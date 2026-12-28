@@ -245,6 +245,13 @@ public sealed class McpStdioClient : IAsyncDisposable
     /// </summary>
     public JsonElement InitializeResult => _initializeResult;
 
+    /// <summary>
+    /// Whether a call that answers still_running is waited for with wait_for_result, as the answer tells an
+    /// agent to (<c>RunningCalls</c>), so that every test gets the tool's own result however long it takes. Off
+    /// for the tests that are about that answer.
+    /// </summary>
+    public bool WaitsForSlowCalls { get; set; } = true;
+
     /// <summary>The raw initialize result is re-fetchable via tools/list etc.; expose the process for asserts.</summary>
     public Process ServerProcess => _server;
 
@@ -289,6 +296,10 @@ public sealed class McpStdioClient : IAsyncDisposable
         int id = Interlocked.Increment(ref _nextId);
         await SendAsync(new { jsonrpc = "2.0", id, method, @params = parameters });
         JsonElement root = await McpWire.ReadResponseAsync(_server.StandardOutput, id, method, _cts.Token, DrainStderrAsync);
+        if (WaitsForSlowCalls && string.Equals(method, "tools/call", StringComparison.Ordinal) && StillRunningCall(root) is string slow)
+        {
+            return await RoundTripAsync(method, new { name = "wait_for_result", arguments = new { call = slow } });
+        }
 
         // What a result named, for the hub-only gate to judge a later write by.
         if (_hubGate != null && string.Equals(method, "tools/call", StringComparison.Ordinal))
@@ -297,6 +308,24 @@ public sealed class McpStdioClient : IAsyncDisposable
         }
 
         return root;
+    }
+
+    /// <summary>The value in a still_running answer, or null for any other.</summary>
+    internal static string? StillRunningCall(JsonElement response)
+    {
+        const string status = "{\"status\":\"still_running\"";
+        if (!response.TryGetProperty("result", out JsonElement result)
+            || !result.TryGetProperty("content", out JsonElement content)
+            || content.ValueKind != JsonValueKind.Array
+            || content.GetArrayLength() == 0
+            || !content[0].TryGetProperty("text", out JsonElement text)
+            || text.GetString()?.StartsWith(status, StringComparison.Ordinal) != true)
+        {
+            return null;
+        }
+
+        using JsonDocument answer = JsonDocument.Parse(text.GetString()!);
+        return answer.RootElement.GetProperty("call").GetString();
     }
 
     /// <summary>Lists tool names via tools/list.</summary>
