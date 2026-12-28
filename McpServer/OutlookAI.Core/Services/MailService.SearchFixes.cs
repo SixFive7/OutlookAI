@@ -53,6 +53,7 @@ namespace OutlookAI.Core.Services
             get => _searchFixes ??= new ISearchFix[]
             {
                 new MoveUnreadableMail(this),
+                new RestartWindowsSearch(this, new WindowsSearchService()),
                 // new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;
@@ -307,6 +308,13 @@ namespace OutlookAI.Core.Services
             }
 
             return ExistingFolderIdOf(error) ?? throw DescribeCreateFolderFailure(error, topId, NotSearchableFolder.Name);
+        }
+
+        /// <summary>What was seen before a restart says nothing of the service that runs now: without this it would be called stuck at once.</summary>
+        internal void WindowsSearchWasRestarted()
+        {
+            _searchWatch.Forget();
+            _differences.Forget();
         }
 
         /// <summary>A plan and what lets it be carried out.</summary>

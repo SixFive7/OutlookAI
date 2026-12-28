@@ -422,12 +422,13 @@ namespace OutlookAI.Core.SearchCheck
                 + (standing.MailsMissing == 1 ? " is" : " are");
         }
 
-        private static string Waiting(WindowsSearchReading reading)
+        internal static string Waiting(WindowsSearchReading reading)
         {
             return Count(reading.Waiting, "item") + (reading.Waiting == 1 ? " waits" : " wait");
         }
 
-        private static string ServiceState(SearchJudgement judged)
+        /// <summary>What is the matter with Windows Search, without a full stop.</summary>
+        internal static string ServiceState(SearchJudgement judged)
         {
             switch (judged.Windows)
             {

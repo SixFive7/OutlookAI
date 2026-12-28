@@ -216,6 +216,15 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
+        /// <summary>Lets the standstill begin anew: a service that was restarted has not been standing still.</summary>
+        public void Forget()
+        {
+            lock (_lock)
+            {
+                _last = null;
+            }
+        }
+
         /// <summary>
         /// What one reading says, given how long nothing has moved. Stuck needs the indexer's own patience to have
         /// passed: it gives up on an item after that long, so a longer standstill is not one hard item. Pure.
