@@ -1805,6 +1805,7 @@ namespace OutlookAI.TaskPane
         // above the button, not in a crash dialog.
         private async void OnCheckForUpdates(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             if (_checkInFlight)
                 return;
             _checkInFlight = true;

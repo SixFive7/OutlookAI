@@ -195,6 +195,7 @@ namespace OutlookAI.TaskPane
         // line above, not in a crash dialog.
         private async void lnkCheckUpdates_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
+            UiThread.ComeBackHere();
             if (_checkInFlight)
                 return;
             _checkInFlight = true;
@@ -618,6 +619,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private async void QuickAction_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 var btn = sender as Button;
@@ -628,6 +630,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnDraft_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -646,6 +649,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnEditDraft_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -660,6 +664,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnEditSelection_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -680,6 +685,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnSelectSignature_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try { await ProcessSelectSignature(); }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -1165,10 +1171,6 @@ namespace OutlookAI.TaskPane
             string name, Func<bool> ready, Func<object, bool> read, Func<object, Task<bool>> run)
         {
             if (_isProcessing) return false;
-            // What follows a wait goes on where it was only when the thread says where that is, and Windows Forms takes its
-            // word for this thread away when a message loop of its own ends, as a dialog's does.
-            if (SynchronizationContext.Current == null)
-                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             ResetDraftQuestion();
             _isProcessing = true;
             object preAsyncDoc = null;

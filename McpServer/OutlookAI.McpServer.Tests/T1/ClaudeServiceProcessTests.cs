@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -96,6 +98,29 @@ public sealed class ClaudeServiceProcessTests
         {
             Assert.Contains("StopRequest();", SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// What goes on after a wait goes on on Outlook's thread, where a mail may be read and written: every handler of the
+    /// add-in that waits says so in its first line. Further down it does not hold for the handler (<c>UiThread</c>).
+    /// </summary>
+    [Fact]
+    public void EveryHandlerThatWaits_ComesBackToOutlooksThread_FromItsFirstLine()
+    {
+        int handlers = 0;
+        foreach (string name in new[] { "AITaskPane.cs", "SettingsDialog.cs", "SettingsDialog.Prompts.cs" })
+        {
+            string code = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", name)));
+            MatchCollection first = Regex.Matches(code, @"\basync void (\w+)\([^)]*\)\s*\{\s*(\S+)");
+            Assert.Equal(Occurrences(code, "async void "), first.Count);
+            Assert.All(first, handler => Assert.Equal("UiThread.ComeBackHere();", handler.Groups[2].Value));
+            handlers += first.Count;
+        }
+
+        Assert.Equal(7, handlers);
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(RepoPaths.RepoRoot(), "*.cs").Concat(Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "Services"), "*.cs")),
+            file => SourceText.CodeOnly(File.ReadAllText(file)).Contains("async void ", StringComparison.Ordinal));
     }
 
     [Fact]
