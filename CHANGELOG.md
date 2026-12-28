@@ -3232,6 +3232,13 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The AI pane shows an error whole, with what to do about it.**
+  The line under the buttons was two lines high and cut the rest off. Somebody who was not signed in to
+  Claude Code read "Claude Code is not authenticated." and three dots, and not the command to run, with
+  most of the pane empty below it. The line is now as high as its text. v3.1.0.325 has the same fault.
+  And in a pane dragged narrower than about 230 pixels, the heading over the quick buttons is "Quick
+  Actions": its longer form took a second line there, under the first row of buttons.
+
 - 🐛 **No answer goes into a mail while Outlook asks you something about that mail.**
   When you press Send while Claude still works, and Outlook asks whether the mail may go without a
   subject, the answer could go into the mail under that question. Your "Send anyway" would then have

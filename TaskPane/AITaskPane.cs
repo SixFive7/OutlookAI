@@ -343,6 +343,10 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private const int TaskPaneChromeWidth = 20;
 
+        /// <summary>The caption of the group of quick buttons, and what a pane too narrow for it shows.</summary>
+        private const string QuickActionsCaption = "Quick Actions (Edit Current Email)";
+        private const string ShortQuickActionsCaption = "Quick Actions";
+
         /// <summary>Measuring a caption the way a Button paints it: wrapped, not clipped.</summary>
         private const TextFormatFlags QuickButtonMeasureFlags = TextFormatFlags.WordBreak;
 
@@ -491,8 +495,8 @@ namespace OutlookAI.TaskPane
                 buttons.Add(ctrl);
 
             PaneLayout layout = PaneLayout.For(
-                width, UiScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available),
-                new PaneHeights(btnSelectSignature.Height, grpInstruction.Height, lblStatus.Height, btnStop.Height));
+                width, UiScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available), StatusTextHeight,
+                new PaneHeights(btnSelectSignature.Height, grpInstruction.Height, btnStop.Height));
             _placed = layout;
             _placedWidth = width;
             _placedScale = UiScale;
@@ -502,6 +506,10 @@ namespace OutlookAI.TaskPane
             // The group's top is never set: UiScale reads the scale off it. A pane that is scrolled shows everything higher by
             // as much as that top is.
             int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
+            // Windows Forms wraps a caption that does not fit, and its second line would lie under the first row of buttons.
+            grpQuickActions.Text = TextRenderer.MeasureText(QuickActionsCaption, grpQuickActions.Font).Width > layout.InnerWidth
+                ? ShortQuickActionsCaption
+                : QuickActionsCaption;
             grpQuickActions.SetBounds(
                 layout.Left, 0, layout.Width, layout.QuickActions.Height, BoundsSpecified.X | BoundsSpecified.Size);
             pnlQuickButtons.Bounds = layout.QuickButtons;
@@ -520,6 +528,12 @@ namespace OutlookAI.TaskPane
         {
             place.Offset(0, scrolled);
             ctrl.Bounds = place;
+        }
+
+        /// <summary>How high the status line has to be for its text.</summary>
+        private int StatusTextHeight(int availableWidth)
+        {
+            return MeasureCaption(lblStatus, availableWidth).Height;
         }
 
         /// <summary>A caption measured the way a Button paints it: wrapped, not clipped.</summary>
@@ -1642,6 +1656,10 @@ namespace OutlookAI.TaskPane
             lblStatus.ForeColor = isError ? ThemeService.StatusError : ThemeService.StatusSuccess;
             _lastStatusError = isError;
             lblStatus.Visible = true;
+            // The line is as high as its text, and what stands below it moves along. Looked at first: a running request says
+            // its time here every second, in a line that stays as high as it is.
+            if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, UiScale), StatusTextHeight(_placed.Width)))
+                LayoutPane();
         }
 
         /// <summary>
