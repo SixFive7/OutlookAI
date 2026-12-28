@@ -55,6 +55,38 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **You can go on typing in a draft while Claude works on it.**
+  The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
+  version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
+  answer the ai gives is based on a version not touched since the last call?" An answer used to take
+  the place of the whole draft, and what you had typed while Claude worked was lost. The pane now
+  looks at the draft first. When nobody touched it the answer goes in. When somebody did, the answer
+  stays out and Claude is asked again, with the draft as it stands, its own previous answer and what
+  changed, and is told that what you typed or took out stays that way unless your instruction clearly
+  asks otherwise. The pane then says "Incorporating changes since the last AI call..." and the running
+  time. There is no limit on the number of calls: Stop, closing the draft or a failed call ends it,
+  with the draft as you have it. Looking at the draft and putting the answer in are one step on
+  Outlook's own thread, so nothing can be typed between the two. Changed is the text of the draft,
+  of the quoted mail or of your selection. A signature that OutlookAI or Outlook sets, a mail that
+  saves itself, a spelling mark and blank lines around the text are no change. After "Draft new
+  email" Claude is still never given what stood in the draft before: what you typed after the press
+  goes along, marked as typed since.
+
+- ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
+  Until now it said "Processing..." until the answer came, and nothing could end a request but its
+  time limit. The status line now counts - "Working... 3 min 20 s" - and says what Claude Code last
+  reported: waiting, thinking, writing, or trying again after an error. Stop ends Claude Code and
+  every program it started, and the draft stays as you have it. A request also ends when its draft or
+  inline reply closes or the pane moves on to another mail, so a late answer or signature no longer
+  reaches the wrong mail, and Windows ends it when Outlook closes or crashes. None of that ended
+  one before.
+
+- ✨ **"Draft new email" asks before it replaces a draft that holds something.**
+  It starts over from your instruction and sends Claude neither the draft nor the earlier turns,
+  which is its job, but one press by accident lost the draft. When there is text, a picture or a
+  table above the signature, the first press now only changes the button to "Replace the draft?
+  Press again" for 5 seconds. An empty draft starts at once, as before.
+
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
@@ -855,7 +887,21 @@ published under the MIT License and stay under it.
   from the moment the pane test closed its compose window. A tooltip comes up at the pointer, which
   nobody moves on a test machine, so the pane test now moves the pointer to the screen's bottom-left
   corner before its compose window comes up and after it closes, and lists what it leaves on screen
-  with the headless tests' own window listing.
+  with the headless tests' own window listing. A second test, since 2026-12-28, is about requests
+  that bring no answer. The stand-in says that it is thinking, starts a second process and falls
+  silent: the pane counts the time, and Stop, and closing the draft, each leave neither process
+  running and the draft as it was. It fails as Claude Code does, and the pane says why. The arguments
+  the add-in in Outlook starts it with are read back one by one, and "Draft new email" asks before it
+  replaces a draft that holds something, sends nothing of it, and starts at once on an empty mail
+  with a signature. On `OutlookAI-Indexed` on 2026-12-28, with the add-in of `02b085d`, both tests
+  passed: no process was left 1.0 s after Stop and 1.1 s after the draft closed. T1 kills a .NET
+  Framework host in the middle of a request, which stands for Outlook ending, and finds both
+  processes gone. A third test holds each of the stand-in's answers back until it has typed a line in
+  the open window (question 264): two answers that were overtaken stay out of the draft, the third,
+  during which the mail was only saved, goes in, and the draft then holds it and both typed lines.
+  Stop in the second call leaves the draft with the typed line, and "Draft new email" sends a line
+  typed after the press and nothing of the draft it replaces. All three passed on `OutlookAI-Indexed`
+  on 2026-12-28 with the add-in of `880a4db`, and no process was left 1.0 s after that Stop.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -1527,6 +1573,21 @@ published under the MIT License and stay under it.
   the log rather than passing quietly.
 
 ### Changed
+
+- 🔧 **AI pane requests ask for the newest Opus at the highest effort.**
+  The maintainer's words of 2026-12-26: "outlookai should run under the latest opus with the max
+  effort". With no model chosen, OutlookAI asks for `opus`, the alias Claude Code resolves to its
+  newest Opus, where the last release asked for Opus 4.6. A model you chose stays. "Let Claude Code
+  decide" is a choice of its own in OutlookAI Settings. The effort is sent so that it also outranks
+  `CLAUDE_CODE_EFFORT_LEVEL` in your own Claude Code settings, which outranks `--effort`: measured
+  on Claude Code 2.1.358 against a stand-in for the API, by reading what it sent.
+
+- 🔧 **AI pane requests may take as long as they need.**
+  A request was ended after 2 minutes, also while Claude was still working on it. Now only silence
+  ends one: 15 minutes without a sign of life from Claude Code, the maintainer's number, and the
+  message says so. In the measurements Claude Code itself gave up on a silent API after about 5
+  minutes and reported it, so a request that works stays well under the limit. The registry value
+  `RequestTimeoutSeconds` still works and is now the limit on silence, 10 to 3600 seconds.
 
 - 🔧 **The assistant asks you before it sends a mail, unless you told it up front to send by itself.**
   The maintainer decided so on 2026-12-21 (Q257): the text steers, and nothing mechanical stands in
@@ -3139,6 +3200,11 @@ published under the MIT License and stay under it.
   sweep fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **An empty or refused answer from Claude no longer empties your draft.**
+  An answer without text was written into the mail as it came. It is now an error message and the
+  draft stays. A request Claude Code reports as failed also shows Claude Code's own reason, such as
+  not being signed in, where the pane said only "Claude Code exited with code 1."
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
@@ -4952,6 +5018,14 @@ published under the MIT License and stay under it.
   would be worse than a gap.
 
 ### Security
+
+- 🔒 **AI pane requests run without tools, servers or a transcript, in an empty folder.**
+  A request holds the text of mail that others wrote, and Claude Code ran it with the tools, the
+  registered servers and the folder settings it would have for you. It now gets no tool and no
+  server, whatever your own Claude Code settings allow, saves no transcript, and runs in a folder of
+  OutlookAI's own that holds nothing. A Claude Code too old to be started that way is refused, with
+  the command that updates it. Your own instructions, hooks and model settings for Claude Code still
+  apply.
 
 - 🔒 **The draft tools refuse an attachment path that crashes Outlook or that Outlook will not attach.**
   They used to hand Outlook any absolute path to a readable file, and a `\\?\` path crashes
