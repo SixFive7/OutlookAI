@@ -49,8 +49,8 @@ namespace OutlookAI.Core.AddIn
         // ------------------------------------------------------------------ reading the regions
 
         /// <summary>
-        /// Where the draft region ends: the start of the signature region, else of the quoted original,
-        /// else the end of the document.
+        /// Where the draft region ends: the start of its own signature (<see cref="HasItsOwnSignature"/>), else of the quoted
+        /// original, else the end of the document.
         /// </summary>
         public static int FindDraftEnd(object document)
         {
@@ -63,12 +63,14 @@ namespace OutlookAI.Core.AddIn
 
                 // Both markers are HIDDEN bookmarks - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                foreach (string name in new[] { SignatureBookmark, OriginalBookmark })
+                if (HasItsOwnSignature(bookmarks!))
                 {
-                    if ((bool)bm.Exists(name))
-                    {
-                        return BookmarkSpan(bookmarks!, name).Start;
-                    }
+                    return BookmarkSpan(bookmarks!, SignatureBookmark).Start;
+                }
+
+                if ((bool)bm.Exists(OriginalBookmark))
+                {
+                    return BookmarkSpan(bookmarks!, OriginalBookmark).Start;
                 }
             }
             finally
@@ -77,6 +79,21 @@ namespace OutlookAI.Core.AddIn
             }
 
             return GetDocumentEnd(document);
+        }
+
+        /// <summary>
+        /// Whether the draft has a signature of its own. A signature's mark that starts below the start of the quoted mail came
+        /// along with that mail and is its sender's, who wrote in Outlook too: it never ends the draft region, and is never
+        /// replaced, removed or read as the draft's. One that starts exactly where the quoted mail does is the draft's: OutlookAI
+        /// put it there until version 3.1.0.325, and a sender's never stands there, because his From lines come first.
+        /// Asked with the bookmarks' <c>ShowHidden</c> on.
+        /// </summary>
+        internal static bool HasItsOwnSignature(object bookmarks)
+        {
+            dynamic bm = (dynamic)bookmarks;
+            return (bool)bm.Exists(SignatureBookmark)
+                && (!(bool)bm.Exists(OriginalBookmark)
+                    || BookmarkSpan(bookmarks, SignatureBookmark).Start <= BookmarkSpan(bookmarks, OriginalBookmark).Start);
         }
 
         /// <summary>The draft region's text, without the line breaks around it.</summary>
@@ -148,7 +165,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The signature region's text, or empty when the draft has none.</summary>
+        /// <summary>The text of the draft's own signature, or empty when it has none.</summary>
         public static string ReadSignatureText(object document) => ReadBookmarkText(document, SignatureBookmark);
 
         /// <summary>The quoted original's text, or empty when the draft has none.</summary>
@@ -165,7 +182,7 @@ namespace OutlookAI.Core.AddIn
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
                 bm.ShowHidden = true;
-                if (!(bool)bm.Exists(name))
+                if (name == SignatureBookmark ? !HasItsOwnSignature(bookmarks!) : !(bool)bm.Exists(name))
                 {
                     return string.Empty;
                 }
@@ -228,7 +245,7 @@ namespace OutlookAI.Core.AddIn
                 bm.ShowHidden = true;
 
                 int insertAt;
-                if ((bool)bm.Exists(SignatureBookmark))
+                if (HasItsOwnSignature(bookmarks!))
                 {
                     // Replace: drop the marker, then the signature content itself.
                     object? sigBookmark = null;
@@ -323,7 +340,7 @@ namespace OutlookAI.Core.AddIn
 
                 // _MailAutoSig is a HIDDEN bookmark - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                if (!(bool)bm.Exists(SignatureBookmark))
+                if (!HasItsOwnSignature(bookmarks!))
                 {
                     return (true, false, null);
                 }
@@ -483,7 +500,7 @@ namespace OutlookAI.Core.AddIn
                 // Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
 
-                if ((bool)bm.Exists(SignatureBookmark))
+                if (HasItsOwnSignature(bookmarks!))
                 {
                     boundary = SignatureBookmark;
                 }

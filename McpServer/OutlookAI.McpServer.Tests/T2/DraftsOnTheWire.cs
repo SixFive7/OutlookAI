@@ -23,6 +23,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// <summary>
     /// The other ways to a draft that quotes a mail: "plain" or "rich" for the mail it is made from, then what is done with it.
     /// </summary>
+    public const string ReplyAll = "replyall";
     public const string PlainReplyAll = "plainreplyall";
     public const string PlainForward = "plainforward";
     public const string RichReply = "richreply";
@@ -72,12 +73,17 @@ internal sealed class DraftsOnTheWire : IDisposable
             : (null, HtmlFragmentNormalizer.Normalize("<p>Beste lezer,</p><p>Tekst " + token + " met <strong>nadruk</strong>.</p>").Html);
     }
 
-    /// <summary>A draft by the product's own tool, addressed to the hub, not shown.</summary>
-    public DraftOutcome Make(MailService service, string kind, string? source, string token, string subject, IReadOnlyList<string>? attachments = null, bool signed = true)
+    /// <summary>
+    /// A draft by the product's own tool, addressed to the hub, not shown. With <paramref name="byDefault"/> no signature is
+    /// named, so that the account's default goes in, which the caller has set.
+    /// </summary>
+    public DraftOutcome Make(
+        MailService service, string kind, string? source, string token, string subject, IReadOnlyList<string>? attachments = null,
+        bool signed = true, bool byDefault = false)
     {
         LiveStoreWriteGuard.Assert(_hub, StoreWriteKind.Draft, "wire " + kind);
         (string? text, string? html) = Body(kind, token);
-        string signature = signed ? Signature.Name : "none";
+        string? signature = byDefault ? null : signed ? Signature.Name : "none";
         return kind == New
             ? service.NewDraft(_hub, _hub, cc: null, subject, text, display: false, signature: signature, bodyHtml: html, attachments: attachments)
             : kind.EndsWith(Forward, StringComparison.Ordinal)
@@ -177,10 +183,34 @@ internal sealed class DraftsOnTheWire : IDisposable
         return wrong.Count == 0 ? null : string.Join("; ", wrong) + " - " + left.Root.Describe();
     }
 
+    /// <summary>
+    /// What is wrong when a text does not hold each of <paramref name="words"/> once and in this order; null when it does. Pure.
+    /// </summary>
+    public static string? NotOnceInOrder(string text, params string[] words)
+    {
+        string? wrong = null;
+        int after = 0;
+        foreach (string word in words)
+        {
+            int at = text.IndexOf(word, StringComparison.Ordinal);
+            string? fault = at < 0 ? word + " is not in it"
+                : text.IndexOf(word, at + 1, StringComparison.Ordinal) >= 0 ? word + " is in it twice"
+                : at < after ? word + " stands too high" : null;
+            wrong = fault == null ? wrong : wrong == null ? fault : wrong + ", " + fault;
+            after = Math.Max(after, at);
+        }
+
+        return wrong;
+    }
+
+    /// <summary>The plain text a mail left with, which has the same order as its HTML.</summary>
+    public static string PlainTextOf(WireMail left) =>
+        left.Root.All().FirstOrDefault(p => p.ContentType == "text/plain" && p.Name == null)?.Text ?? string.Empty;
+
     /// <summary>Whether those of the words that stand in the mail's plain text stand there in the given order.</summary>
     private static bool InOrder(WireMail left, params string[] words)
     {
-        string text = left.Root.All().FirstOrDefault(p => p.ContentType == "text/plain" && p.Name == null)?.Text ?? string.Empty;
+        string text = PlainTextOf(left);
         List<int> places = words.Select(w => text.IndexOf(w, StringComparison.Ordinal)).Where(at => at >= 0).ToList();
         return places.SequenceEqual(places.OrderBy(at => at));
     }

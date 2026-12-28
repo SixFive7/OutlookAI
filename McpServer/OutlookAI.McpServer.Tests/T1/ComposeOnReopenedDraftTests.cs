@@ -201,18 +201,22 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// Outlook marks no quoted mail in a plain-text draft (<see cref="UnmarkedQuote"/>). A reply or forward it has just made
-    /// holds nothing but that mail, so all of it is marked; a new mail holds a template, and a saved draft a person's text.
+    /// Outlook marks no quoted mail in a plain-text draft (<see cref="UnmarkedQuote"/>), and in an HTML one it may hand over the
+    /// marks of the mail's sender. A reply or forward it has just made holds nothing but that mail, whatever its format, so all
+    /// of it is marked; a new mail holds a template, and a saved draft a person's text.
     /// </summary>
     [Fact]
-    public void AQuotedMailOutlookMarkedNothingAt_IsMarkedBeforeTheFirstWrite_AndWholeOnlyInAReplyOrForwardJustMade()
+    public void TheQuotedMail_IsMarkedBeforeTheFirstWrite_AndWholeOnlyInAReplyOrForwardJustMade()
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
-        int mark = body.IndexOf(
-            "DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText", StringComparison.Ordinal);
-        Assert.True(mark > body.IndexOf("ComposeSurface.ObtainWordEditor(", StringComparison.Ordinal), "only a plain-text or rich-text draft is marked, once its editor is there");
-        Assert.True(
-            body.IndexOf("justDerived ? UnmarkedQuote.MarkWhatIsThere(document!) : UnmarkedQuote.MarkFromItsHeader(document!)", StringComparison.Ordinal) > mark);
+        int fresh = body.IndexOf("if (error == null && justDerived)", StringComparison.Ordinal);
+        Assert.True(fresh > body.IndexOf("ComposeSurface.ObtainWordEditor(", StringComparison.Ordinal), "a draft is marked once its editor is there");
+        Assert.True(body.IndexOf("UnmarkedQuote.MarkWhatIsThere(document!)", StringComparison.Ordinal) > fresh);
+        int saved = body.IndexOf("else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)", StringComparison.Ordinal);
+        Assert.True(saved > fresh, "a saved draft is marked only when it is plain text or rich text");
+        int mark = body.IndexOf("UnmarkedQuote.MarkFromItsHeader(document!)", StringComparison.Ordinal);
+        Assert.True(mark > saved);
+        Assert.Equal(3, body.Split("UnmarkedQuote.").Length);
         foreach (string write in new[] { "RemoveSignature(", "ApplySignature(", "WriteDraftHtml(", "WriteDraftText(", "EmbedLinkedPictures(" })
         {
             Assert.True(body.IndexOf("ComposeDocument." + write, StringComparison.Ordinal) > mark, write + ") must come after the quoted mail is marked");
