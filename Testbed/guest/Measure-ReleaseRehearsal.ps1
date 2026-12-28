@@ -42,6 +42,7 @@
                    it that has to be on screen to its last words, and in a window so low that the pane scrolls.
       Uninstall    the uninstaller: every setting and the person's own files stay, everything else goes.
       InstallAgain the candidate again: the choices from before the uninstall are in use.
+      InstallCandidate  the candidate alone, on a PC that never had OutlookAI, for the case PaneOnly.
       BrokenUninstall  an uninstall ended half-way; the next setup puts everything back.
       FreshInstall the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall.
       RuntimeLater Outlook, Settings and the mail server without the runtime; then it can be had, and the next
@@ -77,7 +78,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater')] [string] $Phase = '',
+    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate')] [string] $Phase = '',
     [string]   $Dir = 'C:\OutlookAI-Q5\release-rehearsal',
     [switch]   $Execute,
     [string[]] $ExpectedUser = @('vmadmin'),
@@ -607,6 +608,10 @@ public static class OaiRehearsalDesk {
     // A window as a person makes it smaller, no longer maximized, at the screen's left top; and where a control stands.
     [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int width, int height, bool paint);
     public static bool MakeSmall(IntPtr h, int width, int height) { OutlookAI.Core.AddIn.NativeWindows.ShowWindow(h, 9); return MoveWindow(h, 0, 0, width, height, true); }
+    // How far a window is scrolled down: where it stands, how much of it shows, and where its end is, by its own scroll bar.
+    [StructLayout(LayoutKind.Sequential)] struct SCROLLINFO { public int Size, Mask, Min, Max, Page, Pos, Track; }
+    [DllImport("user32.dll")] static extern bool GetScrollInfo(IntPtr h, int bar, ref SCROLLINFO info);
+    public static int[] ScrollOf(IntPtr h) { SCROLLINFO s = new SCROLLINFO(); s.Size = Marshal.SizeOf(typeof(SCROLLINFO)); s.Mask = 7; return GetScrollInfo(h, 1, ref s) ? new int[] { s.Pos, s.Page, s.Max } : new int[] { -1, 0, 0 }; }
     public static int[] Box(IntPtr h) { OutlookAI.Core.AddIn.NativeWindows.RECT r; OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
     public static void Drag(int x, int y, int toX) {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(400); mouse_event(2, 0, 0, 0, UIntPtr.Zero);
@@ -763,10 +768,21 @@ function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
     if (-not $label) { Add-Check "the pane says what is wrong $When" $false (@(Get-Texts $Mail) -join ' | '); return }
     $e = Get-PaneEdges $Mail
     if ($Scroll) {
-        # Over the pane's own margin: the instruction box keeps a wheel turned over it to itself (2026-12-28).
-        [OaiRehearsalDesk]::WheelDown(($e.Pane.Left + 4), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
+        # To the end: until the scroll bar stays where it is. Over the pane's own margin, for the instruction box keeps a wheel
+        # turned over it to itself (2026-12-28).
+        $pane = [OaiRehearsalDesk]::PaneOf((Find-Control $Mail 'Draft new email'))
+        $trail = @([OaiRehearsalDesk]::ScrollOf($pane)[0])
+        do {
+            [OaiRehearsalDesk]::WheelDown(($e.Pane.Left + 4), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
+            Start-Sleep -Seconds 1
+            $trail += [OaiRehearsalDesk]::ScrollOf($pane)[0]
+        } while ($trail[-1] -ne $trail[-2] -and $trail.Count -lt 12)
         Move-PointerAway
         Start-Sleep -Seconds 1
+        $bar = [OaiRehearsalDesk]::ScrollOf($pane)
+        Add-Check "the pane scrolls to its end, $When" ($bar[0] -ge 0 -and $bar[0] + $bar[1] -ge $bar[2]) "stood at $($trail -join ', '); shows $($bar[1]) of $($bar[2])"
+        $low = @([OaiRehearsalDesk]::Edges($pane) | Select-Object -Skip 1 | ForEach-Object { $x = $_ -split '\|', 7; if ([int]$x[3] -gt $e.Pane.Bottom) { "'$($x[6])' ends at $($x[3])" } })
+        Add-Check "and nothing of it stays below that end, $When" ($low.Count -eq 0) "the pane ends at $($e.Pane.Bottom); below it: $($low -join ', ')"
     }
     $box = [OaiRehearsalDesk]::Box($label)
     $seen = @([math]::Max($box[0], $e.Pane.Left), [math]::Max($box[1], $e.Pane.Top), [math]::Min($box[2], $e.Pane.Right), [math]::Min($box[3], $e.Pane.Bottom))
@@ -1468,6 +1484,16 @@ try {
     if ($Phase -eq 'Uninstall') {
         Set-PersonsChoices
         Test-Uninstall 'uninstalled' -FromReleased
+    }
+
+    if ($Phase -eq 'InstallCandidate') {
+        # The candidate alone, for a case that looks at one part of it.
+        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
+        Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
+        $o = Start-OutlookAsAPerson -AnswerTrust
+        Add-Check 'Outlook opens with it' ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+        $c = Close-OutlookAsAPerson
+        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
     }
 
     if ($Phase -eq 'InstallAgain') {

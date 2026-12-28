@@ -64,6 +64,7 @@
       FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
+      PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes
 
 .PARAMETER Execute
     Without it the script checks and gathers, says what it would do and touches no guest.
@@ -103,6 +104,8 @@ $AllCases = [ordered]@{
     FreshInstall    = @{ Phases = @('Prepare', 'FreshInstall'); Runtime = 'served'; Apps = $false }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
+    # Runs only when -Cases names it: the pane alone, for a repair of it. The case Update has all of it.
+    PaneOnly        = @{ Phases = @('Prepare', 'InstallCandidate', 'Scaled'); Runtime = 'served'; Apps = $true; Extra = $true }
 }
 $PhaseTimeoutSeconds = 1500
 $InstallerCapBytes = 50MB
@@ -274,7 +277,7 @@ if ($AiApps) {
 }
 $claudeCode = 'on'
 if ($ClaudeCodeOff -or -not $AiApps) { $claudeCode = 'off' }
-if (-not $Cases) { $Cases = @($AllCases.Keys) }
+if (-not $Cases) { $Cases = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra }) }
 $Cases = @($Cases | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
 $candidateSha = (Get-FileHash -LiteralPath $Candidate -Algorithm SHA256).Hash
