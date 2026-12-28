@@ -1102,7 +1102,7 @@ namespace OutlookAI.Core.Services
         /// <summary>To/Cc/Bcc recipients (capped - check RecipientsTruncated).</summary>
         public IReadOnlyList<RecipientView> Recipients { get; set; } = Array.Empty<RecipientView>();
 
-        /// <summary>True when Recipients was capped at the payload limit (present only then).</summary>
+        /// <summary>True when Recipients was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
         public bool? RecipientsTruncated { get; set; }
 
         /// <summary>Real recipient count before capping (present only when capped).</summary>
@@ -1166,7 +1166,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public IReadOnlyList<AttachmentView> Attachments { get; set; } = Array.Empty<AttachmentView>();
 
-        /// <summary>True when Attachments was capped at the payload limit (present only then).</summary>
+        /// <summary>True when Attachments was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
         public bool? AttachmentsTruncated { get; set; }
 
         /// <summary>Real attachment count before capping (present only when capped).</summary>

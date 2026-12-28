@@ -2830,7 +2830,7 @@ namespace OutlookAI.Core.Services
                 ReceivedUtc = ToUtc(detail.ReceivedTime),
                 SentUtc = ToUtc(detail.SentTime),
                 Recipients = recipients,
-                RecipientsTruncated = recipientsTruncated ? true : (bool?)null,
+                RecipientsTruncated = recipientsTruncated || !detail.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = recipientsTruncated ? recipientTotal : (int?)null,
                 Body = window,
                 BodyOffset = windowStart > 0 || bodyOffset > 0 ? Math.Max(windowStart, 0) : (int?)null,
@@ -2847,7 +2847,7 @@ namespace OutlookAI.Core.Services
                 Headers = headers,
                 HeadersTruncated = headersTruncated,
                 Attachments = attachments,
-                AttachmentsTruncated = attachmentsTruncated ? true : (bool?)null,
+                AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
                 AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,
@@ -5655,6 +5655,12 @@ namespace OutlookAI.Core.Services
                     + "'), so a verified send identity cannot be established. Move the draft creation to one of the accounts from list_accounts.");
             }
 
+            string? unread = state.UnreadPart();
+            if (unread != null)
+            {
+                throw RefuseUnreadDraft(unread, state, sendStarted: false);
+            }
+
             string contentHash = SendContentHash.Compute(
                 state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
 
@@ -5917,6 +5923,18 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes,
+        /// or words given up front, cannot cover a recipient or a file the read did not see.
+        /// </summary>
+        private static SendRefusedException RefuseUnreadDraft(string unread, ComSendableDraftState state, bool sendStarted)
+        {
+            return RefuseSend("draft_not_read_whole", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                "Outlook did not give all the " + unread + " of this draft, so nothing was sent: call send again, or have the user "
+                + "look at the draft in Outlook.",
+                sendStarted);
+        }
+
+        /// <summary>
         /// The line a call that sent nothing leaves when it is no refusal of the request: best effort.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
         /// </summary>
@@ -5982,6 +6000,11 @@ namespace OutlookAI.Core.Services
             string entryId = state.EntryId;
             string? store = state.StoreDisplayName;
             string? account = state.ResolvedAccountSmtp;
+            if (sendError != null && sendError.StartsWith(OutlookComSession.DraftNotReadWholePrefix, StringComparison.Ordinal))
+            {
+                return RefuseUnreadDraft(sendError.Substring(OutlookComSession.DraftNotReadWholePrefix.Length), state, sendStarted: true);
+            }
+
             if (sendError == "ContentChangedSinceToken")
             {
                 return RefuseSend("draft_changed", entryId, store, account,

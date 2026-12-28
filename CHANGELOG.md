@@ -3252,6 +3252,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A mail is not sent when Outlook does not give all of its recipients or attachments.**
+  OutlookAI read the recipients of a draft one by one and stopped at the first one Outlook refused,
+  with no sign of it; the attachments the same. The preview of `send` could then show fewer people
+  than the mail would go to, and when the read right before the send stopped at the same one, the
+  mail went out, to people nobody had been shown. Now a refused one is passed over, the rest are
+  read, and the read says whether it was complete: Outlook's own count against what was read, each
+  with a name or an address. `send` refuses a draft that did not read in full, both in the preview
+  and right before the send, also when the user had already allowed it, and says which part was
+  missing, that nothing was sent, and to call again or look at the draft in Outlook. `read` gives
+  what it could read and sets `recipientsTruncated` or `attachmentsTruncated`. Found by reading the
+  code; it was not seen to happen, and v3.1.0.325 has the same fault. The tests use a stand-in for
+  the draft that refuses the count, one in the middle, or only the second read.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
