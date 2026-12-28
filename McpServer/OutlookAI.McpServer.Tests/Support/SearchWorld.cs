@@ -81,6 +81,9 @@ internal sealed class SearchWorld
         /// <summary>The walk that reads new mail does not know where this folder stands.</summary>
         internal bool PathUnknown { get; set; }
 
+        /// <summary>Outlook counts it and does not give its mails to the check of new mail.</summary>
+        internal bool NotGiven { get; set; }
+
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
 
@@ -579,6 +582,8 @@ internal sealed class SearchWorld
             .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.Path)
                 && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
+        List<Folder> notGiven = folders.Where(f => f.NotGiven).ToList();
+        folders.RemoveAll(notGiven.Contains);
         List<ComMailBrief> read = new();
         List<Folder> cappedFolders = new();
         List<string> readWhole = new();
@@ -602,10 +607,11 @@ internal sealed class SearchWorld
         }
 
         return new ComSweepResult(
-            read, folders.Count, 0, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
+            read, folders.Count, notGiven.Count, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             itemCappedFolders: cappedFolders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             storesRead: folders.Select(f => f.Mailbox.StoreEntryId).Distinct().ToList(),
-            foldersStoppedEarly: cappedFolders.Select(f => f.EntryId).ToList(), foldersReadWhole: readWhole);
+            foldersStoppedEarly: cappedFolders.Select(f => f.EntryId).ToList(), foldersReadWhole: readWhole,
+            draftsNotRead: notGiven.Where(f => KindOf(f) == OutlookComSession.DraftsFolderKind).Select(f => f.Mailbox.StoreEntryId).ToList());
     }
 
     /// <summary>When a mail that waits, or a draft, was begun: ten minutes before its last change.</summary>

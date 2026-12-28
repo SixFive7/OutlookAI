@@ -497,6 +497,10 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(("newMailNotRead", 20, FolderId), (cut.Refusal.Reason, cut.Refusal.AskAgainInSeconds, cut.Refusal.FolderId));
         Assert.Contains("2 mails in 'Inbox' of 'alice@example.com' are not in the index yet", cut.Message, StringComparison.Ordinal);
 
+        SearchRefusedException failed = SearchRefusalTexts.NewMailCheckFailed(new TimeoutException("Outlook took too long"));
+        Reads(failed, null);
+        Assert.Equal(("newMailNotRead", 20, OutlookNextSteps.LookAtIt), (failed.Refusal.Reason, failed.Refusal.AskAgainInSeconds, failed.Refusal.ByHand));
+
         SearchRefusedException apart = SearchRefusalTexts.NotSearchable(Mailbox, StoreId, NotSearchableFolder.Name, FolderId);
         Reads(apart, null);
         Assert.Equal(("notSearchableFolder", null), (apart.Refusal.Reason, apart.Refusal.AskAgainInSeconds));

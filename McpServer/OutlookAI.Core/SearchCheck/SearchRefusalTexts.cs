@@ -127,6 +127,22 @@ namespace OutlookAI.Core.SearchCheck
                 OtherPlacesWork);
         }
 
+        /// <summary>
+        /// Outlook gave its numbers and not the mail that came in or was changed just now.
+        /// </summary>
+        internal static SearchRefusedException NewMailCheckFailed(Exception failure)
+        {
+            string? byHand = NextStepWithOutlook(failure);
+            return Refuse(
+                new SearchRefusal
+                {
+                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds, ByHand = byHand,
+                },
+                "Outlook did not give the mail that came in or was changed just now. " + Why(failure),
+                byHand,
+                OtherPlacesWork);
+        }
+
         /// <summary>The search is only about mailboxes the user left out, and they still cannot be searched.</summary>
         internal static SearchRefusedException LeftOut(IReadOnlyList<LeftOutMailbox> mailboxes, string? storeId)
         {
@@ -217,6 +233,13 @@ namespace OutlookAI.Core.SearchCheck
             return Count(mails, "mail") + " in " + Quote(folder) + " of " + Quote(mailbox) + (mails == 1 ? " was" : " were")
                 + " searched as Windows Search last read " + (mails == 1 ? "it, and has" : "them, and have") + " changed since: a word that was written in "
                 + (mails == 1 ? "it" : "them") + " after that is not found.";
+        }
+
+        /// <summary>What an answer says of mailboxes whose Drafts Outlook did not give, when it gave the rest.</summary>
+        internal static string DraftsNotRead(IReadOnlyList<string> mailboxes)
+        {
+            return "Outlook did not give the drafts in " + NamesOf(mailboxes, "and")
+                + " for this search. They were searched as Windows Search last read them, so a change that was made in one after that is not found.";
         }
 
         /// <summary>
@@ -317,10 +340,12 @@ namespace OutlookAI.Core.SearchCheck
             };
         }
 
+        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
             Exception failure = judged.Failure!;
-            string why = Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+            string why = Why(failure);
             if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || failure is IOutlookAway || failure is TimeoutException)
             {
                 string? byHand = NextStepWithOutlook(failure);

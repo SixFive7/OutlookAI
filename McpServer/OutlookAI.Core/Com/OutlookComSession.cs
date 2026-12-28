@@ -2730,14 +2730,6 @@ namespace OutlookAI.Core.Com
                     // the kept entry, and never sweeps it live a second time (decision 207 (b), StoreTwins).
                     for (int k = 0; k < held.Entries.Count; k++)
                     {
-                        // Stop at a STORE boundary as well as at a folder one: on a profile
-                        // whose first store is the 110 000-item archive, every store after
-                        // it is what the budget runs out on.
-                        if (tally.CheckSweepDeadline())
-                        {
-                            break;
-                        }
-
                         if (held.KeptEntryOf[k] >= 0)
                         {
                             continue;
@@ -2781,6 +2773,17 @@ namespace OutlookAI.Core.Com
                             continue;
                         }
 
+                        // Until it is read, or proves not to be there.
+                        tally.DraftsNotRead.Add(storeId);
+
+                        // Stop at a STORE boundary as well as at a folder one: on a profile
+                        // whose first store is the 110 000-item archive, every store after
+                        // it is what the budget runs out on.
+                        if (tally.CheckSweepDeadline())
+                        {
+                            continue;
+                        }
+
                         // One per store, so its ExchangeStoreType is read once. It
                         // borrows the store; HoldStoreEntries' dispose still releases it.
                         ISpecialFolderStore special = new ComSpecialFolderStore((object)store, (object)ns, storeId);
@@ -2802,6 +2805,13 @@ namespace OutlookAI.Core.Com
                             {
                                 DefaultFolderResolution resolution =
                                     ResolveDefaultFolder(special, folderId, out folder);
+                                if (folderKind == DraftsFolderKind
+                                    && (resolution == DefaultFolderResolution.Absent
+                                        || (resolution == DefaultFolderResolution.Unreadable && entry.ExchangeStoreType is 1 or 2)))
+                                {
+                                    tally.DraftsNotRead.Remove(storeId);
+                                }
+
                                 if (resolution == DefaultFolderResolution.Absent)
                                 {
                                     // This store HAS no such folder, so no mail can be
@@ -2939,7 +2949,8 @@ namespace OutlookAI.Core.Com
                 tally.ItemCappedUnsorted,
                 tally.SortRefused,
                 tally.StoppedEarly,
-                tally.ReadWhole);
+                tally.ReadWhole,
+                tally.DraftsNotRead.ToList());
         }
 
         /// <summary>
@@ -3028,6 +3039,9 @@ namespace OutlookAI.Core.Com
 
             /// <summary>See <see cref="ComSweepResult.FoldersReadWhole"/>.</summary>
             internal List<string> ReadWhole { get; } = new List<string>();
+
+            /// <summary>See <see cref="ComSweepResult.DraftsNotRead"/>.</summary>
+            internal HashSet<string> DraftsNotRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>See <see cref="ComSweepResult.StoresRead"/>.</summary>
             internal HashSet<string> StoresRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -3198,6 +3212,12 @@ namespace OutlookAI.Core.Com
                     if (SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId) == DefaultFolderResolution.Resolved)
                     {
                         tally.FoldersToReadWhole[wholeEntryId!] = folderKind;
+
+                        // The folder is the top of the mailbox, so the walk has to come by Drafts.
+                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && special.ExchangeStoreType is not (1 or 2))
+                        {
+                            tally.DraftsNotRead.Add(storeId);
+                        }
                     }
                 }
 
@@ -8789,6 +8809,11 @@ namespace OutlookAI.Core.Com
                 if (waiting == SweepOutcome.Complete && rowsUnreadable == 0 && sweptFolderEntryId != null)
                 {
                     tally.ReadWhole.Add(sweptFolderEntryId);
+                }
+
+                if (wholeKind == DraftsFolderKind)
+                {
+                    _ = waiting == SweepOutcome.Failed ? tally.DraftsNotRead.Add(storeId) : tally.DraftsNotRead.Remove(storeId);
                 }
 
                 return waiting;

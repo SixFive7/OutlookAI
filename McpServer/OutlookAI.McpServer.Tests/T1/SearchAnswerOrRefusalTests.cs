@@ -974,7 +974,7 @@ public sealed class SearchAnswerOrRefusalTests
     [Theory]
     [InlineData("the index alone")]
     [InlineData("attachments alone")]
-    [InlineData("Outlook gives no new mail")]
+    [InlineData("Outlook does not give the folder")]
     public void AMailInTheOutboxThatWasNotReadAtAll_IsCountedInTheAnswer(string why)
     {
         SearchWorld world = OneDataFile(out Folder inbox);
@@ -984,17 +984,39 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRequest request = Request();
         request.IndexOnly = why == "the index alone";
         request.AttachmentHitsOnly = why == "attachments alone";
-        world.Before = (step, _) =>
-        {
-            if (step == "sweep" && why == "Outlook gives no new mail")
-            {
-                throw new InvalidOperationException("Outlook gives no table of this folder.");
-            }
-        };
+        outbox.NotGiven = why == "Outlook does not give the folder";
         using MailService service = world.Service();
         SearchOutcome answer = service.Search(request);
         Assert.Empty(answer.Hits);
         Assert.Contains("Of the mail waiting in the Outbox to be sent, 2 mails were not searched.", answer.Advice!);
+    }
+
+    [Fact]
+    public void DraftsThatOutlookDidNotGive_AreSearchedAsTheIndexHasThem_AndTheAnswerSaysSo()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-1), whole: "with an invoice");
+        world.Index(drafts, offer);
+        Edit(drafts, offer, "without it", Noon);
+        Folder others = world.DataFile("Archive").Holding(world, "Drafts", 1);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+
+        // An edit changes no number, so nothing else would tell that this goes by an old text.
+        drafts.NotGiven = true;
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "An offer" }, Subjects(answer));
+        Assert.Equal(
+            "Outlook did not give the drafts in 'alice@example.com' for this search. They were searched as Windows Search last read them, so a change "
+                + "that was made in one after that is not found.",
+            Assert.Single(answer.Advice!));
+
+        // One sentence for all of them, and none for a mailbox that was not asked for.
+        others.NotGiven = true;
+        Assert.Contains("the drafts in 'alice@example.com' and 'Archive' for", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        drafts.NotGiven = false;
+        Assert.Null(service.Search(Request(inbox.Mailbox.Id)).Advice);
     }
 
     [Fact]
@@ -1203,22 +1225,41 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void WhereNewMailCouldNotBeRead_TheNumbersDecide()
+    public void WhereNewMailCouldNotBeRead_EqualNumbersAreNoAnswer()
     {
+        // The index holds a draft as it was before its last edit, and no number shows that.
         SearchWorld world = OneDataFile(out Folder inbox);
-        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-1), whole: "with an invoice");
+        world.Index(drafts, offer);
+        Edit(drafts, offer, "without it", Noon);
+        Exception? failure = new TimeoutException("Outlook took longer than 20 seconds.");
         world.Before = (step, _) =>
         {
-            if (step == "sweep")
+            if (step == "sweep" && failure != null)
             {
-                throw new InvalidOperationException("Outlook gives no table of this folder.");
+                throw failure;
             }
         };
         using MailService service = world.Service();
-        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal(("newMailNotRead", null, 20), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.AskAgainInSeconds));
+        Assert.StartsWith(
+            SearchRefusalTexts.Opening + "Outlook did not give the mail that came in or was changed just now. Outlook took longer than 20 seconds. "
+                + "Search again in 20 seconds. " + refused.Refusal.ByHand,
+            refused.Message, StringComparison.Ordinal);
+        Assert.Empty(world.Searched);
 
-        world.Put(inbox, "invoice that has just come in");
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        failure = new InvalidOperationException("Outlook gives no table of this folder.");
+        Assert.Equal(("newMailNotRead", null), (Refused(service).Refusal.Reason, Refused(service).Refusal.ByHand));
+
+        // A folder whose numbers do not come out is the better reason, and names itself.
+        Mail came = world.Put(inbox, "invoice that has just come in");
+        Assert.Equal(("behind", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+        inbox.InOutlook.Remove(came);
+
+        failure = null;
+        Assert.Empty(service.Search(Request()).Hits);
     }
 
     [Fact]

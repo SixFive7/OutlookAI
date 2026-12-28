@@ -125,6 +125,7 @@ public sealed class SweepRefusalTelemetryTests
         Capped(tally, "StoppedEarly").Add("0B");
         Capped(tally, "ReadWhole").Add("0A");
         Capped(tally, "StoresRead").Add("0C");
+        Capped(tally, "DraftsNotRead").Add("0D");
 
         ComSweepResult result = Build(
             tally,
@@ -144,6 +145,7 @@ public sealed class SweepRefusalTelemetryTests
         Assert.Equal(new[] { "0B" }, result.FoldersStoppedEarly);
         Assert.Equal(new[] { "0A" }, result.FoldersReadWhole);
         Assert.Equal(new[] { "0C" }, result.StoresRead);
+        Assert.Equal(new[] { "0D" }, result.DraftsNotRead);
     }
 
     /// <summary>

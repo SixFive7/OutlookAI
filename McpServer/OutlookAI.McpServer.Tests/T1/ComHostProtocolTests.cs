@@ -680,11 +680,14 @@ public sealed class ComHostProtocolTests
         // Lost on the hop, a folder read to its end reads as one that was not and a search refuses for nothing; and one whose
         // time was up reads as whole, and a search answers without the mail it did not read.
         ComSweepResult sweep = RoundTrip(new ComSweepResult(
-            Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedEarly: new[] { "0B" }, foldersReadWhole: new[] { "0A" }));
+            Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedEarly: new[] { "0B" }, foldersReadWhole: new[] { "0A" },
+            draftsNotRead: new[] { "0C" }));
+        Assert.Equal("0C", Assert.Single(sweep.DraftsNotRead));
         Assert.Equal("0A", Assert.Single(sweep.FoldersReadWhole));
         Assert.Equal("0B", Assert.Single(sweep.FoldersStoppedEarly));
 
         ComSweepResult none = RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0));
+        Assert.Empty(none.DraftsNotRead);
         Assert.Empty(none.FoldersReadWhole);
         Assert.Empty(none.FoldersStoppedEarly);
     }

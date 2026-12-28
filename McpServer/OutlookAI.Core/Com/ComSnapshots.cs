@@ -1848,8 +1848,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? itemCappedFoldersUnsorted = null,
             int sortRefusedFolders = 0,
             IReadOnlyList<string>? foldersStoppedEarly = null,
-            IReadOnlyList<string>? foldersReadWhole = null)
+            IReadOnlyList<string>? foldersReadWhole = null,
+            IReadOnlyList<string>? draftsNotRead = null)
         {
+            DraftsNotRead = draftsNotRead ?? Array.Empty<string>();
             FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
@@ -1887,6 +1889,13 @@ namespace OutlookAI.Core.Com
         /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
         /// </summary>
         public IReadOnlyList<string> FoldersReadWhole { get; }
+
+        /// <summary>
+        /// The mailboxes of which nothing was read of Drafts, by entry id: Outlook did not open it or give its list, or the time was up
+        /// before. Not one that has no Drafts, nor a shared one that does not let the user in there: nobody sees those drafts, nor
+        /// counts them.
+        /// </summary>
+        public IReadOnlyList<string> DraftsNotRead { get; }
 
         /// <summary>
         /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
