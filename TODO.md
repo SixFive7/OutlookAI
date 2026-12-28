@@ -83,7 +83,7 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **One copy of code, piece A: what the server reads of a mail and a folder tree (Q154).** Pieces A to G are what
+- [ ] **One copy of code, piece A: what the server reads of a mail and a folder tree (Q154).** Pieces A to E are what
   is left of the refactor of Q154; no file is in two of them. A folder that does not open is left out of
   `list_folders` and of a search's folders without a word, while the new-mail check and the search check count it; and
   one failed call gives an empty field in one reader and ends the whole read in another. Wanted: one folder walk that
@@ -148,18 +148,6 @@
   `stream/e-embedded-objects`; (1) better inside the second before it lands. Held by: T1 `LiveArtifactLedgerTests`,
   `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the whole live tier on both Outlook guests, ending with
   no tagged item.
-
-- [ ] **One copy of code, piece F: the test scripts' own versions of shared helpers (Q154).** Three scripts look for a
-  running Outlook in Windows' table alone and miss one that has just started; they take `Connect-RunningOutlook` from
-  `ScriptHelpers.ps1` (`Measure-OfflineWindow.ps1`, which attaches in a second process, takes
-  `Get-RunningOutlookAttachText`). The stand-in for the registry in self-tests stands three times and the reader of a
-  comma list twice, and two self-tests do not use the shared assertions yet.
-  Files, in `Testbed/guest`: `ScriptHelpers.ps1`, `Install-OutlookAIAddIn.ps1`, `Measure-ExchangeIndexIds.ps1`,
-  `Measure-OfflineWindow.ps1`, `New-OutlookProfile.ps1`, `Set-DefaultOutlookProfile.ps1`, `Build-Corpus.ps1`,
-  `Set-OutlookIndexingDisabled.ps1`; in `Testbed/host`: `Invoke-TestsOnBuildVm.ps1`, `New-TestbedClone.ps1`; in
-  `Tools/Checks`: `measurement-gate.ps1`, `check-measurement-privacy.ps1`. After: `stream/faster-runs`, which has two
-  of these files open. Held by: every self-test on the build VM, `check-powershell-51.ps1` check 4, and the add-in's
-  install and verify on a guest.
 
 - [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: `TryDeleteArtifact`
   (`T2/LivePaneTests`, `T2/LiveSignatureTests`); the search for a seed mail (`T3/MoveArchiveLiveMcpToolTests`,

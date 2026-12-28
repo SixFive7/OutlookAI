@@ -2236,7 +2236,7 @@ published under the MIT License and stay under it.
   `T1/McpConfigEditorTests` holds the editor to all of this but the bound, and
   `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
-- ✅ **Forty-seven scripts' self-tests assert through one strict shared set of helpers.**
+- ✅ **Every script's self-test asserts through one strict shared set of helpers.**
   Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves
   with `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
   `Test-Case` in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on
@@ -2249,11 +2249,11 @@ published under the MIT License and stay under it.
   one, or both are scalars whose texts match character for character, so `3` and `'3'` still agree.
   A dictionary, a list that is no array or an XML node is not compared, since its text does not show
   what it holds. A condition must be a `[bool]`, and a self-test that ran no assertion fails.
-  `Tools/Install-GitHooks.ps1`'s self-test pins each of these rules. Forty-seven scripts use the
-  set, each converted in commits of its own, in two batches: first the six in `Tools/` and the
-  add-in installer, the seven `Measure-*.ps1` and the sixth guard, `check-wmi-queries.ps1`; then the
-  rest of the guest scripts and the sixteen in `Testbed/host/`. The six that travel to a machine by
-  themselves - `Set-GuestClockHold.ps1`, `Set-OutlookCrashDumps.ps1`,
+  `Tools/Install-GitHooks.ps1`'s self-test pins each of these rules. All forty-nine use the set.
+  Forty-seven were converted in commits of their own, in two batches: first the six in `Tools/` and
+  the add-in installer, the seven `Measure-*.ps1` and the sixth guard, `check-wmi-queries.ps1`; then
+  the rest of the guest scripts and the sixteen in `Testbed/host/`. The six that travel to a machine
+  by themselves - `Set-GuestClockHold.ps1`, `Set-OutlookCrashDumps.ps1`,
   `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`, `Install-MailSink.ps1` and
   `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM alone and which says so
   now - load the shared file inside their self-test alone, which runs only in a whole checkout, where
@@ -2270,9 +2270,9 @@ published under the MIT License and stay under it.
   with `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test
   had run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone,
   since the git hooks run a copy of it by itself. Every converted self-test counts as many
-  assertions as before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests
-  do not use the set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own,
-  and `measurement-gate.ps1`'s, which collects problems rather than making assertions.
+  assertions as before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. The last two
+  followed on 2026-12-28: `Set-OutlookIndexingDisabled.ps1`'s, which had a `Pass` and `Fail` of its
+  own, and `measurement-gate.ps1`'s, which collected problems and made no assertions.
 
 - 📝 **The mail server's README says that a folder with `/` in its name is addressed by its ID.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
@@ -2645,9 +2645,14 @@ published under the MIT License and stay under it.
   its session, and `Measure-FolderIdResolution.ps1` and `Measure-SignatureRoaming.ps1` through the
   table alone, which an Outlook that has not yet lost the focus is not in: the first could not
   attach on a test machine where Outlook had just started. All four use `Connect-RunningOutlook`
-  now, which asks the table first and the class factory only once an OUTLOOK.EXE runs in the
-  caller's own session, so it never starts one, and says which way it went. The MCP server's stdio
-  client is one copy too: `Invoke-GuestMeasure.ps1`, kept as found until then, and
+  now, and since 2026-12-28 so do the last three that asked the table alone:
+  `Measure-ExchangeIndexIds.ps1`, `Measure-OfflineWindow.ps1`, and the `-Verify -WithOutlook` of the
+  add-in's installer, which every live run of a commit's own add-in now runs. That attach asks the
+  table first and the class factory only once an OUTLOOK.EXE runs in the caller's own session, so it
+  never starts one, and says which way it went. The same day the self-tests' stand-in for the
+  registry, which stood three times beside the code that reads the real one in two places, became
+  `New-OutlookHiveCandidate`, and the two readers of a comma list `Split-CommaList`. The MCP
+  server's stdio client is one copy too: `Invoke-GuestMeasure.ps1`, kept as found until then, and
   `Measure-PinWindows.ps1`, whose sessions were a C# class of its own, both use
   `Testbed/guest/McpStdioClient.ps1`. It took on what the second did that it did not: a read still
   waiting when a reply's time runs out is kept for the next one, where the next read used to throw;

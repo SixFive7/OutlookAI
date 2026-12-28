@@ -912,17 +912,6 @@ function Test-ProfileOutcome {
 function Invoke-SelfTest {
     Start-SelfTest
 
-    function New-HiveCandidate {
-        param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
-
-        return [pscustomobject]@{
-            Version     = $Version
-            Path        = "$script:OfficeRootKeyPath\$Version\Outlook"
-            ValueNames  = $ValueNames
-            SubKeyNames = $SubKeyNames
-        }
-    }
-
     function Get-CheckLevel {
         param($Outcome, [string] $What)
 
@@ -954,13 +943,13 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== which hive gets chosen =='
 
-    $real16 = New-HiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
-    $real17 = New-HiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real15 = New-HiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
-    $real14 = New-HiveCandidate -Version '14.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $shell15 = New-HiveCandidate -Version '15.0' -SubKeyNames @('Resiliency')
-    $shell16 = New-HiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
-    $shell17 = New-HiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
+    $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
+    $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
+    $real15 = New-OutlookHiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
+    $real14 = New-OutlookHiveCandidate -Version '14.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
+    $shell15 = New-OutlookHiveCandidate -Version '15.0' -SubKeyNames @('Resiliency')
+    $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
+    $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
 
     $pick = Select-OutlookHive -Candidates @($shell15, $real16, $shell17)
     Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
@@ -1000,7 +989,7 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the note under the chosen hive =='
 
-    $stray8 = New-HiveCandidate -Version '8.0' -ValueNames @('First-Run')
+    $stray8 = New-OutlookHiveCandidate -Version '8.0' -ValueNames @('First-Run')
     $pick = Select-OutlookHive -Candidates @($real16, $stray8)
     Assert-SelfTestEqual 'the measured 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
     $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives

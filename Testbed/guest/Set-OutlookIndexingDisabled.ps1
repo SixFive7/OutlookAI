@@ -884,10 +884,7 @@ function Get-Verdict {
 # whose IIDs and vtable slots are checked against the header citations in that file.
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
-    $script:stFail = 0
-    $script:stPass = 0
-    function Pass([string] $m) { $script:stPass++; Write-Host "  PASS  $m" }
-    function Fail([string] $m) { $script:stFail++; Write-Host "  FAIL  $m" }
+    Start-SelfTest
     function New-Probe([bool] $Reached, [int] $Rows) { [pscustomobject]@{ Reached = $Reached; RowCount = $Rows; Error = $null } }
     function New-Reading([int] $Control = 1, [int] $Mapi = 0, [int] $Mail = 0, [bool] $Reached = $true, [int] $Total = -1, [int] $Queued = 0, [int] $Status = 0) {
         if ($Total -lt 0) { $Total = $Mapi }
@@ -931,8 +928,7 @@ function Invoke-SelfTest {
     )
     foreach ($c in $cases) {
         $got = Get-Verdict -First $c[1] -Second $c[2] -Scope $c[3] -PolicyValue $c[4] -Service $c[5] -MinimumRows $c[6]
-        if ($got -eq $c[7]) { Pass ("{0,-13} {1}" -f $got, $c[0]) }
-        else { Fail ("expected {0}, got {1}: {2}" -f $c[7], $got, $c[0]) }
+        Assert-SelfTestEqual $c[0] $c[7] $got
     }
 
     # The invariant the Q68 fix exists for: no write cmdlet in this file touches the crawl scope
@@ -947,8 +943,7 @@ function Invoke-SelfTest {
         if ($t.StartsWith('#') -or $t.StartsWith('Say ') -or $t.StartsWith("'") -or $t.StartsWith('$targets') -or $t.StartsWith('$writers')) { continue }
         if ($t -match $writers -and $t -match $targets) { $offending += "line ${n}: $t" }
     }
-    if ($offending.Count -eq 0) { Pass 'source        no write cmdlet in this file targets the crawl scope manager''s registry keys' }
-    else { Fail 'source        a registry write to the crawl scope keys is back:'; foreach ($o in $offending) { Write-Host "          $o" } }
+    Assert-SelfTestEqual 'no write cmdlet in this file targets the crawl scope manager''s registry keys' '' ($offending -join '; ')
 
     # Every command this file calls must exist - as a function defined here, or as a command this
     # PowerShell knows. Added 2026-09-24 after -RebuildCatalog was found calling a function that no
@@ -963,8 +958,7 @@ function Invoke-SelfTest {
         if (Get-Command -Name $name -ErrorAction SilentlyContinue) { continue }
         $unknown += "$name (line $($cmd.Extent.StartLineNumber))"
     }
-    if ($unknown.Count -eq 0) { Pass ('source        every command this file calls exists ({0} functions defined here)' -f $defined.Count) }
-    else { Fail ('source        calls to commands that do not exist: ' + (($unknown | Select-Object -Unique) -join ', ')) }
+    Assert-SelfTestEqual "every command this file calls exists ($($defined.Count) functions defined here)" '' (@($unknown | Select-Object -Unique) -join ', ')
 
     # The exclusion's ORDER is a measured finding, not a style (banner, "THE EXCLUSION"): the rule,
     # then the wait for the indexer's own purge, and only then the policy and the restart. Pinned on
@@ -980,8 +974,7 @@ function Invoke-SelfTest {
             if ($wantedOrder -contains $name -and $seen -notcontains $name) { $seen += $name }
         }
     }
-    if (($seen -join ' > ') -eq ($wantedOrder -join ' > ')) { Pass ('source        the exclusion runs {0}' -f ($seen -join ' > ')) }
-    else { Fail ('source        the exclusion must run {0}; it runs {1}' -f ($wantedOrder -join ' > '), ($seen -join ' > ')) }
+    Assert-SelfTestEqual 'the exclusion runs the rule, the wait for the purge, the policy and the restart, in that order' $wantedOrder $seen
 
     # The verdict is judged on the service and the scope AS OF THE READING, not as of the start: the
     # reading loop must re-read both before it calls Get-Verdict (the stale-Stopped NO-INDEXER above).
@@ -993,16 +986,14 @@ function Invoke-SelfTest {
             if (@('Read-IndexState', 'Get-ScopeView', 'Get-WSearchState', 'Get-Verdict') -contains $name) { $loopOrder += $name }
         }
     }
-    if (($loopOrder -join ' > ') -eq 'Read-IndexState > Get-ScopeView > Get-WSearchState > Get-Verdict') { Pass 'source        each reading re-reads the scope and the service before the verdict' }
-    else { Fail ('source        the reading loop must run Read-IndexState > Get-ScopeView > Get-WSearchState > Get-Verdict; it runs {0}' -f ($loopOrder -join ' > ')) }
+    Assert-SelfTestEqual 'each reading re-reads the scope and the service before the verdict' @('Read-IndexState', 'Get-ScopeView', 'Get-WSearchState', 'Get-Verdict') $loopOrder
 
     # The interop, compiled by THIS PowerShell's compiler. Every interface's IID must be the one its
     # declaration cites; every method's vtable slot must be the one its line cites (":<header line>
     # slot <n>"). T1/SearchCrawlScopeInteropTests pins those citations to SearchAPI.h itself.
-    if (-not (Test-Path -LiteralPath $InteropPath)) {
-        Fail "interop       $InteropPath is not here - stage SearchCrawlScope.cs beside this script"
-    }
-    else {
+    $interopIsHere = Test-Path -LiteralPath $InteropPath
+    Assert-SelfTestTrue "SearchCrawlScope.cs is staged beside this script: $InteropPath" $interopIsHere
+    if ($interopIsHere) {
         try {
             Import-CrawlScopeInterop
             $lines = [IO.File]::ReadAllLines($InteropPath)
@@ -1051,16 +1042,12 @@ function Invoke-SelfTest {
             $how = 'metadata order from GetStartComSlot'
             if ($perMethodSlot) { $how = 'Marshal.GetComSlotForMethodInfo' }
             if ($interfaces.Count -ne 7) { $bad += "expected 7 interfaces in the interop, found $($interfaces.Count)" }
-            if ($bad.Count -eq 0) { Pass ("interop       compiled; {0} interfaces, {1} methods: every IID and every slot as cited ({2})" -f $interfaces.Count, $checked, $how) }
-            else { Fail 'interop       the compiled vtable does not match the citations:'; foreach ($b in $bad) { Write-Host "          $b" } }
+            Assert-SelfTestEqual ('the interop compiles, and every IID and slot of its {0} interfaces and {1} methods is the one cited ({2})' -f $interfaces.Count, $checked, $how) '' ($bad -join '; ')
         }
-        catch { Fail "interop       did not compile or could not be inspected: $($_.Exception.Message)" }
+        catch { Assert-SelfTestEqual 'the interop compiles and can be read' '' $_.Exception.Message }
     }
 
-    Write-Host ''
-    Write-Host ("SelfTest: {0} passed, {1} failed." -f $script:stPass, $script:stFail)
-    if ($script:stFail -gt 0) { exit 1 }
-    exit 0
+    exit (Complete-SelfTest)
 }
 
 # =============================================================================================

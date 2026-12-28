@@ -163,11 +163,10 @@
     needs it - and starts its first-run Outlook over COM from there. The index was intact after
     it, as above; the elevation of that Outlook itself was not read.
 
-    NOT EXERCISED ON A GUEST: -Verify -WithOutlook (the COM-started Outlook had already closed by
-    itself). Worth knowing before relying on it: it attaches with GetActiveObject, and an Outlook
-    started BY COM (-Embedding) is not in the Running Object Table - measured the same day on CP-05's
-    Outlook, MK_E_UNAVAILABLE - so against that kind of Outlook it would report an error, not a
-    verdict.
+    -Verify -WithOutlook was not exercised on a guest then: the COM-started Outlook had already closed by
+    itself. An Outlook started BY COM (-Embedding) is not in the Running Object Table - measured the same
+    day on CP-05's Outlook, MK_E_UNAVAILABLE - so since 2026-12-28 it attaches through the scripts' shared
+    Connect-RunningOutlook, which finds that one too, and every live run with -WithAddIn runs it.
 
     ============================================================================================
     WRITTEN 2026-09-24. WHAT HAD RUN BEFORE THE GUEST RUN WAS ON THE HOST, AND IT WAS THIS:
@@ -1478,12 +1477,13 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         return @($seen.Keys)
     }
     function Get-OutlookStartsIn($Ast, [string] $label) {
-        # What starts Outlook or attaches to one: a job, a COM object, GetActiveObject, the two jobs.
+        # What starts Outlook or attaches to one: a job, a COM object, the shared attach, GetActiveObject, the two jobs.
         $hits = @()
         foreach ($x in $Ast.FindAll({ param($y) $true }, $true)) {
             if ($x -is [System.Management.Automation.Language.CommandAst]) {
                 $cn = $x.GetCommandName()
                 if ($cn -eq 'Start-Job') { $hits += ('{0}: Start-Job' -f $label) }
+                elseif ($cn -eq 'Connect-RunningOutlook') { $hits += ('{0}: Connect-RunningOutlook' -f $label) }
                 elseif ($cn -eq 'New-Object' -and $x.Extent.Text.Contains('-ComObject')) { $hits += ('{0}: New-Object -ComObject' -f $label) }
             }
             elseif ($x -is [System.Management.Automation.Language.VariableExpressionAst] -and @('FirstRunJob', 'AttachJob') -contains $x.VariablePath.UserPath) {
@@ -1530,6 +1530,12 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'and the job compiles no token reader of its own' 0 @($jobAssign | ForEach-Object { $_.Right.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq 'Add-Type' }, $true) }).Count
     # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
     Assert-SelfTestEqual 'the token read works where the job runs it: handed as text, it reads this process as 0 or 1' $true (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID))
+    $attachAssign = @($selfAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$AttachJob' }, $true))
+    Assert-SelfTestEqual 'the verify''s job attaches through the shared Connect-RunningOutlook alone, which starts no Outlook when not asked to' '1|$AttachJob: Connect-RunningOutlook|False' ('{0}|{1}|{2}' -f $attachAssign.Count, ((@($attachAssign | ForEach-Object { Get-OutlookStartsIn $_.Right '$AttachJob' })) -join '; '), $attachAssign[0].Right.Extent.Text.Contains('StartWithNoWindow'))
+    if (-not (Test-OutlookInThisSession)) {
+        # ps51-native-stderr-ok: a script block made from Get-RunningOutlookAttachText's text, not a program
+        Assert-SelfTestTrue 'and the attach works where the job runs it: handed as text, it refuses here, where no Outlook runs' (([string](& ([scriptblock]::Create((Get-RunningOutlookAttachText) + '(Connect-RunningOutlook).Why')))).StartsWith('no OUTLOOK.EXE runs in this session'))
+    }
     Assert-SelfTestEqual 'the install phase does reach them - so the line above is not vacuous' $true ($installWrites.Count -gt 0)
     Assert-SelfTestEqual 'the install phase refuses a token that is not elevated before anything else' 'Assert-PhaseElevation -ForPhase $PhaseInstall' (Get-FirstCommandIn 'Invoke-InstallPhase')
     Assert-SelfTestEqual 'the first-run phase refuses an elevated one before anything else' 'Assert-PhaseElevation -ForPhase $PhaseFirstRun' (Get-FirstCommandIn 'Invoke-FirstRunPhase')
@@ -2121,14 +2127,20 @@ $FirstRunJob = {
     [pscustomobject]$r
 }
 
-# -Verify -WithOutlook: attach to an Outlook ALREADY RUNNING in this session and ask the same
-# two questions. Never starts one: GetActiveObject finds a running instance or throws.
+# -Verify -WithOutlook: attach to an Outlook ALREADY RUNNING in this session and ask the same two questions.
+# Through the attach the scripts share, Connect-RunningOutlook, which starts none and also finds one whose window
+# has never lost the focus; a job cannot see this script's functions, so it is handed their text.
 $AttachJob = {
-    param([string] $AddinName)
-    $r = [ordered]@{ Connect = $null; RestartNeeded = $null; AutomationAnswered = $false; Error = $null }
+    param([string] $AddinName, [string] $AttachText)
+    $r = [ordered]@{ Via = $null; Connect = $null; RestartNeeded = $null; AutomationAnswered = $false; Error = $null }
     $app = $null; $addins = $null; $addin = $null; $obj = $null
     try {
-        $app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
+        # ps51-native-stderr-ok: a script block made from Get-RunningOutlookAttachText's text, not a program
+        . ([scriptblock]::Create($AttachText))
+        $attach = Connect-RunningOutlook
+        if ($null -eq $attach.App) { throw $attach.Why }
+        $app = $attach.App
+        $r.Via = $attach.Via
         $addins = $app.COMAddIns
         $addin = $addins.Item($AddinName)
         $r.Connect = [bool]$addin.Connect
@@ -2179,15 +2191,18 @@ $ix = Get-InteractionFacts
 Say ("  index exclusion now: PreventIndexingOutlook={0} mapi rules=[{1}]  (read only; the add-in writes neither)" -f $ix.PreventIndexingOutlook, ($ix.MapiRules -join '; '))
 if ($WithOutlook) {
     Assert-Bitness $BitnessWhy
-    $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq [System.Diagnostics.Process]::GetCurrentProcess().SessionId })
-    if ($running.Count -eq 0) {
+    if (-not (Test-OutlookInThisSession)) {
         $facts.Notes += '-WithOutlook: no Outlook is running in this session, and a verify never starts one. The COM half was not checked.'
     }
+    elseif (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId -and (Get-ProcessElevation -ProcessId $_.Id) -ne (Get-ProcessElevation -ProcessId $PID) }).Count -gt 0) {
+        # COM would not hand over that Outlook, and asked for a new one it would start a second OUTLOOK.EXE.
+        $facts.ComProblems += '-WithOutlook: Outlook runs elevated and this session does not, or the other way round, and COM does not attach across that. Run this at the level Outlook runs at.'
+    }
     else {
-        $job = Start-Job -ScriptBlock $AttachJob -ArgumentList $AddinName
+        $job = Start-Job -ScriptBlock $AttachJob -ArgumentList $AddinName, (Get-RunningOutlookAttachText)
         if (Wait-Job -Job $job -Timeout 90) {
             $att = Receive-Job -Job $job
-            Say "  running Outlook: Connect=$($att.Connect), the add-in answered GetRestartNeeded() = $($att.RestartNeeded)"
+            Say "  running Outlook, attached to through $($att.Via): Connect=$($att.Connect), the add-in answered GetRestartNeeded() = $($att.RestartNeeded)"
             if ($att.Error) { $facts.ComProblems += "-WithOutlook: $($att.Error)" }
             elseif ($att.Connect -ne $true -or -not $att.AutomationAnswered) { $facts.ComProblems += 'the running Outlook does not have the add-in connected and answering.' }
         }

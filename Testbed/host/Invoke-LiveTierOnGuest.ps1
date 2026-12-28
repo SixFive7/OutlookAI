@@ -193,8 +193,9 @@
     holds - for the tests that drive the add-in itself (T2 LivePaneTests, Q168 (b)); every other test
     reads only the add-in's registry state, which any build writes the same. The add-in is built here by
     Publish-AddInPayload.ps1, with its Q81 guards, installed as the guest's default task, elevated, and
-    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. A frozen-clock
-    guest only. Adds about three minutes.
+    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. The Outlook the
+    suite then works in is asked whether that add-in is connected and answers. A frozen-clock guest only.
+    Adds about three minutes.
 
 .PARAMETER WithoutAddIn
     Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
@@ -3196,6 +3197,12 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw 'Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the tier profile - guest\start-outlook.log' }
             $outlookStart = Get-OutlookStartFacts $o $TierProfileName
             Say ((Format-OutlookStartLine $outlookStart) -replace '^outlook\s+', 'Outlook ')
+            if ($WithAddIn) {
+                # The Outlook the suite works in, asked itself: the tested add-in is connected in it and answers.
+                $o = Invoke-Guest 'addin-verify' "& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Verify -WithOutlook; exit `$LASTEXITCODE" 300
+                if ((Get-TaskExit $o) -ne 0 -or $o -notmatch 'running Outlook, attached to through \w+: Connect=True') { throw 'the tested commit''s add-in is not connected and answering in the Outlook the suite works in - guest\addin-verify.log' }
+                Say '  add-in    connected and answering in that Outlook'
+            }
         }
         else {
             Close-GuestSession
