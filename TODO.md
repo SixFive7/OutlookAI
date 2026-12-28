@@ -310,12 +310,6 @@
   with the refusals of question 260 (`stream/s4-search-refusals`). Done when a T1 test with another profile's store,
   under a name of its own, gets no hit from it.
 
-- [ ] **A search hit on an attachment whose file name holds a `/` is read wrong.** The index's address for an
-  attachment ends in `/at=<id>:<file name>`, and `MapiItemUrl.TryParse` looks only behind the last slash, so such a
-  hit is taken for a folder. Only mail from another system can carry such a name. How Windows writes the slash there
-  is not measured; taking everything after the `/at=` that follows the mail's id as the file name is right either way.
-  Done when `T1/AttachmentNameEncodingTests` holds names with `/`, `\`, `*` and `?`, and one that itself holds `/at=`.
-
 - [ ] **Bring the two rebuild documents, `Docs/live-tier-on-the-vm.md` and `Testbed/README.md`, up to date.** Who
   rebuilds a test machine from them today meets commands that end in a file nothing collects (sections 2.9, 2.10 and 3
   name the manifest `vm1.jsonl`, where only `corpus-<id>.jsonl` is copied off the guest), a checkpoint rule that no
