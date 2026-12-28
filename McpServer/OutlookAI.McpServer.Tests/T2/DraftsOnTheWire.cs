@@ -222,7 +222,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// </summary>
     public static string KnownFault(WireMail left)
     {
-        return "KNOWN FAULT, not held against this run (TODO.md, \"Three faults in drafts\", (3); question 223): update_draft on a reply"
+        return "KNOWN FAULT, not held against this run (TODO.md, \"Two faults in drafts\", (2); question 223): update_draft on a reply"
             + " to a plain-text mail writes over its signature, which is " + (left.TextHolds(SignatureWord) ? "there" : "MISSING") + " here";
     }
 

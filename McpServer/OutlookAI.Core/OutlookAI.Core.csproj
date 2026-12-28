@@ -37,7 +37,7 @@
       That hook must not be public - a public redirect is a setting anything could reach - and a
       private one reached by reflection would fail only at run time if it were renamed.
 
-      Core links no file of the add-in's any more: what the add-in and this server share, and
+      Core links no file of the add-in's any more (the one file it does link is the testbed's, below): what the add-in and this server share, and
       what the add-in runs alone, is Core's own source in AddIn/ (namespace OutlookAI.Core.AddIn,
       Q163 (a)), public because the add-in references Core (Q167 (a)). The one rule that came with
       opening Core up - a file linked into Core must not also be linked into the test project, or
@@ -54,6 +54,16 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>OutlookAI.AuditLogStress</_Parameter1>
     </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Windows Search's own state (question 260): the hand-declared interop the testbed's guest scripts compile
+      from source under Windows PowerShell 5.1. One file for both (Q154), so an IID or a vtable slot is right or
+      wrong in one place; T1/SearchCrawlScopeInteropTests pins every one against the Windows SDK's SearchAPI.h.
+      Core calls its readers only.
+    -->
+    <Compile Include="..\..\Testbed\guest\SearchCrawlScope.cs" Link="Interop\SearchCrawlScope.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">

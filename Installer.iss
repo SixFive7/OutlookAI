@@ -105,7 +105,8 @@ Source: "publish\*"; DestDir: "{app}"; Excludes: "\McpServer\OutlookAI.McpServer
 ; LICENSE becomes LICENSE.txt there, so that it opens with a double-click. Both are tracked at the
 ; repository's root beside this script, so the testbed build of the same script finds them too.
 ; Testbed/host/Publish-AddInPayload.ps1, which builds the release's installer and the testbed's,
-; refuses a program file in the payload that THIRD-PARTY-NOTICES.txt does not name. It also copies
+; refuses a program file in the payload that THIRD-PARTY-NOTICES.txt does not name, or names with
+; another version than the payload carries. It also copies
 ; the notices of other people's code that the packages carry, as they ship them, from the package
 ; cache into publish\package-notices, which the publish\* line above installs.
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion

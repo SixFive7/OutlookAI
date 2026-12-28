@@ -120,6 +120,8 @@ public sealed class StoreWalkPinTests
     [Theory]
     [InlineData("foreach (StoreSlot slot in StoreWalker.Walk(stores))")]
     [InlineData("foreach (StoreSlot slot in StoreWalker.Walk((object)stores))")]
+    [InlineData("return StoreWalker.Count(stores);")]
+    [InlineData("object? there = StoreWalker.Open(stores, position.Value);")]
     [InlineData("using HeldStores held = HoldStoreEntries(stores);")]
     [InlineData("store = FindStore(stores, storeDisplayName);")]
     [InlineData("return OutlookAutomation.FindStore((object)stores, storeDisplayName);")]
@@ -141,7 +143,8 @@ public sealed class StoreWalkPinTests
             @"\b(?:object|dynamic)\??\s+" + v + @"\s*=\s*null\s*;",
             @"\b(?:object|dynamic)?\??\s*" + v + @"\s*=\s*(?:\(\s*(?:object|dynamic)\s*\)\s*)?" + StoresRead + @"\s*;",
             @"\bRelease\(\s*" + v + @"\s*\)",
-            @"\bStoreWalker\.Walk\(\s*(?:\(object\)\s*)?" + v + @"!?\s*\)",
+            @"\bStoreWalker\.(?:Walk|Count)\(\s*(?:\(object\)\s*)?" + v + @"!?\s*\)",
+            @"\bStoreWalker\.Open\(\s*" + v + @"\s*,",
             @"\bHoldStoreEntries\(\s*(?:object\s+)?" + v + @"\s*\)",
             @"\bFindStore\(\s*(?:\(object\)\s*|object\s+|dynamic\s+)?" + v + @"!?\s*,",
             @"\bwork\(\s*ns!?,\s*" + v + @"!?,\s*checkpoint\s*\)",
