@@ -27,7 +27,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
-public sealed partial class LiveDraftOnTheWireTests
+public sealed class LiveDraftOnTheWireTests
 {
     private const string Common = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
     private const string Tag = "http://schemas.microsoft.com/mapi/proptag/0x";
@@ -652,7 +652,6 @@ public sealed partial class LiveDraftOnTheWireTests
 
         int shows = _windows?.Shows ?? 0;
         int foreground = _windows?.ForegroundToOutlook ?? 0;
-        long mark = _person?.TakeForeground() == true ? _person.Mark() : 0;
         DraftOutcome made = _wire!.Make(
             Service, kind, source, IsRevised(how) ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null,
             IsSigned(how) && how != SignedLater, how == ByDefault);
@@ -712,7 +711,7 @@ public sealed partial class LiveDraftOnTheWireTests
             .Set("promoted", promoted).Set("windowShows", shows).Set("foregroundToOutlook", foreground);
         return (
             entryId,
-            (promoted ? "promoted" : "direct") + ", windows shown " + shows + ", foreground taken " + foreground + Away(mark),
+            (promoted ? "promoted" : "direct") + ", windows shown " + shows + ", foreground taken " + foreground,
             unlike.Count == 0 ? null : string.Join("; ", unlike));
     }
 
