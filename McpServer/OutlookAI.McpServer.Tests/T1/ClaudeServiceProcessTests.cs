@@ -123,6 +123,26 @@ public sealed class ClaudeServiceProcessTests
             file => SourceText.CodeOnly(File.ReadAllText(file)).Contains("async void ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Two main windows can each have a reply open, and the active one is not always the one the pane stands in: a pane
+    /// reads and writes the mail of its own window, and a reply's events reach the pane of the window they came from.
+    /// Until 2026-12-28 both asked for the active window. Not driven in Outlook: no live test opens a second main window.
+    /// </summary>
+    [Fact]
+    public void APaneIsForTheReplyOfItsOwnWindow_NeverOfTheActiveOne()
+    {
+        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        Assert.DoesNotContain("ActiveExplorer(", pane, StringComparison.Ordinal);
+        Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponse;", pane, StringComparison.Ordinal);
+        Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;", pane, StringComparison.Ordinal);
+
+        // The one left is at Outlook's start, which begins to listen to the window that is there.
+        string addIn = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        Assert.Equal(1, Occurrences(addIn, "ActiveExplorer("));
+        Assert.Contains("_opened = item => addIn.Explorer_InlineResponse(explorer, item);", addIn, StringComparison.Ordinal);
+        Assert.Contains("_closed = () => addIn.Explorer_InlineResponseClose(explorer);", addIn, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NoProcessIsStartedAhead_ByARequest_ByTheSettings_OrAsOutlookStarts()
     {

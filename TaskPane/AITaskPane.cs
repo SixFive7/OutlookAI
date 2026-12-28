@@ -33,8 +33,13 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private const int AnswerExcerptChars = 60;
 
-        private readonly bool _isInlineResponse;
+        /// <summary>
+        /// The window the pane stands in: a mail's own, or the main window whose reading pane holds the reply. The mail is
+        /// always read from it, never from the active window, which can be another one with a mail of its own. The pane
+        /// lets go of an Inspector; an Explorer is the add-in's to release.
+        /// </summary>
         private Outlook.Inspector _owningInspector;
+        private Outlook.Explorer _owningExplorer;
         private readonly System.Windows.Forms.Timer _versionTimer;
 
         /// <summary>Ends the request that runs, or null while none does. Only the UI thread sets it.</summary>
@@ -124,10 +129,10 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool _checkInFlight;
 
-        public AITaskPane(bool isInlineResponse = false, Outlook.Inspector inspector = null)
+        public AITaskPane(Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
-            _isInlineResponse = isInlineResponse;
             _owningInspector = inspector;
+            _owningExplorer = explorer;
             InitializeComponent();
             // Order matters twice over: the quick buttons ask _toolTip for their tip as they are
             // built, so SetupTooltips comes first, and ApplyTheme has to see the buttons that
@@ -828,19 +833,7 @@ namespace OutlookAI.TaskPane
             try
             {
                 if (_disposed) return null;
-                if (!_isInlineResponse)
-                    return _owningInspector?.CurrentItem;
-
-                var explorer = Globals.ThisAddIn.Application.ActiveExplorer();
-                if (explorer == null) return null;
-                try
-                {
-                    return ((dynamic)explorer).ActiveInlineResponse;
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(explorer);
-                }
+                return _owningExplorer == null ? _owningInspector?.CurrentItem : ((dynamic)_owningExplorer).ActiveInlineResponse;
             }
             catch (COMException)
             {
@@ -1396,19 +1389,7 @@ namespace OutlookAI.TaskPane
             try
             {
                 if (_disposed) return null;
-                if (!_isInlineResponse)
-                    return _owningInspector?.WordEditor;
-
-                var explorer = Globals.ThisAddIn.Application.ActiveExplorer();
-                if (explorer == null) return null;
-                try
-                {
-                    return ((dynamic)explorer).ActiveInlineResponseWordEditor;
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(explorer);
-                }
+                return _owningExplorer == null ? _owningInspector?.WordEditor : ((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;
             }
             catch (COMException)
             {
@@ -1667,6 +1648,7 @@ namespace OutlookAI.TaskPane
             _quickButtonFont = null;
             var inspector = _owningInspector;
             _owningInspector = null;
+            _owningExplorer = null;
             ThisAddIn.ReleaseCom(inspector);
         }
     }
