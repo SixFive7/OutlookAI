@@ -180,6 +180,31 @@ public sealed class LiveSearchWordsTests
         Assert.True(most >= 8, "the index refuses a query of " + most + " words");
     }
 
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "GeneratedPopulation")]
+    [Trait("Writes", "Nothing")]
+    public void ReadingWhatASearchLooksIn_CostsLittlePerNewMail()
+    {
+        // The new-mail check runs with every search and reads names, addresses and attachment names of each mail
+        // beside its body. Timed over far more mail than a search meets: everything the hub's four folders hold.
+        (int Items, long Ms) Sweep(bool everything)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
+                new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), MailService.SweepPerFolderCap, includeBodies: everything, onlyStoreDisplayName: Hub);
+            return (sweep.Items.Count, clock.ElapsedMilliseconds);
+        }
+
+        Sweep(everything: true);
+        (int items, long bare) = Sweep(everything: false);
+        (int read, long whole) = Sweep(everything: true);
+        double perMail = (whole - bare) / (double)Math.Max(1, read);
+        _output.WriteLine($"{read} mail(s): {bare} ms without body and fields, {whole} ms with them, {perMail:F1} ms a mail more");
+        Assert.Equal(items, read);
+        Assert.True(perMail < 50, $"the body and the fields of one mail take {perMail:F1} ms");
+    }
+
     private void Filter(ComMailBrief item, string subject, string text, bool expected, List<string> problems, bool from)
     {
         SearchWords words = SearchWords.Parse(text, from ? "from" : "to")!;
