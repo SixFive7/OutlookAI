@@ -432,9 +432,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Every item the index holds of one folder.</summary>
-        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath)
+        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, DateTime? receivedFromUtc = null)
         {
-            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds);
+            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds, receivedFromUtc);
         }
 
         /// <summary>A folder's path as the index writes it: below the name of the place its mail is filed under.</summary>

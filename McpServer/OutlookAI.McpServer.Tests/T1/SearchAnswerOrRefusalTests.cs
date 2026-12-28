@@ -1123,9 +1123,11 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(("newMailNotRead", "Inbox", 20), (refused.Refusal.Reason, refused.Refusal.Folder, refused.Refusal.AskAgainInSeconds));
         Assert.Contains("1 mail in 'Inbox' of 'alice@example.com' is not in the index yet", refused.Message, StringComparison.Ordinal);
 
-        // Once the index holds it, the index has searched the whole of it.
+        // Once the index holds it, the index has searched the whole of it, also while it does not hold another yet.
         world.Index(inbox, cut);
         using MailService later = world.Service();
+        Assert.Empty(later.Search(Request()).Hits);
+        world.Put(inbox, "a mail of this second");
         Assert.Empty(later.Search(Request()).Hits);
 
         // Cut and matching as far as it was read: a hit like any other.
@@ -1286,6 +1288,28 @@ public sealed class SearchAnswerOrRefusalTests
 
         // A search without words is not about any text.
         Assert.Null(service.Search(new SearchRequest { AfterUtc = Noon.AddDays(-1) }).Advice);
+    }
+
+    [Fact]
+    public void EqualNumbers_DoNotSayThatTheIndexHasReadTheMailThatJustCameIn()
+    {
+        // One mail was deleted and another came in, and Windows Search knows of neither.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail gone = world.Leftover(inbox, "a mail that was deleted just now", Noon.AddDays(-3));
+        Mail document = world.Put(inbox, "a mail with a document", attachments: true);
+        using MailService service = world.Service();
+        Assert.StartsWith("The text inside the attachments of 1 mail that came in just now", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+
+        Mail alsoGone = world.Leftover(inbox, "another that was deleted", Noon.AddDays(-4));
+        Mail cut = world.Put(inbox, "a very long newsletter", cut: true);
+        Assert.Equal(("newMailNotRead", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+
+        // Then it takes in all four.
+        inbox.InIndex.Remove(gone);
+        inbox.InIndex.Remove(alsoGone);
+        world.Index(inbox, document);
+        world.Index(inbox, cut);
+        Assert.Null(service.Search(Request()).Advice);
     }
 
     [Fact]

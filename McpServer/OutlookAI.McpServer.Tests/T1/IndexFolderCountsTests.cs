@@ -61,6 +61,10 @@ public sealed class IndexFolderCountsTests
         Assert.Contains("System.ItemFolderPathDisplay='/a/O''Brien'", sql, StringComparison.Ordinal);
         Assert.Contains("System.Message.MessageClass IS NOT NULL", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("TOP", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("DateReceived >=", sql, StringComparison.Ordinal);
+        Assert.EndsWith(
+            " IS NOT NULL AND System.Message.DateReceived >= '2026/07/01 12:00:00'",
+            WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc)), StringComparison.Ordinal);
     }
 
     [Fact]
