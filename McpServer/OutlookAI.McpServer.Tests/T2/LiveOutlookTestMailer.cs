@@ -1170,9 +1170,6 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
-    /// <summary>PR_STORE_RECORD_KEY: the mailbox or data file a store entry is.</summary>
-    private const string StoreRecordKeyTag = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";
-
     /// <summary>A binary MAPI property of a store, in upper-case hex, or null when it cannot be read.</summary>
     private static string? ReadHexProperty(dynamic store, string tag)
     {

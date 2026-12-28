@@ -20,6 +20,9 @@ public static partial class LiveOutlookTestMailer
 
     private const int DeletedItemsFolderId = ConfirmedLeftover.DeletedItemsFolderId;
 
+    /// <summary>PR_STORE_RECORD_KEY: the mailbox or data file a store entry is.</summary>
+    private const string StoreRecordKeyTag = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";
+
     private const string ContainerClassTag = "http://schemas.microsoft.com/mapi/proptag/0x3613001F";
 
     private const string HiddenFolderTag = "http://schemas.microsoft.com/mapi/proptag/0x10F4000B";
