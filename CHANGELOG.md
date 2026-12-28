@@ -64,7 +64,7 @@ published under the MIT License and stay under it.
   `cannotJudge`, with the reason: a mailbox kept on this PC only in part or not at all, one that is not
   connected, one that Windows Search leaves out, or a count that failed, with what it answered.
   Windows Search calls itself idle until Outlook has told it of a change, so a difference is final
-  only once it has stood still for 20 seconds; until then the answer says when to ask again. No mail
+  only once it has stood still for 40 seconds; until then the answer says when to ask again. No mail
   is opened for it: the index counts every folder in one query and Outlook reads each folder's own
   count. This is the first part of the maintainer's decision 260 of 2026-12-26, that a search either
   works or says that it does not. It only reports: searches answer as before, and `status` does not

@@ -225,11 +225,16 @@ namespace OutlookAI.Core.IndexSearch
     public sealed class IndexSearchService
     {
         private readonly IIndexClient _client;
+        private readonly IIndexClient _countingClient;
 
-        /// <summary>Creates a service over an explicit client (tests inject fakes here).</summary>
-        public IndexSearchService(IIndexClient client)
+        /// <summary>
+        /// Creates a service over an explicit client (tests inject fakes here). <paramref name="countingClient"/> runs
+        /// the statement that counts per folder, and is the same client when it is null.
+        /// </summary>
+        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
+            _countingClient = countingClient ?? client;
         }
 
         /// <summary>Provider that serves this service's queries.</summary>
@@ -237,11 +242,12 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Creates a service on the auto-selected provider (OleDb primary, ADODB COM
-        /// fallback); <paramref name="providerReport"/> records the choice.
+        /// fallback); <paramref name="providerReport"/> records the choice. The count per folder always
+        /// goes through ADODB, the one of the two that can read it (<see cref="AdodbIndexClient"/>).
         /// </summary>
         public static IndexSearchService CreateDefault(out string providerReport)
         {
-            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport));
+            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport), new AdodbIndexClient());
         }
 
         /// <summary>
@@ -473,7 +479,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
+                _countingClient.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
             cut = rows.Count > maxFolders;
             List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)

@@ -142,6 +142,21 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    public void OnlyTheCountPerFolder_GoesThroughTheCountingClient()
+    {
+        // System.Data.OleDb cannot read a GROUP ON answer, so production counts through ADODB and asks the rest as before.
+        CountingClient counting = new(new() { [User] = new (string?, long)[] { ("/a/Inbox", 3) } });
+        CountingClient others = new(new() { [User + "a($1)"] = Array.Empty<(string?, long)>() });
+        IndexSearchService index = new(others, counting);
+
+        Assert.Equal(3, Assert.Single(index.CountItemsPerFolder(User, 10, out _)).Items);
+        Assert.Empty(index.ReadFolderRows(User + "a($1)", "/a/Inbox"));
+
+        Assert.StartsWith("GROUP ON", Assert.Single(counting.Statements), StringComparison.Ordinal);
+        Assert.StartsWith("SELECT", Assert.Single(others.Statements), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnAnswerWithoutACount_IsRefused()
     {
         StubIndexClient client = new(Array.Empty<string>(), new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc))

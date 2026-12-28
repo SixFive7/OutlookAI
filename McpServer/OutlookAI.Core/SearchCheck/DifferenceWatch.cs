@@ -18,7 +18,7 @@ namespace OutlookAI.Core.SearchCheck
         /// Windows Search starting on it, doubled (Docs/magic-numbers.md). Too long only keeps saying "not yet"; too
         /// short would call a mail unreadable that is on its way in.
         /// </summary>
-        public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(20);
+        public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(40);
 
         private readonly object _lock = new object();
         private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);

@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>TEMPORARY (stream S2, question 260): what the count statement throws, and what the two folder walks cost.</summary>
+/// <summary>TEMPORARY (stream S2, question 260): whether ADODB keeps a time limit, and what the two folder walks cost.</summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
 public sealed class LiveSearchCheckProbe
@@ -28,21 +28,26 @@ public sealed class LiveSearchCheckProbe
     [Trait("Writes", "Nothing")]
     public void Probe()
     {
-        string sql = WsSqlBuilder.BuildFolderCounts(IndexSearchService.CurrentUserMapiRoot());
-        foreach (IIndexClient client in new IIndexClient[] { new OleDbIndexClient(), new AdodbIndexClient() })
+        string counting = WsSqlBuilder.BuildFolderCounts(IndexSearchService.CurrentUserMapiRoot());
+        string slow = "SELECT System.ItemUrl, System.Subject FROM SystemIndex WHERE SCOPE='" + IndexSearchService.CurrentUserMapiRoot() + "' ORDER BY System.Subject, System.ItemUrl";
+        foreach ((string what, IIndexClient client, string sql, int rows, int seconds) in new (string, IIndexClient, string, int, int)[]
         {
-            for (int i = 0; i < 6; i++)
+            ("count", new AdodbIndexClient(), counting, MailService.FolderWalkAbsoluteCap, 4),
+            ("count", new AdodbIndexClient(), counting, MailService.FolderWalkAbsoluteCap, 4),
+            ("slow, 60 s", new AdodbIndexClient(), slow, 1, 60),
+            ("slow, 1 s", new AdodbIndexClient(), slow, 1, 1),
+            ("slow, 1 s", new OleDbIndexClient(), slow, 1, 1),
+            ("slow, 60 s", new OleDbIndexClient(), slow, 1, 60),
+        })
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            try
             {
-                Stopwatch clock = Stopwatch.StartNew();
-                try
-                {
-                    var rows = client.ExecuteRows(sql, MailService.FolderWalkAbsoluteCap, 60);
-                    _output.WriteLine($"{client.Provider} #{i}: {rows.Count} folders, {rows.Sum(r => Convert.ToInt64(r[WsSqlBuilder.FolderCountColumn]))} items, {clock.ElapsedMilliseconds} ms");
-                }
-                catch (Exception ex)
-                {
-                    _output.WriteLine($"{client.Provider} #{i}: {clock.ElapsedMilliseconds} ms {ex}");
-                }
+                _output.WriteLine($"{client.Provider} {what}: {client.ExecuteRows(sql, rows, seconds).Count} rows, {clock.ElapsedMilliseconds} ms");
+            }
+            catch (Exception ex)
+            {
+                _output.WriteLine($"{client.Provider} {what}: {clock.ElapsedMilliseconds} ms {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message}");
             }
         }
 
