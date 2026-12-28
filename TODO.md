@@ -49,13 +49,6 @@
   VM's own Outlook showed an empty Outbox, so read there where the mail is visible, in the cached and in the online
   entry of the mailbox. Done when a run on that VM has removed both through the tested sweep and says so.
 
-- [ ] **The build refuses a notices list that names another version of a package than it carries.**
-  `Get-UnnoticedPayloadFiles` in `Testbed/host/Publish-AddInPayload.ps1` compares a file's place with
-  `THIRD-PARTY-NOTICES.txt` and not its version, so a new version of ModelContextProtocol or a Microsoft.Extensions
-  package builds with the old one still in the list. The same script already reads which package and version provides
-  each file (`Get-ProvidingPackages`). Done when a list line with another version stops the build with the file and
-  both versions named, and the script's self-test shows that.
-
 - [ ] **What `send` does with a draft that lies in Deleted Items: the maintainer decides.** Today it sends one: it
   asks only whether the item was sent already (`ReadsSentOrSubmitted`), never which folder holds it, so a draft that
   `discard_draft` or a person threw away still goes out, and that cannot be undone. Advised: refuse it on the preview
@@ -166,15 +159,6 @@
   `Tools/Checks`: `measurement-gate.ps1`, `check-measurement-privacy.ps1`. After: `stream/faster-runs`, which has two
   of these files open. Held by: every self-test on the build VM, `check-powershell-51.ps1` check 4, and the add-in's
   install and verify on a guest.
-
-- [ ] **One copy of code, piece G: self-test helpers out of the scripts that travel alone (Q154).** Six scripts that
-  reach a test machine without the shared file carry about 500 equal lines that only their `-SelfTest` uses, and that
-  runs on the build VM, in a whole checkout. Load `ScriptHelpers.ps1` inside `Invoke-SelfTest`, as
-  `check-personal-data.ps1` does; the guards they use on the test machine stay copied. Read first what
-  `check-testbed-references.ps1` asks of a script that loads the shared file.
-  Files, in `Testbed/guest`: `Install-MailSink.ps1`, `Invoke-BuildVmRun.ps1`, `Set-GuestClockHold.ps1`,
-  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`. After: piece F. Held by:
-  the six self-tests on the build VM, `check-powershell-51.ps1` check 4 and `check-testbed-references.ps1`.
 
 - [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: `TryDeleteArtifact`
   (`T2/LivePaneTests`, `T2/LiveSignatureTests`); the search for a seed mail (`T3/MoveArchiveLiveMcpToolTests`,
