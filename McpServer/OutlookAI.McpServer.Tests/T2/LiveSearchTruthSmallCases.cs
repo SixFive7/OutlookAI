@@ -274,9 +274,6 @@ public sealed partial class LiveSearchTruthMeasurementTests
         string address = First("System.Message.FromAddress", a => a.Contains('@', StringComparison.Ordinal));
         string file = First("System.Message.AttachmentNames", f => f.Contains('.', StringComparison.Ordinal));
         Say("Q5 the large mailbox: a number " + number + ", an address " + address + ", a file " + (file.Length == 0 ? "(none)" : file));
-        string page = WsSqlBuilder.Build(new IndexQuery { Scope = scope, Top = 26 });
-        int order = page.IndexOf(" ORDER BY ", StringComparison.Ordinal);
-        int where = page.IndexOf(" WHERE ", StringComparison.Ordinal) + " WHERE ".Length;
         foreach (string query in new[] { "invoice", "invoice firewall", "invoice firewall outage", "inv", "i", number, address, file.Length == 0 ? "notes.txt" : file, "zebrafinch" }.Where(q => q.Length > 0))
         {
             string[] words = query.Split(' ');
@@ -288,20 +285,107 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 ("Outlook's 17 named properties, word beginnings", "WITH (" + BoxProperties + ") AS #G0 ", SearchBoxRule.Condition(query, "#G0")),
             })
             {
-                string sql = page[..where] + group + page[where..order] + " AND " + condition + page[order..];
-                var times = new List<double>();
-                string outcome = string.Empty;
-                for (int round = 0; round < 7; round++)
-                {
-                    var clock = Stopwatch.StartNew();
-                    outcome = Timed(sql);
-                    times.Add(clock.Elapsed.TotalMilliseconds);
-                }
-
-                List<double> sorted = times.Skip(1).Order().ToList();
-                Say("Q5 cost [" + query + "] " + name + ": first " + times[0].ToString("0", CultureInfo.InvariantCulture) + " ms, then middle " + sorted[sorted.Count / 2].ToString("0", CultureInfo.InvariantCulture)
-                    + " and slowest " + sorted[^1].ToString("0", CultureInfo.InvariantCulture) + " ms; " + outcome[..Math.Min(outcome.Length, 160)]);
+                Say("Q5 cost [" + query + "] " + name + ": " + Cost(scope, group, condition));
             }
+        }
+    }
+
+    /// <summary>What a page of results of the product's own statement takes with <paramref name="condition"/> for the words: seven times, the first told apart.</summary>
+    private static string Cost(string scope, string group, string condition)
+    {
+        string page = WsSqlBuilder.Build(new IndexQuery { Scope = scope, Top = 26 });
+        int order = page.IndexOf(" ORDER BY ", StringComparison.Ordinal);
+        int where = page.IndexOf(" WHERE ", StringComparison.Ordinal) + " WHERE ".Length;
+        string sql = page[..where] + group + page[where..order] + " AND " + condition + page[order..];
+        var times = new List<double>();
+        string outcome = string.Empty;
+        for (int round = 0; round < 7; round++)
+        {
+            var clock = Stopwatch.StartNew();
+            outcome = Timed(sql);
+            times.Add(clock.Elapsed.TotalMilliseconds);
+        }
+
+        List<double> sorted = times.Skip(1).Order().ToList();
+        return "first " + times[0].ToString("0", CultureInfo.InvariantCulture) + " ms, then middle " + sorted[sorted.Count / 2].ToString("0", CultureInfo.InvariantCulture)
+            + " and slowest " + sorted[^1].ToString("0", CultureInfo.InvariantCulture) + " ms; " + outcome[..Math.Min(outcome.Length, 160)];
+    }
+
+    /// <summary>
+    /// Whether the other forms of a word - invoices for invoice, facturen for factuur - are found: one mail a form, each
+    /// form typed into Outlook's box with an English and a Dutch keyboard, and asked with and without FORMSOF in each
+    /// language number; then what FORMSOF, and asking a word in two languages at once, cost on the large mailbox.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void QF_OtherFormsOfAWord()
+    {
+        ReportMachine();
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
+        string[] forms = { "invoice", "invoices", "mouse", "mice", "send", "sent", "factuur", "facturen", "huis", "huizen", "betalen", "betaalt" };
+        string[] numbers = { string.Empty, ", 1033", ", 1043" };
+        string Named(string number) => number.Length == 0 ? "no number" : number[2..];
+        string Beginning(string word) => "\"" + word + "*\"";
+        string OrForms(string word) => Beginning(word) + " OR FORMSOF(INFLECTIONAL,\"" + word + "\")";
+        try
+        {
+            List<WireMail> mails = forms.Select(f => new WireMail(f, LiveOutlookTestMailer.TaggedSubject(_marker, "form" + f)) { Text = "here " + f + " stands alone" }).ToList();
+            Submit(mails);
+            WaitForSubjects(scope, mails.Count, TimeSpan.FromMinutes(6));
+            Thread.Sleep(5_000);
+            Dictionary<string, string> labels = LabelsByUrl(scope, mails);
+            Say("QF mails indexed " + labels.Count + " of " + mails.Count + "; " + OutlookKeyboard.Numbers());
+            IntPtr before = OutlookKeyboard.Current();
+            try
+            {
+                foreach ((string language, string layout) in new[] { ("English", "00000409"), ("Dutch", "00000413") })
+                {
+                    Phase("the other forms, keyboard " + language, () =>
+                    {
+                        Say("QF keyboard " + language + ": " + OutlookKeyboard.Switch(OutlookKeyboard.Load(layout)));
+                        foreach (string typed in forms)
+                        {
+                            BoxReading box = OutlookAsks.Box(Hub, typed, 0, settleMs: 1500);
+                            HashSet<string> shown = box.Subjects.Select(s => LabelOf(s, mails)).ToHashSet(StringComparer.Ordinal);
+                            Say("QF " + language + " [" + typed + "] box: " + List(shown) + " " + box.Error);
+                            foreach (IGrouping<string, string> same in new[] { ("beginning", Beginning(typed)), ("beginning or FORMSOF", OrForms(typed)) }
+                                .SelectMany(way => numbers.Select(n => (Way: way.Item1 + " with " + Named(n), Sql: InGroup(scope, "CONTAINS(#G0, '" + way.Item2 + "'" + n + ")"))))
+                                .GroupBy(ask => Answer(ask.Sql, shown, labels), ask => ask.Way))
+                            {
+                                Say("QF " + language + " [" + typed + "]   " + same.Key + " | " + string.Join(", ", same));
+                            }
+                        }
+                    });
+                }
+            }
+            finally
+            {
+                Say("QF keyboard as it was: " + OutlookKeyboard.Switch(before));
+            }
+
+            Phase("what it costs", () =>
+            {
+                string large = LiveIndexScopes.Find(index, LargeStore)?.StorePrefix ?? scope;
+                string group = "WITH (" + BoxProperties + ") AS #G0 ";
+                string Ask(string words, string number) => "CONTAINS(#G0, '" + words + "'" + number + ")";
+                foreach (string word in new[] { "invoice", "report", "2026", "3.5" })
+                {
+                    foreach (string number in numbers)
+                    {
+                        Say("QF cost [" + word + "] beginning with " + Named(number) + ": " + Cost(large, group, Ask(Beginning(word), number)));
+                        Say("QF cost [" + word + "] beginning or FORMSOF with " + Named(number) + ": " + Cost(large, group, Ask(OrForms(word), number)));
+                    }
+
+                    Say("QF cost [" + word + "] beginning or FORMSOF with 1033, or the same with no number: " + Cost(large, group, "(" + Ask(OrForms(word), ", 1033") + " OR " + Ask(OrForms(word), string.Empty) + ")"));
+                }
+            });
+        }
+        finally
+        {
+            Sweep();
         }
     }
 
