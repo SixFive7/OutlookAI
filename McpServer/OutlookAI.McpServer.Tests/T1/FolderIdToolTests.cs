@@ -558,7 +558,7 @@ public sealed class FolderIdToolTests
         Assert.StartsWith("search no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
         Assert.Contains("the full scan was removed", refusal, StringComparison.Ordinal);
         Assert.Contains("Nothing was searched", refusal, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refusal, StringComparison.Ordinal);
+        Assert.Contains("Search again without '" + argument + "'", refusal, StringComparison.Ordinal);
     }
 
     [Fact]

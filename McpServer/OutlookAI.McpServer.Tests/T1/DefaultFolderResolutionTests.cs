@@ -156,9 +156,9 @@ public sealed class DefaultFolderResolutionTests
         // the folder set the sweep set out to cover. Nothing may vanish from the arithmetic,
         // and an absent folder may not be booked as a failure.
         SweepAccounting tally = SweepDefaultFolders(
-            Answer.Resolved(), Answer.Failed(), Answer.Absent(), Answer.Absent());
+            Answer.Resolved(), Answer.Failed(), Answer.Absent(), Answer.Absent(), Answer.Resolved(), Answer.Resolved());
 
-        Assert.Equal(1, tally.Swept);
+        Assert.Equal(3, tally.Swept);
         Assert.Equal(1, tally.Skipped);
         Assert.Equal(2, tally.Absent);
         Assert.Equal(
