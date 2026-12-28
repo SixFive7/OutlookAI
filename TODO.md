@@ -1602,12 +1602,9 @@
     (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
     Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
     how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
-    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
-    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
-    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
-    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
-    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
-    1 MB; that a server that ends lets a change finish.
+    (e) On health and the server's end: what `outlook_health` says of the sessions and the hidden window, and its other
+    blocks; a third way for Outlook to be stuck; that the start log is cut at 1 MB; that a server that ends lets a change
+    finish.
   - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
     deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
