@@ -240,7 +240,8 @@ public static class LiveArtifactSweep
     /// AGENTS.md's rule 7, nothing killed) and swept again: after the crashes of 2026-12-16 only a new Outlook listed
     /// every item again, and an item nobody had an EntryID for is found by the folders' sweep alone. With no such end the
     /// sweep runs only when <paramref name="sweepRegardless"/> - at the run's last collection, so that every run, a
-    /// narrowed one too, ends with both halves of the proof. Throws every refusal together at the end.
+    /// narrowed one too, ends with both halves of the proof - but for the one run that puts mails there for the next to
+    /// read (<see cref="LiveKeptItems"/>). Throws every refusal together at the end.
     /// </summary>
     /// <param name="settings">The run's settings.</param>
     /// <param name="collectionName">The collection that ended, for the lines.</param>
@@ -263,6 +264,13 @@ public static class LiveArtifactSweep
         IReadOnlyList<OutlookEnd> ends = LiveOutlookCrashWatch.TakeUnexpectedEnds();
         if (ends.Count == 0 && !sweepRegardless)
         {
+            return;
+        }
+
+        if (ends.Count == 0 && LiveKeptItems.Why is string why)
+        {
+            // A run that puts mails there for the next one to read; an unexpected end of Outlook sweeps them all the same.
+            output(LiveKeptItems.Line(LiveRunMarker.Current, why));
             return;
         }
 

@@ -476,6 +476,20 @@ published under the MIT License and stay under it.
   on 2026-12-28: the file left was the new one, and a check of 10 folders in 450 ms, given 225 ms,
   covered 6 and said so.
 
+- ✅ **Live tests can read and answer mail in a mailbox that is not one of the user's own accounts.**
+  What Outlook itself does in a shared or delegate mailbox - which signature it puts in a reply, and as whom it
+  sends - decides what OutlookAI has to do there, and no test machine had such a mailbox. The Exchange test
+  machine's real mailbox may open its test account's, so a second Outlook profile with only the real mailbox's
+  account shows the test account's mailbox as somebody else's (Q109). Two runs of the live runner use that. The
+  first, `-SharedMailboxSeeds`, puts eight tagged mails in the test account and leaves them for the second. The
+  second, `-SharedMailboxName`, makes the second profile, signs the real mailbox in on it, sets that account's two
+  default signatures, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
+  in a new mail, a reply and a forward there, also when a signature is picked by hand. Nothing is written in either
+  mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
+  the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
+  mails by the first run's marker, and the runner refuses an ordinary run while the machine stands on the second
+  profile. The steps are in `Docs/live-tier-on-the-vm.md`, section 4.21.
+
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
   a picture, and two drafts that `update_draft` rewrote, are made and sent by OutlookAI to the test

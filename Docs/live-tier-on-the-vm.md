@@ -7204,6 +7204,54 @@ window and no key went into a draft (6 of 6). With the page the hidden compose w
 **Not measured:** an Exchange account; the thrown-away mail and the typing on Office LTSC 2021; and what an edit that changes no text (a picture alone) looks like to the
 product's own look at the draft, which cannot see one.
 
+### 4.21 A mailbox that is not one of the user's own accounts - `OutlookAI-Exchange` (Q109, Q160, Q203 (d))
+
+**Why this section exists.** What Outlook does in a shared or delegate mailbox - which signature it puts in a reply
+there, and as whom - decides what OutlookAI has to do, and nobody had seen it on a test machine: the shared test mailbox
+asked for on 2026-10-03 never came. It is not needed. The Exchange VM's real mailbox has Full Access to its test
+account's mailbox, so in a second Outlook profile that holds only the real mailbox's account, the test account's mailbox
+opens as somebody else's. Nothing is written in the real mailbox, and no test writes in a mailbox that is somebody
+else's; so the mails to answer are put there first, by a run in the profile that holds the test account.
+
+**The runs**, one call each, on a commit that has `T2/LiveSharedMailboxTests`:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -SharedMailboxSeeds
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -SharedMailboxName '<the test mailbox's display name>'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -Checkpoint <the newest checkpoint>
+```
+
+1. **The mails.** One test, in the VM's own profile: eight tagged mails sent by the test account to itself, two left in
+   its Inbox, one HTML and one plain text, and six moved to a test folder inside a test folder, the shape Outlook nests
+   and the index lists flat. They stay: `T2/LiveKeptItems` tells the end-of-run sweep so, in a run the host recorded in
+   the test account and nowhere else, and the run's line in the ledger stays not clean, which hands its marker to the
+   sweep of the next run there.
+2. **The second profile.** Its display name is the one thing the command line has to give, because no tracked file may
+   hold it: `list_accounts` in any run's `console.txt` shows it, the online entry beside the two accounts. The runner
+   closes Outlook and restarts Windows, makes the empty profile `OutlookAI-Shared` and the default one
+   (`guest/Set-DefaultOutlookProfile.ps1 -CreateEmpty`), sets both data files aside and has the search index rebuilt - a
+   second data file of a mailbox gives its name two roots in the index, and the tests' scope finder never picks between
+   two - and answers Outlook's own account setup for the real mailbox (`host/Invoke-ExchangeSignIn.ps1 -Mode NewProfile`,
+   which types no password when Windows still holds the sign-in). Then Outlook closes again, for that account's two
+   default signatures, both test signatures (`guest/Set-SignatureSettings.ps1 -Scenario NoSetting`), which it reads when
+   it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
+   signatures to the mailbox are set (section 4.4a, R3). The settings are `machineProfile` `ExchangeGuest`: every write is
+   refused in both mailboxes, and both are counted before and after.
+   The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
+   mail, a reply and a forward there, HTML and plain text, and one reply in which the other test signature is picked from
+   Outlook's own Signature menu, each window closed unsaved within seconds - Outlook saves an open one by itself after
+   three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
+   The VM rests on the second profile, so that the same run can be repeated after a change.
+3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, and that run
+   sweeps the eight mails by the first run's marker. The runner refuses an ordinary run on the second profile that does
+   not name a checkpoint.
+
+**The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
+under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,
+the value `CacheOthersMail` 0 under `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`, which is what Outlook's own
+"Download shared folders" writes when it is off, and then section 4.9's probe:
+`guest/Measure-FolderIdResolution.ps1 -Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -
@@ -7231,19 +7279,19 @@ for a settings file declaring `ExchangeGuest`; its filter, derived in
 
 `Category=Live&Writes=Nothing&Requires=CachedExchange&Requires!=DelegateStore`
 
-- the cached-Exchange carriers, and none that needs a delegate store until the shared test mailbox
-exists (Q109). Fifty-four live tests carried the trait on the morning of 2026-10-03; seven of them
+- the cached-Exchange carriers, and none that needs a delegate store: those run in the VM's second
+Outlook profile (section 4.21). Fifty-four live tests carried the trait on the morning of 2026-10-03; seven of them
 needed Exchange, and those seven were the workstation run.
 
 **Since 2026-10-08 the Exchange VM writes - in its dedicated test account (section 4.4a).** Its run
 selects every live test it has the capabilities for, read and write:
 
-`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover`
+`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox`
 
 and only a test that needs a delegate store must still carry `Writes=Nothing`
 (`EveryDelegateStoreTest_DeclaresWritesNothing`): a delegate or shared mailbox is read-only for every
 test, on every machine. From 2026-11-17 to 2026-11-18 the runner narrowed it to the tests that write
-nothing, `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Writes=Nothing`, because the VM's Office created no item past its activation grace; decision
+nothing, `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing`, because the VM's Office created no item past its activation grace; decision
 206 (a) re-armed the grace, and a run past it is narrowed the same way with `-FilterSuffix
 '&Writes=Nothing'` (section 4.4a).
 
@@ -7255,10 +7303,11 @@ nothing, `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requir
 | VM | `--filter "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange"` | 121 |
 | Exchange-only (the Exchange VM, section 4.4; the workstation before Q116 (a)) | `--filter "Category=Live&(Requires=DelegateStore\|Requires=CachedExchange)"` | 7 on the morning of 2026-10-03; 9 once section 4.4 added two |
 
-**The vocabulary, all sixteen values.** Fourteen of them this VM can be given; two it cannot - both are
-an Exchange profile. And three of the fourteen - `GeneratedPopulation` and `PstStore`, named 2026-10-08, and
+**The vocabulary, all seventeen values.** Thirteen of them this VM can be given; two it cannot - both are
+an Exchange profile. And three of the thirteen - `GeneratedPopulation` and `PstStore`, named 2026-10-08, and
 `LocalSignatures`, named 2026-11-17 - are what the Exchange VM, in turn, does not have (section 4.4a).
-The sixteenth, `ConfirmedLeftover` (2026-11-18), is no machine's: no derived filter selects it.
+The sixteenth, `ConfirmedLeftover` (2026-11-18), is no machine's: no derived filter selects it. The seventeenth,
+`SharedMailbox` (2026-12-28), is a session's: the two runs of section 4.21 select it, and no other.
 
 | Capability | What the machine must have |
 | --- | --- |
@@ -7276,13 +7325,14 @@ The sixteenth, `ConfirmedLeftover` (2026-11-18), is no machine's: no derived fil
 | `GeneratedPopulation` | the guests' GENERATED test data - the hub population and the corpus: nested folders that hold mail, attachments of every kind, mail over 100 KB, many senders, enough recent mail to sample. Named 2026-10-08, when the Exchange VM's empty test account met the thirteen tests that had silently assumed it |
 | `PstStore` | a mailbox in a local .pst data file, whose ids and index names are a data file's - the PST halves of the decode, store-map and folder-id checks |
 | `ConfirmedLeftover` | a tagged leftover in a bystander that the maintainer confirmed by its EntryID for removal - the one write a bystander ever gets (Q138, section 4.4a). Only the one-off `T2/LiveConfirmedLeftoverTests` declares it, and no derived filter selects it: it runs only when named, `-Filter 'Category=Live&Requires=ConfirmedLeftover'` |
-| **`DelegateStore`** | **a delegate/shared mailbox. One of the two capabilities no test machine can be given** |
+| `SharedMailbox` | the Exchange VM's shared-mailbox session (section 4.21): its two runs, in two Outlook profiles, for which the live runner makes the second profile and its default signatures |
+| **`DelegateStore`** | **a delegate/shared mailbox. One of the two capabilities no PST guest can be given; the Exchange VM has one in its second profile (section 4.21)** |
 | **`CachedExchange`** | **a cached Exchange mailbox, whose entry ids are Exchange's 70-byte form. The other one (Q74 C1, 2026-10-03)** |
 
-`Tools/Checks/check-pinned-constants.ps1` fails the build if any of those sixteen names stops
+`Tools/Checks/check-pinned-constants.ps1` fails the build if any of those seventeen names stops
 appearing in this file, so the table above is load-bearing text and not decoration.
 
-**Why `DelegateStore` and `CachedExchange` are the only production-only capabilities.** A delegate/shared mailbox is
+**Why `DelegateStore` and `CachedExchange` are the only capabilities no PST guest can have.** A delegate/shared mailbox is
 indexed with its folder hierarchy FLATTENED - an item in the delegate's `Archive/SomeFolder` is
 published as `<host>/1/<delegate>/SomeFolder`, every intermediate folder dropped. A local PST
 cannot be made to have that property, and faking it would manufacture confidence in the one area
@@ -8419,8 +8469,8 @@ unrecorded or unverified.
 * **The VM bucket does not prove the delegate-store or cached-Exchange paths at all**, and no test
   machine can: `Requires=DelegateStore` needs a mailbox somebody else owns, and `Requires=CachedExchange`
   an Exchange server. Seven tests, named by the production-only filter in section 5. **Corrected
-  2026-10-03:** the Exchange test VM can - it has an Exchange server (section 4.4); the delegate half
-  waits for the shared test mailbox (Q109).
+  2026-10-03:** the Exchange test VM can - it has an Exchange server (section 4.4). **And since 2026-12-28 the
+  delegate half too**, in a second Outlook profile where the test account's mailbox is somebody else's (section 4.21).
 * **Roaming signatures in classic Outlook on Microsoft 365 Apps are not tested, and cannot be here
   (Q153, decided by the maintainer 2026-11-17: no Microsoft 365 Apps in the testbed).** OutlookAI's
   handling of them - an account's copies (`Name (address)`) read-only and its defaults left to

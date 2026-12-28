@@ -122,6 +122,27 @@ public static class LiveRunFilters
     public const string ConfirmedLeftover = "ConfirmedLeftover";
 
     /// <summary>
+    /// The shared-mailbox session of the Exchange VM (<see cref="LiveSharedMailboxTests"/>): a run that puts mails in the test
+    /// account, then a run in a second Outlook profile, where that account is somebody else's mailbox. The live
+    /// runner makes the profile and its signature defaults for those two runs alone (-SharedMailboxSeeds, -SharedMailboxName), so
+    /// no derived filter of a whole run selects a test that needs it.
+    /// </summary>
+    public const string SharedMailbox = "SharedMailbox";
+
+    /// <summary>Mail that goes out and comes back.</summary>
+    public const string Transport = "Transport";
+
+    /// <summary>The session's first run: the mails put in the test account, which stay there for the second.</summary>
+    public static string SharedMailboxSeeds { get; } = "Category=Live&Requires=" + SharedMailbox + "&Requires=" + Transport;
+
+    /// <summary>
+    /// The session's second run, in the profile where the test account is somebody else's mailbox: every test that needs such
+    /// a mailbox, and the measurement of what Outlook itself does in one.
+    /// </summary>
+    public static string SharedMailboxProfile { get; } =
+        "Category=Live&(Requires=" + DelegateStore + "|Requires=" + SharedMailbox + ")&Requires!=" + Transport;
+
+    /// <summary>
     /// What the Exchange VM does NOT have since its test account became the hub (2026-10-08), in the
     /// order its filter names them: signatures that are known to stay local (<see cref="LocalSignatures"/>,
     /// until the roaming measurement); no delegate store until the shared test mailbox exists (Q109); no
@@ -129,10 +150,10 @@ public static class LiveRunFilters
     /// account - the other mailbox, the real one, is a bystander no test writes to; no hand-curated probe
     /// population; and no data file. The add-in it has since 2026-11-17 (Q140 (b)). And it never selects the
     /// removal of a confirmed leftover (<see cref="ConfirmedLeftover"/>): that one-off write to its bystander
-    /// runs only when named (Q138).
+    /// runs only when named (Q138). Nor the shared-mailbox session (<see cref="SharedMailbox"/>), which is two runs of its own.
     /// </summary>
     public static IReadOnlyList<string> ExchangeTestAccountLacks { get; } =
-        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover };
+        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox };
 
     /// <summary>
     /// The filter the Exchange VM runs with its test account as the writable hub

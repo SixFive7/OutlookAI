@@ -43,7 +43,8 @@
 
     WHAT -Execute DOES, in this order:
       1. Refuses - nothing written - unless the session is 'vmadmin' on a computer named OAI-..., the guest is not
-         the Exchange VM (OAI-EXCHANGE carries its state from run to run, so nothing would undo this), the session
+         the Exchange VM (OAI-EXCHANGE carries its state from run to run, so nothing would undo this; its one
+         exception is below), the session
          is elevated, OUTLOOK.EXE is not running, no value of the plan is set and no signature of the plan's names
          is in the signature folder: it changes nothing a person or an earlier run made.
       2. Through the shipped MCP server over stdio (McpStdioClient.ps1) - the tested route mailbox safety rule 1
@@ -54,6 +55,12 @@
       3. Writes the plan's two registry values.
       4. Verifies through list_signatures and the registry: VERDICT: SET, exit 0, or VERDICT: NOT-SET with what is
          not as planned, exit 1.
+    THE EXCHANGE VM'S SECOND PROFILE (2026-12-28; Docs/live-tier-on-the-vm.md section 4.21). NoSetting may run there,
+    in the profile 'OutlookAI-Shared' alone: the live runner makes that profile for the runs that read somebody else's
+    mailbox, and the checkpoint the next ordinary run there names takes it away again, the two defaults and the two test
+    signatures with it. Only while the four policy values that turn Office's connected experiences off stand: without
+    them this Office copies an Exchange account's signatures to its mailbox (measured 2026-11-18, section 4.4), and the
+    account of that profile is a real one.
     -Verify does step 4 alone, read-only. Neither: a dry run - the plan, and nothing touched.
     -SelfTest: pure - the plans, the refusal, the verdict, and the stdio client's message shapes. No server, no
     registry, no file.
@@ -109,6 +116,11 @@ $ErrorActionPreference = 'Stop'
 
 $TestPrefix = 'OutlookAI-McpTest-'
 $ExchangeComputerName = 'OAI-EXCHANGE'
+# The Exchange VM's second profile, which the live runner makes (Invoke-LiveTierOnGuest.ps1 -SharedMailboxName), and
+# the policy values that keep an account's signatures out of its mailbox: each 2 on every test guest.
+$SharedProfileName = 'OutlookAI-Shared'
+$ConnectedExperiencesKey = 'Software\Policies\Microsoft\office\16.0\common\privacy'
+$ConnectedExperiencesValues = @('disconnectedstate', 'usercontentdisabled', 'downloadcontentdisabled', 'controllerconnectedservicesenabled')
 
 # =============================================================================================
 # PURE DECISIONS. -SelfTest pins them.
@@ -171,13 +183,17 @@ function Get-SignatureHtml {
 }
 
 # Why -Execute may not run here, or '' when it may. $Observed: User, Computer, Elevated, OutlookRunning,
+# ConnectedExperiencesOn (names of $ConnectedExperiencesValues that are not 2, read for the Exchange VM alone),
 # ValuesSet (names of the plan's registry values already there), SignaturesThere (the plan's names already in the
 # folder), Profiles (the profiles list_signatures names), AccountsOfProfile (the accounts of -OutlookProfile).
 function Get-StepRefusal {
     param([object] $Plan, [hashtable] $Observed, [string] $Account, [string] $Profile)
     if (@($ExpectedUser | Where-Object { $_ -eq $Observed.User }).Count -eq 0) { return "the session is '$($Observed.User)', not one of: $($ExpectedUser -join ', ')" }
     if (-not ([string]$Observed.Computer).StartsWith($ExpectedComputerNamePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return "'$($Observed.Computer)' is not a test guest (its name must start with '$ExpectedComputerNamePrefix')" }
-    if ([string]::Equals([string]$Observed.Computer, $ExchangeComputerName, [System.StringComparison]::OrdinalIgnoreCase)) { return "this is the Exchange VM, whose state is carried from run to run - no checkpoint restore would take the setting away" }
+    if ([string]::Equals([string]$Observed.Computer, $ExchangeComputerName, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($Plan.Scenario -cne 'NoSetting' -or $Profile -cne $SharedProfileName) { return "this is the Exchange VM, whose state is carried from run to run - no checkpoint restore would take the setting away. Only -Scenario NoSetting for its second profile, '$SharedProfileName', may run here" }
+        if (@($Observed.ConnectedExperiencesOn).Count -gt 0) { return "this is the Exchange VM and Office's connected experiences are not off here ($(@($Observed.ConnectedExperiencesOn) -join ', ') is not 2 under HKCU\$ConnectedExperiencesKey) - a signature made here could reach a real mailbox" }
+    }
     if (-not $Observed.Elevated) { return 'the session is not elevated - a policy key is written by an administrator (session 0 over PowerShell Direct is one)' }
     if ($Observed.OutlookRunning) { return 'Outlook is running - the setting is made before Outlook starts, which reads it then' }
     if (@($Observed.ValuesSet).Count -gt 0) { return "HKCU\$($Plan.Key) already holds $(@($Observed.ValuesSet) -join ' and ') - this changes nothing it did not make" }
@@ -284,6 +300,14 @@ function Invoke-SelfTest {
         foreach ($k in $cases[$case].Keys) { $o[$k] = $cases[$case][$k] }
         Assert-SelfTestEqual "refused: $case" $true ((Get-StepRefusal $g $o 'tier@vm.invalid' 'OutlookAI-Tier') -ne '')
     }
+    $second = @{}
+    foreach ($k in $ok.Keys) { $second[$k] = $ok[$k] }
+    $second['Computer'] = 'OAI-EXCHANGE'; $second['Profiles'] = @('Outlook', 'OutlookAI-Shared'); $second['ConnectedExperiencesOn'] = @()
+    Assert-SelfTestEqual 'the control may run in the Exchange VM''s second profile' '' (Get-StepRefusal $c $second 'tier@vm.invalid' 'OutlookAI-Shared')
+    Assert-SelfTestEqual 'and in no other profile there' $true ((Get-StepRefusal $c $second 'tier@vm.invalid' 'Outlook').Contains('Exchange VM'))
+    foreach ($plan in @($g, $p, $n)) { Assert-SelfTestEqual "nor $($plan.Scenario) in the second" $true ((Get-StepRefusal $plan $second 'tier@vm.invalid' 'OutlookAI-Shared').Contains('Exchange VM')) }
+    $second['ConnectedExperiencesOn'] = @('disconnectedstate')
+    Assert-SelfTestEqual 'nor while Office may copy a signature to the mailbox' $true ((Get-StepRefusal $c $second 'tier@vm.invalid' 'OutlookAI-Shared').Contains('disconnectedstate is not 2'))
     Assert-SelfTestEqual 'refused: no account' $true ((Get-StepRefusal $g $ok '' 'OutlookAI-Tier') -ne '')
     Assert-SelfTestEqual 'the profile and the account are compared ignoring case' '' (Get-StepRefusal $g $ok 'TIER@vm.invalid' 'outlookai-tier')
 
@@ -508,6 +532,7 @@ try {
             User              = $env:USERNAME
             Computer          = $env:COMPUTERNAME
             Elevated          = (Test-IsElevated)
+            ConnectedExperiencesOn = @($ConnectedExperiencesValues | Where-Object { (Get-ItemProperty -LiteralPath "HKCU:\$ConnectedExperiencesKey" -Name $_ -ErrorAction SilentlyContinue).$_ -ne 2 })
             OutlookRunning    = (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0)
             ValuesSet         = @($values.Keys | Where-Object { $null -ne $values[$_] } | Sort-Object)
             SignaturesThere   = @($plan.Signatures | Where-Object { $before.Signatures -contains $_ })

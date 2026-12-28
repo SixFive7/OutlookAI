@@ -4653,7 +4653,10 @@ public static class LiveOutlookTestMailer
     /// inspector opened ON THAT OBJECT, which is where Outlook inserts the default signature its settings name. Read
     /// from it: the <c>_MailAutoSig</c> region Outlook filled and the document's text, for the caller to tell which
     /// signature went in; whether the compose ribbon's Signature button (<see cref="SignatureMenuControl"/>) is
-    /// enabled and visible; the account the item sends from; and Word's <c>EmailSignature</c> view.
+    /// enabled and visible; the account the item sends from and whom it is sent for; and Word's <c>EmailSignature</c> view.
+    /// With no <paramref name="accountSmtpAddress"/> a new mail keeps the account Outlook gives it. With
+    /// <paramref name="chooseByHand"/> the window is then shown and that test signature chosen from its Signature button's
+    /// menu, as a person does (<see cref="OutlookSignatureMenu"/>), and the region and the text are read again.
     /// <para>
     /// NOTHING IS SAVED: the subject carries the test tag and this run's marker (S3), the item is never saved, and its
     /// inspector is closed DISCARDING. But an inspector opened on a creator's object, and closed, is the shape that
@@ -4663,7 +4666,8 @@ public static class LiveOutlookTestMailer
     /// </para>
     /// </summary>
     public static OutlookOwnSignatureReading ReadOutlookOwnSignature(
-        string storeDisplayName, string accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker)
+        string storeDisplayName, string? accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker,
+        string? chooseByHand = null)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4690,10 +4694,6 @@ public static class LiveOutlookTestMailer
             dynamic? sendUsing = null;
             object? inspector = null;
             object? document = null;
-            object? bookmarks = null;
-            object? region = null;
-            object? regionRange = null;
-            object? content = null;
             object? commandBars = null;
             try
             {
@@ -4704,13 +4704,17 @@ public static class LiveOutlookTestMailer
                 string storeId = (string)store.StoreID;
                 if (kind == OutlookComposeKind.New)
                 {
-                    accounts = ns.Accounts;
-                    account = FindAccountBySmtp(accounts, accountSmtpAddress)
-                        ?? throw new InvalidOperationException("The account of the signature reading is not in the profile.");
                     drafts = store.GetDefaultFolder(16); // olFolderDrafts
                     items = drafts.Items;
                     item = items.Add(0); // olMailItem
-                    OutlookComSession.SetSendUsingAccount((object)item, account);
+                    if (accountSmtpAddress != null)
+                    {
+                        accounts = ns.Accounts;
+                        account = FindAccountBySmtp(accounts, accountSmtpAddress)
+                            ?? throw new InvalidOperationException("The account of the signature reading is not in the profile.");
+                        OutlookComSession.SetSendUsingAccount((object)item, account);
+                    }
+
                     item.Subject = TaggedSubject(uniqueMarker, "outlook-own-new");
                 }
                 else
@@ -4728,10 +4732,12 @@ public static class LiveOutlookTestMailer
                 }
 
                 string? sendingAccount = null;
+                string? onBehalfOf = null;
                 try
                 {
                     sendUsing = item.SendUsingAccount;
                     sendingAccount = sendUsing != null ? (string?)sendUsing.SmtpAddress : null;
+                    onBehalfOf = (string?)item.SentOnBehalfOfName;
                 }
                 catch (COMException)
                 {
@@ -4763,25 +4769,24 @@ public static class LiveOutlookTestMailer
                         kind, sendingAccount, "no editor after " + editorAttempts + " attempt(s): " + (promoteError ?? "unknown"));
                 }
 
-                bookmarks = ((dynamic)document).Bookmarks;
-                ((dynamic)bookmarks!).ShowHidden = true; // _MailAutoSig is a HIDDEN bookmark
-                bool regionFound = (bool)((dynamic)bookmarks).Exists("_MailAutoSig");
-                string? regionText = null;
-                if (regionFound)
-                {
-                    region = ((dynamic)bookmarks).Item("_MailAutoSig");
-                    regionRange = ((dynamic)region!).Range;
-                    regionText = (string?)((dynamic)regionRange!).Text;
-                }
-
-                content = ((dynamic)document).Content;
-                string? documentText = (string?)((dynamic)content!).Text;
+                (bool regionFound, string? regionText, string? documentText) = ReadSignatureRegion(document);
                 commandBars = ((dynamic)inspector!).CommandBars;
                 (bool? enabled, string? enabledError) = TryMso(() => (bool)((dynamic)commandBars!).GetEnabledMso(SignatureMenuControl));
                 (bool? visible, string? visibleError) = TryMso(() => (bool)((dynamic)commandBars!).GetVisibleMso(SignatureMenuControl));
+                OutlookSignatureEngineView engine = ReadSignatureEngineOf(document);
+                OutlookSignatureByHand? byHand = null;
+                if (chooseByHand != null)
+                {
+                    ((dynamic)inspector!).Display(false);
+                    string? notChosen = OutlookSignatureMenu.Choose(new IntPtr(ComposeSurface.TryGetWindowHandle(inspector)), chooseByHand);
+                    PumpedStaRunner.PumpedWait(1500);
+                    (bool Found, string? Region, string? Text) after = ReadSignatureRegion(document);
+                    byHand = new OutlookSignatureByHand(chooseByHand, notChosen, after.Found, after.Region, after.Text);
+                }
+
                 return new OutlookOwnSignatureReading(
                     kind, sendingAccount, regionFound, regionText, documentText, enabled, visible, enabledError ?? visibleError,
-                    ReadSignatureEngineOf(document), null, editorAttempts);
+                    engine, null, editorAttempts, onBehalfOf, byHand);
             }
             catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
             {
@@ -4790,10 +4795,6 @@ public static class LiveOutlookTestMailer
             finally
             {
                 Release(commandBars);
-                Release(content);
-                Release(regionRange);
-                Release(region);
-                Release(bookmarks);
                 if (inspector != null)
                 {
                     try
@@ -4820,6 +4821,38 @@ public static class LiveOutlookTestMailer
                 Release(app);
             }
         });
+    }
+
+    /// <summary>What stands in a compose document's <c>_MailAutoSig</c> region, where Outlook puts a signature, and in the document. Read-only.</summary>
+    private static (bool Found, string? RegionText, string? DocumentText) ReadSignatureRegion(object document)
+    {
+        object? bookmarks = null;
+        object? region = null;
+        object? regionRange = null;
+        object? content = null;
+        try
+        {
+            bookmarks = ((dynamic)document).Bookmarks;
+            ((dynamic)bookmarks!).ShowHidden = true; // _MailAutoSig is a HIDDEN bookmark
+            bool found = (bool)((dynamic)bookmarks).Exists("_MailAutoSig");
+            string? regionText = null;
+            if (found)
+            {
+                region = ((dynamic)bookmarks).Item("_MailAutoSig");
+                regionRange = ((dynamic)region!).Range;
+                regionText = (string?)((dynamic)regionRange!).Text;
+            }
+
+            content = ((dynamic)document).Content;
+            return (found, regionText, (string?)((dynamic)content!).Text);
+        }
+        finally
+        {
+            Release(content);
+            Release(regionRange);
+            Release(region);
+            Release(bookmarks);
+        }
     }
 
     private static (bool? Value, string? Error) TryMso(Func<bool> read)
@@ -5355,9 +5388,16 @@ public enum OutlookComposeKind
 }
 
 /// <summary>
+/// A signature chosen by hand from a compose window's Signature button (<see cref="OutlookSignatureMenu"/>): which, why it
+/// was not chosen or null, and the signature region and the text read afterwards.
+/// </summary>
+public sealed record OutlookSignatureByHand(string Name, string? NotChosen, bool SignatureRegionFound, string? SignatureRegionText, string? DocumentText);
+
+/// <summary>
 /// What Outlook itself put in a compose window it was given to fill (<see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/>):
 /// its signature region and text, the account the item sends from, the Signature button's state - null where it could
-/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine.
+/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine; whom the item is sent for
+/// (<c>SentOnBehalfOfName</c>), and what choosing a signature by hand gave, when that was asked for.
 /// </summary>
 public sealed record OutlookOwnSignatureReading(
     OutlookComposeKind Kind,
@@ -5370,7 +5410,9 @@ public sealed record OutlookOwnSignatureReading(
     string? SignatureMenuError,
     OutlookSignatureEngineView Engine,
     string? Error,
-    int EditorAttempts = 0)
+    int EditorAttempts = 0,
+    string? OnBehalfOf = null,
+    OutlookSignatureByHand? ByHand = null)
 {
     /// <summary>A reading that could not be taken, and why.</summary>
     public static OutlookOwnSignatureReading Failed(OutlookComposeKind kind, string? sendingAccount, string error)
