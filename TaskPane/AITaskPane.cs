@@ -931,8 +931,9 @@ namespace OutlookAI.TaskPane
                         DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                     }
 
+                    // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
                     return chosen != null && await WhenOutlookIsFree.RunAsync(
-                        InvokeOnUI, MailIsFree, SayTheAnswerWaits, () => PutAutomaticSignature(chosen, before, candidates), stop);
+                        InvokeOnUI, MailIsFree, () => { }, () => PutAutomaticSignature(chosen, before, candidates), stop);
                 }, showsProgress: false);
             }
             catch (OperationCanceledException)
