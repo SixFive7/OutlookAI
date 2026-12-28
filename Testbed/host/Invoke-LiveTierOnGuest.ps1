@@ -513,8 +513,7 @@ $SignatureDialogReading = 'signature-dialog.json'
 # copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
 # 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
 # CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
-# A branch still on .NET 10 keeps the runner that names 10.0.401 and the frozen checkpoints before
-# these (Testbed/MEDIA.md). Hashed on the host before every run.
+# Hashed on the host before every run.
 $SdkInstallerName = 'dotnet-sdk-11.0.100-win-x64.exe'
 $SdkSha512 = '9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff'
 $SdkVersionPrefix = '11.'

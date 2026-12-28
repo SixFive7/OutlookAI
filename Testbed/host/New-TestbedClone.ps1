@@ -61,7 +61,7 @@
     clone measured 27.5 GB at rest and the indexed one 40 GB - plus the checkpoint's
     saved memory; the export holds as much once more until it is deleted at the end. Refused unless
     the drive has that for every clone and the export, plus 60 GB. Memory: none while a clone rests
-    saved. The runners start one only when the host has its startup memory plus 16 GB to spare.
+    saved. The runners start one only while the host has room for it (Testbed/host/TestbedLoad.ps1).
 
     THE GATE FIRST (Q195 (e), decided by the maintainer 2026-11-18; Testbed/host/TestbedLoad.ps1). A
     clone's export and imports load the host like a run, so -Execute starts them only when a run could

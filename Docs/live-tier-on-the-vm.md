@@ -19,51 +19,28 @@ notes. Where this document needs one it says which secret, never the value.
 Four shape decisions drive everything below, and three of them are counter-intuitive enough
 that they get their reasons here rather than in passing.
 
-### 1.1 Two WINDOWS ACCOUNTS, because a profile cannot split the index
+### 1.1 Two GUESTS, because one Outlook profile cannot split the index
 
-Half the live tier needs an indexed store and the other half needs an unindexed one. The
-obvious arrangement, two data files in one Outlook profile with one of them excluded from
-indexing, **does not work**, and the reason is structural rather than a setting anyone can
-find.
+Half the live tier needs an indexed store and the other half needs an unindexed one. Two data files in
+one Outlook profile with one of them left out of the index is the obvious arrangement, and it is not one
+a person can set. Windows Search takes Outlook in by a MAPI scope of **one URL per Windows user account**,
+`mapi16://{SID}/`, which covers that account's whole Outlook profile, and the Indexing Options dialog has
+one switch for it. A rule for a single store does exist - `mapi16://{SID}/StoreDisplayName($Hash)/`, which
+Microsoft documents through `ISearchCrawlScopeManager::AddUserScopeRule` - but the dialog can neither set
+nor show one: its "Microsoft Outlook" is the same name for every excluded `mapi` URL.
 
-Windows Search does not index Outlook per data file. It indexes a MAPI scope, and the scope
-the **Indexing Options dialog** manipulates is **one URL per Windows user account**, of the
-form `mapi16://{SID}/`, covering that account's whole Outlook profile. The dialog offers
-exactly one switch per account: the profile is indexed, or it is not. Two stores in one
-profile are therefore indexed together or excluded together *through that dialog*.
+So the split is per **machine**: `OutlookAI-Indexed` holds `Corpus A` and is indexed, `OutlookAI-Unindexed`
+holds `Corpus B` and is not (the id table is in `Testbed/README.md` section 3). Each has **one** Windows
+account, the `vmadmin` its answer file creates, and one copy of the toolchain. Section 2.4 sets the index
+state of a guest and proves it.
 
-> **CORRECTED 2026-09-16 - the conclusion above holds, the reason this section used to give
-> did not.** It said "there is no per-store URL underneath it". **There is one**:
-> `mapi16://{SID}/StoreDisplayName($Hash)/`, and Microsoft documents excluding a single store
-> with it through `ISearchCrawlScopeManager::AddUserScopeRule`. Per-store URLs are also
-> visible in live index rows. What is actually true is narrower and is about the **GUI**:
-> Outlook's shell extension reports "Microsoft Outlook" as the friendly name for any excluded
-> `mapi` URL, so the dialog cannot even display the difference between a per-account and a
-> per-store exclusion - which is why it offers one switch. The layout below is unaffected, but
-> a document that justifies a layout with a false fact misleads whoever next reconsiders the
-> layout, and someone would have concluded a per-store split was impossible when it is merely
-> not reachable from that dialog.
-
-So the split is per **Windows account**: one account whose Outlook profile is indexed and one
-whose profile is not. That is the whole reason this machine has two logons.
-
-> **The scope SHAPE is now measured** (2026-09-16): one `mapi16://{SID}/` rule per Windows
-> account, carrying an `Include` flag, under `WorkingSetRules`. What remains **underived is
-> DURABILITY** - whether that exclusion survives Outlook re-creating its own user rule, which
-> is why `Testbed/guest/Set-OutlookIndexingDisabled.ps1` writes the Group Policy value as well
-> (documented precedence: Group Policy > user > default). Verify before building anything
-> else: add a store, let the indexer settle, and read `outlook_health`'s `index.perStore[]`.
-> Section 4.1 of the findings behind that script says which fields and which values, including
-> the fourth verdict that looks like success and is not. Section 8 says what to do if the
-> durability half turns out to be wrong.
->
 > **WHO WRITES THE RULE, AND WHETHER AN EXCLUSION LASTS - MEASURED 2026-09-24 (Q69).** Outlook
 > writes it itself - a search root and a user INCLUDE rule for `mapi16://{SID}/`, within seconds of
 > starting - but **only when it runs NOT elevated**: an elevated Outlook never touches Windows
-> Search, which is why neither guest ever had the rule (section 8 item 22). The testbed now writes
+> Search, which is why neither guest ever had the rule (section 8a item 22). The testbed now writes
 > the same rule, value for value, through the Crawl Scope Manager API
-> (`Set-OutlookIndexingDisabled.ps1 -Enable -Execute`), and the durability half is no longer
-> underived. **A user EXCLUDE rule written through the API holds**: in three runs a non-elevated
+> (`Set-OutlookIndexingDisabled.ps1 -Enable -Execute`). **A user EXCLUDE rule written through the API
+> holds**: in three runs a non-elevated
 > Outlook - the one that registers the scope - ran five minutes on top of it and left it excluded,
 > nothing queued and no row back, and it held through the reboots after. **The policy alone is not
 > an exclusion the service knows about**: with only `PreventIndexingOutlook = 1` the service still
@@ -74,31 +51,14 @@ whose profile is not. That is the whole reason this machine has two logons.
 > is left alone while it purges them: a restart in that window loses the purge - every row was still
 > there after a reboot (section 2.4, the Q69 block, item 3).
 
-### 1.1a SUPERSEDED 2026-09-15 - there are two GUESTS now, so one account each
+### 1.1a Index state is a property of the MACHINE, not of an account
 
-**Everything in 1.1 is history.** The build is now **two virtual machines**, `OutlookAI-Indexed`
-and `OutlookAI-Unindexed`, with `Corpus A` on the first and `Corpus B` on the second - see the id
-table in `Testbed/README.md` section 3. That is **exactly the fallback section 8 item 1 named**:
-*"the fallback is two VMs, and the store layout collapses to one corpus per machine."*
+Until 2026-09-15 the design was one machine with two Windows accounts, one indexed and one not, and it
+rested on something nobody had measured: that Windows Search keeps one account's scope out while it takes
+another's in. The two guests do not need that to be true. It was not disproved; the build just stopped
+depending on it. **If the two guests are ever folded into one machine again, measure that first.**
 
-**Three consequences, and the third is the valuable one:**
-
-1. **Each guest needs ONE Windows account**, the `vmadmin` the answer file already creates. Section
-   2.4's "create two local accounts" is **not work anyone has to do**.
-2. **The toolchain is installed once per guest, not twice.** 2.4's "both accounts need the
-   repository, the SDK and a built server exe" was the expensive half of that step.
-3. **The riskiest unverified assumption in the whole layout is no longer load-bearing.** Whether
-   Windows Search can exclude one Windows account's `mapi16://{SID}/` scope while indexing
-   another's was *derived from how the scope is addressed, never measured*, and the entire
-   three-store design rested on it. **Two guests do not need it to be true**: index state is now a
-   property of the machine, which is the one thing Indexing Options unambiguously controls.
-
-**We did not take this fallback because the assumption failed.** It was taken for an unrelated
-reason - the decision to rebuild from nothing rather than repair the old guest - and the
-simplification came free with it. Worth saying plainly, because "the assumption was disproved" and
-"we stopped depending on the assumption" are different facts and only the second one happened.
-
-**Two OUTLOOK PROFILES per guest is still required** - that is 1.2, and it is a different
+**Two OUTLOOK PROFILES per guest are still required** - that is 1.2, and it is a different
 constraint entirely: the corpus generator refuses any profile holding a mail account, so corpus
 work and tier work cannot share one profile even on a machine with a single logon.
 
@@ -225,13 +185,13 @@ decision the documents now say what the code does:**
   check and `list_accounts` exactness read only that list, and a store missing from it is one they
   never look for. The renderer holds guests to this; the maintainer's own file is not held to it.
 
-**Both corpus stores are declared bystanders.** They are stores no test may write to, which is exactly
+**A corpus store is a declared bystander wherever the tier mounts it.** It is a store no test may write to, which is exactly
 what the declaration means. Before that was true, the identity tests resolved to `Corpus A` and drafted
 **into the measurement corpus**.
 
-**`Corpus B` is deliberately NOT declared in the indexed guest's settings file.** It lives on the other
-guest, and a declared bystander the running profile does not mount is censused, not found, and refuses
-the tier. It belongs in *that* guest's settings file.
+**`Corpus B` is deliberately declared in NO settings file.** It lives on the unindexed guest, in the corpus
+profile only, and a declared bystander the running profile does not mount is censused, not found, and
+refuses the tier.
 
 ### 1.4 A dummy account AND a loopback sink - decided 2026-09-24, reversing 2026-09-15
 
@@ -251,12 +211,11 @@ open source tool... as simple as possible"; section 2.7 says why that is Inbucke
 | Declined on 2026-09-15 because | Answered on 2026-09-24 by |
 | --- | --- |
 | A sink is a third media precondition, which the Dependencies rule forbids | the maintainer's carve-out for this one tool. It is media in `Testbed/MEDIA.md`: staged on the host by `Testbed/host/Get-MailSinkMedia.ps1`, pinned by a hash its maintainers publish, never fetched on a guest |
-| smtp4dev's POP3 refuses an empty password and the `.prf` carries none, so somebody types one per guest | Inbucket's POP3 accepts any password, **including none** [SOURCE]. What is left is Outlook's half - whether it sends a PASS without prompting - and that is one guest measurement, section 2.7 |
+| smtp4dev's POP3 refuses an empty password and the `.prf` carries none, so somebody types one per guest | Inbucket's POP3 accepts any password, **including none** [SOURCE]. Outlook prompts before it connects, so `guest/New-TierProfile.ps1 -StoreSinkPassword` stores one (section 2.7) |
 | smtp4dev deletes at `DELE` and renumbers the mailbox mid-session, and advertises `TOP` without implementing it | Inbucket deletes at `QUIT`, keeps message numbers fixed and implements `TOP` [SOURCE]; `Testbed/guest/Install-MailSink.ps1 -Verify` asserts each one on the guest |
 | a sink buys exactly one method nothing else covers | still true, and no longer the question: the decision is not to rewrite the other twelve |
 
-`[SOURCE]` means read in Inbucket's source at tag `v3.1.1`, not yet observed; the first `-Verify`
-on a guest turns each one into a measurement or a named failure.
+`[SOURCE]` means read in Inbucket's source at tag `v3.1.1`.
 
 **What this gives back.** The Outbox is a canary on the guests again. With delivery really
 happening, mail that stays in the Outbox is a send-path fault, so `LiveMailSink.EnsureOutboxDrained`
@@ -265,18 +224,14 @@ maintainer's machine. The no-sink decision had made that guard vacuous there; th
 
 **What it costs, stated plainly.** One third-party program on the guests, never in the product; a
 SYSTEM scheduled task that starts it at boot; three loopback listeners (`25`, `110`, and the web
-UI's `9000`, which cannot be switched off); and one question only a guest can settle - whether
-Outlook, holding no stored POP3 password, logs in or prompts (section 2.7).
+UI's `9000`, which cannot be switched off); and a POP3 password stored in the profile, because Outlook
+prompts for one before it ever connects (measured, section 2.7).
 
-**NOTHING HERE HAS RUN ON A GUEST YET.** `Install-MailSink.ps1` passes its `-SelfTest` on the host
-and has never been executed on a guest. Until its `-Verify` reports `SINK-READY` on one, every
-statement in this section about how Inbucket behaves is read from source, not measured.
-**Corrected 2026-09-27: it has run, on both guests.** `-Verify` reported `SINK-READY` on
-`OutlookAI-Unindexed` on 2026-09-24 (section 2.7, `CP-08-MAIL-SINK`) and on `OutlookAI-Indexed` the
-same day and again on 2026-09-27 (section 4.2 step 3, section 4.2b step 4.3). So the `[SOURCE]` rows
-of the table above that `-Verify` asserts - any password or none accepted, deletes applied at
-`QUIT`, numbers fixed, `TOP` implemented - are measured on both guests. The RFC deviations section
-2.7 lists are still read from source.
+**It runs on both guests.** `-Verify` reported `SINK-READY` on `OutlookAI-Unindexed` on 2026-09-24
+(section 2.7, `CP-08-MAIL-SINK`) and on `OutlookAI-Indexed` the same day and again on 2026-09-27
+(section 4.2 step 3, section 4.2b step 4.3). So the `[SOURCE]` rows of the table above that `-Verify`
+asserts - any password or none accepted, deletes applied at `QUIT`, numbers fixed, `TOP` implemented -
+are measured on both guests. The RFC deviations section 2.7 lists are still read from source.
 
 ### 1.4a Why the account points at `127.0.0.1`
 
@@ -318,9 +273,8 @@ refuses every later run until that item is removed - through the suite's own hel
 shell (`AGENTS.md`, mailbox-safety rule 1).
 
 **`OutlookAI-Unindexed` reports `SINK-READY` since 2026-09-24**, the first guest to - installed,
-restarted and verified again, starting with the guest (section 2.7). Section 1.4's closing paragraph,
-"nothing here has run on a guest yet", predates that run. And **`SINK-READY` is not the whole of it:**
-Outlook must also be able to LOG IN to the sink, and with no stored POP3 password it does not - it
+restarted and verified again, starting with the guest (section 2.7). **`SINK-READY` is not the whole of
+it:** Outlook must also be able to LOG IN to the sink, and with no stored POP3 password it does not - it
 prompts before it ever connects (measured, section 2.7). A guest's accounts therefore also need
 `Testbed/guest/New-TierProfile.ps1 -StoreSinkPassword -Execute` before a run that sends.
 
@@ -342,7 +296,7 @@ redoing the step above it.
   virtual TPM on, 6 virtual processors, 12 GB of startup memory with dynamic memory on, a 128 GB
   disk, Standard checkpoints, and no network switch.
 * Windows 11. The edition, image and locale the guests are built to **are** recorded, in
-  `Testbed/MEDIA.md` (see section 8, item 6); the exact build of whatever you install is still
+  `Testbed/MEDIA.md`; the exact build of whatever you install is still
   yours to record beside the VM. **An Outlook build difference is the first thing to suspect when
   a live test behaves differently here than on the maintainer's machine** - and that is not
   hypothetical. Measured 2026-09-15: the guest's Office is **3,598 builds ahead** of the
@@ -376,43 +330,31 @@ from-scratch rebuild replaces the guests (see `Testbed/README.md` section 1b).
 * **Classic Outlook, desktop.** The "new Outlook" has no MAPI and no `Outlook.Application`, so
   the entire suite dies the moment the machine is migrated to it. Pin classic explicitly and
   suppress the migration toggle.
-* Version, channel and **bitness are unrecorded**. The test host is `net10.0-windows` with
-  `PlatformTarget x64`, partly because the `Search.CollatorDSO` OLE DB provider the index tier
-  reads needs an x64 host. Whether Office itself must be x64 is untested; x64 is the safer
-  choice and is what you should record.
-  *(2026-09-27: recorded since - `Testbed/MEDIA.md`'s Office section and section 8 item 7 below:
-  the Office Deployment Tool with `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit
-  (`OfficeClientEdition="64"`) - `Testbed.xml` for the script-built guests, `Workstation.xml` for
-  the original one - and a guest build read on 2026-09-15 of 16.0.17932.20884. `Testbed.xml` also
-  sets `<Updates Enabled="FALSE" />`, the pin the last bullet asks for. What stays untested is
-  whether Office MUST be x64: every guest is 64-bit by configuration, and a 32-bit Office has
-  never been tried.)*
-* Suppress the first-run wizard and the "add an account" prompt. A profile that opens a dialog
-  cannot be driven over COM, and the suite cannot answer one.
-* Pin the update channel. An Office auto-update invalidates the Office checkpoint silently.
+* **From `.work/office-odt/Testbed.xml`, with the Office Deployment Tool** (`Testbed/MEDIA.md`):
+  `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit (`OfficeClientEdition="64"`). Both Outlook guests
+  read 16.0.17932.20884. 64-bit because the `Search.CollatorDSO` OLE DB provider the index tier
+  reads needs an x64 host; whether Office itself has to be 64-bit is untested - a 32-bit one has
+  never been tried.
+* Suppress the first-run wizard and the "add an account" prompt:
+  `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1` (`Testbed/README.md` section 1, step 4b). A profile
+  that opens a dialog cannot be driven over COM, and the suite cannot answer one.
+* Updates are off in `Testbed.xml` (`<Updates Enabled="FALSE" />`). An Office auto-update would
+  invalidate the Office checkpoint silently.
 
 **Checkpoint `CP-04-OFFICE-GOLD`** once Outlook opens to an empty profile without prompting.
 
 ### 2.3 Toolchain, repository and add-in
 
-> **CORRECTED 2026-09-17, and it was wrong in three ways.** This section used to say ".NET SDK
-> (version unrecorded), git, and a clone of this repository", which described the hand-built
-> August guest and was never true of the scripted ones. **The guests have no SDK, no git, no
-> clone and no network**, and that - not anything about Outlook - is why the live tier has never
-> run on one.
-> *(2026-09-27: both have the SDK now - installed by the first bullet below on
-> `OutlookAI-Indexed` from 2026-09-17 and on `OutlookAI-Unindexed` from 2026-09-24, `TEST-READY` on
-> each (sections 4.1c and 4.2b). Still no git, no clone and no network; and the live tier still has
-> not run on either, for the reasons section 4 records.)*
+The guests have no git, no clone and no network: everything below arrives staged from the host.
 
-* **.NET SDK 10.0.401, win-x64, installed from STAGED media** by `Testbed/guest/Install-DotnetSdk.ps1`
+* **.NET SDK 11.0.100, win-x64, installed from STAGED media** by `Testbed/guest/Install-DotnetSdk.ps1`
   (`Testbed/MEDIA.md` declares the precondition). Nothing pins a feature band - there is no
-  `global.json` in this repository - so any .NET 10 SDK would compile. 10.0.401 is chosen because it is what the host runs, and the host publishes the
+  `global.json` in this repository. 11.0.100 is what the host runs, and the host publishes the
   payload the guest measures with: one toolchain across both is one fewer difference to suspect.
   **x64 is not optional** (`PlatformTarget x64`, and `Search.CollatorDSO` has no 32-bit story here).
 * **`net48` needs no separate install.** `OutlookAI.Core` carries `Microsoft.NETFramework.ReferenceAssemblies`,
   so the reference assemblies travel in the offline package feed. The tests project targets
-  `net10.0-windows` only, so a `dotnet test` run never builds the `net48` target at all.
+  `net11.0-windows` only, so a `dotnet test` run never builds the `net48` target at all.
 * **No git and no clone.** The source arrives as a `git archive` of a NAMED COMMIT, and every
   NuGet package in the restore closure arrives as an offline folder feed - both staged by
   `Testbed/host/Publish-LiveTierPayload.ps1`, which re-restores the whole suite against that feed
@@ -421,8 +363,8 @@ from-scratch rebuild replaces the guests (see `Testbed/README.md` section 1b).
   travels across carrying the host's package paths.
 * Build once so the server exe exists where the tier-3 tests look for it. That path is baked
   into the test assembly at build time as `AssemblyMetadata("McpServerExePath")` and points at
-  `McpServer\OutlookAI.McpServer\bin\<Config>\net10.0-windows\OutlookAI.McpServer.exe`.
-  **This stops being a question once the guest builds the suite itself**: a guest that builds it
+  `McpServer\OutlookAI.McpServer\bin\<Config>\net11.0-windows\OutlookAI.McpServer.exe`.
+  A guest builds the suite itself, so that path is right by construction: a guest that builds it
   bakes a path into its own tree where its own build just put the exe. The staged
   `C:\OutlookAI-Q5\server\` payload stays what it is, and the two no longer have to be the same
   path.
@@ -525,8 +467,7 @@ present, and **the first run after it** (step 7c): its Outlook is NOT elevated, 
 Outlook adds itself to the index within a minute of starting, so on the unindexed guest the
 exclusion must already be there. Then `Set-OutlookIndexingDisabled.ps1 -Verify` on either guest.
 
-**Never executed on a guest yet.** Everything above that says "measured" was measured on the host.
-**Corrected 2026-09-27: executed on both guests since, and it printed `ADDIN-READY`** -
+**It ran on both guests as one phase first, and printed `ADDIN-READY`** -
 `OutlookAI-Unindexed` on 2026-09-24 (section 4.1 step 4, `CP-09-ADDIN-READY`), `OutlookAI-Indexed`
 the same day and again on 2026-09-27 (section 4.2 step 4, section 4.2b step 4.4): `NOT-INSTALLED`
 first, then `ADDIN-READY` twice each time, the trust entry kept on the second run, and the index
@@ -816,37 +757,11 @@ listed both as left out.
 is no longer a separate manual step - the trust entry is part of the scripted install - and the name
 survives only as the hand-built guest's history.
 
-### 2.4 The two Windows accounts - NOT NEEDED, skip to 2.5
+### 2.4 The guest's index state
 
-**SUPERSEDED 2026-09-15. Do not do this step.** Each guest has one Windows account, `vmadmin`,
-created by the answer file, and index state is a property of the **machine** rather than of an
-account - see 1.1a. Creating a second account, and installing the repository, the SDK and a built
-server exe under it, is work with nothing behind it.
-
-The original text is kept below because it explains a design the old guest, `OutlookAI-TestVM`,
-was built towards (it was retired and deleted on 2026-10-03), and because if the two-guest
-arrangement is ever collapsed back to one machine this is what it would have to become again.
-
----
-
-Create two local accounts. Section 1.1 says why. Suggested roles, since neither is recorded:
-
-* an **indexed** account, whose Outlook profile carries Corpus A and the dummy account, and
-  where the index tier and the send path run;
-* an **unindexed** account, whose Outlook profile carries Corpus B, with its `mapi16://{SID}/`
-  scope excluded.
-
-Both accounts need the repository, the SDK and a built server exe, or the tier can only run
-under one of them. Whether that is a clone each or one clone with both accounts granted access
-is your call; record which.
-
----
-
-**WHAT ACTUALLY SETS A GUEST'S INDEX STATE, now that there is one account per guest.** The
-sentence above named a GUI on a machine that is driven headlessly, and that sentence was the
-entire specification of half the testbed. The step is
-**`Testbed/guest/Set-OutlookIndexingDisabled.ps1`**, with `Testbed/guest/SearchCrawlScope.cs`
-staged beside it, Outlook closed. On the unindexed guest **`-Execute`** writes the documented Group
+One script sets it, **`Testbed/guest/Set-OutlookIndexingDisabled.ps1`**, with
+`Testbed/guest/SearchCrawlScope.cs` staged beside it, Outlook closed, and **before the corpus is built**
+(`Testbed/README.md` section 1, step 7b). On the unindexed guest **`-Execute`** writes the documented Group
 Policy `PreventIndexingOutlook = 1` **and** a user EXCLUDE rule for `mapi16://{SID}/` through the
 Crawl Scope Manager API - the writer Indexing Options itself uses, which runs inside the service and
 so is not stopped by the registry ACL that stops an administrator. On the indexed guest
@@ -854,8 +769,7 @@ so is not stopped by the registry ACL that stops an administrator. On the indexe
 way the script then asks the service whether the scope is now in or out, and throws if it does
 not agree. Both **leave the indexer running**, because stopping the Windows Search service produces
 a machine with no search rather than a mailbox search has not been told about, and the product
-takes a different, untested code path there. Section 8 item 21 keeps that distinction from
-collapsing.
+takes a different code path there. Section 8a item 21 keeps that distinction from collapsing.
 
 > **MEASURED 2026-09-24 on `OutlookAI-Indexed` (Q69) - why no guest was ever indexed, the fix, and
 > the exclusion measured on a guest that is.** Evidence in `.work/aa5e-2026-09-24-q69-index-scope/`
@@ -968,52 +882,15 @@ collapsing.
 > Windows Search logged 1008 and 1004 *"{Reason: Full Index Reset}"*, and `Windows.db` went from
 > 31.6 MB to 0.6 MB. That step was INFERRED until now.
 
-**Run it BEFORE `Build-Corpus.ps1`, and this is LOAD-BEARING rather than an optimisation.**
-Exclude first and no corpus row is ever crawled, so the "indexed, but not **yet**" state cannot
-arise and does not have to be waited out. `Testbed/README.md` section 1 carries it as step 7b.
+**Run it BEFORE `Build-Corpus.ps1`.** Excluded first, no corpus row is ever crawled, so there is nothing
+to purge and nothing to wait for. A guest that was crawled already can be excluded as well: `-Execute`
+writes the rule, waits the purge out - about four and a half minutes for 20,048 rows - and only then
+restarts the service, and `-RebuildCatalog` is the documented reset when rows outlived an exclusion made in
+the wrong order (item 3 of the Q69 block above). The policy on its own removes nothing.
 
-> **Why it is load-bearing (2026-09-16).** Nobody has established whether setting
-> `PreventIndexingOutlook = 1` **removes rows already in the catalog** or merely stops new ones
-> being added - Microsoft's wording is ambiguous and no source resolves it. If it only stops
-> adding, then a store crawled before the exclusion **stays searchable indefinitely**, and the
-> `-Verify` probe's two readings cannot tell "these rows persist by design" from "the indexer
-> has not settled yet". Excluding first makes the question not arise. If you ever have to
-> exclude a guest whose corpus is already built, do not trust a settle window - rebuild the
-> catalog, or rebuild the guest.
->
-> *(Answered 2026-09-24 by the Q69 block above, noted 2026-09-27: the policy on its own removes
-> nothing - the scope stays IN and every row stays (row P). It is the crawl-scope EXCLUDE rule that
-> takes a scope out, and the indexer then purges the rows itself within minutes, unless a service
-> restart interrupts the purge, which it does not redo (rows U, R and N). Excluding before the
-> corpus is built still keeps the question from arising; on a guest already crawled, `-Execute`
-> now writes the rule, waits for the purge and only then restarts (row N).)*
->
-> **STILL NOT ESTABLISHED, 2026-09-24 - and now known to be unmeasurable on the guests as they
-> stand.** The experiment was set up on `OutlookAI-Indexed` precisely to answer it: exclude a
-> guest that already holds Outlook rows and see whether they go. It could not run, because that
-> guest holds **no** Outlook rows and never has (the note above). The durability question -
-> does the exclusion survive Outlook? - is unanswered for the same reason: with the policy set,
-> Outlook ran for 5 minutes with its UI up, the guest was restarted, and the policy was still `1`
-> and no rule had appeared - but no rule had appeared **without** the policy either, so that
-> reading distinguishes nothing. Both questions need a machine with Outlook **in** the crawl
-> scope, and neither guest is one (section 8 item 22). Ordering therefore still matters for the
-> day that changes; on today's guests it happens to be moot.
->
-> **ANSWERED 2026-09-24 (Q69), on a guest that IS indexed** - both questions, and the ordering
-> question with them (item 3 of the Q69 block above): `PreventIndexingOutlook = 1` removes
-> **nothing** - it is not even a crawl-scope rule; a user EXCLUDE rule written through the API
-> **does** remove the rows, the indexer purging them itself in about four and a half minutes - but
-> only if nothing restarts the service in the meantime; and the exclusion **survives** a
-> non-elevated Outlook, the one that would otherwise register the scope. Excluding first is still
-> the cheaper order - nothing to purge, nothing to wait for - but it is no longer the only safe
-> one: `-Execute` now waits the purge out itself, and `-RebuildCatalog` is the documented reset
-> when rows outlived an exclusion made in the wrong order.
-
-**Three durability risks the script does not defend against**, all established 2026-09-16 and
-none of them a reason to avoid it - they are the reason the Group Policy layer is written *as
-well as* the registry rule. **The first two are HISTORY since 2026-09-24**: they are risks to a
-registry-written rule, and the script no longer writes one (an administrator cannot - see the
-note above). They still describe what would undo an exclusion made through Indexing Options:
+**Three things that could undo an exclusion or that it changes besides** (established 2026-09-16). The first
+two concern a rule in the registry, so an exclusion made through Indexing Options; the script writes none
+there:
 
 * **The registry rule can be silently clobbered.** Crawl-scope state lives in a shared memory
   view with the registry as backing store (`ISearchCrawlScopeManager2::GetVersion` "does not
@@ -1053,8 +930,7 @@ fine and mean nothing. It returns five verdicts, and **three of them are not ans
 `SETTLING` and `NO-INDEXER` both mean "ask again", not "pass", and `NOT-IN-SCOPE` (added
 2026-09-24) means "asking again will not help - Outlook is not in the crawl scope at all".
 Reading back the settings that were written proves nothing; neither does a single zero.
-Cross-check with `outlook_health`'s `index.perStore[]`, which is the instrument section 1.1
-names. `-SelfTest` drives the verdict table with synthetic readings on any machine.
+Cross-check with `outlook_health`'s `index.perStore[]`. `-SelfTest` drives the verdict table with synthetic readings on any machine.
 
 **That verification needs an x64 host** - the `Search.CollatorDSO` provider has no 32-bit
 in-process form, so a 32-bit PowerShell cannot load it. This is a precondition of every index
@@ -1062,7 +938,7 @@ check on the guest, not only of the build.
 
 ### 2.5 The Outlook profiles
 
-Two profiles are needed on the account that does corpus work:
+Two profiles are needed on each guest:
 
 * a **corpus profile with no mail accounts at all** (section 1.2), and
 * a **tier profile** with the dummy account.
@@ -1071,14 +947,10 @@ Set Outlook to "always use this profile" and switch by changing that setting, no
 a prompting profile cannot be driven over COM. The Mail control panel works and was the assumed
 route.
 
-**All of it is scripted, and all of it has now run on a guest.** The first attempt at the scripts
-went through Extended MAPI's `IProfAdmin`, which is **measured broken** on Office LTSC 2024
-16.0.17932.20884 (2026-09-16: `E_NOINTERFACE` on `IID_IProfAdmin`, with `MAPIInitialize` and
-`MAPIAdminProfiles` both succeeding; cause not established). *(Corrected 2026-09-27: the cause was
-established on 2026-09-24 and it was not Office - the interop declared the wrong IID, and a
-`QueryInterface` for Microsoft's `IID_IProfAdmin` succeeds on this build; section 8 item 9 (b),
-`Testbed/guest/OutlookMapiInterop.ps1`'s REOPEN section. Nothing was rebuilt on it.)* The
-rewrites then ran on `OAI-UNINDEXED` on **2026-09-24**, each from a fresh restore of
+**All of it is scripted, and all of it has run on a guest.** The first attempt went through Extended
+MAPI's `IProfAdmin` and failed with `E_NOINTERFACE`, because the project's own interop declared a wrong
+interface id (`Testbed/guest/OutlookMapiInterop.ps1`, its REOPEN section); nothing was rebuilt on it. The
+scripts of today ran on `OAI-UNINDEXED` on **2026-09-24**, each from a fresh restore of
 `CP-05-CORPUS-B-CLEAN-UNINDEXED`:
 
 | Step | Route | What the guest run showed |
@@ -1271,43 +1143,18 @@ gets bound as the account's delivery store). So the name is set afterwards, by
 * The `@` is accepted: the store reads `tier@vm.invalid` over COM.
 * The account's `DeliveryStore` reports the new name too, so renaming does not break the binding.
 
-**A TENSION WORTH NAMING RATHER THAN QUIETLY RESOLVING (2026-09-15, restated 2026-09-17).**
-> `Testbed/guest/Add-OutlookPstStore.ps1` is a script that adds stores, which is the thing the
-> paragraph above tells you not to write. It exists because the display name has to be exact and
-> the GUI route costs a vision-model session, and it is drawn as narrowly as the objection
-> deserves: it creates **new, empty** PST files and registers them in a profile, it never reads an
-> item, moves one or deletes one, and it refuses to run on any machine not logged on as the guest
-> account. So it is not in the class of thing that destroyed real mail - that was shell-side
-> subject matching against a live mailbox.
->
-> **ONE THING IN THAT LIST CHANGED AND IS WORTH SAYING OUT LOUD.** The script now names a store by
-> **renaming the store's root folder**, because the MAPI route that set the name at creation time
-> is measured broken (2026-09-16, `E_NOINTERFACE` on `IID_IProfAdmin` - on the interop's wrong IID,
-> not on Office, as established 2026-09-24; section 8 item 9 (b)). So it does now modify a
-> FOLDER - the store's root node - where the older version did not. That is deliberately on the
-> permitted side of the line drawn above, and for the same reason
-> `Testbed/guest/Rename-OutlookStore.ps1` gives: the rule's subject is **items**, the folder in
-> question is a store this project created and has just attached, and no item is created, deleted,
-> moved or modified by it. If that reading is too generous it is the maintainer's call to narrow
-> it - but it should be narrowed explicitly, not by leaving this paragraph describing a script
-> that no longer matches it.
->
-> **Its guest half has still never been executed**, so nothing here is yet evidence about the
-> script - though the mechanism under it is measured, by `Rename-OutlookStore.ps1`, on this build.
-> Its decision logic is covered by `-SelfTest` (39 assertions), which is a statement about the
-> decisions and not about Outlook. Whether this paragraph's rule should be relaxed for store
-> creation specifically is the maintainer's call, not a script's: until it is made, the GUI route
-> above remains the recorded one and the script is a draft beside it.
+**`Testbed/guest/Add-OutlookPstStore.ps1` is the script that adds a store**, on the permitted side of the
+line above: it creates a **new, empty** PST file, registers it in the profile and renames the store's root
+folder, because the display name has to be exact. It reads, moves and deletes no item, and it refuses to
+run on a machine that is not logged on as the guest account. It ran on a guest on 2026-09-24, every path
+(section 2.5's table), and steps 4e and 7 of `Testbed/README.md` section 1 use it.
 
 Naming matters more than it looks:
 
 * **The hub store must be named exactly the dummy account's SMTP address.** Several tests use
   `testHubStoreDisplayName` as an address (`NewDraft(Hub, Hub, ...)`, `FindAccountBySmtp(Hub)`),
   so the hub PST has to be called something like `test@vm.invalid` literally. **Outlook accepts
-  `@` there - ANSWERED and measured; section 8 item 2 has the evidence and the two caveats.** This
-  used to be called out here as untested and gating the whole draft family; it is neither any
-  more, and it is not restated here so that there is one place to correct if it ever changes.
-  `.invalid` is guaranteed unresolvable by RFC 2606, so a misconfiguration cannot leak mail
+  `@` there**: measured, section 8a item 2. `.invalid` is guaranteed unresolvable by RFC 2606, so a misconfiguration cannot leak mail
   anywhere.
 * **The dummy account's delivery store must be a separate throwaway PST**, not a corpus store.
   An account delivering into the corpus store can flip that store's `IsDataFileStore`, and
@@ -1736,32 +1583,44 @@ example to match it.
 
 Corpus work runs under the **no-accounts profile** (section 1.2). The generator is
 `McpServer/OutlookAI.RemediationTools`, a plain `Exe`; it is not installed or aliased, so
-invoke it by project path or by its built exe.
+invoke it by project path or by its built exe - on a guest `C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe`,
+which `Testbed/host/Publish-GuestPayload.ps1` stages.
+
+**Each guest has one corpus, with an id, a seed, an anchor and a count of its own**, recorded in
+`Testbed/testbed.json` under `corpusIdConvention.assigned`, which decides where this table differs:
+
+| Guest | `-CorpusId` | `-Seed` | `-Anchor` | `-Count` | `-Store` | `-Manifest` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `OutlookAI-Indexed` | `vm-indexed` | 7777 | 2026-10-03 | 160000 | `Corpus A` | `C:\OutlookAI-Q5\corpus-vm-indexed.jsonl` |
+| `OutlookAI-Unindexed` | `vm-unindexed` | 7777 | 2026-09-16 | 20000 | `Outlook Data File` | `C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl` |
+
+The anchor is the day the corpus was built, by the guest's own clock. On a guest whose clock is frozen that
+is the day it stands on, so a corpus built there again keeps the anchor it has; a guest built from nothing
+gets the day of its build, and `testbed.json` is changed with it.
 
 ```
 :: 0. the expectation sheet. Pure - no Outlook, runnable anywhere, including the host.
 dotnet run --project McpServer/OutlookAI.RemediationTools/OutlookAI.RemediationTools.csproj -- \
-  corpus-plan --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000
+  corpus-plan --corpus-id vm-indexed --seed 7777 --anchor 2026-10-03 --count 160000
+```
 
-:: 1. probe placement and dates. Creates and deletes a handful of throwaway items.
-dotnet run --project <as above> -- corpus-probe \
+**On the guest one script runs the rest**, `Testbed/guest/Build-Corpus.ps1`: it checks the preconditions
+below, then plans, probes, builds and counts. Without `-Execute` it stops after a dry run, which runs
+neither probe, because both create items. The build is resumable and idempotent: it builds the ordinals the
+manifest lacks. As a job in session 1, NOT elevated, or the index does not follow (section 8a item 22):
+
+```
+.\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 28800 -TaskName OutlookAI-Corpus -Script "& 'C:\OutlookAI-Q5\Build-Corpus.ps1' -Store 'Corpus A' -CorpusId vm-indexed -Seed 7777 -Anchor 2026-10-03 -Count 160000 -Manifest C:\OutlookAI-Q5\corpus-vm-indexed.jsonl -Execute"
+```
+
+The verbs it calls can be run by hand with the same values - `corpus-probe`, `corpus-build`, and
+`corpus-census`, which only reads:
+
+```
+C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe corpus-census \
   --store "Corpus A" --allow-store "Corpus A" \
-  --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000
-
-:: 2. dry run. NB it runs NEITHER probe, because both create items.
-dotnet run --project <as above> -- corpus-build \
-  --store "Corpus A" --allow-store "Corpus A" \
-  --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000 \
-  --manifest D:\corpus\vm1.jsonl
-
-:: 3. build. Resumable and idempotent: it builds the ordinals the manifest lacks.
-dotnet run --project <as above> -- corpus-build ... --progress-every 250 --execute
-
-:: 4. check what actually landed. Read-only; the build runs this on itself.
-dotnet run --project <as above> -- corpus-census \
-  --store "Corpus A" --allow-store "Corpus A" \
-  --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000 \
-  --manifest D:\corpus\vm1.jsonl
+  --corpus-id vm-indexed --seed 7777 --anchor 2026-10-03 --count 160000 \
+  --manifest C:\OutlookAI-Q5\corpus-vm-indexed.jsonl
 ```
 
 Before letting a build proceed, confirm in its own output that the store line and the profile
@@ -1769,7 +1628,7 @@ line both say accepted, that `profile accounts: 0`, and that the placement probe
 probe each named a **verified** rung. A build that had to be talked past either of those guards
 is a build whose measurements mean something other than what they say.
 
-**On a guest, `Testbed/guest/Build-Corpus.ps1` runs all of this and refuses first** unless three
+**`Testbed/guest/Build-Corpus.ps1` refuses first** unless three
 preconditions hold: the default profile has no **mail** account, Outlook is already running and
 warm (180 s), and `ImportPRF` is not set (section 2.5a - fail-closed, and `-SkipPreflight` does not
 skip it). Its preflight first met a guest on OAI-UNINDEXED on 2026-09-24, from CP-05, and refused
@@ -1786,12 +1645,10 @@ gave the third.
 **On the indexed guest the corpus is at least 160,000 items - decided 2026-09-24 (question E,
 option (a), keeping the proposed minimum).** `Testbed/testbed.json` records it as
 `corpusIdConvention.minimumItemCount`, and `Testbed/host/New-LiveTestSettings.ps1` refuses to render
-that guest's settings while the recorded corpus is smaller. Build it with `--count 160000`: at the
-recorded 24.8 items/s that is about 1 h 50 min, plus the indexer's crawl. **Built 2026-10-03 (section
+that guest's settings while the recorded corpus is smaller. **Built 2026-10-03 (section
 4.2d): 1 h 21 min at 33.0 items/s, through `PostAsNote` into a new store that is not the corpus
-profile's default, with an unelevated Outlook pushing every item into the index as it went** - and at
-that size `Set-OutlookIndexingDisabled.ps1 -Verify` needed a longer timeout on its row count, which it
-now has. The reason is the same
+profile's default, with an unelevated Outlook pushing every item into the index as it went.** The
+reason is the same
 day's question B, option (c): every index-tier latency bound is now timed against the LARGEST
 indexed store (`T2/LiveLatencyTarget`, pinned by `T1/LatencyTargetTests`), which on a guest is this
 corpus - and against a 20,000-item store an idle VM meets a 2-second bound by construction, where
@@ -1805,16 +1662,13 @@ path with `Testbed/guest/Add-OutlookPstStore.ps1` - names byte-identical - and o
 Never the other way round: a store that already holds 160,000 items is not attached by script,
 whatever made them.
 
-Repeat for Corpus B under the other Windows account, with **a different `--corpus-id` and a
-different manifest path**. Whether the two corpora should share a seed and anchor is not
-settled; sharing them makes the two stores directly comparable, which is probably what you
-want.
+**Corpus B, on the other guest, is the same command with that guest's row of the table.** It is the store
+the corpus profile was made with, so there is nothing to attach, and the tier profile does not mount it.
 
-**One corpus id per guest, and the ids are assigned, not invented at the keyboard**:
-`vm-indexed` on `OutlookAI-Indexed`, `vm-unindexed` on `OutlookAI-Unindexed`, and `vm2` stays
-`vm2`, reserved, although that corpus is gone - deleted with its guest, `OutlookAI-TestVM`, on
+**One corpus id per guest, and the ids are assigned, not invented at the keyboard.** `vm2` stays
+reserved, although that corpus is gone - deleted with its guest, `OutlookAI-TestVM`, on
 2026-10-03. The manifest is `corpus-<corpusId>.jsonl`, so `--corpus-id` and
-`--manifest` change together, always. `Testbed/host/Copy-FromGuest.ps1` pulls every guest's
+`--manifest` change together, always: `Copy-FromGuest.ps1` collects `corpus-*.jsonl` and nothing else. `Testbed/host/Copy-FromGuest.ps1` pulls every guest's
 manifest into one shared directory - on purpose, so a reused id still collides where a human can
 see it - so two guests sharing an id means the second pull replaces the first's manifest, and that
 manifest is the only allowlist `corpus-teardown` will delete from a real store. (`measure.jsonl`
@@ -1826,11 +1680,11 @@ backstop that refuses such an overwrite are in `Testbed/README.md` section 3.
 freshness check reads. Copy it somewhere outside the guest. Losing it means `corpus-reindex`
 and a human inspecting the result.
 
-Budget roughly 400 MB of body text for 40,000 items before Outlook's own overhead, and about
-12 minutes at ~50 items/s when the chosen placement rung needs no move. A rung that moves each
-item writes it twice; budget double.
+Budget, measured: 160,000 items are 1.77 GB of body text in a PST of 8.5 GB, 1 h 21 min of building and
+about a quarter of an hour more for the two counts around it; 20,000 items are 225 MB of body text and
+13 min 25 s at 24.8 items/s, where the placement rung wrote every item twice.
 
-**Checkpoint `CP-06-PRE-CORPUS` before the build and a fresh one after it.** Snapshot after the
+**Checkpoint before the build, and again after it.** The second one after the
 corpus exists and before any measurement, so a measurement can be repeated against the same
 population.
 
@@ -1893,12 +1747,12 @@ it the whole live tier refuses to start.
   },
   "corpus": {
     "storeDisplayName": "Corpus A",
-    "manifestPath": "D:\\corpus\\vm1.jsonl",
-    "corpusId": "vm1",
-    "seed": 4242,
-    "anchorUtc": "2026-08-01T00:00:00Z",
-    "itemCount": 40000,
-    "windowDays": [ 7, 30, 60 ]
+    "manifestPath": "C:\\OutlookAI-Q5\\corpus-vm-indexed.jsonl",
+    "corpusId": "vm-indexed",
+    "seed": 7777,
+    "anchorUtc": "2026-10-03T00:00:00Z",
+    "itemCount": 160000,
+    "windowDays": [ 30, 60 ]
   },
   "mailSink": {
     "submitHost": "127.0.0.1",
@@ -1916,7 +1770,7 @@ it the whole live tier refuses to start.
 | `hubPopulationManifestPath` | **A test guest's field (2026-09-24).** The absolute path of the hub population's manifest, `corpus-<id>.jsonl` for the hub id `Testbed/testbed.json` assigns the guest. `Testbed/guest/Reset-HubPopulation.ps1` rebuilds the hub from it before every run, and `LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier` reads its anchor and FAILS on a hub too old to catch a local-time frontier with, naming that script. Blank is refused; absent - the maintainer's machine, whose hub is real mail - leaves the test as it was. The renderer requires it on every guest. | on a test guest |
 | `expectedStoreDisplayNames` | The **WATCHED** list: every store the tier profile mounts. The count tripwire censuses it (with the bystander and delegate lists unioned in); the identity-draft grant, `list_accounts` exactness, `outlook_health`'s reachability check and the archive-resolution test read it. Include the hub. | **yes** |
 | `indexedStoreDisplayNames` | The **INDEXED** list: the stores the index-tier tests measure, in order - the hub first, the bystander second, the corpus last (section 1.3 says why the order is read). Every entry must be watched; never a delegate mailbox; must include the hub unless empty. **Absent means "the same as the watched list"**, which is what every file written before the split meant. Empty only on a `Portable` machine, and there every index test refuses rather than iterate nothing. | no |
-| `bystanderStoreDisplayNames` | Stores the write allowlist must **refuse**. Declaring a store here is sufficient to have it censused - the census adds declared bystanders back in - so leaving one out of `expectedStoreDisplayNames` does not refuse the tier; name it there too all the same, because `outlook_health` and `list_accounts` read only that list, and the renderer holds a test guest to it. Both corpus stores belong here, and so does the bystander. Never the hub. | no |
+| `bystanderStoreDisplayNames` | Stores the write allowlist must **refuse**. Declaring a store here is sufficient to have it censused - the census adds declared bystanders back in - so leaving one out of `expectedStoreDisplayNames` does not refuse the tier; name it there too all the same, because `outlook_health` and `list_accounts` read only that list, and the renderer holds a test guest to it. A corpus store the tier profile mounts belongs here, and so does the bystander. Never the hub. | no |
 | `expectedDelegateStoreDisplayNames` | Delegate/shared mailboxes. Watched, never written, folder hierarchy allowed to come and go. Empty here. | no |
 | `probeTerm` | A word proven to hit this machine's search index, in every indexed store and in one text attachment of the hub. On a test guest it is the generator's `CorpusPopulation.ProbeTerm`, `invoice`; empty on a guest with no index. | Production only |
 | `subjectOnlyProbe` | Coordinates of a population whose term is in the subject and not the body. Four fields, all or none. On the indexed test guest it is the hub population's Notices folder, and three of the four values are generator constants (`corpus-plan --population hub` prints them); only the store - the hub - is read off the guest. Absent on a guest with no index. | Production only |
@@ -1929,9 +1783,9 @@ behaves as absent, which is the exact silence these checks exist to remove.
 
 `windowDays` is how the machine declares which measurement windows it actually asks about. Left
 empty it means all of them, including the one-day window - which forces a rebuild every day.
-Name the windows your tests use. The indexed test guest names 30 and 60 days, not the example's
-7, 30 and 60 - none of its live tests asks its corpus a 7-day question, and declaring one made the
-tier refuse a week after every rebuild (decided 2026-10-03, section 4.2d).
+Name the windows your tests use. The indexed test guest names 30 and 60 days and not 7 - none of its
+live tests asks its corpus a 7-day question, and declaring one made the tier refuse a week after every
+rebuild (decided 2026-10-03, section 4.2d).
 
 The same file is read by the remediation console's `audit`/`refile`/`purge`/`dedupe` verbs,
 which require the hub to appear in `expectedStoreDisplayNames`. The `corpus-*` verbs do not read
@@ -1939,19 +1793,33 @@ it at all; they take everything on the command line.
 
 ### 2.11 Checkpoints
 
-Names in use: `CP-01-WIN-CLEAN`, `CP-02-INSTALLER-STAGED`, `CP-03-OUTLOOKAI-INSTALLED`,
-`CP-04-OFFICE-GOLD`, `CP-05-ADDIN-TRUSTED`, `CP-06-PRE-CORPUS`. Take another after the corpus
-and another after the sink and dummy account exist, because those two are the steps most likely
-to need redoing.
+Every build section takes its own, and `Testbed/testbed.json` lists those in use. **The ones a runner
+restores**, on every member of a pool under the same name:
 
-The build VM, `OutlookAI-Build`, has three (sections 4.3 and 4.3a): `CP-01-WIN-CLEAN`,
-`CP-02-SDK-TEST-READY` - the base until Q126 (a), in W. Europe Standard Time - and its child
-`CP-03-SDK-TEST-READY-UTC`, the same machine in UTC, which `Testbed/host/Invoke-TestsOnBuildVm.ps1`
-restores before and after every run. Both bases were taken RUNNING, because a running checkpoint
-resumes in seconds. Never take a checkpoint of that VM by hand while a run might be using it - hold
-its lease, as section 4.3a did - and never delete `CP-03-SDK-TEST-READY-UTC` without taking its
-replacement in the same sitting: the runner refuses without it. `CP-02` is kept: a branch whose
-runner still names it runs from it, in W. Europe.
+| VMs | Checkpoint | Recorded in `testbed.json` |
+| --- | --- | --- |
+| `OutlookAI-Build`, `-Build2`, `-Build3` | `CP-04-SDK11-TEST-READY-UTC` | `buildVm.runnerBaseCheckpoint` |
+| `OutlookAI-Indexed`, `-Indexed3` | `CP-24C-FROZEN-CLOCK` | `frozenClocks` |
+| `OutlookAI-Unindexed`, `-Unindexed3` | `CP-18B-FROZEN-CLOCK` | `frozenClocks` |
+| `OutlookAI-Exchange` | `CP-11-OFFICE-REARMED-2` | `exchangeVm.checkpoints`, the last one |
+
+They were taken with the VM running or saved, because such a checkpoint resumes in seconds. The older ones on
+`OutlookAI-Build`, on the two Outlook sources and on `OutlookAI-Exchange` are the points to build on from:
+nothing restores them by itself, and a clone has none.
+
+* **Never remove a checkpoint a runner restores before its replacement is there and named in
+  `testbed.json` and in the runner**, in one commit: the runners refuse without it.
+* **Hold the machine's lease** (`Testbed/host/Set-TestbedLease.ps1`) for taking, restoring or removing one.
+* **Remove one with `Remove-VMSnapshot`, never by deleting an `.avhdx`.** Hyper-V then merges its disk into
+  the next one: wait until the VM's status says it is done before the lease goes, and before anything starts
+  it. On 2026-12-28 a merge took 9 to 23 seconds.
+* **Look first whether a branch in use still names it**: `git grep` over the branches, not only over the
+  checkout you stand in.
+
+On 2026-12-28 the states from before the move to .NET 11 went, with the two clones made from them
+(question 279 (a)): `CP-03-SDK-TEST-READY-UTC` on the three build VMs, `CP-22C-FROZEN-CLOCK`,
+`CP-16B-FROZEN-CLOCK`, `OutlookAI-Indexed2` and `OutlookAI-Unindexed2`. Records of before that day still name
+them.
 
 ---
 
@@ -1970,14 +1838,19 @@ Two things now prevent that.
 
 ```
 dotnet run --project McpServer/OutlookAI.RemediationTools/OutlookAI.RemediationTools.csproj -- \
-  corpus-verify --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000 \
-  --manifest D:\corpus\vm1.jsonl --window 7 --window 60
+  corpus-verify --corpus-id vm-indexed --seed 7777 --anchor 2026-10-03 --count 160000 \
+  --manifest <where Copy-FromGuest.ps1 put it>\corpus-vm-indexed.jsonl --window 30 --window 60
 ```
 
 It derives the shift the store already carries from the manifest, counts what each window
 selects now against what it selected at the anchor, and exits non-zero when any window under
 test has emptied. The live tier runs the same check at fixture time from the `corpus` settings
 block, fail-closed, beside the count tripwire.
+
+**On the two Outlook guests the question has gone away while they stay frozen (Q130):** their clock stands
+just after the corpus was built, so no window ever empties, and a restored checkpoint is as fresh as on the
+day it was taken. What follows is for a guest that keeps real time, and for building a corpus again before a
+new frozen checkpoint is made (section 4.5).
 
 **The repair is to REBUILD, not to re-anchor. `corpus-reanchor` is retired and refuses to
 run.** It prints a notice and exits non-zero before it even checks its arguments, so a typo
@@ -2005,14 +1878,13 @@ dotnet run --project <as above> -- corpus-teardown ... --execute
 :: 2. rebuild it against today. Resumable and idempotent, as in section 2.9.
 dotnet run --project <as above> -- corpus-build \
   --store "Corpus A" --allow-store "Corpus A" \
-  --corpus-id vm-indexed --seed 7777 --anchor <today> --count 20000 \
-  --manifest D:\corpus\corpus-vm-indexed.jsonl --progress-every 250 --execute
+  --corpus-id vm-indexed --seed 7777 --anchor <today, by the guest's clock> --count 160000 \
+  --manifest C:\OutlookAI-Q5\corpus-vm-indexed.jsonl --progress-every 250 --execute
 ```
 
-**The manifest file name is `corpus-<corpusId>.jsonl` and that is not cosmetic.** An earlier
-revision of this section said to write `vm1-<today>.jsonl`, which **`Copy-FromGuest.ps1` would
-never have collected** - its default include is `corpus-*.jsonl`, so the rebuilt manifest would
-have stayed on the guest and nobody would have been told. The manifest is the EntryID allowlist
+**The manifest file name is `corpus-<corpusId>.jsonl` and that is not cosmetic.**
+`Testbed/host/Copy-FromGuest.ps1` collects `corpus-*.jsonl`, so a manifest by any other name stays on the
+guest and nobody is told. The manifest is the EntryID allowlist
 `corpus-teardown` requires and the file `corpus-verify` reads, so a manifest that silently fails
 to come off the guest is the worst of the available outcomes. See `Testbed/testbed.json`'s
 `corpusIdConvention` for the id rules.
@@ -2026,8 +1898,8 @@ old manifest kept, move it aside yourself; the rebuild writes the canonical name
 which the store guard already proves. Deleting that file removes the population completely and
 with certainty - no predicate, no allowlist, no partial run - and step 2 rebuilds it.
 
-**Rebuild after every checkpoint restore.** A restored checkpoint puts the corpus back where it
-was on the day it was taken, which is by definition older than today.
+**On a guest that keeps real time, rebuild after every checkpoint restore.** A restored checkpoint puts the
+corpus back where it was on the day it was taken, which is by definition older than today.
 
 **A rebuild replaces every item, so the index will re-crawl Corpus A.** Let it settle before
 taking an index measurement. This is the one real cost of rebuilding over shifting dates, and
@@ -4430,8 +4302,25 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
 * **Making a new frozen checkpoint** - after changing a frozen guest: restore its frozen checkpoint, do the work
   (`Restart-Guest.ps1 -Refreeze` if it needs a restart), rebuild the hub if it should be fresh (step 9a), close
   Outlook with a restart, take an ordinary running checkpoint, `Set-GuestClockFrozen.ps1 -FromCheckpoint` it,
-  record it in `frozenClocks` - the T1 pins then prove its instant - and make it the resting checkpoint. The next
-  one also takes the leftover data file out of the tier profile (section 4.5b).
+  record it in `frozenClocks` - the T1 pins then prove its instant - and make it the resting checkpoint. A clone is
+  then made again from it (`New-TestbedClone.ps1`), and the old one goes when no branch in use names it (section
+  2.11). **The next one takes two things along:**
+  1. **The leftover data file `throwaway@vm.invalid` comes out of the tier profile** (question 239; section 4.5b has
+     what it is). It holds nothing and no run has failed on it, so it is no reason for a refreeze of its own.
+     - Before the refreeze, make a small guest script of the detach step of
+       `git show 9614189^:Testbed/guest/Reset-ThrowawayStore.ps1`: its `Test-ThrowawayFile` and `Select-ThrowawayStore`
+       with their self-test cases, and the block that binds Outlook, refuses any profile but the tier's and calls
+       `RemoveStore`. Leave out the settings it reads and the new file it attaches: the name is `throwaway@vm.invalid`
+       and the folder `C:\OutlookAI-Tier\Throwaway`. Its `-SelfTest` passes on the build VM first.
+     - After the restore, start Outlook on the tier profile (`Start-OutlookUnelevated.ps1`), run the script with
+       `-Execute` through `Register-InteractiveTask.ps1 -RunLevel Limited`, and close Outlook with
+       `Restart-Guest.ps1 -Refreeze`. That takes minutes, and `OutlookAI-Indexed`'s hub has 1.8 to spare (section
+       4.12), so rebuild the hub there in the same go.
+     - It is done when the profile of the new frozen checkpoint mounts the stores `Testbed/testbed.json` declares for
+       that guest and no other: `outlook_health` lists no `throwaway@vm.invalid` any more.
+  2. **The hourly clock check is switched off in the checkpoint itself** (question 240 (b)): run
+     `Testbed/guest/Set-GuestClockHold.ps1` before the ordinary checkpoint is taken. Today the runner makes that call
+     after every restore (section 4.5c).
 * **`Testbed/host/Invoke-LiveTierOnGuest.ps1`**, the guest runner (merged from the guest-one work at `3e0ad4f`,
   while this was being done): its default start and resting checkpoints are now the frozen ones, and its
   `-SelfTest` holds them to `frozenClocks`; a start checkpoint whose time sync is off - read off the checkpoint
@@ -4493,14 +4382,15 @@ of its items on every run - and, only where no corpus is declared, the last 30 d
 test computes no window of its own). On a frozen guest the two coincide; on a real clock the test now keeps timing
 a date predicate over the big store after 2026-11-01.
 
-**An open observation, 2026-11-18: twice a frozen guest's wall clock moved ahead in the middle of a run.**
+**Observed 2026-11-18: twice a frozen guest's wall clock moved ahead in the middle of a run.**
 `Testbed/guest/Register-InteractiveTask.ps1` waited for the suite on the guest's wall clock, and on
 `OutlookAI-Unindexed` it reported "No exit.txt after 7200 s" 40 min 17 s after the host started the call (a Q149 run,
 `20261117-165153-unindexed`) and "No exit.txt after 9000 s" 34 min 50 s in (another, `20261118-041455-unindexed`) -
 each time with the suite still running. So the clock moved at least 1 h 20 min and 1 h 55 min ahead; the first run
 then met "The credential is invalid", which is what the old checkpoint's password, expiring 24 days after its instant
 (section 4.5a), does on a clock moved to the real date. Time sync read off before both and before the next run on
-that guest, and neither branch sets the clock or the time zone. The cause is open. The guest scripts' waits run on a
+that guest, and neither branch sets the clock or the time zone. The cause is Windows' own hourly clock check, found on
+2026-11-20 and switched off after every restore since 2026-12-15 (section 4.5c). The guest scripts' waits run on a
 stopwatch since, so a moved clock no longer ends them early.
 
 ### 4.5a The guest account's password, set never to expire - every checkpoint a runner restores, 2026-11-17
@@ -4549,8 +4439,8 @@ Nothing else changed - the hubs, bystanders, identity stores and Corpus A are th
 `hubPopulation` record stands, and `T1/FrozenGuestClockTests` proves the date checks from the new instants as
 from the old: half a minute closer to the 115-minute frontier margin, 108.2 and 104.2 minutes at the end of
 the longest run. `testbed.json`'s `frozenClocks` and `Testbed/host/Invoke-LiveTierOnGuest.ps1` name the new
-checkpoints. The old frozen ones are kept, unchanged, for the branches whose runner still names them: their
-password expires 24 days after their instant, so they keep working.
+checkpoints. The old ones were kept for the branches whose runner still named them. `CP-20C-FROZEN-CLOCK` and
+`CP-14B-FROZEN-CLOCK` are still on the guests; their password expires 24 days after their instant.
 
 **A new guest sets the flag at its first logon**: `Testbed/guest/Complete-FirstLogon.ps1` has a step for it
 and reads it back, and `Testbed/host/New-AnswerFile.ps1` refuses to build an answer volume whose first-logon
@@ -4602,10 +4492,8 @@ line and in `outlook_health`'s list of stores the local index holds nothing for 
 2026-11-20: the tier, identity, bystander and throwaway stores). `Testbed/testbed.json`'s "exactly three
 stores" are reads from before either attach (2026-09-24 and 2026-10-03 08:33) and stand as written.
 
-**The next refreeze detaches it**, through a small tested script rebuilt from the deleted script's detach
-step (`Reset-ThrowawayStore.ps1` as of `9614189^`); `TODO.md` holds the item. That is the
-recommendation put to the maintainer on 2026-11-20 as question 239: leave the store until a refreeze is needed
-anyway. One made for this alone moves each frozen instant by about five minutes, as section 4.12's did, and
+**The next refreeze detaches it**; section 4.5, "Making a new frozen checkpoint", has the steps. Until then it
+stays (question 239, put to the maintainer on 2026-11-20): a refreeze made for this alone moves each frozen instant by about five minutes, as section 4.12's did, and
 the indexed guest's hub has 1.8 minutes of its frontier margin to spare (section 4.12), so it would need a hub
 rebuild as well.
 
@@ -4638,8 +4526,8 @@ own". It is kernel memory: a restore puts the checkpoint's state back. The measu
 `Testbed/guest/Set-GuestClockHold.ps1` - this checkout's copy, whatever commit is tested - is on the guest, before the
 payload swap, the frozen-clock guard and the suite. It reads the state back, and when the check is not off the run
 stops before the tests, not tested (exit 3), and the guest rests as after any run; `summary.json`'s `clockHold`
-records the state. Branches without it stay unprotected. Question 240 (b), the same change baked into new frozen
-checkpoints, waits for the next refreeze that is needed anyway.
+records the state. Question 240 (b), the same change baked into new frozen
+checkpoints, waits for the next refreeze that is needed anyway (section 4.5, "Making a new frozen checkpoint").
 
 ### 4.6 Crash dumps, and the compose crash they caught - both Outlook guests, 2026-10-04
 
@@ -5334,10 +5222,10 @@ source's lease was free, and `OutlookAI-Unindexed3` from `CP-18B-FROZEN-CLOCK`, 
 was proven by a live run that named it, on the code moved to .NET 11: `20261118-083041-indexed-981f7cbbdde5`,
 **PASS, 152 of 152**, and `20261118-083911-unindexed-0e5c4c2a18e0`, **PASS, 105 of 105** - both with no
 artifact left, no census failure and no crash, the frozen-clock guard passing, the suite built on the
-guest by SDK 11 from the run's own offline feed. `TestbedPool.ps1` lists them; `CP-22C-FROZEN-CLOCK`
-and `CP-16B-FROZEN-CLOCK` stay on the two sources, and `OutlookAI-Indexed2` and `OutlookAI-Unindexed2`,
-copies of those, on the host, for the branches whose runner still names them (`testbed.json`,
-`vmPools._formerClones`; `TODO.md` removes all four).
+guest by SDK 11 from the run's own offline feed. `TestbedPool.ps1` lists them. `CP-22C-FROZEN-CLOCK`
+and `CP-16B-FROZEN-CLOCK` stayed on the two sources, and `OutlookAI-Indexed2` and `OutlookAI-Unindexed2`,
+copies of those, on the host, for the branches whose runner still named them, until all four were removed
+on 2026-12-28 (section 2.11).
 
 **The build machines' feed, once the code was on .NET 11.** The move took System.Data.OleDb,
 Microsoft.Extensions.Hosting and System.Drawing.Common to 11.0.0, which the base checkpoint's feed
@@ -7194,7 +7082,7 @@ The sixteenth, `ConfirmedLeftover` (2026-11-18), is no machine's: no derived fil
 | `OutlookInstance` | an Outlook to attach to, and nothing more specific. The floor: a live test that needs nothing else says this rather than saying nothing |
 | `InteractiveDesktop` | a real desktop session - Outlook windows and screenshots cannot be driven from session 0. Declared only by tests that PUT SOMETHING ON SCREEN |
 | `AddInRegistry` | the add-in installed and run once, so its tuning values exist |
-| `LocalSignatures` | signatures written on the machine stay on it: no Outlook there carries a signature, or an account's default one, into a mailbox. Declared by every test that writes a signature or sets or reads an account's default. The PST guests have it; the Exchange VM lacks it until it is measured whether its Office LTSC 2024 roams signatures (Q147 R1, decided by the maintainer 2026-11-17) |
+| `LocalSignatures` | signatures written on the machine stay on it: no Outlook there carries a signature, or an account's default one, into a mailbox. Declared by every test that writes a signature or sets or reads an account's default. The PST guests have it; the Exchange VM lacks it: its Office LTSC 2024 does roam signatures wherever the testbed's connected-experience policies are not set (measured 2026-11-18, decision 194 (b); section 9), and no sweep would remove one from the mailbox |
 | `SearchIndex` | a populated Windows Search index - Corpus A |
 | `MailAccount` | a mail account rather than a bare PST - the dummy account |
 | `Transport` | mail that actually goes out and comes back - the local sink |

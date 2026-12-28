@@ -99,9 +99,8 @@
 
     WHAT HAS RUN AND WHAT HAS NOT. The create path has: it built OutlookAI-Unindexed on
     2026-09-15, and the first time it ran it found the relative-path bug commented below.
-    -CompleteInstall HAS NOT RUN. It was written from Hyper-V's documented cmdlet surface by an
-    agent that was forbidden to touch Hyper-V, and only its -SelfTest has been executed. Read it
-    before you run it, and run it with -Execute only once you have.
+    -CompleteInstall has run twice, on 2026-10-03: on OutlookAI-Build and on OutlookAI-Exchange
+    (Testbed/README.md section 1b).
 
 .PARAMETER Name
     MANDATORY. The VM name to create. There is no default: FOUR MACHINES COEXIST -

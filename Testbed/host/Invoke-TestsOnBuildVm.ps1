@@ -279,8 +279,8 @@ $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
 $BuildVmUser = 'vmadmin'
 # The base every run restores: since 2026-11-18 (Q172) the .NET 11 SDK 11.0.100 beside .NET 10's
-# 10.0.404, on CP-03-SDK-TEST-READY-UTC, which stays for the branches whose runner still names it
-# (Testbed/README.md section 1c, B11). Each member of the pool made its own, by the same steps.
+# 10.0.404 (Testbed/README.md section 1c, B11). Each member of the pool made its own, by the same
+# steps. The base before it, CP-03-SDK-TEST-READY-UTC, was removed on 2026-12-28 (question 279 (a)).
 $BaseCheckpointName = 'CP-04-SDK11-TEST-READY-UTC'
 # The guest's time zone: UTC, decided by the maintainer 2026-10-03 (Q126 (a)), so the suite runs in a
 # zone other than the workstation's W. Europe - GitHub's UTC runner, which caught Q95's zone bug, is

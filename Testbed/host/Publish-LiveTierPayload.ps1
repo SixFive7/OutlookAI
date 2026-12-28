@@ -18,15 +18,6 @@
     `live-test-settings.json`. It names real stores, so it is per-machine and never committed.
     Without it the live tier has no write allowlist, and that is a REFUSAL rather than a pass.
 
-    Written by an agent that was not allowed to run it: it restores NuGet packages, which is a
-    download, and downloads were out of scope for the session that produced it. Verified by
-    PARSING only - the same check Tools/Checks/check-testbed-references.ps1 applies to every
-    script under Testbed/. No archive was produced, no package was fetched and no hash was
-    computed to write it.
-
-    Replace this banner with what it actually did once it has run, and record the two sizes it
-    prints in Testbed/MEDIA.md - the entry there says they are estimates.
-
 .SYNOPSIS
     Stages, on the HOST, the three things a guest needs before `dotnet test` can run: the SDK
     installer's identity, the source of the suite, and every NuGet package it uses, as an

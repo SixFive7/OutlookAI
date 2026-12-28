@@ -19,11 +19,11 @@ guest itself, by luck rather than by design. **Nothing in here should exist only
 (2026-10-03, Q94 and Q102). The non-live suite and every script `-SelfTest` run on it, through
 `host/Invoke-TestsOnBuildVm.ps1`, and on the maintainer's workstation not at all - section 1c.
 
-**And a fourth, `OutlookAI-Exchange`** (2026-10-03, Q108 to Q111): ONE real Microsoft 365 mailbox,
+**And a fourth, `OutlookAI-Exchange`** (2026-10-03, Q108 to Q111): two real Microsoft 365 mailboxes,
 cached and indexed, where the live tests that need an Exchange profile run - the maintainer's
-workstation runs no live test any more (Q116 (a), section 4d). It is the one testbed VM with
-internet. Section 1d builds it; section 4e runs it, read-only until the maintainer approves its
-Phase 2 write-safety design.
+workstation runs no live test any more (Q116 (a), section 4d). The tests write in one of the two, his
+test account, and only read in the other. It is the one testbed VM with internet. Section 1d builds
+it; section 4e runs it.
 
 ---
 
@@ -33,11 +33,11 @@ You cannot start without Windows installation media, and this machine did not ha
 question was first asked. `Testbed/MEDIA.md` records what is needed, **where on this machine it
 actually is** (`.work/media/` for Windows, `.work/office-odt/` for Office — gitignored scratch,
 and the right home precisely because Downloads has been purged without warning once already), the
-Office deployment settings, and the licence clocks — including the correction that matters most:
-**Office's 30-day grace turned out to cost nothing.** Past grace the guest keeps working — every
-COM read succeeds and a cold COM start completes in 3.7 s with no dialog — so the monthly rebuild
-cadence it once justified was **retired on 2026-09-15**. Rebuilds now trigger on `corpus-verify`
-refusing and before a release. The clock that actually bit was the **corpus**, not the licence.
+Office deployment settings, and the licence clocks. **No clock asks for a rebuild by the calendar.**
+Windows here never expires. Office is never activated, and once its 30-day grace is over Outlook still
+starts and reads, but creates no item through COM any more (measured on the Exchange VM, 2026-11-18).
+The two Outlook guests never get that far: their clock is frozen inside the grace (Q130), and the test
+data does not age with it either. The Exchange VM's grace is renewed as Q220 in `AGENTS.md` says.
 
 Both are **preconditions, not artefacts**: nothing here regenerates them, `.work/` is scratch, and
 a rebuilder who finds either directory empty must re-stage it before step 4.
@@ -52,8 +52,8 @@ testbed before its replacement runs.**
 | 1 | Build the answer volume | `host/New-AnswerFile.ps1` | host |
 | 2 | Create the guest, attach both ISOs, boot it | `host/New-TestbedVm.ps1` | host |
 | 3 | Windows installs itself - edition, disk, account, autologon, locale, power | nobody: the answer file | guest, unattended |
-| 3a | **Eject both discs, THEN take the first checkpoint, then delete the answer ISO** | `host/New-TestbedVm.ps1 -Name <guest> -CompleteInstall -Execute` - run it straight after step 2; it waits for the guest's `first-logon.log` to end in its DONE line (the answer volume carries `guest/Complete-FirstLogon.ps1`, which runs from it at first logon, so it is needed until then), ejects the Windows ISO and the answer volume, takes `CP-01-WIN-CLEAN` with no disc in it, and deletes the answer ISO - which holds the guest password in clear text - once nothing on the host references it. **Order is the point:** a checkpoint taken with a disc attached references that file for as long as the checkpoint exists, so the file cannot be deleted without breaking a restore. Never take `CP-01-WIN-CLEAN` by hand. **Not yet run** - §1b says what that means | host |
-| 4 | Install Office - **and do not start Outlook** | By hand - `Docs/live-tier-on-the-vm.md` §2.2-2.4 (§2.4, a second Windows account, is no longer needed), with `.work/office-odt/Testbed.xml` (`MEDIA.md`). Checkpoint here (`CP-02-OFFICE-INSTALLED`). Outlook's first start is spent on step 4c, deliberately | guest |
+| 3a | **Eject both discs, THEN take the first checkpoint, then delete the answer ISO** | `host/New-TestbedVm.ps1 -Name <guest> -CompleteInstall -Execute` - run it straight after step 2; it waits for the guest's `first-logon.log` to end in its DONE line (the answer volume carries `guest/Complete-FirstLogon.ps1`, which runs from it at first logon, so it is needed until then), ejects the Windows ISO and the answer volume, takes `CP-01-WIN-CLEAN` with no disc in it, and deletes the answer ISO - which holds the guest password in clear text - once nothing on the host references it. **Order is the point:** a checkpoint taken with a disc attached references that file for as long as the checkpoint exists, so the file cannot be deleted without breaking a restore. Never take `CP-01-WIN-CLEAN` by hand. Run on 2026-10-03, on `OutlookAI-Build` and on `OutlookAI-Exchange` | host |
+| 4 | Install Office - **and do not start Outlook** | By hand - `Docs/live-tier-on-the-vm.md` §2.2 and 2.3, with `.work/office-odt/Testbed.xml` (`MEDIA.md`). Checkpoint here (`CP-02-OFFICE-INSTALLED`). Outlook's first start is spent on step 4c, deliberately | guest |
 | 4a | **Reach session 1, and stage the guest scripts** | `host/Copy-ToGuest.ps1 -VMName <guest> -RepoRoot <the main checkout, where the credential is> -Path <scripts> -Destination C:\OutlookAI-Q5` - every guest script the steps below run, **plus `guest/OutlookMapiInterop.ps1`, `guest/Register-InteractiveTask.ps1`, `guest/ScriptHelpers.ps1` and `McpServer/OutlookAI.Core/AddIn/NativeWindows.cs`**: every writing script dot-sources the first for its `vmadmin` guard and fails loudly without it, a script that runs a program dot-sources the third for `Invoke-NativeCommand` - since 2026-09-24 that includes the second, so the two always travel together - everything that touches Outlook runs in session 1 through the second, and a script that looks at Outlook's windows compiles Core's window calls from the fourth, beside it (Q171 (c)). There was no step for this; it used to sit at 5, after steps that already needed it | host, then guest |
 | 4b | Suppress Office's first-run dialogs | `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute`, then `-Verify`. It also creates the `...\Office\16.0\Outlook` key that step 4c's preflight requires. It does not cover the one-time "Check out our new look" dialog at Outlook's **second** start - COM works with it on screen | guest, session 1 |
 | 4b-ii | **Auto-approve Outlook's programmatic-access prompts (Q80, offline test guests only)** | `guest/Set-OutlookProgrammaticAccess.ps1 -Execute`, Outlook closed: the documented per-user Group Policy - `AdminSecurityMode` 3 and eight `PromptOOM*` values at 2, "Automatically approve". Then, once a profile with a mail account runs (after 4c), `-Verify` in session 1: it reads `Account.SmtpAddress` over COM inside a time limit, and a prompt fails it. Without this, a guest with no network has out-of-date antivirus signatures, and Outlook's Object Model Guard then stops every out-of-process read of an address, a body or a recipient on a modal Allow/Deny prompt nobody answers. **RUN 2026-09-24 on `OAI-UNINDEXED`: `NO-PROMPT`**, against a control run with the values absent that `PROMPTED` 0.7 s after the read. **On `OAI-INDEXED` the same day: `NO-PROMPT` again**, from a `RunLevel Limited` task because Outlook there runs NOT elevated - but Security Center reported the antivirus up to date at that moment, so that run proves the values and the read, not the suppression (the script's banner; runbook §4.2). **Apply it before the identity route of step 7** - on `OAI-INDEXED` rebuilt from `CP-08B` without it, the route's CaptureStore met the guard prompt about two minutes after a boot and blocked behind it, with Security Center reading "up to date" before and after (runbook §4.2b); with it, CaptureStore passed and `-Verify` read `NO-PROMPT` (`CP-12C-PROGRAMMATIC-ACCESS`) | guest, session 1 |
@@ -131,10 +131,8 @@ volume as two DVD drives, and boots it. The third waits for the first logon to f
 seven minutes on the 2026-09-15 build - then ejects both discs, takes `CP-01-WIN-CLEAN` with no
 disc in it, and deletes the answer ISO (step 3a; the password paragraph below says why in that
 order). Run it with `-RepoRoot <the main checkout>` from a worktree: it reads the first-logon log
-over PowerShell Direct, with the credential that lives only there. **The third has not run yet** -
-it was written 2026-09-24 by an agent forbidden to touch Hyper-V, and only its `-SelfTest` (28
-assertions, both shells) has executed; run it without `-Execute` first, which reads and reports and
-changes nothing. Nothing else is typed. Do it twice, with the two names,
+over PowerShell Direct, with the credential that lives only there. Without `-Execute` it reads and
+reports and changes nothing. Nothing else is typed. Do it twice, with the two names,
 and both guests come up identically - which is the point: a difference between the indexed and
 unindexed guests should come from the store layout, never from someone having answered an
 installer differently on a Tuesday.
@@ -212,8 +210,8 @@ disc attached and references the file (read off both guests by the coordinator 2
 change that wrote this paragraph did not touch a VM), so deleting either breaks a restore of that
 checkpoint, and of any later one taken with the disc still in. They stay, password and all, until
 the from-scratch rebuild replaces those two VMs. Until then `-CompleteInstall` is written to refuse
-on those guests without changing anything (its first check; like the rest of it, never yet run
-against a VM), and `New-AnswerFile.ps1` refuses to replace either ISO unless told `-Replace`. Once the guest an ISO belongs to has been deleted, with its checkpoints, nothing
+on those guests without changing anything, its first check, and `New-AnswerFile.ps1` refuses to replace
+either ISO unless told `-Replace`. Once the guest an ISO belongs to has been deleted, with its checkpoints, nothing
 references the file and it can go: a successor built under the same name replaces it (`-Replace`)
 and its own step 3a deletes what replaced it, and one built under another name leaves it for you to
 delete then.
@@ -355,9 +353,9 @@ this directory or a Hyper-V or Windows command, with the media `MEDIA.md` names:
 | B6 | Restart, then verify from a new session | `host/Restart-Guest.ps1 -VMName OutlookAI-Build -Execute`; `Install-DotnetSdk.ps1 -Verify` - `TEST-READY` | host, guest |
 | B7 | **The base checkpoint, taken RUNNING** | let it settle - its CPU read 0 % within a minute of the verify - with no PowerShell Direct session open, then `Checkpoint-VM -Name OutlookAI-Build -SnapshotName CP-02-SDK-TEST-READY`. Taken running so that a restore resumes in seconds instead of booting; its saved memory is 1.6 GB on disk, not the 6 GB of RAM. Every run restored it until B9 | host |
 | B8 | Prove it | `host/Invoke-TestsOnBuildVm.ps1 -Ref <a commit whose result is known>` - 3,005 of 3,005 at `e4b00fa` | host |
-| B9 | **The zone, UTC, and the base every run restores** (Q126 (a), 2026-10-03) | under a lease (`host/Set-TestbedLease.ps1 -VMName OutlookAI-Build`, taken only when none is live and the runner's lock is free): restore `CP-02-SDK-TEST-READY` and start it; over PowerShell Direct `Set-TimeZone -Id UTC`, and from a new session `Get-TimeZone` and `tzutil /g` read `UTC`; `host/Restart-Guest.ps1 -VMName OutlookAI-Build -Execute`, so that no process keeps the old zone; `Install-DotnetSdk.ps1 -Verify` - `TEST-READY`; settle as B7, then `Checkpoint-VM -Name OutlookAI-Build -SnapshotName CP-03-SDK-TEST-READY-UTC`, restore it, save the VM and release the lease. Every run restores it | host, guest |
+| B9 | **The zone, UTC, and the base every run restores** (Q126 (a), 2026-10-03) | under a lease (`host/Set-TestbedLease.ps1 -VMName OutlookAI-Build`, taken only when none is live and the runner's lock is free): restore `CP-02-SDK-TEST-READY` and start it; over PowerShell Direct `Set-TimeZone -Id UTC`, and from a new session `Get-TimeZone` and `tzutil /g` read `UTC`; `host/Restart-Guest.ps1 -VMName OutlookAI-Build -Execute`, so that no process keeps the old zone; `Install-DotnetSdk.ps1 -Verify` - `TEST-READY`; settle as B7, then `Checkpoint-VM -Name OutlookAI-Build -SnapshotName CP-03-SDK-TEST-READY-UTC`, restore it, save the VM and release the lease. Every run restored it until B11 | host, guest |
 | B10 | Prove it in UTC | `host/Invoke-TestsOnBuildVm.ps1 -Ref <a commit whose result is known>` - 3,818 of 3,818 and 27 of 27 self-tests at `e5bbb4b`, as in W. Europe; the summary's `machine` line reads `UTC` | host |
-| B11 | **The .NET 11 SDK beside .NET 10, and the base every run restores since 2026-11-18** (Q172) | on each member of the pool in turn, under its runner lock and a lease: restore `CP-03-SDK-TEST-READY-UTC`; put the two installers (`MEDIA.md`, "The .NET SDK"), and `Source.zip` and `NuGet.zip` staged from a commit (`host/Publish-LiveTierPayload.ps1 -Ref <commit>`), on a disc image and attach it - over PowerShell Direct the installers alone took 142 s; copy them in, eject it; `Install-DotnetSdk.ps1 -InstallerPath C:\OutlookAI-Q5\media\dotnet-sdk-10.0.404-win-x64.exe -ExpectedSdkVersionPrefix 10.0.404 -ExpectedSha512 <hash> -Execute`, then `Install-DotnetSdk.ps1 -ExpectedSha512 <11.0.100's hash> -Execute` - each `TEST-READY`, the second building the staged .NET 10 suite with SDK 11; `host/Restart-Guest.ps1 -Execute`; `Install-DotnetSdk.ps1 -Verify` from a new session - `TEST-READY`; settle as B7; `Checkpoint-VM -SnapshotName CP-04-SDK11-TEST-READY-UTC`, restore it, save. A clone makes its own the same way, from its copy of `CP-03` (`testbed.json`'s `vmPools`, `madeOnTheClone`). `CP-03` stays, for the branches whose runner still names it. Runbook section 4.12 is the record | host, guest |
+| B11 | **The .NET 11 SDK beside .NET 10, and the base every run restores since 2026-11-18** (Q172). **A machine built from nothing skips this step:** B4 and B5 give it the .NET 11 SDK, the only one it needs, and B9 takes its checkpoint under the name the runner restores, `CP-04-SDK11-TEST-READY-UTC`. The step stays as the way to move the base to a next SDK | on each member of the pool in turn, under its runner lock and a lease: restore `CP-03-SDK-TEST-READY-UTC`; put the two installers (`MEDIA.md`, "The .NET SDK"), and `Source.zip` and `NuGet.zip` staged from a commit (`host/Publish-LiveTierPayload.ps1 -Ref <commit>`), on a disc image and attach it - over PowerShell Direct the installers alone took 142 s; copy them in, eject it; `Install-DotnetSdk.ps1 -InstallerPath C:\OutlookAI-Q5\media\dotnet-sdk-10.0.404-win-x64.exe -ExpectedSdkVersionPrefix 10.0.404 -ExpectedSha512 <hash> -Execute`, then `Install-DotnetSdk.ps1 -ExpectedSha512 <11.0.100's hash> -Execute` - each `TEST-READY`, the second building the staged .NET 10 suite with SDK 11; `host/Restart-Guest.ps1 -Execute`; `Install-DotnetSdk.ps1 -Verify` from a new session - `TEST-READY`; settle as B7; `Checkpoint-VM -SnapshotName CP-04-SDK11-TEST-READY-UTC`, restore it, save. Each clone made its own by the same steps (`testbed.json`'s `vmPools`, `madeOnTheClone`). The old base was removed from all three on 2026-12-28, once no branch in use named it (question 279 (a)). Runbook section 4.12 is the record | host, guest |
 
 Add `OutlookAI-Build` to nothing else: `host/Invoke-TestbedIdleSave.ps1` already lists it (§5b).
 
@@ -376,12 +374,12 @@ travels with the disk), settle and replace `CP-04-SDK11-TEST-READY-UTC` (`Remove
 `Checkpoint-VM` under the same name, as B7 and B9 take theirs) - on every member of the pool, or
 remake the clones - and record the commit in `testbed.json`'s `buildVm.baseFeedStagedFrom`.
 
-**The base was made again on 2026-11-17**, so that `vmadmin`'s password never expires (section 4):
-the old `CP-03-SDK-TEST-READY-UTC` restored with time synchronisation off, so that its clock stood before
-the expiry and PowerShell Direct still logged on, the flag set, time sync back on, and a new checkpoint
-taken under the same name, so every runner uses it unchanged. The old one is kept as
-`CP-03-SDK-TEST-READY-UTC-PW-EXPIRES`; `CP-01` and `CP-02` keep the old expiry. A VM installed from an
-answer volume built after that day sets the flag at its first logon. Runbook section 4.5a.
+**On `OutlookAI-Build` three checkpoints under the base are from before 2026-11-17**, when `vmadmin`'s
+password was made never to expire (section 4): `CP-01-WIN-CLEAN`, `CP-02-SDK-TEST-READY` and
+`CP-03-SDK-TEST-READY-UTC-PW-EXPIRES`. After a restore of one of them PowerShell Direct logs on only
+while the clock stands before the expiry, so restore it with time synchronisation off, as runbook
+section 4.5a did. A VM installed from an answer volume built after that day sets the flag at its first
+logon.
 
 ---
 
@@ -616,8 +614,8 @@ pull are wrong in different ways. Read them together before changing either.
 | Corpus id | Guest | Indexed | State |
 | --- | --- | --- | --- |
 | `vm2` | `OutlookAI-TestVM` - **retired and deleted 2026-10-03** | **unrecorded** | **built and measured, and gone with its guest** - section 3 above is its record, and the id stays reserved |
-| `vm-indexed` | `OutlookAI-Indexed` | yes | **built, 20,000 items** - below the 160,000 decided for this guest, so not yet the corpus its settings need. `Corpus A` in the store layout. Seed and anchor not recorded (corrected 2026-09-27 from `Docs/live-tier-on-the-vm.md` sections 2.4, 4.2b and 8 item 22; it said "not built") |
-| `vm-unindexed` | `OutlookAI-Unindexed` | no | **built, 20,000 items, census clean**. `Corpus B` in the store layout, in the corpus profile only. Seed and anchor not recorded (corrected 2026-09-27 from `Docs/live-tier-on-the-vm.md` sections 2.9 and 4.1a; it said "not built") |
+| `vm-indexed` | `OutlookAI-Indexed` | yes | **built, 160,000 items, census clean**, 2026-10-03: seed 7777, anchor 2026-10-03. The store `Corpus A`, in both profiles (runbook section 4.2d) |
+| `vm-unindexed` | `OutlookAI-Unindexed` | no | **built, 20,000 items, census clean**, 2026-09-16: seed 7777, anchor 2026-09-16. `Corpus B` in the store layout: the corpus profile's own store, `Outlook Data File`, and in that profile only (runbook sections 2.9 and 4.1a) |
 
 **Why those two names.** They name **the property that actually differs** - the index state - which
 is the only reason the two guests exist; a rebuilder reading `corpus-vm-indexed.jsonl` in a shared
@@ -639,16 +637,13 @@ about - and renaming it to fit a convention invented afterwards would break the 
 `testbed.json` carries this as **`corpusIdConvention`, a separate top-level key** rather than
 extra fields on `corpus`. That separation is the point: `corpus` is a record of one corpus that
 exists and was measured, and everything in it was read off a machine. The convention block is a
-naming rule plus reserved ids, each with a status citing where its state is recorded, and its seed,
-anchor and count stay explicitly `null` until someone reads them off that corpus's manifest header -
-`null` there means **not recorded**, which since 2026-09-27 is no longer the same as "not built":
-both guests' corpora exist, and neither's parameters have been read. Folding the two together
-would put unmeasured placeholders in the one place this repository treats as measured fact.
+naming rule plus reserved ids, each with a status citing where its state is recorded. Its seed,
+anchor and count are read off that corpus's manifest, never typed in from a plan; `null` there means
+not recorded, and `host/New-LiveTestSettings.ps1` refuses a guest whose corpus still has one.
 
-**Whether the two new corpora share a seed and anchor is still open** (`Docs/live-tier-on-the-vm.md`
-section 8, item 16). Nothing here settles it, and nothing here needs to: two corpora may share
-every generator parameter and still must not share an id, because the id names the population and
-those are two different stores either way.
+**The two corpora share a seed and nothing else.** That is no requirement: no test compares the two
+stores item by item. Two corpora may share every generator parameter and still must not share an id,
+because the id names the population and those are two different stores either way.
 
 **The backstop, for the day somebody reuses an id anyway.** `host/Copy-FromGuest.ps1` refuses to
 replace a file that is already in the destination and holds different content, unless `-Force` is
@@ -813,9 +808,8 @@ drafting into the corpus, which is a separate path and still open.
 
 **Declare only corpus stores this Outlook profile actually mounts.** A declared bystander is
 watched whether or not any other list names it, so a name the profile does not have gets
-censused, is not found, and refuses the tier. `Corpus B` lives in the *other* Windows account's
-profile (`Docs/live-tier-on-the-vm.md` §1.1), so it belongs in that machine's settings file,
-declared the same way - not in the indexed account's.
+censused, is not found, and refuses the tier. `Corpus B` lives on the *other* guest, in its corpus
+profile only (`Docs/live-tier-on-the-vm.md` §1.1), so it belongs in neither guest's settings file.
 
 **One consequence to know about before the first run.** With the hub, the corpus store and the
 plain bystander all accounted for, the **three-store floor** leaves the identity tests no store
@@ -934,9 +928,7 @@ day it was deleted.
 
 **A POOL IS ONE MACHINE, COPIED (2026-11-17).** `host/TestbedPool.ps1` lists each source VM with its
 clones - `OutlookAI-Build` with `OutlookAI-Build2` and `OutlookAI-Build3`, `OutlookAI-Indexed` with
-`OutlookAI-Indexed3`, `OutlookAI-Unindexed` with `OutlookAI-Unindexed3` (since the move to .NET 11, Q172;
-`OutlookAI-Indexed2` and `OutlookAI-Unindexed2` before, kept for the branches not yet moved) - each clone a
-copy of its source at the checkpoint its runner restores (`host/New-TestbedClone.ps1`). Taking whichever member of a pool is
+`OutlookAI-Indexed3`, `OutlookAI-Unindexed` with `OutlookAI-Unindexed3` - each clone a copy of its source at the checkpoint its runner restores (`host/New-TestbedClone.ps1`). Taking whichever member of a pool is
 free is therefore no guess between machines: they are the same machine. What stays forbidden is a
 default that picks between KINDS - a build VM, an indexed guest, an unindexed guest, the Exchange VM -
 and so `host/Invoke-LiveTierOnGuest.ps1` takes `-VMName` or `-Kind`, never neither, and the build runner
@@ -1229,8 +1221,7 @@ the indexed guest takes about 40 minutes. What it does, step by step, is what fo
 **Its default checkpoints are the FROZEN ones (Q130 (a), decided by the maintainer 2026-10-03):**
 `testbed.json`'s `frozenClocks` names them - `CP-24C-FROZEN-CLOCK` on `OutlookAI-Indexed`,
 `CP-18B-FROZEN-CLOCK` on `OutlookAI-Unindexed` (since 2026-11-18, the .NET 11 SDK beside .NET 10's
-10.0.401, made from `CP-22C` and `CP-16B`, which the password flag below had made on 2026-11-17 and
-which stay for the branches still on .NET 10 - runbook section 4.12) - each with time synchronisation off and its clock
+10.0.401 - runbook section 4.12) - each with time synchronisation off and its clock
 standing just after the guest's test data was built, so every run starts at that same instant and
 the data is never older than it was on the first run. A run from one never restarts the guest and
 never runs step 9a: a restart brings the clock back at the real date - `host/Restart-Guest.ps1`
@@ -1552,8 +1543,8 @@ direction: an empty run. List first (`--list-tests`) and read the list.
 | `host/Restart-Guest.ps1` | **The way to restart a guest - the only one.** The restarts on record before 2026-09-24 were mostly `shutdown /r /t 5` (or 10, 15, 20), and Microsoft documents that a timeout above 0 implies `/f`: each of those FORCE-CLOSED whatever Outlook was still running, PSTs open. This one quits Outlook first, the way mailbox-safety rule 7 says, in session 1 at Outlook's OWN integrity level (it reads the process token - an elevated caller cannot see a non-elevated Outlook in the Running Object Table, nor the reverse): attaches to the RUNNING instance - through the Running Object Table first, and after 20 s through the running instance's class object, the way the product's own server attaches, because Office joins the Running Object Table only once its window loses focus and on an unattended guest nothing takes it (KB 238610, and measured: a minute of `MK_E_UNAVAILABLE` from an Outlook nine minutes up); refuses on any visible Outlook dialog, an open Inspector, a non-empty Outbox in any store, the installer mutex or a known COM client (`OutlookAI.McpServer`, `OutlookAI.RemediationTools`, `testhost`); releases every COM reference before `Quit()`; and waits for OUTLOOK.EXE to leave, never killing it. Then `shutdown.exe /r /t 0` with no `/f`, and it waits for the heartbeat to drop and return, a LATER boot time (proof a restart happened) and the console session Active. `-CancelLogonPrompt` presses Cancel on the tier profile's POP3 "Internet Email - tier" logon prompt, which that profile raises at every start; nothing else is ever clicked, and a security prompt is always a refusal. Dry run without `-Execute`. **RUN 2026-09-24 on `OutlookAI-Indexed` 18 times - 3 with an elevated Outlook up, 15 with a non-elevated one: 16 restarts, Outlook gone by the first check after `Quit()` every time and the console Active again 19 to 47 s after the request (the slower half spent 20 s on the Running Object Table before attaching through the class object); and 2 refusals that forced nothing - one behind a second POP3 logon prompt, one when it could not attach - the two cases the multi-prompt cancel and the class-object attach were then added for.** One of the 16, before its wait loop was fixed, restarted the guest and then sat waiting for a heartbeat drop it had missed; it now watches the boot time as well. `-SelfTest` (34 checks, pure) pins the session parser, the refusal codes and - by parsing this file - that it issues no forced shutdown, `Stop-VM`, `Restart-VM` or kill. **Since Q130 (a), 2026-10-03, it REFUSES A FROZEN GUEST** - one whose Hyper-V time synchronisation is off - in its preflight, exit 2, before anything changes: a restart brings that guest back at the real date, and a live run never restarts one. `-Refreeze`, for work outside a run only, restarts it and then sets its clock to where its own time had run to - measured on `OutlookAI-Unindexed`, the boot itself came back 7.07 days away from the guest's own time and the correction left it 0.0-0.2 s off (runbook §4.5). |
 | `guest/OutlookMapiInterop.ps1` | **The name is historical: there is no MAPI in it any more.** It held ~550 lines of C# Extended MAPI interop - `IProfAdmin`, `IMsgServiceAdmin`, the table readers - whose central call was RUN 2026-09-16 AND FAILED (`MAPIAdminProfiles` returned S_OK; the QueryInterface for `IID_IProfAdmin` returned `E_NOINTERFACE`, Office LTSC 2024 16.0.17932.20884). It is **deleted** rather than kept as a fallback, because an unexercised second route is the bug this file was just bitten by - and every script dot-sourcing it was paying an `Add-Type` compile for code nothing could call. It is one `git show 8b610c2` away. What remains is the shared guest layer: the `vmadmin` guard, the PST path normaliser, and one Outlook COM session helper whose release path is shared rather than copied. **Its REOPEN section records the ten-line experiment, RUN 2026-09-24 on `OutlookAI-Indexed`: the hypothesis is REFUTED.** The interop had declared `IProfAdmin` as `{00020379-...}`; Microsoft's `MAPIGuid.h` has `IID_IProfAdmin` = `{0002031C-...}`, and on this build `QueryInterface` for `00020379` returns `0x80004002` while `0002031C` returns `S_OK` with the same pointer. The `E_NOINTERFACE` was the declaration, not Office - `IMsgServiceAdmin` and `IMsgServiceAdmin2` were declared with wrong IIDs too. Nothing was rebuilt on it (knowledge only, by decision). **Dot-sourced, never run directly.** |
 | `guest/New-OutlookProfile.ps1` | Creates an Outlook profile with no GUI by writing a `.prf` and pointing `ImportPRF` at it, each PST under an exact display name; also `-Preflight` (read-only), `-Verify` (`-WithOutlook` adds the COM read), `-ClearImportPrf` and `-SelfTest`. **RUN 2026-09-24 on `OAI-UNINDEXED`, from CP-05. The import WORKS** - `ImportPRF` consumed within 5 s, the profile created and made default, every named PST created (two in one `.prf`: the repeated service block is confirmed) - **and the account-less profile it makes does NOT open unattended**: Outlook stops on "Email Account Setup" at every start (First-Run absent, and put back) and COM reads "You are not connected". So `-Execute` now **refuses unless `-AcceptAccountWizard`** and names the unattended route, measured end to end the same day: `OUTLOOK.EXE /PIM <name>`, then `guest/Add-OutlookPstStore.ps1` per store - which `-Verify -WithOutlook` then passes. The run also found `-Verify` dead on its first line (a script-scope `foreach ($store ...)` was the `[string[]]` `-Store` parameter; `-SelfTest` now reads its own syntax tree for that), a stray-PST scan blind to `ForcePSTPath`, and a mail-account count that counted the profile's data files. `-Verify` removes a lingering `ImportPRF` once the import has run (§4b-i). `-SelfTest`: 154 assertions, 0 failures. |
-| `guest/Add-OutlookPstStore.ps1` | Adds a PST to the profile Outlook is running, with an **exact** display name: `NameSpace.AddStoreEx` and then a rename of the store's root folder. Needs Outlook **running**, works on the profile Outlook has open and refuses if that is not the one named, matches stores on `FilePath`. `-NameProbe` is **gone** (§6 item 10 answered it). **RUN 2026-09-24 from CP-05, every path, unchanged: it works** - `AddStoreEx` returned at once (no spin), `Store.DisplayName` followed the rename, `@` included; a re-run is a no-op, a new name renames without a second attach, a taken name and the wrong profile are refused before anything runs; and into a fresh `/PIM` profile it made the corpus-profile shape `guest/New-OutlookProfile.ps1` now points at. `-SelfTest`: 39 assertions, 0 failures. |
-| `guest/Set-DefaultOutlookProfile.ps1` | Switches the default profile and switches the profile prompt off, through the HKCU `DefaultProfile` and `PickLogonProfile` values (the `IProfAdmin` route failed on a wrong IID declaration, not on Office - see the interop row). Closes §6 item 5. **RUN 2026-09-24 from CP-05 and it works end to end**: a profile that does not exist is refused with the key's own last-write time unchanged, a running Outlook is refused, both values read back, and after a restart Outlook opened the named profile with no prompt - confirmed over COM. One output fix: an `Office\8.0\Outlook` key holding only `First-Run` was offered as "`-OfficeVersion 8.0`". `-SelfTest`: 64 assertions. Matters more than it looks: the corpus tool LOGS ON with the default profile and does not attach to whatever Outlook is running, so the wrong default makes a corpus build refuse. |
+| `guest/Add-OutlookPstStore.ps1` | Adds a PST to the profile Outlook is running, with an **exact** display name: `NameSpace.AddStoreEx` and then a rename of the store's root folder. Needs Outlook **running**, works on the profile Outlook has open and refuses if that is not the one named, matches stores on `FilePath`. `-NameProbe` is **gone**: Outlook accepts `@` in a store's display name (runbook section 8a, item 2). **RUN 2026-09-24 from CP-05, every path, unchanged: it works** - `AddStoreEx` returned at once (no spin), `Store.DisplayName` followed the rename, `@` included; a re-run is a no-op, a new name renames without a second attach, a taken name and the wrong profile are refused before anything runs; and into a fresh `/PIM` profile it made the corpus-profile shape `guest/New-OutlookProfile.ps1` now points at. `-SelfTest`: 39 assertions, 0 failures. |
+| `guest/Set-DefaultOutlookProfile.ps1` | Switches the default profile and switches the profile prompt off, through the HKCU `DefaultProfile` and `PickLogonProfile` values (the `IProfAdmin` route failed on a wrong IID declaration, not on Office - see the interop row). **RUN 2026-09-24 from CP-05 and it works end to end**: a profile that does not exist is refused with the key's own last-write time unchanged, a running Outlook is refused, both values read back, and after a restart Outlook opened the named profile with no prompt - confirmed over COM. One output fix: an `Office\8.0\Outlook` key holding only `First-Run` was offered as "`-OfficeVersion 8.0`". `-SelfTest`: 64 assertions. Matters more than it looks: the corpus tool LOGS ON with the default profile and does not attach to whatever Outlook is running, so the wrong default makes a corpus build refuse. |
 | `guest/Dump-UiaTree.ps1` | **Read-only.** Dumps the UIAutomation tree of an open dialog and prints a VERDICT: whether Outlook's account wizard is a classic Win32 property sheet (addressable by locale-invariant numeric `AutomationId`) or Office's own DirectUI chrome (no stable ids - dead for a PowerShell client). Two minutes, and it decides the whole GUI-automation route. **Never executed.** |
 | `guest/Rename-OutlookStore.ps1` | Renames a store to an exact display name, which the tier profile needs because Outlook names the store it mints 'Outlook Data File' and section 2.6 requires the hub store to be named as an SMTP address. **MEASURED WORKING 2026-09-15** - and it settles a question no documentation could: `Store.DisplayName` is read-only, but it DOES follow a rename of the store's root folder, `@` and all, without breaking the account's delivery-store binding. **Guarded since 2026-09-24** - its banner claimed an identity check it did not have, so on the workstation it would have renamed a real store; it now calls the `vmadmin` guard first and needs `guest/OutlookMapiInterop.ps1` staged beside it. Refused on the workstation with no COM object requested; renamed the minted store as vmadmin in both §1 rehearsals, and is a no-op when run twice. |
 | `guest/tier-profile-forcepst.prf` | **The one that works, and `New-TierProfile.ps1`'s default since 2026-09-24.** A PRF with no PST service and no `DefaultStore`: Outlook mints the POP3 account's delivery store itself under `ForcePSTPath` - which `New-TierProfile.ps1 -Execute` now writes - and a store Outlook mints is a store Outlook binds, the step a text file cannot perform. Imported on both guests 2026-09-15/16, and from `CP-02` twice on 2026-09-24 by the scripts alone: `DeliveryStore` and its Drafts folder resolve (§1 says which order binds at the first start). Its banner used to say it had never been imported. |
@@ -1604,7 +1595,7 @@ direction: an empty run. List first (`--list-tests`) and read the list.
 | `guest/Invoke-GuestMeasure.ps1` | The measurement driver, recovered from the guest. Produced the numbers now in `Docs/magic-numbers.md`. Its sweeps measure only an UNINDEXED corpus: an indexed store is swept from its index frontier, so on `OutlookAI-Indexed` they read 12 items across five stores (`Docs/live-tier-on-the-vm.md` section 4.2e). |
 | `guest/Measure-FolderIdResolution.ps1` | **The folder-ID follow-ups' probe (Q131-Q136; stream K, 2026-11-18), read-only - run on `OutlookAI-Exchange` 2026-11-18, the results in `Docs/live-tier-on-the-vm.md` section 4.9.** Run in session 1 through `guest/Register-InteractiveTask.ps1 -RunLevel Limited` with Outlook already running - it attaches and never starts one, unless `-StartWithNoWindow` asks for a cold read (Q216 (5)): then, with no Outlook running, it starts one through the class factory with no window, logs on to the default profile, waits for the store list to stand still, and times each store's first top-folder read; `-HostCut <folder>` adds a read with the server unreachable, the host disconnecting the VM's network adapter between two markers in that folder. `-Section Roots` times what `OutlookComSession.GetStoreDetails` pays to read each store's top folder and compares the stores' StoreIDs and top-folder provider UIDs; `-Section FolderIds` opens each Exchange top folder's id, and the same id with its counter set to FF, with `GetFolderFromID` alone and beside every store's StoreID, and says in which store entry it opened and what the folder answers; `-Section IndexHits` reads the test account's newest index rows and what the index-hit locator's subject-and-time probe finds for each. Names, StoreIDs, UIDs, entry ids and subjects are compared through short hashes, never printed. `-SelfTest` pins the pure parts and that nothing in it changes anything. Guarded (`Assert-TestbedGuest`): stage `guest/OutlookMapiInterop.ps1` and `guest/StagedLiveTestSettings.ps1` beside it. |
 | `guest/Measure-SweepCost.ps1` | Per-folder / per-item sweep cost, out of band. **Reconstructed; first run 2026-10-03** on `OutlookAI-Indexed` against Corpus A, which found and fixed two faults - it resolved default folders with the call that creates them, and PowerShell unrolled every COM collection it returned - see its banner and `Docs/live-tier-on-the-vm.md` section 4.2e. It now finds folders the shipped sweep's way and times the corpus builder's stand-ins separately, labelled. Pass `-WindowDays` on Corpus A: its 7-day window empties on 2026-10-09. **Guarded since 2026-09-24**: read-only, but binding Outlook on the workstation opens the real profile, so it refuses there before touching `-OutFile` or COM (proven on the workstation). |
-| `guest/tier-profile.prf` | **RETIRED 2026-09-24 - not a route; `New-TierProfile.ps1` refuses it, and any template carrying a PST service or `DefaultStore`, before writing anything.** One named Unicode PST plus one POP3 account, with `[General] DefaultStore` pointing at the PST. It WAS imported - on `OutlookAI-Indexed`, 2026-09-15 - and left the account's `DeliveryStore` NULL: `DefaultStore` binds the profile's default store, not the account's. Kept as evidence rather than deleted: it is what showed a `.prf`'s `[ServiceN] Name=` carries an exact display name, `@` included (§6 item 10), and `New-OutlookProfile.ps1` builds its PST service blocks from it. |
+| `guest/tier-profile.prf` | **RETIRED 2026-09-24 - not a route; `New-TierProfile.ps1` refuses it, and any template carrying a PST service or `DefaultStore`, before writing anything.** One named Unicode PST plus one POP3 account, with `[General] DefaultStore` pointing at the PST. It WAS imported - on `OutlookAI-Indexed`, 2026-09-15 - and left the account's `DeliveryStore` NULL: `DefaultStore` binds the profile's default store, not the account's. Kept as evidence rather than deleted: it is what showed a `.prf`'s `[ServiceN] Name=` carries an exact display name, `@` included (runbook section 8a, item 2), and `New-OutlookProfile.ps1` builds its PST service blocks from it. |
 | `guest/New-TierProfile.ps1` | Creates the tier profile by importing that .prf, then reads the profile hive back and asserts whether Outlook honoured it. Modes: dry run, `-Execute`, `-Verify`, and (2026-09-24) `-SelfTest`. **RUN ON BOTH GUESTS 2026-09-15/16 AND IT WORKS** - first attempt on the second guest, from the committed scripts. Its `-Verify` had a bug worth knowing about: it read the legacy Windows Messaging Subsystem hive and so reported a WORKING route dead five times while its own dump contradicted it. Fixed. **2026-09-24:** the profile it built answered the `ImportPRF` question after the fact - set 19:54:37, gone ever since, Outlook removed it (§4b-i); `-Verify` now removes a lingering one naming the tier `.prf`, but only once the import has run; it carries the `vmadmin` guard it lacked (it writes the Setup key) and so needs `guest/OutlookMapiInterop.ps1` staged beside it; and its account check counts **mail** accounts, not every entry, and no longer fails the working `ForcePSTPath` route for having no `tier.pst`. **Later on 2026-09-24 it became the whole route rather than half of it:** the forcepst template is the default, `-Execute` writes `ForcePSTPath` (REG_EXPAND_SZ, read back) - which nothing under `Testbed/` set before; hand-run scratch did, and wiped part of the Outlook key doing it - a template naming a PST service or `DefaultStore` is refused before any write, and `-Verify` checks that the delivery store, read out of the account's own EntryID, is the one PST in the profile, under `ForcePSTPath`. Proven from `CP-02` in both orders, by the scripts alone (§1: tier first binds at the first start; corpus first left the account unbound until the next one, and `-Verify` said so). **And `-StoreSinkPassword` (2026-09-24):** with the sink up, Outlook holding no POP3 password PROMPTED at every start and never connected, so this seals one - `POP3 Password`, `0x02` plus a DPAPI blob of a NUL-terminated UTF-16LE value, the community-documented layout - into every account of the profile that polls the sink; proven by the sink's debug log (`read USER tier`, `read PASS any-value`, `Processing deletes mailbox=tier`) with no dialog left on screen, and `-Verify` now fails a sink account without one. `-SelfTest`: 55 assertions. See its banner and §5c. |
 | `guest/Set-AccountWizardClassic.ps1` | Restores Outlook's classic account wizard and stops AutoDiscover reaching the network. Prerequisite for the UI Automation route. **Guarded since 2026-09-24** (it wrote 18 HKCU values, half under Policies, on any machine). **The registry half ran on a guest the same day** - 18 values written and read back, idempotent, reverted - but **whether Outlook then shows the classic wizard is still unverified**: nobody has opened the Mail applet afterwards. |
 | `host/Get-ExchangeCredential.ps1` | **The Exchange VM's credential (Q108), and nothing else reads it.** Reads `live-fixtures/exchange-credentials.json` - the maintainer's, gitignored, DPAPI CurrentUser - in memory, at the moment of a sign-in: `-TotpCode` returns a fresh six-digit code (RFC 6238: HMAC-SHA1, 30 s, from .NET's own HMACSHA1) and never the secret; the default returns the account and the password as a SecureString. Refuses a URI asking for any other algorithm, digit count or period. `-SelfTest`: the RFC 4648, RFC 4226 and RFC 6238 test vectors, never a real secret. |
@@ -1832,229 +1823,27 @@ Measured here: every lease read as having expired two hours before it was writte
 would have suspended VMs that were in active use. A number cannot be coerced into anything but
 a number.
 
-## 6. What is still unknown
+## 6. What a rebuilder has to bring, and what nobody has tried
 
-A runbook that implies completeness it does not have is worse than one that names its holes.
-These are the holes. Each is a **question a rebuilder must answer for themselves**, not a step
-that was left out.
+**Nobody can put these in a repository:**
 
-**The original guest, `OutlookAI-TestVM`, was retired and deleted on 2026-10-03** (Q105 (a)). What
-an item below still marks unknown "for the original guest" can no longer be read off it, so it
-stays unknown for good; it is kept because the published measurements were taken on that machine
-(§3).
+* a Windows licence and an Office licence (`MEDIA.md`), and the Windows ISO itself;
+* a host with Hyper-V and the disk for it: on 2026-12-28 the eight VMs of the testbed held about
+  745 GB at rest, the Exchange VM's checkpoints and the indexed guest's corpus store among it;
+* the guest account's password (§4).
 
-**Things only the maintainer can answer, because only the VM knows them**
+**Nobody has tried a 32-bit Office.** Every guest has the 64-bit one, by configuration. The test host
+has to be 64-bit, because the `Search.CollatorDSO` provider needs that; whether Office does as well is
+untested.
 
-1. **Hyper-V generation, Secure Boot, TPM, vCPU, RAM, disk size, checkpoint type.**
-   `host/New-TestbedVm.ps1` picks defaults and says loudly that it is picking them; it is not a
-   record of the original.
-2. **Defender exclusions, and everything about the ORIGINAL guest's Windows.** An indexer, a
-   400 MB PST and real-time AV interact, and nobody has recorded whether an exclusion is in
-   place. Note what changed here and what did not: for guests built from
-   `guest/autounattend.template.xml` the edition, the ISO, the licensing stance, the computer
-   name, the locale and the time zone are all decided in that file and are therefore a record.
-   For the guest the published measurements were actually taken on, they remain unknown, and no
-   answer file written afterwards can turn that into knowledge.
-   **Reconciled with `MEDIA.md` 2026-09-27 - some of this IS recorded for the original guest.**
-   `MEDIA.md`'s first version (`7cceb1d`, 2026-08-24) recorded it as Windows 11 Enterprise LTSC
-   Evaluation, build 26100, a `TIMEBASED_EVAL` install with a 90-day clock, and its licence-clocks
-   section measured that clock on the guest the same day: about 82 days left. The build number
-   dropped out when the Windows section was rewritten for the staged image that afternoon
-   (`9a627fa`); a dated note there puts it back. Its number format was Dutch: the remediation
-   console printed `4.000` for four thousand on it (`78dcb6f`, the same day, when it was the only
-   VM; `MEDIA.md` tells that story without naming the machine). **Still unknown for the original
-   guest:** the ISO it was installed from - `MEDIA.md`'s first version found no Windows media on the
-   host at all - its computer name, the rest of its locale, its time zone and its power policy.
-   Defender exclusions are open on every guest: no build script adds one, and none has been read
-   off a guest. `testbed.json`'s `unrecorded` list asks the same about the same machine, and is
-   narrowed to match.
-3. **Office version, channel, bitness and install method**, and how the first-run wizard is
-   suppressed. Bitness in particular: the test host is x64 because the `Search.CollatorDSO`
-   provider needs an x64 host, but whether Office itself must be x64 is untested.
-   **Reconciled with `MEDIA.md` 2026-09-27 - most of this IS recorded, for the original guest
-   too.** `MEDIA.md`'s Office section says it was installed with the Office Deployment Tool from
-   `Workstation.xml`, the maintainer's own configuration: `ProPlus2024Volume`, channel
-   `PerpetualVL2024`, `OfficeClientEdition="64"` - the settings recorded 2026-08-24 and the file
-   named 2026-09-15, as how it was built, not read off the guest. On that guest it MEASURED the
-   licence SKU `Office24ProPlus2024VL_KMS_Client_AE`, `VOLUME_KMSCLIENT` (its licence-clocks
-   section, 2026-09-15), and its version-gap table, measured the same day, gives a guest build of
-   16.0.17932.20884 on `PerpetualVL2024` (which guest that table read it does not say). The
-   script-built guests are installed from `Testbed.xml`: the same settings without Visio, Project
-   and proofing tools, with the installer's UI off and updates pinned. **Still open:** how the
-   original guest's first-run dialogs were suppressed - the script-built ones use
-   `guest/Set-OfficeFirstRunSuppressed.ps1` (§1 step 4b) - and whether Office must be x64: every
-   guest is 64-bit by configuration, and a 32-bit Office has never been tried. `testbed.json`'s
-   `unrecorded` list asks the same question about the same machine, and is narrowed to match.
-4. **The second Windows account.** The layout in `Docs/live-tier-on-the-vm.md` §1.1 needs two
-   Windows accounts, one indexed and one not. The guest has `vmadmin`. Whether a second account
-   exists, what it is called, and whether it has its own clone and runtime, is unknown.
-   **SUPERSEDED 2026-09-15 (noted 2026-09-27):** there are two GUESTS instead, one account each,
-   `vmadmin` - index state is a property of the machine, not of an account
-   (`Docs/live-tier-on-the-vm.md` §1.1a; §2.4 is marked NOT NEEDED). No second account is built.
-   The original guest's accounts beyond `vmadmin` were unrecorded until 2026-10-03, when the
-   gitignored credential file kept for one, `vm-credentials-vmindex.json`, was read: a second
-   account, `vmindex`, created 2026-08-24 to host the INDEXED corpus store (`testbed.json`'s
-   `unrecorded` list has the detail). What, if anything, was built under it is recorded nowhere,
-   and with that guest deleted it never will be.
-5. **Which Outlook profile is default, and how the switch is automated.** Two profiles are known
-   to exist, `Outlook` and `OutlookAITest`. The switch is a registry value under
-   `HKCU\...\Outlook` and Outlook must not be running when it changes - but the exact value and
-   whether anything automates it is unrecorded.
-   **ANSWERED 2026-09-16/17, and the first answer was wrong.** `guest/Set-DefaultOutlookProfile.ps1`
-   was written to do this through `IProfAdmin::SetDefaultProfile`. The first time it was ever run it
-   threw `E_NOINTERFACE` on `IID_IProfAdmin` (Office LTSC 2024, 16.0.17932.20884) - `MAPIInitialize`
-   and `MAPIAdminProfiles` both succeeded, only the QueryInterface failed, and the cause has not been
-   established (**it has since: the interop's wrong IID, not Office - established 2026-09-24, §4b**).
-   The script now writes the documented `HKCU\...\Outlook\DefaultProfile` REG_SZ and
-   refuses a profile that does not exist; that route is **measured working** on the same guest the
-   same day. It matters more than it looks: the corpus tool LOGS ON with the default profile rather
-   than attaching to whatever Outlook is running, so the wrong default makes a corpus build refuse.
-   Still unrecorded: which profile the ORIGINAL guest had as default.
-6. **Whether the three-store layout exists at all.** Everything measured so far was taken against
-   ONE PST named `Outlook Data File`. Corpus B, the bystander store, the hub named after the
-   dummy address, and the dummy account itself are a design in a document; no evidence in this
-   repository shows any of them has been built.
-   **BUILT since, on the script-built guests (noted 2026-09-27)** - the runbook says which
-   checkpoint holds what: the dummy POP3 account and the hub named after it, `tier@vm.invalid`,
-   its own delivery store; the identity account's own store, `identity@vm.invalid`, minted on
-   both guests per Q87 (runbook §4.1b, §4.2b); a bystander, `bystander@vm.invalid`, on
-   `OutlookAI-Unindexed` (§4.1 step 6, §4.1a); and a 20,000-item corpus on each guest (§3).
-   `OutlookAI-Unindexed`'s tier profile was read over COM on 2026-09-24: exactly three stores
-   (§4.1 step 8). Still unknown for the original guest.
-7. **Whether the mail sink is installed**, which build, and on which ports.
-   **ANSWERED for both script-built guests, 2026-09-24 (noted 2026-09-27):** Inbucket 3.1.1
-   (`MEDIA.md`), installed by `guest/Install-MailSink.ps1` on loopback - SMTP 25, POP3 110 and the
-   web UI's 9000 - and `-Verify` reported `SINK-READY` on `OutlookAI-Unindexed` (`CP-08-MAIL-SINK`)
-   and `OutlookAI-Indexed` (`CP-13-MAIL-SINK`, again `CP-13C-MAIL-SINK` on 2026-09-27): runbook
-   §2.7, §4.1 step 3, §4.2 step 3, §4.2b step 4.3. Still unknown for the original guest.
-8. **The PST file paths of every store except the corpus one.** The corpus store's path is
-   recorded in `testbed.json` because the manifest header carried it; nothing records the others.
-   **Recorded since for the script-built guests (noted 2026-09-27):** `OutlookAI-Unindexed`'s
-   tier profile, read on 2026-09-24, has the hub at `C:\OutlookAI-Tier\Outlook.pst`, the bystander
-   at `C:\OutlookAI-Tier\bystander.pst` and the identity store then at `identity.pst`
-   (`testbed.json`'s `_readOffTheGuest`; runbook §4.1 step 6); the minted identity store since Q87
-   is `C:\OutlookAI-Tier\Outlook Data File - IdentityMint.pst` (§4.1b), the same file name on
-   `OutlookAI-Indexed` (§4.2b). Still unrecorded for the original guest.
+**What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for the data
+files, the index or Outlook.
 
-**Things nobody has answered yet, which a rebuilder will hit**
+**The original guest, `OutlookAI-TestVM`, was retired and deleted on 2026-10-03** (Q105 (a)), and the
+published measurements were taken on it (§3). What was never written down about it can no longer be
+read off anything; `testbed.json`'s `unrecorded` list says what that is.
 
-9. ~~**Does one Windows account's Outlook profile really stay out of the index while another's is
-   in it?**~~ - **NO LONGER LOAD-BEARING** (two guests now, `Docs/live-tier-on-the-vm.md` §1.1a),
-   and the half of it that still matters is **MEASURED, 2026-09-16**: the crawl scope manager on a
-   real Windows 11 machine carries exactly one Outlook rule, `mapi16://{SID}/`, under
-   `HKLM\SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules`,
-   with `Include=1` and `Default=0` - a **user** rule, one URL per Windows account. Above it sits a
-   documented Group Policy, `PreventIndexingOutlook`, which outranks any user rule and is what makes
-   an exclusion durable. **And one thing the runbook says is wrong**: `Docs/live-tier-on-the-vm.md`
-   §1.1 justifies "one switch per account" by claiming there is no per-store URL, and there is -
-   Microsoft documents excluding a single store through the Crawl Scope Manager with
-   `mapi16://{SID}/StoreDisplayName($Hash)/`. The conclusion holds for the **dialog**, which offers
-   one tick and cannot even display the difference; the reason given for it does not. What was
-   still open was whether Outlook re-creates its rule on the next start. **ANSWERED 2026-09-24
-   (Q69), on a guest that IS indexed:** Outlook writes its own rule - a root and a user INCLUDE
-   rule - but only when it runs NOT elevated, which no Outlook on these guests ever had (runbook
-   section 8 item 22). **And an exclusion written through the API holds against it**: a non-elevated Outlook started on top of an excluded scope left it excluded (five minutes, three runs), and the rows crawled before the exclusion were purged by the indexer itself within 4.5 minutes - provided nothing restarted the service first: a restart one second after the rule, or the old policy-rule-restart order, left all 20,048 rows in place through a reboot. The policy on its own is not a crawl-scope rule at all - the service still reports the scope in - although on a guest that was never indexed it does stop a non-elevated Outlook registering itself (six minutes, no rule, no row), so `OutlookAI-Unindexed`'s recorded state - the policy only - holds against either kind of Outlook as it stands. `guest/Set-OutlookIndexingDisabled.ps1` writes the
-   rule through the Crawl Scope Manager API - the rule is what excludes - and the policy beside it as a
-   second layer on Outlook's side, and its `-Verify` asks the service whether the scope is in or out, and why. The 2026-09-16 background, every claim labelled by source, is in
-   `.work/unindexed-guest.md`.
-10. ~~**Does Outlook accept `@` in a store display name?**~~ - **ANSWERED: YES, MEASURED TWICE,
-    2026-09-15, Office LTSC 2024 16.0.17932.** The hub store must be named after the dummy
-    account's SMTP address because several tests use the display name as an address, and this
-    gated the whole draft family. Nothing in Microsoft's documentation or in any community source
-    states a character restriction either way, so it could only ever be settled empirically - and
-    it was, twice, by two different routes, neither of them the probe written for it:
-    - through a **`.prf` import** - the profile Outlook built from `guest/tier-profile.prf` carries
-      a store whose `Store.DisplayName` reads back **over COM** as literally `tier@vm.invalid`;
-    - through a **root-folder rename** - `guest/Rename-OutlookStore.ps1` renamed a store from
-      `Outlook Data File` to `tier@vm.invalid` and `Store.DisplayName` followed, without breaking
-      the account's delivery-store binding.
-
-    The `@` is accepted, stored, and read back unchanged through both. `Docs/live-tier-on-the-vm.md`
-    §8 item 2 carries the same answer with the full evidence.
-    **`Add-OutlookPstStore.ps1 -NameProbe` has been REMOVED** rather than left pointing at a
-    settled question - and it could not have survived anyway, because it created and deleted a
-    throwaway profile, and **deleting a profile has no free route** now that `IProfAdmin` is gone.
-    That missing capability is recorded in `guest/OutlookMapiInterop.ps1`'s banner rather than
-    quietly dropped; nothing in the build needs it.
-11. ~~**Does smtp4dev actually serve POP3?**~~ - **ANSWERED 2026-09-15: YES, and pin 3.15.0.**
-    **SUPERSEDED 2026-09-24 (Q71, noted 2026-09-27): the sink is Inbucket 3.1.1, not smtp4dev**
-    (`Docs/live-tier-on-the-vm.md` §1.4, §2.7 has the three-way comparison; `MEDIA.md`). Everything
-    below about smtp4dev is the record of a road not taken: its four corrections are moot, and two
-    of its conclusions do not carry over. The password is settled differently - Inbucket accepts
-    any password or none (measured), but Outlook itself prompts before connecting, so a password is
-    stored by `guest/New-TierProfile.ps1 -StoreSinkPassword`. And Inbucket DOES consult the user
-    name: a POP3 login reads only the mailbox its `USER` names, so an account's POP3 user must be its
-    lowercase local part (§2.7, "the mailbox rule").
-    The doubt was well-founded and the conclusion is the other way. Issue #155, "Support
-    retrieval of messages using POP3", really was closed **as not planned** - in 2022. POP3 then
-    shipped **three years later** from an unrelated pull request (#1888, merged 2025-10-03) with
-    no issue behind it, and first appears in a stable release at **3.11.0** (2025-12-06);
-    `Server/Pop3/Pop3Server.cs` is absent at 3.10.3 and present at 3.11.0. **Pin 3.15.0**, not
-    3.11.0: 3.14.0 added the ability to disable POP3/IMAP by a null port, and 3.15.0 added a POP3
-    `NOOP` handler. So the documented sink design **is** buildable - but POP3 here is an
-    eleven-month-old, single-PR feature with one end-to-end test, and reading its source found
-    two RFC 1939 violations (`TOP` advertised in `CAPA` and not implemented; `DELE` deleting
-    immediately and **renumbering the mailbox mid-session**, so `DELE 1; DELE 2` deletes the
-    wrong item). `guest/Install-MailSink.ps1` asserts both rather than assuming either way.
-
-    **Four corrections fall out of this and are not yet made**, because which of them survives
-    depends on a decision that is the maintainer's - a sink is a third media precondition and
-    `MEDIA.md` names two, so `.work/mail-sink.md` §8 frames it rather than acting on it.
-    `Docs/live-tier-on-the-vm.md` §2.7 names the winget package `RnwoodLtd.smtp4dev`; **the id is
-    `Rnwood.Smtp4dev`**, so that command cannot work. Its configuration keys all live under a
-    **`ServerOptions`** root object, and a key written at the file root is read by nothing. A port
-    of **`0` means auto-assign**, not disabled - only `null` disables a listener. And its TLS
-    settings are incomplete: **`Pop3TlsMode` is a separate key**, documented in the source as
-    independent of the global `TlsMode`, so setting only the latter leaves POP3 advertising
-    `STLS` to a client the PRF configured for no encryption.
-
-    **One new collision, which nothing had recorded.** smtp4dev's POP3 checks credentials against
-    nothing, but its `PASS` handler **refuses an empty password** - while
-    `guest/tier-profile-forcepst.prf` deliberately carries no password key at all. POP3 has no
-    anonymous mode, and on an unattended guest a credential prompt is a hang rather than a
-    prompt. The likely answer is a one-time manual entry with *Remember password*, preserved by
-    the checkpoint, exactly as the accounts themselves are - but §2.8 does not say so.
-
-    **And it settles §8 item 3 of the runbook:** with `AuthenticationRequired: false`, POP3
-    **never consults the username** and always serves the auto-created catch-all mailbox. No
-    mailbox needs provisioning for the account name.
-
-    Full evidence, with a source per claim and an explicit list of what could not be
-    established - including whether Outlook issues `TOP` at all - is in `.work/mail-sink.md`,
-    which is gitignored scratch: move it under `Docs/research/` if it should outlive the session
-    that produced it. **IMAP is not a fallback**: an IMAP account gets its own store,
-    `Account.DeliveryStore` is read-only, and Microsoft documents "deliver to an existing Outlook
-    Data File" only for POP accounts - so the hub-PST arrival assertion is unsatisfiable with one.
-12. **How the built server exe reaches the path the tier-3 tests expect.** The path is baked into
-    the test assembly at build time as `AssemblyMetadata("McpServerExePath")` and points into the
-    repository's `bin` tree - but the guest cannot build, so nothing puts a binary there.
-    `host/Publish-GuestPayload.ps1` stages `C:\OutlookAI-Q5\server\`, which is where the recovered
-    guest scripts point, and that is *not* the same path. Running tier 3 on the guest needs this
-    resolved.
-    **ANSWERED 2026-09-24, by construction (noted 2026-09-27):** the guest builds the suite itself
-    now (§2's correction), and the Release build bakes `McpServerExePath` =
-    `C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer\bin\Release\net10.0-windows\OutlookAI.McpServer.exe`,
-    a file that exists (`Docs/live-tier-on-the-vm.md` §4.1 step 7; again §4.2 step 6, §4.2b
-    step 4.6).
-13. **Whether the live suite has ever run on the guest at all.** `Docs/live-tier-on-the-vm.md` §9
-    says nobody has run the `Portable` subset end to end anywhere. Everything measured on the VM
-    so far was driven by `guest/Invoke-GuestMeasure.ps1` talking raw stdio to the server, not by
-    `dotnet test` - which the guest cannot run, having no SDK.
-    **Half answered (noted 2026-09-27):** both guests have the SDK and the suite - `TEST-READY`,
-    3,105 tests discovered and 17 run, offline, on each (runbook §4.1c, §4.2b step 4.6) - but the
-    LIVE tier has still not run on any guest (runbook §4.1 step 9, §8 item 22).
-    **When it does, read one result first (Q74 C3, 2026-10-03):**
-    `LiveDecodeVerifyTests.ShortDecodedId_OpensAsTheItemItself_OnAPstStore` asserts an INFERENCE - that
-    the 24-byte id decoded from an index URL opens on a PST, as the item itself, because on a PST those
-    bytes are the entry id (`McpServer/OutlookAI.Core/Mapi/EntryIdCodec.cs`, runbook §8 item 24). No run
-    has tried it. A pass confirms it; a failure is a finding about PSTs to record before anything is
-    changed, not a test to loosen. It runs on the indexed guest only (`Requires=SearchIndex`).
-
-**Things nobody can put in a repository**
-
-14. A Windows licence and an Office licence.
-15. A host with Hyper-V and enough disk for a guest plus a ~400 MB PST plus checkpoints.
-16. The guest account password (§4).
+What the live tier itself still has open is runbook section 8.
 
 ---
 
