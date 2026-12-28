@@ -1399,6 +1399,9 @@ published under the MIT License and stay under it.
   names WER's report and where it filed it, in `guest\crash-events.log`, and copies that report's
   files from the machine's and each user's WER queue and archive into `wer\<guest>\`; the summary
   counts both. A third crash without a dump, on 2026-12-15, left that report (runbook section 4.15).
+  The Exchange machine keeps its state from run to run, and so the dumps of earlier runs. On
+  2026-12-28 two of them were counted as crashes of the next run, and 1.8 GB was copied and read
+  again. What lies there when a run arms its dumps is now neither counted nor copied.
 
 - 📦 **A release refuses a NuGet package with a known vulnerability, and an outdated .NET runtime.**
   It takes the place of the dependency review that ran on GitHub until 2026-10-03 (Q125), as step 7
