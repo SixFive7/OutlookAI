@@ -10,9 +10,10 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Which entries of the index may be hits of a search: those of the mailboxes that were compared with Outlook, from the
     /// very place in the index that was counted. Left out are index stores no open mailbox owns, mailboxes the user left out,
-    /// <see cref="NotSearchableFolder"/>, folders that are gone or empty in Outlook, the entries of mail that is gone, and a
-    /// folder the new-mail check read whole, but for the mails the index was shown to hold as they are. The index can name a folder in its
-    /// address in a way the count does not know; such an entry stays, because a mail must not be dropped without a word. Pure.
+    /// <see cref="NotSearchableFolder"/>, Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail
+    /// that is gone, and a folder the new-mail check read whole, but for the mails the index was shown to hold as they are. The index can
+    /// name a folder in its address in a way the count does not know; such an entry stays, because a mail must not be dropped without a
+    /// word. Pure.
     /// </summary>
     internal sealed class SearchedPlaces
     {
@@ -85,7 +86,7 @@ namespace OutlookAI.Core.SearchCheck
             return here.Any(p => path.Length == 0
                 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)
                 || (p.Searched.Contains(path) && (!_everywhere || !p.NotForMail.Contains(path) || hit.Kinds.Any(IndexRowFilter.UnscopedKinds.Contains)))
-                || (!p.InIndex.ContainsKey(path) && !NotSearchableFolder.Holds(p.Mailbox.PathBelow(path))));
+                || (!p.InIndex.ContainsKey(path) && !p.Mailbox.LeavesOut(path)));
         }
 
         private sealed class Place

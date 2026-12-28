@@ -312,7 +312,9 @@ namespace OutlookAI.Core.Com
         /// it, or a whole store when <paramref name="folderEntryId"/> is null. It opens no item, and it asks for each
         /// folder's name, count and id in one call where the folder list (<see cref="ListFolders"/>) takes ten. With
         /// <paramref name="untilMail"/> it stops at the first mail (<see cref="ComFolderCounts.MailFound"/>): for a mailbox
-        /// the index does not hold, of which only that is asked. Throws when the store or the folder does not open.
+        /// the index does not hold, of which only that is asked. Of a whole store it says which folders are "Sync Issues" and the
+        /// ones below it (<see cref="ComFolderCount.IsSyncIssues"/>), and what stands there is no such first mail. Throws when the
+        /// store or the folder does not open.
         /// <para>
         /// <paramref name="storePosition"/> is the store's place in the profile's list (<see cref="ComStoreDetail.ProfilePosition"/>).
         /// It decides between two entries with one ID, a mailbox and its second view (<see cref="StoreTwins"/>), when a whole

@@ -12,6 +12,28 @@ namespace OutlookAI.Core.Services
     public sealed partial class MailService
     {
         private readonly FolderLooks _looks = new FolderLooks();
+        private readonly FolderLooker _looker = new FolderLooker();
+
+        /// <summary>
+        /// The most mails one search looks at one by one while somebody waits for it: some 8 seconds (0.75 ms a mail, measured
+        /// 2026-12-28). A folder over it is looked at beside the search, which refuses until that is done.
+        /// </summary>
+        internal long MostMailsLookedAt { get; set; } = 10_000;
+
+        /// <summary>
+        /// What the last looks at folders said, for all mail servers of this user. With it, folders that were never looked at are
+        /// looked at after an answer. Null in anything but the mail server itself: then neither is done.
+        /// </summary>
+        internal ILookedAtFolders? LookedAt { get; set; }
+
+        /// <summary>For the mail server itself: keeps what looks at folders find for the user's other mail servers, and looks once at every folder searched.</summary>
+        public void LookAtEachFolderOnce()
+        {
+            LookedAt = new LookedAtFoldersRegistry();
+        }
+
+        /// <summary>The looks beside the searches, which a test does itself.</summary>
+        internal FolderLooker Looker => _looker;
 
         /// <summary>The mailboxes left out of searches after the user's yes, which a test replaces.</summary>
         internal ILeftOutMailboxes LeftOut { get; set; } = new LeftOutMailboxesRegistry();
@@ -19,21 +41,44 @@ namespace OutlookAI.Core.Services
         /// <summary>Compares the folders in <paramref name="scope"/> and says of each mailbox whether it can answer, and what helps when it cannot.</summary>
         internal SearchStanding LookAt(SearchCheckScope scope)
         {
-            return Settle(JudgeSearch(scope), scope.NewMail);
+            return Settle(JudgeSearch(scope), scope);
+        }
+
+        /// <summary>What settling one comparison goes by.</summary>
+        private sealed class Settling
+        {
+            internal Settling(SearchCheckScope scope, long mostMails, IReadOnlyDictionary<string, bool>? lookedAt)
+            {
+                NewMail = scope.NewMail;
+                Looks = scope.Looks;
+                MailsLeft = scope.Looks == MailByMail.Whole ? long.MaxValue : mostMails;
+                LookedAt = lookedAt;
+            }
+
+            internal NewMailRead? NewMail { get; }
+
+            internal MailByMail Looks { get; }
+
+            /// <summary>How many mails may still be looked at one by one here and now.</summary>
+            internal long MailsLeft { get; set; }
+
+            /// <summary>See <see cref="ILookedAtFolders.Read"/>; null when nothing is kept.</summary>
+            internal IReadOnlyDictionary<string, bool>? LookedAt { get; }
         }
 
         /// <summary>
         /// Settles what the numbers leave open: behind the entries the index holds too many of a mail can be missing, and
         /// before a mail is called unreadable it is looked for by name. Never throws for what it could not read.
         /// </summary>
-        private SearchStanding Settle(SearchJudgement judged, NewMailRead? newMail)
+        private SearchStanding Settle(SearchJudgement judged, SearchCheckScope scope)
         {
+            Settling by = new Settling(scope, MostMailsLookedAt, LookedAt?.Read());
             List<MailboxStanding> standings = new List<MailboxStanding>();
             foreach (MailboxVerdict mailbox in judged.Mailboxes)
             {
                 try
                 {
-                    standings.Add(StandingOf(mailbox, judged.Windows, newMail));
+                    standings.Add(StandingOf(mailbox, judged.Windows, by));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -45,7 +90,7 @@ namespace OutlookAI.Core.Services
             return new SearchStanding(judged, standings);
         }
 
-        private MailboxStanding StandingOf(MailboxVerdict compared, WindowsSearchCondition windows, NewMailRead? newMail)
+        private MailboxStanding StandingOf(MailboxVerdict compared, WindowsSearchCondition windows, Settling by)
         {
             if (compared.Mailbox.Obstacles.Count > 0)
             {
@@ -59,9 +104,10 @@ namespace OutlookAI.Core.Services
             List<string> leftovers = new List<string>();
             List<string> heldWhole = new List<string>();
             List<string> notComplete = new List<string>();
+            List<FolderVerdict> neverLookedAt = new List<FolderVerdict>();
             foreach (FolderVerdict folder in compared.Folders)
             {
-                SettledFolder one = SettleFolder(compared.Mailbox, folder, windows, newMail);
+                SettledFolder one = SettleFolder(compared.Mailbox, folder, windows, by);
                 missing += one.Missing;
                 leftovers.AddRange(one.LeftoverUrls);
                 if (one.HeldWhole)
@@ -74,7 +120,14 @@ namespace OutlookAI.Core.Services
                     notComplete.AddRange(folder.FolderEntryIds);
                 }
 
-                if (one.Verdict > (worst?.Verdict ?? SearchVerdict.Complete))
+                if (one.NeverLookedAt)
+                {
+                    neverLookedAt.Add(folder);
+                }
+
+                // Of folders in the same state the one that takes longest: before it is done no other search answers either.
+                SearchVerdict before = worst?.Verdict ?? SearchVerdict.Complete;
+                if (one.Verdict > before || (one.Verdict == before && (one.LookedAtInSeconds ?? 0) > (worst?.LookedAtInSeconds ?? 0)))
                 {
                     worst = one;
                 }
@@ -90,6 +143,8 @@ namespace OutlookAI.Core.Services
                 FolderMissing = worst?.Missing ?? 0,
                 FolderStood = worst?.Stood ?? TimeSpan.Zero,
                 FoldersNotComplete = notComplete,
+                LookedAtInSeconds = worst?.LookedAtInSeconds,
+                NeverLookedAt = neverLookedAt,
             };
         }
 
@@ -104,11 +159,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// One folder. The entries of mail that is gone, once found, are subtracted from the index's number from then on. The
-        /// folder is read mail by mail only where that does not explain the numbers: where the index still holds more, and
-        /// before anything there is called unreadable. Not while Windows Search stands still or does not say what it does: no
-        /// numbers prove anything then, and no list of mails either.
+        /// folder is read mail by mail only where that does not explain the numbers: where the index still holds more, before
+        /// anything there is called unreadable, and where a mail server that is gone found that equal numbers hide a missing mail.
+        /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
+        /// mails either.
         /// </summary>
-        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, WindowsSearchCondition windows, NewMailRead? newMail)
+        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, WindowsSearchCondition windows, Settling by)
         {
             if (folder.Verdict == SearchVerdict.CannotJudge || folder.InOutlook == null)
             {
@@ -155,7 +211,9 @@ namespace OutlookAI.Core.Services
                     "settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, windows == WindowsSearchCondition.Done, now);
             TimeSpan stood = StoodApart();
             SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
-            if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails)
+            bool? clean = by.LookedAt != null && by.LookedAt.TryGetValue(LookedAtFoldersRegistry.NameOf(key), out bool kept) ? kept : (bool?)null;
+            bool hides = verdict == SearchVerdict.Complete && look == null && clean == false;
+            if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails && !hides)
             {
                 return new SettledFolder(folder, verdict)
                 {
@@ -163,19 +221,42 @@ namespace OutlookAI.Core.Services
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
                     HeldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value,
                     LeftoverUrls = UrlsOf(look),
+                    NeverLookedAt = by.LookedAt != null && verdict == SearchVerdict.Complete && look == null && clean == null,
                 };
             }
 
+            // A mail the check of new mail read itself is found whatever the index holds.
+            List<MissingMailView> MissingIn(FolderLook taken) =>
+                taken.Found.Missing.Where(m => by.NewMail == null || !by.NewMail.HasRead(m.EntryId)).ToList();
             if (look == null || look.InOutlook != folder.InOutlook.Value || look.InIndex != folder.Held)
             {
-                look = new FolderLook(
-                    FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds), folder.InOutlook.Value, folder.Held);
-                _looks.Remember(key, look, now);
-                stood = StoodApart();
+                if (by.Looks == MailByMail.Not)
+                {
+                    return new SettledFolder(folder, SearchVerdict.Behind) { Stood = stood };
+                }
+
+                long mails = Math.Max(folder.InOutlook.Value, folder.Held);
+                if (mails <= by.MailsLeft)
+                {
+                    by.MailsLeft -= mails;
+                    look = TakeLook(key, mailbox, folder, folder.InOutlook.Value, folder.Held, null);
+                    stood = StoodApart();
+                }
+                else if (look == null || folder.InOutlook.Value - found != MissingIn(look).Count)
+                {
+                    // What Windows Search has not heard of yet is over in seconds, and a look at a large folder is not. Any other
+                    // look at it is good for as long as it explains the numbers: mail comes into such a folder all the time.
+                    bool young = verdict == SearchVerdict.MoreInIndex && windows == WindowsSearchCondition.Done && stood < DifferenceWatch.AnnouncementTime;
+                    return new SettledFolder(folder, SearchVerdict.Behind)
+                    {
+                        Stood = stood,
+                        Missing = Math.Max(0, folder.InOutlook.Value - found),
+                        LookedAtInSeconds = young ? (int?)null : _looker.Ask(key, mails, rest => TakeLook(key, mailbox, folder, null, null, rest)),
+                    };
+                }
             }
 
-            // A mail the check of new mail read itself is found whatever the index holds.
-            List<MissingMailView> missing = look.Found.Missing.Where(m => newMail == null || !newMail.HasRead(m.EntryId)).ToList();
+            List<MissingMailView> missing = MissingIn(look);
             return new SettledFolder(
                 folder,
                 missing.Count == 0
@@ -188,6 +269,39 @@ namespace OutlookAI.Core.Services
                 HeldWhole = look.Found.Missing.Count == 0,
                 LeftoverUrls = UrlsOf(look),
             };
+        }
+
+        /// <summary>
+        /// Looks at a folder mail by mail and remembers what that found, for these numbers or else for those the look itself found.
+        /// </summary>
+        private FolderLook TakeLook(
+            string key, MailboxToJudge mailbox, FolderVerdict folder, long? inOutlook, long? inIndex, Action<TimeSpan>? rest)
+        {
+            MissingMailsView found = FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds, rest);
+            FolderLook look = new FolderLook(found, inOutlook ?? found.InOutlook, inIndex ?? found.InIndex);
+            _looks.Remember(key, look, SearchCheckClock());
+
+            // Where only one of the two is there, the numbers show it to everybody.
+            bool nothing = found.Missing.Count == 0 && found.Leftovers == 0;
+            LookedAt?.Remember(LookedAtFoldersRegistry.NameOf(key), nothing || (found.Missing.Count > 0 && found.Leftovers > 0) ? nothing : (bool?)null);
+            return look;
+        }
+
+        /// <summary>
+        /// After an answer: looks once at each folder whose numbers were equal and that was never looked at, because equal numbers
+        /// can hide a mail that is missing beside an entry of one that is gone.
+        /// </summary>
+        private void LookAtTheOthers(SearchStanding standing)
+        {
+            foreach (MailboxStanding mailbox in standing.Mailboxes)
+            {
+                foreach (FolderVerdict folder in mailbox.NeverLookedAt)
+                {
+                    MailboxToJudge theirs = mailbox.Compared.Mailbox;
+                    string key = LookKeyOf(theirs, folder);
+                    _looker.Offer(key, folder.InOutlook!.Value, rest => TakeLook(key, theirs, folder, null, null, rest));
+                }
+            }
         }
 
         /// <summary>What a search finds in this folder, without the entries known to be left over.</summary>
@@ -238,6 +352,12 @@ namespace OutlookAI.Core.Services
 
             /// <summary>How long its numbers have stood apart (<see cref="MailboxStanding.FolderStood"/>).</summary>
             internal TimeSpan Stood { get; set; }
+
+            /// <summary>See <see cref="MailboxStanding.LookedAtInSeconds"/>.</summary>
+            internal int? LookedAtInSeconds { get; set; }
+
+            /// <summary>See <see cref="MailboxStanding.NeverLookedAt"/>.</summary>
+            internal bool NeverLookedAt { get; set; }
 
             /// <summary>Whether the index holds every mail by itself (<see cref="MailboxStanding.HeldWhole"/>).</summary>
             internal bool HeldWhole { get; set; }

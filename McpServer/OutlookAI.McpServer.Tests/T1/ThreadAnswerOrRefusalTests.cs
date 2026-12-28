@@ -341,8 +341,9 @@ public sealed class ThreadAnswerOrRefusalTests
         // The index has all of that folder, so the member in it is no sign that Outlook's conversation lacks something.
         AssertMembers(service.Thread(Talk, asked.EntryId, null), 1, 2);
 
-        // An old mail, which the check of new mail does not read there.
+        // An old mail, which the check of new mail does not read there. Outlook's numbers are used again for ten seconds.
         world.Put(folder, "a mail of last week", Noon.AddDays(-7), conversation: Another);
+        service.ClearSweepCache();
         SearchRefusal refusal = AssertRefused("behind", alice.Mailbox, () => service.Thread(Talk, asked.EntryId, null)).Refusal;
         Assert.Equal("Deleted Items", refusal.Folder);
     }
@@ -378,6 +379,25 @@ public sealed class ThreadAnswerOrRefusalTests
         using MailService service = world.Service();
 
         AssertRefused("behind", alice.Mailbox, () => service.Thread(Talk, asked.EntryId, null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyOfAConflict_IsNoMember_AndNoSignAgainstOutlook(bool outlookHasToAnswer)
+    {
+        // It stands in Outlook's own "Sync Issues", which no search over a mailbox reads.
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        Mail asked = Member(world, alice, 1);
+        world.MissingFromConversations.Add(Member(world, alice.Mailbox.Holding(world, "Sync Issues/Conflicts", 0, isSyncIssues: true), 2));
+        if (outlookHasToAnswer)
+        {
+            LacksAMail(world, alice.Mailbox);
+        }
+
+        using MailService service = world.Service();
+
+        AssertMembers(service.Thread(Talk, asked.EntryId, null), 1);
     }
 
     [Theory]
@@ -529,6 +549,19 @@ public sealed class ThreadAnswerOrRefusalTests
 
         world.Index(alice, asked with { Conversation = "conv-as-the-index-writes-it" });
         AssertRefused("notChecked", alice.Mailbox, () => service.Thread(null, asked.EntryId, null));
+    }
+
+    [Fact]
+    public void ANewConversation_RightAfterASearch_IsNotTakenForOneTheIndexWritesInAnotherWay()
+    {
+        // By the numbers that search read a moment ago the index holds the whole folder, and it has nothing of this mail.
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+        Mail asked = Member(world, alice, 1, indexed: false);
+
+        AssertMembers(service.Thread(null, asked.EntryId, null), 1);
+        Assert.Equal(2, world.Times("sweep"));
     }
 
     [Fact]

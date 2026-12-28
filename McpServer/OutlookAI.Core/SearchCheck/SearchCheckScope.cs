@@ -3,6 +3,21 @@ using System.Collections.Generic;
 
 namespace OutlookAI.Core.SearchCheck
 {
+    /// <summary>How far a comparison goes where a folder's two numbers leave open whether a mail is missing.</summary>
+    internal enum MailByMail
+    {
+        /// <summary>It looks at every mail of the folder, however long that takes: a repair, which acts on what it finds.</summary>
+        Whole = 0,
+
+        /// <summary>It looks at small folders. A large one is looked at beside it, and the search refuses until that is done.</summary>
+        ForASearch = 1,
+
+        /// <summary>
+        /// It looks at none, because Outlook's numbers are some seconds old: whatever they leave open is looked up with new ones.
+        /// </summary>
+        Not = 2,
+    }
+
     /// <summary>What a search covers, for the search check: the same folders are counted, and no others.</summary>
     public sealed class SearchCheckScope
     {
@@ -29,5 +44,11 @@ namespace OutlookAI.Core.SearchCheck
         /// left out, before the comparison that can bring it back.
         /// </summary>
         internal bool ObstaclesFirst { get; set; }
+
+        /// <summary>Outlook's numbers that go with <see cref="NewMail"/>; null to ask for them each time.</summary>
+        internal CountedFolders? Counted { get; set; }
+
+        /// <summary>What is done where the numbers leave something open.</summary>
+        internal MailByMail Looks { get; set; }
     }
 }

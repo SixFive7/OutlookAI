@@ -22,11 +22,17 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>See <see cref="IndexChangingReason"/>: new mail whose text was not read whole.</summary>
         internal const string NewMailNotReadReason = "newMailNotRead";
 
+        /// <summary>See <see cref="IndexChangingReason"/>: a large folder is being looked at mail by mail.</summary>
+        internal const string BeingLookedAtReason = "beingLookedAt";
+
         /// <summary>See <see cref="IndexChangingReason"/>: Outlook did not answer.</summary>
         internal const string OutlookDoesNotAnswerReason = "outlookDoesNotAnswer";
 
         /// <summary>See <see cref="IndexChangingReason"/>: the user left the mailbox out.</summary>
         internal const string LeftOutReason = "leftOut";
+
+        /// <summary>See <see cref="IndexChangingReason"/>: the index has the folder's mails, and nothing at the folder's address.</summary>
+        internal const string AddressReason = "folderNotFound";
 
         /// <summary>See <see cref="IndexChangingReason"/>: a search in <see cref="NotSearchableFolder"/>.</summary>
         internal const string NotSearchableFolderReason = "notSearchableFolder";
@@ -83,6 +89,15 @@ namespace OutlookAI.Core.SearchCheck
             return worst == null
                 ? Refuse(new SearchRefusal { Reason = "notChecked" }, "Outlook has no mailbox open.", null, WithoutTheIndexWorks)
                 : OfMailbox(worst, judged, cannot);
+        }
+
+        /// <summary>
+        /// Whether a search refused because of what it read in Outlook: with numbers some seconds old that says nothing, and with
+        /// new ones the same search can answer.
+        /// </summary>
+        internal static bool GoesByNumbers(SearchRefusal refusal)
+        {
+            return refusal.Reason is SearchRemedies.Behind or SearchRemedies.UnreadableMails or NewMailNotReadReason;
         }
 
         /// <summary>The index gave other numbers after the search than before it, each time it was tried.</summary>
@@ -157,6 +172,19 @@ namespace OutlookAI.Core.SearchCheck
                     "the index answered only part of the search.",
                     null,
                     OtherPlacesWork);
+        }
+
+        /// <summary>
+        /// The index has the mails of a folder and nothing at the address of that folder, and there are more folders below it than
+        /// one search can name by their paths.
+        /// </summary>
+        internal static SearchRefusedException AddressLeadsNowhere(string store, string? storeId, string folder)
+        {
+            return Refuse(
+                new SearchRefusal { Reason = AddressReason, Store = store, StoreId = storeId, Folder = folder },
+                "Windows Search files the folder " + Quote(folder) + " of " + Quote(store) + " in a way that this search does not find it.",
+                "Search one of the folders below it, or the whole mailbox by its store_id.",
+                null);
         }
 
         /// <summary>What was counted and what would be searched are two places in the index, or nothing says which one is the mailbox's.</summary>
@@ -269,6 +297,14 @@ namespace OutlookAI.Core.SearchCheck
             string works = OtherPlacesWork;
             switch (worst.Verdict)
             {
+                case SearchVerdict.Behind when worst.LookedAtInSeconds != null:
+                    AboutFolder(refusal, worst);
+                    refusal.Reason = BeingLookedAtReason;
+                    refusal.InIndex = folder!.Held;
+                    refusal.AskAgainInSeconds = worst.LookedAtInSeconds;
+                    what = "OutlookAI is comparing " + Quote(folder.Path) + " of " + Quote(mailbox.Name) + " with the index mail by mail now, because the two numbers do "
+                        + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + ".";
+                    break;
                 case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);

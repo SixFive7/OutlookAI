@@ -1386,6 +1386,7 @@ namespace OutlookAI.Core.Services
                 ApplySweepCounters(info, cachedSweep.Result, request.ScopeStoreName);
                 effectiveResult = cachedSweep.Result;
                 sweptItems = cachedSweep.Result.Items;
+                check.Counted = cachedSweep.Counted;
             }
             else
             {
@@ -1438,9 +1439,9 @@ namespace OutlookAI.Core.Services
                 effectiveResult = sweepResult;
                 sweptItems = sweepResult.Items;
 
-                _sweepCache.Store(
+                check.Counted = _sweepCache.Store(
                     cacheKeyBase, request.ScopeStoreName, folderKey, sweepRecursive, sweepResult, info.ElapsedMs, nowUtc,
-                    perStoreBase);
+                    perStoreBase)?.Counted;
             }
 
             check.Read = NewMailOf(
@@ -7839,6 +7840,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Releases the COM gateway (Outlook itself keeps running - S7/D17).</summary>
         public void Dispose()
         {
+            _looker.Dispose();
             _gateway.Dispose();
         }
     }

@@ -147,16 +147,25 @@ namespace OutlookAI.Core.Services
             query.ExcludedStorePrefixes = ground.ExcludedStorePrefixes;
             query.FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths;
             GivenByOutlook? given = walk == null ? null : new GivenByOutlook(
-                walk.StoreEntryId, (mailbox, newMail) => WhatOutlookDidNotGive(mailbox, walk, conversationId, newMail));
-            ProvenSearch proven = Prove(
-                request, ground.IndexAddressable ? query : null, folderScope,
-                again => CheckNewMail(
-                    request, null, null, null, ground.Staleness, again,
-                    mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
-                given);
-            UseOutlookStoreNames(proven.Index.Hits);
-            RefuseWrongConversation(conversationId, proven, walk, top);
-            return proven;
+                walk.StoreEntryId, (mailbox, judgedBy, newMail) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy, newMail));
+            for (bool anew = false; ; anew = true)
+            {
+                bool freshly = anew;
+                ProvenSearch proven = Prove(
+                    request, ground.IndexAddressable ? query : null, folderScope,
+                    again => CheckNewMail(
+                        request, null, null, null, ground.Staleness, again || freshly,
+                        mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
+                    given);
+                UseOutlookStoreNames(proven.Index.Hits);
+
+                // By numbers some seconds old the index can hold a folder whole and lack the mail Outlook has just given.
+                SearchRefusedException? wrong = AnotherConversation(conversationId, proven, walk, top);
+                if (wrong == null || anew || proven.Sweep?.Cached != true)
+                {
+                    return wrong == null ? proven : throw wrong;
+                }
+            }
         }
 
         private static IndexQuery AskForConversation(string conversationId, string scope, int top)
@@ -224,16 +233,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Refuses when what the index gave for <paramref name="conversationId"/> is not the conversation Outlook has: then it
-        /// says nothing of the other mailboxes. It is another one when none of its mails has the topic of one of Outlook's,
+        /// The refusal when what the index gave for <paramref name="conversationId"/> is not the conversation Outlook has, and so
+        /// says nothing of the other mailboxes; null when it is. It is another one when none of its mails has the topic of one of Outlook's,
         /// though the index holds a folder whole in which one of them stands, or Outlook gives the conversation another ID.
         /// </summary>
-        private void RefuseWrongConversation(string conversationId, ProvenSearch proven, ComConversation? walk, int top)
+        private SearchRefusedException? AnotherConversation(string conversationId, ProvenSearch proven, ComConversation? walk, int top)
         {
             if (walk == null
                 || proven.Index.Hits.Any(r => walk.Members.Any(m => string.Equals(TopicOf(m.Subject), TopicOf(r.Subject), StringComparison.OrdinalIgnoreCase))))
             {
-                return;
+                return null;
             }
 
             bool sameId = string.Equals(conversationId, walk.ConversationId, StringComparison.OrdinalIgnoreCase);
@@ -241,10 +250,10 @@ namespace OutlookAI.Core.Services
                 && (proven.Index.Hits.Count > top
                     || !walk.Members.Any(m => m.FolderEntryId != null && proven.HeldWhole.Contains(m.FolderEntryId) && IsMailTheIndexTakes(m))))
             {
-                return;
+                return null;
             }
 
-            throw new SearchRefusedException(
+            return new SearchRefusedException(
                 new SearchRefusal { Reason = "notChecked", Store = walk.StoreDisplayName, StoreId = StoreIdForEntries(walk.StoreEntryId, null) },
                 SearchRefusalTexts.Opening + (sameId
                     ? "the index holds the mail of '" + walk.StoreDisplayName + "', and none of it under the ID Outlook gives this conversation, so it cannot be asked for the other mails."
@@ -256,7 +265,7 @@ namespace OutlookAI.Core.Services
         /// or the whole mailbox when Outlook did not give all of it.
         /// </summary>
         private IReadOnlyList<MailboxStanding> WhatOutlookDidNotGive(
-            MailboxStanding mailbox, ComConversation walk, string conversationId, NewMailCheck? newMail)
+            MailboxStanding mailbox, ComConversation walk, string conversationId, SearchCheckScope judgedBy, NewMailCheck? newMail)
         {
             if (!OutlookGaveAllOf(mailbox, walk, conversationId, newMail))
             {
@@ -266,8 +275,11 @@ namespace OutlookAI.Core.Services
             List<MailboxStanding> left = new List<MailboxStanding>();
             foreach (ComDefaultFolderInfo folder in walk.FoldersApart)
             {
-                SearchCheckScope scope = new SearchCheckScope { StoreEntryId = walk.StoreEntryId, FolderEntryId = folder.EntryId, NewMail = newMail?.Read };
-                SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null), newMail?.Read);
+                SearchCheckScope scope = new SearchCheckScope
+                {
+                    StoreEntryId = walk.StoreEntryId, FolderEntryId = folder.EntryId, NewMail = judgedBy.NewMail, Counted = judgedBy.Counted, Looks = judgedBy.Looks,
+                };
+                SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null), scope);
                 left.AddRange(standing.Judgement.Failure == null ? standing.Mailboxes : throw SearchRefusalTexts.Of(standing));
             }
 
@@ -300,8 +312,9 @@ namespace OutlookAI.Core.Services
             UseOutlookStoreNames(held.Hits);
             DateTime? oldest = walk.More ? walk.Members.Min(m => ToUtc(m.ReceivedTime)) : null;
             List<ComMailBrief> members = walk.Members.Concat(newMail?.Matching ?? Enumerable.Empty<ComMailBrief>()).ToList();
+            bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits
-                .Where(r => SearchCompleteness.BelongsTo(mailbox, FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
+                .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
                     || members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));

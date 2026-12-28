@@ -53,6 +53,15 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The folders whose numbers do not come out, by Outlook's id.</summary>
         internal IReadOnlyCollection<string> FoldersNotComplete { get; set; } = Array.Empty<string>();
 
+        /// <summary>
+        /// When <see cref="Folder"/> is being looked at mail by mail beside the search: in how many seconds that is done, as far
+        /// as is known. Null otherwise.
+        /// </summary>
+        internal int? LookedAtInSeconds { get; set; }
+
+        /// <summary>The folders whose numbers are equal and that no mail server of this user ever looked at mail by mail.</summary>
+        internal IReadOnlyCollection<FolderVerdict> NeverLookedAt { get; set; } = Array.Empty<FolderVerdict>();
+
         /// <summary>Whether it can answer.</summary>
         internal bool CanAnswer => Remedy == null;
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
@@ -133,6 +134,12 @@ namespace OutlookAI.Core.Services
 
             /// <summary>Wall-clock cost of the original sweep.</summary>
             public long ElapsedMs { get; }
+
+            /// <summary>
+            /// Outlook's numbers per folder, taken right after it and used again with it: only the two together say whether a
+            /// folder's mail comes out.
+            /// </summary>
+            internal CountedFolders Counted { get; } = new CountedFolders();
         }
 
         /// <summary>
@@ -196,8 +203,8 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Records a completed live sweep (overwrites the scope's previous entry).</summary>
-        public void Store(
+        /// <summary>Records a completed live sweep (overwrites the scope's previous entry). Null when nothing is kept.</summary>
+        public CachedSweep? Store(
             DateTime baseGapStartUtc,
             string? store,
             string? folder,
@@ -214,13 +221,13 @@ namespace OutlookAI.Core.Services
 
             if (_timeToLive <= TimeSpan.Zero)
             {
-                return; // Cache disabled (test injection).
+                return null; // Cache disabled (test injection).
             }
 
             lock (_lock)
             {
                 Prune(nowUtc);
-                _entries[KeyFor(store, folder, includeSubfolders)] = new CachedSweep(
+                return _entries[KeyFor(store, folder, includeSubfolders)] = new CachedSweep(
                     result, baseGapStartUtc, store, folder, includeSubfolders, nowUtc, elapsedMs, perStoreBaseUtc);
             }
         }
