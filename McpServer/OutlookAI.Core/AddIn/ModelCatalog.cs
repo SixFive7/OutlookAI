@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 
-namespace OutlookAI.Services
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>What a picker entry means once it is chosen.</summary>
-    internal enum ModelChoiceKind
+    public enum ModelChoiceKind
     {
-        /// <summary>Store nothing, send no <c>--model</c>, let Claude Code decide.</summary>
+        /// <summary>Store nothing, ask for <see cref="ClaudeCommand.DefaultModel"/>: the newest Opus.</summary>
         Default,
+
+        /// <summary>Store <see cref="ClaudeCommand.ClaudeCodeDecides"/>, send no <c>--model</c>.</summary>
+        ClaudeCodeDecides,
 
         /// <summary>Store <see cref="ModelChoice.Alias"/> and send it as <c>--model</c>.</summary>
         Alias,
@@ -22,16 +25,16 @@ namespace OutlookAI.Services
     /// the object as the item is what lets the picker hand back a choice rather than a string it
     /// then has to match back to one.
     /// </summary>
-    internal sealed class ModelChoice
+    public sealed class ModelChoice
     {
-        internal ModelChoice(ModelChoiceKind kind, string alias, string label)
+        public ModelChoice(ModelChoiceKind kind, string? alias, string label)
         {
             Kind = kind;
             Alias = alias;
             Label = label;
         }
 
-        internal ModelChoiceKind Kind { get; private set; }
+        public ModelChoiceKind Kind { get; private set; }
 
         /// <summary>
         /// The value that goes in the registry and on the command line. Null for
@@ -39,9 +42,9 @@ namespace OutlookAI.Services
         /// neither of those has a value of its own, one stores nothing and one stores what was
         /// typed.
         /// </summary>
-        internal string Alias { get; private set; }
+        public string? Alias { get; private set; }
 
-        internal string Label { get; private set; }
+        public string Label { get; private set; }
 
         public override string ToString()
         {
@@ -67,34 +70,37 @@ namespace OutlookAI.Services
     ///     question - "have we heard of this family" - and the note it drives says exactly that
     ///     and nothing more.
     /// </summary>
-    internal static class ModelCatalog
+    public static class ModelCatalog
     {
         /// <summary>
-        /// The first entry, and the shipped default. Deliberately NOT the <c>default</c> alias:
-        /// storing nothing lets Claude Code apply the user's own <c>model</c> setting first,
-        /// whereas passing <c>--model "default"</c> would override that setting with the account
-        /// default. Two entries that differ only in whether they quietly ignore a setting the
-        /// user made elsewhere is not a distinction a dropdown line can carry, so the alias is
-        /// left out and this entry is the one that means "not my business".
+        /// The first entry, and the shipped default since 2026-12-26: the newest Opus, asked for by its
+        /// alias and stored as nothing, so a later OutlookAI can move it.
         /// </summary>
-        internal const string DefaultLabel = "Use Claude Code's default (recommended)";
+        public const string DefaultLabel = "Newest Opus (recommended)";
+
+        /// <summary>
+        /// The second entry, the default before that. Deliberately NOT the <c>default</c> alias: sending
+        /// no model lets Claude Code apply the user's own <c>model</c> setting first, whereas
+        /// <c>--model "default"</c> would override that setting with the account default.
+        /// </summary>
+        public const string ClaudeCodeDecidesLabel = "Let Claude Code decide - its own model setting";
 
         /// <summary>The last entry: enables the free-text box, and stores what it holds.</summary>
-        internal const string CustomLabel = "Custom - a specific model id...";
+        public const string CustomLabel = "Custom - a specific model id...";
 
         /// <summary>
         /// Shown when a hand-typed model id is not one of <see cref="KnownFamilies"/>. Worded as
         /// an admission rather than a limitation on purpose: the model may well be perfectly
         /// capable, we simply cannot say, and claiming otherwise would be inventing a fact.
         /// </summary>
-        internal const string UnverifiedModelNote =
+        public const string UnverifiedModelNote =
             "OutlookAI cannot verify what this model supports - it is not one of the families "
             + "OutlookAI knows about. It is passed to Claude Code exactly as typed. If Claude "
             + "Code does not accept it, your requests quietly run on its own default instead, "
             + "and OutlookAI will tell you the first time that happens.";
 
         /// <summary>Shown for text that could not be a model id at all, so nothing is stored.</summary>
-        internal const string MalformedModelNote =
+        public const string MalformedModelNote =
             "Not saved. A model id can only contain letters, digits, dots, dashes, underscores "
             + "and square brackets.";
 
@@ -127,7 +133,7 @@ namespace OutlookAI.Services
         /// THE ONE PLACE THE MODEL FAMILIES ARE NAMED. Matched as id prefixes, so a dated build
         /// (claude-opus-4-5-20251101) is recognised by its family.
         ///
-        /// LAST CHECKED: 2026-08-17, against Anthropic's published model list.
+        /// LAST CHECKED: 2026-12-26, against the models Claude Code 2.1.358 resolves its aliases to.
         ///
         /// Updating it is one edit and it is never urgent: a family missing from here only means
         /// a user who typed that id sees <see cref="UnverifiedModelNote"/> saying OutlookAI
@@ -146,17 +152,19 @@ namespace OutlookAI.Services
             "claude-sonnet-5",
             "claude-sonnet-4-6",
             "claude-sonnet-4-5",
+            "claude-haiku-5",
             "claude-haiku-4-5",
         };
 
         /// <summary>
-        /// Every picker entry, in order: the deferring default, then the aliases, then Custom.
+        /// Every picker entry, in order: the default, Claude Code's own choice, the aliases, then Custom.
         /// Built fresh each call so the caller owns the list it fills a combo box from.
         /// </summary>
-        internal static IList<ModelChoice> BuildChoices()
+        public static IList<ModelChoice> BuildChoices()
         {
-            var choices = new List<ModelChoice>(Aliases.Length + 2);
+            var choices = new List<ModelChoice>(Aliases.Length + 3);
             choices.Add(new ModelChoice(ModelChoiceKind.Default, null, DefaultLabel));
+            choices.Add(new ModelChoice(ModelChoiceKind.ClaudeCodeDecides, ClaudeCommand.ClaudeCodeDecides, ClaudeCodeDecidesLabel));
             foreach (ModelChoice alias in Aliases)
                 choices.Add(alias);
             choices.Add(new ModelChoice(ModelChoiceKind.Custom, null, CustomLabel));
@@ -173,11 +181,11 @@ namespace OutlookAI.Services
         /// different command. Square brackets are allowed because the extended-context aliases
         /// (opus[1m], sonnet[1m]) contain them and they mean nothing to CreateProcess.
         /// </summary>
-        internal static bool IsWellFormedModelId(string value)
+        public static bool IsWellFormedModelId(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return false;
-            foreach (char c in value.Trim())
+            foreach (char c in value!.Trim())
             {
                 if (!char.IsLetterOrDigit(c) && c != '.' && c != '-' && c != '_'
                     && c != '[' && c != ']')
@@ -191,11 +199,11 @@ namespace OutlookAI.Services
         /// model can do - see the class comment. An alias is not a model id and is not claimed
         /// to be one; only the free-text box is checked against this.
         /// </summary>
-        internal static bool IsKnownFamily(string modelId)
+        public static bool IsKnownFamily(string? modelId)
         {
             if (string.IsNullOrWhiteSpace(modelId))
                 return false;
-            string trimmed = modelId.Trim();
+            string trimmed = modelId!.Trim();
             foreach (string family in KnownFamilies)
             {
                 if (trimmed.StartsWith(family, StringComparison.OrdinalIgnoreCase))
