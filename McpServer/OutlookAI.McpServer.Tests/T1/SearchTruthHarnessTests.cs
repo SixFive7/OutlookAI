@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using OutlookAI.Core.Mapi;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
@@ -95,6 +96,29 @@ public sealed class SearchTruthHarnessTests
         string sibling = "mapi16://{S}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF, 0, 0, 0, 1, 2, 3, 4 });
         var missing = new IndexedMail("one", "0000000001020905", null, false, null, false, null);
         Assert.Equal("mapi16://{S}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF, 0, 0, 0, 1, 2, 9, 5 }), missing.AddressBeside(sibling));
+        Assert.Equal("mapi16://{S}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(new byte[] { 0, 0, 0, 0, 1, 2, 9, 5 }), missing.AddressAsLogged(sibling));
+    }
+
+    [Theory]
+    [InlineData("8000000c\t0\t80040db4\t\t6\t4294967295\t81", "80040db4")]
+    [InlineData("0\t0\t0\t\t6\t4294967295\t81", null)]
+    public void ALineOfTheIndexersLog_NamesTheMailAndTheFailure(string rest, string? code)
+    {
+        string mail = "mapi16://{S-1-5-21-1}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(Convert.FromHexString("00000000000102030405060708090A0B0C0D0E0F843A2000"));
+        GatherLine? line = GatherLine.Read("d30c615b\t1dd5361\t" + mail + "\t" + rest);
+        Assert.Equal(code, line?.Code);
+        Assert.Equal(code == null ? null : "843A2000", line?.IdEnd);
+        Assert.Null(GatherLine.Read("d30c615b\t1dd5361\tfile:C:/a.txt\t" + rest));
+    }
+
+    /// <summary>They take hours and crash Windows Search: a run of the whole live tier must pass every one of them by.</summary>
+    [Fact]
+    public void EveryMeasurement_AsksFirstWhetherItIsWanted()
+    {
+        string[] files = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.McpServer.Tests", "T2"), "LiveSearchTruth*.cs");
+        string[] tests = files.SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\[Fact\][^{]*?public void (\w+)\(\)\s*\{\s*([^\r\n]*)")).Select(m => m.Groups[1].Value + ": " + m.Groups[2].Value).ToArray();
+        Assert.Equal(typeof(LiveSearchTruthMeasurementTests).GetMethods().Count(m => m.IsDefined(typeof(FactAttribute), false)), tests.Length);
+        Assert.All(tests, t => Assert.EndsWith(": if (!Wanted())", t, StringComparison.Ordinal));
     }
 
     [Fact]

@@ -58,6 +58,9 @@ internal sealed record IndexedMail(string Label, string Id, string? Url, bool Te
         int cut = sibling.LastIndexOf('/') + 1;
         return sibling[..(cut + 4)] + EntryIdCodec.EncodeBytes(Convert.FromHexString(Id)[4..]);
     }
+
+    /// <summary>The same address as the indexer's own log writes it: its first four bytes are the id's, zeros, where the index has EF 00 00 00. Pure.</summary>
+    public string AddressAsLogged(string sibling) => sibling[..(sibling.LastIndexOf('/') + 1)] + EntryIdCodec.EncodeBytes(Convert.FromHexString(Id));
 }
 
 /// <summary>Every property Windows knows by name, from its own property system.</summary>
@@ -125,6 +128,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q9_WhatABrokenReaderLeavesOut_AndWhatBringsItBack()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         _cutoffMinutes = 44;
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
@@ -210,6 +218,15 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Say("Q9 Outlook closed and started again: " + (LiveOutlookRestart.Restart(_fixture.Settings, "question 260's skipped mails", Say)?.Describe() ?? "IT STOOD ASIDE"));
         }
 
+        UntilDone(watch, what, want);
+        Say("Q9 what was done: " + SearchServiceRequests.Ask("hang-off"));
+        Say("Q9 " + stem + " the count says: Inbox in Outlook " + watch.LastOutlook + ", in the index " + watch.LastIndex);
+        return SayHeld(scope, stem + " after");
+    }
+
+    /// <summary>Until Outlook holds <paramref name="want"/> mails in the Inbox and Windows has said for 40 seconds that it has nothing to do.</summary>
+    private static void UntilDone(StateWatch watch, string what, int want)
+    {
         var clock = Stopwatch.StartNew();
         long doneSince = -1;
         watch.Watch(what, TimeSpan.FromMinutes(7), (i, o, c) =>
@@ -218,9 +235,6 @@ public sealed partial class LiveSearchTruthMeasurementTests
             doneSince = !done ? -1 : doneSince < 0 ? clock.ElapsedMilliseconds : doneSince;
             return done && clock.ElapsedMilliseconds - doneSince > 40_000;
         });
-        Say("Q9 what was done: " + SearchServiceRequests.Ask("hang-off"));
-        Say("Q9 " + stem + " the count says: Inbox in Outlook " + watch.LastOutlook + ", in the index " + watch.LastIndex);
-        return SayHeld(scope, stem + " after");
     }
 
     /// <summary>A mail whose text and attachment hold words of their own: one in the text, one at each end of the attachment.</summary>
@@ -388,6 +402,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
         return text.Length > 6000 ? text[..6000] + "..." : text;
     }
 
+    /// <summary>The address of a mail of the run that the index holds in the Inbox: it shows how one that is missing there is addressed.</summary>
+    private static string InTheInbox(IEnumerable<IndexedMail> held) =>
+        held.FirstOrDefault(m => m.Url != null && m.Url.Contains("/Inbox/", StringComparison.OrdinalIgnoreCase))?.Url
+            ?? throw new InvalidOperationException("no mail of the run is in the index, so none shows how its address is made");
+
     /// <summary>
     /// One way after another to have what is left out read again, until nothing is. The next damage starts with the way
     /// after the last one used, so each is tried on a mail of its own.
@@ -399,8 +418,7 @@ public sealed partial class LiveSearchTruthMeasurementTests
             return;
         }
 
-        string sibling = Held(scope).FirstOrDefault(m => m.Url != null && m.Url.Contains("/Inbox/", StringComparison.OrdinalIgnoreCase))?.Url
-            ?? throw new InvalidOperationException("no mail of the run is in the index, so none shows how its address is made");
+        string sibling = InTheInbox(Held(scope));
         string folder = sibling[..(sibling.LastIndexOf('/') + 1)];
         string root = scope[..(scope.IndexOf('}', StringComparison.Ordinal) + 2)];
         string Address(IndexedMail m) => m.Url ?? m.AddressBeside(sibling);

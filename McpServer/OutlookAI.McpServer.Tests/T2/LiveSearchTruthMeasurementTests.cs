@@ -44,6 +44,21 @@ public sealed partial class LiveSearchTruthMeasurementTests
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
 
+    /// <summary>
+    /// Whether this run asked for the measurements: it was given -SearchServiceRequests. They take hours, crash and reset
+    /// Windows Search and fill the disk, so a run of the whole live tier writes a NOT RUN line and passes them by.
+    /// </summary>
+    private bool Wanted()
+    {
+        if (!SearchServiceRequests.Served)
+        {
+            _output.WriteLine("NOT RUN: question 260's measurements run only when they are asked for, one part at a time: "
+                + "Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchServiceRequests -FilterSuffix '&FullyQualifiedName~LiveSearchTruthMeasurementTests.<part>'.");
+        }
+
+        return SearchServiceRequests.Served;
+    }
+
     /// <summary>One HTML fragment and what has to be found in it; {0} and {1} are its two words, unique to mail and route.</summary>
     private sealed record GlueCase(string Name, string Html, params string[] GluedForms);
 
@@ -78,6 +93,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q1_GluedWords_OnThisMachine()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         try
@@ -207,6 +227,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q2_WhatTheSearchBoxShows_AgainstTheIndexsSql()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         try
@@ -271,6 +296,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void Q3_HowWindowsSearchReportsItsState()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
@@ -349,6 +379,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void QR_AnIndexBuiltAgain()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
@@ -356,10 +391,6 @@ public sealed partial class LiveSearchTruthMeasurementTests
         try
         {
             Phase("rest", watch.Settle);
-            Phase("unreadable", () => UnreadableMails(scope, watch));
-
-            // What the index lacks of the mails just made it lacks again when it is built anew.
-            Phase("rest, with the spoilt mails", watch.Settle);
             Phase("reset", () =>
             {
                 foreach (string store in _fixture.Settings.ExpectedStoreDisplayNames.Where(n => !string.Equals(n, Hub, StringComparison.OrdinalIgnoreCase)))
@@ -415,41 +446,16 @@ public sealed partial class LiveSearchTruthMeasurementTests
         }
     }
 
-    /// <summary>Tries to make mails Windows cannot read, and says what the index and the catalog show for each.</summary>
-    private void UnreadableMails(string scope, StateWatch watch)
-    {
-        byte[] noise = Enumerable.Range(0, 4096).Select(n => (byte)((n * 73) + 41)).ToArray();
-        byte[] rtf = noise[..64];
-        BitConverter.GetBytes(60).CopyTo(rtf, 0);
-        BitConverter.GetBytes(5000).CopyTo(rtf, 4);
-        BitConverter.GetBytes(0x75465A4C).CopyTo(rtf, 8);
-        foreach ((string label, string tag, byte[] value) in new[]
-        {
-            ("spoiltrtf", "0x10090102", rtf), ("spoiltrtfnoise", "0x10090102", noise), ("spoilthtml", "0x10130102", noise), ("spoiltconversation", "0x00710102", noise),
-            ("spoiltsender", "0x0C190102", noise), ("spoiltreport", "0x00430102", noise), ("spoiltreplyto", "0x004F0102", noise),
-        })
-        {
-            string id = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(Hub, LiveOutlookTestMailer.TaggedSubject(_marker, label), "ordinary body", Array.Empty<string>());
-            Say("QR " + label + " " + tag + ": " + OutlookAsks.SpoilProperty(Hub, id, _marker, tag, value));
-        }
-
-        watch.Watch("spoilt mails saved in Drafts", TimeSpan.FromSeconds(45));
-        IReadOnlyDictionary<string, int> outlook = OutlookAsks.FolderCounts(Hub);
-        IReadOnlyDictionary<string, int> inIndex = IndexAsks.MailsPerFolder(scope);
-        Say("QR Drafts: Outlook " + (outlook.TryGetValue("/Drafts", out int n) ? n : -1) + ", index " + inIndex.Where(f => f.Key.EndsWith("/Drafts", StringComparison.OrdinalIgnoreCase)).Sum(f => f.Value));
-        foreach (IReadOnlyDictionary<string, object?> row in IndexAsks.Rows("SELECT System.ItemUrl, System.Subject FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND CONTAINS(System.Subject, '\"spoilt*\"')"))
-        {
-            Say("QR in the index: " + IndexAsks.Text(row, "System.Subject").Split(' ').Last() + ", address state " + CatalogAsks.UrlState(IndexAsks.Text(row, "System.ItemUrl")));
-        }
-
-        Say("QR the indexer's own log:\r\n" + SearchServiceRequests.Ask("gather"));
-    }
-
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "Transport")]
     public void Q4_EntriesOfMailsThatAreGone()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         var watch = new StateWatch(Hub, scope, Say);
@@ -711,7 +717,7 @@ public sealed class SearchTruthOrder : ITestCaseOrderer
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
         where TTestCase : ITestCase
     {
-        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" => 2, "QD" => 3, "QR" => 4, _ => 1 })
+        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" or "QM" => 2, "QD" => 3, "QR" => 4, _ => 1 })
             .ThenBy(c => c.TestMethod.Method.Name, StringComparer.Ordinal);
     }
 }

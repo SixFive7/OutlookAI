@@ -1187,7 +1187,8 @@ runner starts `guest/Serve-SearchServiceRequests.ps1`, which does it when a test
 (`T2/LiveSearchTruthMeasurementTests`, `Docs/research/q260-search-truth/`). From a frozen checkpoint only, which the
 restore at the end brings back whole, and never on the Exchange VM. It can also freeze the processes that read mails for the
 index, as a reader that hangs would stand still, end them or the service in the middle of their work, as a crash, a power cut or a shutdown
-would, and fill the disk to where Windows stops indexing.
+would, and fill the disk. The measurements take hours and run one part at a time, with `-FilterSuffix`: a run without the option
+writes a NOT RUN line for each and passes them by.
 
 **`-ReleasedServer <tag>` puts a released version's MCP server beside the tested commit's** (2026-12-21), for a
 fault somebody reports in the release they run: the suite drives that server over stdio on the same Outlook and

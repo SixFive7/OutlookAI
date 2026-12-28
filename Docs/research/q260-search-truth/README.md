@@ -112,8 +112,8 @@ box, and each condition asked with no number, 0, 1033, 1043, 1031, 8192 and 127.
   English, Dutch and German. The same words typed on two PCs can so give two lists.
 - **No number is 1043, the user's regional format**: the same list in 188 of 188 conditions. It is not the keyboard's and not the system's.
 - 0, 1031, 8192 and 127 gave one and the same list in 188 of 188.
-- **1033, the system's language, is the only number that finds every one of these mails.** The mails behave as if they were cut in 1033. What
-  decides how a mail is cut - the system's language or a property of the mail - is not measured.
+- **1033, the system's language, is the only number that finds every one of these mails.** They name no language and hold too little text to
+  tell one from, and are cut in 1033.
 
 What the rule finds, "the pieces, or the word in one piece", against the box as the guest stands (8192):
 
@@ -137,11 +137,33 @@ What the rule finds, "the pieces, or the word in one piece", against the box as 
   `1.234*` AND `56*`, or the whole, and finds the mail; with a Dutch or a German one it finds nothing.
 - **Dates**: cut into three numbers, `28.12.2026` also finds 2026-12-28 and the numbers standing apart: six mails, the same six Outlook shows
   with an English or a Dutch keyboard. With a German one, or as the guest stands, it shows one.
-- With an English or a Dutch keyboard Outlook adds `FORMSOF(INFLECTIONAL,"word")` to words outside quotes. In the eight queries asked per
-  keyboard that added no mail.
 - Typographic quotes (`“annual report”`) are quotes to the box. `"annual rep*"` is asked as `"annual rep"` or `"annual rep*"`. `C#` asks for
   `C*`. An emoji alone shows nothing, and its statement ends with `0x80041605`; `⚠️ Server down` finds the mail.
   `Hauptstrasse` finds `Hauptstraße`. `|` is no operator. `importance:high` asks `System.Importance >= 5`.
+
+**The language a mail is cut in** (`guest-ql-mail-language.txt`, run 20261228-152148): one line, `1.234,56 and v1.2.3 and 28.12.2026 and 3.5 and
+2,75`, in 19 mails that differ in what could say their language. Windows decides it mail by mail:
+
+- `lang` in the HTML decides, on `<html>`, `<body>` or a `<span>`. Without it the language the text is written in does, once there are some
+  sentences of it. How much text that takes is not measured.
+- The `Content-Language` header does nothing, and neither does the locale a draft carries (MAPI property 0x3FF1).
+- A mail with neither is cut in English, which is also the guest's system language: which of the two counts is not told apart.
+
+| Asked for, with a star | English mail, or no language | German mail | Dutch mail |
+| --- | --- | --- | --- |
+| `1.234,56`, `2,75` | 1033 only | any but 1033 | any but 1033 |
+| `v1.2.3` | 1033 only | 0 or 1031 | 1043 or no number |
+| `3.5` | 0, 1033, 1031 | 0, 1033, 1031 | 1043 or no number |
+| `28.12.2026` | any | any | any |
+
+**No single number finds them all.** 1033 and "no number" together miss one case of the 15, `v1.2.3` in a German mail; with 0 as a third they
+find every one. That is measured for a user whose format is Dutch and for these three languages.
+
+**Other forms of a word** (`guest-qf-word-forms.txt`, the same run). With an English or a Dutch keyboard Outlook adds
+`FORMSOF(INFLECTIONAL,"word")` to words outside quotes, and **it finds nothing by it**: twelve mails, each with one of invoice, invoices, mouse,
+mice, send, sent, factuur, facturen, huis, huizen, betalen and betaalt, each word asked with both keyboards. `invoices` does not find `invoice`,
+`mice` not `mouse`, `huizen` not `huis`. In all 24 cases the box, the word's beginning, and the beginning or `FORMSOF` gave one list, with
+no number, 1033 and 1043. It costs nothing that can be measured: 115 to 157 ms for `invoice` in the mailbox of 160,000 mails, with and without.
 
 The clause, as our own client sends it and Windows Search accepts it. The group has to stand first in the `WHERE`:
 
@@ -224,19 +246,75 @@ words and five ordinary mails behind it, while a process of Windows Search stood
 | every new fetcher of mails | **389 s** | another every 195 s, and the queue one shorter each time; done 21 s after they were let go |
 
 So an index in which neither the queue nor the number of entries moved for **8 minutes** is stuck: longer than anything seen, and twice what one bad
-mail does. What counts is that nothing moves, not how long it takes. A full disk is not measured.
+mail does. What counts is that nothing moves, not how long it takes.
+
+**A full disk** (`guest-qd-full-disk.txt`, run 20261228-152148): with 500 MB left on C: five new mails were in the index after 18.4 s, and the
+status was never anything but IDLE or PROCESSING_NOTIFICATIONS. The 1,024 MB of the registry did not stop it. Less room was not tried.
 
 **A reader that hangs leaves things out for good, and Windows says it is done**, in the same run:
 
 - **A mail can stay out of the index.** One was missing after the first freeze, another after the frozen fetcher, two more after the last. With
   IDLE and nothing waiting the first was still missing 76 minutes later, at the end of the test. The counts show it. Which mail it was is not recorded.
 - **An attachment can be in the index without its words.** After both freezes of the reader of texts the attachment had its entry and a word from
-  its very start gave no hit. **A count of mails does not show this**: it counts mails, and the attachment has its entry. After the
-  second freeze the number of missing mails had not grown; either no mail was lost that time, or the first came back and another went
-  missing.
-- How often this happens by itself is not known. Without a freeze 7 of 7 attachments that were asked for had their words, the largest with
-  13.6 million characters. An attachment Windows has no reader for has no words in the index either; that is not measured here.
-- What gives such an entry away, and what brings a mail or the words back, is the next measurement.
+  its very start gave no hit.
+
+**What is left out, mail by mail, measured on the guest** (`guest-q9-left-out.txt`, run 20261228-150328). Twelve rounds of six mails, each with a
+text attachment, one of 13.6 million characters; every mail looked up by its id before and after, and Windows given 40 s of IDLE to finish:
+
+| What happened | Rounds | Left out for good | Counts of mails |
+| --- | --- | --- | --- |
+| nothing | 1 | nothing | equal |
+| the reader of texts crashes | 2 | the last part of the long attachment; the last part of another and all words of two short ones | **equal, both times** |
+| the fetcher of mails crashes | 2 | one mail; one attachment | 42 against 41; **equal** |
+| the power goes: the indexer and both helpers end | 2 | nothing | equal |
+| the service is stopped, as at a shutdown | 2 | nothing | equal |
+| Outlook is closed as soon as the mails are in | 1 | nothing | equal |
+| the reader of texts hangs, ended by Windows after 409 s | 1 | three mails and four attachments when the watch ended at 421 s, with 4 still waiting | 87 against 84 |
+| the fetcher of mails hangs, let go after 255 s | 1 | one attachment | **equal** |
+
+**So a mailbox can hold every mail in the index, with equal counts and Windows IDLE, and still miss an attachment or its words**: four rounds of
+the twelve ended so. One crash of Windows' own reader is enough. How often it crashes in daily use these rounds cannot say, because they
+made it crash. The event log of one PC in daily use held no crash and no hang of either process in the nine days it went back (19 to 28 December
+2026).
+
+**What gives it away:**
+
+- **Windows names a mail it skipped.** The indexer's own log (`GatherLogs\SystemIndex\*.gthr`) has a line with the address of the mail that was missing
+  altogether and the code `0x80040DB4`, "The filtering process has been terminated", from the second of the crash. The attachments without
+  words are not named there. The line was read with administrator rights; an ordinary program may list the folder.
+- **No property of the entry does.** 1,689 properties are known to Windows. 1,074 of them the index does not give, 570 were empty, and in
+  none of the others does an attachment without words differ from a whole one in a way that names a fault. `System.Search.AutoSummary` is
+  not empty: it holds the name.
+- **An attachment without any word can be asked for**: `NOT CONTAINS(System.Search.Contents, '"a*" OR "b*" ... OR "9*"')`, no word that begins with a
+  letter or a digit. Over all mail it gave 10 attachments in 2.0 s, both damaged ones among them, and some that rightly have no such word.
+- **Nothing found shows a text that was cut off part-way.**
+
+**What brings it back**, each tried for 75 s on what was left out:
+
+| | Whole again | After |
+| --- | --- | --- |
+| **the mail's own address read again**: `ReindexMatchingURLs(<address>*)`, no administrator rights | **3 of 3** | 3, 3 and 64 s |
+| the mail moved to another folder | 4 of 4 | 13 to 58 s |
+| Outlook closed and started again | 1 of 1 | 50 s |
+| the service restarted, which needs administrator rights | 1 of 2 | 36 s |
+| the whole folder read again, by the same call | 0 of 2 | - |
+| the indexer told that the mail changed (`OnItemsChanged`, which answers 0) | 0 of 3 | - |
+
+All mail of the user read again (`ReindexSearchRoot`) brought back 2 of 4 while the indexer was still at work on them, which proves nothing. The first two
+were tried on mails that had their entry and missed something else. For a mail with no entry at all only the restart was reached.
+
+**An index built again, measured on the guest** (`guest-qr-built-again.txt`, run 20261228-151601), watched for the first 22 minutes of a rebuild of
+181,000 entries:
+
+- **An ordinary program may throw the index away**: `ISearchCatalogManager::Reset` needed no administrator rights.
+- **Windows never said that it was done**: not IDLE in any of 393 readings, `FULL_CRAWL` in all that were written down, and nothing stood still for
+  longer than 13.8 s. So a rebuild at work is taken neither for a finished index nor for a stuck one.
+- **It lists before it reads.** The queue grew by some 120 mails a second, to 156,424 after 21.8 minutes, while only 277 mails were in the index, all of
+  one mailbox. The other three held none, a mailbox of 68 items among them: after a rebuild every mailbox is without its mail for longer than this.
+- The end of the rebuild was not reached, so whether Windows says it is done too early at the very end is not measured.
+
+**A mail that Windows cannot read could not be made.** Broken text (`0x1009`, `0x1013`) is refused by Outlook, and a broken list of reply addresses
+(`0x004F0102`), written into a draft of the test, crashed Outlook 16.0.17932. That attempt is no longer in the harness.
 
 **The service, measured on the guest** (run 20261226-063727):
 
@@ -258,7 +336,7 @@ and 24):
 | --- | --- | --- |
 | counts equal | answer | the counts decide, not the status. One leftover and one missing mail cancel out (section 4), and an attachment without its words does not show |
 | counts differ, IDLE, queues 0, for less than about 20 s | a change Outlook has not handed over yet | measured, the longest was 16.8 s. IDLE alone proves nothing |
-| counts differ, IDLE, queues 0, for longer than that | Windows considers itself done | skipped by a reader that hung, unreadable, left over, or out of scope |
+| counts differ, IDLE, queues 0, for longer than that | Windows considers itself done | skipped when a process of Windows Search crashed or hung, unreadable, left over, or out of scope |
 | counts differ, queue above 0 or status not IDLE | busy, or stuck | cannot be told apart in one reading. The stuck index of 23 December read PROCESSING_NOTIFICATIONS with a growing queue, as a working one does. Falling queue or rising count means busy; nothing moved for 8 minutes means stuck |
 | the service is not running | stopped | certain, by the service manager, before the index is asked |
 | `IncludedInCrawlScopeEx` says no for the mailbox | left out of the index | certain, at once, and it needs no rights |
@@ -270,8 +348,7 @@ and 24):
 - Leaving a mailbox out of the index makes Windows take its entries out: 20,048 were gone 4.2 minutes after the rule.
 - **A restart of the service in between loses that work for good.** Every entry was still there 6.5 minutes later, and after a
   reboot. So restarting the service - the cure for a stuck index - can itself leave entries over when such a removal was under way.
-- `ISearchCatalogManager::Reset` took them out at once. It is the whole index. It was run elevated; whether an ordinary
-  program may call it is not measured.
+- `ISearchCatalogManager::Reset` took them out at once. It is the whole index, and an ordinary program may call it (section 3).
 
 **Follows from section 3:** Windows offers no question about one address, so a leftover and a missing mail cannot be told apart by
 asking Windows. The folder's count says only the difference of the two. Comparing the lists of a folder whose counts differ
@@ -288,9 +365,10 @@ address by address, one to three minutes after each step:
 
 ## Running it again, and what is left
 
-The harness is `T2/LiveSearchTruthMeasurementTests` (its four files), `T2/SearchTruthHarness.cs` and `T2/SearchTruthStates.cs`, and
+The harness is `T2/LiveSearchTruthMeasurementTests` (its files are `T2/LiveSearchTruth*.cs`), `T2/SearchTruthHarness.cs` and `T2/SearchTruthStates.cs`, and
 `Testbed/guest/Serve-SearchServiceRequests.ps1`, which does to Windows Search on the guest what a test may not do itself. The readings are
-the output lines of the tests in the run's TRX file. Each test runs alone, on whichever indexed guest is free:
+the output lines of the tests in the run's TRX file. Each test runs alone, on whichever indexed guest is free, and
+only in a run given `-SearchServiceRequests`: in any other it writes a NOT RUN line.
 
     pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchServiceRequests -RunTimeoutMinutes 90 -FilterSuffix '&FullyQualifiedName~LiveSearchTruthMeasurementTests.Q9'
 
@@ -300,8 +378,10 @@ the output lines of the tests in the run's TRX file. Each test runs alone, on wh
 | `Q2`, `Q5`, `Q8` | the search box, words with marks, the language number | measured, section 2 |
 | `Q6` | ways to count, and how soon the counts agree | measured, section 3 |
 | `Q7` | how long the index stands still behind a process that hangs | measured, section 3 |
-| `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | not run yet |
-| `QL`, `QF` | what decides the language a mail is cut in; the other forms of a word | not run yet |
-| `QD`, `QR` | a full disk; mails made to be unreadable; an index built again, and whether Windows says that it is done before it is | not run yet |
+| `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | measured, section 3 |
+| `QM` | a mail that is missing altogether, and what brings it back | not run yet |
+| `QL`, `QF` | what decides the language a mail is cut in; the other forms of a word | measured, section 2 |
+| `QD` | a full disk | measured, section 3 |
+| `QR` | an index built again, and whether Windows says that it is done before it is | measured for its first 22 minutes, section 3 |
 | `Q4` | leftover entries after a delete | measured, section 4 |
 | `Q3` | the states of Windows Search while mail comes in and while its service is stopped | measured, section 3 |

@@ -74,6 +74,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q5_WhatOutlookAsksForNamesAndAddresses_AndWhatItCosts()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
@@ -322,6 +327,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void QF_OtherFormsOfAWord()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
@@ -407,6 +417,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q8_NumbersDatesAndPhrasesInTheBox()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         Say("Q8 the languages here: user " + CultureInfo.CurrentCulture.Name + " " + CultureInfo.CurrentCulture.LCID + ", windows in " + CultureInfo.CurrentUICulture.Name + ", system " + CultureInfo.InstalledUICulture.Name
@@ -472,6 +487,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void Q6_ACountThatWorks_AndHowSoonItAgrees()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
@@ -582,6 +602,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void Q7_HowLongOneMailCanHoldTheIndex()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         _cutoffMinutes = 75;
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
@@ -624,6 +649,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void QD_AFullDisk()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         var watch = new StateWatch(Hub, LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix, Say);
         try
@@ -656,6 +686,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void QL_WhatLanguageAMailIsCutIn()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         const string Line = "1.234,56 and v1.2.3 and 28.12.2026 and 3.5 and 2,75";
         const string LocaleOfTheMail = "0x3FF10003";
         ReportMachine();
