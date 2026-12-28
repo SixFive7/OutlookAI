@@ -26,6 +26,25 @@ public sealed class DraftDiffTests
         Assert.Equal(Words(now), Applied(Words(old), Words(now), changes));
     }
 
+    /// <summary>A line that stayed counts for more than any number of empty ones that did.</summary>
+    [Theory]
+    [InlineData("Beta||Gamma", "|Beta|Gamma", "0+1>0+0 2+0>1+1", "0+0>0+1 1+1>2+0")]
+    [InlineData("one||||", "||||one", "0+1>0+0 5+0>4+1", "0+0>0+4 1+4>5+0")]
+    [InlineData("a|b|c", "a|x|c", "1+1>1+1", "1+1>1+1")]
+    public void WhatWeighsMore_StaysTheSameFirst(string old, string now, string even, string weighed)
+    {
+        string[] before = old.Split('|');
+        string Changes(Func<int, int>? weight)
+        {
+            IReadOnlyList<DraftDiff.Change> changes = DraftDiff.Between(before, now.Split('|'), weight);
+            Assert.Equal(now.Split('|'), Applied(before, now.Split('|'), changes));
+            return string.Join(" ", changes.Select(c => $"{c.Old}+{c.OldCount}>{c.New}+{c.NewCount}"));
+        }
+
+        Assert.Equal(even, Changes(weight: null));
+        Assert.Equal(weighed, Changes(i => before[i].Length > 0 ? 100 : 1));
+    }
+
     [Fact]
     public void TextsTooLongToCompare_AreOneChangeBetweenTheirEqualEnds()
     {

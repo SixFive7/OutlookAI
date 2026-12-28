@@ -111,7 +111,7 @@ namespace OutlookAI.Core.AddIn
         internal static string ReadShown(object document, int start, int end, IReadOnlyList<DraftObject> objects)
         {
             DraftEdit.Narrow(document, objects, ref start, ref end, out _);
-            return DraftRegion.Read(document, start, end, objects)?.Markdown.TrimStart('\n')
+            return DraftRegion.Read(document, start, end, objects)?.Markdown.Trim('\n')
                 ?? ReadWithTokens(document, start, end, objects).Trim('\r', '\n');
         }
 
@@ -649,6 +649,19 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 string TextOf(DraftObject o) => RangeText(document, o.Start, o.End);
+                if (text != null && layout == DraftTextLayout.Paragraphs && going.Count == 0
+                    && DraftEdit.Repeats(document, 0, boundary.RegionEnd, text, look.Objects))
+                {
+                    // Nothing is touched, not even the signature's marker: there would be an "Undo AI edit" that undoes nothing.
+                    report = new DraftWriteReport(
+                        look.Objects.Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList(),
+                        Array.Empty<string>(), 0, Array.Empty<int>(), Array.Empty<string>(), partlyChanged: false)
+                    {
+                        Unchanged = true,
+                    };
+                    return (true, null);
+                }
+
                 List<string> removed = look.Objects
                     .Where(o => going.Contains(o.Number)).Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList();
                 DraftWriteReport written = DraftWriteReport.Nothing;
@@ -763,6 +776,7 @@ namespace OutlookAI.Core.AddIn
                     // Marker only - the signature/quote CONTENT stays untouched.
                     marker = bm.Item(boundary.Marker);
                     ((dynamic)marker!).Delete();
+                    formatted();
                 }
                 finally
                 {
@@ -774,12 +788,15 @@ namespace OutlookAI.Core.AddIn
             // below a template's blank paragraphs.
             int regionEnd = boundary.RegionEnd;
             bool writes = (text ?? html) != null;
+            bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
             if (boundary.AboveQuote && writes)
             {
                 // The draft region runs to the empty paragraph kept above the header block, which stays as the
                 // blank line between the text and the quote - so the text ends in one paragraph mark, not two,
                 // and an HTML body needs no blank paragraph of its own after it.
-                regionEnd = PrepareSlotAboveQuote(document, boundary.RegionEnd);
+                regionEnd = byLine
+                    ? EndOfDraftAboveQuote(document, boundary.RegionEnd)
+                    : PrepareSlotAboveQuote(document, boundary.RegionEnd);
             }
 
             // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays: only
@@ -796,7 +813,6 @@ namespace OutlookAI.Core.AddIn
             int newStart = 0;
             int newEnd = 0;
             DraftWritePlan? plan = null;
-            bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
             bool unchanged = false;
             if (text != null && !byLine && staying.Count == 0 && readsTokens && ObjectTokens.Any.IsMatch(text))
             {
@@ -874,6 +890,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     restoreRange = doc.Range(writtenEnd, shifted);
                     restoredMark = bm.Add(boundary.Marker, restoreRange);
+                    formatted();
                 }
                 finally
                 {
@@ -1232,32 +1249,7 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             int headerStart = ParagraphStartAt(document, originalStart);
-            bool lastIsBlank = false;
-            int lastStart = 0;
-            if (headerStart > 0)
-            {
-                object? probe = null;
-                object? paragraphs = null;
-                object? paragraph = null;
-                object? range = null;
-                try
-                {
-                    probe = doc.Range(headerStart - 1, headerStart - 1);
-                    paragraphs = ((dynamic)probe!).Paragraphs;
-                    paragraph = ((dynamic)paragraphs!).Item(1);
-                    range = ((dynamic)paragraph!).Range;
-                    lastStart = (int)((dynamic)range!).Start;
-                    lastIsBlank = QuoteSlotRules.IsBlankParagraphText(TryGetString(() => (string?)((dynamic)range!).Text));
-                }
-                finally
-                {
-                    ComObjects.Release(range);
-                    ComObjects.Release(paragraph);
-                    ComObjects.Release(paragraphs);
-                    ComObjects.Release(probe);
-                }
-            }
-
+            bool lastIsBlank = LastParagraphIsBlank(document, headerStart, out int lastStart);
             switch (QuoteSlotRules.Decide(headerStart, lastIsBlank))
             {
                 case QuoteSlotAction.UseLastParagraph:
@@ -1313,6 +1305,49 @@ namespace OutlookAI.Core.AddIn
 
                     return 0;
                 }
+            }
+        }
+
+        /// <summary>
+        /// The same for a text of which only what differs from the draft is written: what a person typed in the paragraph right
+        /// above the header block stays in it, and no empty one is put below it at every edit.
+        /// </summary>
+        private static int EndOfDraftAboveQuote(object document, int originalStart)
+        {
+            int headerStart = ParagraphStartAt(document, originalStart);
+            return headerStart == 0 || headerStart < originalStart ? PrepareSlotAboveQuote(document, originalStart)
+                : LastParagraphIsBlank(document, headerStart, out int lastStart) ? lastStart : headerStart;
+        }
+
+        /// <summary>Whether there is a paragraph above the header block with nothing in it, and where the one above it starts.</summary>
+        private static bool LastParagraphIsBlank(object document, int headerStart, out int lastStart)
+        {
+            lastStart = 0;
+            if (headerStart <= 0)
+            {
+                return false;
+            }
+
+            dynamic doc = document;
+            object? probe = null;
+            object? paragraphs = null;
+            object? paragraph = null;
+            object? range = null;
+            try
+            {
+                probe = doc.Range(headerStart - 1, headerStart - 1);
+                paragraphs = ((dynamic)probe!).Paragraphs;
+                paragraph = ((dynamic)paragraphs!).Item(1);
+                range = ((dynamic)paragraph!).Range;
+                lastStart = (int)((dynamic)range!).Start;
+                return QuoteSlotRules.IsBlankParagraphText(TryGetString(() => (string?)((dynamic)range!).Text));
+            }
+            finally
+            {
+                ComObjects.Release(range);
+                ComObjects.Release(paragraph);
+                ComObjects.Release(paragraphs);
+                ComObjects.Release(probe);
             }
         }
 

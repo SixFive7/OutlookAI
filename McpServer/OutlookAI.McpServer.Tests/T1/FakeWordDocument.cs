@@ -49,6 +49,9 @@ public sealed class FakeWordDocument
     /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "UndoRecord", "Undo", "Split".</summary>
     public HashSet<string> FailReads { get; } = new();
 
+    /// <summary>What a range answers for a list and other paragraphs together: Word's documentation has 5, and nobody measured it.</summary>
+    public int MixedListType { get; set; } = 5;
+
     /// <summary>The undo that fails, counted from 1; 0 for none.</summary>
     public int FailUndo { get; set; }
 
@@ -119,25 +122,26 @@ public sealed class FakeWordDocument
     /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
     /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, and
     /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
-    /// centres it. A signature and a quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added.
+    /// centres it. A signature and a quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added,
+    /// with the look of the paragraph the text ends in.
     /// </summary>
     public static FakeWordDocument Draft(string draft, string? signature = null, string? quote = null)
     {
         FakeWordDocument document = new();
         List<Mark> marks = new();
         Dictionary<string, (int, int)> bookmarks = new();
-        document.Append(marks, draft);
+        Mark last = document.Append(marks, draft);
         foreach ((string name, string? text) in new[] { ("_MailAutoSig", signature), ("_MailOriginal", quote) })
         {
             if (text != null)
             {
                 int start = marks.Count;
-                document.Append(marks, text);
+                last = document.Append(marks, text);
                 bookmarks[name] = (start, marks.Count);
             }
         }
 
-        marks.Add(new Mark("\r"));
+        marks.Add(last with { Shows = "\r" });
         document._now = new State(marks, bookmarks);
         return document;
     }
@@ -151,7 +155,8 @@ public sealed class FakeWordDocument
         }
     }
 
-    private void Append(List<Mark> marks, string text)
+    /// <summary>Adds the text, and says what paragraph it ends in, when that has no mark yet.</summary>
+    private Mark Append(List<Mark> marks, string text)
     {
         Mark item = new(string.Empty);
         foreach (Match part in Regex.Matches(
@@ -216,6 +221,8 @@ public sealed class FakeWordDocument
                 item = ends ? new Mark(string.Empty) : item;
             }
         }
+
+        return item;
     }
 
     private IEnumerable<Mark> Table(IEnumerable<IEnumerable<string>> rows)
@@ -511,10 +518,20 @@ public sealed class FakeWordDocument
                 .Select(m => TextRetrievalMode.IncludeFieldCodes ? m.Code ?? m.Shows : m.Shows));
             set
             {
-                IReadOnlyList<Mark> marks = _document.Marks(value, Start, End);
-                _document.Replace(Start, End, marks);
+                IReadOnlyList<Mark> marks = _document.Marks(value, Start, UpToTheLastMark);
+                _document.Replace(Start, UpToTheLastMark, marks);
                 End = Start + marks.Count;
             }
+        }
+
+        /// <summary>The document's last paragraph mark cannot be written over or deleted.</summary>
+        private int UpToTheLastMark => Math.Max(Start, Math.Min(End, _document._now.Marks.Count - 1));
+
+        /// <summary>The look of the first paragraph; given to a range, all its paragraphs have it. It says nothing of a list.</summary>
+        public object ParagraphFormat
+        {
+            get => new WordParagraphFormat(_document._now.Marks[_document.ParagraphMarks(Start, End)[0]].Centred);
+            set => _document.Set(0, _document._now.Marks.Count, m => m with { Centred = ((WordParagraphFormat)value).Centred }, _document.ParagraphMarks(Start, End));
         }
 
         public WordTextRetrieval TextRetrievalMode { get; } = new();
@@ -615,14 +632,14 @@ public sealed class FakeWordDocument
 
         public int Delete()
         {
-            _document.Replace(Start, End, Array.Empty<Mark>());
+            _document.Replace(Start, UpToTheLastMark, Array.Empty<Mark>());
             End = Start;
             return 1;
         }
 
         public void InsertBefore(string text)
         {
-            IReadOnlyList<Mark> marks = Marks(text);
+            IReadOnlyList<Mark> marks = _document.Marks(text, Start, Start);
             _document.Replace(Start, Start, marks);
             End += marks.Count;
         }
@@ -653,6 +670,8 @@ public sealed class FakeWordDocument
         private static string Plain(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", string.Empty)).Trim('\r', '\n');
     }
 
+    public sealed record WordParagraphFormat(bool Centred);
+
     public sealed class WordTextRetrieval
     {
         public bool IncludeFieldCodes { get; set; }
@@ -670,7 +689,7 @@ public sealed class FakeWordDocument
 
         private Mark First => _document._now.Marks[_marks[0]];
 
-        public int ListType => _marks.Select(m => _document._now.Marks[m].List).Distinct().Count() > 1 ? 5 : First.List;
+        public int ListType => _marks.Select(m => _document._now.Marks[m].List).Distinct().Count() > 1 ? _document.MixedListType : First.List;
 
         public int ListLevelNumber => First.Level;
 
@@ -795,7 +814,7 @@ public sealed class FakeWordDocument
 
         public WordBorders Borders => new();
 
-        public void Reset() => _document.Change(now => now);
+        public void Reset() => _document.Set(_start, _end, m => m with { Centred = false, List = 0, Level = 0 });
     }
 
     public sealed class WordBorders

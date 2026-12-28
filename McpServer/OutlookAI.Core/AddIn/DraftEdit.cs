@@ -20,7 +20,7 @@ namespace OutlookAI.Core.AddIn
         /// what follows the region would otherwise share a paragraph with its last line: a signature. A region without any
         /// paragraph of its own takes the look of what follows it, and gets <paramref name="freshLook"/> instead, over the
         /// document positions it was written to. <paramref name="formatted"/> is told of every change the text does not show,
-        /// and <paramref name="unchanged"/> says that the answer was the draft.
+        /// and <paramref name="unchanged"/> says that the answer was the draft, and that nothing was written.
         /// </summary>
         public static DraftWritePlan Write(
             object document, int start, int end, int draftEnd, string answer, IReadOnlyList<DraftObject> objects, bool markAtEnd,
@@ -29,9 +29,15 @@ namespace OutlookAI.Core.AddIn
             int before = ComposeDocument.GetDocumentEnd(document);
             bool noParagraph = end == start && markAtEnd;
             Narrow(document, objects, ref start, ref end, out bool followedByAMark);
-            string text = answer.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n');
             DraftRegion? draft = DraftRegion.Read(document, start, end, objects);
-            IReadOnlyList<DraftLine> lines = DraftMarkdown.Read(text, draft?.Lines ?? AsText(document, start, end, objects));
+            IReadOnlyList<DraftLine> own = draft?.Lines ?? AsText(document, start, end, objects);
+            IReadOnlyList<DraftLine> lines = Read(answer, own);
+            unchanged = AreTheSame(lines, own);
+            if (unchanged)
+            {
+                return DraftWritePlan.Create(objects, start, end, FormattedText.Of(lines), '\r', string.Empty);
+            }
+
             if (draft is { StartsInsideALine: true } && lines[0].List != DraftListKind.None && draft.Lines[0].List == DraftListKind.None)
             {
                 // The rest of that line, which is not in the selection, is no item.
@@ -56,12 +62,17 @@ namespace OutlookAI.Core.AddIn
 
             // Back to front, so that a stretch not yet written keeps its place.
             bool any = ComposeDocument.GetDocumentEnd(document) != before;
-            bool ownMarkBehind = end < draftEnd && ComposeDocument.IsParagraphMark(document, end);
+            bool ownMarkBehind = end < Math.Min(draftEnd, ComposeDocument.GetDocumentEnd(document) - 1)
+                && ComposeDocument.IsParagraphMark(document, end);
             for (int i = plan.Gaps.Count - 1; i >= 0; i--)
             {
                 if (draft != null)
                 {
-                    any |= new Stretch(document, draft, plan.Gaps[i], ownMarkBehind, formatted).Write(noParagraph ? freshLook : null);
+                    // Of a last stretch without a character, the line it is in says whether its paragraph is an item.
+                    DraftLine? emptied = i == plan.Gaps.Count - 1 && plan.Gaps[i].Text.Length == 0
+                        ? lines.LastOrDefault(l => l.Text.Length > 0) ?? lines[lines.Count - 1]
+                        : null;
+                    any |= new Stretch(document, draft, plan.Gaps[i], emptied, ownMarkBehind, formatted).Write(noParagraph ? freshLook : null);
                 }
                 else
                 {
@@ -72,6 +83,29 @@ namespace OutlookAI.Core.AddIn
 
             unchanged = !any;
             return plan;
+        }
+
+        /// <summary>Whether <paramref name="answer"/> is what <c>[start, end)</c> holds, so that there is nothing to write.</summary>
+        public static bool Repeats(object document, int start, int end, string answer, IReadOnlyList<DraftObject> objects)
+        {
+            Narrow(document, objects, ref start, ref end, out _);
+            IReadOnlyList<DraftLine> own = DraftRegion.Read(document, start, end, objects)?.Lines ?? AsText(document, start, end, objects);
+            return AreTheSame(Read(answer, own), own);
+        }
+
+        private static IReadOnlyList<DraftLine> Read(string answer, IReadOnlyList<DraftLine> draft) =>
+            DraftMarkdown.Read(answer.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n'), draft);
+
+        /// <summary>Whether two texts are the same to whoever reads them, the empty lines at both ends aside.</summary>
+        private static bool AreTheSame(IReadOnlyList<DraftLine> lines, IReadOnlyList<DraftLine> others)
+        {
+            IEnumerable<string> Of(IReadOnlyList<DraftLine> all) => all.SkipWhile(l => l.Text.Length == 0).Reverse()
+                .SkipWhile(l => l.Text.Length == 0).Select(l => (int)l.List + "." + l.Level + ":" + string.Concat(l.Runs.Select(OfRun)));
+            string OfRun(DraftRun run) => (run.Bold ? "\u0001b" : "\u0001 ") + (run.Italic ? 'i' : ' ') + run.Link + "\u0002"
+                + (run.IsObject && ObjectTokens.Any.Match(run.Text) is { Success: true } token
+                    ? "\u0003" + token.Groups["kind"].Value + token.Groups["n"].Value
+                    : string.Concat(run.Text.Select(DraftMarkdown.Plain)));
+            return ReferenceEquals(lines, others) || Of(lines).SequenceEqual(Of(others));
         }
 
         /// <summary>The lines as they stand, for a draft whose format cannot be read: what an answer repeats of it stays as typed.</summary>
@@ -161,6 +195,12 @@ namespace OutlookAI.Core.AddIn
 
             public string Key { get; set; } = string.Empty;
 
+            /// <summary>
+            /// What it is worth that this line stays as it is: an empty one is worth something only where it costs no line with
+            /// text, however many there are of it.
+            /// </summary>
+            public int Weight { get; set; } = 1;
+
             /// <summary>How well the paragraph of this line would do for <paramref name="other"/>.</summary>
             public int Suits(Line other) => List == other.List && Level == other.Level ? 3 : List == other.List ? 2 : List == DraftListKind.None ? 1 : 0;
         }
@@ -172,6 +212,9 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>Above this many pairs of lines, they are paired in their order and not by their words.</summary>
             private const int MostLinePairs = 250_000;
+
+            /// <summary>What one line with text weighs in empty ones: more than there can be of those (<see cref="DraftDiff"/>).</summary>
+            private const int WeightOfText = 10_000;
 
             private readonly object _document;
             private readonly DraftRegion _draft;
@@ -190,23 +233,27 @@ namespace OutlookAI.Core.AddIn
             /// <summary>Whether a new character stands in a line that differs from the draft's.</summary>
             private readonly bool[] _changed;
 
+            /// <summary>For a new character in a line of the draft that was changed, that line as the AI was shown it.</summary>
+            private readonly DraftLine?[] _shown;
+
             /// <summary>Where each new character ends up in the document.</summary>
             private readonly int[] _positions;
 
             /// <summary>For each new line the old one it takes the place of, or -1.</summary>
             private readonly int[] _oldOf;
 
-            /// <summary>For each new line the one whose place in a list its paragraph has once the text is in; null when Word is to say.</summary>
-            private readonly DraftLine?[] _was;
-
             private readonly int[] _lineStarts;
+
+            /// <summary>The paragraph mark that goes in the place of the document's last one, which has to take over its look.</summary>
+            private DraftRegion.At? _replacesTheLast;
 
             /// <param name="document">The document.</param>
             /// <param name="draft">What the region held.</param>
             /// <param name="gap">What this stretch of it is to hold.</param>
+            /// <param name="emptied">The line it ends in, when it holds nothing any more that says so.</param>
             /// <param name="ownMarkBehind">Whether the region ends at a paragraph mark that is the draft's.</param>
             /// <param name="formatted">Told of every change the text does not show.</param>
-            public Stretch(object document, DraftRegion draft, DraftGap gap, bool ownMarkBehind, Action formatted)
+            public Stretch(object document, DraftRegion draft, DraftGap gap, DraftLine? emptied, bool ownMarkBehind, Action formatted)
             {
                 _document = document;
                 _draft = draft;
@@ -219,12 +266,12 @@ namespace OutlookAI.Core.AddIn
                 _oldLines = LinesOf(
                     _old.Select(c => c.Shown).ToList(),
                     draft.Chars.FirstOrDefault(c => c.Start >= _end && c.End > c.Start).Shown.Line ?? draft.Lines[draft.Lines.Count - 1]);
-                _newLines = LinesOf(_new, null);
+                _newLines = LinesOf(_new, emptied);
                 _kept = Enumerable.Repeat(-1, _new.Count).ToArray();
                 _changed = new bool[_new.Count];
+                _shown = new DraftLine?[_new.Count];
                 _positions = new int[_new.Count];
                 _oldOf = Enumerable.Repeat(-1, _newLines.Count).ToArray();
-                _was = new DraftLine?[_newLines.Count];
                 _lineStarts = new int[_newLines.Count];
             }
 
@@ -235,6 +282,7 @@ namespace OutlookAI.Core.AddIn
                 List<Change> changes = Changes();
                 int written = Place();
                 int before = ComposeDocument.GetDocumentEnd(_document);
+                GiveTheLastItsLook();
                 foreach (Change change in Enumerable.Reverse(changes))
                 {
                     On(change.Start, change.End, range => range.Text = change.Text);
@@ -248,8 +296,8 @@ namespace OutlookAI.Core.AddIn
 
                 freshLook?.Invoke(_start, written);
                 bool any = changes.Count > 0;
-                any |= SetToggles(run => run.Bold, range => (int)range.Bold, (range, on) => range.Bold = on);
-                any |= SetToggles(run => run.Italic, range => (int)range.Italic, (range, on) => range.Italic = on);
+                any |= SetToggles(run => run.Bold, line => line.HidesBold, range => (int)range.Bold, (range, on) => range.Bold = on);
+                any |= SetToggles(run => run.Italic, line => line.HidesItalic, range => (int)range.Italic, (range, on) => range.Italic = on);
                 any |= SetLists(written);
                 any |= AddLinks();
                 return any;
@@ -265,7 +313,8 @@ namespace OutlookAI.Core.AddIn
             {
                 int oldLine = 0;
                 int newLine = 0;
-                foreach (DraftDiff.Change change in DraftDiff.Between(_oldLines.Select(l => l.Key).ToList(), _newLines.Select(l => l.Key).ToList()))
+                foreach (DraftDiff.Change change in DraftDiff.Between(
+                    _oldLines.Select(l => l.Key).ToList(), _newLines.Select(l => l.Key).ToList(), i => _oldLines[i].Weight))
                 {
                     KeepUntil(change.Old);
                     PairByWords(change);
@@ -372,7 +421,6 @@ namespace OutlookAI.Core.AddIn
                     }
 
                     Line line = _oldLines[oldNext];
-                    _was[next] = line.Place;
                     if (line.Key == _newLines[next].Key)
                     {
                         Keep(line.From, _newLines[next].From, line.To - line.From);
@@ -394,10 +442,6 @@ namespace OutlookAI.Core.AddIn
                 return changes;
             }
 
-            private bool StartsAParagraph(int oldLine) => oldLine > 0
-                ? !_old[_oldLines[oldLine - 1].Mark].IsSoftBreak
-                : DraftRegion.StartsAParagraph(_document, _start);
-
             private int StartOf(int oldLine) => oldLine == 0 ? _start : _old[_oldLines[oldLine - 1].Mark].End;
 
             private int EndOf(int oldLine) => _oldLines[oldLine].Mark < 0 ? _end : _old[_oldLines[oldLine].Mark].Start;
@@ -409,12 +453,20 @@ namespace OutlookAI.Core.AddIn
             private void TakeOut(int first, int last, List<Change> changes)
             {
                 DraftRegion.At? above = first > 0 ? _old[_oldLines[first - 1].Mark] : (DraftRegion.At?)null;
-                if (last < _oldLines.Count - 1)
+                int ends = Enumerable.Range(first, last - first + 1).Where(i => _oldLines[i].Mark >= 0 && !_old[_oldLines[i].Mark].IsSoftBreak)
+                    .DefaultIfEmpty(-1).First();
+                if (above is { IsSoftBreak: true } soft && ends >= 0)
                 {
-                    DraftRegion.At own = _old[_oldLines[last].Mark];
-                    changes.Add(above is { IsSoftBreak: true } soft && !own.IsSoftBreak
-                        ? new Change(soft.Start, own.Start, string.Empty)
-                        : new Change(StartOf(first), own.End, string.Empty));
+                    // The line above is one of several in its paragraph, whose mark is the first one below it.
+                    changes.Add(new Change(soft.Start, _old[_oldLines[ends].Mark].Start, string.Empty));
+                    if (ends < last)
+                    {
+                        TakeOut(ends + 1, last, changes);
+                    }
+                }
+                else if (last < _oldLines.Count - 1)
+                {
+                    changes.Add(new Change(StartOf(first), _old[_oldLines[last].Mark].End, string.Empty));
                 }
                 else if (above is { IsSoftBreak: false } mark && _ownMarkBehind)
                 {
@@ -424,10 +476,34 @@ namespace OutlookAI.Core.AddIn
                 {
                     // The mark behind it is not the draft's, so the one above goes instead.
                     changes.Add(new Change(above?.Start ?? _start, _end, string.Empty));
-                    if (above is { IsSoftBreak: false })
-                    {
-                        _was[_newLines.Count - 1] = StartsAParagraph(last) ? _oldLines[last].Place : null;
-                    }
+                    _replacesTheLast = above is { IsSoftBreak: false } && _end == ComposeDocument.GetDocumentEnd(_document) - 1 ? above : null;
+                }
+            }
+
+            /// <summary>
+            /// The document's last mark never goes. The line that comes to stand before it keeps its own look all the same: the
+            /// mark gets it first. Where Word refuses, the line has the look of the last paragraph, and its text is right.
+            /// </summary>
+            private void GiveTheLastItsLook()
+            {
+                if (_replacesTheLast is not DraftRegion.At mark)
+                {
+                    return;
+                }
+
+                object? look = null;
+                try
+                {
+                    On(mark.Start, mark.End, range => look = range.ParagraphFormat);
+                    On(_end, _end, range => range.ParagraphFormat = look);
+                    _formatted();
+                }
+                catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+                {
+                }
+                finally
+                {
+                    ComObjects.Release(look);
                 }
             }
 
@@ -444,11 +520,9 @@ namespace OutlookAI.Core.AddIn
                     && (below >= _oldLines.Count || _oldLines[above].Suits(_newLines[first]) >= _oldLines[below].Suits(_newLines[last])));
                 string between = soft ? "\v" : "\r";
                 string text = string.Join(between, Enumerable.Range(first, last - first + 1).Select(i => TextOf(_newLines[i])));
-                int from = under ? above : below;
                 for (int i = first; i <= last; i++)
                 {
-                    _was[i] = soft ? _newLines[i].Place : StartsAParagraph(from) ? _oldLines[from].Place : null;
-                    Mark(_newLines[i]);
+                    Mark(_newLines[i], null);
                 }
 
                 changes.Add(under ? new Change(EndOf(above), EndOf(above), between + text) : new Change(StartOf(below), StartOf(below), text + "\r"));
@@ -456,18 +530,19 @@ namespace OutlookAI.Core.AddIn
 
             private string TextOf(Line line) => string.Concat(_new.GetRange(line.From, line.To - line.From).Select(c => c.Char));
 
-            private void Mark(Line line)
+            private void Mark(Line line, DraftLine? shown)
             {
                 for (int i = line.From; i < line.To; i++)
                 {
                     _changed[i] = true;
+                    _shown[i] = shown;
                 }
             }
 
             /// <summary>Compares two lines by their words, so that only the changed ones are written.</summary>
             private void CompareWords(Line old, int oldEnd, Line now, List<Change> changes)
             {
-                Mark(now);
+                Mark(now, old.Place);
                 List<Word> oldWords = WordsOf(
                     old, i => _old[i].Shown, i => _old[i].End - _old[i].Start > 1 ? _old[i].Start : NoField);
                 List<Word> newWords = WordsOf(now, i => _new[i], _ => NoField);
@@ -614,6 +689,7 @@ namespace OutlookAI.Core.AddIn
 
                     Line line = new Line(from, i, i < chars.Count ? i : -1, i > from || i < chars.Count ? chars[from].Line : atEnd);
                     line.Key = KeyOf(line, chars);
+                    line.Weight = Enumerable.Range(line.From, line.To - line.From).Any(n => !char.IsWhiteSpace(chars[n].Char)) ? WeightOfText : 1;
                     foreach (Word word in WordsOf(line, n => chars[n], _ => NoField))
                     {
                         if (char.IsLetterOrDigit(chars[word.From].Char))
@@ -701,9 +777,9 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>
             /// Makes text bold or italic, or takes it away, where the answer says something else than the draft did. New text has
-            /// what its surroundings have until it is told.
+            /// what its surroundings have until it is told, and also where the line had format that the AI was not told of.
             /// </summary>
-            private bool SetToggles(Func<DraftRun, bool> of, Func<dynamic, int> read, Action<dynamic, int> set)
+            private bool SetToggles(Func<DraftRun, bool> of, Func<DraftLine, bool> hides, Func<dynamic, int> read, Action<dynamic, int> set)
             {
                 bool any = false;
                 for (int i = 0; i < _new.Count;)
@@ -736,7 +812,8 @@ namespace OutlookAI.Core.AddIn
                 bool? Wanted(int i)
                 {
                     DraftRun? run = _new[i].Run;
-                    if (run == null || !_changed[i] || (_kept[i] >= 0 && of(_old[_kept[i]].Shown.Run!) == of(run)))
+                    if (run == null || !_changed[i] || (_kept[i] >= 0 && of(_old[_kept[i]].Shown.Run!) == of(run))
+                        || (!of(run) && _shown[i] != null && hides(_shown[i]!)))
                     {
                         return null;
                     }
@@ -746,44 +823,56 @@ namespace OutlookAI.Core.AddIn
             }
 
             /// <summary>
-            /// Gives a paragraph the place in a list its line has, where it is not in it already. A part of a line, and the first
-            /// line of a selection that starts inside one, is not asked to leave a list: the AI was not told of it.
+            /// Gives each paragraph the place in a list its line has, where Word says that it has another. Only a line that came,
+            /// went or changed its place can have done that. What stands behind a soft break is a part of the paragraph above it,
+            /// an item's most often, and stays that until the answer makes it an item of its own.
             /// </summary>
             private bool SetLists(int written)
             {
-                List<(int Position, DraftLine Wanted, int Line)> todo = new List<(int, DraftLine, int)>();
-                bool restOfALine = _draft.StartsInsideALine && !_draft.Chars.Any(c => c.End <= _start && c.End > c.Start && c.Shown.IsMark);
+                if (_newLines.Count == _oldLines.Count && Enumerable.Range(0, _newLines.Count).All(i =>
+                    _oldOf[i] == i && (Wanted(i) == null || (_newLines[i].List == _oldLines[i].List && _newLines[i].Level == _oldLines[i].Level))))
+                {
+                    return false;
+                }
+
                 for (int i = 0; i < _newLines.Count; i++)
                 {
-                    DraftLine? wanted = _newLines[i].Place;
-                    DraftLine? was = _was[i];
-                    if (wanted == null || (wanted.List == DraftListKind.None && (_draft.IsPartOfALine || (i == 0 && restOfALine)))
-                        || (was != null && wanted.IsInTheListOf(was)))
+                    if (_newLines[i].List == DraftListKind.None)
                     {
                         continue;
                     }
 
-                    if (wanted.List != DraftListKind.None)
+                    // An item is a paragraph; a line may have been one of several in it. What follows it there stays with it
+                    // when it was an item's already.
+                    MakeAParagraphMark(StartOfLine(i) - 1);
+                    if (DraftRegion.PlaceInList(_document, _lineStarts[i]).Kind == DraftListKind.None)
                     {
-                        // An item is a paragraph; a line may have been one of several in it.
-                        MakeAParagraphMark(_lineStarts[i] - 1);
                         MakeAParagraphMark(_newLines[i].Mark >= 0 ? _positions[_newLines[i].Mark] : written);
                     }
+                }
 
-                    todo.Add((_lineStarts[i], wanted, i));
+                List<(int Position, DraftLine Wanted, int Line)> lines = new List<(int, DraftLine, int)>();
+                for (int i = 0; i < _newLines.Count; i++)
+                {
+                    // Of a part of a line the AI was not told whether it is an item.
+                    if (Wanted(i) is { } wanted && !(wanted.List == DraftListKind.None && _draft.IsPartOfALine)
+                        && (wanted.List != DraftListKind.None || DraftRegion.StartsAParagraph(_document, StartOfLine(i))))
+                    {
+                        lines.Add((_lineStarts[i], wanted, i));
+                    }
                 }
 
                 bool any = false;
-                for (int i = 0; i < todo.Count;)
+                for (int i = 0; i < lines.Count;)
                 {
                     int end = i + 1;
-                    while (end < todo.Count && todo[end].Line == todo[end - 1].Line + 1 && todo[end].Wanted.List == todo[i].Wanted.List)
+                    while (end < lines.Count && lines[end].Line == lines[end - 1].Line + 1 && lines[end].Wanted.List == lines[i].Wanted.List)
                     {
                         end++;
                     }
 
-                    any |= SetKind(todo.GetRange(i, end - i));
-                    foreach ((int position, DraftLine wanted, _) in todo.GetRange(i, end - i).Where(t => t.Wanted.List != DraftListKind.None))
+                    any |= SetKind(lines.GetRange(i, end - i));
+                    foreach ((int position, DraftLine wanted, _) in lines.GetRange(i, end - i).Where(t => t.Wanted.List != DraftListKind.None))
                     {
                         any |= SetLevel(position, wanted.Level);
                     }
@@ -793,6 +882,20 @@ namespace OutlookAI.Core.AddIn
 
                 return any;
             }
+
+            /// <summary>
+            /// The line whose place in a list a new one is to have, or null when the text says nothing of it. An empty paragraph
+            /// that only keeps two objects apart, or a table from what stands above it, is no item.
+            /// </summary>
+            private DraftLine? Wanted(int line) => _newLines[line].Place
+                ?? (_newLines[line].Mark >= 0 && StartOfLine(line) == _lineStarts[line] ? Unlisted : null);
+
+            private static readonly DraftLine Unlisted = new DraftLine(Array.Empty<DraftRun>());
+
+            /// <summary>Where a new line starts: a stretch behind an object goes on in the line that object stands in.</summary>
+            private int StartOfLine(int line) => line > 0
+                ? _lineStarts[line]
+                : _draft.Chars.Where(c => c.Shown.IsMark && c.End <= _start).Select(c => c.End).DefaultIfEmpty(_draft.Start).Last();
 
             /// <summary>Word takes a bullet away when it is asked for one that is there, so it is asked only where there is none.</summary>
             private bool SetKind(List<(int Position, DraftLine Wanted, int Line)> lines)

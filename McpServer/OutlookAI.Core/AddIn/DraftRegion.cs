@@ -143,7 +143,6 @@ namespace OutlookAI.Core.AddIn
             bool startsInside = start > 0 && IsText(document, start - 1);
 
             bool partOfALine = (startsInside || IsText(document, end)) && !glyphs.Any(g => g.IsMark);
-            bool lists = end > start && !partOfALine && InListFormat(document, start, end, format => (int)format.ListType) != NoList;
             List<DraftLine> lines = new List<DraftLine>();
             List<At> chars = new List<At>();
             for (int i = 0; i <= glyphs.Count;)
@@ -157,15 +156,13 @@ namespace OutlookAI.Core.AddIn
                 List<Glyph> line = glyphs.GetRange(i, mark - i);
                 int lineStart = line.Count > 0 ? line[0].Start : mark < glyphs.Count ? glyphs[mark].Start : end;
                 bool ofATable = line.Count > 0 && line[line.Count - 1].IsObject && mark < glyphs.Count && glyphs[mark].Start == glyphs[mark].End;
-                (DraftListKind kind, int level, int number) = lists && !ofATable && StartsAParagraph(document, lineStart)
-                    ? PlaceInList(document, lineStart)
-                    : (DraftListKind.None, 0, 0);
+
+                // Each paragraph is asked for itself: what Word says of a list and plain text together is not relied on.
+                bool ownParagraph = end > start && !partOfALine && !ofATable
+                    && (i > 0 ? !glyphs[i - 1].IsSoftBreak : StartsAParagraph(document, lineStart));
+                (DraftListKind kind, int level, int number) = ownParagraph ? PlaceInList(document, lineStart) : (DraftListKind.None, 0, 0);
                 DraftLine shown = DraftMarkdown.Showable(new DraftLine(
-                    line.SelectMany(g => g.IsObject
-                        ? new[] { new DraftRun(g.Text, false, false, null, isObject: true) }
-                        : g.Text.Select((c, n) => new DraftRun(
-                            c.ToString(), bold[g.Positions[n] - start], italic[g.Positions[n] - start], g.Link))),
-                    kind, level, number));
+                    line.SelectMany(g => RunsOf(g, n => bold[n - start], n => italic[n - start])), kind, level, number));
                 lines.Add(shown);
                 List<FormattedChar> formats = shown.Runs.SelectMany(r => r.Text.Select(c => new FormattedChar(c, r, shown))).ToList();
                 int next = 0;
@@ -187,6 +184,25 @@ namespace OutlookAI.Core.AddIn
             }
 
             return new DraftRegion(start, end, startsInside, partOfALine, lines, chars);
+        }
+
+        private static IEnumerable<DraftRun> RunsOf(Glyph glyph, Func<int, bool> bold, Func<int, bool> italic)
+        {
+            if (glyph.IsObject)
+            {
+                yield return new DraftRun(glyph.Text, false, false, null, isObject: true);
+                yield break;
+            }
+
+            for (int from = 0, end; from < glyph.Text.Length; from = end)
+            {
+                (bool Bold, bool Italic) format = (bold(glyph.Positions[from]), italic(glyph.Positions[from]));
+                for (end = from + 1; end < glyph.Text.Length && (bold(glyph.Positions[end]), italic(glyph.Positions[end])) == format; end++)
+                {
+                }
+
+                yield return new DraftRun(glyph.Text.Substring(from, end - from), format.Bold, format.Italic, glyph.Link);
+            }
         }
 
         /// <summary>

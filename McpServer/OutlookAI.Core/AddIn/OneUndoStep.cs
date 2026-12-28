@@ -65,7 +65,7 @@ namespace OutlookAI.Core.AddIn
             catch (Exception ex)
             {
                 EndRecord(document, recording);
-                bool takenBack = TakeBack(document, before, recording ? Math.Min(formatted, 1) : formatted);
+                bool takenBack = TakeBack(document, before, formatted, recording);
                 if (ex is DraftWriteException || ComObjects.IsCallFailure(ex))
                 {
                     return new Outcome(
@@ -82,23 +82,42 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
         /// step on top is then the person's own. When the steps do not lead back there, or Word stops answering on the way,
-        /// they are redone, for the same reason. <paramref name="atLeast"/> steps are known to be the change's.
+        /// they are redone, for the same reason. Of the change's steps <paramref name="formatted"/> do not show in the text;
+        /// <paramref name="recorded"/>, all of them are one.
         /// </summary>
-        private static bool TakeBack(object document, string before, int atLeast)
+        private static bool TakeBack(object document, string before, int formatted, bool recorded)
         {
             dynamic doc = document;
             int undone = 0;
+            int unseen = 0;
             try
             {
-                while (undone < atLeast || StateOf(document) != before)
+                string now = StateOf(document);
+                while (now != before || (recorded ? undone == 0 && formatted > 0 : unseen < formatted))
                 {
                     if (undone >= MostSteps || !(bool)doc.Undo(1))
                     {
+                        if (now == before)
+                        {
+                            // Word has no more steps, so none of the change's either.
+                            return true;
+                        }
+
                         PutBack(document, undone);
                         return false;
                     }
 
                     undone++;
+                    string last = now;
+                    now = StateOf(document);
+                    if (last == before && now != before)
+                    {
+                        // The text was back already: what went now was the person's.
+                        PutBack(document, 1);
+                        return true;
+                    }
+
+                    unseen += now == last ? 1 : 0;
                 }
 
                 return true;

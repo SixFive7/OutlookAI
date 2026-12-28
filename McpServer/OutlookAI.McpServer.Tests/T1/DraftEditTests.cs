@@ -39,6 +39,20 @@ public sealed class DraftEditTests
         Assert.Equal(
             "Look: **a [[picture:1]] b**\n[[table:2 holding: c]]\n- d",
             ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Look: {B a }{P}{B  b}|{T c}{o1}d||", "Name|")));
+        Assert.Equal("Up\n[[table:1 holding: a]]", ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Up|{T a}|", "Name|")));
+    }
+
+    /// <summary>What Word answers for a list and other paragraphs together was never measured, so no reading depends on it.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void TheListsOfADraft_AreRead_WhateverWordSaysOfAllItsParagraphsTogether(int listType)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
+        document.MixedListType = listType;
+
+        Assert.Equal(ListedAsRead, ComposeDocument.ReadDraftText(document));
     }
 
     [Theory]
@@ -68,6 +82,11 @@ public sealed class DraftEditTests
     [InlineData("{o1}{P} b|{o1}c|", "- [[picture:1]] b\n- d", "o1 / b\no1 d\nName\n\n")]
     [InlineData("100\u00A0euro, {B now}|\u00A0|Bye|", "100 euro, **soon**\n\nBye", "100\u00A0euro, <b>soon</b>\n\u00A0\nBye\nName\n\n")]
     [InlineData("5*3 = 15|", "5*3 = 15, and *that* is it", "5*3 = 15, and <i>that</i> is it\nName\n\n")]
+    [InlineData("*NB* the {B date}|", "*NB* the **date** changed", "*NB* the <b>date</b> changed\nName\n\n")]
+    [InlineData("Mail anna@example.com on Monday|", "Mail anna@example.com on Friday", "Mail anna@example.com on Friday\nName\n\n")]
+    [InlineData("Mail anna@example.com on Monday|", "Mail anna@example.com or bob@example.com on Monday",
+        "Mail anna@example.com or [bob@example.com|mailto:bob@example.com] on Monday\nName\n\n")]
+    [InlineData("half{I way home now}|and {B more}|", "halfway home **soon**\nand **more**", "half<i>way home <b>soon</b></i>\nand <b>more</b>\nName\n\n")]
     public void WhatTheAnswerSays_BecomesOutlooksOwnFormat(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
 
@@ -84,8 +103,35 @@ public sealed class DraftEditTests
     [InlineData("{o1}Milk\vsemi-skimmed|Thanks|", "- Milk\nThanks", "o1 Milk\nThanks\nName\n\n")]
     [InlineData("{o1}Milk\vsemi-skimmed|Thanks|", "- Milk\nor soy\nsemi-skimmed\nThanks", "o1 Milk\vor soy\vsemi-skimmed\nThanks\nName\n\n")]
     [InlineData("\U0001F389 yes|", "\U0001F38A\U0001F389 yes", "\U0001F38A\U0001F389 yes\nName\n\n")]
+    [InlineData("{o1}one\vtwo|three|four|", "- one\nfour", "o1 one\nfour\nName\n\n")]
+    [InlineData("{o1}one\vtwo|three|", "- one", "o1 one\nName\n\n")]
+    [InlineData("{c}Title\vsubtitle||Text|", "Title\nText", "c Title\nText\nName\n\n")]
+    [InlineData("{o1}a\vb\vc|", "- a\n- b\nc", "o1 a\no1 b\vc\nName\n\n")]
+    [InlineData("{o1}milk\vSee below|Text|", "See below\nText", "See below\nText\nName\n\n")]
+    [InlineData("Dear all,|{c}Beta||Gamma|Bye|", "Dear all,\n\nBeta\nGamma\nBye", "Dear all,\n\nc Beta\nGamma\nBye\nName\n\n")]
     public void WhatTheAnswerLeft_KeepsItsParagraphAndItsFields(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
+
+    /// <summary>An item the answer emptied beside a table or a picture goes with its bullet, and an empty line above a table stays.</summary>
+    [Theory]
+    [InlineData("Up|{T a}{o1}milk|", "Up\n[[table:1]]\n- ", "Up\na;;\nName\n\n")]
+    [InlineData("x|{P}|{o1}milk|", "x\n[[picture:1]]\n- ", "x\n/\nName\n\n")]
+    [InlineData("x|{P}|{o1}milk|", "x\n[[picture:1]]", "x\n/\nName\n\n")]
+    [InlineData("Dear all,||{T a;b}Bye|", "Hello all,\n\n[[table:1]]\nBye", "Hello all,\n\na;b;;Bye\nName\n\n")]
+    [InlineData("Dear all,|{T a}|{T b}Bye|", "Hello,\n[[table:1]]\n\n[[table:2]]\nBye", "Hello,\na;;\nb;;Bye\nName\n\n")]
+    [InlineData("Up|{T a}{T b}Bye|", "Up now\n[[table:1]]\n[[table:2]]\nBye", "Up now\na;;b;;Bye\nName\n\n")]
+    public void BesideATableOrAPicture_ThereAreTheEmptyLinesTheAnswerHas_AndNoMore(string draft, string answer, string expected) =>
+        Assert.Equal(expected, After(draft, answer));
+
+    /// <summary>A person may type on in the paragraph right above the mail they reply to: every edit put an empty one below it.</summary>
+    [Theory]
+    [InlineData("Text|", "Text!", "Text!\nFrom: x\n\n")]
+    [InlineData("Text|", "Text!\nMore", "Text!\nMore\nFrom: x\n\n")]
+    [InlineData("Text||", "Text!", "Text!\n\nFrom: x\n\n")]
+    [InlineData("|{o1}milk|{o1}eggs|", "- milk", "\no1 milk\nFrom: x\n\n")]
+    [InlineData("|{o1}milk|{o1}eggs|", "- milk\n- eggs\n- rye", "\no1 milk\no1 eggs\no1 rye\nFrom: x\n\n")]
+    public void ADraftRightAboveAQuotedMail_GetsNoEmptyParagraph(string draft, string answer, string expected) =>
+        Assert.Equal(expected, After(draft, answer, signature: null, quote: "From: x|"));
 
     [Fact]
     public void AnEditThatFailsAnywhere_IsTakenBack_AlsoWhenItChangedOnlyTheFormat()
@@ -142,20 +188,58 @@ public sealed class DraftEditTests
         Assert.Equal("New\n\nFrom: x\n\n", After("||", "New", signature: null, quote: "From: x|"));
     }
 
-    /// <summary>Only the changes the write itself needs: the signature's marker goes and comes back.</summary>
+    /// <summary>
+    /// The document's last paragraph mark cannot go, and it holds that paragraph's look: the line that ends there now gets its
+    /// own look on it.
+    /// </summary>
+    [Theory]
+    [InlineData("Dear all,|{c}CONFIDENTIAL", "Dear all,", "Dear all,\n")]
+    [InlineData("{c}Title|one", "Title", "c Title\n")]
+    [InlineData("{c}Title|one|two", "Title", "c Title\n")]
+    [InlineData("Dear all,|{o1}milk", "Dear all,", "Dear all,\n")]
+    [InlineData("{o1}milk|Bye", "- milk", "o1 milk\n")]
+    public void WithoutASignature_ALineThatIsTheLastNow_KeepsItsLook(string draft, string answer, string expected) =>
+        Assert.Equal(expected, After(draft, answer, signature: null));
+
     [Fact]
-    public void ALineTheAnswerRepeats_IsNotWritten_AndOfAChangedOneOnlyTheNewWordsAre()
+    public void WithoutASignature_EverythingSelected_LosesItsLastLine()
     {
-        FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
+        FakeWordDocument document = FakeWordDocument.Draft("one|two");
+        document.Select(0, document.Content.End);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+
+        Assert.Equal((true, null), selection.Replace(document, "one", DraftWriteOptions.KeepEverything, out _));
+        Assert.Equal("one\n", document.Formatted);
+        Assert.Equal(1, document.UndoSteps);
+    }
+
+    /// <summary>Not even the signature's marker goes and comes back: there would be an "Undo AI edit" that undoes nothing.</summary>
+    [Theory]
+    [InlineData(Listed, "Name|", null)]
+    [InlineData(Listed, null, null)]
+    [InlineData("Text|", null, "From: x|")]
+    [InlineData("|Text||", "Name|", "From: x|")]
+    [InlineData("Up||{T a}|", "Name|", null)]
+    [InlineData("|{T a}{T b}|", null, null)]
+    public void AnAnswerThatIsTheDraft_WritesNothing(string draft, string? signature, string? quote)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, signature, quote);
         string before = document.Everything;
 
-        Assert.True(Write(document, ListedAsRead).Inserted);
+        Assert.True(Write(document, ComposeDocument.ReadDraftText(document)).Inserted);
 
-        Assert.Equal(2, document.Changes);
+        Assert.Equal((0, 0), (document.Changes, document.UndoSteps));
         Assert.Equal(before, document.Everything);
+    }
 
-        document.CountFrom();
+    /// <summary>And the two changes the write itself needs: the signature's marker goes and comes back.</summary>
+    [Fact]
+    public void OfALineTheAnswerChanged_OnlyTheNewWordsAreWritten()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
+
         Assert.True(Write(document, ListedAsRead.Replace("*two* more", "*two* less", StringComparison.Ordinal)).Inserted);
+
         Assert.Equal(3, document.Changes);
         Assert.Contains("o2 <i>two</i> less\n", document.Formatted, StringComparison.Ordinal);
     }

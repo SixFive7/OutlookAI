@@ -121,6 +121,7 @@ public sealed class DraftWriteTests
             Assert.False(report.PartlyChanged);
             Assert.Empty(report.Kept);
             Assert.Equal(before, document.Everything);
+            Assert.Equal(1, document.UndoSteps);
             Assert.True(document.Undo(1));
             Assert.StartsWith("Dear all", document.Everything, StringComparison.Ordinal);
         }

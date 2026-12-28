@@ -202,11 +202,19 @@ namespace OutlookAI.Core.AddIn
                 return text.Replace('\n', lineBreak);
             }
 
+            // Above a table stands a paragraph, and the last break before its token is that one's mark. A table right below
+            // another has none.
+            bool betweenTables = placed && before?.Kind == DraftObjectKind.Table;
+            if (placed && text.EndsWith('\n') && (betweenTables || text.Trim('\n').Length > 0))
+            {
+                return text.Substring(0, text.Length - 1).Replace('\n', lineBreak) + text.Substring(text.Length - 1).Replace('\n', '\r');
+            }
+
             if (text.Trim('\n').Length == 0)
             {
                 // Nothing to say here. Two objects stay apart, and a table keeps the paragraph above it.
-                bool needsMark = before != null || (after.Kind == DraftObjectKind.Table && hadText);
-                return needsMark ? "\r" : FormattedText.Empty;
+                bool needsMark = betweenTables ? hadText : before != null || (after.Kind == DraftObjectKind.Table && hadText);
+                return !needsMark ? FormattedText.Empty : placed && text.Length > 0 ? text.Substring(text.Length - 1).Replace('\n', '\r') : "\r";
             }
 
             return text.TrimEnd('\n').Replace('\n', lineBreak) + "\r";

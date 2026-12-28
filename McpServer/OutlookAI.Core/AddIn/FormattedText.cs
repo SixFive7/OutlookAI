@@ -32,17 +32,19 @@ namespace OutlookAI.Core.AddIn
     {
         public static readonly FormattedText Empty = new FormattedText(new FormattedChar[0]);
 
-        private FormattedText(IReadOnlyList<FormattedChar> chars) => Chars = chars;
+        private readonly List<FormattedChar> _chars;
 
-        public IReadOnlyList<FormattedChar> Chars { get; }
+        private FormattedText(IEnumerable<FormattedChar> chars) => _chars = chars.ToList();
+
+        public IReadOnlyList<FormattedChar> Chars => _chars;
 
         public int Length => Chars.Count;
 
         public static implicit operator FormattedText(string? text) =>
-            new FormattedText((text ?? string.Empty).Select(c => new FormattedChar(c, null, null)).ToList());
+            new FormattedText((text ?? string.Empty).Select(c => new FormattedChar(c, null, null)));
 
         public static FormattedText operator +(FormattedText first, FormattedText second) =>
-            new FormattedText(first.Chars.Concat(second.Chars).ToList());
+            new FormattedText(first.Chars.Concat(second.Chars));
 
         /// <summary>The lines under each other, each with a line break behind it that belongs to it, but the last.</summary>
         public static FormattedText Of(IReadOnlyList<DraftLine> lines)
@@ -60,13 +62,15 @@ namespace OutlookAI.Core.AddIn
             return new FormattedText(chars);
         }
 
-        public FormattedText Substring(int start) => new FormattedText(Chars.Skip(start).ToList());
+        public FormattedText Substring(int start) => Substring(start, Length - start);
 
-        public FormattedText Substring(int start, int length) => new FormattedText(Chars.Skip(start).Take(length).ToList());
+        public FormattedText Substring(int start, int length) => new FormattedText(_chars.GetRange(start, length));
 
         public bool StartsWith(char character) => Length > 0 && Chars[0].Char == character;
 
-        public FormattedText TrimStart(char character) => new FormattedText(Chars.SkipWhile(c => c.Char == character).ToList());
+        public bool EndsWith(char character) => Length > 0 && Chars[Length - 1].Char == character;
+
+        public FormattedText TrimStart(char character) => new FormattedText(Chars.SkipWhile(c => c.Char == character));
 
         public FormattedText TrimEnd(char character)
         {
@@ -82,7 +86,7 @@ namespace OutlookAI.Core.AddIn
         public FormattedText Trim(char character) => TrimStart(character).TrimEnd(character);
 
         public FormattedText Replace(char character, char by) =>
-            new FormattedText(Chars.Select(c => c.Char == character ? new FormattedChar(by, c.Run, c.Line) : c).ToList());
+            new FormattedText(Chars.Select(c => c.Char == character ? new FormattedChar(by, c.Run, c.Line) : c));
 
         public override string ToString() => string.Concat(Chars.Select(c => c.Char));
     }

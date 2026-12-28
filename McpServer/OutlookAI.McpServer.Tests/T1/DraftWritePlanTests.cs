@@ -76,6 +76,24 @@ public sealed class DraftWritePlanTests
         DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 40, "The figures:\n[[table:1 holding: a | b]]\nBye", '\v', "\r\r");
 
         Assert.Equal("The figures:$<1>Bye$$", Assemble(plan, objects));
+
+        // An empty line above it that the text has is one, whichever break the lines end in.
+        plan = DraftWritePlan.Create(objects, 0, 40, "The figures:\n\n[[table:1]]\nBye", '\r', string.Empty);
+        Assert.Equal("The figures:$$<1>Bye", Assemble(plan, objects));
+        plan = DraftWritePlan.Create(objects, 0, 40, "The figures:\n\n[[table:1]]\nBye", '\v', string.Empty);
+        Assert.Equal("The figures:|$<1>Bye", Assemble(plan, objects));
+    }
+
+    [Fact]
+    public void TwoTablesTheTextHasBelowEachOther_GetNoParagraphBetweenThem_UnlessItHasOne()
+    {
+        IReadOnlyList<DraftObject> objects = DraftObject.Arrange(new[] { new DraftObject(DraftObjectKind.Table, 7, 20), new DraftObject(DraftObjectKind.Table, 20, 30) });
+
+        string Laid(string text) => Assemble(DraftWritePlan.Create(objects, 0, 40, text, '\r', string.Empty), objects);
+
+        Assert.Equal("Up$<1><2>Bye", Laid("Up\n[[table:1]]\n[[table:2]]\nBye"));
+        Assert.Equal("Up$<1>$<2>Bye", Laid("Up\n[[table:1]]\n\n[[table:2]]\nBye"));
+        Assert.Equal("Up$<1>and$<2>Bye", Laid("Up\n[[table:1]]\nand\n[[table:2]]\nBye"));
     }
 
     [Fact]
