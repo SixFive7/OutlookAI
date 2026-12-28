@@ -1,0 +1,306 @@
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// What a refused search says (question 260), for everything that can be wrong: the text is passed on to the user as it stands,
+/// and the arguments of the repair to <c>fix_search</c>.
+/// </summary>
+public sealed class SearchRefusalTextsTests
+{
+    private const string Mailbox = "alice@example.com";
+    private const string StoreId = "store-1";
+    private static readonly string FolderEntryId = TestFolders.FolderEntryId(Mailbox, "Inbox/Offers");
+    private static readonly string FolderId = TestFolders.FolderId(Mailbox, "Inbox/Offers");
+
+    private static MailboxToJudge Box(string name = Mailbox, MailboxObstacle? obstacle = null) => new()
+    {
+        Name = name, StoreId = name == Mailbox ? StoreId : "store of " + name,
+        Obstacles = obstacle == null ? Array.Empty<MailboxObstacle>() : new[] { obstacle.Value },
+        FoldersNotReadBecause = obstacle == MailboxObstacle.FoldersNotAllRead ? "Outlook did not open every folder" : null,
+    };
+
+    private static WindowsSearchReading Reading(WindowsSearchCondition windows) => windows switch
+    {
+        WindowsSearchCondition.NoAnswer => new WindowsSearchReading { Error = "the service is off" },
+        WindowsSearchCondition.Stopped => new WindowsSearchReading { Status = 1, PausedReason = 9, Waiting = 12, Patience = TimeSpan.FromMinutes(16) },
+        WindowsSearchCondition.Done => new WindowsSearchReading { Status = 0, Patience = TimeSpan.FromMinutes(16) },
+        _ => new WindowsSearchReading { Status = 5, Waiting = 1350, Patience = TimeSpan.FromMinutes(16) },
+    };
+
+    private static SearchRefusedException Refusal(WindowsSearchCondition windows, TimeSpan standstill, params MailboxStanding[] mailboxes)
+    {
+        return SearchRefusalTexts.Of(new SearchStanding(
+            new SearchJudgement(mailboxes.Select(m => m.Compared).ToList(), Reading(windows), windows, standstill, 1), mailboxes));
+    }
+
+    private static MailboxStanding AtObstacle(MailboxObstacle obstacle, WindowsSearchCondition windows, string name = Mailbox)
+    {
+        MailboxVerdict verdict = new(Box(name, obstacle), SearchVerdict.CannotJudge, Array.Empty<FolderVerdict>());
+        return new MailboxStanding(verdict, verdict.Verdict, null, null, SearchRemedies.For(verdict.Verdict, obstacle, windows));
+    }
+
+    /// <summary>A mailbox of 100 mails in one folder, of which so many are missing.</summary>
+    private static MailboxStanding Missing(SearchVerdict verdict, WindowsSearchCondition windows, int missing, string name = Mailbox, TimeSpan stood = default)
+    {
+        FolderVerdict folder = new("Inbox/Offers", new[] { FolderEntryId }, 100, 100 - missing, verdict, stood);
+        List<MissingMailView> mails = Enumerable.Range(1, missing)
+            .Select(i => new MissingMailView { EntryId = "AA" + i, Subject = "Offer " + i, ReceivedUtc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc) }).ToList();
+        return new MailboxStanding(
+            new MailboxVerdict(Box(name), verdict, new[] { folder }), verdict, folder,
+            verdict == SearchVerdict.UnreadableMails ? new MissingMailsView { Missing = mails } : null,
+            SearchRemedies.For(verdict, null, windows), mailsMissing: missing, folderMissing: missing, foldersNotComplete: new[] { FolderEntryId });
+    }
+
+    /// <summary>What every refusal has: how it starts, one of the ways on, plain characters, and only offers the table of remedies has.</summary>
+    private static void Reads(SearchRefusedException refused, SearchRemedy? remedy)
+    {
+        string text = refused.Message;
+        SearchRefusal refusal = refused.Refusal;
+        Assert.StartsWith("No answer, because mail could be missing from it: ", text, StringComparison.Ordinal);
+        Assert.EndsWith(".", text, StringComparison.Ordinal);
+        Assert.All(text, c => Assert.InRange(c, ' ', '~'));
+        Assert.DoesNotContain("  ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", text, StringComparison.Ordinal);
+        Assert.Equal(refusal.AskAgainInSeconds != null, text.Contains("Search again in ", StringComparison.Ordinal));
+        Assert.Equal(refusal.Repair != null, text.Contains("with the arguments in 'repair'.", StringComparison.Ordinal));
+        Assert.Equal(refusal.LeaveOut != null, text.Contains("with the arguments in 'leaveOut'.", StringComparison.Ordinal));
+        if (remedy == null)
+        {
+            return;
+        }
+
+        Assert.Equal(remedy.Reason, refusal.Reason);
+        Assert.Equal(remedy.Fix, refusal.Repair?.Arguments["fix"]);
+        Assert.Equal(remedy.LeavingOut != LeavingOut.Never, refusal.LeaveOut != null);
+        Assert.Equal(remedy.LeavingOut == LeavingOut.WhenTheRepairIsRefused, refusal.LeaveOut?.Arguments.ContainsKey("other_fix_refused") == true);
+        Assert.Equal(remedy.LeavingOut == LeavingOut.WhenTheRepairIsRefused, text.Contains("Only if the user says no to that", StringComparison.Ordinal));
+        if (refusal.LeaveOut != null)
+        {
+            Assert.Equal((SearchFixNames.LeaveMailboxOut, StoreId), ((string)refusal.LeaveOut.Arguments["fix"], (string)refusal.LeaveOut.Arguments["store_id"]));
+        }
+    }
+
+    public static TheoryData<MailboxObstacle, WindowsSearchCondition> EveryObstacle()
+    {
+        TheoryData<MailboxObstacle, WindowsSearchCondition> all = new();
+        foreach (MailboxObstacle obstacle in Enum.GetValues<MailboxObstacle>())
+        {
+            all.Add(obstacle, WindowsSearchCondition.Done);
+            all.Add(obstacle, WindowsSearchCondition.Working);
+        }
+
+        return all;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryObstacle))]
+    public void EveryObstacle_HasItsOwnText_ThatSaysWhatIsWrongAndWhatHelps(MailboxObstacle obstacle, WindowsSearchCondition windows)
+    {
+        SearchRefusedException refused = Refusal(windows, TimeSpan.Zero, AtObstacle(obstacle, windows));
+        Reads(refused, SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, windows));
+        Assert.Equal((Mailbox, StoreId), (refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Contains(MailboxReadiness.Describe(obstacle, Mailbox, "Outlook did not open every folder").TrimEnd('.'), refused.Message, StringComparison.Ordinal);
+        Assert.Contains("show_search_results", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("another mailbox (store_id)", refused.Message, StringComparison.Ordinal);
+
+        // What the text says beside the obstacle itself: more than what still works.
+        string rest = refused.Message.Replace(MailboxReadiness.Describe(obstacle, Mailbox, "Outlook did not open every folder"), string.Empty, StringComparison.Ordinal);
+        Assert.True(rest.IndexOf("What still works", StringComparison.Ordinal) > "No answer, because mail could be missing from it:  ".Length, refused.Message);
+    }
+
+    [Fact]
+    public void AMailboxWindowsSearchHasNotComeTo_IsWaitedFor_AndLeftOutOnlyWhenNothingWorksAnyMore()
+    {
+        foreach (MailboxObstacle obstacle in new[] { MailboxObstacle.NotInTheIndex, MailboxObstacle.IndexedAtAnotherPlace })
+        {
+            SearchRefusedException working = Refusal(WindowsSearchCondition.Working, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Working));
+            Assert.Equal((300, null), (working.Refusal.AskAgainInSeconds, working.Refusal.LeaveOut));
+            Assert.Contains("Windows Search is working and has not come to it: 1,350 items wait.", working.Message, StringComparison.Ordinal);
+            Assert.Contains("Search again in 5 minutes.", working.Message, StringComparison.Ordinal);
+
+            SearchRefusedException done = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Done));
+            Assert.Null(done.Refusal.AskAgainInSeconds);
+            Assert.NotNull(done.Refusal.LeaveOut);
+            Assert.Contains("that does not change by itself", done.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void KeptOnlyPartly_OffersTheChange_AndSaysHowItIsDoneByHand()
+    {
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(MailboxObstacle.KeptOnlyPartly, WindowsSearchCondition.Done));
+        Assert.Equal(
+            new Dictionary<string, object> { ["fix"] = SearchFixNames.KeepAllMail, ["store_id"] = StoreId }.OrderBy(a => a.Key),
+            refused.Refusal.Repair!.Arguments.OrderBy(a => a.Key));
+        Assert.Contains(CachedModeSettings.KeepAllMailSteps, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(WindowsSearchCondition.NoAnswer, "Windows Search does not answer (the service is off).")]
+    [InlineData(WindowsSearchCondition.Stopped, "Windows Search is paused because ")]
+    [InlineData(WindowsSearchCondition.Stuck, "Windows Search stopped moving 23 minutes ago while 1,350 items wait.")]
+    public void AWindowsSearchThatStoppedWorking_IsSaidWithItsNumbers(WindowsSearchCondition windows, string expected)
+    {
+        SearchRefusedException refused = Refusal(windows, TimeSpan.FromMinutes(23), Missing(SearchVerdict.Stopped, windows, 7));
+        Reads(refused, SearchRemedies.For(SearchVerdict.Stopped, null, windows));
+        Assert.Contains(expected, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("7 of the 100 mails to search in 'alice@example.com' are missing from the index.", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((100L, 93L), (refused.Refusal.InOutlook, refused.Refusal.InIndex));
+
+        // Another mailbox would meet the same Windows Search.
+        Assert.DoesNotContain("another mailbox", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Behind_WhileWindowsSearchWorks_IsAboutTheMailbox_AndAsksLaterWhenMuchIsMissing()
+    {
+        SearchRefusedException few = Refusal(
+            WindowsSearchCondition.Working, TimeSpan.Zero, Missing(SearchVerdict.Behind, WindowsSearchCondition.Working, 1));
+        Reads(few, SearchRemedies.For(SearchVerdict.Behind, null, WindowsSearchCondition.Working));
+        Assert.Equal((20, null, null), (few.Refusal.AskAgainInSeconds, few.Refusal.Folder, few.Refusal.FolderId));
+        Assert.Contains("1 of the 100 mails to search in 'alice@example.com' is not in the index yet, and 1,350 items wait.", few.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nothing has moved", few.Message, StringComparison.Ordinal);
+
+        SearchRefusedException many = Refusal(
+            WindowsSearchCondition.Working, TimeSpan.FromMinutes(4), Missing(SearchVerdict.Behind, WindowsSearchCondition.Working, 60));
+        Assert.Equal(300, many.Refusal.AskAgainInSeconds);
+        Assert.Contains("Nothing has moved for 4 minutes. If nothing moves for 16 minutes, the next refusal says that it is stuck.", many.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(30, 10)]
+    [InlineData(38, 5)]
+    public void Behind_WhileWindowsSearchIsIdle_IsAboutTheFolder_AndAsksWhenTheDifferenceIsFinal(int stood, int again)
+    {
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, Missing(SearchVerdict.Behind, WindowsSearchCondition.Done, 1, stood: TimeSpan.FromSeconds(stood)));
+        Reads(refused, SearchRemedies.For(SearchVerdict.Behind, null, WindowsSearchCondition.Done));
+        Assert.Equal(("Inbox/Offers", FolderId, again), (refused.Refusal.Folder, refused.Refusal.FolderId, refused.Refusal.AskAgainInSeconds));
+        Assert.Contains("mail in 'Inbox/Offers' of 'alice@example.com' has just changed", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnreadableMails_AreNamedUpToTen_AndNoneIsLeftUnsaid()
+    {
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, Missing(SearchVerdict.UnreadableMails, WindowsSearchCondition.Done, 12));
+        Reads(refused, SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done));
+        Assert.Equal((10, 12), (refused.Refusal.Mails!.Count, refused.Refusal.MailsInAll));
+        Assert.Contains("cannot read 12 mails in 'Inbox/Offers' of 'alice@example.com', so no search finds them", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("'Offer 1' of 2026-06-01; ", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("'Offer 10' of 2026-06-01; and 2 more.", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Offer 11", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("the folder 'Not searchable' at the top of the same mailbox", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing is deleted", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(FolderId, refused.Refusal.Repair!.Arguments["folder_id"]);
+    }
+
+    [Fact]
+    public void OfSeveralMailboxes_TheWorstOneSomethingCanBeDoneAboutIsTheReason_AndEachOtherIsNamedOnce()
+    {
+        const WindowsSearchCondition Done = WindowsSearchCondition.Done;
+        SearchRefusedException refused = Refusal(
+            Done, TimeSpan.Zero,
+            Missing(SearchVerdict.Behind, Done, 1, "bob@example.com"),
+            AtObstacle(MailboxObstacle.NotConnected, Done, "carol@example.com"),
+            Missing(SearchVerdict.UnreadableMails, Done, 1),
+            AtObstacle(MailboxObstacle.NotConnected, Done, "Carol@example.com"));
+
+        // Not being connected is the higher verdict, and nothing here changes it.
+        Assert.Equal(("unreadableMails", Mailbox), (refused.Refusal.Reason, refused.Refusal.Store));
+        Assert.Equal(new[] { "bob@example.com", "carol@example.com" }, refused.Refusal.AlsoNotComplete);
+        Assert.Contains("Not complete either: 'bob@example.com', 'carol@example.com'.", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStepThatDidNotCome_SaysWhetherItIsOutlookOrTheIndex_AndWhetherAskingAgainHelps()
+    {
+        static SearchRefusedException Of(string step, Exception failure, WindowsSearchCondition windows = WindowsSearchCondition.Done) =>
+            SearchRefusalTexts.Of(new SearchStanding(
+                new SearchJudgement(Array.Empty<MailboxVerdict>(), Reading(windows), windows, TimeSpan.Zero, 1, step, failure), Array.Empty<MailboxStanding>()));
+
+        SearchRefusedException gone = Of("Outlook's list of mailboxes", new OutlookUnavailableException("Outlook could not be started."));
+        Reads(gone, null);
+        Assert.Equal(("outlookDoesNotAnswer", null), (gone.Refusal.Reason, gone.Refusal.AskAgainInSeconds));
+        Assert.Contains("Outlook could not be started.", gone.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("What still works", gone.Message, StringComparison.Ordinal);
+
+        SearchRefusedException slow = Of("Outlook's count per folder", new TimeoutException("Outlook took too long"));
+        Reads(slow, null);
+        Assert.Equal(("outlookDoesNotAnswer", 20), (slow.Refusal.Reason, slow.Refusal.AskAgainInSeconds));
+
+        SearchRefusedException index = Of("the index's count per folder", new InvalidOperationException("The catalog is broken."));
+        Reads(index, null);
+        Assert.Equal(("notChecked", 20), (index.Refusal.Reason, index.Refusal.AskAgainInSeconds));
+        Assert.Contains("the index's count per folder did not come. The catalog is broken.", index.Message, StringComparison.Ordinal);
+
+        // The index does not answer because its service does not: that is what can be repaired.
+        SearchRefusedException service = Of("the index's count per folder", new InvalidOperationException("No connection."), WindowsSearchCondition.NoAnswer);
+        Reads(service, SearchRemedies.For(SearchVerdict.Stopped, null, WindowsSearchCondition.NoAnswer));
+        Assert.Equal(new[] { "fix" }, service.Refusal.Repair!.Arguments.Keys);
+    }
+
+    [Fact]
+    public void ARefusalThatIsAboutNoMailboxesState_HasTheSameParts()
+    {
+        SearchRefusedException changing = SearchRefusalTexts.IndexChanging();
+        Reads(changing, null);
+        Assert.Equal(("indexChanging", 10), (changing.Refusal.Reason, changing.Refusal.AskAgainInSeconds));
+
+        SearchRefusedException cut = SearchRefusalTexts.NewMailNotRead(Mailbox, null, "Inbox", FolderId, 2);
+        Reads(cut, null);
+        Assert.Equal(("newMailNotRead", 20, FolderId), (cut.Refusal.Reason, cut.Refusal.AskAgainInSeconds, cut.Refusal.FolderId));
+        Assert.Contains("2 mails in 'Inbox' of 'alice@example.com' are not in the index yet", cut.Message, StringComparison.Ordinal);
+
+        SearchRefusedException apart = SearchRefusalTexts.NotSearchable(Mailbox, StoreId, NotSearchableFolder.Name, FolderId);
+        Reads(apart, null);
+        Assert.Equal(("notSearchableFolder", null), (apart.Refusal.Reason, apart.Refusal.AskAgainInSeconds));
+
+        SearchRefusedException tooMany = SearchRefusalTexts.NotAllSifted(tooMany: true);
+        Reads(tooMany, null);
+        Assert.Equal(("tooManyToSift", null), (tooMany.Refusal.Reason, tooMany.Refusal.AskAgainInSeconds));
+        Assert.Contains("folder_id", tooMany.Message, StringComparison.Ordinal);
+        Reads(SearchRefusalTexts.NotAllSifted(tooMany: false), null);
+
+        SearchRefusedException copies = SearchRefusalTexts.CopiesNotToldApart(Mailbox, StoreId);
+        Reads(copies, SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.SharesItsIndexStore, WindowsSearchCondition.Done));
+    }
+
+    [Fact]
+    public void AMailboxLeftOut_SaysSinceWhenAndWhy_AndHowItIsTakenBack()
+    {
+        LeftOutMailbox one = new() { StoreEntryId = "AA", Name = "Archive", Reason = "unreadableMails", SinceUtc = new DateTime(2026, 6, 28, 9, 0, 0, DateTimeKind.Utc) };
+        SearchRefusedException refused = SearchRefusalTexts.LeftOut(new[] { one }, StoreId);
+        Reads(refused, null);
+        Assert.Equal(("leftOut", "Archive", StoreId), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+        Assert.Contains(
+            "'Archive' was left out of searches on 2026-06-28 after the user's yes: Windows Search cannot read some of its mails. It still cannot be searched.",
+            refused.Message, StringComparison.Ordinal);
+        Assert.Contains("OutlookAI Settings, or with fix_search (fix=leave_mailbox_out, undo=true)", refused.Message, StringComparison.Ordinal);
+
+        LeftOutMailbox other = new() { StoreEntryId = "BB", Name = "Projects", Reason = "notOpened", SinceUtc = one.SinceUtc };
+        SearchRefusedException all = SearchRefusalTexts.LeftOut(new[] { one, other }, StoreId);
+        Reads(all, null);
+        Assert.Contains("every mailbox of this search was left out of searches", all.Message, StringComparison.Ordinal);
+        Assert.Equal(new[] { "Projects" }, all.Refusal.AlsoNotComplete);
+    }
+
+    [Fact]
+    public void EveryReasonAMailboxCanBeLeftOutFor_IsSaidInWords()
+    {
+        IEnumerable<SearchRemedy> all = Enum.GetValues<MailboxObstacle>()
+            .Select(o => SearchRemedies.For(SearchVerdict.CannotJudge, o, WindowsSearchCondition.Done)!)
+            .Append(SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done)!);
+        List<string> reasons = all.Where(r => r.LeavingOut != LeavingOut.Never).Select(r => r.Reason).Distinct().ToList();
+        Assert.True(reasons.Count >= 9, string.Join(", ", reasons));
+        Assert.All(reasons, reason => Assert.Contains(' ', SearchRefusalTexts.InWords(reason)));
+        Assert.Equal("a word of a later version", SearchRefusalTexts.InWords("a word of a later version"));
+    }
+}
