@@ -803,7 +803,7 @@ public sealed class LivePaneTests
             _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(opened.Window),
                 st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
             AssertNothingRuns(standIn, "Stop in the second call", ending);
-            Assert.Equal(typed[2] + "\r" + finished, AssertDraft(draft, holds: new[] { typed[2], answers[2] }, not: new[] { answers[3] }));
+            Assert.Equal(typed[2] + "\n" + finished, AssertDraft(draft, holds: new[] { typed[2], answers[2] }, not: new[] { answers[3] }));
 
             // 3. "Draft new email": what stood in the draft goes into neither call, what was typed after the press does.
             PressDraftNewEmailTwice(

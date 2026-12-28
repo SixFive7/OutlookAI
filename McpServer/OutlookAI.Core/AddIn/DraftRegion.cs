@@ -15,10 +15,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What Word answers for a stretch that is partly bold.</summary>
         internal const int Mixed = 9999999;
 
-        /// <summary>wdListNoNumbering, wdListBullet and wdListPictureBullet; every other is a number.</summary>
+        /// <summary>wdListNoNumbering, wdListBullet, wdListSimpleNumbering and wdListPictureBullet.</summary>
         private const int NoList = 0;
         private const int Bullets = 2;
+        private const int Numbers = 3;
         private const int PictureBullets = 6;
+
+        /// <summary>wdListNumberStyleBullet and wdListNumberStylePictureBullet; every other is a number.</summary>
+        private const int BulletStyle = 23;
+        private const int PictureBulletStyle = 249;
 
         private static readonly Regex LinkCode = new Regex(
             @"^\s*HYPERLINK\s+""(?<to>(?:https?://|mailto:)[^""\s]+)""(?:\s*\\l\s+""(?<place>[^""]*)"")?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
@@ -211,14 +216,48 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static (DraftListKind Kind, int Level, int Number) PlaceInList(object document, int position)
         {
-            (int kind, int level, int value) = InListFormat(document, position, position, format =>
+            return InListFormat(document, position, position, format =>
             {
                 int type = (int)format.ListType;
-                return type == NoList ? (NoList, 0, 0) : (type, (int)format.ListLevelNumber, (int)format.ListValue);
+                if (type == NoList)
+                {
+                    return (DraftListKind.None, 0, 0);
+                }
+
+                int level = (int)format.ListLevelNumber;
+                bool bulleted = type == Bullets || type == PictureBullets || (type != Numbers && HasABullet((object)format, level));
+                return (bulleted ? DraftListKind.Bulleted : DraftListKind.Numbered, Math.Max(0, level - 1), (int)format.ListValue);
             });
-            return kind == NoList
-                ? (DraftListKind.None, 0, 0)
-                : (kind == Bullets || kind == PictureBullets ? DraftListKind.Bulleted : DraftListKind.Numbered, Math.Max(0, level - 1), value);
+        }
+
+        /// <summary>
+        /// Whether the items of this level have a bullet. Word calls nearly every list one with levels (wdListOutlineNumbering),
+        /// also the plain bullets of a mail and the ones it makes itself, so only the level says it (measured 2026-12-28).
+        /// </summary>
+        private static bool HasABullet(object format, int level)
+        {
+            object? template = null;
+            object? levels = null;
+            object? own = null;
+            try
+            {
+                template = ((dynamic)format).ListTemplate;
+                if (template == null)
+                {
+                    return false;
+                }
+
+                levels = ((dynamic)template).ListLevels;
+                own = ((dynamic)levels!)[level];
+                int style = (int)((dynamic)own!).NumberStyle;
+                return style == BulletStyle || style == PictureBulletStyle;
+            }
+            finally
+            {
+                ComObjects.Release(own);
+                ComObjects.Release(levels);
+                ComObjects.Release(template);
+            }
         }
 
         private static T InListFormat<T>(object document, int start, int end, Func<dynamic, T> read)
@@ -251,7 +290,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The characters of a stretch without objects. A field - a link, most often - is one glyph that shows its result: its
-        /// text has a mark, its code, a mark, the result and a mark, and the code is nothing the AI should write in.
+        /// code is nothing the AI should write in. False when the text does not have one character for each position.
         /// </summary>
         private static bool ReadStretch(object document, int start, int end, List<Glyph> glyphs)
         {
@@ -261,85 +300,122 @@ namespace OutlookAI.Core.AddIn
             }
 
             string text = TextWithCodes(document, start, end);
-            if (text.Length != end - start)
+            if (text.IndexOf(FieldStart) < 0)
+            {
+                return AddCharacters(text, start, end, glyphs);
+            }
+
+            // Asked for the codes, Word leaves the results out of the text, so a field is read by its own two ranges.
+            int at = start;
+            foreach ((int from, string code, string result, int resultStart, int to) in FieldsIn(document, start, end))
+            {
+                if (to <= at)
+                {
+                    // It stands in the field before it.
+                    continue;
+                }
+
+                if (from < at || to > end || result.Length == 0 || result.Length != to - 1 - resultStart || result.IndexOfAny(NoWordOfALine) >= 0
+                    || !AddCharacters(TextWithCodes(document, at, from), at, from, glyphs))
+                {
+                    return false;
+                }
+
+                Match link = LinkCode.Match(code);
+                glyphs.Add(new Glyph
+                {
+                    Text = result,
+                    Start = from,
+                    End = to,
+                    Positions = Enumerable.Range(resultStart, result.Length).ToArray(),
+                    Link = !link.Success ? null
+                        : link.Groups["to"].Value + (link.Groups["place"].Success ? "#" + link.Groups["place"].Value : string.Empty),
+                });
+                at = to;
+            }
+
+            return AddCharacters(TextWithCodes(document, at, end), at, end, glyphs);
+        }
+
+        private const char FieldStart = '\u0013';
+
+        /// <summary>A field over more than one line, and one with another in what it shows.</summary>
+        private static readonly char[] NoWordOfALine = { '\r', '\v', '\a', FieldStart, '\u0014', '\u0015' };
+
+        private static bool AddCharacters(string text, int start, int end, List<Glyph> glyphs)
+        {
+            if (text.Length != end - start || text.IndexOf(FieldStart) >= 0)
             {
                 return false;
             }
 
             for (int i = 0; i < text.Length; i++)
             {
-                if (text[i] != '\u0013')
-                {
-                    bool mark = text[i] == '\r' || text[i] == '\v';
-                    glyphs.Add(new Glyph
-                    {
-                        Text = mark ? "\n" : text[i].ToString(),
-                        Start = start + i,
-                        End = start + i + 1,
-                        Positions = new[] { start + i },
-                        IsMark = mark,
-                        IsSoftBreak = text[i] == '\v',
-                    });
-                    continue;
-                }
-
-                int depth = 0;
-                bool inCode = true;
-                int from = i;
-                StringBuilder code = new StringBuilder();
-                StringBuilder result = new StringBuilder();
-                List<int> positions = new List<int>();
-                for (; i < text.Length; i++)
-                {
-                    if (text[i] == '\u0013')
-                    {
-                        depth++;
-                    }
-                    else if (text[i] == '\u0015' && --depth == 0)
-                    {
-                        break;
-                    }
-                    else if (text[i] == '\u0014' && depth == 1)
-                    {
-                        inCode = false;
-                    }
-                    else if (inCode)
-                    {
-                        _ = code.Append(text[i]);
-                    }
-                    else if (text[i] == '\r' || text[i] == '\v')
-                    {
-                        // A field over more than one paragraph is no word of a line.
-                        return false;
-                    }
-                    else if (text[i] != '\u0014' && text[i] != '\u0015')
-                    {
-                        _ = result.Append(text[i]);
-                        positions.Add(start + i);
-                    }
-                }
-
-                if (i == text.Length || result.Length == 0)
-                {
-                    return false;
-                }
-
-                Match link = LinkCode.Match(code.ToString());
+                bool mark = text[i] == '\r' || text[i] == '\v';
                 glyphs.Add(new Glyph
                 {
-                    Text = result.ToString(),
-                    Start = start + from,
+                    Text = mark ? "\n" : text[i].ToString(),
+                    Start = start + i,
                     End = start + i + 1,
-                    Positions = positions.ToArray(),
-                    Link = !link.Success ? null
-                        : link.Groups["to"].Value + (link.Groups["place"].Success ? "#" + link.Groups["place"].Value : string.Empty),
+                    Positions = new[] { start + i },
+                    IsMark = mark,
+                    IsSoftBreak = text[i] == '\v',
                 });
             }
 
             return true;
         }
 
-        /// <summary>The text with the codes of its fields and what is hidden in it: one character for each position.</summary>
+        /// <summary>
+        /// The fields that start in <c>[start, end)</c>, first to last, each with its code, its result and where that starts.
+        /// The field itself has a mark before the code, one between the two and one at its end.
+        /// </summary>
+        private static List<(int From, string Code, string Result, int ResultStart, int To)> FieldsIn(object document, int start, int end)
+        {
+            List<(int, string, string, int, int)> found = new List<(int, string, string, int, int)>();
+            object? range = null;
+            object? fields = null;
+            try
+            {
+                range = ((dynamic)document).Range(start, end);
+                fields = ((dynamic)range!).Fields;
+                int count = (int)((dynamic)fields!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? field = null;
+                    object? code = null;
+                    object? result = null;
+                    try
+                    {
+                        field = ((dynamic)fields)[i];
+                        code = ((dynamic)field!).Code;
+                        result = ((dynamic)field).Result;
+                        int resultStart = (int)((dynamic)result!).Start;
+                        int resultEnd = (int)((dynamic)result).End;
+                        found.Add((
+                            (int)((dynamic)code!).Start - 1, (string?)((dynamic)code).Text ?? string.Empty,
+                            TextWithCodes(document, resultStart, resultEnd), resultStart, resultEnd + 1));
+                    }
+                    finally
+                    {
+                        ComObjects.Release(result);
+                        ComObjects.Release(code);
+                        ComObjects.Release(field);
+                    }
+                }
+            }
+            finally
+            {
+                ComObjects.Release(fields);
+                ComObjects.Release(range);
+            }
+
+            return found.OrderBy(f => f.Item1).ToList();
+        }
+
+        /// <summary>
+        /// The text with what is hidden in it, one character for each position; of a field its code, and not what it shows.
+        /// </summary>
         private static string TextWithCodes(object document, int start, int end)
         {
             dynamic doc = document;

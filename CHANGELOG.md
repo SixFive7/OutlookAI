@@ -3218,6 +3218,14 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A link with `&` in its address works in a mail an assistant drafts as HTML.**
+  HTML writes that sign as `&amp;`, and OutlookAI wrote it a second time: `?a=1&amp;b=2` in `body_html`
+  went into the mail as `?a=1&amp;amp;b=2`, and the page was asked for something called `amp;b`. A bare
+  `&` came through right. A font's name in quotes (`font-family: &quot;Aptos&quot;`) was cut off in the
+  same way. An attribute is now read for what it says and written once, and the checks that keep
+  `javascript:` out of a link and `url(` out of a style go by what it says too, so writing them in
+  character codes does not get past them. Seen in the saved mail of a live test on 2026-12-28.
+
 - 🐛 **A rewrite of a draft leaves its pictures, charts, Office objects and tables where they are.**
   Until now every AI action in the pane, and `update_draft` in the mail server, cleared the whole
   draft before writing the new text, and whatever you had pasted into it went along without a word.

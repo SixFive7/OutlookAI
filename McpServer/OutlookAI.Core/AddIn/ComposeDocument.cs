@@ -1208,8 +1208,12 @@ namespace OutlookAI.Core.AddIn
                 plan = DraftWritePlan.Create(objects, 0, regionEnd + 1, text ?? string.Empty, '\v', tail);
             }
 
-            // Back to front, so that a stretch not yet written keeps its place.
-            for (int i = plan.Gaps.Count - 1; i >= 0; i--)
+            // Back to front, so that a stretch not yet written keeps its place. A draft that ends with a table right at the
+            // quoted mail has no line below it, and gets none for a text that has nothing there.
+            DraftGap last = plan.Gaps[plan.Gaps.Count - 1];
+            bool nothingBelow = html == null && !hasBoundary && last.Start == last.End && last.Text == "\r"
+                && objects.Count > 0 && objects[objects.Count - 1].Kind == DraftObjectKind.Table;
+            for (int i = plan.Gaps.Count - (nothingBelow ? 2 : 1); i >= 0; i--)
             {
                 WriteGap(document, plan.Gaps[i]);
             }
@@ -1226,10 +1230,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts an empty paragraph above the first of <paramref name="objects"/>, a table nothing stands above, where a
-        /// position before the table would be in its first cell: splitting a table before its first row does that. False when
-        /// Word would not, and the text then goes below the table, which the write reports
-        /// (<see cref="DraftWritePlan.OutOfOrder"/>).
+        /// Puts an empty paragraph above the first of <paramref name="objects"/>, a table the region starts with, where a
+        /// position before the table would be in its first cell. Splitting a table before its first row does that at the top of
+        /// a mail, and nothing where a paragraph stands above the table: that one is ended a second time. False when Word
+        /// would not, and the text then goes below the table, which the write reports (<see cref="DraftWritePlan.OutOfOrder"/>).
         /// </summary>
         internal static bool MakeRoomAbove(object document, ref IReadOnlyList<DraftObject> objects)
         {
@@ -1241,10 +1245,17 @@ namespace OutlookAI.Core.AddIn
             object? parted = null;
             try
             {
-                range = ((dynamic)document).Range(at, objects[0].End);
-                tables = ((dynamic)range!).Tables;
-                table = ((dynamic)tables!)[1];
-                parted = ((dynamic)table!).Split(1);
+                if (at > 0 && IsParagraphMark(document, at - 1))
+                {
+                    InsertParagraphMark(document, at - 1);
+                }
+                else
+                {
+                    range = ((dynamic)document).Range(at, objects[0].End);
+                    tables = ((dynamic)range!).Tables;
+                    table = ((dynamic)tables!)[1];
+                    parted = ((dynamic)table!).Split(1);
+                }
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {

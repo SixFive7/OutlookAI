@@ -283,7 +283,7 @@ public sealed class LiveDraftEditTests
             string id = draft.EntryId;
             _ = Update(ref id, "the table named", remove: new[] { "table:1" });
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
-            Check(Cells(html, "Rent") == 0 && Regex.IsMatch(html, @"typed\s+since"), "the next call works on what the window showed");
+            Check(Cells(html, "Rent") == 0 && Shows(html, "typed since"), "the next call works on what the window showed: " + End(html));
         });
     }
 
@@ -325,8 +325,7 @@ public sealed class LiveDraftEditTests
             html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
             Check(fourth.ObjectsRemoved?.Count == 1 && Cells(html, "Person") == 0, "the named table goes");
 
-            // Word breaks its lines of HTML at any space.
-            Check(Regex.IsMatch(html, @"Third\s+body"), "and the text stays: " + OpenDraftDocument.Escaped(html[Math.Max(0, html.Length - 2500)..]));
+            Check(Shows(html, "Third body"), "and the text stays: " + End(html));
             Check(fourth.InlineImagesDropped == null && Kept(fourth, "[[picture:"), "and so does the picture");
 
             // No new body: the server's own table is part of the text that stays then.
@@ -394,6 +393,15 @@ public sealed class LiveDraftEditTests
 
     private int _depth;
 
+    /// <summary>
+    /// Whether the mail shows <paramref name="words"/>. Word breaks its lines of HTML at any space, and puts a tag of its own
+    /// around a word it takes for a misspelt one.
+    /// </summary>
+    private static bool Shows(string html, string words) =>
+        Regex.Replace(Regex.Replace(html, "<[^>]+>", string.Empty), @"\s+", " ").Contains(words, StringComparison.Ordinal);
+
+    private static string End(string html) => OpenDraftDocument.Escaped(html[Math.Max(0, html.Length - 2500)..]);
+
     private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false)
     {
         Assert.True(
@@ -412,27 +420,45 @@ public sealed class LiveDraftEditTests
             "no open window shows the draft");
     }
 
-    /// <summary>Presses Ctrl+Z in the draft's window, its text having the keyboard, and waits for <paramref name="before"/>.</summary>
+    /// <summary>
+    /// Presses Ctrl+Z in the draft's window, its text having the keyboard, and waits for <paramref name="before"/>. For a
+    /// while after an Office object went in, Outlook answers no undo, and the key does nothing at all then (2026-12-28, for
+    /// longer than 30 seconds on a busy machine): it is pressed again, as a person would, while the draft stands unchanged.
+    /// </summary>
     private void PressCtrlZ(DraftOutcome draft, string before, string after)
     {
         OpenDraftReading? open = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker);
         Assert.NotNull(open);
-        TestWin32.TakeForeground(open!.Window);
-        Thread.Sleep(500);
-        if (TestWin32.GetForegroundWindow() != open.Window || !TestInput.Press(ControlKey, ZKey))
+        string untouched = string.Empty;
+        In(draft, document => untouched = OpenDraftDocument.Whole(document));
+        string now = untouched;
+        int presses = 0;
+        for (int i = 0; i < 120 && now != before; i++)
         {
-            _wrong.Add("the draft's window did not get the keyboard, so Ctrl+Z was not pressed after " + after);
-            return;
-        }
+            if (i % 20 == 0)
+            {
+                if (now != untouched)
+                {
+                    break;
+                }
 
-        string now = string.Empty;
-        for (int i = 0; i < 20 && now != before; i++)
-        {
+                TestWin32.TakeForeground(open!.Window);
+                Thread.Sleep(500);
+                if (TestWin32.GetForegroundWindow() != open.Window || !TestInput.Press(ControlKey, ZKey))
+                {
+                    _wrong.Add("the draft's window did not get the keyboard, so Ctrl+Z was not pressed after " + after);
+                    return;
+                }
+
+                presses++;
+            }
+
             Thread.Sleep(500);
             In(draft, document => now = OpenDraftDocument.Whole(document));
         }
 
-        Say("Ctrl+Z after " + after + ": " + (now == before ? "everything is back" : "NOT everything is back: " + now));
+        Say(string.Create(CultureInfo.InvariantCulture, $"Ctrl+Z after {after}, pressed {presses} time(s): ")
+            + (now == before ? "everything is back" : "NOT everything is back: " + now));
         Check(now == before, "one Ctrl+Z brings the draft back after " + after);
         if (now != before)
         {

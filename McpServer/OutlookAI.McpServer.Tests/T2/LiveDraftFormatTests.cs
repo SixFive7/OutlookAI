@@ -361,7 +361,10 @@ public sealed class LiveDraftFormatTests
         string read = ComposeDocument.ReadDraftText(document);
         Say(what + " reads: " + OpenDraftDocument.Escaped(read));
         Say(Look(document));
-        Check(read == expected, what + " reads as\n" + expected + "\nnot as\n" + read);
+
+        // An empty line of a draft that came as HTML holds a hard space, and a new one gets what the draft's own have.
+        string shown = string.Join("\n", read.Split('\n').Select(l => l == "\u00A0" ? string.Empty : l)).TrimEnd('\n');
+        Check(shown == expected, what + " reads as\n" + expected + "\nnot as\n" + read);
     }
 
     /// <summary>What the AI is not shown, a word or paragraph a line: colours, fonts, spacing and indents.</summary>

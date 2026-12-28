@@ -897,36 +897,42 @@ namespace OutlookAI.Core.AddIn
                 ? _lineStarts[line]
                 : _draft.Chars.Where(c => c.Shown.IsMark && c.End <= _start).Select(c => c.End).DefaultIfEmpty(_draft.Start).Last();
 
-            /// <summary>Word takes a bullet away when it is asked for one that is there, so it is asked only where there is none.</summary>
+            /// <summary>
+            /// Word takes a bullet away when it is asked for one that is there, so it is asked only where there is none. And asked
+            /// to make a bullet of one item of a numbered list, it makes the whole list bullets, so an item leaves its list first.
+            /// </summary>
             private bool SetKind(List<(int Position, DraftLine Wanted, int Line)> lines)
             {
                 bool any = false;
                 DraftListKind wanted = lines[0].Wanted.List;
                 for (int i = 0; i < lines.Count;)
                 {
-                    if (DraftRegion.PlaceInList(_document, lines[i].Position).Kind == wanted)
+                    int end = i;
+                    bool ofAnother = false;
+                    while (end < lines.Count && DraftRegion.PlaceInList(_document, lines[end].Position).Kind is DraftListKind kind && kind != wanted)
+                    {
+                        ofAnother |= kind != DraftListKind.None;
+                        end++;
+                    }
+
+                    if (end == i)
                     {
                         i++;
                         continue;
                     }
 
-                    int end = i + 1;
-                    while (end < lines.Count && DraftRegion.PlaceInList(_document, lines[end].Position).Kind != wanted)
-                    {
-                        end++;
-                    }
-
                     OnList(lines[i].Position, lines[end - 1].Position + 1, format =>
                     {
-                        if (wanted == DraftListKind.None)
+                        if (ofAnother)
                         {
                             format.RemoveNumbers();
                         }
-                        else if (wanted == DraftListKind.Bulleted)
+
+                        if (wanted == DraftListKind.Bulleted)
                         {
                             format.ApplyBulletDefault(WordTenListBehaviour);
                         }
-                        else
+                        else if (wanted == DraftListKind.Numbered)
                         {
                             format.ApplyNumberDefault(WordTenListBehaviour);
                         }

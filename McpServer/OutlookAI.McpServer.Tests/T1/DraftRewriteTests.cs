@@ -42,15 +42,20 @@ public sealed class DraftRewriteTests
         Assert.Equal("Up\n[[table:1 holding: a]]", ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Up|{T a}|", "Name|")));
     }
 
-    /// <summary>What Word answers for a list and other paragraphs together was never measured, so no reading depends on it.</summary>
+    /// <summary>
+    /// No reading depends on what Word answers for a list and other paragraphs together, and a list is read by its own level
+    /// or by its type, whichever of the two says what it is.
+    /// </summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    [InlineData(5)]
-    public void TheListsOfADraft_AreRead_WhateverWordSaysOfAllItsParagraphsTogether(int listType)
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void TheListsOfADraft_AreRead_WhateverWordSaysOfAllItsParagraphsTogether(int listType, bool sayTheirKind)
     {
         FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
         document.MixedListType = listType;
+        document.ListsSayTheirKind = sayTheirKind;
 
         Assert.Equal(ListedAsRead, ComposeDocument.ReadDraftText(document));
     }
@@ -65,6 +70,9 @@ public sealed class DraftRewriteTests
     [InlineData("{o1}milk|{o1}eggs|Bye|", "Milk and eggs.\nBye", "Milk and eggs.\nBye\nName\n\n")]
     [InlineData("{o1}milk|{o1}eggs|", "1. milk\n2. eggs", "n1 milk\nn1 eggs\nName\n\n")]
     [InlineData("{n1}a|{n1}c|Bye|", "1. a\n2. b\n3. c\nBye", "n1 a\nn1 b\nn1 c\nBye\nName\n\n")]
+    [InlineData("{n1}a|{n1}b|{n1}c|Bye|", "- a\n1. b\n2. c\nBye", "o1 a\nn1 b\nn1 c\nBye\nName\n\n")]
+    [InlineData("{n1}a|{n1}b|{n1}c|Bye|", "a\n\n1. b\n2. c\nBye", "a\n\nn1 b\nn1 c\nBye\nName\n\n")]
+    [InlineData("{o1}a|{o2}b|{o1}c|Bye|", "- a\n    1. b\n- c\nBye", "o1 a\nn2 b\no1 c\nBye\nName\n\n")]
     [InlineData("{o1}only one|Bye|", "- only this one\nBye", "o1 only this one\nBye\nName\n\n")]
     [InlineData("- typed|- too|", "- typed\n- by hand\n- too", "- typed\n- by hand\n- too\nName\n\n")]
     [InlineData("Milk, eggs|- Anna|", "- milk\n- eggs\n\\- Anna", "o1 milk\no1 eggs\n- Anna\nName\n\n")]
