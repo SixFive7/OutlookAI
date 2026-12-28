@@ -39,6 +39,8 @@ internal sealed class SearchWorld
 
     private readonly List<Mailbox> _mailboxes = new();
     private readonly List<Mailbox> _onlyInTheIndex = new();
+    private readonly List<Mailbox> _imap = new();
+    private int _mode;
     private int _ids;
 
     /// <summary>
@@ -306,14 +308,33 @@ internal sealed class SearchWorld
         Mailbox account = Add(new Mailbox(
             new ComStoreDetail(address, storeEntryId, 0, true, filePath: @"C:\Data\" + address + ".ost", mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
         Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 0, 0, false);
-        Connection = new ComConnectionModes(
-            700, _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 700)).ToList());
+        Connect(700);
         return account;
     }
 
     /// <summary>The mapping signature of which the index makes this hash: one of four bytes is its own hash.</summary>
     internal static string SignatureOf(string hash) =>
         Convert.ToHexString(BitConverter.GetBytes(uint.Parse(hash, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)));
+
+    /// <summary>The mailbox of an IMAP account. Outlook says of its store what it says of a data file, and only the account's type tells them apart.</summary>
+    internal Mailbox Imap(string address)
+    {
+        Mailbox mailbox = DataFile(address);
+        _imap.Add(mailbox);
+        Connect(_mode);
+        return mailbox;
+    }
+
+    /// <summary>Outlook says this of its connection (OlExchangeConnectionMode) for every Exchange account there is now.</summary>
+    internal void Connect(int mode)
+    {
+        _mode = mode;
+        Connection = new ComConnectionModes(
+            mode,
+            _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, mode))
+                .Concat(_imap.Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 0, accountType: 1)))
+                .ToList());
+    }
 
     /// <summary>A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account.</summary>
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)

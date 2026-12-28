@@ -49,6 +49,9 @@ namespace OutlookAI.Core.Services
         /// <summary>The scoped folder's entry id (hex) - set by the search from <see cref="FolderId"/>; what the sweep opens.</summary>
         internal string? ScopeFolderEntryId { get; set; }
 
+        /// <summary>What says that a later call is the same search - set by search and thread.</summary>
+        internal string? HeldBackAs { get; set; }
+
         /// <summary>True when Outlook reports another folder with the scoped folder's names path - set by the search.</summary>
         internal bool ScopeFolderPathShared { get; set; }
 
@@ -370,6 +373,12 @@ namespace OutlookAI.Core.Services
     /// <summary>Search outcome (search tool payload).</summary>
     public sealed class SearchOutcome
     {
+        /// <summary>
+        /// Of which mailboxes mail can be on the server alone, so that it was not searched, in a sentence for the user; null when there are none. It
+        /// stands first, so that nobody reads the hits without it.
+        /// </summary>
+        public string? NotOnThisPc { get; set; }
+
         /// <summary>Merged hits, newest first.</summary>
         public IReadOnlyList<HitSummary> Hits { get; set; } = Array.Empty<HitSummary>();
 
@@ -605,6 +614,9 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class ThreadOutcome
     {
+        /// <summary>See <see cref="SearchOutcome.NotOnThisPc"/>.</summary>
+        public string? NotOnThisPc { get; set; }
+
         /// <summary>Conversation id the thread was resolved for.</summary>
         public string? ConversationId { get; set; }
 
