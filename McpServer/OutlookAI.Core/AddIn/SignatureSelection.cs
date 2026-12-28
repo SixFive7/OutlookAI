@@ -238,14 +238,15 @@ namespace OutlookAI.Core.AddIn
                     SignatureInfo? signature = environment.FindSignature(request.Name);
                     if (signature?.PreferredFilePath == null)
                     {
-                        return Refuse(request, "signature '" + request.Name + "' was not found" + UsableList(environment, sendingAccount), profile);
+                        return Refuse(request, NotFound(request, environment, Usable(environment, sendingAccount), sendingAccount), profile);
                     }
 
                     string? otherAccount = OwnerIfNotUsable(environment, signature, sendingAccount);
                     if (otherAccount != null)
                     {
                         return Refuse(request, "signature '" + signature.Name + "' is a roaming signature of " + otherAccount
-                            + ", and Outlook offers it only to that account" + UsableList(environment, sendingAccount), profile);
+                            + ", and Outlook offers it only to that account"
+                            + ListOf(environment, Usable(environment, sendingAccount), sendingAccount), profile);
                     }
 
                     (string? suggestion, string? why) = Suggest(effective, signature.Name);
@@ -310,7 +311,12 @@ namespace OutlookAI.Core.AddIn
             SignatureDecision decision = Decide(environment, request, account, replyOrForward, null);
             if (decision.Refusal != null)
             {
-                throw new SignatureRefusedException("signature_not_usable", decision.Refusal);
+                // An unknown name with the account unknown too: "no account" would leave out every roaming signature,
+                // the draft's own account's included, so the list names each with the account it belongs to.
+                bool listAll = request.Kind == SignatureRequestKind.Named && named == null && account == null
+                    && !environment.Policy.SignaturesDisabled;
+                throw new SignatureRefusedException(
+                    "signature_not_usable", listAll ? NotFound(request, environment, environment.Signatures, null) : decision.Refusal);
             }
 
             return named;
@@ -330,7 +336,7 @@ namespace OutlookAI.Core.AddIn
 
             List<SignatureInfo> usable = environment.Policy.SignaturesDisabled
                 ? new List<SignatureInfo>()
-                : environment.Signatures.Where(s => OwnerIfNotUsable(environment, s, sendingAccount) == null).ToList();
+                : Usable(environment, sendingAccount);
             return new SignatureCandidates(usable, environment.Policy.SignaturesDisabled);
         }
 
@@ -486,15 +492,23 @@ namespace OutlookAI.Core.AddIn
             return (effective.Name, effective.Reason);
         }
 
-        private static string UsableList(SignatureEnvironment environment, SignatureSendingAccount? account)
+        private static List<SignatureInfo> Usable(SignatureEnvironment environment, SignatureSendingAccount? account)
         {
-            List<string> usable = environment.Signatures
-                .Where(s => OwnerIfNotUsable(environment, s, account) == null)
-                .Select(s => s.Name)
-                .ToList();
-            return usable.Count > 0
+            return environment.Signatures.Where(s => OwnerIfNotUsable(environment, s, account) == null).ToList();
+        }
+
+        private static string NotFound(
+            SignatureRequest request, SignatureEnvironment environment, IReadOnlyList<SignatureInfo> signatures, SignatureSendingAccount? account)
+        {
+            return "signature '" + request.Name + "' was not found" + ListOf(environment, signatures, account);
+        }
+
+        private static string ListOf(
+            SignatureEnvironment environment, IReadOnlyList<SignatureInfo> signatures, SignatureSendingAccount? account)
+        {
+            return signatures.Count > 0
                 ? ". Signatures " + (account?.SmtpAddress != null ? account.SmtpAddress + " can use" : "available") + ": "
-                    + string.Join(", ", usable) + " - or \"none\". See list_signatures."
+                    + string.Join(", ", signatures.Select(s => s.Name)) + " - or \"none\". See list_signatures."
                 : " - no signatures are installed in " + environment.Folder.Path + " (see list_signatures).";
         }
 

@@ -322,7 +322,8 @@ published under the MIT License and stay under it.
   tool descriptions and the server's instructions spell all of this out.
   A signature Outlook keeps in an account's mailbox goes into that account's drafts, by its name,
   and a draft of any other account refuses it and lists the ones it can use. That is checked once
-  Outlook has said whose draft it is, and before anything is saved.
+  Outlook has said whose draft it is, and before anything is saved. A name that no signature has is
+  refused before Outlook is asked, with a list of them all, those kept in a mailbox included.
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
