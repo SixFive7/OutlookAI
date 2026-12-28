@@ -63,12 +63,18 @@ namespace OutlookAI.Core.Services
             internal List<ComMailBrief> Doubtful { get; } = new List<ComMailBrief>();
 
             /// <summary>
+            /// Those with an attachment in which a word that was asked for may stand: of what else was asked for nothing rules them out.
+            /// Outlook reads no text of an attachment. Empty for a search that is about no such text.
+            /// </summary>
+            internal List<ComMailBrief> WithAttachments { get; } = new List<ComMailBrief>();
+
+            /// <summary>
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
             /// </summary>
             internal void LeaveOut(HashSet<string> syncIssues)
             {
-                foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, Seen })
+                foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, WithAttachments, Seen })
                 {
                     mails.RemoveAll(m => m.FolderEntryId != null && syncIssues.Contains(m.FolderEntryId));
                 }
@@ -126,7 +132,7 @@ namespace OutlookAI.Core.Services
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
 
-            /// <summary>How many mails with attachments were read from Outlook alone, which reads no attachment's text.</summary>
+            /// <summary>How many of <see cref="NewMailCheck.WithAttachments"/> the index has not read.</summary>
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
@@ -340,8 +346,8 @@ namespace OutlookAI.Core.Services
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
                 SyncIssues = SyncIssuesOf(asked),
-                NewMailWithAttachments = newMail?.Seen.Count(
-                    m => m.HasAttachments != false && !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
+                NewMailWithAttachments =
+                    newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
                     .Select(m => m.Compared.Mailbox)
                     .SelectMany(m => new[]
@@ -462,6 +468,8 @@ namespace OutlookAI.Core.Services
                     NewMailCheck sifted = newMail.Sift!(opened);
                     newMail.Doubtful.RemoveAll(m => ids.Contains(m.EntryId));
                     newMail.Doubtful.AddRange(sifted.Doubtful);
+                    newMail.WithAttachments.RemoveAll(m => ids.Contains(m.EntryId));
+                    newMail.WithAttachments.AddRange(sifted.WithAttachments);
                     newMail.Matching.AddRange(sifted.Matching);
                     left = left.Where(m => !ids.Contains(m.EntryId)).Concat(sifted.Doubtful).ToList();
                 }
@@ -507,7 +515,7 @@ namespace OutlookAI.Core.Services
             }
 
             var folders = new HashSet<string?>(
-                newMail.Doubtful.Concat(newMail.Seen.Where(m => m.HasAttachments != false)).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
+                newMail.Doubtful.Concat(newMail.WithAttachments).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
                 StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> inFolder in newMail.Seen
                 .Where(m => m.ReceivedTime != null && folders.Contains(m.FolderEntryId))

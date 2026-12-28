@@ -1,5 +1,6 @@
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
@@ -1388,11 +1389,55 @@ public sealed class SearchAnswerOrRefusalTests
         using MailService service = world.Service();
 
         Assert.Equal(
-            "The text inside the attachments of 1 mail that came in just now was not searched. Windows Search has it in about 20 seconds.",
+            "The text inside the attachments of 1 mail that came in or changed just now was not searched. Windows Search has it in about 20 seconds.",
             Assert.Single(service.Search(Request()).Advice!));
 
-        // A search without words is not about any text.
+        // A search without words is not about any text, and one of subjects not about this one.
         Assert.Null(service.Search(new SearchRequest { AfterUtc = Noon.AddDays(-1) }).Advice);
+        Assert.Null(service.Search(new SearchRequest { Query = Word, SearchIn = SearchIn.SubjectOnly }).Advice);
+    }
+
+    [Fact]
+    public void AMailThatSomethingElseAskedForRulesOut_IsNotCountedAmongThoseWhoseAttachmentWasNotSearched()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a mail with a document", attachments: true);
+        using MailService service = world.Service();
+        foreach (SearchRequest request in new[]
+        {
+            new SearchRequest { From = "carol" }, new SearchRequest { To = "carol" }, new SearchRequest { AfterUtc = Noon.AddHours(1) },
+            new SearchRequest { BeforeUtc = Noon }, new SearchRequest { UnreadOnly = true }, new SearchRequest { HasAttachments = false },
+        })
+        {
+            request.Query = Word;
+            Assert.Null(service.Search(request).Advice);
+        }
+
+        Assert.Single(service.Search(new SearchRequest { Query = Word, From = "bob", AfterUtc = Noon, HasAttachments = true }).Advice!);
+    }
+
+    [Fact]
+    public void AnAttachmentOfADraft_IsSaidNotToHaveBeenSearched_OnlyWhereTheDraftChangedSinceTheIndexReadIt()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-20), attachments: true);
+        world.Index(drafts, offer);
+        using MailService service = world.Service();
+        Assert.Null(service.Search(Request()).Advice);
+
+        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon };
+        Assert.StartsWith(
+            "The text inside the attachments of 1 mail that came in or changed just now was not searched.",
+            Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+
+        // To whom it is, Drafts shows by name alone. It is opened for that, and is to somebody else.
+        static ComSearchFields ToDave(bool known) => new(
+            null, null, new[] { "Dave" }, known ? new[] { "dave@example.com" } : null, null, senderAddressesKnown: true, recipientsComplete: true,
+            recipientAddressesKnown: known, attachmentsComplete: known, othersComplete: true);
+        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon, Fields = ToDave(known: false), WholeFields = ToDave(known: true) };
+        Assert.Null(service.Search(new SearchRequest { Query = Word, To = "erin@example.com" }).Advice);
+        Assert.Equal(new[] { "An offer" }, world.Opened);
     }
 
     [Fact]
@@ -1403,7 +1448,7 @@ public sealed class SearchAnswerOrRefusalTests
         Mail gone = world.Leftover(inbox, "a mail that was deleted just now", Noon.AddDays(-3));
         Mail document = world.Put(inbox, "a mail with a document", attachments: true);
         using MailService service = world.Service();
-        Assert.StartsWith("The text inside the attachments of 1 mail that came in just now", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        Assert.StartsWith("The text inside the attachments of 1 mail that came in or changed just now", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
 
         Mail alsoGone = world.Leftover(inbox, "another that was deleted", Noon.AddDays(-4));
         Mail cut = world.Put(inbox, "a very long newsletter", cut: true);

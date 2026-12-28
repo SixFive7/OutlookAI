@@ -709,10 +709,9 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(proven.AsTheyWere);
-            int attachmentsNotRead = words != null && request.SearchIn != SearchIn.SubjectOnly ? proven.NewMailWithAttachments : 0;
-            if (attachmentsNotRead > 0)
+            if (proven.NewMailWithAttachments > 0)
             {
-                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(attachmentsNotRead));
+                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments));
             }
 
             SortForOrder(summaries, request.OrderBySizeDescending);
@@ -1291,6 +1290,12 @@ namespace OutlookAI.Core.Services
                 if (isAsked != false)
                 {
                     (isAsked == true ? check.Matching : check.Doubtful).Add(item);
+                }
+
+                if (words != null && request.SearchIn != SearchIn.SubjectOnly && item.HasAttachments != false
+                    && IsAsked(item, request, null, sender, recipient) != false)
+                {
+                    check.WithAttachments.Add(item);
                 }
             }
         }

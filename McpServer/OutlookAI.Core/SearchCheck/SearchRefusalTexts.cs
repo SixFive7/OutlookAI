@@ -220,10 +220,10 @@ namespace OutlookAI.Core.SearchCheck
             return Quote(mailbox) + " can be searched again and is included from now on.";
         }
 
-        /// <summary>What an answer says when new mail with attachments was read from Outlook and not from the index.</summary>
+        /// <summary>What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are.</summary>
         internal static string AttachmentTextNotSearched(int mails)
         {
-            return "The text inside the attachments of " + Count(mails, "mail") + " that came in just now was not searched. Windows Search has "
+            return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search has "
                 + (mails == 1 ? "it" : "them") + " in about " + Seconds(SoonSeconds) + ".";
         }
 
