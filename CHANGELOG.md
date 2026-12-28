@@ -1709,7 +1709,10 @@ published under the MIT License and stay under it.
   because installing it for the whole machine needed an administrator's answer. The installer stays
   under the updater's 50 MB limit, since the runtime is never inside it. On a machine without
   internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer is used instead,
-  checked the same way. The server looks for its own copy first and then for a .NET 11 installed
+  checked the same way. A download that goes two minutes without a byte is given up, and one that
+  takes longer than 20 minutes too: until 2026-12-28 neither limit held once bytes had begun to
+  arrive, because the .NET Framework, which the helper runs on, does not end a read under way, and
+  setup then waited for ever while the add-in started nothing. The server looks for its own copy first and then for a .NET 11 installed
   for the whole machine, and uninstalling removes its copy. If setup could not put the runtime in
   place, OutlookAI Settings says so and what to do. On a test machine whose only .NET is 10, a fresh
   install and a silent update from v3.1.0.325 each left a mail server that answered on its own
