@@ -125,11 +125,13 @@ public sealed class NewMailFieldsTests
             Assert.True(FreshMerge.MatchesRecipient(bounce, SearchWords.Parse(to, "to")), to);
         }
 
-        // Another name is no match. Another address may be the one behind the first name, which Outlook does not give.
-        Assert.False(MayMatch(bounce, to: "erin"));
-        Assert.True(MayMatch(bounce, to: "erin@example.com"));
-        Assert.True(MayMatch(bounce, to: "example.org"));
-        Assert.False(FreshMerge.MatchesRecipient(bounce, SearchWords.Parse("erin@example.com", "to")));
+        // Of Alice there is the name alone, and any other word may stand in the address behind it.
+        foreach (string to in new[] { "erin", "erin@example.com", "example.org" })
+        {
+            Assert.True(MayMatch(bounce, to: to), to);
+            Assert.True(MayMatch(bounce, query: to), to);
+            Assert.False(FreshMerge.MatchesRecipient(bounce, SearchWords.Parse(to, "to")), to);
+        }
     }
 
     [Fact]
@@ -168,7 +170,8 @@ public sealed class NewMailFieldsTests
         ComSearchFields fields = Read(new FakeNewMail { Recipients = FakeOutlookList.Of(outside, unknown) });
         Assert.Equal(new[] { "dave@example.com" }, fields.RecipientAddresses);
         Assert.True(MayMatch(Mail(fields), to: "frank@example.com"));
-        Assert.False(MayMatch(Mail(fields), to: "frankfurt"));
+        Assert.True(MayMatch(Mail(fields), to: "erin"));
+        Assert.False(MayMatch(Mail(fields), from: "erin"));
 
         // Nobody was found yet for a name in a draft: it has no address, which is certain. One Outlook refuses to give is not.
         ComSearchFields draft = Read(new FakeNewMail { Recipients = FakeOutlookList.Of(outside, new FakeOutlookRecipient("Gina", null)) });
@@ -200,7 +203,8 @@ public sealed class NewMailFieldsTests
     // ------------------------------------------------------------------ what a search makes of it
 
     private static ComSearchFields Fields(bool recipients = true, bool attachments = true, bool others = true) => new(
-        new[] { "Bob" }, new[] { "bob@example.com" }, new[] { "Dave" }, new[] { "dave@example.com" }, null, recipients, recipientAddressesKnown: true, attachments, others);
+        new[] { "Bob" }, new[] { "bob@example.com" }, new[] { "Dave" }, new[] { "dave@example.com" }, null, senderAddressesKnown: true, recipients,
+        recipientAddressesKnown: true, attachments, others);
 
     [Fact]
     public void AWordTheMailDoesNotShow_IsInDoubt_OnlyWhereItCouldStandInWhatWasNotRead()
@@ -238,12 +242,31 @@ public sealed class NewMailFieldsTests
 
         // A sender known by name alone, as in Exchange where Outlook gives no SMTP address.
         ComSearchFields byName = new(
-            new[] { "Bob" }, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true);
+            new[] { "Bob" }, null, null, null, null, senderAddressesKnown: false, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
+            othersComplete: true);
         ComMailBrief inside = Mail(byName, senderAddress: "/o=Example/cn=bob");
-        Assert.True(MayMatch(inside, from: "bob@example.com"));
-        Assert.True(MayMatch(inside, query: "bob@example.com"));
-        Assert.False(MayMatch(inside, from: "erin"));
+        foreach (string asked in new[] { "bob@example.com", "erin" })
+        {
+            Assert.True(MayMatch(inside, from: asked), asked);
+            Assert.True(MayMatch(inside, query: asked), asked);
+            Assert.False(MayMatch(inside, to: asked), asked);
+            Assert.False(MayMatch(inside, query: asked, searchIn: SearchIn.SubjectOnly), asked);
+        }
+
         Assert.False(FreshMerge.MatchesSender(inside, SearchWords.Parse("cn=bob", "from")));
+    }
+
+    /// <summary>Sender is From once more on most mails, and often under another name: one address then stands for both.</summary>
+    [Fact]
+    public void ASender_IsKnownByAnAddress_BesideTheNameOrBesideTheSameNameOrAsTheName()
+    {
+        const string InExchange = "/o=Example/cn=bob";
+        Assert.True(Read(new FakeReport { PropertyAccessor = Having((From, "Bob"), (FromSmtp, "bob@example.com"), (Sender, "Bob")) }).SenderAddressesKnown);
+        Assert.True(Read(new FakeReport { PropertyAccessor = Having((From, "The shop"), (FromAddress, "shop@example.com"), (Sender, "shop@example.com")) }).SenderAddressesKnown);
+        Assert.True(Read(new FakeReport { PropertyAccessor = Having((From, "The shop"), (FromAddress, "shop@example.com"), (Sender, "Shop"), (SenderSmtp, "shop@example.com")) }).SenderAddressesKnown);
+        Assert.True(Read(new FakeReport()).SenderAddressesKnown); // Nobody.
+        Assert.False(Read(new FakeReport { PropertyAccessor = Having((From, "Bob"), (FromAddress, InExchange), (Sender, "Bob")) }).SenderAddressesKnown);
+        Assert.False(Read(new FakeReport { PropertyAccessor = Having((From, "Office Desk"), (FromSmtp, "desk@example.com"), (Sender, "Carol Baker")) }).SenderAddressesKnown);
     }
 
     [Fact]
@@ -270,17 +293,17 @@ public sealed class NewMailFieldsTests
     }
 
     /// <summary>
-    /// The table of Drafts shows names alone, so a draft is opened where an address is asked for. What it says itself is certain,
-    /// also of a name nobody was found for yet.
+    /// The table of Drafts shows names alone, so a draft is opened where a word may stand in an address. What it says itself is
+    /// certain, also of a name nobody was found for yet.
     /// </summary>
     [Theory]
     [InlineData("dave@example.com", 1)]
     [InlineData(null, 0)]
-    public void ADraftIsOpened_WhereAnAddressIsAskedFor(string? address, int hits)
+    public void ADraftIsOpened_WhereItsPeopleAreKnownByNameAlone(string? address, int hits)
     {
         static ComSearchFields To(string? address, bool known) => new(
             null, null, new[] { "Dave" }, address == null ? null : new[] { address }, null,
-            recipientsComplete: true, recipientAddressesKnown: known, attachmentsComplete: true, othersComplete: true);
+            senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: known, attachmentsComplete: true, othersComplete: true);
         SearchWorld world = OneDataFile(out Folder inbox);
         Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
         world.Put(drafts, "Offer", fields: To(null, known: false), wholeFields: To(address, known: true));
@@ -313,29 +336,5 @@ public sealed class NewMailFieldsTests
         SearchOutcome answer = service.Search(Request());
         Assert.Equal(new[] { "Offer" }, Subjects(answer));
         Assert.Equal(SearchRefusalTexts.SearchedAsTheyWere(1, "Drafts", "alice@example.com"), Assert.Single(answer.Advice!));
-    }
-
-    /// <summary>
-    /// A folder in which the check stopped because its time was up counts like one that reached its limit: from the oldest mail
-    /// it read on, and not from the moment it looked back to.
-    /// </summary>
-    [Fact]
-    public void AFolderStoppedInTime_CountsFromTheOldestMailThatWasRead()
-    {
-        string inbox = TestFolders.FolderEntryId("alice@example.com", "Inbox");
-        ComMailBrief Arrived(string id, DateTime receivedUtc) => new(
-            id, "alice@example.com", "store", "Inbox", "inbox", "Subject", null, null, DateTime.SpecifyKind(receivedUtc, DateTimeKind.Unspecified), null, null, null, null,
-            folderEntryId: inbox);
-        ComMailBrief[] items = { Arrived("A1", Noon), Arrived("A2", Noon.AddMinutes(-1)) };
-        NewMailRead Of(params string[] stopped) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, foldersStoppedInTime: stopped), _ => Noon.AddMinutes(-10), 200,
-            time => time.HasValue ? DateTime.SpecifyKind(time.Value, DateTimeKind.Utc) : null);
-
-        Assert.Equal(2, Of().CountSince(new[] { inbox }, Of().BorderUtc(new[] { inbox })!.Value));
-        Assert.True(Of().BorderUtc(new[] { inbox }) < Noon.AddMinutes(-9));
-
-        NewMailRead stopped = Of(inbox.ToLowerInvariant());
-        Assert.True(stopped.BorderUtc(new[] { inbox }) > Noon.AddMinutes(-1));
-        Assert.Equal(1, stopped.CountSince(new[] { inbox }, stopped.BorderUtc(new[] { inbox })!.Value));
     }
 }

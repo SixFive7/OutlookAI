@@ -87,7 +87,7 @@ namespace OutlookAI.Core.Com
                 int taken = 0;
                 while (!(bool)t.EndOfTable && taken < WholeFolderCap)
                 {
-                    if (taken > 0 && tally.IsTimeUp())
+                    if (taken > 0 && tally.CheckSweepDeadline())
                     {
                         return StopInTime(results, readBefore, sorted, folderEntryId, tally);
                     }
@@ -107,7 +107,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return (bool)t.EndOfTable ? SweepOutcome.Complete : SweepOutcome.ItemCapped;
+                return EndOfReading(table!, folderEntryId, tally);
             }
             catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
             {
@@ -155,22 +155,17 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    SweepTally budget = new SweepTally(ScopedSweepTimeBudgetMs);
+                    // Only for the size of the answer: so few drafts need no clock, though one to many people takes half a second.
+                    SweepTally tally = new SweepTally(timeBudgetMs: 0);
                     foreach (string id in here)
                     {
-                        if (drafts.Count > 0 && budget.IsTimeUp())
-                        {
-                            // The rest is not in the answer either: a draft to many people takes half a second.
-                            break;
-                        }
-
                         object? item = null;
                         try
                         {
                             item = ((dynamic)_namespace!).GetItemFromID(id, storeEntryId);
                             object draft = item!;
                             drafts.Add(SnapshotBrief(
-                                _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, budget, folderEntryId, folderPath,
+                                _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, tally, folderEntryId, folderPath,
                                 TryGetDateTime(() => (DateTime)((dynamic)draft).LastModificationTime)));
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -261,6 +256,7 @@ namespace OutlookAI.Core.Com
                     new ComSearchFields(
                         senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
                         recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
+                        AllHaveAnAddress((At(5) as string, At(6) as string, null), (At(11) as string, At(12) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
                     conversationId: IdText(Given(WaitingMailConversation)),
                     createdTime: WallClock(ComDateValue.FromTableValue(Given(WaitingMailMade)))));

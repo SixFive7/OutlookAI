@@ -718,7 +718,7 @@ public sealed class SearchCheckTests
         SearchCheckScope scope = new()
         {
             StoreEntryId = DataFileId(Mail),
-            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), MailService.SweepPerFolderCap, FromTwoHoursAhead),
+            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), FromTwoHoursAhead),
         };
         using MailService service = Service(TwoDataFiles(inbox: 8), index, new FakeWindowsSearch(Idle()));
 
@@ -747,11 +747,13 @@ public sealed class SearchCheckTests
     {
         string inbox = TestFolders.FolderEntryId(Mail, "Inbox"), sub = TestFolders.FolderEntryId(Mail, "Sub");
         DateTime from = Noon.AddMinutes(-10);
-        NewMailRead Read(int cap, bool sorted, params ComMailBrief[] items) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, itemCappedFoldersUnsorted: sorted ? null : new[] { Mail + "/Inbox" }), _ => from, cap, FromTwoHoursAhead);
+        NewMailRead ReadAll(params ComMailBrief[] items) => NewMailRead.Of(new ComSweepResult(items, 1, 0), _ => from, FromTwoHoursAhead);
+        NewMailRead ReadSome(bool sorted, params ComMailBrief[] items) => NewMailRead.Of(
+            new ComSweepResult(items, 1, 0, itemCappedFoldersUnsorted: sorted ? null : new[] { Mail + "/Inbox" }, foldersStoppedEarly: new[] { inbox.ToLowerInvariant() }),
+            _ => from, FromTwoHoursAhead);
 
         // From two seconds after the moment it looked back to: a mail of that very second can be on either side of it.
-        NewMailRead two = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));
+        NewMailRead two = ReadAll(Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));
         DateTime border = two.BorderUtc(new[] { inbox, sub })!.Value;
         Assert.Equal((from.AddSeconds(2), DateTimeKind.Utc), (border, border.Kind));
         Assert.Equal(2, two.CountSince(new[] { inbox }, border));
@@ -760,19 +762,19 @@ public sealed class SearchCheckTests
         Assert.Null(two.BorderUtc(new[] { sub, null }));
         Assert.Null(two.CountSince(new[] { sub }, border));
         Assert.Null(two.CountSince(new[] { inbox, sub }, border));
-        Assert.Null(Read(200, true).BorderUtc(new[] { inbox }));
+        Assert.Null(ReadAll().BorderUtc(new[] { inbox }));
 
         // Mails within a second of the border move it on, one after the other, and are then the index's to hold.
-        NewMailRead crowded = Read(200, true, Swept("Inbox", Noon), Swept("Inbox", from.AddSeconds(2)), Swept("Inbox", from.AddSeconds(4.5)));
+        NewMailRead crowded = ReadAll(Swept("Inbox", Noon), Swept("Inbox", from.AddSeconds(2)), Swept("Inbox", from.AddSeconds(4.5)));
         DateTime moved = crowded.BorderUtc(new[] { inbox })!.Value;
         Assert.Equal(from.AddSeconds(6), moved);
         Assert.Equal(1, crowded.CountSince(new[] { inbox }, moved));
 
-        // Stopped at its limit, newest first: whole only after the oldest it read. Unsorted: whole nowhere.
+        // Stopped before its last mail, at its limit or in time, newest first: whole only after the oldest it read. Unsorted: whole nowhere.
         ComMailBrief[] newest = { Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)) };
-        NewMailRead capped = Read(2, true, newest);
+        NewMailRead capped = ReadSome(true, newest);
         Assert.Equal(1, capped.CountSince(new[] { inbox }, capped.BorderUtc(new[] { inbox })!.Value));
-        Assert.Null(Read(2, false, newest).BorderUtc(new[] { inbox }));
+        Assert.Null(ReadSome(false, newest).BorderUtc(new[] { inbox }));
     }
 
     private sealed class FailingIndex : IIndexClient

@@ -753,18 +753,20 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComSearchFields
     {
-        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the four has a default.</summary>
+        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the five has a default.</summary>
         public ComSearchFields(
             IReadOnlyList<string>? senderNames,
             IReadOnlyList<string>? senderAddresses,
             IReadOnlyList<string>? recipientNames,
             IReadOnlyList<string>? recipientAddresses,
             IReadOnlyList<string>? others,
+            bool senderAddressesKnown,
             bool recipientsComplete,
             bool recipientAddressesKnown,
             bool attachmentsComplete,
             bool othersComplete)
         {
+            SenderAddressesKnown = senderAddressesKnown;
             RecipientsComplete = recipientsComplete;
             RecipientAddressesKnown = recipientAddressesKnown;
             AttachmentsComplete = attachmentsComplete;
@@ -790,6 +792,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
         public IReadOnlyList<string> Others { get; }
+
+        /// <summary>
+        /// Whether everybody in <see cref="SenderNames"/> has an address in <see cref="SenderAddresses"/>: of somebody in Exchange
+        /// Outlook can give the name alone.
+        /// </summary>
+        public bool SenderAddressesKnown { get; }
 
         /// <summary>Whether these are all the names in To, Cc and Bcc.</summary>
         public bool RecipientsComplete { get; }
@@ -1823,76 +1831,6 @@ namespace OutlookAI.Core.Com
         public string? ToFolderEntryId { get; }
     }
 
-    /// <summary>
-    /// One store's share of a sweep's folder counters.
-    /// <para>
-    /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not. A folder that would not read refuses the search it belongs to, so each
-    /// store's share has to be its own. A store is found here by its entry id: two can carry one name.
-    /// </para>
-    /// </summary>
-    public sealed class ComStoreSweepCounters
-    {
-        /// <summary>Creates one store's counters.</summary>
-        public ComStoreSweepCounters(
-            string storeDisplayName,
-            int foldersSwept,
-            int foldersSkipped,
-            int foldersFailed,
-            int foldersAbsent,
-            int rowsUnreadable = 0,
-            string? storeEntryId = null,
-            IReadOnlyList<string>? sweptFolders = null,
-            IReadOnlyList<string>? itemCappedFolders = null,
-            IReadOnlyList<string>? itemCappedFoldersUnsorted = null)
-        {
-            StoreEntryId = storeEntryId;
-            SweptFolders = sweptFolders ?? Array.Empty<string>();
-            ItemCappedFolders = itemCappedFolders ?? Array.Empty<string>();
-            ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
-            StoreDisplayName = storeDisplayName;
-            FoldersSwept = foldersSwept;
-            FoldersSkipped = foldersSkipped;
-            FoldersFailed = foldersFailed;
-            FoldersAbsent = foldersAbsent;
-            RowsUnreadable = rowsUnreadable;
-        }
-
-        /// <summary>The name of the store these counters belong to.</summary>
-        public string StoreDisplayName { get; }
-
-        /// <summary>That store's entry id; empty when it did not read, and then the store answers no store-scoped search.</summary>
-        public string? StoreEntryId { get; }
-
-        /// <summary>This store's part of <see cref="ComSweepResult.SweptFolders"/>.</summary>
-        public IReadOnlyList<string> SweptFolders { get; }
-
-        /// <summary>This store's part of <see cref="ComSweepResult.ItemCappedFolders"/>.</summary>
-        public IReadOnlyList<string> ItemCappedFolders { get; }
-
-        /// <summary>This store's part of <see cref="ComSweepResult.ItemCappedFoldersUnsorted"/>.</summary>
-        public IReadOnlyList<string> ItemCappedFoldersUnsorted { get; }
-
-        /// <summary>Folders of this store that were swept.</summary>
-        public int FoldersSwept { get; }
-
-        /// <summary>Folders of this store that could not be resolved or enumerated.</summary>
-        public int FoldersSkipped { get; }
-
-        /// <summary>Folders of this store whose item enumeration failed.</summary>
-        public int FoldersFailed { get; }
-
-        /// <summary>Default folders this store does not have at all.</summary>
-        public int FoldersAbsent { get; }
-
-        /// <summary>
-        /// Rows in this store's swept folders that could not be turned into items. A hole
-        /// INSIDE a folder that was successfully enumerated, so no folder counter here can
-        /// express it (gap H1).
-        /// </summary>
-        public int RowsUnreadable { get; }
-    }
-
     /// <summary>Result of one gap sweep (COM-free data).</summary>
     public sealed class ComSweepResult
     {
@@ -1905,15 +1843,15 @@ namespace OutlookAI.Core.Com
             int foldersFailed = 0,
             IReadOnlyList<string>? itemCappedFolders = null,
             int foldersAbsent = 0,
-            IReadOnlyList<ComStoreSweepCounters>? perStore = null,
+            IReadOnlyList<string>? storesRead = null,
             int rowsUnreadable = 0,
             IReadOnlyList<string>? itemCappedFoldersUnsorted = null,
             int sortRefusedFolders = 0,
-            IReadOnlyList<string>? foldersStoppedInTime = null,
+            IReadOnlyList<string>? foldersStoppedEarly = null,
             IReadOnlyList<string>? foldersReadWhole = null)
         {
             FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
-            FoldersStoppedInTime = foldersStoppedInTime ?? Array.Empty<string>();
+            FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
             Items = items;
             FoldersSwept = foldersSwept;
@@ -1922,7 +1860,7 @@ namespace OutlookAI.Core.Com
             FoldersFailed = foldersFailed;
             ItemCappedFolders = itemCappedFolders ?? Array.Empty<string>();
             FoldersAbsent = foldersAbsent;
-            PerStore = perStore ?? Array.Empty<ComStoreSweepCounters>();
+            StoresRead = storesRead ?? Array.Empty<string>();
             RowsUnreadable = rowsUnreadable;
             ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
         }
@@ -1951,10 +1889,11 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> FoldersReadWhole { get; }
 
         /// <summary>
-        /// The folders whose reading stopped between two mails because the time was up, by entry id: read newest first, so
-        /// whole from the oldest of their <see cref="Items"/> on and not before it.
+        /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
+        /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it, except for one in
+        /// <see cref="ItemCappedFoldersUnsorted"/>.
         /// </summary>
-        public IReadOnlyList<string> FoldersStoppedInTime { get; }
+        public IReadOnlyList<string> FoldersStoppedEarly { get; }
 
         /// <summary>Items received/sent at or after the sweep start.</summary>
         public IReadOnlyList<ComMailBrief> Items { get; }
@@ -1987,17 +1926,10 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> SweptFolders { get; }
 
         /// <summary>
-        /// The same counters attributed per store, so a search scoped to one store can
-        /// report ITS coverage instead of the whole sweep's.
-        /// <para>
-        /// One entry per store the sweep actually visited; empty only when it visited none.
-        /// The scalar counters above stay whole-sweep totals - they are what an unscoped
-        /// search reports - and the two agree by construction except for a store whose very
-        /// DisplayName could not be read: those skips belong to no nameable store, so they
-        /// count in the total and in no entry here.
-        /// </para>
+        /// The mailboxes of which a folder was read, by entry id: one the check did not come to, or that opened none of its
+        /// folders, is not here. One whose id does not read stands here as an empty text.
         /// </summary>
-        public IReadOnlyList<ComStoreSweepCounters> PerStore { get; }
+        public IReadOnlyList<string> StoresRead { get; }
 
         /// <summary>
         /// Folders whose item enumeration FAILED through COM. Before soak fix 15 such a
@@ -2009,12 +1941,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Table rows the sweep could not turn into items, over the whole sweep: the row
         /// carried no usable EntryID column, or <c>GetItemFromID</c> refused to open it.
-        /// The per-store split is on <see cref="PerStore"/>.
         /// <para>
-        /// A row-level counter is the only thing that can report this. Such a row was
-        /// skipped AND did not count toward the per-folder cap, so a folder where every row
-        /// failed came back as a COMPLETE sweep with zero items and was counted in
-        /// <see cref="FoldersSwept"/> - full coverage, having produced nothing (gap H1).
+        /// A row-level counter is the only thing that can report this: a folder where every row
+        /// failed is counted in <see cref="FoldersSwept"/>, having produced nothing (gap H1).
         /// </para>
         /// </summary>
         public int RowsUnreadable { get; }

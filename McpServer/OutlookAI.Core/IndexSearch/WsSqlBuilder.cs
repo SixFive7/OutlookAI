@@ -28,11 +28,13 @@ namespace OutlookAI.Core.IndexSearch
     /// where Windows cuts the words asked for. Outlook sends that of its window's keyboard and misses mail by it; without
     /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. The system's language
     /// was the only one that found every mail (question 260,
-    /// <c>Docs/research/q260-search-truth/guest-q8-language-numbers.txt</c>: seven numbers over 188 conditions). A word
-    /// with a digit or a mark is asked once more without a number, because no measurement says that the system's language
-    /// cuts every number as the mail was cut; for a word of letters alone all seven gave one list.</item>
-    /// <item>The conditions are counted (<see cref="MaxDepth"/>, <see cref="MaxConditions"/>): past what Windows takes it
-    /// answers "Catastrophic failure", which tells nobody to search for fewer words.</item>
+    /// <c>Docs/research/q260-search-truth/guest-q8-language-numbers.txt</c>: seven numbers over 188 conditions). What
+    /// depends on the language is asked in more than one (<see cref="LanguagesOf"/>).</item>
+    /// <item>A word of letters outside quotes is asked with its other forms, <c>"invoices*" OR
+    /// FORMSOF(INFLECTIONAL,"invoices")</c>, in one CONTAINS: what Outlook's box asks with an English or a Dutch keyboard,
+    /// and how it finds a mail with <c>invoice</c>. <see cref="OtherForms"/> is the one place that asks so.</item>
+    /// <item>How deep the conditions lie is counted (<see cref="MaxDepth"/>): past what Windows takes it answers
+    /// "Catastrophic failure", which tells nobody to search for fewer words.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
     /// search shape emits NO Kind predicate under a mapi SCOPE (the namespace is the
     /// guard) and an enumerated kind list without one, because an attachment row carries
@@ -86,32 +88,15 @@ namespace OutlookAI.Core.IndexSearch
         public const int MaxTop = 5000;
 
         /// <summary>
-        /// Hard ceiling on <see cref="IndexQuery.FolderPathsAnyOf"/> literals in one
-        /// statement. MEASURED on this machine (read-only ADODB battery, 2026-07-27): a
-        /// folder-path OR-set of 95 literals executes, 100 fails outright with
-        /// "Catastrophic failure" (0x8000FFFF) - the provider has a hard restriction-count
-        /// limit, so an uncapped OR-set is a crash, not a slowdown. Cost is linear and
-        /// modest well below it (delegate store root + term, warm best-of-3: bare SCOPE
-        /// 43 ms, x10 53 ms, x20 59 ms, x40 71 ms, x80 101 ms), which is why callers cap
-        /// at a much lower value and WIDEN to the plain scope instead of truncating a set.
-        /// This constant is the builder's last-resort guard: exceeding it throws rather
-        /// than emitting a statement that would fail at execution time. <see cref="MaxDepth"/> says
-        /// what the provider really counts.
-        /// </summary>
-        public const int MaxFolderPaths = 64;
-
-        /// <summary>
         /// How deep the conditions of a statement may lie in one another. Windows reads <c>a AND b AND c</c> as
         /// <c>(a AND b) AND c</c>, so the first of a hundred conditions lies a hundred deep, and at a hundred it fails
         /// with 0x8000FFFF. That one limit explains every probe of the review of 2026-12-28 on a PC with 270,000 mails:
         /// with a scope 98 words ran and 99 failed; with four filters more 94 and 95; words with one mark in them 96 and
-        /// 97; one word of 97 pieces ran and one of 98 failed; 40 folder paths went with 30 words and not with 60. So 99
-        /// is what Windows takes, and the nine below it are room for a mistake in that reading.
+        /// 97; one word of 97 pieces ran and one of 98 failed; 40 folder paths went with 30 words and not with 60, and 95 of them
+        /// alone where 100 failed. So 99 is what Windows takes, and the nine below it are room for a mistake in that reading.
+        /// How many conditions there are side by side does not count: 96 words of three each ran.
         /// </summary>
         public const int MaxDepth = 90;
-
-        /// <summary>The most conditions one statement was seen to run with, in the same probes: 96 words of three each.</summary>
-        public const int MaxConditions = 288;
 
         /// <summary>The non-recursive folder column (see <see cref="IndexQuery.FolderPathsAnyOf"/>).</summary>
         private const string FolderPathColumn = "System.ItemFolderPathDisplay";
@@ -205,7 +190,7 @@ namespace OutlookAI.Core.IndexSearch
             Condition all = ConditionsOf(query, requireOrderKeyPresent);
             if (!Fits(all, requireOrderKeyPresent))
             {
-                throw new ArgumentException(TooManyWords);
+                throw new ArgumentException(TooMuchAsked);
             }
 
             if (query.Top < 1 || query.Top > MaxTop)
@@ -240,7 +225,7 @@ namespace OutlookAI.Core.IndexSearch
             return sql.ToString();
         }
 
-        /// <summary>Whether Windows takes a statement for <paramref name="query"/>, by <see cref="MaxDepth"/> and <see cref="MaxConditions"/>.</summary>
+        /// <summary>Whether Windows takes a statement for <paramref name="query"/>, by <see cref="MaxDepth"/>.</summary>
         public static bool Fits(IndexQuery query)
         {
             return Fits(ConditionsOf(query, requireOrderKeyPresent: false), withOrderKey: false);
@@ -249,8 +234,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>One more is counted for the order key, so that a statement that runs can also be asked again with it.</summary>
         private static bool Fits(Condition all, bool withOrderKey)
         {
-            int orderKey = withOrderKey ? 0 : 1;
-            return all.Depth + orderKey <= MaxDepth && all.Count + orderKey <= MaxConditions;
+            return all.Depth + (withOrderKey ? 0 : 1) <= MaxDepth;
         }
 
         /// <summary>Everything a statement asks of a row.</summary>
@@ -311,17 +295,20 @@ namespace OutlookAI.Core.IndexSearch
             if (query.Words != null)
             {
                 IReadOnlyList<string> columns = SearchedIn(query.SearchIn);
-                where.AddRange(query.Words.Words.Select(word => Ask(word, language, number => BuildWord(word, columns, number))));
+                where.AddRange(query.Words.Words.Select(word =>
+                    Ask(LanguagesOf(word, language, withForms: true), number => BuildWord(word, columns, number))));
             }
 
             if (query.Sender != null)
             {
-                where.AddRange(query.Sender.Words.Select(word => Ask(word, language, number => BuildPerson(word, SenderColumns, number))));
+                where.AddRange(query.Sender.Words.Select(word =>
+                    Ask(LanguagesOf(word, language, withForms: false), number => BuildPerson(word, SenderColumns, number))));
             }
 
             if (query.Recipient != null)
             {
-                where.AddRange(query.Recipient.Words.Select(word => Ask(word, language, number => BuildPerson(word, RecipientColumns, number))));
+                where.AddRange(query.Recipient.Words.Select(word =>
+                    Ask(LanguagesOf(word, language, withForms: false), number => BuildPerson(word, RecipientColumns, number))));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
@@ -568,7 +555,10 @@ namespace OutlookAI.Core.IndexSearch
             // folder holding only meeting requests or only attachment rows resolves just as
             // well as one holding mail. Filtering here would re-create the silent zero the
             // guard exists to prevent.
-            return "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + Condition.Of(where, " AND ").Sql;
+            Condition all = Condition.Of(where, " AND ");
+            return all.Depth <= MaxDepth
+                ? "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + all.Sql
+                : throw new ArgumentException(TooMuchAsked, nameof(folderPaths));
         }
 
         /// <summary>
@@ -599,16 +589,6 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         private static Condition BuildFolderPathPredicate(IReadOnlyList<string> folderPaths)
         {
-            if (folderPaths.Count > MaxFolderPaths)
-            {
-                throw new ArgumentException(
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        "At most {0} folder paths may be ORed in one statement (the provider fails outright near 100).",
-                        MaxFolderPaths),
-                    nameof(folderPaths));
-            }
-
             List<Condition> equalities = new List<Condition>(folderPaths.Count);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in folderPaths)
@@ -686,8 +666,8 @@ namespace OutlookAI.Core.IndexSearch
             }
         }
 
-        /// <summary>What a search with more conditions than Windows takes is told, whoever finds it out.</summary>
-        internal const string TooManyWords = "This search has more words than Windows Search takes in one question, query, from and to "
+        /// <summary>What a search is told that asks more than Windows takes: its words, as the callers let a list of folders give way to them.</summary>
+        internal const string TooMuchAsked = "This search has more words than Windows Search takes in one question, query, from and to "
             + "together, so it was not run. Search for fewer words: the rarest ones find the mail.";
 
         /// <summary>The number of the language the words are asked in; a query with words and without one is the caller's mistake.</summary>
@@ -699,12 +679,43 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// <paramref name="build"/>'s condition for <paramref name="word"/> in <paramref name="language"/>, and for a word
-        /// with a digit or a mark that one or the same without a language.
+        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's. Without a number, which
+        /// is the user's regional format, a word whose other forms are asked too - Dutch ones, on an English Windows - and one
+        /// with a digit or a mark, which each language cuts in its own way. The latter in English as well: that is what found every
+        /// mail on the one PC measured, and its system's language, so it is not known which of the two it was. That goes once
+        /// the measurement QL (<c>Docs/research/q260-search-truth/</c>) says what decides how a mail is cut.
         /// </summary>
-        private static Condition Ask(SearchWord word, int language, Func<int?, Condition> build)
+        private static IEnumerable<int?> LanguagesOf(SearchWord word, int language, bool withForms)
         {
-            return word.HoldsDigitOrMark ? Condition.Either(new[] { build(language), build(null) }) : build(language);
+            yield return language;
+            if (word.HoldsDigitOrMark || (withForms && word.Pieces.Any(piece => OtherForms(word, piece) != null)))
+            {
+                yield return null;
+            }
+
+            if (word.HoldsDigitOrMark && language != SearchLanguage.English)
+            {
+                yield return SearchLanguage.English;
+            }
+        }
+
+        /// <summary>
+        /// What asks for a mail with another form of <paramref name="piece"/> as well, as in the box, or null where there is none:
+        /// in quotes, and for a piece with a digit or an underscore. Only the index knows them: a mail read through Outlook is found
+        /// by the beginning of its words alone. This is the one place for it: null for every piece leaves <c>"piece*"</c>, asked in
+        /// the system's language alone, and a mail with only <c>invoice</c> is then not found by <c>invoices</c>.
+        /// </summary>
+        internal static string? OtherForms(SearchWord word, string piece)
+        {
+            return word.IsPhrase || piece.Any(SearchWord.IsDigitOrUnderscore)
+                ? null
+                : "FORMSOF(INFLECTIONAL,\"" + EscapeSqlLiteral(piece) + "\")";
+        }
+
+        /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
+        private static Condition Ask(IEnumerable<int?> languages, Func<int?, Condition> build)
+        {
+            return Condition.Either(languages.Select(build).ToList());
         }
 
         /// <summary>
@@ -713,14 +724,15 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         private static Condition BuildWord(SearchWord word, IReadOnlyList<string> columns, int? language)
         {
-            Condition pieces = Condition.Every(word.AllOf.Select(asked => Contains(columns, asked, language)).ToList());
+            Condition pieces = Condition.Every(word.AllOf.Select((asked, i) => Contains(columns, asked, language, OtherForms(word, word.Pieces[i]))).ToList());
             return word.OrInOnePiece == null ? pieces : Condition.Either(new[] { pieces, Contains(columns, word.OrInOnePiece, language) });
         }
 
         /// <summary>
         /// The condition that the people in <paramref name="columns"/> hold <paramref name="word"/>, as Outlook asks for its
         /// <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over names and
-        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
+        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>. A name has no other forms, for
+        /// Outlook neither.
         /// </summary>
         private static Condition BuildPerson(SearchWord word, IReadOnlyList<string> columns, int? language)
         {
@@ -739,35 +751,29 @@ namespace OutlookAI.Core.IndexSearch
             return Condition.Either(new[] { whole, Condition.Every(word.AllOf.Select(piece => Contains(names, piece, language)).ToList()) });
         }
 
-        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language)
+        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language, string? orForms = null)
         {
-            string value = ", '\"" + EscapeSqlLiteral(asked) + "\"'"
+            string value = ", '\"" + EscapeSqlLiteral(asked) + "\""
+                + (orForms == null ? string.Empty : " OR " + orForms) + "'"
                 + (language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture)) + ")";
-            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value)).ToList());
+
+            // An OR inside a CONTAINS is taken for one outside it: nothing measured says that Windows counts it less.
+            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value, orForms == null ? 1 : 2)).ToList());
         }
 
         /// <summary>
-        /// A condition of a statement, with how many single ones it holds and how deep they lie in one another: what
-        /// <see cref="MaxDepth"/> and <see cref="MaxConditions"/> are held against. A statement is put together from these
-        /// alone, so none goes uncounted.
+        /// A condition of a statement, with how deep the single ones in it lie in one another: what <see cref="MaxDepth"/> is
+        /// held against. A statement is put together from these alone, so none goes uncounted.
         /// </summary>
         private sealed class Condition
         {
-            internal Condition(string sql)
-                : this(sql, 1, 1)
-            {
-            }
-
-            private Condition(string sql, int count, int depth)
+            internal Condition(string sql, int depth = 1)
             {
                 Sql = sql;
-                Count = count;
                 Depth = depth;
             }
 
             internal string Sql { get; }
-
-            internal int Count { get; }
 
             internal int Depth { get; }
 
@@ -780,7 +786,7 @@ namespace OutlookAI.Core.IndexSearch
             private static Condition InBrackets(IReadOnlyList<Condition> conditions, string joint)
             {
                 Condition joined = Of(conditions, joint);
-                return conditions.Count == 1 ? joined : new Condition("(" + joined.Sql + ")", joined.Count, joined.Depth);
+                return conditions.Count == 1 ? joined : new Condition("(" + joined.Sql + ")", joined.Depth);
             }
 
             /// <summary>The conditions one after another, without brackets: Windows pairs the first two, then those with the third.</summary>
@@ -792,7 +798,7 @@ namespace OutlookAI.Core.IndexSearch
                     depth = 1 + Math.Max(depth, conditions[i].Depth);
                 }
 
-                return new Condition(string.Join(joint, conditions.Select(one => one.Sql)), conditions.Sum(one => one.Count), depth);
+                return new Condition(string.Join(joint, conditions.Select(one => one.Sql)), depth);
             }
         }
 

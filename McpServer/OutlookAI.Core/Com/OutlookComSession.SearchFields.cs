@@ -66,6 +66,7 @@ namespace OutlookAI.Core.Com
             List<string> senderAddresses = new List<string>();
             List<string> shownRecipients = new List<string>();
             List<string> others = new List<string>();
+            bool senderAddressesKnown = false;
             bool sendersAndOthersRead = false;
             bool shownRecipientsRead = false;
             deliveredUtc = null;
@@ -103,6 +104,8 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
+                    string? TextAt(int place) => values.GetValue(first + place) as string;
+                    senderAddressesKnown = AllHaveAnAddress((TextAt(0), TextAt(1), TextAt(2)), (TextAt(3), TextAt(4), TextAt(5)));
                     deliveredUtc = ComDateValue.FromTableValue(values.GetValue(first + values.Length - 1));
                 }
             }
@@ -138,10 +141,22 @@ namespace OutlookAI.Core.Com
             others.AddRange(attachments.Select(a => string.IsNullOrEmpty(a.FileName) ? a.DisplayName : a.FileName).OfType<string>().Where(name => name.Length > 0));
             return new ComSearchFields(
                 senderNames, senderAddresses, recipientNames, recipientAddresses, others,
+                senderAddressesKnown,
                 recipientsComplete: allOfThem && (shownRecipientsRead || people.Count > 0),
                 recipientAddressesKnown: addressesKnown,
                 attachmentsComplete: attachmentsRead && attachments.All(a => !string.IsNullOrEmpty(a.FileName) || a.DisplayName != null),
                 othersComplete: textsRead && sendersAndOthersRead);
+        }
+
+        /// <summary>
+        /// Whether each of these, From and Sender, has an SMTP address: beside the name, beside the same name of the other, or
+        /// the name itself is one. Pure.
+        /// </summary>
+        private static bool AllHaveAnAddress(params (string? Name, string? Address, string? SmtpAddress)[] senders)
+        {
+            List<string?> known = senders
+                .Where(s => MailRecipients.IsSmtpAddress(s.Address) || MailRecipients.IsSmtpAddress(s.SmtpAddress)).Select(s => s.Name).ToList();
+            return senders.All(s => string.IsNullOrEmpty(s.Name) || MailRecipients.IsSmtpAddress(s.Name) || known.Contains(s.Name, StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>The names in <c>PR_DISPLAY_TO</c> and its like.</summary>

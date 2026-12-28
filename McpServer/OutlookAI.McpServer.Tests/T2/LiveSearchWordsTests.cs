@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// marks, accents and numbers. Every query of the table is asked twice: of the mail as the freshness sweep reads it
 /// through Outlook, seconds after it arrived, and of the Windows index once that holds it. Both have to answer what the
 /// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with
-/// the index.
+/// the index. The one difference is another form of a word, which the index alone knows.
 /// <para>
 /// Writes: one self-mail on the hub, with the run's tag and marker, taken back by the tested helpers. Logging is this
 /// test's own words and counts only (S4).
@@ -30,7 +30,7 @@ public sealed class LiveSearchWordsTests
     private const string Body =
         "The robinwood club wrote to jane.walnut@example.com about a zebra-finch, code part_number, the caf\u00E9taria of Mr O'Brien, "
         + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40. "
-        + "\u26A0\uFE0F Gannet down in the Seestra\u00DFe, as annually reported, for 7.25 a piece.";
+        + "\u26A0\uFE0F Gannet down in the Seestra\u00DFe, as annually reported, for 7.25 a piece. One invoice, or een factuur.";
 
     // What the test gives the mail after it arrived; a self-mail has none of it.
     private const string Category = "heliotrope", ToDoTitle = "snowgoose errand", FromName = "Marigold Office";
@@ -38,7 +38,7 @@ public sealed class LiveSearchWordsTests
     private static readonly (string Query, bool Found)[] Table =
     {
         // Half a word, from its beginning; capitals and accents make no difference.
-        ("robinwood", true), ("robinw", true), ("ROBINWOOD", true), ("obinwood", false), ("robinwoods", false),
+        ("robinwood", true), ("robinw", true), ("ROBINWOOD", true), ("obinwood", false), ("robinwoodland", false),
         ("caf\u00E9taria", true), ("cafetaria", true), ("caf\u00E9t", true),
 
         // The file name, whole and in part; what is inside the file only the index knows, and is asked below.
@@ -127,6 +127,11 @@ public sealed class LiveSearchWordsTests
                 }
             }
 
+            foreach ((string held, string asked, int language) in new[] { ("invoice", "invoices", 1033), ("factuur", "facturen", 1043) })
+            {
+                AskForAnotherForm(item, subject, held, asked, language, problems);
+            }
+
             // Only the index opens the attachment.
             (int byContent, int contentRows) = InTheIndex("kingfisher", subject);
             _output.WriteLine($"a word inside the attachment: {byContent} mail(s) + {contentRows} attachment(s)");
@@ -142,7 +147,11 @@ public sealed class LiveSearchWordsTests
                 Filter(item, subject, "marigold", true, problems, from: true);
             }
 
-            foreach ((string text, bool expected) in new[] { (Hub, true), (Hub[..4], true), ("jane.walnut@example.com", false) })
+            string domain = Hub[(Hub.IndexOf('@', StringComparison.Ordinal) + 1)..];
+            foreach ((string text, bool expected) in new[]
+            {
+                (Hub, true), (Hub[..4], true), (domain, true), ("@" + domain, true), ("jane.walnut@example.com", false), ("walnut.example", false),
+            })
             {
                 Filter(item, subject, text, expected, problems, from: true);
                 Filter(item, subject, text, expected, problems, from: false);
@@ -199,14 +208,22 @@ public sealed class LiveSearchWordsTests
         string scope = LiveIndexScopes.Require(index, largest).StorePrefix;
         int most = 0;
         List<string> refusedByTheIndex = new();
-        foreach (int count in new[] { 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 })
+        foreach (int count in new[] { 1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96, 128 })
         {
             string words = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture)));
+
+            // Other forms of each word, and the widest there is: two filters whose every word has a mark.
+            string letters = string.Join(" ", Enumerable.Range(0, count).Select(i => "word" + (char)('a' + (i % 26)) + (char)('a' + (i / 26))));
+            string marked = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture) + ".example"));
             foreach ((string label, IndexQuery query) in new[]
             {
                 ("query", new IndexQuery { Scope = scope, Words = SearchWords.Parse(words, "query"), Top = 25 }),
                 ("from", new IndexQuery { Scope = scope, Sender = SearchWords.Parse(words, "from"), Top = 25 }),
                 ("subject", new IndexQuery { Scope = scope, Words = SearchWords.Parse(words, "query"), SearchIn = SearchIn.SubjectOnly, Top = 25 }),
+                ("query, all letters", new IndexQuery { Scope = scope, Words = SearchWords.Parse(letters, "query"), Top = 25 }),
+                ("from and as many in to, with marks",
+                    new IndexQuery { Scope = scope, Sender = SearchWords.Parse(marked, "from"), Recipient = SearchWords.Parse(marked, "to"), Top = 25 }),
+                ("query, as one of so many hundred letters", new IndexQuery { Scope = scope, Words = SearchWords.Parse(new string('q', count * 100), "query"), Top = 25 }),
             })
             {
                 Stopwatch clock = Stopwatch.StartNew();
@@ -261,6 +278,29 @@ public sealed class LiveSearchWordsTests
         // A mail that is not read whole holds up every search that does not find it, until the index has it.
         Assert.True(notRead == 0, $"{notRead} of {read} mail(s) were not read whole");
         Assert.True(perMail < 50, $"the body and the fields of one mail take {perMail:F1} ms");
+    }
+
+    /// <summary>
+    /// The index finds a mail by another form of a word it holds, in the language that has those forms, and through a search on a
+    /// PC of that language. A mail read through Outlook is not found by it.
+    /// </summary>
+    private void AskForAnotherForm(ComMailBrief item, string subject, string held, string asked, int language, List<string> problems)
+    {
+        SearchWords words = SearchWords.Parse(Marker + " " + asked, "query")!;
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        bool inIndex = index.Search(new IndexQuery { Scope = LiveIndexScopes.Require(index, Hub).StorePrefix, Words = words, WordLanguage = language, Top = 25 })
+            .Hits.Any(hit => hit.Subject == subject);
+        bool inOutlook = FreshMerge.MatchesWords(item, words, SearchIn.Everywhere);
+        bool onThisPc = InTheIndex(asked, subject).Mails > 0;
+        bool quoted = InTheIndex("\"" + asked + "\"", subject).Mails > 0;
+        bool ofThisPc = new[] { SearchLanguage.OfThisPc(), CultureInfo.CurrentCulture.LCID }.Any(number => (number & 0x3FF) == (language & 0x3FF));
+        string line = $"{asked} for {held}: index in language {language}={inIndex}, a search on this PC={onThisPc} (its language: {ofThisPc}), "
+            + $"in quotes={quoted}, outlook={inOutlook}";
+        _output.WriteLine(line);
+        if (!inIndex || inOutlook || quoted || (ofThisPc && !onThisPc))
+        {
+            problems.Add(line);
+        }
     }
 
     private void Filter(ComMailBrief item, string subject, string text, bool expected, List<string> problems, bool from)

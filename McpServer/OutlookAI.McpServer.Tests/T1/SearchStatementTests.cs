@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using static OutlookAI.McpServer.Tests.SearchWorld;
@@ -35,10 +37,10 @@ public sealed class SearchStatementTests
     {
         Empty index = new();
         new IndexSearchService(index, null, () => 1036).Search(Query("invoice"));
-        Assert.Contains("CONTAINS(#G0, '\"invoice*\"', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
+        Assert.Contains("CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
-    /// <summary>The system's language, and never 0 or no number: either would make Windows take another one.</summary>
+    /// <summary>The system's language, and never 0: that would make Windows take another one.</summary>
     [Fact]
     public void WithoutOne_AServiceAsksInTheLanguageOfThisPc()
     {
@@ -47,7 +49,7 @@ public sealed class SearchStatementTests
         Empty index = new();
         new IndexSearchService(index).Search(Query("invoice"));
         Assert.Contains(
-            "'\"invoice*\"', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+            "FORMSOF(INFLECTIONAL,\"invoice\")', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
             Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
@@ -59,6 +61,37 @@ public sealed class SearchStatementTests
         query.WordLanguage = 1043;
         new IndexSearchService(index, null, () => 1036).Search(query);
         Assert.Contains(", 1043)", Assert.Single(index.Asked), StringComparison.Ordinal);
+        Assert.DoesNotContain(", 1036)", index.Asked[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Windows takes a statement or refuses it whole. One it refuses - for the way the other forms of a word are asked, say -
+    /// makes no short answer: the search says so, and does not ask again for less.
+    /// </summary>
+    [Fact]
+    public void AStatementThatWindowsRefuses_IsNoAnswer_AndIsNotAskedAgainForLess()
+    {
+        Exception refusal = new COMException("One or more errors occurred during processing of command.", unchecked((int)0x80040E14));
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice", Noon.AddDays(-2));
+        world.Put(inbox, "invoice of this minute");
+        world.Before = (step, _) =>
+        {
+            if (step == "search")
+            {
+                throw refusal;
+            }
+        };
+        using MailService service = world.Service();
+
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal("notChecked", refused.Refusal.Reason);
+        Assert.Contains(refusal.Message, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(1, world.Times("search"));
+
+        // As the other way into the index gives a refusal that Windows calls an invalid argument.
+        refusal = new ArgumentException("Value does not fall within the expected range.");
+        Assert.Same(refusal, Assert.Throws<ArgumentException>(() => service.Search(Request())));
     }
 
     [Fact]

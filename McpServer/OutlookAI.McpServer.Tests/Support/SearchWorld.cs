@@ -604,10 +604,8 @@ internal sealed class SearchWorld
         return new ComSweepResult(
             read, folders.Count, 0, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             itemCappedFolders: cappedFolders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
-            perStore: folders.GroupBy(f => f.Mailbox).Select(g => new ComStoreSweepCounters(
-                g.Key.Name, g.Count(), 0, 0, 0, storeEntryId: g.Key.StoreEntryId, sweptFolders: g.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
-                itemCappedFolders: g.Where(cappedFolders.Contains).Select(f => f.Mailbox.Name + "/" + f.Path).ToList())).ToList(),
-            foldersReadWhole: readWhole);
+            storesRead: folders.Select(f => f.Mailbox.StoreEntryId).Distinct().ToList(),
+            foldersStoppedEarly: cappedFolders.Select(f => f.EntryId).ToList(), foldersReadWhole: readWhole);
     }
 
     /// <summary>When a mail that waits, or a draft, was begun: ten minutes before its last change.</summary>
@@ -618,7 +616,8 @@ internal sealed class SearchWorld
         DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
-            null, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true),
+            null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
+            othersComplete: true),
         conversationId: mail.Conversation,
         createdTime: madeUtc == null ? null : DateTime.SpecifyKind(madeUtc.Value.ToLocalTime(), DateTimeKind.Unspecified));
 

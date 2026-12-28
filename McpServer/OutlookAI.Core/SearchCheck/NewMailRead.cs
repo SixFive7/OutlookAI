@@ -27,12 +27,11 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Reads what a sweep handed back. <paramref name="sinceUtc"/> gives the moment the sweep looked back to in a
-        /// mailbox, by its entry id. A folder in which the sweep stopped at <paramref name="perFolderCap"/> mails or because its
-        /// time was up, newest first, was read whole from the oldest of those on; one Outlook would not sort was not, and is
-        /// left out.
+        /// mailbox, by its entry id. A folder in which the sweep stopped before the last mail, at its limit or because its time was
+        /// up, was read newest first and whole from the oldest of those on; one Outlook would not sort was not, and is left out.
         /// <paramref name="toUtc"/> turns the wall-clock time Outlook gives a mail into UTC.
         /// </summary>
-        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc, int perFolderCap, Func<DateTime?, DateTime?> toUtc)
+        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc, Func<DateTime?, DateTime?> toUtc)
         {
             if (sweep == null)
             {
@@ -51,7 +50,7 @@ namespace OutlookAI.Core.SearchCheck
 
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            var stoppedInTime = new HashSet<string>(sweep.FoldersStoppedInTime, StringComparer.OrdinalIgnoreCase);
+            var stoppedEarly = new HashSet<string>(sweep.FoldersStoppedEarly, StringComparer.OrdinalIgnoreCase);
             foreach (string folderEntryId in sweep.FoldersReadWhole)
             {
                 readWhole[folderEntryId] = 0;
@@ -77,7 +76,7 @@ namespace OutlookAI.Core.SearchCheck
                 }
 
                 DateTime from = sinceUtc(folder.First().StoreId);
-                if (folder.Count() >= perFolderCap || stoppedInTime.Contains(folder.Key))
+                if (stoppedEarly.Contains(folder.Key))
                 {
                     if (sweep.ItemCappedFoldersUnsorted.Count > 0)
                     {

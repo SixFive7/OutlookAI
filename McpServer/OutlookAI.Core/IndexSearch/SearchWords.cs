@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.IndexSearch
 {
@@ -23,6 +24,8 @@ namespace OutlookAI.Core.IndexSearch
     /// <item><b>Words in double quotes</b>, straight or curly, are one phrase of whole words, in that order, their
     /// marks read as spaces. A <c>*</c> before the closing quote leaves every word of it open: <c>"annual rep*"</c>
     /// finds <c>annually reported</c>, in the box too.</item>
+    /// <item><b>Another form</b> of a word outside quotes, <c>invoice</c> for <c>invoices</c>, is found by the index alone
+    /// (<see cref="WsSqlBuilder.OtherForms"/>).</item>
     /// <item>Every word and every phrase is required.</item>
     /// <item><b>In <c>from</c> and <c>to</c></b> a word that marks cut stands in one name or address as typed, or its pieces
     /// stand in the names: <c>alice@example.com</c> is not found in <c>Alice &lt;bob@example.com&gt;</c>.</item>
@@ -37,29 +40,39 @@ namespace OutlookAI.Core.IndexSearch
     public sealed class SearchWords
     {
         /// <summary>
-        /// Longest piece or phrase the index is asked for, in characters. A longer one is refused; a longer
-        /// word that marks cut into shorter pieces is not.
-        /// </summary>
-        public const int MaxLength = 128;
-
-        /// <summary>
         /// What Outlook's box, or another mail program, reads as "look in this field" when it stands before a colon: the
-        /// words an agent writes into a query out of habit, each with what to do instead. A word that ordinary text puts
-        /// before a colon (<c>Re:</c>, <c>Betreff:</c>) is not in it.
+        /// words an agent writes into a query out of habit, each with what to do instead. A word that only ordinary text puts
+        /// before a colon (<c>Re:</c>, <c>Betreff:</c>) is not in it; what both do is in <see cref="AlsoInOrdinaryText"/>.
         /// </summary>
         private static readonly IReadOnlyDictionary<string, string> FieldNames = Fields(
-            ("Give the sender's name or address in the parameter from.", "from van von"),
-            ("Give the name or address in the parameter to, which looks in To, Cc and Bcc.", "to cc bcc aan an"),
-            ("Use the parameter search_in (subject or body), which goes for the whole query.", "subject body"),
+            ("Give the sender's name or address in the parameter from.", "from van von sender"),
+            ("Give the name or address in the parameter to, which looks in To, Cc and Bcc.", "to cc bcc aan an recipient"),
+            ("Give the name or address in the parameter from or to.", "participants"),
+            ("Use the parameter search_in (subject or body), which goes for the whole query.", "subject body contents onderwerp"),
             ("Use the parameters after and before.", "received sent before after date older newer older_than newer_than"),
             ("Use the parameter unread_only; no parameter filters on anything else of that kind.", "read isread is"),
             ("Use the parameter has_attachments.", "has attachments hasattachment hasattachments"),
-            ("Give the file's name as a word; for mails with any attachment there is has_attachments.", "attachment filename"),
-            ("Give the category's name as a word.", "category label"),
+            ("Give the file's name as a word; for mails with any attachment there is has_attachments.", "attachment filename bijlage"),
+            ("Give the category's name as a word.", "category label categorie"),
             ("Use the parameter folder_id.", "in folder"),
             (
                 "No parameter filters on that: leave it out and choose among the hits.",
-                "kind importance priority sensitivity size messagesize larger smaller hasflag isflagged followupflag due duedate"));
+                "kind importance priority sensitivity size messagesize larger smaller flag hasflag isflagged followupflag due duedate"));
+
+        /// <summary>
+        /// Those of <see cref="FieldNames"/> that a person writes before a colon as well (<c>Onderwerp: offerte</c>). They name a
+        /// field where the text follows the colon at once, as a field is typed.
+        /// </summary>
+        private static readonly HashSet<string> AlsoInOrdinaryText = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "sender", "recipient", "participants", "contents", "flag", "onderwerp", "bijlage", "categorie",
+        };
+
+        /// <summary>What the box reads as an operator, by itself or against a bracket: <c>NOT(draft)</c>, <c>(draft)OR(offer)</c>.</summary>
+        private static readonly Regex Operator = new Regex(@"(?<![^()])(OR|NOT|ODER|NICHT)(?![^()])", RegexOptions.CultureInvariant);
+
+        /// <summary>The operator that says what goes without saying here.</summary>
+        private static readonly Regex And = new Regex(@"(?<![^()])AND(?![^()])", RegexOptions.CultureInvariant);
 
         private static IReadOnlyDictionary<string, string> Fields(params (string Instead, string Names)[] groups)
         {
@@ -77,8 +90,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Reads what was typed, or returns null when nothing was: no words, so no condition. Throws an
-        /// <see cref="ArgumentException"/> whose message says what to do instead for an operator, a field name,
-        /// a text without a letter or a digit, and a piece longer than <see cref="MaxLength"/>. Pure.
+        /// <see cref="ArgumentException"/> whose message says what to do instead for an operator, a field name
+        /// and a text without a letter or a digit. Pure.
         /// </summary>
         /// <param name="text">The text as the caller gave it.</param>
         /// <param name="parameterName">The tool's own name for it, which the messages use.</param>
@@ -112,7 +125,7 @@ namespace OutlookAI.Core.IndexSearch
                         continue;
                     }
 
-                    Add(words, SearchWord.Phrase(typed.Substring(at + 1, close - at - 1)), parameterName);
+                    Add(words, SearchWord.Phrase(typed.Substring(at + 1, close - at - 1)));
                     at = close + 1;
                     continue;
                 }
@@ -126,9 +139,9 @@ namespace OutlookAI.Core.IndexSearch
                 string token = typed.Substring(at, end - at);
                 bool opensQuote = end < typed.Length && typed[end] == '"' && typed.IndexOf('"', end + 1) > end;
                 RefuseOperator(token, opensQuote, parameterName);
-                if (token != "AND")
+                foreach (string part in And.Split(token))
                 {
-                    Add(words, SearchWord.Typed(token), parameterName);
+                    Add(words, SearchWord.Typed(part));
                 }
 
                 at = end;
@@ -247,40 +260,25 @@ namespace OutlookAI.Core.IndexSearch
             ['\u0131'] = "I", // I without its dot.
         };
 
-        private static void Add(List<SearchWord> words, SearchWord? word, string parameterName)
+        private static void Add(List<SearchWord> words, SearchWord? word)
         {
-            if (word == null)
+            // Marks alone are no word: the box leaves them out too.
+            if (word != null)
             {
-                return; // Marks alone: the box leaves them out too.
+                words.Add(word);
             }
-
-            foreach (string asked in word.AllOf)
-            {
-                if (asked.Length > MaxLength)
-                {
-                    throw new ArgumentException(
-                        parameterName + " holds a word or phrase of " + asked.Length.ToString(CultureInfo.InvariantCulture)
-                        + " characters, too long to search for: at most " + MaxLength.ToString(CultureInfo.InvariantCulture)
-                        + ". Search for a part of it.");
-                }
-            }
-
-            words.Add(word);
         }
 
         private static void RefuseOperator(string token, bool opensQuote, string parameterName)
         {
             string bare = token.Trim('(', ')');
+            Match named = Operator.Match(token);
             string? problem = null;
-            if (bare == "OR" || bare == "NOT" || bare == "ODER" || bare == "NICHT")
+            if (named.Success)
             {
-                problem = "'" + bare + "' is an operator in Outlook's own search box";
+                problem = "'" + named.Value + "' is an operator in Outlook's own search box";
             }
-            else if (bare.IndexOf('|') >= 0)
-            {
-                problem = "'" + token + "' holds '|', which other programs read as OR";
-            }
-            else if (bare.Length > 0 && bare[0] == '-' && (bare.Length > 1 ? IsWordCharacter(bare, 1) : opensQuote))
+            else if (bare.Length > 0 && bare[0] == '-' && (opensQuote || Enumerable.Range(1, bare.Length - 1).Any(i => IsInAWord(bare, i))))
             {
                 problem = "'" + token + "' starts with a minus, an operator in Outlook's own search box";
             }
@@ -294,7 +292,9 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             int colon = bare.IndexOf(':');
-            if (colon > 0 && FieldNames.TryGetValue(bare.Substring(0, colon), out string? instead))
+            string field = colon > 0 ? bare.Substring(0, colon) : string.Empty;
+            if (FieldNames.TryGetValue(field, out string? instead)
+                && (!AlsoInOrdinaryText.Contains(field) || opensQuote || colon < bare.Length - 1))
             {
                 throw new ArgumentException(
                     "'" + token + "' names a field, and " + parameterName + " takes words only. " + instead + " The parameters are "
@@ -385,7 +385,7 @@ namespace OutlookAI.Core.IndexSearch
             Pieces = pieces;
             IsPhrase = isPhrase;
             IsOpen = isOpen;
-            HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(c => c == '_' || char.IsDigit(c)));
+            HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(IsDigitOrUnderscore));
             _joined = joined;
             _whole = new Run(pieces, isOpen);
             _runs = isPhrase
@@ -397,6 +397,8 @@ namespace OutlookAI.Core.IndexSearch
             OrInOnePiece = inOnePiece;
             InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (isOpen ? "*" : string.Empty);
         }
+
+        internal static bool IsDigitOrUnderscore(char c) => c == '_' || char.IsDigit(c);
 
         /// <summary>The words that marks cut it into, as typed.</summary>
         public IReadOnlyList<string> Pieces { get; }
@@ -511,7 +513,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             string whole = first < 0 ? string.Empty : text.Substring(first, last - first);
-            bool askable = whole.Length <= SearchWords.MaxLength && whole.All(c => !char.IsControl(c) && c != '*');
+            bool askable = whole.All(c => !char.IsControl(c) && c != '*');
             bool marked = Enumerable.Range(0, whole.Length).Any(i => whole[i] != ' ' && !SearchWords.IsWordCharacter(whole, i));
             inOnePiece = askable && marked && pieces.Count > 1 ? whole : null;
             return pieces;

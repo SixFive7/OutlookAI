@@ -484,7 +484,6 @@ adding a metric means editing this section.
 | `source.OperationDeadlineMs` | ms | pinned | n/a | shared COM operation deadline; 4.5x the slowest healthy operation measured. |
 | `source.RecipientResnapshotDelayMs` | ms | pinned | n/a | wait before re-reading resolved recipients. |
 | `source.ResultReturnHeadroomMs` | ms | pinned | n/a | reserved for handing the result back rather than for doing work. |
-| `source.ScopedSweepTimeBudgetMs` | ms | pinned | n/a | subtree walk budget for a scoped sweep. |
 | `source.SearchIndexTimeoutSeconds` | s | pinned | n/a | index half of the search budget. |
 | `source.SearchTopCap` | items | pinned | n/a | largest result set that crosses the pipe; ResultReturnHeadroomMs is sized against it. |
 | `source.StaGiveUpAfterMs` | ms | pinned | n/a | how long the STA runner retries a busy Outlook before giving up. |
