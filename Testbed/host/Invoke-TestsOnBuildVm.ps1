@@ -112,8 +112,9 @@
     counted (question 268, 2026-12-28) - the run waits, holds no lock and no lease meanwhile, and says
     what for, and since when, once a minute. The first look takes those 30 seconds; later ones read
     the run's own readings at once. When a member's lock is had, the start itself is decided once more
-    under the gate's claim, for that moment only: the switch again, and the VMs other runs took in the
-    last 120 s counted at their size, since their load cannot show yet; a run told to wait lets the lock
+    under the gate's claim, for that moment only: the switch again, the VMs other runs took in the
+    last 120 s counted at their size, since their load cannot show yet, and the processors and memory the
+    test VMs share, given to whichever run queued first; a run told to wait lets the lock
     go. A run that starts writes its own start there for the runs
     after it. Waiting on the gate counts against -QueueTimeoutMinutes like any wait in the queue, and
     summary.txt's time line gives it as 'gate', apart from the 'queue' for a member.
@@ -852,7 +853,7 @@ function Invoke-SelfTest {
     $leaseDecisions = [regex]::Matches($mainCode, 'Get-LeaseDecision \$lease "\$LeaseReasonPrefix \$runId" \(\[DateTimeOffset\]::UtcNow\.ToUnixTimeSeconds\(\)\) -IsAlive \$\{function:Test-TestbedTicketAlive\}\) -eq ''theirs''').Count
     Assert-SelfTestEqual 'a lease that is not a build run''s holds a member back only while its process lives, on a turn and under the claim alike' 2 $leaseDecisions
     Assert-SelfTestEqual 'a run and the janitor release a lease with the reason it was taken with' $true ($mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"') -and $mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId"'))
-    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget (237 (a))' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name'))
+    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget (237 (a)), and its ticket, for the order the budget is given out in' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket'))
     Assert-SelfTestEqual 'and the janitor says who holds a lock as a queued run does, in one place' $true ($mainCode.Contains('$who = Get-LockHolder $ownerPath') -and -not $mainCode.Contains('"run $($o.runId) (pid'))
 
     Write-Host ''
@@ -1286,13 +1287,13 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         $pool2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
         $load2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
         $shared = @()
-        foreach ($pair in @(@($pool2, 'Exit-TestbedQueue'), @($pool2, 'Read-TestbedLiveRecords'), @($pool2, 'Get-TestbedQueueTurn'), @($load2, 'Set-TestbedPauseOff'), @($load2, 'Remove-TestbedWaiting'), @($load2, 'Get-TestbedWaiting'))) {
+        foreach ($pair in @(@($pool2, 'Exit-TestbedQueue'), @($pool2, 'Read-TestbedLiveRecords'), @($pool2, 'Get-TestbedQueueBefore'), @($pool2, 'Get-TestbedQueueTurn'), @($load2, 'Set-TestbedPauseOff'), @($load2, 'Remove-TestbedWaiting'), @($load2, 'Get-TestbedWaiting'))) {
             $fn = @([System.Management.Automation.Language.Parser]::ParseInput($pair[0], [ref] $null, [ref] $null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $pair[1] }, $true))
             $body = ''
             if ($fn.Count -eq 1) { $body = $fn[0].Body.Extent.Text }
             $shared += ("{0}:{1}" -f $pair[1], ($body.Length -gt 0 -and -not $body.Contains('Remove-Item') -and -not $body.Contains('Get-ChildItem')))
         }
-        Assert-SelfTestEqual 'the shared files are listed and deleted only through the helpers: no Remove-Item, no Get-ChildItem' 'Exit-TestbedQueue:True|Read-TestbedLiveRecords:True|Get-TestbedQueueTurn:True|Set-TestbedPauseOff:True|Remove-TestbedWaiting:True|Get-TestbedWaiting:True' ($shared -join '|')
+        Assert-SelfTestEqual 'the shared files are listed and deleted only through the helpers: no Remove-Item, no Get-ChildItem' 'Exit-TestbedQueue:True|Read-TestbedLiveRecords:True|Get-TestbedQueueBefore:True|Get-TestbedQueueTurn:True|Set-TestbedPauseOff:True|Remove-TestbedWaiting:True|Get-TestbedWaiting:True' ($shared -join '|')
     }
     finally {
         $script:TestbedQueueDirectoryOverride = ''
@@ -1492,7 +1493,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     catch [System.IO.IOException] { $why.Add("$name is busy with $(Get-LockHolder $script:ownerPath)"); continue }
                     $script:BuildVmId = $ids[$name]
                     # The start itself, under the gate's claim, this member's lock held for that moment only.
-                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket
                     if (-not $start.Go) { $held.Dispose(); $gated = $true; $why.Clear(); $why.Add($start.Why); break }
                     $byHand = $null
                     try {

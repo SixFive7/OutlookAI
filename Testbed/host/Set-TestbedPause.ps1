@@ -134,13 +134,13 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== the processor budget (237 (a)) =='
-    Assert-SelfTestEqual 'the test VMs in use may hold 3/8 of the host''s logical processors: 12 of 32' 12 (Get-TestbedProcessorBudget 32)
+    Assert-SelfTestEqual 'the test VMs in use may hold half of the host''s logical processors: 16 of 32' 16 (Get-TestbedProcessorBudget 32)
     Assert-SelfTestEqual 'rounded down, and at least one' @('1', '1') @((Get-TestbedProcessorBudget 3), (Get-TestbedProcessorBudget 1))
-    $two = @([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; Processors = 6 })
-    Assert-SelfTestEqual 'a build VM beside a build VM and an Outlook guest - 14 - waits' 'the test VMs in use hold 10 of the 12 logical processors they may have together, 3/8 of this host''s 32 (OutlookAI-Build 4, OutlookAI-Indexed 6), and OutlookAI-Build2 needs 4 more' (Get-TestbedBudgetVerdict -InUse $two -Candidate 'OutlookAI-Build2' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
-    Assert-SelfTestEqual 'three build VMs - 12 - start' '' (Get-TestbedBudgetVerdict -InUse @($two[0], [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }) -Candidate 'OutlookAI-Build3' -CandidateProcessors 4 -Budget 12 -HostProcessors 32)
-    Assert-SelfTestEqual 'and two Outlook guests' '' (Get-TestbedBudgetVerdict -InUse @($two[1]) -Candidate 'OutlookAI-Unindexed' -CandidateProcessors 6 -Budget 12 -HostProcessors 32)
-    Assert-SelfTestEqual 'a VM larger than the budget still starts when no test VM is in use' '' (Get-TestbedBudgetVerdict -InUse @() -Candidate 'OutlookAI-Big' -CandidateProcessors 16 -Budget 12 -HostProcessors 32)
+    $three = @([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; Processors = 6 })
+    Assert-SelfTestEqual 'a build VM beside two build VMs and an Outlook guest - 18 - waits' 'the test VMs in use hold 14 of the 16 logical processors they may have together, of this host''s 32 (OutlookAI-Build 4, OutlookAI-Build2 4, OutlookAI-Indexed 6), and OutlookAI-Build3 needs 4 more' (Get-TestbedBudgetVerdict -InUse $three -Candidate 'OutlookAI-Build3' -CandidateProcessors 4 -Budget 16 -HostProcessors 32)
+    Assert-SelfTestEqual 'a build VM and two Outlook guests - 16 - start: a release''s whole run, live run and rehearsal' '' (Get-TestbedBudgetVerdict -InUse @($three[0], $three[2]) -Candidate 'OutlookAI-Unindexed' -CandidateProcessors 6 -Budget 16 -HostProcessors 32)
+    Assert-SelfTestEqual 'and three build VMs with the Exchange VM' '' (Get-TestbedBudgetVerdict -InUse @($three[0], $three[1], [pscustomobject]@{ Name = 'OutlookAI-Build3'; Processors = 4 }) -Candidate 'OutlookAI-Exchange' -CandidateProcessors 4 -Budget 16 -HostProcessors 32)
+    Assert-SelfTestEqual 'a VM larger than the budget still starts when no test VM is in use' '' (Get-TestbedBudgetVerdict -InUse @() -Candidate 'OutlookAI-Big' -CandidateProcessors 20 -Budget 16 -HostProcessors 32)
     Assert-SelfTestEqual 'every testbed VM is counted: the pools'' members and the Exchange VM' 'OutlookAI-Build|OutlookAI-Build2|OutlookAI-Build3|OutlookAI-Indexed|OutlookAI-Indexed3|OutlookAI-Unindexed|OutlookAI-Unindexed3|OutlookAI-Exchange' (@(Get-TestbedVmNames) -join '|')
     $leaseScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-budget-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = $leaseScratch
@@ -164,6 +164,85 @@ function Invoke-SelfTest {
     finally {
         $script:TestbedLeaseDirectoryOverride = ''
         Remove-Item -LiteralPath $leaseScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host ''
+    Write-Host '== the processor budget goes to the runs in the order they came (2026-12-28) =='
+    $sizes = @{}
+    foreach ($vm in @(Get-TestbedVmNames)) { $sizes[$vm] = [pscustomobject]@{ Processors = 6; HoldsBytes = 0L } }
+    foreach ($vm in @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3', 'OutlookAI-Exchange')) { $sizes[$vm].Processors = 4 }
+    $ticket = { param($name, $run, [string[]] $wants) [pscustomobject]@{ Name = $name; Run = $run; Candidates = $wants } }
+    $heldVms = { param([string[]] $names) @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Processors = $sizes[$_].Processors; RealisticBytes = 6GB; HoldsBytes = 6GB } }) }
+    $firstStarts = { param($before, $inUse, $available) (@(Select-TestbedFirstStarts -Before $before -InUse $inUse -Sizes $sizes -AvailableBytes $available) | ForEach-Object { "$($_.Name) $($_.Processors) $($_.Run)" }) -join '|' }
+    $live = & $ticket '01-1.json' 'live' $TestbedPools['indexed']
+    $live2 = & $ticket '02-2.json' 'live2' $TestbedPools['indexed']
+    $live3 = & $ticket '03-3.json' 'live3' $TestbedPools['indexed']
+    Assert-SelfTestEqual 'a run queued before takes the first VM it can use' 'OutlookAI-Indexed 6 live' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Build', 'OutlookAI-Build2')) 64GB)
+    Assert-SelfTestEqual 'the next one the next VM, in the tickets'' order, and a third finds none left' 'OutlookAI-Indexed 6 live|OutlookAI-Indexed3 6 live2' (& $firstStarts @($live3, $live2, $live) @() 64GB)
+    Assert-SelfTestEqual 'one whose guests are all busy takes nothing: those after it go on' '' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3')) 64GB)
+    Assert-SelfTestEqual 'nor does one the host''s memory does not hold yet' '' (& $firstStarts @($live) @() 21GB)
+    Assert-SelfTestEqual 'a memory that is not known passes nobody over' 'OutlookAI-Indexed 6 live' (& $firstStarts @($live) @() -1)
+    Assert-SelfTestEqual 'a ticket for a VM not the testbed''s takes nothing' '' (& $firstStarts @(,(& $ticket '01-1.json' 'other' @('OutlookAI-QSmoke'))) @() 64GB)
+    Assert-SelfTestEqual 'nobody before it: nothing' '' (& $firstStarts @() @() 64GB)
+
+    # The start itself, on scratch directories, as it stood at 04:17 on 2026-12-28: a live run waiting behind
+    # three build VMs, and a build run queued after it. The VMs' sizes and the budget, 12 as it was then, are
+    # stand-ins, which end with their block, and memory is no reason to wait in it: each VM holds all it
+    # needs, and none is kept free.
+    $orderScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-order-selftest-' + [guid]::NewGuid().ToString('N'))
+    $script:TestbedLeaseDirectoryOverride = Join-Path $orderScratch 'leases'
+    $script:TestbedQueueDirectoryOverride = Join-Path $orderScratch 'queue'
+    $script:TestbedGateDirectoryOverride = Join-Path $orderScratch 'gate'
+    try {
+        & {
+            function Get-TestbedVmSizes { return $sizes }
+            function Get-TestbedProcessorBudget { return 12 }
+            foreach ($vm in @(Get-TestbedVmNames)) { $sizes[$vm].HoldsBytes = 8GB }
+            $TestbedHostReserveBytes = 0L
+            $ownStart = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds()
+            $holdLeases = {
+                param([string[]] $names)
+                foreach ($f in @(Get-TestbedStateFiles (Get-TestbedLeaseDirectory))) { [void](Remove-TestbedStateFile $f) }
+                foreach ($vm in $names) { [System.IO.File]::WriteAllText((Join-Path (Get-TestbedLeaseDirectory) "$vm.lease.json"), ([pscustomobject]@{ expiresUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1200; holderPid = $PID; holderStartUnix = $ownStart; holderHost = $env:COMPUTERNAME; byHand = $false; reason = 'a run that runs' } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) }
+            }
+            $quietLook = [pscustomobject]@{ Go = $true; BusyPercent = 95.0; NormalPercent = 20.0; Seconds = 30.0; Note = '' }
+            $try = {
+                param($run, $myTicket, $vm)
+                $start = Enter-TestbedStart -Look $quietLook -Run $run -VmName $vm -Ticket $myTicket
+                Exit-TestbedStart $start
+                return "$($start.Go)|$($start.Why)"
+            }
+            $liveTicket = Join-TestbedQueue -Run 'r-live' -What 'self-test, a live run' -Candidates $TestbedPools['indexed']
+            Start-Sleep -Milliseconds 40
+            $buildRun = Join-TestbedQueue -Run 'r-build' -What 'self-test, a build run after it' -Candidates $TestbedPools['build']
+            & $holdLeases @('OutlookAI-Build2', 'OutlookAI-Build3')
+            Assert-SelfTestEqual 'one build VM comes free: the 4 processors do not go to the later build run' ('False|OutlookAI-Indexed goes to run r-live, queued before this one: with that, the test VMs would hold 14 of the 12 logical processors they may have together, of this host''s {0} (OutlookAI-Build2 4, OutlookAI-Build3 4, OutlookAI-Indexed 6), and OutlookAI-Build needs 4 more' -f [Environment]::ProcessorCount) (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            Assert-SelfTestTrue 'nor yet to the live run, whose guest needs 6' ((& $try 'r-live' $liveTicket 'OutlookAI-Indexed').StartsWith('False|the test VMs in use hold 8 of the 12'))
+            & $holdLeases @('OutlookAI-Build2')
+            Assert-SelfTestTrue 'a second comes free: the build run still waits' ((& $try 'r-build' $buildRun 'OutlookAI-Build').StartsWith('False|OutlookAI-Indexed goes to run r-live'))
+            Assert-SelfTestEqual 'and the live run starts' 'True|' (& $try 'r-live' $liveTicket 'OutlookAI-Indexed')
+            & $holdLeases @('OutlookAI-Build2', 'OutlookAI-Indexed', 'OutlookAI-Indexed3')
+            Assert-SelfTestTrue 'with both guests busy the budget alone holds the build run back' ((& $try 'r-build' $buildRun 'OutlookAI-Build').StartsWith('False|the test VMs in use hold 16 of the 12'))
+            $sizes['OutlookAI-Indexed'].Processors = 2
+            $sizes['OutlookAI-Indexed3'].Processors = 2
+            Assert-SelfTestEqual 'and where there is room, it starts past the live run, whose guests are busy' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            & $holdLeases @()
+            Assert-SelfTestEqual 'with room for both, neither waits for the other' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            $sizes['OutlookAI-Indexed'].Processors = 6
+            $sizes['OutlookAI-Indexed3'].Processors = 6
+            & $holdLeases @('OutlookAI-Build2')
+            Assert-SelfTestEqual 'a start with no ticket is held back by nobody''s place in the queue' 'True|' (& $try 'r-build' $null 'OutlookAI-Build')
+            Exit-TestbedQueue $liveTicket
+            Assert-SelfTestEqual 'and once the live run has left the queue, the build run starts' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            Exit-TestbedQueue $buildRun
+        }
+    }
+    finally {
+        $script:TestbedLeaseDirectoryOverride = ''
+        $script:TestbedQueueDirectoryOverride = ''
+        $script:TestbedGateDirectoryOverride = ''
+        $TestbedLoadReadings.Clear()
+        Remove-Item -LiteralPath $orderScratch -Recurse -Force -ErrorAction SilentlyContinue
     }
     $loadCode = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
     $startAt = $loadCode.IndexOf('function Enter-TestbedStart')

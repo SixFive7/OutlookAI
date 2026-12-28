@@ -27,7 +27,8 @@
                    and a sleep until a lease, a ticket or the gate's switch changes or 30 s pass
                    (TestbedPool.ps1). Every turn of that wait looks at the gate again before it
                    tries a guest, and the lease is taken only under the gate's claim, the VMs other
-                   runs took in the last two minutes counted at their size (TestbedLoad.ps1).
+                   runs took in the last two minutes counted at their size, and the processors the
+                   test VMs share given to whichever run queued first (TestbedLoad.ps1).
       3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
                    Testbed/guest scripts in, swaps the server, tools, source and feed, and proves the
                    suite TEST-READY (Install-DotnetSdk.ps1 -Execute, then -Verify).
@@ -1876,7 +1877,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unfinished run still fails on what failed' 'FAIL' (Get-LiveVerdict 'INFRA' 'the guest went away' $trx $null -1 $null $false).Verdict
     Assert-SelfTestEqual 'exit codes' @('0', '1', '2', '3', '4') @($ExitCodes['PASS'], $ExitCodes['FAIL'], $ExitCodes['BUILD'], $ExitCodes['INFRA'], $ExitCodes['REFUSED'])
 
-    Assert-SelfTestEqual 'the start names the guest it takes, for the processor budget (237 (a))' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name'))
+    Assert-SelfTestEqual 'the start names the guest it takes, for the processor budget (237 (a)), and its ticket, for the order the budget is given out in' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket'))
 
     Write-Host '== the clock held (240 (a), guest\Set-GuestClockHold.ps1) =='
     $held = Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 0"
@@ -2695,7 +2696,7 @@ try {
                         if (-not $refusals.ContainsKey($guest.Name)) { $refusals[$guest.Name] = Get-GuestRunRefusal $guest }
                         if ($refusals[$guest.Name]) { $why += $refusals[$guest.Name]; continue }
                     }
-                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket
                     if (-not $start.Go) { $gated = $true; $why = @($start.Why); break }
                     try {
                         $holder = Request-GuestLease $guest.Name 60
