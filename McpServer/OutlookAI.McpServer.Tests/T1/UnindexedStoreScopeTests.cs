@@ -275,25 +275,6 @@ public sealed class UnindexedStoreScopeTests
         Assert.DoesNotContain("No store in this Outlook profile has the ID", error.Message, StringComparison.Ordinal);
     }
 
-    // ==================================================================== thread
-
-    [Fact]
-    public void Thread_StillReportsScopeWidened_ForAStoreTheIndexCannotAddress()
-    {
-        // thread resolves its store through the same resolver, and that resolver no longer
-        // THROWS for this store - it answers "no scope". The widening flag used to be set in
-        // the catch alone, so the fix would have made half of C3 silent again.
-        using MailService service = Service(AliceMailbox.NothingIndexed());
-
-        ThreadOutcome outcome = service.Thread("conv-1", id: null, storeId: TestFolders.StoreId(PstStore));
-
-        Assert.True(outcome.ScopeWidened);
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("did not resolve to an index scope", StringComparison.Ordinal)
-                && a.Contains("Windows Search does not index", StringComparison.Ordinal));
-    }
-
     // =================================================================== fixtures
 
     private static SearchRequest Request(string store)

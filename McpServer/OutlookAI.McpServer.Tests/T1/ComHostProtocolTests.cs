@@ -713,6 +713,27 @@ public sealed class ComHostProtocolTests
         Assert.Empty(RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0)).StoresUnopened);
     }
 
+    [Fact]
+    public void AConversation_CrossesTheWireWhole()
+    {
+        // What does not cross reads as "nothing to report", and thread would answer where it has to refuse.
+        ComConversation read = RoundTrip(new ComConversation(
+            new[] { new ComMailBrief("ENTRY", "alice@example.com", "STOREID", "Inbox", "inbox", "subject", null, null, null, null, null, null, null) },
+            more: true,
+            conversationId: "conv-1",
+            storeEntryId: "STOREID",
+            storeDisplayName: "alice@example.com",
+            notWhole: ComConversation.MemberNotOpened,
+            foldersApart: new[] { new ComDefaultFolderInfo("FOLDERID", "Deleted Items") }));
+
+        Assert.Equal("ENTRY", Assert.Single(read.Members).EntryId);
+        Assert.Equal(
+            (true, "conv-1", "STOREID", "alice@example.com", ComConversation.MemberNotOpened),
+            (read.More, read.ConversationId, read.StoreEntryId, read.StoreDisplayName, read.NotWhole));
+        ComDefaultFolderInfo folder = Assert.Single(read.FoldersApart);
+        Assert.Equal(("FOLDERID", "Deleted Items"), (folder.EntryId, folder.Name));
+    }
+
     private static T RoundTrip<T>(T original)
     {
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);

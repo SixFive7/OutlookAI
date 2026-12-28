@@ -248,7 +248,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.TryReadItem(entryIdHex, storeId, includeHeaders, includeBody, out error, includeHtml);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ComMailBrief>? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
+    public ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
         => _inner.TryGetConversationItems(entryIdHex, storeId, maxItems, out error);
 
     /// <inheritdoc/>
