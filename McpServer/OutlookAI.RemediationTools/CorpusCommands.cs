@@ -1025,8 +1025,7 @@ public static class CorpusCommands
     /// <c>corpus-reanchor</c>: RETIRED. It moved every item's received and submit instants
     /// forward so the corpus's newest edge landed where <c>--to</c> said, without regenerating
     /// anything. It now prints <see cref="ReanchorRetiredNotice"/> and refuses unless
-    /// <c>--diagnose-write-path</c> is given; see that notice for why, and TODO.md for the
-    /// decision.
+    /// <c>--diagnose-write-path</c> is given; see that notice for why.
     /// </summary>
     public static int RunReanchor(CorpusOptions options, TextWriter output)
     {

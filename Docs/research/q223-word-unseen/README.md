@@ -4,7 +4,7 @@
 "Message" page. It was built, and taken out again the same morning, before any release: a draft made with the page is
 sent as `winmail.dat` (below). So the first draft after each start of an Outlook with no window still shows its window.
 What these runs found beside their question needs no page and is built: every saved draft is read back, and keys typed
-in Outlook at that moment are taken out of the draft's recipients (`../../live-tier-on-the-vm.md`, section 4.19).
+in Outlook at that moment are taken out of the draft's recipients (`../../live-tier-on-the-vm.md`, section 4.21).
 "Today" and "the product" below mean OutlookAI as it was on 2026-12-21.
 This file is the measurement as it was written down then. Its own test code (`T2/LiveW223UnseenEditorTests` and the
 `W223` files) was made for these runs alone and is not in the repository.

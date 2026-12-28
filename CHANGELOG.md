@@ -481,6 +481,29 @@ published under the MIT License and stay under it.
   `T1/WireMailTests` pins the reader and the rule, and `T1/DraftEditTests` that no program of
   OutlookAI's touches Outlook's form pages.
 
+- ✅ **One command shows an installed OutlookAI updating itself to a release before it is released.**
+  Every installed copy reaches a release through the updater of the release before it, and no test
+  of today's code runs that one. The clean-machine test of August 2026 stopped at the download,
+  because the Outlook in that machine would not close. `Testbed/host/Invoke-ReleaseRehearsal.ps1`
+  takes the signed installer a release dry run made and an Outlook test guest, puts the latest
+  published release on it as a person does, and lets it find the candidate, download it, accept it
+  and install it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns
+  Claude Code's switch off and on, has the pane write a mail with the live pane tests' stand-in for
+  Claude Code, looks at the pane at 125 and 150 % scaling and reads its error from the screen,
+  uninstalls, and installs again. Four more cases follow on the restored guest: an uninstall broken
+  off halfway, the candidate on a PC that never had OutlookAI, and an update while Microsoft's .NET
+  runtime is refused or its download hangs. The guest has no network: a server inside it answers for
+  GitHub and Microsoft, with GitHub's own answer for the latest release and the candidate in its
+  place, under a certificate only that guest trusts, so the installed version is unchanged. Every
+  step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
+  Outlook ended about a second after its window was closed, setup started by itself 4 to 7 seconds
+  later, asked nothing and took 14 to 36 seconds, and all 43 settings values were as before. It also
+  found five faults of the candidates, and the entries of those parts tell their repair: an
+  uninstall after such an update deleted every setting, the new sidebar was cut off at its right
+  edge and then cut off the last line of an error, a .NET runtime that could not be fetched was
+  never tried again, and setup waited more than twenty minutes for a download that had stopped.
+  Runbook section 4.19 has what it does, what it cannot show and what was seen.
+
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
   level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps
@@ -497,8 +520,9 @@ published under the MIT License and stay under it.
   test code of its own, OutlookAI's server, with OutlookAI's add-in or without it, in an Outlook
   with a window and in one without - and ending the server gave back none. The calls that leave
   them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
-  write that leaves none does not. So nothing in OutlookAI changed, and what it could do instead is
-  the maintainer's choice in `TODO.md`. Runbook section 4.18 has the numbers and the runs.
+  write that leaves none does not. So nothing in OutlookAI changed, and it stays so (decided on the
+  maintainer's behalf, 2026-12-28). Runbook section 4.18 has the numbers, the runs and what else
+  could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
@@ -2017,6 +2041,17 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
+  Every one of its 67 items was held against the code, the decision log and the open branches. 34 of
+  them went: done, overtaken by a decision, or gone with the code they were about, such as the full
+  scan of a mailbox. The others say in a few lines what is wanted, why, and how it is known to be
+  done. What is left of the shared-code refactor (Q154) stands as seven pieces, each with its own
+  files and what it waits for, and the copies kept on purpose stand with their reasons in
+  `McpServer/README.md`. Measured facts that stood nowhere else moved to the documents they belong
+  to: the runbook, the notes on the COM host, the numbers register, the gap map and
+  `McpServer/README.md`. Ten small choices that were still open in the list were made on the
+  maintainer's behalf; `QUESTIONS.md` has them under 2026-12-28.
+
 - 🔧 **Builds that agents start on the maintainer's PC compile below normal priority.**
   He asked for it on 2026-12-28 (question 268): "run our load as low prio as well where possible". What
   an agent starts on that PC already runs below normal priority and gives way to his own programs. Two
@@ -2316,8 +2351,9 @@ published under the MIT License and stay under it.
   declare their 27 common fields once, in `DraftOutcomeBase`, and new_draft's and update_draft's
   answers keep their key order, which differs between the two: the tool layer's JSON settings give
   each result its own through a contract modifier, `DraftResultKeyOrder` (question 233 (c); T1
-  `DraftOutcomeOrderTests` writes both with those settings). Left as they are, with their reasons in
-  the TODO list: the draft tools' parameter lists. The COM host's supervisor, which declared the
+  `DraftOutcomeOrderTests` writes both with those settings). Left as they are: the draft tools'
+  parameter lists, because the MCP SDK reads each tool's parameters from its own method.
+  The COM host's supervisor, which declared the
   same six parameters for its gated call and for its call past the gates, has one `InvokeAsync`
   since S13; its own warm-up and liveness probe call it with `throughGates: false`. The corpus
   tool's thirteen operations, which each opened Outlook, its namespace and its stores and released
