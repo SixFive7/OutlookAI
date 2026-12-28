@@ -135,11 +135,6 @@ public sealed partial class LiveSearchTruthMeasurementTests
             foreach (string words in asked.Where(w => w.Contains("#G0", StringComparison.Ordinal)))
             {
                 Compare(query, "Outlook's words, the 17 named properties", InGroup(scope, words), shown[i], labels);
-                foreach (string language in Languages)
-                {
-                    Compare(query, "Outlook's words, " + LanguageName(language), InGroup(scope, words.Replace(", 8192)", language + ")", StringComparison.Ordinal)), shown[i], labels);
-                }
-
                 Compare(query, "Outlook's words, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND "
                     + words.Replace("#G0", "*", StringComparison.Ordinal), shown[i], labels);
             }
@@ -150,50 +145,42 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 Compare(query, "our rule, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND " + SearchBoxRule.Condition(query, "*"), shown[i], labels);
             }
 
-            Halves(scope, query, labels);
+            PerLanguage(scope, query, asked, shown[i], labels);
         }
     }
 
-    private static readonly string[] Languages = { string.Empty, ", 1033", ", 1043", ", 1031", ", 8192", ", 0", ", 127" };
-
-    private static string LanguageName(string language) => language.Length == 0 ? "no language" : "language" + language[1..];
+    private static readonly string[] Languages = { string.Empty, ", 0", ", 1033", ", 1043", ", 1031", ", 8192", ", 127" };
 
     /// <summary>
-    /// A word with marks, asked as typed in one piece, as our rule's pieces, and cut at every mark: whether the one piece finds
-    /// a mail the pieces do not, in each language. Outlook asks for both halves, and only this tells whether ours needs both.
+    /// The same words asked in each language number, against the box's list: as Outlook asked them, by our rule, whole as typed
+    /// in one piece, cut at every mark, and by our rule or in one piece. Languages that gave the same stand on one line.
     /// </summary>
-    private void Halves(string scope, string query, Dictionary<string, string> labels)
+    private void PerLanguage(string scope, string query, IReadOnlyList<string> asked, HashSet<string> shown, Dictionary<string, string> labels)
     {
         bool quoted = query.Length > 2 && query[0] == '"' && query[^1] == '"';
-        string typed = quoted ? query[1..^1] : query;
-        if (Regex.IsMatch(typed, "^\\w+$|\\s|^-|^\\w+:[^/0-9]|\"", RegexOptions.CultureInvariant))
+        string typed = (quoted ? query[1..^1] : query).Trim();
+        string ours = SearchBoxRule.Condition(query, "#G0");
+        var forms = asked.Where(w => w.Contains("#G0", StringComparison.Ordinal)).Select(w => ("Outlook's words", w)).ToList();
+        forms.Add(("our rule", ours));
+        if (!typed.Contains('"', StringComparison.Ordinal) && (quoted || !Regex.IsMatch(typed, "\\s", RegexOptions.CultureInvariant)) && !Regex.IsMatch(typed, "^\\w+$", RegexOptions.CultureInvariant))
         {
-            return;
+            string whole = "CONTAINS(#G0, '\"" + IndexAsks.Quote(typed.TrimEnd('*')) + (quoted && typed[^1] != '*' ? string.Empty : "*") + "\"')";
+            string spaced = Regex.Replace(typed, "[^\\w*]+", " ", RegexOptions.CultureInvariant);
+            string cut = SearchBoxRule.Condition(quoted ? "\"" + spaced + "\"" : spaced, "#G0");
+            forms.Add(("in one piece", whole));
+            forms.Add(("our rule or in one piece", "((" + ours + ") OR " + whole + ")"));
+            if (cut != ours)
+            {
+                forms.Add(("cut at every mark", cut));
+            }
         }
 
-        string whole = "CONTAINS(#G0, '\"" + IndexAsks.Quote(typed) + (quoted ? string.Empty : "*") + "\"')";
-        string cut = SearchBoxRule.Condition(quoted ? "\"" + Regex.Replace(typed, "[^\\w]+", " ") + "\"" : Regex.Replace(typed, "[^\\w]+", " "), "#G0");
-        foreach (string language in Languages)
+        foreach ((string name, string condition) in forms)
         {
-            HashSet<string>? Found(string condition)
+            foreach (IGrouping<string, string> same in Languages.GroupBy(language => Answer(
+                InGroup(scope, Regex.Replace(condition, "\"'(?:\\s*,\\s*\\d+)?\\)", "\"'" + language + ")", RegexOptions.CultureInvariant)), shown, labels)))
             {
-                try
-                {
-                    return IndexAsks.Rows(InGroup(scope, condition.Replace("\"')", "\"'" + language + ")", StringComparison.Ordinal)))
-                        .Select(r => LabelOfUrl(IndexAsks.Text(r, "System.ItemUrl"), labels)).Where(l => l != "OTHER").ToHashSet(StringComparer.Ordinal);
-                }
-                catch (Exception ex) when (ex is OleDbException or InvalidOperationException or COMException)
-                {
-                    Say("Q5 [" + query + "]   halves, " + LanguageName(language) + ": ERROR 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " for " + condition);
-                    return null;
-                }
-            }
-
-            HashSet<string>? one = Found(whole), pieces = Found(SearchBoxRule.Condition(query, "#G0")), all = Found(cut);
-            if (one != null && pieces != null && all != null)
-            {
-                Say("Q5 [" + query + "]   halves, " + LanguageName(language) + ": as typed " + one.Count + ", our pieces " + pieces.Count + ", cut at every mark " + all.Count
-                    + "; as typed adds to our pieces " + List(one.Except(pieces).ToList()) + "; to every mark cut " + List(one.Except(all).ToList()) + "; every mark cut adds to our pieces " + List(all.Except(pieces).ToList()));
+                Say("Q5 [" + query + "]   by language, " + name + ": " + same.Key + " | with " + string.Join(", ", same.Select(l => l.Length == 0 ? "no number" : l[2..])));
             }
         }
     }
@@ -219,24 +206,24 @@ public sealed partial class LiveSearchTruthMeasurementTests
     private static string InGroup(string scope, string words) =>
         "SELECT System.ItemUrl FROM SystemIndex WHERE WITH (" + BoxProperties + ") AS #G0 SCOPE='" + IndexAsks.Quote(scope) + "' AND " + words;
 
-    private void Compare(string query, string name, string sql, HashSet<string> shown, Dictionary<string, string> labels)
+    private void Compare(string query, string name, string sql, HashSet<string> shown, Dictionary<string, string> labels) =>
+        Say("Q5 [" + query + "]   " + name + ": " + Answer(sql, shown, labels));
+
+    private static string Answer(string sql, HashSet<string> shown, Dictionary<string, string> labels)
     {
-        string answer;
         try
         {
             HashSet<string> found = IndexAsks.Rows(sql).Select(r => LabelOfUrl(IndexAsks.Text(r, "System.ItemUrl"), labels)).ToHashSet(StringComparer.Ordinal);
             found.Remove("OTHER");
-            List<string> missing = shown.Where(s => s != "OTHER" && !found.Contains(s)).ToList();
-            List<string> beyond = found.Where(s => !shown.Contains(s)).ToList();
-            answer = missing.Count == 0 && beyond.Count == 0 ? "SAME" : (missing.Count == 0 ? "contains the box" : "MISSES " + List(missing))
+            List<string> missing = shown.Where(s => s != "OTHER" && !found.Contains(s)).Order(StringComparer.Ordinal).ToList();
+            List<string> beyond = found.Where(s => !shown.Contains(s)).Order(StringComparer.Ordinal).ToList();
+            return missing.Count == 0 && beyond.Count == 0 ? "SAME" : (missing.Count == 0 ? "contains the box" : "MISSES " + List(missing))
                 + (beyond.Count == 0 ? string.Empty : "; beyond the box: " + List(beyond));
         }
         catch (Exception ex) when (ex is OleDbException or InvalidOperationException or COMException)
         {
-            answer = "ERROR 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + ex.Message;
+            return "ERROR 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + ex.Message;
         }
-
-        Say("Q5 [" + query + "]   " + name + ": " + answer);
     }
 
     /// <summary>Whether our client may send Outlook's statement whole, with the properties that have no name, and what its last clause leaves out.</summary>
@@ -318,10 +305,14 @@ public sealed partial class LiveSearchTruthMeasurementTests
         }
     }
 
+    private static readonly string[] KeyboardQueries = { "zebrafinch", "1.234,56", "28.12.2026", "192.0.2.10", "zebra-finch", "\"zebra-finch\"", "Hauptstrasse", "maatschappij" };
+
     private static readonly string[] NumberQueries =
     {
         "1.234,56", "1.234", "234", "\"1.234,56\"", "3.5", "3,5", "192.0.2.10", "192.0", "v1.2.3", "1.2.3", "28-12-2026", "\"28-12-2026\"", "2026-12-28", "28/12/2026", "12:30",
         "+31 20 1234567", "C#", "O'Brien", "\"O'Brien\"", "OBrien", "45%", "\u20AC50", "50", "4711-0815", "\"4711-0815\"", "#hashtag", "\"zebra-finch\"", "\"zebrafinch.txt\"",
+        "\u26A0\uFE0F Server down", "\u2764\uFE0F", "28.12.2026", "Hauptstrasse", "\"\u0939\u093F\u0928\u094D\u0926\u0940 \u092D\u093E\u0937\u093E\"", "number", "maatschappij",
+        "\"annual rep*\"", "\u201Cannual report\u201D", "importance:high", "invoice | receipt", "body:zebrafinch", "020.123.4567", "Hauptstra\u00DFe", "O\u2019Brien",
         "\"zebrafinch@example.com\"", "zebra-finch", "12:30 sharp", "\"zebrafinch\"", "zebrafinch.txt", "zebrafinch@example.com", "https://example.com/zebrafinch/page", "zebrafinch#1",
     };
 
@@ -335,7 +326,7 @@ public sealed partial class LiveSearchTruthMeasurementTests
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         Say("Q8 the languages here: user " + CultureInfo.CurrentCulture.Name + " " + CultureInfo.CurrentCulture.LCID + ", windows in " + CultureInfo.CurrentUICulture.Name + ", system " + CultureInfo.InstalledUICulture.Name
-            + ", keyboard preload " + Convert.ToString(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Keyboard Layout\Preload", "1", null), CultureInfo.InvariantCulture)
+            + ", " + OutlookKeyboard.Numbers() + ", keyboard preload " + Convert.ToString(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Keyboard Layout\Preload", "1", null), CultureInfo.InvariantCulture)
             + ", languages " + string.Join(" ", Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\International\User Profile", "Languages", null) as string[] ?? Array.Empty<string>()));
         try
         {
@@ -347,17 +338,37 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 ("dateslash", "on 28/12/2026 we met"), ("time", "at 12:30 sharp"), ("timepieces", "12 chairs, 30 tables"), ("phone", "call +31 20 1234567"), ("csharp", "written in C# today"),
                 ("name", "then O'Brien called"), ("namejoined", "then OBrien called"), ("percent", "about 45% less"), ("euro", "it costs \u20AC50 now"), ("order", "order 4711-0815 left"),
                 ("orderpieces", "4711 left and 0815 stayed"), ("tag", "a #hashtag here"),
+                ("datepoints", "am 28.12.2026"), ("datepointspieces", "28 Leute, 12 R\u00E4ume, 2026"), ("phonepoints", "Tel 020.123.4567"), ("street", "Hauptstra\u00DFe 5"), ("namecurly", "then O\u2019Brien called"),
+                ("hindi", "\u0939\u093F\u0928\u094D\u0926\u0940 \u092D\u093E\u0937\u093E"), ("underscored", "code part_number"), ("compound", "verzekeringsmaatschappij"), ("yearly", "annually reported"),
+                ("bill", "an invoice came"), ("slip", "a receipt came"),
             })
             {
                 mails.Add(new WireMail(label, LiveOutlookTestMailer.TaggedSubject(_marker, label)) { Text = text });
             }
 
+            mails.Add(new WireMail("warning", LiveOutlookTestMailer.TaggedSubject(_marker, "\u26A0\uFE0F Server down")) { Text = "nothing special here" });
             Submit(mails);
             WaitForSubjects(scope, mails.Count, TimeSpan.FromMinutes(6));
             Thread.Sleep(5_000);
             Dictionary<string, string> labels = LabelsByUrl(scope, mails);
-            Say("Q8 mails indexed " + labels.Count + " of " + mails.Count);
+            Say("Q8 mails indexed " + labels.Count + " of " + mails.Count + "; not there: " + List(mails.Select(m => m.Label).Except(labels.Values).ToList()));
             Phase("numbers, dates and phrases", () => OutlooksStatements(scope, mails, labels, NumberQueries));
+            Phase("the keyboard's language", () =>
+            {
+                IntPtr before = OutlookKeyboard.Current();
+                try
+                {
+                    foreach ((string language, string layout) in new[] { ("English", "00000409"), ("Dutch", "00000413"), ("German", "00000407") })
+                    {
+                        Say("Q8 keyboard " + language + ": " + OutlookKeyboard.Switch(OutlookKeyboard.Load(layout)));
+                        OutlooksStatements(scope, mails, labels, KeyboardQueries);
+                    }
+                }
+                finally
+                {
+                    Say("Q8 keyboard as it was: " + OutlookKeyboard.Switch(before));
+                }
+            });
             Phase("rows the clause on other folders leaves out", () =>
             {
                 List<string> left = IndexAsks.Rows("SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope)
@@ -553,7 +564,7 @@ internal static class SearchBoxRule
                 string phrase = string.Join(" ", Pieces(m.Groups[1].Value));
                 if (phrase.Length > 0)
                 {
-                    parts.Add("\"" + phrase + "\"");
+                    parts.Add("\"" + phrase + (m.Groups[1].Value.EndsWith('*') ? "*" : string.Empty) + "\"");
                 }
 
                 continue;
@@ -569,5 +580,61 @@ internal static class SearchBoxRule
 
     /// <summary>What a mark cuts <paramref name="text"/> into; a number keeps the points and commas between its digits, as Outlook's own statement did. Pure.</summary>
     private static IEnumerable<string> Pieces(string text) =>
-        Regex.Matches(text, @"(?<![\p{L}\p{M}\p{N}_.,])\p{Nd}+(?:[.,]\p{Nd}+)+(?![.,]?[\p{L}\p{M}\p{N}_])|[\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Select(p => p.Value);
+        Regex.Matches(text, @"(?<![\p{L}\p{M}\p{N}_.,])\p{Nd}+(?:[.,]\p{Nd}+)+(?![.,]?[\p{L}\p{M}\p{N}_])|[\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Select(p => p.Value).Where(p => p.Any(char.IsLetterOrDigit));
+}
+
+/// <summary>
+/// The keyboard language of Outlook's window: whether the language number in the box's statement follows it. Changed the
+/// way the language bar does it, by a message to the window; nothing is added to the user's own list of keyboards.
+/// </summary>
+internal static class OutlookKeyboard
+{
+    private const uint InputLanguageChangeRequest = 0x0050;
+    private const uint DoNotTellTheShell = 0x0080;
+
+    /// <summary>The numbers Windows gives a program that asks for the user's, the system's and the keyboard's language.</summary>
+    public static string Numbers() => "user's number " + GetUserDefaultLCID().ToString(CultureInfo.InvariantCulture) + ", system's " + GetSystemDefaultLCID().ToString(CultureInfo.InvariantCulture)
+        + ", keyboard of Outlook's window " + Name(Current()) + ", of this process " + Name(GetKeyboardLayout(0));
+
+    public static IntPtr Load(string layout) => LoadKeyboardLayout(layout, DoNotTellTheShell);
+
+    public static IntPtr Current() => GetKeyboardLayout(GetWindowThreadProcessId(Window(), IntPtr.Zero));
+
+    /// <summary>Asks Outlook's window for the keyboard and says which it has after at most 5 s.</summary>
+    public static string Switch(IntPtr layout)
+    {
+        bool sent = PostMessage(Window(), InputLanguageChangeRequest, IntPtr.Zero, layout);
+        for (int i = 0; i < 25 && Current() != layout; i++)
+        {
+            Thread.Sleep(200);
+        }
+
+        return "asked for " + Name(layout) + (sent ? string.Empty : ", not sent") + ", Outlook's window has " + Name(Current());
+    }
+
+    private static string Name(IntPtr layout) => (layout.ToInt64() & 0xFFFF).ToString(CultureInfo.InvariantCulture) + " (0x" + (layout.ToInt64() & 0xFFFFFFFF).ToString("X8", CultureInfo.InvariantCulture) + ")";
+
+    private static IntPtr Window() => FindWindow("rctrl_renwnd32", null);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string? windowName);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint thread);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadKeyboardLayout(string layout, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetUserDefaultLCID();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetSystemDefaultLCID();
 }
