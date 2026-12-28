@@ -28,12 +28,12 @@ public sealed class SetupRunningTests
     {
         ComHostSupervisor supervisor = new(
             allowStartingOutlook: true, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => true);
-        using MailService service = new(new RemoteComGateway(supervisor));
+        using RemoteComGateway gateway = new(supervisor);
 
         // Twice: the second call used to find a start "attempted moments ago" and say it was starting up.
         for (int call = 1; call <= 2; call++)
         {
-            CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, service.ListAccounts);
+            CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(s => s.GetAccounts()));
 
             Assert.Equal(true, result.IsError);
             string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;

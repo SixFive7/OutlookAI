@@ -52,15 +52,15 @@ public sealed class LiveManageSignatureMcpToolTests
                 name,
                 body_text = "Wire lifecycle " + _fixture.RunMarker,
             });
-            Assert.Equal("create", created.GetProperty("action").GetString());
-            Assert.Equal(name, created.GetProperty("name").GetString());
-            Assert.Equal(3, created.GetProperty("filesWritten").GetArrayLength());
+            Assert.Equal("create", Field(created, "action").GetString());
+            Assert.Equal(name, Field(created, "name").GetString());
+            Assert.Equal(3, Field(created, "filesWritten").GetArrayLength());
             Assert.False(created.TryGetProperty("backupPath", out _), "create must not report a backup");
             Assert.True(File.Exists(Path.Combine(directory, name + ".htm")));
 
             // list_signatures over the wire sees it.
             JsonElement listed = await client.CallToolAsync("list_signatures", new { });
-            Assert.Contains(listed.GetProperty("signatures").EnumerateArray(),
+            Assert.Contains(Field(listed, "signatures").EnumerateArray(),
                 s => s.GetProperty("name").GetString() == name);
 
             // UPDATE: backupPath present, under the documented root. Every rendition the signature has is sent
@@ -73,7 +73,7 @@ public sealed class LiveManageSignatureMcpToolTests
                 body_rtf = @"{\rtf1\ansi Wire updated " + _fixture.RunMarker + "}",
                 body_text = "Wire updated " + _fixture.RunMarker,
             });
-            string? updateBackup = updated.GetProperty("backupPath").GetString();
+            string? updateBackup = Field(updated, "backupPath").GetString();
             Assert.NotNull(updateBackup);
             backupsToCleanUp.Add(updateBackup!);
             Assert.StartsWith(SignatureManager.DefaultBackupRoot, updateBackup!, StringComparison.OrdinalIgnoreCase);
@@ -87,16 +87,16 @@ public sealed class LiveManageSignatureMcpToolTests
                 body_text = "should not land",
                 default_for = new { profile = "OutlookAI-NoSuchProfile-" + _fixture.RunMarker, account = "stranger@nowhere.test", scope = "new" },
             });
-            Assert.Equal("InvalidArgument", rejected.GetProperty("error").GetProperty("type").GetString());
-            Assert.Contains("does not exist", rejected.GetProperty("error").GetProperty("message").GetString(),
+            Assert.Equal("InvalidArgument", Field(rejected, "error").GetProperty("type").GetString());
+            Assert.Contains("does not exist", Field(rejected, "error").GetProperty("message").GetString(),
                 StringComparison.OrdinalIgnoreCase);
 
             // DELETE: backup again, files gone.
             JsonElement deleted = await client.CallToolAsync("manage_signature", new { action = "delete", name });
-            string? deleteBackup = deleted.GetProperty("backupPath").GetString();
+            string? deleteBackup = Field(deleted, "backupPath").GetString();
             Assert.NotNull(deleteBackup);
             backupsToCleanUp.Add(deleteBackup!);
-            Assert.True(deleted.GetProperty("filesDeleted").GetArrayLength() >= 3);
+            Assert.True(Field(deleted, "filesDeleted").GetArrayLength() >= 3);
             Assert.False(File.Exists(Path.Combine(directory, name + ".htm")));
 
             // Audit lines written by the SERVER process (load-bearing contract).
@@ -142,6 +142,13 @@ public sealed class LiveManageSignatureMcpToolTests
         }
 
         Assert.Empty(Directory.GetFileSystemEntries(directory, SignatureCatalog.TestSignaturePrefix + "*Wire*"));
+    }
+
+    /// <summary>A field of a tool's answer, or a failure that shows the answer: a red run has to say what the tool said instead.</summary>
+    private static JsonElement Field(JsonElement answer, string name)
+    {
+        Assert.True(answer.TryGetProperty(name, out JsonElement value), "the tool answered without '" + name + "': " + answer.GetRawText());
+        return value;
     }
 
     // The REAL log, deliberately: the lines asserted here are written by the server CHILD process,

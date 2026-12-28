@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
 using OutlookAI.AuditLogStress;
 using OutlookAI.Core.Audit;
@@ -39,8 +38,6 @@ public sealed class AuditLogStressTests : IDisposable
     /// both runs were clean at that size too.
     /// </summary>
     private const int LinesPerWriter = 125;
-    private const string Net11 = "net11.0-windows";
-    private const string Net48 = "net48";
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(240);
 
@@ -198,14 +195,14 @@ public sealed class AuditLogStressTests : IDisposable
         Process tear;
         using (EventWaitHandle torn = new(false, EventResetMode.ManualReset, readyName))
         {
-            tear = Launch(Net11, "tear", Quote(_dir), readyName);
+            tear = Launch(StressProgram.Net11, "tear", StressProgram.Quote(_dir), readyName);
             Assert.True(torn.WaitOne(StartTimeout), "the tearing writer never reported its half line");
         }
 
         // 2. Four ordinary writers and one that appends until it is killed - all of them now waiting on
         //    the lock the tearing writer holds.
         Writer[] finite = StartWriters("killrun", lockOn: true, net11: 3, net48: 1, lines: 75);
-        Writer endless = StartWriter("endless", Net11, lockOn: true, lines: -1, finite[0].StartEvent);
+        Writer endless = StartWriter("endless", StressProgram.Net11, lockOn: true, lines: -1, finite[0].StartEvent);
         Writer[] all = finite.Concat(new[] { endless }).ToArray();
         WaitReady(all);
         Stopwatch elapsed = Go(all);
@@ -226,7 +223,7 @@ public sealed class AuditLogStressTests : IDisposable
         Assert.True(endless.Process.WaitForExit(30_000), "the endless writer did not die");
 
         // 4. One more writer after both deaths: whatever they left, its line must start clean.
-        Writer after = StartWriter("after", Net48, lockOn: true, lines: 1, EventName("after"));
+        Writer after = StartWriter("after", StressProgram.Net48, lockOn: true, lines: 1, EventName("after"));
         WaitReady(new[] { after });
         Go(new[] { after });
         WaitAll(new[] { after });
@@ -264,10 +261,10 @@ public sealed class AuditLogStressTests : IDisposable
     {
         // FILE_FLAG_WRITE_THROUGH was switched on by measurement, not by assumption: this prints the
         // open-append-close latency with and without it, and the product's whole append, per runtime.
-        foreach (string runtime in new[] { Net11, Net48 })
+        foreach (string runtime in new[] { StressProgram.Net11, StressProgram.Net48 })
         {
             string dir = Path.Combine(_dir, "bench-" + runtime);
-            Process bench = Launch(runtime, "bench", Quote(dir), "150", "400");
+            Process bench = Launch(runtime, "bench", StressProgram.Quote(dir), "150", "400");
             List<string> output = new();
             bench.OutputDataReceived += (_, e) =>
             {
@@ -302,8 +299,8 @@ public sealed class AuditLogStressTests : IDisposable
         List<Writer> writers = new();
         for (int i = 0; i < net11 + net48; i++)
         {
-            string runtime = i < net11 ? Net11 : Net48;
-            string name = prefix + i.ToString("00", CultureInfo.InvariantCulture) + (runtime == Net48 ? "fx" : "core");
+            string runtime = i < net11 ? StressProgram.Net11 : StressProgram.Net48;
+            string name = prefix + i.ToString("00", CultureInfo.InvariantCulture) + (runtime == StressProgram.Net48 ? "fx" : "core");
             writers.Add(StartWriter(name, runtime, lockOn, lines, startEvent));
         }
 
@@ -315,7 +312,7 @@ public sealed class AuditLogStressTests : IDisposable
     {
         // The event exists before any writer opens it, and lives as long as the writer.
         EventWaitHandle start = new(false, EventResetMode.ManualReset, startEvent, out bool _);
-        Process process = Launch(runtime, "write", Quote(_dir), name, lines.ToString(CultureInfo.InvariantCulture),
+        Process process = Launch(runtime, "write", StressProgram.Quote(_dir), name, lines.ToString(CultureInfo.InvariantCulture),
             Seed.ToString(CultureInfo.InvariantCulture), lockOn ? "on" : "off", startEvent);
         Writer writer = new(name, runtime, lines, process, start, startEvent);
         process.OutputDataReceived += (_, e) => writer.Receive(e.Data);
@@ -353,27 +350,12 @@ public sealed class AuditLogStressTests : IDisposable
 
     private Process Launch(string runtime, params string[] arguments)
     {
-        string exe = Path.Combine(StressBinDir, runtime, "OutlookAI.AuditLogStress.exe");
-        Assert.True(File.Exists(exe), "the stress writer is not built at '" + exe + "'");
-        ProcessStartInfo info = new(exe, string.Join(" ", arguments))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = false,
-        };
-        Process process = Process.Start(info) ?? throw new InvalidOperationException("could not start " + exe);
+        Process process = StressProgram.Start(runtime, arguments);
         _processes.Add(process);
         return process;
     }
 
-    private static string StressBinDir =>
-        typeof(AuditLogStressTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(a => a.Key == "AuditLogStressBinDir").Value!;
-
     private static string EventName(string what) => @"Local\OutlookAI.AuditLogStress." + what + "." + Guid.NewGuid().ToString("N");
-
-    private static string Quote(string value) => "\"" + value + "\"";
 
     // ================================================================== reading back
 
@@ -588,8 +570,8 @@ public sealed class AuditLogStressTests : IDisposable
         AuditLogScan scan = AuditLogReader.Read(LogPath, new AuditLogFilter(null, null, null, null), 1);
         long bytes = new FileInfo(LogPath).Length;
         _output.WriteLine(run + ": " + writers.Length.ToString(CultureInfo.InvariantCulture) + " writer processes ("
-            + writers.Count(w => w.Runtime == Net11).ToString(CultureInfo.InvariantCulture) + " .NET 11, "
-            + writers.Count(w => w.Runtime == Net48).ToString(CultureInfo.InvariantCulture) + " .NET Framework 4.8), "
+            + writers.Count(w => w.Runtime == StressProgram.Net11).ToString(CultureInfo.InvariantCulture) + " .NET 11, "
+            + writers.Count(w => w.Runtime == StressProgram.Net48).ToString(CultureInfo.InvariantCulture) + " .NET Framework 4.8), "
             + scan.LinesScanned.ToString(CultureInfo.InvariantCulture) + " lines, "
             + bytes.ToString(CultureInfo.InvariantCulture) + " bytes, "
             + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
