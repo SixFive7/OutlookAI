@@ -110,10 +110,11 @@
     it touches any member: while the pause switch is on (Testbed/host/Set-TestbedPause.ps1 -On), or
     the host's processors were 70 % busy or more over the last 30 seconds - work at low priority not
     counted (question 268, 2026-12-28) - the run waits, holds no lock and no lease meanwhile, and says
-    what for, and since when, once a minute. The first look takes those 30 seconds; later ones read the run's own readings at once. When a member's lock is had, the start
-    itself is decided once more under the gate's claim, for that moment only: the switch again, and
-    the VMs other runs took in the last 120 s counted at their size, since their load cannot show yet;
-    a run told to wait lets the lock go. A run that starts writes its own start there for the runs
+    what for, and since when, once a minute. The first look takes those 30 seconds; later ones read
+    the run's own readings at once. When a member's lock is had, the start itself is decided once more
+    under the gate's claim, for that moment only: the switch again, and the VMs other runs took in the
+    last 120 s counted at their size, since their load cannot show yet; a run told to wait lets the lock
+    go. A run that starts writes its own start there for the runs
     after it. Waiting on the gate counts against -QueueTimeoutMinutes like any wait in the queue, and
     summary.txt's time line gives it as 'gate', apart from the 'queue' for a member.
 

@@ -5437,7 +5437,8 @@ runner, the live-tier runner and the start of a clone alike; and a pause switch 
 needs the PC, under which runs already going finish and no new one starts until it is flipped back.
 `Testbed/host/TestbedLoad.ps1` is the gate every runner reads, `Testbed/host/Set-TestbedPause.ps1` the
 switch, `Testbed/README.md` section 5b the contract. Raw logs: `.work\q-load\` of the worktree
-`stream-q-testbed-load-limit`.
+`stream-q-testbed-load-limit`. **Since 2026-12-28 the limit is on work at normal priority or above
+only** (question 268): the last part of this section.
 
 **What "busy" is measured with, and why.** Measured on this host on 2026-11-18, with other agents'
 runs and builds going, every reading over the same window:
@@ -5543,6 +5544,41 @@ start only; it gives the processor budget its sizes too. The leases' liveness ch
 by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 where `Get-Process -Id` took
 21 ms, and the gate asks it for every live lease at every start. Less memory for the VMs themselves (236
 (a) to (c)) waits for the next base rebuild or refreeze.
+
+**Only work at normal priority or above counts (question 268, decided by the maintainer 2026-12-28).** From
+about 02:00 that night a program of another chat, 18 workers at below-normal priority, kept the host at 96 to
+99 % busy, and no test run started: more than a dozen waited, the first since 00:51. Windows takes a processor away from
+such work as soon as anything at normal priority wants one, so it slows neither the maintainer nor a VM, whose
+virtual processors run at priority 15. The limit is now on Windows' own counter `\Processor
+Information(_Total)\% Priority Time`: the share of time the processors ran threads that are not low priority,
+added up by the kernel as it runs them. `% Processor Time`, busy in all, is read beside it and stands in every
+line about the load.
+
+Where "low" ends, measured that night: one busy thread pinned to one processor of this host, 5 s for each
+priority, with the host 74 to 100 % busy meanwhile.
+
+| The busy thread | its priority | it got | that processor busy in all | `% Priority Time` there |
+| --- | --- | --- | --- | --- |
+| normal process, idle thread | 1 | 61 % | 100 % | 22 % |
+| idle process | 4 | 66 % | 100 % | 27 % |
+| below-normal process | 6 | 49 % | 100 % | 38 % |
+| normal process, lowest thread | 6 | 48 % | 100 % | 32 % |
+| normal process, below-normal thread | 7 | 81 % | 100 % | 16 % |
+| below-normal process, above-normal thread | 7 | 87 % | 100 % | 11 % |
+| **normal process** | **8** | 92 % | 100 % | **100 %** |
+| below-normal process, highest thread | 8 | 95 % | 100 % | 100 % |
+| above-normal process | 10 | 99 % | 100 % | 100 % |
+
+What it read below 8 is what other programs did on that processor. So the line is between 7 and 8: a
+below-normal or idle process does not count, a normal one does.
+
+**Why not add up the processes instead.** Subtracting the low-priority processes' own times from the busy time
+needs a list of all processes at both ends of the window, and loses every one that ended inside it: in 30 s
+1,085 ended here, 1,067 of them low priority - the agents' short-lived shells and tools, Claude Code starting
+all of its commands below normal - and 18 points of the host's 97 % belonged to no process on either list. At
+that moment the subtraction read 69.9 %, where every run would have waited at 70. Looking ten times a second, some
+minutes later, it found 43 points at low priority, 45 at normal and 3 of interrupts in a window in which
+`% Priority Time` read 41 %. The list took 44 to 185 ms a look; the counter takes 2 to 6 ms.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
