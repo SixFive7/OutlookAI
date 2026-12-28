@@ -1830,6 +1830,32 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
+  On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
+  test runners had left in each checkout: archives of the commit, package feeds, published payloads,
+  add-in builds, build trees and crash dumps. Now a run that passed drops everything its commit can
+  make again once its verdict stands, and keeps every log, result, screenshot and crash dump. A run
+  that failed, or was never tested, keeps everything for whoever looks at it, and the next run in
+  any checkout of the repository clears its copies once it ended an hour ago: of the 352 runs that
+  did not pass between October and December, 95 in 100 had another run of their checkout after them
+  within 51 minutes. Every checkout is cleared because each lives only hours: with a run clearing
+  its own alone, those weeks would have left 36 GB, and this way 1 GB. Until now the live runner
+  dropped its payloads and build trees after every run, a failed one included, left the add-in
+  build, and left everything when it was stopped, which 54 runs were. A run holds a lock file while
+  it goes, so no other run takes its files. A link is never followed, a path over 260 characters is
+  no obstacle, a build tree that holds uncommitted work, or that somebody locked, is left, and a
+  file in use is left and named without changing the verdict. The summary says in one line how much
+  was freed. Of several dumps of one crash the first is kept, which holds the process as it was at
+  the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
+  `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
+
+- ✅ **The PowerShell 5.1 guard refuses a `try` whose errors end up in the wrong `catch`.**
+  Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
+  under Windows PowerShell 5.1, which after that sends an error to the wrong clause. In the clean-up
+  of test runs that left a file in use without a word, and only the self-test on the build VM showed
+  it (2026-12-28). One clause that names both types was right in 400 of 400 calls.
+  `Tools/Checks/check-powershell-51.ps1` now fails on the shape, and no other script had it.
+
 - ✅ **The live tier's count tripwire identifies up to 5,000 items per folder and 25,000 per store.**
   It was 500 and 3,000. Before and after every live run the tripwire takes a census of every store
   the suite must not change: it counts every folder, and walks a folder inside this budget item by

@@ -51,7 +51,12 @@
       7. REST    - optionally a checkpoint of a GREEN run (-GreenCheckpoint), then the resting
                    checkpoint restored, the settings staged on it, the guest SAVED and the lease
                    released - on every path, failures included, once the guest was touched.
-      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\.
+      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that
+                   passed first removes its copies of what the commit can make again - payloads, package
+                   feed, add-in build, build trees, about 1.1 GB - and its summary says how much that freed.
+                   One that did not pass keeps everything, for whoever looks at it, and the next run in any
+                   checkout of the repository clears its copies once it ended 60 minutes ago or more
+                   (RunCopies.ps1, 2026-12-26). A crash that left several dumps keeps the first of them (Select-SpareDump).
 
     THE EXCHANGE VM (2026-10-08). OutlookAI-Exchange runs here too, with its own STAGE, PREPARE and
     REST and two things a real mailbox adds. ITS STATE IS CARRIED FORWARD: no checkpoint is restored
@@ -426,6 +431,8 @@ $Guests = [ordered]@{
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 # THE GATE (Q195 (e)): the pause switch and the load limit, before the build and before a guest is taken.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
+# WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
+. (Join-Path $PSScriptRoot 'RunCopies.ps1')
 # Hyper-V's Time Synchronization integration service, by component id (Set-GuestClockFrozen.ps1).
 $TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 # The profile the suite runs on, which a frozen start opens NOT elevated before the suite, as step 9a
@@ -572,6 +579,33 @@ function Get-DumpHeadline {
         }
     }
     return $out.ToArray()
+}
+
+# Which dumps of a run are spare: a later dump of a crash whose earlier dump is kept. As name -> the name of
+# the one kept. One crash under the hunt's debugger leaves three full dumps of about 1 GB each: the debugger's at
+# the first chance, the debugger's at the second, and Windows Error Reporting's own. THE FIRST IS THE ONE WORTH
+# KEEPING (2026-12-26): it holds the process as it was at the fault, before any handler ran. The other two are the
+# same process seconds later, after Windows had unwound the fault: in the crash of run 20261216-050234 the first says
+# "access violation, WRITING 0x40008" with rbx 0x40000, the bad pointer itself, while both later ones say 0xC000041D
+# and hold another value in rbx. Their readings stay beside it, and say all that they add: which exception ended the
+# process, and when. A dump cannot be made again from the commit, so the one kept is never cleared with a run's copies.
+# Spare only when all of this holds, so that no crash loses its only record: the same process, the same faulting
+# instruction in both readings, both fetched whole, and the spare one's reading written.
+function Select-SpareDump {
+    param([object[]] $Files)
+    $order = @{ 'firstchance' = 0; 'secondchance' = 1; '' = 2 }
+    $known = foreach ($f in @($Files)) {
+        if (-not $f -or -not $f['fetched'] -or -not $f['report']) { continue }
+        $n = [regex]::Match([string]$f['name'], '^(?<process>.+\.\d+?)(?:\.(?<moment>firstchance|secondchance))?\.dmp$')
+        $at = @(@($f['headline']) | ForEach-Object { [regex]::Match([string]$_, '^at 0x[0-9A-Fa-f]+\s+(\S+\+0x[0-9A-Fa-f]+)') } | Where-Object { $_.Success } | ForEach-Object { $_.Groups[1].Value })
+        if ($n.Success -and $at.Count -gt 0) { [pscustomobject]@{ Name = [string]$f['name']; Crash = "$($n.Groups['process'].Value) $($at[0])"; Order = $order[$n.Groups['moment'].Value] } }
+    }
+    $spare = [ordered]@{}
+    foreach ($crash in @($known | Group-Object Crash)) {
+        $dumps = @($crash.Group | Sort-Object Order)
+        foreach ($d in @($dumps | Select-Object -Skip 1)) { $spare[$d.Name] = $dumps[0].Name }
+    }
+    return $spare
 }
 
 # The run's OUTLOOK.EXE crash count: the Application log's events, or the dumps WER wrote, whichever
@@ -1890,6 +1924,16 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'unreadable events with an Outlook dump are that dump' 1 (Merge-CrashCount -1 $d)
     Assert-SelfTestEqual 'unreadable events and no dump stay unreadable' -1 (Merge-CrashCount -1 @())
     Assert-SelfTestEqual 'a Word dump alone is no Outlook crash' 0 (Merge-CrashCount 0 @($d[1]))
+    function New-DumpEntry([string] $Name, [string] $At, [bool] $Fetched = $true, $Report = 'r.txt') { return [ordered]@{ name = $Name; fetched = $Fetched; report = $Report; headline = @('EXCEPTION  0xC000041D', "at 0x00007FFF571BD8C7  $At (fn x +0x1)", '00  x') } }
+    function Get-SpareText([object[]] $Entries) { $s = Select-SpareDump $Entries; return (@($s.Keys | ForEach-Object { "$_ < $($s[$_])" }) -join '; ') }
+    $plain = New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7'
+    $first = New-DumpEntry 'OUTLOOK.EXE.4728.firstchance.dmp' 'mso40.dll+0x11D8C7'
+    $second = New-DumpEntry 'OUTLOOK.EXE.4728.secondchance.dmp' 'mso40.dll+0x11D8C7'
+    Assert-SelfTestEqual 'three dumps of one crash keep the first-chance one' 'OUTLOOK.EXE.4728.secondchance.dmp < OUTLOOK.EXE.4728.firstchance.dmp; OUTLOOK.EXE.4728.dmp < OUTLOOK.EXE.4728.firstchance.dmp' (Get-SpareText @($plain, $first, $second))
+    Assert-SelfTestEqual 'one dump of a crash is never spare' '' (Get-SpareText @($plain))
+    Assert-SelfTestEqual 'nor is another process''s, or another fault''s in the same process' '' (Get-SpareText @($first, (New-DumpEntry 'OUTLOOK.EXE.9.dmp' 'mso40.dll+0x11D8C7'), (New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'OLMAPI32.DLL+0x2E411')))
+    Assert-SelfTestEqual 'nor one whose reading is missing, or that has only an unfetched one beside it' '' (Get-SpareText @((New-DumpEntry 'OUTLOOK.EXE.4728.firstchance.dmp' 'mso40.dll+0x11D8C7' $false), $second, (New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7' $true $null)))
+    Assert-SelfTestEqual 'no dump, no spare' '' (Get-SpareText @())
     $w = @(ConvertFrom-WerListing "WERFAULT-LEFT 0`r`nDUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 31548 AppCrash_OUTLOOK.EXE_ab12_cd34_5e6f.Report.wer  `r`nWER-REPORTS 1`r`nnoise WERFILE 1 x.wer`r`n")
     Assert-SelfTestEqual 'WER''s report files are read line by line, name and size, and nothing else is' @('1', 'AppCrash_OUTLOOK.EXE_ab12_cd34_5e6f.Report.wer', '31548') @($w.Count, $w[0].Name, $w[0].Bytes)
     Assert-SelfTestEqual 'a WER file is no dump, and a dump no WER file' @('1', '1') @(@(ConvertFrom-DumpListing "DUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 3 a.Report.wer").Count, @(ConvertFrom-WerListing "DUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 3 a.Report.wer").Count)
@@ -2309,6 +2353,8 @@ if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\guest-live-runs' 
 $made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId $started $sha (Get-RunLabel $facts.Name))
 $runId = $made.RunId
 $runDir = $made.Path
+# Held open until this process ends, so that no other run takes this one for over (RunCopies.ps1).
+$runLock = Lock-RunFolder $runDir
 New-Item -ItemType Directory -Force -Path (Join-Path $runDir 'guest') | Out-Null
 $script:LogPath = Join-Path $runDir 'run.log'
 $revision = [ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }
@@ -2342,6 +2388,9 @@ Say "  filter    $runFilter"
 if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
 if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs to sweep by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' }) - ledger $ledgerPath" }
 Say "  results   $runDir"
+# The copies earlier runs left, in every checkout of the repository, before this one makes its own.
+$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
+if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $timings = [ordered]@{}
 $checkpointActions = [ordered]@{ start = $Checkpoint; resting = $RestingCheckpoint; green = $null; restedOn = $null; settingsStaged = $false; saved = $false }
@@ -2541,8 +2590,15 @@ foreach (`$r in `$roots) {
             }
             $files += $entry
         }
+        $spare = Select-SpareDump $files
+        foreach ($entry in $files) {
+            $entry['sameCrashAs'] = $null
+            if (-not $spare.Contains($entry['name'])) { continue }
+            try { [System.IO.File]::Delete($entry['path']); $entry['path'] = $null; $entry['sameCrashAs'] = $spare[$entry['name']] }
+            catch { Say "$($entry['name']) is another dump of the crash in $($spare[$entry['name']]), and could not be deleted: $($_.Exception.Message)" }
+        }
         $crashDumpState['files'] = $files
-        Say "crash dumps: $($script:dumpsFound.Count) on the guest, $(@($files | Where-Object { $_['fetched'] }).Count) fetched to dumps\$($facts.Name)\"
+        Say "crash dumps: $($script:dumpsFound.Count) on the guest, $(@($files | Where-Object { $_['fetched'] }).Count) fetched and read, $(@($files | Where-Object { $_['path'] }).Count) kept in dumps\$($facts.Name)\, one a crash"
     }
     catch { Say "fetching the crash dumps failed: $($_.Exception.Message)" }
 }
@@ -3048,26 +3104,15 @@ finally {
         }
     }
     catch { Say "releasing the lease failed: $($_.Exception.Message)" }
-    foreach ($buildTree in @($tree, $releasedTree)) {
-        if (-not (Test-Path -LiteralPath $buildTree)) { continue }
-        Invoke-NativeCommand { & git -C $repo worktree remove --force $buildTree 2>&1 } | Out-Null
-        # Measured 2026-10-04: git unregisters the tree but leaves its directory - about 180 MB of build
-        # output a run - on every run (and on every run of the agent before). What it left goes here.
-        if (Test-Path -LiteralPath $buildTree) {
-            Remove-Item -LiteralPath $buildTree -Recurse -Force -ErrorAction SilentlyContinue
-            Invoke-NativeCommand { & git -C $repo worktree prune 2>&1 } | Out-Null
-            if (Test-Path -LiteralPath $buildTree) { Say "NOTE      a build tree could not be deleted: $buildTree" }
-        }
-    }
-    # The payloads are the commit's, rebuilt by any later run; only what the run found is kept.
-    foreach ($built in 'payload', 'livetier', 'released') {
-        $path = Join-Path $runDir $built
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
-    }
 }
 
 # ---- REPORT.
 $verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger
+# The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit can make
+# again - its build trees, payloads, feed and add-in build - and one that did not keeps them for whoever looks at it.
+$ownCopies = $null
+$passed = ($verdict.Verdict -eq 'PASS')
+if ($passed) { $ownCopies = Remove-RunCopies -RunDir $runDir -Repo $repo }
 $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
@@ -3085,6 +3130,7 @@ if ($HuntFirstChance) { $summary['hunt']['clrExceptions'] = $huntClrExceptions }
 # ToArray(), never @(...): @() of a List[object] given to an [object[]] parameter fails with "Argument
 # types do not match" under Windows PowerShell 5.1 and PowerShell 7.7 alike (measured 2026-11-18).
 $summary['guestClock'] = New-GuestClockSummaryJson $guestClockRecords.ToArray()
+$summary['disk'] = New-RunCopyRecord $ownCopies $earlierCopies
 [System.IO.File]::WriteAllText((Join-Path $runDir 'summary.json'), ($summary | ConvertTo-Json -Depth 8))
 
 $lines = New-Object System.Collections.Generic.List[string]
@@ -3117,7 +3163,8 @@ $dumpText = 'NOT armed'
 if ($crashDumpState['armed']) { $dumpText = 'armed' }
 $dumpList = @($crashDumpState['files'])
 if ($dumpList.Count -gt 0) {
-    $dumpText += ", $(@($dumpList | Where-Object { $_['fetched'] }).Count) of $($dumpList.Count) fetched: " + (($dumpList | ForEach-Object { "dumps\$($facts.Name)\$($_['name']) ($([math]::Round($_['bytes'] / 1MB)) MB)" }) -join ', ')
+    $dumpText += ", $(@($dumpList | Where-Object { $_['fetched'] }).Count) of $($dumpList.Count) fetched: " + (($dumpList | ForEach-Object {
+        if ($_['sameCrashAs']) { "$($_['name']) (the crash in $($_['sameCrashAs']) again: read, not kept)" } else { "dumps\$($facts.Name)\$($_['name']) ($([math]::Round($_['bytes'] / 1MB)) MB)" } }) -join ', ')
 }
 elseif ($crashDumpState['armed']) { $dumpText += ', none written' }
 $werText = ''
@@ -3142,12 +3189,13 @@ $endLine = "guest end  rested on $($checkpointActions['restedOn']); settings sta
 if ($checkpointActions['green']) { $endLine += "; green checkpoint $($checkpointActions['green'])" }
 $lines.Add($endLine)
 $lines.Add("time       $(($timings.Keys | ForEach-Object { "$_ $($timings[$_])" }) -join ', ')")
+foreach ($l in @(Format-RunCopyLines $ownCopies $earlierCopies)) { $lines.Add($l) }
 if ($null -ne $trx -and @($trx.Failed).Count -gt 0) {
     $lines.Add(''); $lines.Add('FAILED TESTS')
     foreach ($f in $trx.Failed) { $lines.Add("  $($f.name)"); $lines.Add("      $($f.message)") }
 }
 if ($dumpList.Count -gt 0) {
-    $lines.Add(''); $lines.Add('CRASH DUMPS - the first look (host\Read-CrashDump.ps1); the whole report is beside each dump, <dump>.txt')
+    $lines.Add(''); $lines.Add('CRASH DUMPS - the first look (host\Read-CrashDump.ps1); the whole report of each is dumps\<guest>\<dump>.txt')
     foreach ($dl in $dumpList) {
         $lines.Add("  $($dl['name'])")
         foreach ($h in @($dl['headline'])) { if ($h) { $lines.Add("      $h") } }
@@ -3162,4 +3210,5 @@ $lines.Add('           summary.txt and summary.json here; results\ the TRX, cons
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $lines)
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }
+$runLock.Dispose()
 exit $ExitCodes[$verdict.Verdict]

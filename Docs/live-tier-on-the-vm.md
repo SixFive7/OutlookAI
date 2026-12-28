@@ -4655,6 +4655,9 @@ Outlook dump as a crash even when its event was missed, and puts `host/Read-Cras
 `summary.txt`. Proved on both guests (`-ProveCrashDumps`): a throwaway copy of `rundll32.exe`, crashed on
 `DebugBreak` in session 1 NOT elevated, as Outlook runs, left a 30 MB full dump within seconds. Outlook's
 own dumps are about 1 GB (989 MB the first); every one of the 30 taken here was fetched and read.
+*Since 2026-12-26 a run keeps one dump a crash, the first, and the reading of every one
+(`Select-SpareDump` in the runner says why). The dumps this runbook calls kept were deleted that night,
+44 files and 40 GB, when the disk was nearly full; their readings, `<dump>.txt`, stay in each run.*
 
 **2. Reading them with what ships with Windows.** `host/Read-CrashDump.ps1` parses the minidump itself and
 unwinds the faulting thread with `dbghelp.dll`'s `StackWalk64`, fed the dump's memory and each module's
