@@ -685,6 +685,9 @@ function Write-RunLog([string] $m) {
 # whole tree stopped at the limit. Start-Process -PassThru drops the native handle once the process
 # exits unless .Handle is read first, after which ExitCode reads $null - measured on OAI-INDEXED
 # 2026-09-17 by guest/Install-DotnetSdk.ps1, which this restates.
+# EACH HAS A CONSOLE OF ITS OWN, hidden, because three of them run at once. A console's code page belongs to all
+# that share it, and "dotnet test" sets it to UTF-8 while it runs: beside the suite, the self-test of
+# Set-SignatureSettings.ps1 then sent its stand-in server a byte-order mark and got no answer (2026-12-28).
 function Stop-ProcessTree([int] $RootId) {
     $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
     $ids = New-Object 'System.Collections.Generic.List[int]'
@@ -724,7 +727,7 @@ function Start-LoggedStep {
         ArgumentList           = $quoted
         RedirectStandardOutput = $out
         RedirectStandardError  = $err
-        NoNewWindow            = $true
+        WindowStyle            = 'Hidden'
         PassThru               = $true
     }
     if ($WorkingDirectory) { $startArgs['WorkingDirectory'] = $WorkingDirectory }

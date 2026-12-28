@@ -2086,28 +2086,36 @@ published under the MIT License and stay under it.
   its own alone, those weeks would have left 36 GB, and this way 1 GB. Until now the live runner
   dropped its payloads and build trees after every run, a failed one included, left the add-in
   build, and left everything when it was stopped, which 54 runs were. A run holds a lock file while
-  it goes, so no other run takes its files. A link is never followed, a path over 260 characters is
-  no obstacle, a build tree that holds uncommitted work, or that somebody locked, is left, and a
-  file in use is left and named without changing the verdict. The summary says in one line how much
-  was freed. Of several dumps of one crash the first is kept, which holds the process as it was at
-  the fault; the reading of each stays. The live runner's build keeps no worker process of the build
-  tool alive, because those held a tree's files open past the run. The shared part is
+  it goes, so no other run takes its files, and holds the lock of an earlier run while it clears
+  that one: two runs that started together cleared the same copies until 2026-12-28, and each then
+  listed some 250 files the other was deleting as left. A link is never followed, a path over 260
+  characters is no obstacle, a build tree that holds uncommitted work, or that somebody locked, is
+  left, and a file in use is left and named without changing the verdict. The summary says in one
+  line how much was freed. Of several dumps of one crash the first is kept, which holds the process
+  as it was at the fault; the reading of each stays. The live runner's build keeps no worker process
+  of the build tool alive, because those held a tree's files open past the run. The shared part is
   `Testbed/host/RunCopies.ps1`, and `Testbed/host/Clear-RunCopies.ps1` does the same by hand and
   holds the self-test.
 
 - ⚡ **The build machine runs the suite in two halves at once, with the scripts' self-tests beside them.**
-  One after another they used about one of the machine's four processors: many tests wait on a server
-  they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC, 110 are
-  the 178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80. By those
-  numbers a run holds the machine for about 3 minutes where it was 6, and about half as long on a full
-  PC; the first run shows whether it does. The halves are one filter and its opposite, so every test is
-  in exactly one, each writes its own TRX file, and a half without one fails the run, as does a file
-  that does not come back or holds no test. `Tools/Checks/measurement-gate.ps1`, which reads the
-  suite's numbers from the log of `dotnet test`, adds those of both halves: one of the two logs would
-  have said "0 failed" over a failure in the other. The self-tests run in a second copy of the commit,
-  below normal priority, so neither they nor the tests see a file the other made. The one that measures
-  how busy the machine is waits until the suite has ended, and the pass in the other time zone comes
-  last, alone. A run with a filter of its own keeps the suite in one piece.
+  One after another they used about one of the machine's four processors: many tests wait on a
+  server they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC,
+  110 are the 178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80.
+  By those numbers a run holds the machine for about 3 minutes where it was 6, and about half as
+  long on a full PC; the first run shows whether it does. The halves are one filter and its
+  opposite, so every test is in exactly one, each writes its own TRX file, and a half without one
+  fails the run, as does a file that does not come back or holds no test.
+  `Tools/Checks/measurement-gate.ps1`, which reads the suite's numbers from the log of `dotnet
+  test`, adds those of both halves: one of the two logs would have said "0 failed" over a failure in
+  the other. The self-tests run in a second copy of the commit, below normal priority, so neither
+  they nor the tests see a file the other made, and everything the machine starts has a hidden
+  console of its own. A shared one had failed the first whole run: `dotnet test` sets the console it
+  runs in to UTF-8, and the self-test of `Set-SignatureSettings.ps1` beside it then put a byte-order
+  mark before its first line to a stand-in server, which could not read it. The scripts' server
+  client, `Testbed/guest/McpStdioClient.ps1`, and the personal-data check's calls of git send no
+  such mark from any console now. The one that measures how busy the machine is waits until the
+  suite has ended, and the pass in the other time zone comes last, alone. A run with a filter of its
+  own keeps the suite in one piece.
 
 - ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
   The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
@@ -2229,39 +2237,42 @@ published under the MIT License and stay under it.
   `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
 - ✅ **Forty-seven scripts' self-tests assert through one strict shared set of helpers.**
-  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves with
-  `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of `Test-Case`
-  in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on what is equal.
-  Some took `$null` for an empty string, most took a one-item array for its item, and every one that
-  compared text used `-ceq`, which compares as a language does: it took `ab` with a soft hyphen in it
-  for `ab` under both shells, and with a zero-width space in it under PowerShell 7 alone.
-  `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`, `Assert-SelfTestEqual`,
-  `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`. Two values are the same when
-  both are `$null`, both are arrays whose items are the same one by one, or both are scalars whose
-  texts match character for character, so `3` and `'3'` still agree. A dictionary, a list that is no
-  array or an XML node is not compared, since its text does not show what it holds. A condition must
-  be a `[bool]`, and a self-test that ran no assertion fails. `Tools/Install-GitHooks.ps1`'s self-test
-  pins each of these rules. Forty-seven scripts use the set, each converted in commits of its own, in
-  two batches: first the six in `Tools/` and the add-in installer, the seven `Measure-*.ps1` and the
-  sixth guard, `check-wmi-queries.ps1`; then the rest of the guest scripts and the sixteen in
-  `Testbed/host/`. The six that travel to a machine by themselves - `Set-GuestClockHold.ps1`,
-  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`,
-  `Install-MailSink.ps1` and `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM
-  alone and which says so now - carry exact copies of the shared functions they need, which check 4
-  holds identical. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
+  Q232 (1), decided on the maintainer's behalf on 2026-11-30. Forty-nine scripts test themselves
+  with `-SelfTest`, and each defined its own helpers that say "expected X, got Y": 18 copies of
+  `Test-Case` in 7 shapes, 29 of `Check` in 14 and a few more on 2026-12-15. They did not agree on
+  what is equal. Some took `$null` for an empty string, most took a one-item array for its item, and
+  every one that compared text used `-ceq`, which compares as a language does: it took `ab` with a
+  soft hyphen in it for `ab` under both shells, and with a zero-width space in it under PowerShell 7
+  alone. `Testbed/guest/ScriptHelpers.ps1` now has one set: `Start-SelfTest`,
+  `Assert-SelfTestEqual`, `Assert-SelfTestTrue`, `Assert-SelfTestThrows` and `Complete-SelfTest`.
+  Two values are the same when both are `$null`, both are arrays whose items are the same one by
+  one, or both are scalars whose texts match character for character, so `3` and `'3'` still agree.
+  A dictionary, a list that is no array or an XML node is not compared, since its text does not show
+  what it holds. A condition must be a `[bool]`, and a self-test that ran no assertion fails.
+  `Tools/Install-GitHooks.ps1`'s self-test pins each of these rules. Forty-seven scripts use the
+  set, each converted in commits of its own, in two batches: first the six in `Tools/` and the
+  add-in installer, the seven `Measure-*.ps1` and the sixth guard, `check-wmi-queries.ps1`; then the
+  rest of the guest scripts and the sixteen in `Testbed/host/`. The six that travel to a machine by
+  themselves - `Set-GuestClockHold.ps1`, `Set-OutlookCrashDumps.ps1`,
+  `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`, `Install-MailSink.ps1` and
+  `Invoke-BuildVmRun.ps1`, which the build-VM runner copies into the VM alone and which says so
+  now - load the shared file inside their self-test alone, which runs only in a whole checkout, where
+  they carried 608 lines of copies at first; the guards they use on the test machine stay copies
+  that check 4 holds identical, and it refuses a shared function called outside the self-test
+  without one. The refusal checks of `Switch-AddInBuild.ps1`, `Install-MailSink.ps1` and
   `Get-ExchangeCredential.ps1` went to `Assert-SelfTestThrows`, the last one's wildcard patterns
-  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for a
-  refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
+  becoming the text a refusal must contain, case and all; `New-LiveTestSettings.ps1`'s own rule for
+  a refusal message asserts through `Assert-SelfTestTrue`. `Restart-Guest.ps1`'s and
   `Set-GuestClockFrozen.ps1`'s `Check` took the actual value first, and the first compared ignoring
   case; their calls now put the expected value first. 198 of the scripts' cases had passed only
   because the old helpers compared loosely, and now compare with the value the code returns: 134
-  arrays had been compared with their items joined into one text, and 64 results that are nothing with
-  `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test had
-  run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone, since
-  the git hooks run a copy of it by itself. Every converted self-test counts as many assertions as
-  before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests do not use the
-  set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own, and
-  `measurement-gate.ps1`'s, which collects problems rather than making assertions.
+  arrays had been compared with their items joined into one text, and 64 results that are nothing
+  with `'<null>'` or an empty string. Thirteen scripts loaded the shared file after their self-test
+  had run, or never; they load it first now, `check-personal-data.ps1` inside its self-test alone,
+  since the git hooks run a copy of it by itself. Every converted self-test counts as many
+  assertions as before, but `Install-GitHooks.ps1`'s, which counts its 27 pins too. Two self-tests
+  do not use the set yet: `Set-OutlookIndexingDisabled.ps1`'s, with a `Pass` and `Fail` of its own,
+  and `measurement-gate.ps1`'s, which collects problems rather than making assertions.
 
 - 📝 **The mail server's README says that a folder with `/` in its name is addressed by its ID.**
   `McpServer/README.md` fact 17 said a folder whose name holds `/` could not be named in a `folder`
