@@ -6,6 +6,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tools;
 
@@ -141,6 +142,7 @@ internal sealed class RunningCalls
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var served = new ServedCall();
         string key = KeyOf(tool, arguments);
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task clock = Task.Delay(_answerWithin, _time, answered.Token);
@@ -152,13 +154,19 @@ internal sealed class RunningCalls
             {
                 if (!_byKey.TryGetValue(key, out call!) || (call.IsRead && call.Changes != Volatile.Read(ref _changes)))
                 {
-                    call = new Call(tool, key, _time.GetTimestamp()) { Changes = Volatile.Read(ref _changes) };
+                    call = new Call(tool, key, _time.GetTimestamp(), served) { Changes = Volatile.Read(ref _changes) };
                     _byKey[key] = call;
 
                     // Off this thread, since the work may do something before its first wait - and not at all once
                     // its caller has gone, because the request it belongs to is then over.
                     CancellationToken stop = call.Stop.Token;
-                    call.Work = Task.Run(() => call.IsRead ? work(stop).AsTask() : ChangeAsync(call, work), stop);
+                    call.Work = Task.Run(
+                        () =>
+                        {
+                            ServedCall.Current = call.Served;
+                            return call.IsRead ? work(stop).AsTask() : ChangeAsync(call, work);
+                        },
+                        stop);
                 }
                 else
                 {
@@ -292,6 +300,8 @@ internal sealed class RunningCalls
             {
                 return null;
             }
+
+            call.Served.Answered();
         }
 
         return await call.Work.ConfigureAwait(false);
@@ -418,7 +428,7 @@ internal sealed class RunningCalls
     }
 
     /// <summary>One call at work or kept. Everything that changes in it changes under the lock.</summary>
-    private sealed class Call(string tool, string key, long startedAt)
+    private sealed class Call(string tool, string key, long startedAt, ServedCall served)
     {
         internal string Tool { get; } = tool;
 
@@ -427,6 +437,8 @@ internal sealed class RunningCalls
         internal string Key { get; } = key;
 
         internal long StartedAt { get; } = startedAt;
+
+        internal ServedCall Served { get; } = served;
 
         /// <summary>When a change was over. Set before <see cref="Work"/> is.</summary>
         internal long EndedAt { get; set; }

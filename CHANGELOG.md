@@ -454,7 +454,10 @@ published under the MIT License and stay under it.
   the body again to follow it. This happens once per session and again whenever you change your
   rules, so an edit takes effect immediately instead of waiting for the next session. Your rules can
   be as long as you like and are never copied into the tool definitions, so nothing gets silently
-  cut.
+  cut. The answer that hands them over opens as every "held back once" answer does ("Held back
+  once, and the call is valid"), so the assistant does not report a failure to you. Drafts that the
+  assistant sent side by side, before the rules had reached it, each get that answer, so none of
+  them is written without your rules.
 
 - ✨ **You can check for a new version yourself, from the sidebar or OutlookAI Settings.**
   There is now a "check for updates" link under the version in the writing sidebar, and a "Check for
@@ -1616,7 +1619,9 @@ published under the MIT License and stay under it.
   maintainer's answer to question 277, 2026-12-28: "the goal is to steer the ai not hard block it."
   "Held back once" is one piece of code for every tool that will use it (`HeldBackOnce`): the answer
   says that the call is valid, what was not done and why, and that the same call goes through; it is
-  remembered in memory, for one chat. The audit log has a `send_held_back` line for it.
+  remembered in memory, for one chat. Of the same call sent twice side by side both are held back,
+  since the assistant had read no answer when it sent the second. The audit log has a
+  `send_held_back` line for it.
 
 - 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
   Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail

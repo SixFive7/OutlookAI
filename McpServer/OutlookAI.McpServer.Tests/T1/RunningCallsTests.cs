@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T3;
 using OutlookAI.McpServer.Tools;
 using Xunit;
@@ -532,6 +533,54 @@ public sealed class RunningCallsTests
     }
 
     // ------------------------------------------------------------------ helpers
+
+    // ------------------------------------------------------------------ a call held back once (HeldBackOnce)
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallSentBesideOneThatIsHeldBack_IsHeldBackToo_UntilThatAnswerHasGoneOut(bool afterStillRunning)
+    {
+        var held = new HeldBackOnce();
+        var firstAsks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondAsks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<CallToolResult> first = Draft("a", held, firstAsks.Task);
+        if (afterStillRunning)
+        {
+            // still_running is not the answer that says why it was held back: that one goes out when it is fetched.
+            await Until(() => _time.Counts(AnswerWithin));
+            _time.Advance(AnswerWithin);
+            string value = ValueIn(await Ends(first), "new_draft", 45);
+            firstAsks.SetResult();
+            await Until(() => _time.Counts(RunningCalls.KeptFor));
+            Assert.Equal("held back", Text(await Ends(Draft("b", held, Task.CompletedTask))));
+            Assert.Equal("held back", Text((await Ends(_calls.WaitAsync(value, default)))!));
+        }
+        else
+        {
+            Task<CallToolResult> second = Draft("b", held, secondAsks.Task);
+            firstAsks.SetResult();
+            Assert.Equal("held back", Text(await Ends(first)));
+            secondAsks.SetResult();
+            Assert.Equal("held back", Text(await Ends(second)));
+        }
+
+        Assert.Equal("done", Text(await Ends(Draft("c", held, Task.CompletedTask))));
+    }
+
+    private Task<CallToolResult> Draft(string body, HeldBackOnce held, Task asks)
+    {
+        return _calls.AnswerAsync(
+            "new_draft",
+            Arguments(new { body }),
+            async _ =>
+            {
+                await asks;
+                return Result(held.WasTold("the rules") ? "done" : "held back");
+            },
+            default).AsTask();
+    }
 
     private async Task<(string Value, Work Work)> SlowCall(string tool)
     {

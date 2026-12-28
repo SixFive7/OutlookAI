@@ -1082,9 +1082,10 @@ public static partial class OutlookTools
         }
 
         return Error(
-            WritingRulesGate.ErrorType,
-            WritingRulesGate.RetryMessage,
+            HeldBackException.ErrorType,
+            WritingRulesGate.Message,
             WritingRulesGate.Clarification,
+            WritingRulesGate.Reason,
             // Provably unchanged, and one of the few places that word is earned: the gate
             // runs BEFORE GuardAsync, decides from a registry read and a hash, and starts no
             // COM host at all.
@@ -1475,7 +1476,7 @@ public static partial class OutlookTools
         int? retryAfterSeconds = null,
         string? writingRules = null)
     {
-        // 'reason' is the machine-readable refusal code (send/draft refusals), and
+        // 'reason' is the machine-readable refusal code (send/draft refusals, the writing rules), and
         // 'retryAfterSeconds' is machine-readable retry guidance for the transient states
         // (Outlook starting, Outlook unresponsive). 'writingRules' carries the user's own
         // writing prompt on the one error that exists to deliver it, and is last because it
