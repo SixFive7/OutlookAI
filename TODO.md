@@ -350,16 +350,6 @@
   that mailbox. About ten lines in `CaptureFolder` (`T2/LiveOutlookTestMailer.cs`), best together with the sweep's two
   leftovers above. Done when a live run on the Exchange VM passes with it.
 
-- [ ] **Move `T2/CorpusFreshnessTests.cs` to T1.** Its tests need no Outlook, no mailbox and no settings file and run
-  in the ordinary suite, while T2 is where the live tests are. A rename with its namespace, a `using` for the settings
-  classes it takes from T2, its opening comment, and the two documents that name the path (`Docs/magic-numbers.md`,
-  `Docs/research/pop3-account-routes.md`). Done when the build VM's suite runs as many tests as before.
-
-- [ ] **`corpus-teardown` says it moved the folders it made to Deleted Items; today it prints `folders removed 2`.**
-  In a data file, deleting a folder only moves it there. Change the printed line and the count's name, and close item
-  7 of the runbook's section 3b with the choice: the empty folders stay, because a guest's hub is rebuilt only for a
-  new frozen checkpoint and no test sees them. Done when a T1 test holds the new line.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in

@@ -2543,31 +2543,19 @@ run there answers.
 
    After the second, the same two and `OutlookAI-Corpus-Folder-Projects (2)` and
    `OutlookAI-Corpus-Folder-Notices (2)`, also empty: Outlook renames a moved folder whose name is taken,
-   so nothing collides and nothing stops them accumulating. Both teardowns printed `folders removed 2`,
-   which counts `Delete()` calls that did not throw - not folders gone from the store. The items are
+   so nothing collides and nothing stops them accumulating. Both teardowns printed `folders removed 2` then,
+   which counted `Delete()` calls that did not throw - not folders gone from the store. The items are
    drained (`considered 112, deleted 112`: each of the 56 deleted, then deleted again from Deleted
    Items, and the hub's Deleted Items reads `items=0`); the folders are not. **Harmless to the tests**:
    the live tier's own test folders are `OutlookAI-McpTest-Folder*`, a different string that neither
    contains nor is contained in `OutlookAI-Corpus-Folder` (`CountLiveTestFolders` would not count these),
    the subject-only probe names its folder by path (`Inbox/OutlookAI-Corpus-Folder-Notices`), and the
-   count tripwire exempts the hub. What it costs: the hub's tree grows by two folders per run, and the
-   teardown's count says something that did not happen. **Decided overnight on the maintainer's behalf,
-   2026-10-03, for his review: (a), and not built yet** - nothing about it blocks a live run, and building
-   it starts with a measurement (below). The directions:
-
-   | Direction | How | For | Against |
-   | --- | --- | --- | --- |
-   | **(a) Drain the folders as the items are drained** | After `Folder.Delete()`, look the folder up again by its manifest EntryID; if it now sits directly in the store's Deleted Items and its name still ordinal-contains `OutlookAI-Corpus-Folder`, `Delete()` it again - from Deleted Items that is permanent. Count "removed" only when the second lookup fails, and print "moved to Deleted Items" otherwise | Both keys, as for every deletion here; mirrors the item drain the teardown already does; the count becomes true | Rests on a PST folder KEEPING its EntryID across the move - unmeasured (an item's does not); if it does not, the folder must be found by name under Deleted Items, which is one key, not two |
-   | (b) Keep the folders, empty them only | The hub teardown deletes the items and leaves its two subfolders in place; the build's code already adopts an existing child of that name, as item 8 measured for a stand-in | Nothing moves, nothing piles up, no second delete | A teardown for good leaves two empty folders under the Inbox; "torn down" stops meaning "gone", which the bystander and identity teardowns would have to say differently |
-   | (c) Leave it, and say so | Change only the printed line - `folders moved to Deleted Items 2` - and let `Reset-HubPopulation.ps1` report how many corpus folders the hub's Deleted Items holds | No deletion logic changes | The pile grows on any guest not restored from a checkpoint between runs |
-   | (d) A separate sweep of old corpus folders | `Reset-HubPopulation.ps1` hands the torn-down manifests in `hub-history\` to a verb that deletes those folders from Deleted Items, by their recorded EntryIDs and the prefix | Clears the pile left by every past run, not just the current one | A second deletion path to keep correct; same EntryID question as (a) |
-
-   **Why (a)**: it is the only direction that both stops the pile and keeps two keys on every deletion.
-   Its EntryID question comes first, read-only and through the corpus tool rather than ad-hoc COM:
-   `corpus-folders` prints no EntryIDs, so it needs an option that resolves a manifest's recorded folder
-   EntryIDs and prints where each one sits now. The four folders in the hub's Deleted Items came from
-   the two torn-down manifests in `hub-history\`, and `CP-12B-POPULATIONS-V2` holds both - the
-   measurement is ready to run. Nothing was changed here.
+   count tripwire exempts the hub. What it costs: the hub's tree grows by two folders per
+   rebuild. **Settled 2026-12-28: the folders stay, and the teardown says so** - it prints `folders moved to
+   Deleted Items 2` now. Since the guests' clocks are frozen (Q130) a hub is rebuilt only for a new frozen
+   checkpoint, no longer before every run, and no test sees the folders. Deleting them a second time, chosen
+   overnight on 2026-10-03 while every run still rebuilt the hub, was not built: it first needs a measurement of
+   whether a folder of a data file keeps its EntryID when it is moved, for a pile that no longer grows.
 8. **ANSWERED: a probe that makes a stand-in and a build that then refuses leave that stand-in, empty,
    in the target store.** The bystander, before its probe: `Deleted Items  items=0` and nothing else.
    After it, and after the undated probe refused: `OutlookAI-Corpus-Folder-6  items=0  mail`, `-9

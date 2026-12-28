@@ -134,7 +134,7 @@ public static class ComCorpusMailbox
     /// <param name="RefusedByRule">Items the two-key rule declined to delete.</param>
     /// <param name="AlreadyGone">Manifest entries whose item no longer exists.</param>
     /// <param name="Failed">Deletes that threw.</param>
-    /// <param name="FoldersRemoved">Builder-created folders removed.</param>
+    /// <param name="FoldersMoved">Builder-created folders it deleted, which in a data file moves them to Deleted Items.</param>
     /// <param name="RemainingInStore">Corpus items a final read-only scan still found.</param>
     /// <param name="LegacyTagged">
     /// Items found carrying the OLD corpus tag. Non-zero means NOTHING was attempted: the
@@ -147,7 +147,7 @@ public static class ComCorpusMailbox
         int RefusedByRule,
         int AlreadyGone,
         int Failed,
-        int FoldersRemoved,
+        int FoldersMoved,
         int RemainingInStore,
         int LegacyTagged);
 
@@ -2228,7 +2228,7 @@ public static class ComCorpusMailbox
                 int refused = 0;
                 int gone = 0;
                 int failed = 0;
-                int foldersRemoved = 0;
+                int foldersMoved = 0;
                 int remaining;
                 string storeId = (string)store.StoreID;
 
@@ -2290,11 +2290,11 @@ public static class ComCorpusMailbox
                     }
                 }
 
-                foldersRemoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
+                foldersMoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
                 remaining = ScanStore(store!, manifest, corpusId, checkpoint, population).Items.Count;
 
                 return new TeardownOutcome(
-                    considered, deleted, refused, gone, failed, foldersRemoved, remaining, 0);
+                    considered, deleted, refused, gone, failed, foldersMoved, remaining, 0);
             });
     }
 
@@ -3121,7 +3121,7 @@ public static class ComCorpusMailbox
     private static int RemoveCreatedFolders(
         dynamic ns, string storeId, CorpusManifest manifest, ComStaCheckpoint checkpoint)
     {
-        int removed = 0;
+        int moved = 0;
         foreach (CorpusManifestFolder record in checkpoint.Steps(manifest.Folders, "remove created folder"))
         {
             dynamic? folder = null;
@@ -3140,7 +3140,7 @@ public static class ComCorpusMailbox
                 }
 
                 folder.Delete();
-                removed++;
+                moved++;
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
@@ -3153,7 +3153,7 @@ public static class ComCorpusMailbox
             }
         }
 
-        return removed;
+        return moved;
     }
 
     /// <summary>

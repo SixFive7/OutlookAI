@@ -3934,6 +3934,12 @@ published under the MIT License and stay under it.
   shows the conversation going on in an account the live check did not walk, the answer says that
   too.
 
+- ✅ **The test-mail tool says it moved the folders it made to Deleted Items, not that they are gone.**
+  `corpus-teardown` printed `folders removed 2`. In a data file, deleting a folder only moves it to
+  Deleted Items, so the two folders were still there, empty. The line now ends with `folders moved to
+  Deleted Items 2`, and a T1 test holds it. The folders stay: a guest's test mailbox is rebuilt only for
+  a new frozen checkpoint, and no test sees them.
+
 - ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
   The live tests compare how many windows a person can see before and after a draft is composed
   without a window, and the step with which they close Outlook's hidden Explorers refuses while
