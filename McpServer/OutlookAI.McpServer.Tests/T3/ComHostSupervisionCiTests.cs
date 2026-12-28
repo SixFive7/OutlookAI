@@ -302,10 +302,10 @@ public sealed class ComHostSupervisionCiTests
     }
 
     /// <summary>
-    /// A write that Outlook does not answer does not keep a server whose client has left. The server waits for
-    /// a write to its deadline whoever gives up, so the draft it makes is registered and logged; here that
-    /// deadline is two minutes, and the client closes the connection while the call is still open, or after the
-    /// answer that it is still being worked on.
+    /// A write that Outlook does not answer does not keep a server whose client has left. While the client is there,
+    /// the server waits for a write to its deadline whoever gives up, so the draft it makes is registered and logged; here
+    /// that deadline is two minutes, and the client closes the connection while the call is still open, or after the
+    /// answer that it is still being worked on. The server then stays ten seconds more for it, and no longer.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -337,7 +337,9 @@ public sealed class ComHostSupervisionCiTests
         Assert.True(
             await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(60)),
             "the server is still there 60 s after its client left: a write in flight holds it");
-        Assert.True(shutdown.Elapsed < TimeSpan.FromSeconds(20), $"shutdown took {shutdown.Elapsed.TotalSeconds:F1} s");
+
+        // Up to 7 s until the open call has its answer, 10 for the write, 2 for the COM host, and 11 for a busy machine.
+        Assert.InRange(shutdown.Elapsed.TotalSeconds, 9.5, 30);
     }
 
     /// <summary>The server's COM host child, found by its parent process id; waits for it to appear.</summary>

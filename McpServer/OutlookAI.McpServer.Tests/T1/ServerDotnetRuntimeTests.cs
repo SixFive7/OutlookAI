@@ -26,7 +26,7 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
     [Fact]
     public void TheRuntimeIsElevenInOutlookAIsOwnFolder()
     {
-        Assert.Equal("11.0.0", ServerDotnetRuntime.Version);
+        Assert.Equal("11.0.1", ServerDotnetRuntime.Version);
         Assert.Equal("11", ServerDotnetRuntime.Major);
         Assert.Equal("dotnet", ServerDotnetRuntime.FolderName);
         // Its tail only: a test that looks %LOCALAPPDATA% up itself names the real profile folder,

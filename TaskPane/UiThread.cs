@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace OutlookAI.TaskPane
@@ -25,6 +26,23 @@ namespace OutlookAI.TaskPane
             try { control.BeginInvoke(work); }
             catch (ObjectDisposedException) { }
             catch (InvalidOperationException) { }
+        }
+
+        /// <summary>
+        /// The first line of every handler that waits: what follows a wait goes on where it was only when the thread says
+        /// where that is, and the thread of an add-in's click does not. Windows Forms leaves its word for it with the part
+        /// of the process the add-in runs in (its AppDomain), and Outlook's own message loop calls in from another.
+        /// <para>
+        /// It has to be the handler itself. An async method takes back what it set as it returns to its caller, so one
+        /// further down leaves everything above it to go on on a pool thread. Until 2026-12-28 it stood in the method that
+        /// runs a request: the answer went in on Outlook's thread, and the automatic signature after it did not
+        /// (measured in a stand-in for the add-in's host).
+        /// </para>
+        /// </summary>
+        internal static void ComeBackHere()
+        {
+            if (!(SynchronizationContext.Current is WindowsFormsSynchronizationContext))
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         }
     }
 }

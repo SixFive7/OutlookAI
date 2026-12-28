@@ -41,20 +41,27 @@ public sealed class SlowCallCiTests
         Assert.Equal("list_accounts", answer.GetProperty("tool").GetString());
         string value = answer.GetProperty("call").GetString()!;
 
-        // The same call joins the one at work, and a call that needs no Outlook is answered beside it.
+        // The same call joins the one at work, under a value of its own, and a call that needs no Outlook is answered beside it.
         (answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
-        Assert.Equal(value, answer.GetProperty("call").GetString());
+        Assert.InRange(answer.GetProperty("runningSeconds").GetInt32(), 5, 7);
+        string second = answer.GetProperty("call").GetString()!;
+        Assert.NotEqual(value, second);
         (answer, _) = await client.CallToolWithIsErrorAsync("list_signatures", new { });
         Assert.True(answer.TryGetProperty("signatures", out _));
 
-        do
+        // Each caller fetches the result, the second one after the first already has it.
+        foreach (string asked in new[] { value, second })
         {
-            (answer, isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
-        }
-        while (answer.TryGetProperty("status", out _));
+            do
+            {
+                (answer, isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = asked });
+            }
+            while (answer.TryGetProperty("status", out _));
 
-        Assert.False(isError);
-        Assert.Equal(0, answer.GetProperty("accounts").GetArrayLength());
+            Assert.False(isError);
+            Assert.Equal(0, answer.GetProperty("accounts").GetArrayLength());
+        }
+
         Assert.InRange(took.Elapsed.TotalSeconds, 7.9, 20);
     }
 
@@ -82,7 +89,12 @@ public sealed class SlowCallCiTests
         await using McpStdioClient client = await StartAsync("sessionanswer:5000:GetAccounts;sessionanswer:0:*", 60_000);
         (JsonElement answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
         string value = answer.GetProperty("call").GetString()!;
-        (answer, _) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
+        do
+        {
+            (answer, _) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
+        }
+        while (answer.TryGetProperty("status", out _));
+
         Assert.True(answer.TryGetProperty("accounts", out _));
 
         (answer, bool isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });

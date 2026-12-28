@@ -230,7 +230,8 @@ public sealed class BudgetCompositionTests
         // inside it could start one more item carrying a full operation deadline of its own
         // and run to twice the budget. The items are now dispatched with what is LEFT of
         // this budget, and this inequality is what keeps "the batch ran long" and "Outlook
-        // stopped answering" two different events.
+        // stopped answering" two different events. A move that has its turn runs to the whole
+        // operation deadline all the same (ComHostPolicy.DeadlineAfterQueue, 2026-12-28).
         Assert.True(
             MailService.MoveBatchBudgetMs < ComOperationBudgets.OperationDeadlineMs,
             $"the move batch budget ({MailService.MoveBatchBudgetMs} ms) must be strictly inside the COM host's hard "

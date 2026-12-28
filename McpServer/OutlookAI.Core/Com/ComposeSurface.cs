@@ -23,9 +23,8 @@ namespace OutlookAI.Core.Com
     /// (<c>T2/LiveQ149WindowlessComposeTests</c>) on 2026-11-17, with its results in that folder: the editor
     /// refused the same way (L2, 20 of 20 on the two test guests) - after 30 seconds of reads, and with a
     /// window shown by Windows, as well (W2-W5) - and after one promotion in a process the later
-    /// never-activated inspectors handed it out (W6, 60 of 60), their edits committing through
-    /// <c>ModifiedFormPages.Add("Message")</c> and <c>Close(olSave)</c> (W7, 60 of 60) and not through
-    /// <c>CurrentItem.Save()</c> (W6, 0 of 60).
+    /// never-activated inspectors handed it out (W6, 60 of 60), their edits not kept by
+    /// <c>CurrentItem.Save()</c> (W6, 0 of 60). What does keep them is in <see cref="DraftEdit"/>.
     /// </para>
     /// <para>
     /// So this class does exactly two things, and they fix two DIFFERENT problems that
@@ -66,13 +65,21 @@ namespace OutlookAI.Core.Com
     /// <para>
     /// <b>Since 2026-11-18 (Q208 B) a promotion happens once per Outlook process, not once per draft</b>
     /// (<see cref="ObtainWordEditor"/>). Every later draft in that process, and every draft while Outlook shows a
-    /// window a person could see, reads its editor straight from an inspector that is never activated, adds the
-    /// "Message" form page before the read and commits with <c>Close(olSave)</c> - cells B3 (40 of 40, in a
-    /// windowed Outlook) and W7 (60 of 60, after one promotion in a window-less one). The per-user
+    /// window a person could see, reads its editor straight from an inspector that is never activated, and keeps
+    /// the edit by changing the open mail before <c>Close(olSave)</c> (<see cref="DraftEdit.MarkChanged"/>). A read
+    /// that is refused is followed by the promotion of that same draft. The per-user
     /// <see cref="OutlookSessionRegistry"/> records the promotion, so it holds across every OutlookAI process of
     /// the user, and the decision and the promotion are made under its lock, so two sessions drafting at once do
     /// not both promote. The pin is made when the first draft needs it (Q175 (b)), not at connect, is shared by
     /// every session, and the last session out closes it (Q118 (a)).
+    /// </para>
+    /// <para>
+    /// ⚠ <b>NO FORM PAGE, EVER</b> (2026-12-28). From 2026-11-18 until then this class added Outlook's "Message" page to
+    /// the draft's inspector (<c>Inspector.ModifiedFormPages</c>), which also makes <c>Close(olSave)</c> keep the edit. The
+    /// page stays in the saved draft as a custom form (<c>PidLidFormStorage</c>, <c>PidLidCustomFlag</c>), and Outlook sends
+    /// such a mail as plain text with a winmail.dat: 72 of 72 read as they left, with the HTML, the links and the signature's
+    /// picture gone for every reader but Outlook. Nothing set on the draft afterwards undid it. Without the page 21 of
+    /// 21 left as normal mail (<c>T2/LiveDraftOnTheWireTests</c>). <c>T1/DraftEditTests</c> keeps the page out of the product.
     /// </para>
     /// <para>
     /// SAFETY RULE, and the reason the window selection is a pure function
@@ -470,8 +477,9 @@ namespace OutlookAI.Core.Com
         /// <see cref="ComErrorTokens.ActivateFailed"/>, with the failure).
         /// <para>
         /// <paramref name="route"/> decides the commit: <see cref="DraftEditorRoute.Direct"/> commits with
-        /// <c>Close(olSave)</c> (B3, W7); <see cref="DraftEditorRoute.Promote"/> with <c>CurrentItem.Save()</c> and
-        /// <c>Close(olDiscard)</c>, as every promoted draft in W6 and W7 did.
+        /// <see cref="DraftEdit.MarkChanged"/> and <c>Close(olSave)</c>; <see cref="DraftEditorRoute.Promote"/> with
+        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c>, as every promoted draft in W6 and W7 did. A direct read
+        /// that is refused promotes this same inspector, so <paramref name="route"/> is then Promote.
         /// </para>
         /// </summary>
         internal static object? ObtainWordEditor(
@@ -544,51 +552,65 @@ namespace OutlookAI.Core.Com
                 return document;
             }
 
-            document = ReadEditorDirectly(inspectorObject, out error);
-            if (document == null && gate.Outlook is ProcessStamp refusedIn)
+            document = ReadEditorDirectly(inspectorObject, out string? refusal);
+            if (document != null)
             {
-                // The next draft in this Outlook promotes: a refused editor is never left to refuse every draft after it.
-                _ = gate.Registry.Update(
+                return document;
+            }
+
+            // Refused: this same draft is promoted, so it is never composed as less than was asked while the one way that
+            // unlocks the editor is left untried. The registry holds both, and the promotion is made under its lock.
+            route = DraftEditorRoute.Promote;
+            gate.LastRoute = route;
+            if (gate.Outlook is ProcessStamp refusedIn)
+            {
+                document = gate.Registry.Update(
                     state =>
                     {
                         SessionRegistryRules.EditorOutcome(state, refusedIn, DraftEditorRoute.Direct, editorObtained: false, DateTime.UtcNow.Ticks);
-                        return 0;
+                        object? promoted = PromoteForWordEditor(inspectorObject, out promoteError, out windowless);
+                        SessionRegistryRules.EditorOutcome(state, refusedIn, DraftEditorRoute.Promote, promoted != null, DateTime.UtcNow.Ticks);
+                        return promoted;
                     },
                     out _);
             }
+            else
+            {
+                document = PromoteForWordEditor(inspectorObject, out promoteError, out windowless);
+            }
 
+            outlookWasWindowless = windowless;
+            error = document == null ? promoteError ?? refusal ?? ComErrorTokens.NoWordEditor : null;
             return document;
         }
 
         /// <summary>
-        /// B3's route: the "Message" form page added to an inspector that is never activated, then its editor read -
-        /// once, then pumped re-reads up to <see cref="DirectReadBudgetMilliseconds"/>. Nothing is shown and nothing
-        /// is activated. The form page comes FIRST, as in every measured commit: an edit read this way is kept by
-        /// <c>Close(olSave)</c> only with it (B3, 40 of 40; without it, B2, 0 of 40). Null with the reason when the
-        /// form page or the editor was refused.
+        /// An edit made through a direct read was not kept (<see cref="DraftEdit.WasKept"/>): the next draft in this Outlook
+        /// is promoted, and a promotion that works puts the direct read back in use.
+        /// </summary>
+        internal static void DirectEditNotKept(DraftEditorGate gate)
+        {
+            if (gate?.Outlook is ProcessStamp outlook)
+            {
+                _ = gate.Registry.Update(
+                    state =>
+                    {
+                        SessionRegistryRules.EditorOutcome(state, outlook, DraftEditorRoute.Direct, editorObtained: false, DateTime.UtcNow.Ticks);
+                        return 0;
+                    },
+                    out _);
+            }
+        }
+
+        /// <summary>
+        /// The editor of an inspector that is never activated, read once, then pumped re-reads up to
+        /// <see cref="DirectReadBudgetMilliseconds"/>. Nothing is shown, nothing is activated and nothing is added to the
+        /// inspector: an edit made through it is kept only when the open mail is changed before <c>Close(olSave)</c>
+        /// (<see cref="DraftEdit.MarkChanged"/>). Null with the reason when the editor was refused.
         /// </summary>
         internal static object? ReadEditorDirectly(object inspectorObject, out string? error)
         {
             error = null;
-            object? pages = null;
-            object? page = null;
-            try
-            {
-                pages = ((dynamic)inspectorObject).ModifiedFormPages;
-                page = ((dynamic)pages!).Add("Message");
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                // Without the form page Close(olSave) keeps nothing (B2), so no edit may be made through this route.
-                error = ComErrorTokens.With(ComErrorTokens.NoWordEditor, "FormPage " + OutlookComSession.DescribeComFailure(ex));
-                return null;
-            }
-            finally
-            {
-                OutlookComSession.Release(page);
-                OutlookComSession.Release(pages);
-            }
-
             Stopwatch elapsed = Stopwatch.StartNew();
             string? failure = null;
             while (true)
