@@ -22,7 +22,7 @@
       - in New-TestbedClone.ps1 -Execute, before it takes the source to export it.
     NOTHING HOLDS THE LIVE RUNS' BUILDS APART, and nothing needs to (2026-12-28): what an agent starts on this
     PC runs below normal priority, which the limit does not count, and with the host 90 to 100 % busy six
-    builds at once took 8 to 11 minutes each, four or five 3 to 6, one or two 5 to 6 (runbook section 4.13).
+    builds at once took 8 to 11 minutes each, four or five 3 to 6, one or two 3 to 11 (runbook section 4.13).
     One at a time was built that night and taken out again: six would have taken half an hour.
     A VM another run took in the last 120 seconds counts at its full size - its virtual processors'
     share of the host's - on top of what was measured, because that long passes before a new run's load
@@ -102,13 +102,15 @@
 
 # The decision's numbers. Set-TestbedPause.ps1 -SelfTest pins them.
 $TestbedLoadLimitPercent = 70       # a run starts only while work at normal priority or above keeps the host less busy than this
-# THE PROCESSOR BUDGET (237 (a), decided 2026-11-30): the test VMs in use may hold at most this share of
-# the host's logical processors together - 12 of the testbed host's 32 - on top of the load limit. Under
-# Windows 11's root scheduler Hyper-V's own caps and weights are not enforced, and a VM's virtual
-# processors run above every program of the maintainer's whenever they have used little lately - about half
-# the time under load, the banner - so the testbed bounds how many it runs at once instead (runbook section
-# 4.13). It is given out in the order the runs came (Select-TestbedFirstStarts).
-$TestbedVmProcessorShare = 0.375
+# THE PROCESSOR BUDGET (237 (a), decided on the maintainer's behalf 2026-11-30): the test VMs in use may hold
+# at most this share of the host's logical processors together - 16 of the testbed host's 32 - on top of the
+# load limit. Under Windows 11's root scheduler Hyper-V's own caps and weights are not enforced, and a VM's
+# virtual processors run above every program of the maintainer's whenever they have used little lately -
+# about half the time under load, the banner - so the testbed bounds how many it runs at once instead: the
+# other half of the host never runs a test VM. Three eighths, 12, until 2026-12-28, when four busy normal
+# threads were measured beside test VMs at work, on a full host: they got 92 to 97 % of a processor each
+# (runbook section 4.13). It is given out in the order the runs came (Select-TestbedFirstStarts).
+$TestbedVmProcessorShare = 0.5
 # THE MEMORY BUDGET (236 (d), decided 2026-11-30; how it counts decided by the coordinating chat on the
 # maintainer's behalf, 2026-12-15): before a VM starts, the memory the host has available must cover the
 # new VM and what the test VMs in use will still take as they grow to their realistic sizes, with 16 GB
@@ -197,7 +199,7 @@ function Get-VmSharePercent {
 }
 
 # 237 (a): how many of the host's logical processors the test VMs in use may hold together - the share,
-# rounded down: 12 of 32 - and at least one.
+# rounded down: 16 of 32 - and at least one.
 function Get-TestbedProcessorBudget {
     param([int] $HostProcessors, [double] $Share = $TestbedVmProcessorShare)
     return [int][Math]::Max(1, [Math]::Floor($HostProcessors * $Share))
@@ -214,14 +216,14 @@ function Get-TestbedBudgetVerdict {
     foreach ($v in $vms) { $held += [int]$v.Processors }
     if ($held + $CandidateProcessors -le $Budget) { return '' }
     $list = (@($vms | ForEach-Object { "$($_.Name) $($_.Processors)" }) -join ', ')
-    return ("the test VMs in use hold {0} of the {1} logical processors they may have together, 3/8 of this host's {2} ({3}), and {4} needs {5} more" -f $held, $Budget, $HostProcessors, $list, $Candidate, $CandidateProcessors)
+    return ("the test VMs in use hold {0} of the {1} logical processors they may have together, of this host's {2} ({3}), and {4} needs {5} more" -f $held, $Budget, $HostProcessors, $list, $Candidate, $CandidateProcessors)
 }
 
 # FIRST COME, FIRST SERVED, OVER ALL KINDS OF TEST VM (2026-12-28). The queue alone (TestbedPool.ps1) keeps
 # the order among the runs that want the same VMs, and until this day whichever run looked first took the
-# processors another gave back: with three build VMs holding all 12 and more build runs queued, no Outlook
-# guest could start - 4 free processors fit a build VM and not a guest, which needs 6 - and ten live runs
-# waited at 04:19 that night.
+# processors another gave back: with three build VMs holding all 12 there were and more build runs queued,
+# no Outlook guest could start - 4 free processors fit a build VM and not a guest, which needs 6 - and ten
+# live runs waited at 04:19 that night.
 # So: which VMs the runs of $Before - the tickets before this run's - take first, in their order: each the
 # first VM it can use that nobody has ($InUse) and no run before it takes, with its Processors and the Run.
 # A run that cannot start for another reason is passed over, and those after it go on: each VM it can use
@@ -674,7 +676,7 @@ function Get-TestbedVmsInUse {
 # THE STEP THAT STARTS A RUN, taken just before it takes its VM's lease - in the build runner with that
 # VM's lock already held, for this moment only. Under the gate's claim: the switch read again, and the
 # VMs other runs took in the last 120 s added to the load $Look measured, and - for the VM it names,
-# $VmName - THE PROCESSOR BUDGET: the test VMs in use and that VM within 3/8 of the host's logical
+# $VmName - THE PROCESSOR BUDGET: the test VMs in use and that VM within half of the host's logical
 # processors (237 (a)), with what the runs that queued before $Ticket take first counted too
 # (Select-TestbedFirstStarts) - and THE MEMORY BUDGET: that VM's realistic size, beside what the VMs in use will
 # still take, within the host's available memory less 16 GB (236 (d)); both from one narrow Hyper-V query

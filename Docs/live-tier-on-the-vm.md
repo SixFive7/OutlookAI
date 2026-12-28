@@ -5515,18 +5515,18 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
 
-**The processor budget (237 (a), decided by the maintainer 2026-11-30; in the gate since 2026-12-15).** The
+**The processor budget (237 (a), decided on the maintainer's behalf 2026-11-30; in the gate since 2026-12-15).** The
 load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
 Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
 and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
 used against 3.74 uncapped. Each VM's virtual processors run as threads that Windows moves between priority 15,
 above every normal program thread (8), and priority 1, below all of them - under load about half their time at each
-(the last part of this section) - and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
-most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
-(4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
-lease, taken by hand or by a process that still runs; the sizes come from one narrow Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their
-files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
-test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
+(the last part of this section) - and a user cannot lower them. So the gate bounds how much of the host the test VMs
+hold together: at most half of the logical processors, 16 of this host's 32 (3/8, 12, until 2026-12-28), counted at
+each VM's virtual processors - 4 for a build VM and the Exchange VM, 6 for an Outlook guest - on top of the 70 % rule.
+In use is a testbed VM with a live lease, taken by hand or by a process that still runs; the sizes come from one narrow
+Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their files, both read under
+the gate's claim, so two runs never both fit on one reading. A VM may always start while no test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
 wait for the next base rebuild or refreeze.
 
 **The memory budget (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf by
@@ -5599,6 +5599,27 @@ waited, the first since 04:01. So the start step now counts what the runs queued
 free VM and the memory for it needs the processors. An earlier run whose VMs are all busy, or that the memory does
 not hold, is passed over.
 
+**Half of the host for the test VMs, no longer three eighths (237 (a), 2026-12-28, decided on the maintainer's
+behalf).** A release has three runs - the whole run on a build VM (4), a live run (6) and the rehearsal on a clean
+machine (6) - which make exactly 16, so with 12 one of them always waited. The 12 had been chosen because a VM's virtual
+processors run above every normal program. They do that for about half the time they work, so what counts is what a
+normal program still gets. Measured that night on what ran anyway, the host 100 % busy in every round: four busy
+threads of normal priority for 6 s a round.
+
+| Rounds | the work of all VMs on the PC meanwhile | each normal thread got | its longest stop |
+| --- | --- | --- | --- |
+| five, 05:29 to 05:30, two build runs going | 1.5 to 2.6 processors | 92 to 97 % of a processor | 3 to 30 ms |
+| six, 05:38 to 05:39, a build run and a live run going | 1.6 to 6.0 processors, the PC's container VM in it | 92 to 97 % of a processor | 5 to 18 ms |
+| seven, 05:45 to 05:47, the same two runs | 1.2 to 2.9 processors, all of it the two test VMs | 95 to 97 % of a processor | 5 to 13 ms |
+
+What the threads got did not go down as the VMs did more: 97 % beside 3.3 processors' work, 94 % beside 6.0, 92 %
+beside 2.0. On a full host a VM also gets far less than its size, since it gives way to low-priority work as well: one
+with its four virtual processors kept busy got 1.5 to 2.5 processors that night. Not measured: four test VMs busy with
+all their processors, and a program of the maintainer's that wants more than the 16 processors the budget leaves it -
+there the VMs' share would show. His own limits stand beside the budget unchanged: the 70 % on work at normal priority
+or above, and the pause switch. The share is one number, `$TestbedVmProcessorShare` in
+`Testbed/host/TestbedLoad.ps1`.
+
 **The live runs' builds are not held apart (2026-12-28).** A live run publishes its payload on the host before it
 takes a guest, at below-normal priority like everything agents start, so the limit no longer spread those builds.
 That night, with the host 90 to 100 % busy, each took, from its start to its last payload:
@@ -5609,6 +5630,7 @@ That night, with the host 90 to 100 % busy, each took, from its start to its las
 | four or five, from 04:11 | 5 to 6 minutes |
 | about four, 05:05 to 05:12 | 3 to 5 minutes |
 | one or two, 04:15 to 05:16 | 3 to 6.5 minutes |
+| one, 05:24 to 05:35 | 10.5 minutes |
 
 On quiet nights a build alone mostly takes 1 to 3 minutes. Against that figure one build at a time looked worth
 having, and it was built that night and taken out again before it landed: the comparison that counts is with a build

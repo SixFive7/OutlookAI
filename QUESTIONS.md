@@ -906,6 +906,12 @@ way that day, because each ends in test runs. The stream that carries it is name
   per VM, in new snapshots; (c) trim the build VMs' own background work; (d) an elevated task that
   confines each VM's process; (e) leave it at the 70 % rule. **Decided on his behalf: (a)**; (b) and
   (c) wait for the next base rebuild or re-freeze. Stream Q.
+  **On 2026-12-28 the 12 became 16, half of the host, also decided on his behalf.** A release's three
+  runs need exactly 16, so with 12 one always waited. A VM's virtual processors run above a normal
+  program only about half the time they work, and four busy normal threads beside test VMs at work, on a
+  PC 100 % busy, got 92 to 97 % of a processor each. Not measured: four VMs busy with all their
+  processors, and a program of his that wants more than the other 16. His 70 % rule and the pause switch
+  are unchanged. Stream T.
 - **Q238 - WMI polling load.** One "list all processes" query to Windows' management service costs
   0.6 to 0.8 s of CPU on the host. OutlookAI's tools make almost no such queries since the runners'
   polling was cut on 2026-11-18, and the service's remaining load came from two programs of his own.
