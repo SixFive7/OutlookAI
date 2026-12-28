@@ -54,7 +54,7 @@ public sealed class ClaudeRequestTests
     {
         "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}""",
+        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}}""",
         "--max-turns", "1", "--effort", "max",
     };
 
@@ -306,8 +306,8 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         _stub = stub;
     }
 
-    /// <summary>A prompt that a shell, a wrong encoding or a wrong quote would change.</summary>
-    private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\";
+    /// <summary>A prompt that a shell, a wrong encoding or a wrong quote would change, and a path as a mail can hold one.</summary>
+    private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\\r\n @C:/file.txt";
 
     /// <summary>
     /// The end of the road: what the program started for a request was given, read back from that program - every argument,

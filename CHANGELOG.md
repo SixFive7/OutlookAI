@@ -5172,11 +5172,18 @@ published under the MIT License and stay under it.
 
 - 🔒 **A mail cannot have the AI pane send a file of your PC to Claude.**
   Claude Code replaces `@` with a path behind it, as in `@C:/Users/<user>/Documents/notes.txt`, by
-  what that file holds, and it does so in a run without tools too. A pane request holds the quoted
-  mail, so a mail with such a path in it had that file sent along to Anthropic, and could ask for its
-  text in your reply. Measured on Claude Code 2.1.358 against a stand-in for Anthropic's service.
-  Every request now starts Claude Code with `CLAUDE_CODE_DISABLE_ATTACHMENTS`, its own documented
-  switch, and a path in a mail stays the words it is.
+  what that file holds, a folder by the names in it, and it does so in a run without tools too. A
+  pane request holds the quoted mail, so a mail with such a path in it had that file sent along to
+  Anthropic, and could ask for its text in your reply. v3.1.0.325 has this fault. Every request now
+  starts Claude Code with `CLAUDE_CODE_DISABLE_ATTACHMENTS`, its own documented switch, and with every
+  read of a file denied, so that one still holds where the other is ever dropped or turned off. A path
+  in a mail stays the words it is. Your own `CLAUDE.md` and the files it imports still count. Measured
+  against a stand-in for Anthropic's service, with a file, a folder and a picture, each lock by itself
+  and both together: on Claude Code 2.0.76 to 2.1.358 nothing of them was sent, also when your own
+  settings or environment turn the switch off. A Claude Code too old for the pane is refused, as
+  before. An organization's policy that turns the switch off was not tried. Nothing else in a mail made
+  Claude Code read or fetch anything: a path to another computer, of which this PC made no connection,
+  a web address, or a line that starts with `/`, `!` or `#`.
 
 - 🔒 **AI pane requests run without tools, servers or a transcript, in an empty folder.**
   A request holds the text of mail that others wrote, and Claude Code ran it with the tools, the
