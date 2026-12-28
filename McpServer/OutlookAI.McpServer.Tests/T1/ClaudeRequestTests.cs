@@ -47,12 +47,12 @@ public sealed class ClaudeRequestTests
 
     /// <summary>
     /// The whole line, spelled out: no tools, no servers, no transcript, no file that the text names, the highest effort twice, and the events. The
-    /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeProcessTests</c> and the live
+    /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeQuestionTests</c> and the live
     /// pane tests read it back from the program that was started with it.
     /// </summary>
     internal static readonly string[] TheLine =
     {
-        "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
         "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}}""",
         "--max-turns", "1", "--effort", "max",
@@ -77,17 +77,9 @@ public sealed class ClaudeRequestTests
         Assert.Equal(
             new[] { "--max-turns", "--effort" },
             TheLine.Where(a => a.StartsWith('-') && ClaudeCommand.MayRunWithout(a)));
+        Assert.False(ClaudeCommand.MayRunWithout("--input-format"));
         Assert.False(ClaudeCommand.MayRunWithout("--model"));
         Assert.False(ClaudeCommand.MayRunWithout(null));
-    }
-
-    [Fact]
-    public void AConversationHasTheSameLine_WithItsMessagesOnStdin()
-    {
-        Assert.Equal(
-            TheLine.Take(1).Concat(new[] { "--input-format", "stream-json" }).Concat(TheLine.Skip(1)).Concat(new[] { "--model", "opus" }),
-            ClaudeCommand.Arguments("opus", conversation: true));
-        Assert.False(ClaudeCommand.MayRunWithout("--input-format"));
     }
 
     /// <summary>
@@ -379,16 +371,16 @@ public sealed class ClaudeRequestTests
 }
 
 /// <summary>
-/// <see cref="ClaudeProcess"/> against a stub that plays Claude Code: a small program named claude.exe, compiled here by
-/// the .NET Framework's own compiler, that does what the prompt's first word says.
+/// A single question (<see cref="ClaudeConversation.AskOnce"/>) against a stub that plays Claude Code: a small program
+/// named claude.exe, compiled here by the .NET Framework's own compiler, that does what the question's first word says.
 /// </summary>
-public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
+public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
 {
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
 
     private readonly ClaudeStub _stub;
 
-    public ClaudeProcessTests(ClaudeStub stub)
+    public ClaudeQuestionTests(ClaudeStub stub)
     {
         _stub = stub;
     }
@@ -398,7 +390,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
 
     /// <summary>
     /// The end of the road: what the program started for a request was given, read back from that program - every argument,
-    /// the empty one after <c>--tools</c> among them, the folder it runs in, and the prompt, byte for byte, on stdin.
+    /// the empty one after <c>--tools</c> among them, the folder it runs in, and the words, to the letter, on stdin.
     /// </summary>
     [Theory]
     [InlineData("opus")]
@@ -406,7 +398,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     public void WhatClaudeCodeIsGiven_IsTheLineTheFolderAndThePromptOnStdin(string? model)
     {
         string folder = _stub.EmptyFolder();
-        ClaudeRun run = new ClaudeProcess(_stub.Executable, folder).Ask(model, AwkwardPrompt, Long, CancellationToken.None, null);
+        ClaudeRun run = ClaudeConversation.AskOnce(_stub.Executable, folder, model, AwkwardPrompt, Long, CancellationToken.None, null);
 
         Assert.Equal("the answer", run.Answer.Text);
         AssertGiven(_stub.Given(), model, folder);
@@ -446,7 +438,10 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     {
         Assert.Equal(model == null ? ClaudeRequestTests.TheLine : ClaudeRequestTests.TheLine.Concat(new[] { "--model", model }), given.Arguments);
         Assert.Equal(Path.GetFullPath(folder), given.Folder, ignoreCase: true);
-        Assert.Equal(new UTF8Encoding(false).GetBytes(AwkwardPrompt), given.StandardInput);
+        using System.Text.Json.JsonDocument message = System.Text.Json.JsonDocument.Parse(given.StandardInput);
+        System.Text.Json.JsonElement content = message.RootElement.GetProperty("message").GetProperty("content");
+        Assert.Equal(1, content.GetArrayLength());
+        Assert.Equal(AwkwardPrompt, content[0].GetProperty("text").GetString());
     }
 
     /// <summary>
@@ -456,7 +451,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     private Process StartFrameworkHost(string folder, string prompt)
     {
         string core = Path.Combine(
-            typeof(ClaudeProcessTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
+            typeof(ClaudeQuestionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
             "net48", "OutlookAI.Core.dll");
         Assert.True(File.Exists(core), core + " is not there");
         string promptFile = Path.Combine(_stub.Folder, "host-prompt.txt");
@@ -467,8 +462,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
             $ErrorActionPreference = 'Stop'
             [void][Reflection.Assembly]::LoadFrom($Core)
             $prompt = [IO.File]::ReadAllText($PromptFile)
-            $process = [OutlookAI.Core.AddIn.ClaudeProcess]::new($Claude, $Folder, $null)
-            $run = $process.Ask('opus', $prompt, [TimeSpan]::FromMinutes(5), [Threading.CancellationToken]::None, $null)
+            $run = [OutlookAI.Core.AddIn.ClaudeConversation]::AskOnce($Claude, $Folder, 'opus', $prompt, [TimeSpan]::FromMinutes(5), [Threading.CancellationToken]::None, $null)
             if ($run.Answer.Text) { $run.Answer.Text } else { $run.Answer.Error }
             """, new UTF8Encoding(false));
 
@@ -488,7 +482,7 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     }
 
     private ClaudeRun Ask(string prompt, TimeSpan silence, CancellationToken stop = default, Action<string?>? progress = null) =>
-        new ClaudeProcess(_stub.Executable, _stub.Folder).Ask("opus", prompt, silence, stop, progress);
+        ClaudeConversation.AskOnce(_stub.Executable, _stub.Folder, "opus", prompt, silence, stop, progress);
 
     [Fact]
     public void ARequestLongerThanTheLimitOnSilence_GoesOnWhileEventsCome()
@@ -613,11 +607,13 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     [Fact]
     public void OnlyAFileNamedClaudeExe_ByItsFullPath_IsEverStarted()
     {
-        Assert.True(ClaudeProcess.MayStart(@"C:\Users\<user>\.local\bin\claude.exe"));
-        Assert.False(ClaudeProcess.MayStart("claude.exe"));
-        Assert.False(ClaudeProcess.MayStart(@"C:\Windows\System32\cmd.exe"));
-        Assert.Contains("was not found", new ClaudeProcess(@"C:\nowhere\claude.exe", _stub.Folder)
-            .Ask(null, "x", Long, CancellationToken.None, null).Answer.Error, StringComparison.Ordinal);
+        Assert.True(ClaudeRunning.MayStart(@"C:\Users\<user>\.local\bin\claude.exe"));
+        Assert.False(ClaudeRunning.MayStart("claude.exe"));
+        Assert.False(ClaudeRunning.MayStart(@"C:\Windows\System32\cmd.exe"));
+        Assert.Contains(
+            "was not found",
+            ClaudeConversation.AskOnce(@"C:\nowhere\claude.exe", _stub.Folder, null, "x", Long, CancellationToken.None, null).Answer.Error,
+            StringComparison.Ordinal);
     }
 
     /// <summary>The stub says on stderr which processes it is: itself and the one it started.</summary>
@@ -679,7 +675,7 @@ public abstract class StubProgram : IDisposable
     }
 }
 
-/// <summary>The stub that answers one prompt and ends.</summary>
+/// <summary>The stub that answers one message.</summary>
 public sealed class ClaudeStub : StubProgram
 {
     private const string Source = """
@@ -687,6 +683,7 @@ public sealed class ClaudeStub : StubProgram
         using System.Diagnostics;
         using System.IO;
         using System.Text;
+        using System.Text.RegularExpressions;
         using System.Threading;
 
         internal static class Program
@@ -694,11 +691,11 @@ public sealed class ClaudeStub : StubProgram
             private static int Main(string[] args)
             {
                 if (args.Length == 1 && args[0] == "sleep") { Thread.Sleep(60000); return 0; }
-                MemoryStream given = new MemoryStream();
-                Console.OpenStandardInput().CopyTo(given);
-                string prompt = Encoding.UTF8.GetString(given.ToArray());
+                StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+                string line = input.ReadLine();
+                string prompt = Regex.Match(line, "\"text\":\"([^\"]*)\"").Groups[1].Value;
                 string here = AppDomain.CurrentDomain.BaseDirectory;
-                StringBuilder call = new StringBuilder(Encode(Encoding.UTF8.GetBytes(Environment.CurrentDirectory)) + "\n" + Encode(given.ToArray()));
+                StringBuilder call = new StringBuilder(Encode(Encoding.UTF8.GetBytes(Environment.CurrentDirectory)) + "\n" + Encode(Encoding.UTF8.GetBytes(line)));
                 foreach (string arg in args) call.Append("\n" + Encode(Encoding.UTF8.GetBytes(arg)));
                 File.WriteAllText(Path.Combine(here, "given.txt"), call.ToString());
                 if (prompt.StartsWith("no-"))
@@ -739,6 +736,8 @@ public sealed class ClaudeStub : StubProgram
                     return 1;
                 }
                 Console.WriteLine("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"the answer\"}");
+                Console.Out.Flush();
+                input.ReadToEnd();
                 return 0;
             }
 

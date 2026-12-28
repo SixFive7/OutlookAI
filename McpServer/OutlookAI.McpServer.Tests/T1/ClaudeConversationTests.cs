@@ -88,7 +88,7 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         _stub.Forget();
     }
 
-    private ClaudeConversation New(TimeSpan? keptFor = null) => new(_stub.Executable, _stub.EmptyFolder(), null, keptFor ?? ClaudeConversation.KeptFor);
+    private ClaudeConversation New(TimeSpan? keptFor = null) => new(_stub.Executable, _stub.EmptyFolder, keptFor ?? ClaudeConversation.KeptFor);
 
     private static IReadOnlyList<ClaudeBlock> Words(string words) => new[] { ClaudeBlock.Text(words) };
 
@@ -268,7 +268,7 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
     }
 
     [Fact]
-    public void AClaudeCodeWithoutAnOption_IsAskedAgainOrIsTooOld_AsForASingleRequest()
+    public void AClaudeCodeWithoutAnOption_IsAskedAgainOrIsTooOld_AsForASingleQuestion()
     {
         _stub.DoesNotKnow("--effort");
         using ClaudeConversation conversation = New();
@@ -300,10 +300,10 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
     private static DraftFile Pdf(string name, byte seed, int size = 100, int pages = 1) =>
         DraftFile.Pdf(name, size, ContentSource.Of(Enumerable.Repeat(seed, size).ToArray()), pages);
 
-    private DraftConversation New() => new(_stub.Executable, _stub.EmptyFolder());
+    private DraftConversation New() => new(_stub.Executable, _stub.EmptyFolder);
 
-    private ClaudeRun Ask(DraftConversation conversation, string words, IReadOnlyList<DraftFile>? files, bool startsOver = false, string model = "opus", CancellationToken stop = default) =>
-        conversation.Ask(model, startsOver, files, first => (first ? "ALL " : "") + words, TimeSpan.FromMinutes(5), stop, null, _pane.Add);
+    private ClaudeRun Ask(DraftConversation conversation, string words, IReadOnlyList<DraftFile>? files, string model = "opus", CancellationToken stop = default) =>
+        conversation.Ask(model, files, first => (first ? "ALL " : "") + words, TimeSpan.FromMinutes(5), stop, null, _pane.Add);
 
     [Fact]
     public void ALaterPressBringsOnlyWhatIsNew_AndTheRequestIsToldWhetherItIsTheFirst()
@@ -321,26 +321,22 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
     }
 
     [Fact]
-    public void ANewEmailAnotherModelTheSwitchAndStartingAgain_EachBeginANewConversation()
+    public void AnotherModelAndTheSwitch_EachBeginANewConversation_AndADraftWithoutFilesCanGetThemLater()
     {
         using DraftConversation conversation = New();
         DraftFile[] files = { Pdf("offerte.pdf", 1) };
-        Ask(conversation, "one", files);
-        Ask(conversation, "new", null, startsOver: true);
+        Ask(conversation, "new", null);
         Ask(conversation, "two", files);
-        Assert.Equal(2, _stub.Processes().Count);
+        Assert.Single(_stub.Processes());
         Ask(conversation, "three", null);
-        Assert.Equal(3, _stub.Processes().Count);
+        Assert.Equal(2, _stub.Processes().Count);
         Ask(conversation, "four", null);
-        Assert.Equal(3, _stub.Processes().Count);
+        Assert.Equal(2, _stub.Processes().Count);
         Ask(conversation, "five", files, model: "sonnet");
-        Assert.Equal(4, _stub.Processes().Count);
-        conversation.StartAgain();
-        Ask(conversation, "six", files, model: "sonnet");
-        Assert.Equal(5, _stub.Processes().Count);
+        Assert.Equal(3, _stub.Processes().Count);
 
-        Assert.Equal(new[] { "ALL one", "ALL new", "two", "ALL three", "four", "ALL five", "ALL six" }, _stub.Messages());
-        Assert.Equal(new[] { 1, 0, 1, 0, 0, 1, 1 }, _stub.Files());
+        Assert.Equal(new[] { "ALL new", "two", "ALL three", "four", "ALL five" }, _stub.Messages());
+        Assert.Equal(new[] { 0, 1, 0, 0, 1 }, _stub.Files());
     }
 
     [Theory]
@@ -466,6 +462,7 @@ public sealed class ConversationStub : StubProgram
                     int files = Regex.Matches(line, "\"type\":\"(image|document)\"").Count;
                     MatchCollection texts = Regex.Matches(line, "\"text\":\"([^\"]*)\"");
                     string words = texts[texts.Count - 1].Groups[1].Value;
+                    File.AppendAllText(Path.Combine(Here, "lines.txt"), line + "\n");
                     File.AppendAllText(Path.Combine(Here, "messages.txt"), files + " " + words + "\n");
                     answers++;
                     Say("{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"requesting\"}");
@@ -535,7 +532,7 @@ public sealed class ConversationStub : StubProgram
     /// <summary>Before a test.</summary>
     public void Forget()
     {
-        foreach (string file in new[] { "processes.txt", "messages.txt", "unknown.txt" })
+        foreach (string file in new[] { "processes.txt", "messages.txt", "lines.txt", "unknown.txt" })
         {
             File.Delete(Path.Combine(Folder, file));
         }
@@ -552,6 +549,17 @@ public sealed class ConversationStub : StubProgram
 
     /// <summary>How many pictures and PDFs each message had.</summary>
     public IReadOnlyList<int> Files() => Lines("messages.txt").Select(l => int.Parse(l.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture)).ToList();
+
+    /// <summary>What a message was made of, in order: the words of a text, or the media type of a picture or a PDF.</summary>
+    public IReadOnlyList<string> Blocks(int message)
+    {
+        using JsonDocument line = JsonDocument.Parse(Lines("lines.txt")[message]);
+        return line.RootElement.GetProperty("message").GetProperty("content").EnumerateArray()
+            .Select(block => block.TryGetProperty("text", out JsonElement text)
+                ? text.GetString()!
+                : block.GetProperty("source").GetProperty("media_type").GetString()!)
+            .ToList();
+    }
 
     /// <summary>The first process, once it has got a message.</summary>
     public int WaitForProcess()

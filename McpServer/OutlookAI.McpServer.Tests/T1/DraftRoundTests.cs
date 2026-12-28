@@ -498,4 +498,51 @@ public sealed class DraftRoundTests
         DraftChange change = Assert.Single(next!.Changes);
         Assert.Equal(("", "[[picture:1 90x90]]"), (change.Was, change.Now));
     }
+
+    private static DraftSource File(string name, byte content) => DraftSource.Attachment(name, ContentSource.Of(new[] { content }));
+
+    private static DraftSource Picture(string name, byte content, double cropped = 0) =>
+        DraftSource.Object(name, ContentSource.Of(new[] { content }), new VisiblePart(cropped, 0, 0, 0));
+
+    private static DraftVersion With(params DraftSource[]? files) => new(Press, "Kind regards", "", files: files);
+
+    public static TheoryData<string, DraftVersion, DraftVersion> SameFiles() => new()
+    {
+        { "read again", With(File("a.pdf", 1), Picture("picture:1", 2)), With(File("a.pdf", 1), Picture("picture:1", 2)) },
+        { "in another order", With(File("a.pdf", 1), File("b.pdf", 2)), With(File("b.pdf", 2), File("a.pdf", 1)) },
+        { "a picture with another number", With(Picture("picture:1", 2)), With(Picture("picture:2", 2)) },
+        { "not asked about", With(File("a.pdf", 1)), With(null) },
+        { "a mail by its name", With(DraftSource.ByName("a.msg", false, 9, "mail", "an attached mail")), With(DraftSource.ByName("a.msg", false, 9, "mail", "an attached mail")) },
+    };
+
+    [Theory]
+    [MemberData(nameof(SameFiles))]
+    public void FilesThatAreTheSame_AreNoChange(string what, DraftVersion given, DraftVersion now)
+    {
+        Assert.True(DraftRound.First(given, startsOver: false).After("answer", now) == null, what);
+    }
+
+    public static TheoryData<string, DraftVersion, DraftVersion> OtherFiles() => new()
+    {
+        { "one came", With(File("a.pdf", 1)), With(File("a.pdf", 1), File("b.pdf", 2)) },
+        { "one went", With(File("a.pdf", 1), File("b.pdf", 2)), With(File("b.pdf", 2)) },
+        { "another one by the same name", With(File("a.pdf", 1)), With(File("a.pdf", 2)) },
+        { "the same one by another name", With(File("a.pdf", 1)), With(File("b.pdf", 1)) },
+        { "one of two that are the same", With(File("a.pdf", 1), File("a.pdf", 1)), With(File("a.pdf", 1)) },
+        { "another picture of the same size", With(Picture("picture:1", 1)), With(Picture("picture:1", 2)) },
+        { "more of a picture cut off", With(Picture("picture:1", 1)), With(Picture("picture:1", 1, 0.5)) },
+    };
+
+    /// <summary>The text says nothing of these, so the AI is told that they changed and its message says which there are now.</summary>
+    [Theory]
+    [MemberData(nameof(OtherFiles))]
+    public void AFileThatCameWentOrBecameAnother_IsAChange(string what, DraftVersion given, DraftVersion now)
+    {
+        DraftRound? next = DraftRound.First(given, startsOver: false).After("answer", now);
+        Assert.True(next != null, what);
+        Assert.Empty(next.Changes);
+        string told = WhatChanged(next);
+        Assert.Contains("The user changed the pictures or attachments of the email;", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("Only spaces or blank lines changed.", told, StringComparison.Ordinal);
+    }
 }

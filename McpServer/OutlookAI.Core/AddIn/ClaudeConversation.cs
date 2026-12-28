@@ -22,6 +22,10 @@ namespace OutlookAI.Core.AddIn
     /// caller begins a new one with everything in it. One message at a time; <see cref="Dispose"/> and <see cref="End"/>
     /// may be called while one is answered, from any thread, and return at once.
     /// </para>
+    /// <para>
+    /// A single question is a conversation of one message (<see cref="AskOnce"/>). Each of these blocks its thread until the
+    /// answer is there, so the add-in never calls one on Outlook's own.
+    /// </para>
     /// </summary>
     public sealed class ClaudeConversation : IDisposable
     {
@@ -38,9 +42,9 @@ namespace OutlookAI.Core.AddIn
         private const int InterruptEveryMs = 1000;
 
         private readonly string _executable;
-        private readonly string _workFolder;
-        private readonly IDictionary<string, string>? _environment;
+        private readonly Func<string> _workFolder;
         private readonly TimeSpan _keptFor;
+        private readonly bool _once;
         private readonly object _gate = new object();
         private readonly Timer _timer;
 
@@ -52,20 +56,36 @@ namespace OutlookAI.Core.AddIn
         private volatile bool _disposed;
 
         /// <param name="executable">The full path of claude.exe.</param>
-        /// <param name="workFolder">The empty folder it runs in (<see cref="ClaudeWorkFolder"/>).</param>
-        /// <param name="environment">Variables added to its environment, or null.</param>
-        public ClaudeConversation(string executable, string workFolder, IDictionary<string, string>? environment = null)
-            : this(executable, workFolder, environment, KeptFor)
+        /// <param name="workFolder">Gives the empty folder it runs in, asked as it starts (<see cref="ClaudeWorkFolder"/>).</param>
+        public ClaudeConversation(string executable, Func<string> workFolder)
+            : this(executable, workFolder, KeptFor)
         {
         }
 
-        internal ClaudeConversation(string executable, string workFolder, IDictionary<string, string>? environment, TimeSpan keptFor)
+        internal ClaudeConversation(string executable, Func<string> workFolder, TimeSpan keptFor, bool once = false)
         {
             _executable = executable ?? "";
-            _workFolder = workFolder ?? "";
-            _environment = environment;
+            _workFolder = workFolder ?? throw new ArgumentNullException(nameof(workFolder));
             _keptFor = keptFor;
+            _once = once;
             _timer = new Timer(state => EndWhenOver(), null, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        /// <summary>
+        /// Asks one question in a Claude Code of its own, which is gone afterwards; one that is stopped is ended at once.
+        /// </summary>
+        /// <param name="executable">The full path of claude.exe.</param>
+        /// <param name="workFolder">The empty folder it runs in (<see cref="ClaudeWorkFolder"/>).</param>
+        /// <param name="model">The model, or null to let Claude Code decide.</param>
+        /// <param name="words">The whole question.</param>
+        /// <param name="silence">How long without a sign of life is too long.</param>
+        /// <param name="stop">Ends it.</param>
+        /// <param name="progress">Told what Claude Code is doing, on a background thread; may be null.</param>
+        public static ClaudeRun AskOnce(
+            string executable, string workFolder, string? model, string words, TimeSpan silence, CancellationToken stop, Action<string?>? progress)
+        {
+            using (var conversation = new ClaudeConversation(executable, () => workFolder, KeptFor, once: true))
+                return conversation.Begin(model, new[] { ClaudeBlock.Text(words) }, silence, stop, progress);
         }
 
         /// <summary>Whether a message for <paramref name="model"/> can go on in the conversation there is.</summary>
@@ -87,25 +107,33 @@ namespace OutlookAI.Core.AddIn
         public ClaudeRun Begin(string? model, IReadOnlyList<ClaudeBlock> message, TimeSpan silence, CancellationToken stop, Action<string?>? progress)
         {
             End();
-            return OneAtATime(() => ClaudeProcess.WithOptionsItKnows((List<string> without, out string? unknown) =>
+            return OneAtATime(() =>
             {
-                unknown = null;
-                var turn = new ClaudeTurn(progress);
-                ClaudeRunning? running = ClaudeRunning.Start(
-                    _executable, _workFolder, _environment, ClaudeCommand.Arguments(model, without, conversation: true), turn, out string? notStarted);
-                if (running == null)
-                    return ClaudeRun.Failed(notStarted!);
-
-                lock (_gate)
+                var without = new List<string>();
+                while (true)
                 {
-                    _model = model;
-                }
+                    var turn = new ClaudeTurn(progress);
+                    ClaudeRunning? running = ClaudeRunning.Start(
+                        _executable, _workFolder(), ClaudeCommand.Arguments(model, without), turn, out string? notStarted);
+                    if (running == null)
+                        return ClaudeRun.Failed(notStarted!);
 
-                ClaudeRun run = Say(running, turn, message, silence, stop);
-                if (!turn.HasResult && !run.Stopped)
-                    unknown = ClaudeCommand.UnknownOption(run.Error);
-                return run;
-            }));
+                    lock (_gate)
+                    {
+                        _model = model;
+                    }
+
+                    // A Claude Code that does not know an option is asked again without it when the request can do without;
+                    // any other is too old to be asked safely.
+                    ClaudeRun run = Say(running, turn, message, silence, stop);
+                    string? unknown = turn.HasResult || run.Stopped ? null : ClaudeCommand.UnknownOption(run.Error);
+                    if (unknown == null)
+                        return run;
+                    if (!ClaudeCommand.MayRunWithout(unknown) || without.Contains(unknown))
+                        return ClaudeRun.Failed(ClaudeFailure.TooOld(unknown), run.Error);
+                    without.Add(unknown);
+                }
+            });
         }
 
         /// <summary>
@@ -185,7 +213,7 @@ namespace OutlookAI.Core.AddIn
             switch (end)
             {
                 case TurnEnd.Stopped:
-                    if (Interrupt(running, turn))
+                    if (!_once && Interrupt(running, turn))
                         KeepOrClose(running);
                     else
                         EndNow(running);

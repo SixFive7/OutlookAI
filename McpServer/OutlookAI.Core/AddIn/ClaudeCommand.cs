@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// The arguments a pane request starts Claude Code with, and what the stored model setting means. Pure.
     /// <para>
-    /// <b>No tools.</b> A request is text in and text out, and part of the text is somebody else's mail. So the
+    /// <b>No tools.</b> A request is a mail in and text out, and part of the mail is somebody else's. So the
     /// run gets no built-in tool and no MCP server: there is nothing the text could talk the model into using,
     /// whatever the person's own Claude Code settings allow. Nothing of the mail is kept either: the run saves no
     /// transcript.
@@ -33,8 +33,10 @@ namespace OutlookAI.Core.AddIn
     /// a full conversation ends with an error instead (measured on 2.1.358 against a stand-in for the API, 2026-12-28).
     /// </para>
     /// <para>
-    /// <b>The events.</b> <c>stream-json</c> with partial messages is what tells a request that works from one that
-    /// hangs: without the partial messages the API's keep-alives and the first byte are not passed on.
+    /// <b>The messages and the events.</b> Each message is a JSON document on a line of stdin, which is how it can hold
+    /// pictures and files, and how one can follow another. <c>stream-json</c> with partial messages on the way back is what
+    /// tells a request that works from one that hangs: without the partial messages the API's keep-alives and the first byte
+    /// are not passed on.
     /// </para>
     /// </summary>
     public static class ClaudeCommand
@@ -82,8 +84,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Every argument of a request, in order.</summary>
         /// <param name="model">The model, or null for none; an id that is not well formed is refused.</param>
         /// <param name="without">The options this Claude Code said it does not know (<see cref="MayRunWithout"/>), or null.</param>
-        /// <param name="conversation">Whether it takes one message after another on stdin, each a JSON document on a line.</param>
-        public static IReadOnlyList<string> Arguments(string? model, ICollection<string>? without = null, bool conversation = false)
+        public static IReadOnlyList<string> Arguments(string? model, ICollection<string>? without = null)
         {
             if (model != null && !ModelCatalog.IsWellFormedModelId(model))
                 throw new ArgumentException("Not a model id.", nameof(model));
@@ -91,14 +92,13 @@ namespace OutlookAI.Core.AddIn
             var arguments = new List<string>
             {
                 "-p",
+                "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--tools", "",
                 "--strict-mcp-config",
                 "--no-session-persistence",
                 "--settings", Settings,
             };
-            if (conversation)
-                arguments.InsertRange(1, new[] { "--input-format", "stream-json" });
             foreach (string[] option in Dispensable)
             {
                 if (without == null || !without.Contains(option[0]))

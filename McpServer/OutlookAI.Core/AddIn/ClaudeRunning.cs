@@ -83,8 +83,7 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// A Claude Code that runs: started directly, never through a shell, with no window, in the folder it is given, its
-    /// messages on stdin and its events on stdout. The one place that starts it, for a single request
-    /// (<see cref="ClaudeProcess"/>) and for a conversation (<see cref="ClaudeConversation"/>).
+    /// messages on stdin and its events on stdout. The one place that starts it, for <see cref="ClaudeConversation"/>.
     /// <para>
     /// It and all it starts are in a job (<see cref="ChildJobObject"/>) that Windows ends when this process does, so none
     /// outlives Outlook, also when Outlook crashes. One that left by itself lets go of the job instead: what a person's
@@ -93,6 +92,9 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     internal sealed class ClaudeRunning : IDisposable
     {
+        /// <summary>The only file name that is started.</summary>
+        internal const string FileName = "claude.exe";
+
         internal const int PollMs = 250;
 
         /// <summary>How many characters of stderr are kept: its first words say what went wrong, and a flood must not fill Outlook's memory.</summary>
@@ -166,12 +168,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Starts it, or says in <paramref name="error"/> why not. Only a file named claude.exe, by its full path, is ever
-        /// started (<see cref="ClaudeProcess.MayStart"/>).
+        /// started (<see cref="MayStart"/>).
         /// </summary>
         internal static ClaudeRunning? Start(
-            string executable, string workFolder, IDictionary<string, string>? environment, IReadOnlyList<string> arguments, ClaudeTurn turn, out string? error)
+            string executable, string workFolder, IReadOnlyList<string> arguments, ClaudeTurn turn, out string? error)
         {
-            if (!ClaudeProcess.MayStart(executable) || !File.Exists(executable))
+            if (!MayStart(executable) || !File.Exists(executable))
             {
                 error = ClaudeFailure.NotInstalled(executable);
                 return null;
@@ -190,12 +192,6 @@ namespace OutlookAI.Core.AddIn
                 StandardOutputEncoding = utf8,
                 StandardErrorEncoding = utf8,
             };
-            if (environment != null)
-            {
-                foreach (KeyValuePair<string, string> pair in environment)
-                    start.EnvironmentVariables[pair.Key] = pair.Value;
-            }
-
             var running = new ClaudeRunning(start, turn);
             try
             {
@@ -216,6 +212,12 @@ namespace OutlookAI.Core.AddIn
             return running;
         }
 
+        /// <summary>Whether <paramref name="path"/> is one that may be started: a full path to a file named claude.exe.</summary>
+        internal static bool MayStart(string path)
+        {
+            return RegisterAiTool.IsProgram(path, FileName);
+        }
+
         /// <summary>Whether it has gone.</summary>
         internal bool HasExited
         {
@@ -226,11 +228,6 @@ namespace OutlookAI.Core.AddIn
         internal int? ExitCode
         {
             get { return _process.HasExited ? _process.ExitCode : (int?)null; }
-        }
-
-        internal bool ExitsWithin(int milliseconds)
-        {
-            return _process.WaitForExit(milliseconds);
         }
 
         /// <summary>What it wrote to stderr since the last <see cref="Begin"/>, the first <see cref="ErrorKept"/> characters of it.</summary>

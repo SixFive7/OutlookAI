@@ -1,34 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Services
 {
-    /// <summary>
-    /// One completed edit in this compose session: what was asked for, and what came back.
-    ///
-    /// <see cref="Label"/> is the RENDERED instruction text as it stood when the turn ran, not an
-    /// identity a label is derived from later. That is the point of it. Prompts are editable now,
-    /// so re-deriving a label at send time would let one edit in settings retroactively rewrite
-    /// what every past turn claims to have asked for - and the model is told this history is what
-    /// actually happened.
-    /// </summary>
-    public class EditTurn
-    {
-        /// <summary>Instruction text this turn ran with, verbatim, exactly as rendered then.</summary>
-        public string Label { get; set; }
-
-        /// <summary>The selection it was applied to, or null when it applied to the whole draft.</summary>
-        public string SelectedText { get; set; }
-
-        /// <summary>What the model returned, which is what the draft was set to.</summary>
-        public string Result { get; set; }
-    }
-
     public static class ClaudeService
     {
         /// <summary>
@@ -50,13 +28,6 @@ namespace OutlookAI.Services
         /// <summary>Bounds on the override, so a typo cannot end every request or leave a dead one for good.</summary>
         private const int MinSilenceSeconds = 10;
         private const int MaxSilenceSeconds = 3600;
-
-        /// <summary>
-        /// Head of the label for the three free-text buttons. Not a section: it is the one word
-        /// that says which of the two shapes the request has (a bare "Draft", or a quoted
-        /// instruction), and it names nothing a user would want to rewrite.
-        /// </summary>
-        private const string DraftLabel = "Draft";
 
         /// <summary>
         /// Where the Claude Code CLI is expected. Public within the assembly because
@@ -93,8 +64,8 @@ namespace OutlookAI.Services
         /// <summary>
         /// Stores the chosen model, or clears it when <paramref name="model"/> is null or blank -
         /// absent means the default, the newest Opus. Returns whether the choice landed; a value that
-        /// could not be a model id is refused rather than written. The next request runs on it:
-        /// every request starts its own Claude Code process, with the arguments of that moment.
+        /// could not be a model id is refused rather than written. The next request runs on it: a
+        /// conversation with another model ends, and a new one begins (<see cref="DraftConversation"/>).
         /// </summary>
         internal static bool SetConfiguredModel(string model)
         {
@@ -152,19 +123,39 @@ namespace OutlookAI.Services
         /// <summary>Stores the tick box; false when the value could not be written.</summary>
         internal static bool SetAutoChooseSignature(bool on)
         {
+            return WriteSwitch(SignatureAutoChoice.SettingValueName, on);
+        }
+
+        /// <summary>
+        /// Whether Claude gets the pictures and attachments of a draft it is asked to change: the tick box "Give Claude the
+        /// pictures and attachments of your draft", on unless it was unticked.
+        /// </summary>
+        internal static bool GiveDraftFiles
+        {
+            get { return DraftSession.GivesFiles(ReadAppDword(DraftSession.FilesSettingValueName)); }
+        }
+
+        /// <summary>Stores the tick box; false when the value could not be written.</summary>
+        internal static bool SetGiveDraftFiles(bool on)
+        {
+            return WriteSwitch(DraftSession.FilesSettingValueName, on);
+        }
+
+        private static bool WriteSwitch(string valueName, bool on)
+        {
             try
             {
                 using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AppKeyPath))
                 {
                     if (key == null)
                         return false;
-                    key.SetValue(SignatureAutoChoice.SettingValueName, on ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+                    key.SetValue(valueName, on ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
                 }
                 return true;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("Signature choice preference: " + ex.Message);
+                Debug.WriteLine(valueName + ": " + ex.Message);
                 return false;
             }
         }
@@ -279,306 +270,55 @@ namespace OutlookAI.Services
             return opening + ", so this reply may have come from a different one. It said: " + warning;
         }
 
-        /// <summary>
-        /// Processes an email action using iterative editing with full conversation history.
-        ///
-        /// <paramref name="actionLabel"/> is the fully resolved instruction, not the name of an
-        /// action: for a quick button it is that button's stored prompt, and for the three
-        /// free-text buttons it is <see cref="BuildDraftLabel"/> over what the user typed. The
-        /// caller resolves it because the caller is also what records it in the edit history, and
-        /// the two have to be the same string for the history to stay honest.
-        ///
-        /// A blank label is refused rather than sent. It would produce a request naming no action
-        /// at all, and the model would then do something arbitrary to a real draft.
-        ///
-        /// One call of the request (<see cref="DraftRound"/>): it is given the draft as that round has it, and
-        /// after the first the answer before it and what the person changed since. Each is a run of its own -
-        /// Claude Code keeps no conversation to go on in, because a request saves no transcript.
-        /// </summary>
-        public static async Task<string> ProcessEmailAsync(
-            string actionLabel, List<EditTurn> editHistory,
-            DraftRound round, CancellationToken stop, Action<string> progress)
+        /// <summary>The requests about one open draft, which it goes on with in one conversation until the draft goes.</summary>
+        internal static DraftSession NewSession()
         {
-            if (string.IsNullOrWhiteSpace(actionLabel))
+            return new DraftSession(ClaudePath, ClaudeWorkFolder.Prepare, PictureDrawing.Draw);
+        }
+
+        /// <summary>
+        /// One call of an edit (<see cref="DraftRound"/>). <paramref name="label"/> is the whole instruction and not the name
+        /// of a button, because the caller records the same string as what was asked. A blank one is refused: Claude would do
+        /// something arbitrary to a real draft.
+        /// </summary>
+        internal static Task<ClaudeRun> EditAsync(
+            DraftSession session, string label, DraftRound round, CancellationToken stop, Action<string> progress, Action<string> goesAlong)
+        {
+            if (string.IsNullOrWhiteSpace(label))
                 throw new Exception("This action has no instruction text, so there is nothing to ask for. Check the button's prompt in OutlookAI Settings.");
-
-            var prompt = BuildIterativePrompt(actionLabel, editHistory, round);
-
-            return await AskAsync(prompt, stop, progress);
+            return AskAsync(() => session.Ask(ModelToSend, label, round, SilenceLimit, stop, progress, goesAlong), stop);
         }
 
         /// <summary>
-        /// The instruction label for the three free-text buttons: a bare "Draft" when the box is
-        /// empty, otherwise Draft: "what the user typed". The quotes are what keep a typed
-        /// instruction visibly separate from the prompt text around it.
-        ///
-        /// Public because the pane needs the same string twice - once to send and once to record
-        /// in the edit history - and both copies must be identical.
-        /// </summary>
-        public static string BuildDraftLabel(string instruction)
-        {
-            string typed = instruction == null ? string.Empty : instruction.Trim();
-            return typed.Length == 0
-                ? DraftLabel
-                : DraftLabel + ": \"" + typed + "\"";
-        }
-
-        /// <summary>
-        /// Picks the best installed signature for the current draft (D38 "Select the
-        /// best signature" pane action). Same safety contract as the writing actions:
-        /// draft, thread, recipients, and signature excerpts are fenced untrusted
-        /// content; the model must answer with EXACTLY one signature name (plain text,
-        /// nothing else). The caller matches the answer against the installed names.
+        /// Picks the best of <paramref name="signatures"/> for the draft: a question of its own, without files. The answer is
+        /// a name, which the caller looks for among the installed ones.
         /// </summary>
         internal static async Task<string> SelectSignatureAsync(
             IReadOnlyList<SignatureInfo> signatures,
             string draftText, string threadText, string recipientsText, CancellationToken stop, Action<string> progress)
         {
-            var prompt = BuildSignatureSelectionPrompt(signatures, draftText, threadText, recipientsText);
-
-            return await AskAsync(prompt, stop, progress);
+            string question = DraftPrompt.ChooseSignature(signatures, draftText, threadText, recipientsText);
+            ClaudeRun run = await AskAsync(
+                () => ClaudeConversation.AskOnce(ClaudePath, ClaudeWorkFolder.Prepare(), ModelToSend, question, SilenceLimit, stop, progress), stop);
+            return run.Answer.Text;
         }
 
-        private static async Task<string> AskAsync(string prompt, CancellationToken stop, Action<string> progress)
+        /// <summary>
+        /// Asks on a pool thread. Throws the words for the person when there is no answer, and
+        /// <see cref="OperationCanceledException"/> when it was stopped.
+        /// </summary>
+        private static async Task<ClaudeRun> AskAsync(Func<ClaudeRun> ask, CancellationToken stop)
         {
-            string answer = await Task.Run(() => ExecutePrompt(prompt, stop, progress));
-            // Stopped as the answer came: the person said no.
-            if (stop.IsCancellationRequested)
+            ClaudeRun run = await Task.Run(ask);
+            // Also when it was stopped as the answer came: the person said no.
+            if (run.Stopped || stop.IsCancellationRequested)
                 throw new OperationCanceledException(ClaudeProgressText.Stopped);
-            return answer;
-        }
-
-        private static string BuildSignatureSelectionPrompt(
-            IReadOnlyList<SignatureInfo> signatures,
-            string draftText, string threadText, string recipientsText)
-        {
-            var sb = new StringBuilder();
-
-            // The editable section holds the whole instruction half INCLUDING its closing line,
-            // because that is what a user editing it reads as one prompt. In the assembled prompt
-            // that line belongs after the data instead: it is the output contract, and last is
-            // where a one-line contract survives a long signature list and a quoted thread. So the
-            // trailing copy is stripped out of the section here and the shipped line is re-emitted
-            // at the end - never both, or the model is told twice in two different places.
-            string instructions = WithoutTrailingClosingLine(
-                PromptStore.GetSection(PromptSection.SignatureSelection));
-            if (instructions.Length > 0)
-            {
-                sb.AppendLine(instructions);
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("## Available Signatures (name + excerpt)");
-            sb.AppendLine();
-            var listing = new StringBuilder();
-            foreach (var signature in signatures)
-            {
-                listing.AppendLine("Name: " + signature.Name);
-                if (!string.IsNullOrWhiteSpace(signature.Excerpt))
-                    listing.AppendLine("Excerpt: " + signature.Excerpt);
-                listing.AppendLine();
-            }
-            Fence(sb, listing.ToString().TrimEnd());
-            sb.AppendLine();
-
-            if (!string.IsNullOrWhiteSpace(recipientsText))
-            {
-                sb.AppendLine("## Recipients");
-                sb.AppendLine();
-                Fence(sb, recipientsText);
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("## Current Draft");
-            sb.AppendLine();
-            if (string.IsNullOrWhiteSpace(draftText))
-                sb.AppendLine("(empty - nothing typed yet)");
-            else
-                Fence(sb, draftText);
-            sb.AppendLine();
-
-            if (!string.IsNullOrWhiteSpace(threadText))
-            {
-                sb.AppendLine("## Quoted Thread");
-                sb.AppendLine();
-                Fence(sb, threadText);
-                sb.AppendLine();
-            }
-
-            sb.AppendLine(PromptDefaults.SignatureSelectionClosingLine);
-
-            return sb.ToString();
-        }
-
-        /// <summary>
-        /// One editable section, trimmed and followed by a newline; reports whether anything was
-        /// written. Two rules live here rather than at each call site:
-        ///
-        ///  - A section the user has cleared writes nothing at all, not a blank line. An empty
-        ///    override means "drop this block", and a stray blank line in the middle of the rules
-        ///    is the visible residue of a block that was supposed to be gone.
-        ///  - The ends are trimmed, because a multiline text box hands back the trailing newline
-        ///    the user never sees, and two of those in a row would separate blocks the assembled
-        ///    prompt means to keep adjacent.
-        /// </summary>
-        private static bool AppendSection(StringBuilder sb, PromptSection section)
-        {
-            string text = PromptStore.GetSection(section);
-            if (string.IsNullOrWhiteSpace(text))
-                return false;
-            sb.AppendLine(text.Trim());
-            return true;
-        }
-
-        /// <summary>
-        /// The signature-selection instructions with a trailing copy of the closing line removed,
-        /// so re-emitting that line after the data cannot leave a duplicate stranded above it.
-        /// Case-insensitive: a user who retypes the line may well shift its capitalisation, and a
-        /// contradictory-looking duplicate costs more than a strip that was not needed.
-        /// </summary>
-        private static string WithoutTrailingClosingLine(string text)
-        {
-            string trimmed = text == null ? string.Empty : text.Trim();
-            string closing = PromptDefaults.SignatureSelectionClosingLine;
-            if (trimmed.EndsWith(closing, StringComparison.OrdinalIgnoreCase))
-                trimmed = trimmed.Substring(0, trimmed.Length - closing.Length).TrimEnd();
-            return trimmed;
-        }
-
-        private static void Fence(StringBuilder sb, string content)
-        {
-            PromptFence.Append(sb, content);
-        }
-
-        private static string BuildIterativePrompt(string actionLabel, List<EditTurn> editHistory, DraftRound round)
-        {
-            string draftText = round.Draft.Text;
-            string signatureText = round.Draft.Signature;
-            string threadText = round.Draft.Thread;
-            string selectedText = round.Draft.Selected;
-            var sb = new StringBuilder();
-
-            // The rules, from the editable sections: the preamble always, then each conditional
-            // block only when the thing it talks about is actually in this prompt. Order note:
-            // the hard-coded version interleaved these lines - reply, then signature, then
-            // thread-is-preserved - because they were three separate AppendLine calls with two
-            // separate conditions. As editable blocks the two reply lines have to travel together,
-            // so the signature line now follows both of them instead of sitting between them.
-            // Same rules under the same conditions; only their order on the page moved.
-            bool wroteRules = AppendSection(sb, PromptSection.Preamble);
-            if (!string.IsNullOrWhiteSpace(threadText))
-                wroteRules |= AppendSection(sb, PromptSection.ReplyRules);
-            if (!string.IsNullOrWhiteSpace(signatureText))
-                wroteRules |= AppendSection(sb, PromptSection.SignatureRule);
-            if (wroteRules)
-                sb.AppendLine();
-
-            // Edit history from previous turns
-            if (editHistory != null && editHistory.Count > 0)
-            {
-                sb.AppendLine("## Edit History");
-                sb.AppendLine();
-                for (int i = 0; i < editHistory.Count; i++)
-                {
-                    var turn = editHistory[i];
-                    // Verbatim, never re-derived: the label is what this turn asked for at the
-                    // time, and a prompt edited since then must not rewrite the past. Trimmed only
-                    // at the ends, so padding a stored prompt happens to carry cannot run the
-                    // heading onto a second line.
-                    string label = turn.Label == null ? string.Empty : turn.Label.Trim();
-                    if (!string.IsNullOrEmpty(turn.SelectedText))
-                        label += " (only for the part of the draft that was selected then)";
-                    sb.AppendLine($"### Turn {i + 1} - {label}");
-                    sb.AppendLine("Result:");
-                    Fence(sb, turn.Result);
-                    sb.AppendLine();
-                }
-            }
-
-            // Current draft
-            sb.AppendLine("## Current Draft");
-            sb.AppendLine();
-            if (string.IsNullOrWhiteSpace(draftText))
-            {
-                sb.AppendLine("(empty - this is a new email, compose from scratch)");
-            }
-            else
-            {
-                if (round.StartsOver)
-                    sb.AppendLine(DraftRound.TypedIntoANewEmail);
-                Fence(sb, draftText);
-            }
-
-            // How its format is written, and what the markers in it stand for when it has any. Not one of the
-            // editable sections: it is what the pane reads the answer by.
-            sb.AppendLine();
-            sb.AppendLine(DraftAnswer.Rules(draftText, selectedText));
-            sb.AppendLine();
-
-            // Signature context
-            if (!string.IsNullOrWhiteSpace(signatureText))
-            {
-                sb.AppendLine("## Signature (for context - do NOT include in your response)");
-                sb.AppendLine();
-                Fence(sb, signatureText);
-                sb.AppendLine();
-            }
-
-            // Thread context
-            if (!string.IsNullOrWhiteSpace(threadText))
-            {
-                sb.AppendLine("## Quoted Thread (for context - do NOT include in your response)");
-                sb.AppendLine();
-                Fence(sb, threadText);
-                sb.AppendLine();
-            }
-
-            // The answer before this one and what the person changed since, when they did (question 264).
-            round.AppendWhatChanged(sb);
-
-            // Current request
-            sb.AppendLine("## Current Request");
-            sb.AppendLine();
-            sb.AppendLine($"Action: {actionLabel.Trim()}");
-            sb.AppendLine();
-            if (round.Request.Length > 0)
-            {
-                sb.AppendLine(round.Request);
-                sb.AppendLine();
-            }
-
-            // Selection constraint
-            if (!string.IsNullOrWhiteSpace(selectedText))
-            {
-                sb.AppendLine("The user selected this part of the draft. Your answer takes its place, and nothing else in the draft changes:");
-                Fence(sb, selectedText);
-                sb.AppendLine();
-                sb.AppendLine("Write only the new text for that part. Do not repeat the text before or after it.");
-                return sb.ToString();
-            }
-
-            sb.AppendLine("Write the updated draft text only.");
-
-            return sb.ToString();
-        }
-
-        /// <summary>
-        /// One request, on a pool thread: its own Claude Code process (224 (a)), started and ended by
-        /// <see cref="ClaudeProcess"/>, in an empty folder of OutlookAI's own. Throws the words for the person when there
-        /// is no answer, and <see cref="OperationCanceledException"/> when it was stopped.
-        /// </summary>
-        private static string ExecutePrompt(string userMessage, CancellationToken stop, Action<string> progress)
-        {
-            ClaudeRun run = new ClaudeProcess(ClaudePath, ClaudeWorkFolder.Prepare())
-                .Ask(ModelToSend, userMessage, SilenceLimit, stop, progress);
-            if (run.Stopped)
-                throw new OperationCanceledException(run.Answer.Error);
             if (run.Answer.Text == null)
                 throw new Exception(run.Answer.Error);
 
             // The run succeeded, so nothing here is an error - but it may have come from another model than asked for.
             NoteModelWarning(run);
-            return run.Answer.Text;
+            return run;
         }
     }
 }

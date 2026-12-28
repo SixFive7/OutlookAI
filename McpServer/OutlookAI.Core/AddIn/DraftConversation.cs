@@ -9,7 +9,7 @@ namespace OutlookAI.Core.AddIn
     /// The one conversation with Claude about one open draft. The first message brings every picture and attachment, a later
     /// one what is new, and when a conversation cannot go on, a new one gets everything again, without a question and
     /// without an error for the person (the maintainer's answer of 2026-12-28). One request at a time, on a background
-    /// thread; <see cref="StartAgain"/> and <see cref="Dispose"/> may be called at any moment.
+    /// thread; <see cref="Dispose"/> may be called at any moment.
     /// </summary>
     public sealed class DraftConversation : IDisposable
     {
@@ -21,17 +21,10 @@ namespace OutlookAI.Core.AddIn
         private readonly Dictionary<string, string> _refused = new Dictionary<string, string>(StringComparer.Ordinal);
 
         /// <param name="executable">The full path of claude.exe.</param>
-        /// <param name="workFolder">The empty folder it runs in (<see cref="ClaudeWorkFolder"/>).</param>
-        /// <param name="environment">Variables added to its environment, or null.</param>
-        public DraftConversation(string executable, string workFolder, IDictionary<string, string>? environment = null)
+        /// <param name="workFolder">Gives the empty folder it runs in, asked as it starts (<see cref="ClaudeWorkFolder"/>).</param>
+        public DraftConversation(string executable, Func<string> workFolder)
         {
-            _conversation = new ClaudeConversation(executable, workFolder, environment);
-        }
-
-        /// <summary>The next request begins a new conversation; one that is answered now gets its answer first.</summary>
-        public void StartAgain()
-        {
-            _conversation.End();
+            _conversation = new ClaudeConversation(executable, workFolder);
         }
 
         /// <summary>Ends the conversation, and the request it is at.</summary>
@@ -42,7 +35,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Sends a request about the draft and waits for the answer.</summary>
         /// <param name="model">The model, or null to let Claude Code decide. Another one than the last time begins a new conversation.</param>
-        /// <param name="startsOver">Whether the request is for a new email, so that Claude may know nothing of what came before.</param>
         /// <param name="files">
         /// The draft's pictures and attachments; null when Claude may not have them. A conversation that did have some then ends.
         /// </param>
@@ -52,10 +44,10 @@ namespace OutlookAI.Core.AddIn
         /// <param name="progress">Told what Claude Code is doing, on a background thread; may be null.</param>
         /// <param name="goesAlong">Told, before a message is sent, which files go along, for the pane; may be null, and empty when there are none.</param>
         public ClaudeRun Ask(
-            string? model, bool startsOver, IReadOnlyList<DraftFile>? files, Func<bool, string> words, TimeSpan silence,
+            string? model, IReadOnlyList<DraftFile>? files, Func<bool, string> words, TimeSpan silence,
             CancellationToken stop, Action<string?>? progress, Action<string>? goesAlong)
         {
-            bool first = startsOver || !_conversation.IsOpen(model) || (files == null && _handover.HasAny);
+            bool first = !_conversation.IsOpen(model) || (files == null && _handover.HasAny);
             if (first)
                 Forget();
             bool refusedBefore = false;

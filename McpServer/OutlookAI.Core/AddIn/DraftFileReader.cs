@@ -51,7 +51,7 @@ namespace OutlookAI.Core.AddIn
         /// <param name="visible">The part of it that shows.</param>
         public DraftFile Object(string name, ContentSource picture, VisiblePart visible)
         {
-            return Made(name, "object " + visible.Left + " " + visible.Top + " " + visible.Width + " " + visible.Height, picture, () =>
+            return Made(name, true, "object " + visible.Left + " " + visible.Top + " " + visible.Width + " " + visible.Height, picture, () =>
                 Drawn(name, true, picture, visible, "picture")
                 ?? DraftFile.ByName(name, true, picture.Length, picture.Hash(), "picture", OtherPicture));
         }
@@ -62,16 +62,16 @@ namespace OutlookAI.Core.AddIn
         public DraftFile Attachment(string name, ContentSource file)
         {
             // The name decides on a mail and on what the kind is called.
-            return Made(name, "attachment " + Extension(name), file, () => Read(name, file));
+            return Made(name, false, "attachment " + Extension(name), file, () => Read(name, file));
         }
 
         /// <summary>An attached mail, or something else of which Outlook gives no file: name and size.</summary>
-        public DraftFile NameOnly(string name, long size, string what, string why)
+        public DraftFile NameOnly(string name, bool inText, long size, string what, string why)
         {
-            return DraftFile.ByName(name, false, size, Hex.Sha256Lower(Encoding.UTF8.GetBytes(name + "\n" + size)), what, why);
+            return DraftFile.ByName(name, inText, size, Hex.Sha256Lower(Encoding.UTF8.GetBytes(name + "\n" + size)), what, why);
         }
 
-        private DraftFile Made(string name, string how, ContentSource content, Func<DraftFile> make)
+        private DraftFile Made(string name, bool inText, string how, ContentSource content, Func<DraftFile> make)
         {
             string key;
             try
@@ -83,7 +83,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (ContentUnreadableException)
             {
-                return NameOnly(name, content.Length, Kind(name), Unreadable);
+                return NameOnly(name, inText, content.Length, inText ? "picture" : Kind(name), Unreadable);
             }
         }
 

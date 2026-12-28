@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+namespace OutlookAI.Core.AddIn
+{
+    /// <summary>
+    /// What the pane keeps for one open draft: the conversation with Claude about it, the edits that are done, what that
+    /// conversation was told, and what was made of the draft's pictures and attachments. It ends with the draft, and a new
+    /// email in the same window gets a new one. One request at a time; <see cref="Dispose"/> may be called at any moment.
+    /// </summary>
+    public sealed class DraftSession : IDisposable
+    {
+        /// <summary>
+        /// The value under <c>HKCU\Software\OutlookAI</c> of the tick box "Give Claude the pictures and attachments of your
+        /// draft": a DWORD, 0 for off. Absent is on.
+        /// </summary>
+        public const string FilesSettingValueName = "GiveDraftFiles";
+
+        private readonly DraftConversation _conversation;
+        private readonly DraftFileReader _reader;
+        private readonly DraftPrompt _prompt;
+        private readonly DraftFileScan _scan = new DraftFileScan();
+        private readonly List<EditTurn> _history = new List<EditTurn>();
+
+        /// <param name="executable">The full path of claude.exe.</param>
+        /// <param name="workFolder">Gives the empty folder it runs in (<see cref="ClaudeWorkFolder"/>).</param>
+        /// <param name="draw">Draws a picture: PictureDrawing.Draw.</param>
+        public DraftSession(string executable, Func<string> workFolder, Func<ContentSource, VisiblePart, DrawnPicture?> draw)
+            : this(executable, workFolder, draw, new DraftPrompt())
+        {
+        }
+
+        internal DraftSession(string executable, Func<string> workFolder, Func<ContentSource, VisiblePart, DrawnPicture?> draw, DraftPrompt prompt)
+        {
+            _conversation = new DraftConversation(executable, workFolder);
+            _reader = new DraftFileReader(draw);
+            _prompt = prompt;
+        }
+
+        /// <summary>Whether that tick box is on: anything but a stored 0.</summary>
+        public static bool GivesFiles(int? stored)
+        {
+            return stored != 0;
+        }
+
+        /// <summary>
+        /// Reads the pictures and attachments of the open draft, for <see cref="DraftVersion.Files"/>: on Outlook's own
+        /// thread, and only what is new since it was last read. Nothing in the draft changes by it.
+        /// </summary>
+        /// <param name="document">The draft's Word document.</param>
+        /// <param name="item">The draft; null when Outlook does not give it, and then without attachments.</param>
+        public IReadOnlyList<DraftSource> ReadFiles(object document, object? item)
+        {
+            return _scan.Read(document, item);
+        }
+
+        /// <summary>
+        /// One call of an edit (<see cref="DraftRound"/>), on a background thread. The pictures and attachments go along
+        /// when the draft was read with them (<see cref="DraftVersion.Files"/>).
+        /// </summary>
+        /// <param name="model">The model, or null to let Claude Code decide.</param>
+        /// <param name="label">The instruction (<see cref="DraftPrompt.LabelFor"/>, or a button's own).</param>
+        /// <param name="round">The draft as this call is given it.</param>
+        /// <param name="silence">How long without a sign of life is too long.</param>
+        /// <param name="stop">Stops the answer.</param>
+        /// <param name="progress">Told what Claude Code is doing; may be null.</param>
+        /// <param name="goesAlong">Told which files go along, before they do; may be null.</param>
+        public ClaudeRun Ask(
+            string? model, string label, DraftRound round, TimeSpan silence, CancellationToken stop, Action<string?>? progress, Action<string>? goesAlong)
+        {
+            List<DraftFile>? files = null;
+            if (round.Draft.Files != null)
+            {
+                files = new List<DraftFile>();
+                foreach (DraftSource source in round.Draft.Files)
+                {
+                    if (stop.IsCancellationRequested)
+                        return ClaudeRun.StoppedByCaller();
+                    files.Add(source.Make(_reader));
+                }
+
+                _reader.Done();
+            }
+
+            return _conversation.Ask(model, files, first => _prompt.Edit(label, _history, round, first), silence, stop, progress, goesAlong);
+        }
+
+        /// <summary>An answer that went into the draft, for a conversation that has to begin anew.</summary>
+        public void Edited(string label, DraftRound round, string answer)
+        {
+            _history.Add(new EditTurn(label, round.Draft.Selected, answer));
+        }
+
+        /// <summary>Ends the conversation, and the request it is at.</summary>
+        public void Dispose()
+        {
+            _conversation.Dispose();
+        }
+    }
+}
