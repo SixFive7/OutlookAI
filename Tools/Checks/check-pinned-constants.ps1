@@ -893,7 +893,7 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
 #           as text would have to escape;
 #       (b) no script under Testbed/ declares EnumWindows itself in its C#;
 #       (c) every route that stages the guest scripts stages NativeWindows.cs with them: the live
-#           runner, the trust-removal probe's runner, and Testbed/README.md step 4a by hand; and a
+#           runner, the trust-removal probe's and the release rehearsal's, and Testbed/README.md step 4a by hand; and a
 #           guest script that compiles it and travels alone says on its travels-alone line that
 #           NativeWindows.cs is staged beside it.
 # ---------------------------------------------------------------------------------------------
@@ -933,6 +933,7 @@ foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'Testbed') -
 $routes = [ordered]@{
     'Testbed/host/Invoke-LiveTierOnGuest.ps1'   = "'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'"
     'Testbed/host/Invoke-TrustRemovalProbe.ps1' = "'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'"
+    'Testbed/host/Invoke-ReleaseRehearsal.ps1'  = "'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'"
     'Testbed/README.md'                         = '`McpServer/OutlookAI.Core/AddIn/NativeWindows.cs`'
 }
 foreach ($route in $routes.Keys) {

@@ -97,6 +97,17 @@ function Get-TestbedPoolSource {
     return $TestbedPools[$pool][0]
 }
 
+# The checkpoint an Outlook guest rests on: its pool source's frozen checkpoint as testbed.json - parsed,
+# -Testbed - records it, which a clone carries under the same name (vmPools). '' when there is none.
+function Get-RestingCheckpoint {
+    param([string] $Name, [object] $Testbed)
+    $source = Get-TestbedPoolSource $Name
+    if (-not $source) { return '' }
+    $record = $Testbed.frozenClocks.$source
+    if ($null -eq $record -or -not $record.checkpoint) { return '' }
+    return [string]$record.checkpoint
+}
+
 # Every VM of every pool, sources first - what the idle-saver watches beside the Exchange VM.
 function Get-TestbedPoolMembers {
     $all = @()
