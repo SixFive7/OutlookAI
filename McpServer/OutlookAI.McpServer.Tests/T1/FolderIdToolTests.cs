@@ -445,7 +445,11 @@ public sealed class FolderIdToolTests
         (object? created, _, string? none) = OutlookComSession.AddChildFolder(ordinary, "Projects");
         Assert.Null(none);
         Assert.Equal("Projects", Assert.IsType<FakeChildFolder>(created).Name);
-        Assert.Equal(1, ordinary.AddCalls);
+        Assert.Equal((1, OutlookComSession.OlFolderMailType), (ordinary.AddCalls, ordinary.AddedType));
+
+        // Under a contacts folder it is one for contacts.
+        Assert.Null(OutlookComSession.AddChildFolder(ordinary, "Clients", OutlookComSession.OlFolderContactsType).Error);
+        Assert.Equal((2, 10), (ordinary.AddCalls, ordinary.AddedType));
     }
 
     /// <summary>
@@ -474,6 +478,8 @@ public sealed class FolderIdToolTests
 
         public int AddCalls { get; private set; }
 
+        public int AddedType { get; private set; }
+
         public int Count => CountFails || (CountFailsAfterAdd && AddCalls > 0)
             ? throw new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80040115))
             : _children.Count;
@@ -485,6 +491,7 @@ public sealed class FolderIdToolTests
         public object Add(string name, int type)
         {
             AddCalls++;
+            AddedType = type;
             if (AddFails)
             {
                 if (AddCreatesAnyway != null)

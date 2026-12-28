@@ -78,8 +78,16 @@ namespace OutlookAI.Core.Contacts
                 .Concat(Facts.Keys)
                 .Concat(other.Facts.Keys)
                 .Distinct(StringComparer.Ordinal)
-                .Where(name => !Unread.Contains(name) && !other.Unread.Contains(name) && !ContactValues.Same(Fact(name), other.Fact(name)))
+                .Where(name => !IsUnread(name) && !other.IsUnread(name) && !ContactValues.Same(ContactFields.Find(name), Fact(name), other.Fact(name)))
                 .ToList();
+        }
+
+        /// <summary>Whether Outlook did not give one of <see cref="Facts"/>: an own field goes there by its bare name, or with all of them.</summary>
+        private bool IsUnread(string name)
+        {
+            return name.StartsWith(OwnFieldPrefix, StringComparison.Ordinal)
+                ? Unread.Contains("UserProperties") || Unread.Contains(name.Substring(OwnFieldPrefix.Length))
+                : Unread.Contains(name == Attachments ? "Attachments" : name);
         }
 
         /// <summary>One of <see cref="Facts"/>; empty when it is not filled.</summary>

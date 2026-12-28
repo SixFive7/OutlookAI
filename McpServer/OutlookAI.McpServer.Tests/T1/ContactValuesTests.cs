@@ -57,7 +57,35 @@ public sealed class ContactValuesTests
     [InlineData(null, "", true)]
     public void ALineBreakOutlookWritesItsOwnWay_IsNoDifference(string? one, string other, bool same)
     {
-        Assert.Equal(same, ContactValues.Same(one, other));
+        Assert.Equal(same, ContactValues.Same(ContactFields.Find("Body"), one, other));
+    }
+
+    [Fact]
+    public void TheOrderOfAList_IsNoDifference_AndWhatIsInItIs()
+    {
+        ContactField field = ContactFields.Find("Categories")!;
+        Assert.True(ContactValues.Same(field, "Friends\nWork", "Work\nFriends"));
+        Assert.False(ContactValues.Same(field, "Friends\nWork", "Work"));
+        Assert.True(ContactValues.Same(field, null, string.Empty));
+    }
+
+    [Theory]
+    [InlineData("UserProperties")]
+    [InlineData("Customer")]
+    public void WhatOutlookDidNotGive_IsNotTakenForLost(string unread)
+    {
+        ContactState before = new ContactState
+        {
+            Facts = new Dictionary<string, string> { ["FullName"] = "Ana Example", ["ownFields.Customer"] = "12", ["attachments"] = "map.pdf" },
+        };
+        ContactState after = new ContactState
+        {
+            Facts = new Dictionary<string, string> { ["FullName"] = "Ana Example" },
+            Unread = new[] { unread, "Attachments" },
+        };
+        Assert.Empty(before.DifferencesFrom(after));
+        after.Unread = new[] { "FullName" };
+        Assert.Equal(new[] { "ownFields.Customer", "attachments" }, before.DifferencesFrom(after));
     }
 
     [Theory]

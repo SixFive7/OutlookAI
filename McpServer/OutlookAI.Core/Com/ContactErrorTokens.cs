@@ -1,11 +1,10 @@
-using System;
-
 namespace OutlookAI.Core.Com
 {
     /// <summary>
     /// Every word the contact operations of <see cref="IOutlookSession"/> answer with in <c>error</c>. After every one but
-    /// <see cref="WrittenUnreadable"/> nothing was written. Any other error is a failure of the one call that writes,
-    /// as <see cref="AddIn.ComObjects.DescribeFailure"/> names it: whether it was written is then not known.
+    /// <see cref="WrittenUnreadable"/> nothing was written. Any other error is a failed call, as
+    /// <see cref="AddIn.ComObjects.DescribeFailure"/> names it: of an operation that writes it is the one call that does,
+    /// and whether it was written is then not known.
     /// <para>
     /// Read one with <see cref="ComErrorTokens.TryRead"/>: some carry a detail after a colon. No detail holds a value of a contact.
     /// </para>
@@ -59,12 +58,5 @@ namespace OutlookAI.Core.Com
 
         /// <summary>It WAS written, and does not read back. The detail is the contact's entry id now, "unknown" when even that does not read.</summary>
         public const string WrittenUnreadable = "WrittenUnreadable";
-
-        /// <summary>The error of a failed call: <see cref="NotWritten"/> before the call that writes was made, and the bare failure from then on.</summary>
-        internal static string Failure(bool writing, Exception failure)
-        {
-            string described = OutlookComSession.DescribeComFailure(failure);
-            return writing ? described : ComErrorTokens.With(NotWritten, described);
-        }
     }
 }

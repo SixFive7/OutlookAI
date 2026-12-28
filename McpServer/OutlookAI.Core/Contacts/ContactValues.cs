@@ -46,7 +46,7 @@ namespace OutlookAI.Core.Contacts
                         return false;
                     }
 
-                    text = string.Join(ContactFields.ListSeparator.ToString(), texts);
+                    text = ContactFieldText.OfList(texts) ?? string.Empty;
                     return true;
 
                 case ContactFieldKind.YesNo:
@@ -66,29 +66,21 @@ namespace OutlookAI.Core.Contacts
                 return false;
             }
 
-            if (field.Kind == ContactFieldKind.Choice)
+            if (field.Kind == ContactFieldKind.Text)
             {
-                string? choice = field.Choices.FirstOrDefault(c => string.Equals(c, value.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (choice == null)
-                {
-                    problem = "is one of: " + string.Join(", ", field.Choices) + ".";
-                    return false;
-                }
-
-                text = choice == field.Unchosen ? string.Empty : choice;
+                text = value;
                 return true;
             }
 
-            // Outlook's own "no date" is in 4501, and its dates begin in 1601.
-            if (field.Kind == ContactFieldKind.Date
-                && (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day)
-                    || day.Year < 1601 || day.Year > 4500))
+            if (!ContactFieldText.TryToOutlook(field, value.Trim(), out object taken))
             {
-                problem = "is a date: give yyyy-MM-dd.";
+                problem = field.Kind == ContactFieldKind.Choice
+                    ? "is one of: " + string.Join(", ", field.Choices) + "."
+                    : "is a date: give yyyy-MM-dd.";
                 return false;
             }
 
-            text = value;
+            text = ContactFieldText.Of(field, taken) ?? string.Empty;
             return true;
         }
 
@@ -98,7 +90,7 @@ namespace OutlookAI.Core.Contacts
             switch (field?.Kind)
             {
                 case ContactFieldKind.List:
-                    return text.Split(ContactFields.ListSeparator);
+                    return ContactFieldText.ToList(text).ToArray();
                 case ContactFieldKind.YesNo:
                     return string.Equals(text, "true", StringComparison.OrdinalIgnoreCase);
                 default:
@@ -108,10 +100,15 @@ namespace OutlookAI.Core.Contacts
 
         /// <summary>
         /// Whether two texts of a field are the same one. Outlook ends a line its own way and adds a line break at the end of
-        /// notes, which is no difference.
+        /// notes, which is no difference, and neither is the order of a list.
         /// </summary>
-        public static bool Same(string? one, string? other)
+        public static bool Same(ContactField? field, string? one, string? other)
         {
+            if (field?.Kind == ContactFieldKind.List)
+            {
+                return new HashSet<string>(ContactFieldText.ToList(one!)).SetEquals(ContactFieldText.ToList(other!));
+            }
+
             return string.Equals(Lines(one ?? string.Empty).TrimEnd(), Lines(other ?? string.Empty).TrimEnd(), StringComparison.Ordinal);
         }
 

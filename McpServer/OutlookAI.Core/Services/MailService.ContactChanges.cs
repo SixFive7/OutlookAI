@@ -813,7 +813,7 @@ namespace OutlookAI.Core.Services
 
                 // A run that was cut off did not say what it left: then it is what was asked, in every field.
                 asLeft |= entry.After == null
-                    && entry.Asked.All(a => ContactFields.Find(a.Key) == null || ContactValues.Same(now.Fact(a.Key), a.Value));
+                    && entry.Asked.All(a => !(ContactFields.Find(a.Key) is ContactField field) || ContactValues.Same(field, now.Fact(a.Key), a.Value));
                 return asLeft ? StepToOldValues(entry, was, now, held!) : (null, ChangedAfterTheRun);
             }
 
