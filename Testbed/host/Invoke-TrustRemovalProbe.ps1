@@ -241,7 +241,7 @@ try {
     finally { $claim.Dispose() }
     Say "leased $VMName"
 
-    if (-not (Get-VMSnapshot -VMName $VMName -Name $checkpoint -ErrorAction SilentlyContinue)) { throw "$VMName has no checkpoint named $checkpoint" }
+    if (@(Get-TestbedCheckpointNames (Get-TestbedVmId $VMName)) -notcontains $checkpoint) { throw "$VMName has no checkpoint named $checkpoint" }
     $touched = $true
     # TestbedPool.ps1's restore, as the live runner's: a guest that runs is saved first, and the
     # heartbeat is one narrow query on its id, every 2 s.
