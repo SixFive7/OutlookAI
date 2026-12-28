@@ -712,16 +712,7 @@ move it, and meanwhile counts as a production user on an older version. There is
 current-channel coverage anywhere**, and that is accepted — see `Docs/live-tier-on-the-vm.md`
 section 9 for the full reasoning.
 
-**LTSC 2024 is not the last perpetual release.** In its April 2024 *preview* announcement of
-LTSC 2024, Microsoft said it is committed to another on-premises release after it; an independent
-analyst reads the usual three-year cadence as pointing to around 2027. When that ships, moving the
-guests is a change of staged media here, not a rebuild by hand. **Evidence class, stated
-honestly:** the commitment is recorded here as REPORTED - Microsoft's page renders client-side and
-could not be read verbatim when this was written (2026-09-24), so the sentence was not quoted from
-it directly. Sources:
-[Upcoming preview of Microsoft Office LTSC 2024 (Microsoft Tech Community)](https://techcommunity.microsoft.com/blog/microsoft_365blog/upcoming-preview-of-microsoft-office-ltsc-2024/4082963),
-[Microsoft's subscription-free 'perpetual' Office LTSC 2024 (Directions on Microsoft)](https://www.directionsonmicrosoft.com/microsofts-subscription-free-perpetual-office-ltsc-2024-to-ship-this-year/),
-[Office 2024 and Office LTSC 2024 FAQ (Microsoft Support)](https://support.microsoft.com/en-us/office/lifecycle/office-2024-and-office-ltsc-2024-faq).
+**No later Office is expected** (Q223, 2026-12-28; `AGENTS.md`): nothing here is staged or built for one.
 
 ## The build VM - two of the media above, and nothing new
 

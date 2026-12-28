@@ -2559,8 +2559,15 @@ published under the MIT License and stay under it.
   beside 10.0.401 (10.0.404's install took 7 minutes, more than the indexed machine's clock margin
   allows); the live runner restores them since the code moved to .NET 11, because there a .NET 10
   branch would lack those packs, and the clones of those two machines are new copies of them,
-  `OutlookAI-Indexed3` and `OutlookAI-Unindexed3`. Every old checkpoint, and the clones that copy
-  the old ones, stay for the branches whose runners still name them. `Install-DotnetSdk.ps1`
+  `OutlookAI-Indexed3` and `OutlookAI-Unindexed3`. The states of before .NET 11 were deleted on
+  2026-12-28, once no branch in use named them (question 279 (a)): the clones `OutlookAI-Indexed2`
+  and `OutlookAI-Unindexed2`, `CP-03-SDK-TEST-READY-UTC` on the three build machines, and
+  `CP-22C-FROZEN-CLOCK` and `CP-16B-FROZEN-CLOCK` on the two Outlook machines. They held about
+  104 GB. The two documents from which a machine is rebuilt, `Docs/live-tier-on-the-vm.md` and
+  `Testbed/README.md`, were read against the machines and the code the same day: every command uses
+  the numbers of `Testbed/testbed.json`, a machine built from nothing gets the .NET 11 SDK alone,
+  `Testbed/MEDIA.md` says what an Office past its 30 days still does (it reads, and creates no
+  item), and the lists of open questions hold only what is open. `Install-DotnetSdk.ps1`
   installs SDK 11 by default, builds its probe for the major it is asked about and pins that SDK
   there, and installs without verifying for a frozen machine, where every second before the
   checkpoint moves its clock. The live runner names the SDK each machine's install step must find,

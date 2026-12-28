@@ -37,7 +37,7 @@ state of a guest and proves it.
 > **WHO WRITES THE RULE, AND WHETHER AN EXCLUSION LASTS - MEASURED 2026-09-24 (Q69).** Outlook
 > writes it itself - a search root and a user INCLUDE rule for `mapi16://{SID}/`, within seconds of
 > starting - but **only when it runs NOT elevated**: an elevated Outlook never touches Windows
-> Search, which is why neither guest ever had the rule (section 8a item 22). The testbed now writes
+> Search, which is why neither guest ever had the rule (section 8 item 22). The testbed now writes
 > the same rule, value for value, through the Crawl Scope Manager API
 > (`Set-OutlookIndexingDisabled.ps1 -Enable -Execute`). **A user EXCLUDE rule written through the API
 > holds**: in three runs a non-elevated
@@ -769,7 +769,7 @@ so is not stopped by the registry ACL that stops an administrator. On the indexe
 way the script then asks the service whether the scope is now in or out, and throws if it does
 not agree. Both **leave the indexer running**, because stopping the Windows Search service produces
 a machine with no search rather than a mailbox search has not been told about, and the product
-takes a different code path there. Section 8a item 21 keeps that distinction from collapsing.
+takes a different code path there. Section 8 item 21 keeps that distinction from collapsing.
 
 > **MEASURED 2026-09-24 on `OutlookAI-Indexed` (Q69) - why no guest was ever indexed, the fix, and
 > the exclusion measured on a guest that is.** Evidence in `.work/aa5e-2026-09-24-q69-index-scope/`
@@ -1028,7 +1028,7 @@ store is asked exactly as before. What that changes here:
 
 The hub keeps its Drafts designation on its Inbox, where the specification puts it: all ten
 `LiveUpdateDiscardTests` pass on a guest. A data file without an Inbox keeps it on its true root folder
-(section 8a item 25).
+(section 8 item 25).
 
 Two things the runs showed about the machine rather than the scripts, recorded here because this
 is where a rebuilder meets them:
@@ -1154,7 +1154,7 @@ Naming matters more than it looks:
 * **The hub store must be named exactly the dummy account's SMTP address.** Several tests use
   `testHubStoreDisplayName` as an address (`NewDraft(Hub, Hub, ...)`, `FindAccountBySmtp(Hub)`),
   so the hub PST has to be called something like `test@vm.invalid` literally. **Outlook accepts
-  `@` there**: measured, section 8a item 2. `.invalid` is guaranteed unresolvable by RFC 2606, so a misconfiguration cannot leak mail
+  `@` there**: measured, section 8 item 2. `.invalid` is guaranteed unresolvable by RFC 2606, so a misconfiguration cannot leak mail
   anywhere.
 * **The dummy account's delivery store must be a separate throwaway PST**, not a corpus store.
   An account delivering into the corpus store can flip that store's `IsDataFileStore`, and
@@ -1464,14 +1464,12 @@ SMTP side - is retired.
 > is read-only and Microsoft documents only the GUI's *Change Folder*.
 > `Docs/research/profile-automation-research.md` §4 has the full evidence.
 >
-> **Still to do on this machine, and NOT done by that script:** the **signature** below; the
-> settings-file declaration below; and reading `Account.SmtpAddress` over COM, which the Object
-> Model Guard blocked on these guests (section 8 item 23). **Two of the three are done since**
-> (section 4.2): `Set-OutlookProgrammaticAccess.ps1` made the `SmtpAddress` read work
-> (`CP-12-PROGRAMMATIC-ACCESS`), and `Testbed/guest/Set-AccountSignature.ps1`, run with the fixed
-> server on 2026-09-27, put `New Signature` = `Identity` on the identity ACCOUNT's own entry
-> (`00000004`), where the product read it back (`CP-15-SIGNATURE-SUITE-STAGED`). The settings file
-> is not rendered yet. The rest of this section is the specification the script was built to.
+> **Not done by that script, and each a step of its own** (section 4.2): the policy that lets
+> `Account.SmtpAddress` be read (`Set-OutlookProgrammaticAccess.ps1`; section 8 item 23), the
+> **signature** below (`Testbed/guest/Set-AccountSignature.ps1`, which puts `New Signature` = `Identity` on
+> the identity ACCOUNT's own entry, `00000004`), and the settings-file declaration below
+> (`Testbed/host/New-LiveTestSettings.ps1`). The rest of this section is the specification the script was
+> built to.
 
 > **BUILT AGAIN, 2026-09-24, on `OutlookAI-Unindexed` - from `CP-09-ADDIN-READY` to checkpoint
 > `CP-10-IDENTITY-ACCOUNT`.** Same script, same result: two POP3 accounts, `OutlookAI tier sink`
@@ -1489,8 +1487,7 @@ SMTP side - is retired.
 > * **Closing Outlook for `-Phase Bind` needs no guest restart**: the graceful quit of
 >   `Testbed/README.md` step 4d, after cancelling that logon dialog (IDCANCEL; nothing typed).
 > * **`Account.SmtpAddress` reads** - `tier@vm.invalid` and `identity@vm.invalid`, no prompt -
->   because this guest has `Set-OutlookProgrammaticAccess.ps1` (Q80). That closes the third
->   "still to do" above for any guest built with it.
+>   because this guest has `Set-OutlookProgrammaticAccess.ps1` (Q80).
 > * **The signature is NOT done, and the shipped tool said it was.** `Set-AccountSignature.ps1
 >   -Account identity@vm.invalid -Execute` (its first run anywhere) wrote the `Identity` file set
 >   and printed `Verified` - but `manage_signature` had written `New Signature` onto the identity
@@ -1607,7 +1604,7 @@ dotnet run --project McpServer/OutlookAI.RemediationTools/OutlookAI.RemediationT
 **On the guest one script runs the rest**, `Testbed/guest/Build-Corpus.ps1`: it checks the preconditions
 below, then plans, probes, builds and counts. Without `-Execute` it stops after a dry run, which runs
 neither probe, because both create items. The build is resumable and idempotent: it builds the ordinals the
-manifest lacks. As a job in session 1, NOT elevated, or the index does not follow (section 8a item 22):
+manifest lacks. As a job in session 1, NOT elevated, or the index does not follow (section 8 item 22):
 
 ```
 .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 28800 -TaskName OutlookAI-Corpus -Script "& 'C:\OutlookAI-Q5\Build-Corpus.ps1' -Store 'Corpus A' -CorpusId vm-indexed -Seed 7777 -Anchor 2026-10-03 -Count 160000 -Manifest C:\OutlookAI-Q5\corpus-vm-indexed.jsonl -Execute"
@@ -1913,17 +1910,15 @@ given machine. It prints the retirement notice as well.
 
 ## 3b. Keeping the fixture populations usable
 
-**Added 2026-09-24 for Q70; generator v2 the same evening. v1 RAN ON A GUEST ONCE AND WAS NOT CLEAN;
-v2's PROBES RAN ON ONE, AND NO v2 POPULATION IS BUILT.** `OutlookAI-Unindexed` built all three
-populations with v1 (section 4.1, step 6): every build exited 1, and the four defects it found are
-what v2 fixes - "What v2 changed", below. On 2026-09-27 v2 probed the hub and the bystander on the
-same guest (section 4.1a): placement, dates and enrichment verified on both, and **the undated items
-refused on both** - an appointment, a contact or a task saved into a PST is DATED, and Outlook will not
-remove the date. That is open, for the maintainer - "The undated kinds are dated in a PST", below.
-The generator half is pinned on the host - `T1/CorpusPopulationTests` (79 cases), `T1/CorpusDefaultFolderTests`
-(16), the placement cases of `T1/CorpusGeneratorTests`, `T1/CorpusProbeResidueCensusTests`,
-`T1/CorpusUndatedTableTests` and `T1/CorpusUndatedWritePathTests`, no Outlook - and every step below
-that opens a store is guest-only. "What only a guest can answer" lists what the probes settled.
+**Both guests hold the three populations of generator v2 since 2026-10-03** (sections 4.1d, 4.2c and
+4.2e), and the frozen checkpoints a run restores carry them. v1 was built once, on `OutlookAI-Unindexed`
+(2026-09-24, section 4.1, step 6): every build exited 1, and the four defects it found are what v2 fixes -
+"What v2 changed", below. An appointment, a contact or a task saved into a PST is DATED, and Outlook will not
+remove the date; what was decided about that is under "The undated items". The generator is pinned on
+the host too - `T1/CorpusPopulationTests`, `T1/CorpusDefaultFolderTests`, the placement cases of
+`T1/CorpusGeneratorTests`, `T1/CorpusProbeResidueCensusTests`, `T1/CorpusUndatedTableTests` and
+`T1/CorpusUndatedWritePathTests`, no Outlook - and every step below that opens a store is guest-only. "What
+only a guest can answer" lists what the guests answered.
 
 **What a population is.** A small, curated, deterministic set of items the corpus generator builds
 into a store the measurement corpus cannot serve: `corpus-build --population hub|bystander|identity`.
@@ -2359,8 +2354,8 @@ and the four faults above. **Answered by v2's probes on the same guest, 2026-09-
 items 1, 2, 3 and 8. **Answered by v2's build and the first two hub rebuilds there, 2026-10-03
 (section 4.1d):** item 7, and the half of item 8 the probes left. **Answered on the indexed guest the
 same morning (section 4.2c):** item 6, and item 4's undated rows; **and item 5 by the 160,000-item
-corpus's two-profile mount (section 4.2d).** **Still open:** the rest of item 4, which the first live
-run there answers.
+corpus's two-profile mount (section 4.2d).** The rest of item 4 is answered by the live tier, which passes
+whole there (section 4.2f).
 
 1. **ANSWERED: `PostAsNote` does; `InPlaceReceived` does NOT.** In a store that is not the profile's
    default, `PostAsNote` kept its first save in the target, parented it in the target folder and showed
@@ -2382,7 +2377,8 @@ run there answers.
    and the undated rows with NO `System.Message.DateReceived`? The indexed guest only. **The last part
    ANSWERED 2026-10-03** (Q98 (f); section 8 item 24, and section 4.2c): a contact is indexed with no
    received date, an appointment and a task with one - and every one of the indexed guest's 54 built
-   contacts reads back that way through `corpus-indexed`. The rest waits for the first live run there.
+   contacts reads back that way through `corpus-indexed`. The rest is what the index tests read, and they
+   pass there (section 4.2f).
 5. **Does a store mounted in two profiles give the index two scopes?** The per-store scope URL is
    `mapi16://{SID}/StoreDisplayName($Hash)/`. Corpus A has always been in the same position, so the
    answer - whatever it is - is not new to the populations. **Half answered 2026-09-27 (Q92, section
@@ -8012,11 +8008,10 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
   99 items; `LiveMailServiceTests.ListFolders...` asserts the hub tree fits one page). They
   carry `Requires=SmallHubStore`. This is the reason the two machines cannot share one settings
   shape.
-* **The VM bucket does not prove the delegate-store or cached-Exchange paths at all**, and no test
-  machine can: `Requires=DelegateStore` needs a mailbox somebody else owns, and `Requires=CachedExchange`
-  an Exchange server. Seven tests, named by the production-only filter in section 5. **Corrected
-  2026-10-03:** the Exchange test VM can - it has an Exchange server (section 4.4); the delegate half
-  waits for the shared test mailbox (Q109).
+* **The two Outlook guests prove neither the delegate-store nor the cached-Exchange paths**:
+  `Requires=DelegateStore` needs a mailbox somebody else owns, and `Requires=CachedExchange` an Exchange
+  server. The Exchange VM runs the second (section 4.4); the first waits for a shared mailbox to test with
+  (Q109).
 * **Roaming signatures in classic Outlook on Microsoft 365 Apps are not tested, and cannot be here
   (Q153, decided by the maintainer 2026-11-17: no Microsoft 365 Apps in the testbed).** OutlookAI's
   handling of them - an account's copies (`Name (address)`) read-only and its defaults left to
@@ -8032,26 +8027,16 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
   `-SignatureSettings` step (section 4.14), an account's own default ranks above a Group Policy's and a
   deployed one. Cloud Policy was not measured: it is the same value in a key of its own, and OutlookAI
   treats it as it treats Group Policy.
-* **The guest's SDK is PINNED to whatever the host was running when the payload was staged**,
-  and nothing enforces that they stay equal. 10.0.401 was chosen for sameness rather than for any
-  requirement - no `global.json` exists - so the two can drift the
-  moment the host updates, and the first symptom would be a guest measurement that differs from a
-  host one for a reason nobody is looking for. `Testbed/MEDIA.md` records the pinned version; it is
-  the thing to check when host and guest disagree about something that should not depend on the
-  toolchain.
+* **The guests' SDK is pinned to the one release `Testbed/MEDIA.md` names**, 11.0.100, and nothing holds it
+  equal to the workstation's - no `global.json` exists. A guest result that differs from the workstation's
+  for no reason in the code can come from there.
 
-* **The VM bucket has run end to end on ONE guest, `OutlookAI-Unindexed`, on 2026-10-03 (section
-  4.1e) - the unindexed filter, 80 or 81 tests a run - and is GREEN there: 80 of 80 in runs 18 and 19,
-  checkpoint `CP-13B-LIVE-GREEN`.** Green includes two decisions taken on the maintainer's behalf, each
-  in `QUESTIONS.md`: a renamed derived draft's ConversationId is held to Exchange's promise on Exchange
-  and to the kept topic's hash elsewhere (F8), and on Office LTSC 2024 the user's close of the last
-  window may end an Outlook OutlookAI started (F9). The count moved from 31 to 121 by re-reading what
-  each test needs method by method - no test was changed to make it fit.
-* **And on `OutlookAI-Indexed`, the index tier included, it is GREEN too: 122 of 122 on the merged
-  master (`dc1b5c5`, from `CP-18C-ALL-KINDS`), checkpoint `CP-19C-LIVE-GREEN` (section 4.2f)** -
-  after one product fix (a folder's own index row was being returned as a search hit) and four tests
-  brought up to the indexed guest. One of its five full runs crashed Outlook inside Word (`wwlib.dll`)
-  during a signature-override draft and left no dump; section 4.6, item 8, says what it most likely was.
+* **The VM bucket runs green on both guests** since 2026-10-03: the unindexed filter on
+  `OutlookAI-Unindexed` (section 4.1e, `CP-13B-LIVE-GREEN`), and with the index tier on `OutlookAI-Indexed`
+  (section 4.2f, `CP-19C-LIVE-GREEN`). Two things in it were decided on the maintainer's behalf
+  (`QUESTIONS.md`): a renamed derived draft's ConversationId is held to Exchange's promise on Exchange and
+  to the kept topic's hash elsewhere (F8), and on Office LTSC 2024 the user's close of the last window may
+  end an Outlook OutlookAI started (F9).
 
 * **The VM runs a different Office from the maintainer's machine, by 3,598 builds, and that is
   accepted rather than fixed.** Measured 2026-09-15: the guest is `ProPlus2024Volume` on
@@ -8079,28 +8064,19 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
   * **The maintainer's workstation stays on Office LTSC 2021 until he chooses to move it**, and
     until then it counts as **a production user on an older version**: a defect that reproduces
     only there is a real defect a real user on that version would hit, reported by the one user
-    who happens to be the maintainer. LTSC 2021 leaves Microsoft support on 13 October 2026; that
+    who happens to be the maintainer. LTSC 2021 left Microsoft support on 13 October 2026; that
     is his call, not the testbed's.
   * **There is no current-channel coverage anywhere, and that is accepted.** Most users on
     Microsoft 365 run builds newer than either machine. Nothing in this repository can close that
     gap without a subscription, and the subscription is ruled out.
-  * **LTSC 2024 is not the last perpetual release.** Microsoft has committed to another
-    on-premises release after it (see `Testbed/MEDIA.md` for sources). When it ships, moving the
-    guests is a change of staged media in a scripted build, not a rebuild by hand.
+  * **No later Office is expected, and nothing here is built for one** (Q223, 2026-12-28; `AGENTS.md`).
+  * **What LTSC 2021 does differently can be measured since 2026-12-28**: `CP-18B-OFFICE2021` on
+    `OutlookAI-Unindexed3` is that guest with LTSC 2021 in place of 2024 (section 4.20). No runner restores
+    it by itself.
 
-* **The guest's 30-day Office grace clock is an artefact of the testbed, not something a user
-  ever experiences — and it turned out to cost nothing.** The guest is a KMS client that has
-  never reached a KMS host, so it runs on out-of-box grace. The maintainer's own Office is
-  **MAK-activated, `LicenseStatus=1`, with no grace clock of any kind**, so this was never a
-  property of the userbase - though it had previously been discussed as though it were.
-  **Measured past grace on 2026-09-15: every COM read works, and a cold COM start completes in
-  3.7 s with no dialog.** Nothing stops. The monthly rebuild cadence this clock justified is
-  therefore **retired**, and the `TODO.md` preflight item was **closed** (and has since been removed from `TODO.md`) - both of its
-  justifications were measured false. Rebuilds now trigger on `corpus-verify` refusing and on a
-  release, neither of which is a calendar.
-
-* **The clock that DID bite was the corpus, and this is the one to respect.** A three-week
-  absence left it 27 days stale with its 1-day and 7-day windows selecting nothing, while the
-  Office clock everyone was watching cost nothing at all. `corpus-verify` catches it fail-closed.
-  The general lesson is worth more than the instance: **the schedule was attached to the visible
-  clock rather than the harmful one.**
+* **Neither the corpus nor Office's 30-day grace ages on the two Outlook guests**, because their clocks are
+  frozen inside both (Q130; `Testbed/MEDIA.md`, "The licence clocks"). Off a frozen clock both matter. A
+  corpus of three weeks old was 27 days stale, its 1-day and 7-day windows selecting nothing;
+  `corpus-verify` refuses one, and is asked before a measurement. An Office past its grace still starts over
+  COM and reads, and creates no item any more, which is what the Exchange VM meets every month. A user
+  meets neither clock: the maintainer's own Office is activated for good.
