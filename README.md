@@ -2,7 +2,11 @@
 
 > **Inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI)** — originally created and released under the MIT License.
 
-An AI-powered email assistant for Microsoft Outlook: a VSTO add-in with an AI writing sidebar for composing mail, plus a local [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) that lets AI agents like Claude Code search, read, and draft mail in your mailboxes — fast, local, and cloud-independent. The sidebar uses the Claude Code CLI as its AI backend with the newest Claude Opus model, or [another one you choose](#choosing-the-model), letting you use your existing Claude Pro or Max subscription — no separate API key or per-token billing required.
+OutlookAI brings Claude to the mail you write in classic Outlook on Windows. A sidebar beside each new mail, reply or forward writes it, rewrites it or makes it shorter on your instruction, and puts in the signature that suits it. It works through Claude Code on your own Claude Pro or Max subscription: no API key, no bill per request.
+
+It also installs a [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) on your PC, which lets AI apps such as Claude Code and Codex search and read your mail and prepare drafts for you.
+
+**To start:** check the [Requirements](#requirements), then follow [Getting Started](#getting-started).
 
 <p align="center">
   <img src="Docs/screenshot-light.png" alt="OutlookAI light mode" width="48%" />
@@ -85,6 +89,8 @@ The AI automatically sees the full context of the email you're working on:
 
 This means the AI knows what you're replying to, matches your signature's tone, and never duplicates your signature or the quoted thread.
 
+**What leaves your PC:** when you press a button in the sidebar, these texts and your instruction go to Claude, over the internet and through your own Claude account. Choosing a signature also sends the recipients and the texts of your signatures. Before you press a button nothing is sent, and attachments never are.
+
 ### Iterative Refinement
 
 When using **Edit current draft**, each AI interaction is recorded in an edit history. On subsequent edits, the AI sees all previous turns — what action was taken, what instruction was given, and what the result was. This lets you chain operations naturally:
@@ -146,12 +152,13 @@ The tuning service reconciles these on every Outlook start, writes only actual d
 
 The Cached Mode settings are written as your own Outlook settings (`HKCU\Software\Microsoft\Office\<version>\Outlook\Cached Mode`), so nothing needs administrator rights. **OutlookAI Settings** lists four of them - how much mail Outlook keeps offline in accounts you add later (one of Outlook's eleven periods, from 3 days to All), caching shared folders and other people's mail in new profiles, and keeping shared mailboxes fully cached - with what Outlook uses, the value OutlookAI sets (which you can change), and whether it is in effect. A value your organization sets by policy (`HKCU\Software\Policies\Microsoft\Cloud\Office\...` or `HKCU\Software\Policies\Microsoft\Office\...`) comes first in Outlook, so it is shown as **Set by your organization** and cannot be changed there. Versions 3.0.0.319 to 3.1.0.325 wrote these settings as policy wherever Windows let them; those values stay in place, shown as **Set by an earlier OutlookAI**. An account you already have keeps its own offline period, so the dialog says how to set it: in Outlook, **File > Account Settings > Account Settings**, double-click the account, drag **Download email for the past** to **All**, choose **Next**, and restart Outlook.
 
-The **Settings** button in the **OutlookAI** group on the main Mail ribbon opens **OutlookAI Settings** (light/dark theme aware), with six tabs: Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. On a narrow screen, 1024 pixels wide for one, the group stands behind the **...** at the end of the ribbon. On the **Outlook** tab each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
+The **Settings** button in the **OutlookAI** group on the **Home** tab of Outlook's main window opens **OutlookAI Settings** (light/dark theme aware), with six tabs: Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. On a narrow screen, 1024 pixels wide for one, the group stands behind the **...** at the end of the ribbon. On the **Outlook** tab each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
 The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
 - **Keep OutlookAI registered in …** — a switch for every AI app OutlookAI knows how to register in: Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness. Each is on by default; OutlookAI checks the apps at every install, update and Outlook start and puts its entry back if need be. Unticking one removes OutlookAI's entry from that app and keeps it out. Under each switch a line says what the app holds, with what went wrong or is left for you to do. See [Setup and Registration](#setup-and-registration).
 - **Check again** — checks the apps now, with the time of the last check beside it. When the mail server or its .NET 11 runtime is missing, it says so and what to do about it.
+- **Let the AI apps run OutlookAI's tools without asking each time** — one box for every app, ticked by default. See [Setup and Registration](#setup-and-registration).
 - **Add to a specific project…** — pick a folder and the server is registered for that project alone, via its `.mcp.json`. See [Registering for a Single Project](#registering-for-a-single-project).
 - **Copy CLI command** — the same registration as a `claude mcp add` line, for when you would rather type it.
 
@@ -159,11 +166,12 @@ The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search
 
 ### Dark Mode
 
-The task pane automatically matches your Outlook theme:
+The sidebar and OutlookAI Settings match your Outlook theme by themselves:
 
 - Detects the Office theme from the registry (`UI Theme` key under `HKCU\SOFTWARE\Microsoft\Office\<version>\Common`, for the Office version actually installed)
 - Falls back to the Windows system theme (`AppsUseLightTheme` under `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
-- Applies a full dark color palette to all UI elements — buttons, text fields, labels, borders, status indicators — when dark mode is detected
+- Follows a change of theme at once, without a restart
+- Under a Windows contrast theme, uses that theme's own colors
 
 No manual configuration needed.
 
@@ -177,14 +185,14 @@ The add-in checks for updates automatically:
 - Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
 - Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time)
 - The version label at the bottom of the sidebar, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
-- **check for updates** in the task pane, or **Check for updates** on the **Updates** tab, checks at once
+- **check for updates** in the sidebar, or **Check for updates** on the **Updates** tab, checks at once
 - Click the "update error" link (if visible) to see error details
 
 The add-in and the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) ship in the same installer and carry the same version number, so one update covers both. A silent auto-update deliberately does **not** install a missing VSTO runtime — it runs unattended after Outlook closes, and the elevation prompt would sit there unanswered. Without that runtime Outlook does not load the add-in; running the installer yourself puts it in place. The mail server's own .NET runtime is different: it lives in your profile and needs no elevation, so every install and every silent update puts it in place.
 
 ### Debug Mode
 
-For troubleshooting, click the version label at the bottom of the task pane 7 times within 3 seconds to enable debug mode. Once enabled:
+For troubleshooting, click the version label at the bottom of the sidebar 7 times within 3 seconds to enable debug mode. Once enabled:
 
 - Every AI action adds its detailed state to a log in memory: Word document boundaries, bookmark positions, and the start of the draft, signature and thread text and of Claude's response
 - Every step in the log carries its time
@@ -332,8 +340,8 @@ The compose sidebar is focused on email composition assistance. The following ar
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
 - **No attachment awareness in the sidebar** — The sidebar AI does not see email attachments (agents can read them via the MCP server's `save_attachment`).
 - **No HTML or rich-text formatting control** — The AI returns plain text, and its answer replaces everything you wrote above the signature, also when you edit only a selection: bold, tables, pictures and other formatting in that text are lost. The signature and the quoted mail keep theirs.
-- **No Outlook for Mac, Outlook on the web, or new Outlook** — Only classic desktop Outlook (2016, 2019, 2021, 2024) on Windows is supported.
-- **No keyboard shortcuts** — All actions require clicking buttons in the task pane.
+- **No Outlook for Mac, Outlook on the web, or new Outlook** — Only classic desktop Outlook (2016, 2019, 2021, 2024) on Windows is supported. The classic Outlook of a Microsoft 365 subscription is the same program, but OutlookAI has never been tested on it.
+- **No keyboard shortcuts** — OutlookAI adds none: an action is a press of a button in the sidebar.
 - **No offline mode** — Requires an internet connection and an active Claude subscription.
 
 ---
@@ -343,7 +351,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 | Requirement | Details |
 |---|---|
 | **OS** | Windows 11, Windows 10, or Windows Server 2019/2022/2025. On Windows 10, Microsoft supports .NET 11, on which the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) runs, [only for the LTSC and Enterprise editions](https://learn.microsoft.com/dotnet/core/install/windows). OutlookAI's own tests run on Windows 11 |
-| **Outlook** | Microsoft Outlook 2016 or later (2016, 2019, 2021, 2024) — classic desktop version only. Outlook 2016 is the minimum supported version. |
+| **Outlook** | Classic desktop Outlook 2016, 2019, 2021 or 2024. The classic Outlook of a Microsoft 365 subscription is the same program and should work, but is not tested. The new Outlook does not run add-ins of this kind. |
 | **Runtime** | .NET Framework 4.8 or later 4.x - part of Windows 10 since version 1903, of Windows 11 and of Windows Server 2022 and later. Setup does not install it: when it is missing, setup says so and where to get it |
 | **VSTO Runtime** | [Visual Studio Tools for Office Runtime](https://aka.ms/VSTORuntimeDownload) (inside the installer, and installed automatically if missing — requires admin elevation) |
 | **.NET 11 Runtime** | Base runtime only (`Microsoft.NETCore.App` 11.x), required by the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents), not by the add-in. The installer downloads the server's own copy into `%LOCALAPPDATA%\OutlookAI\dotnet` on every install and update — no admin elevation, nothing machine-wide. A machine-wide .NET 11 ([download](https://dotnet.microsoft.com/download/dotnet/11.0)) works too. OutlookAI 3.1.0.325 installed .NET 10 for the whole machine; OutlookAI no longer needs it, and if no other program does, you can remove it in Windows Settings. |
@@ -372,12 +380,12 @@ The compose sidebar is focused on email composition assistance. The following ar
 
 ### Installation
 
-1. Download the latest `.exe` installer from [GitHub Releases](../../releases/latest)
-2. Run the installer — it installs to your local AppData with no admin privileges required
+1. Close Outlook, and download the latest `.exe` installer from [GitHub Releases](../../releases/latest)
+2. Run the installer — it installs for your own Windows user and needs no administrator rights. Windows SmartScreen may warn that it does not know the publisher, for the reason given in step 4: choose **More info**, then **Run anyway**
 3. If the VSTO Runtime is missing, the installer, which carries it, installs it: the only step that asks for admin elevation. If .NET Framework 4.8 is missing, the installer says so and where to get it; install it and run the installer again. The mail server's .NET 11 runtime it downloads into your profile, without elevation
 4. Open Outlook. The first time it starts after installing, Office shows a **Microsoft Office Customization Installer** dialog headed *"Publisher cannot be verified"* — click **Install**. This is expected, not an error: OutlookAI is signed with its own certificate rather than a commercial one, so Office cannot vouch for the publisher. You are asked once per machine; **Don't Install** leaves the add-in permanently unloaded. [Troubleshooting](#troubleshooting) explains the prompt in full, with the certificate thumbprint if you want to verify it before clicking.
-5. The **AI Assistant** button appears in the ribbon on compose windows
-6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings** on the Mail ribbon shows each one on its **AI apps** tab, where you can switch an app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
+5. Start a new mail: the AI Assistant sidebar opens beside it, and the **AI Assistant** button in the ribbon hides and shows it
+6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings**, behind the **Settings** button on Outlook's **Home** tab, shows each one on its **AI apps** tab, where you can switch an app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
 
 The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. The program lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder, its registrar in `RegisterAI` — and the mail server's .NET runtime beside it, in `%LOCALAPPDATA%\OutlookAI\dotnet`; no admin rights are needed for the install itself. To uninstall, use Add/Remove Programs; that removes the .NET runtime and OutlookAI's entries in your AI apps too. If an update is being installed at that moment, the uninstaller asks you to try again once it has finished. Uninstalling leaves the audit log, the start log, the signature backups and the saved attachments in `%LOCALAPPDATA%\OutlookAI`, and your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
 
@@ -397,7 +405,7 @@ The installer registers the add-in directly via the Windows registry and install
 
 The project uses MSBuild to generate VSTO manifests and Inno Setup for the installer. Releases are built, tested, signed and published from the maintainer's machine by `Tools/Publish-Release.ps1` (a dry run unless given `-Execute`); there is no CI.
 
-**Which build your Outlook loads.** Building inside Visual Studio registers the build with your Outlook and marks it as trusted, as VSTO projects always have — F5 debugging needs that — and leaves Outlook pointed at `bin\Debug` afterwards. A build outside Visual Studio (`msbuild` on a command line, CI) registers nothing and writes no trust entry, so it never changes the add-in your Outlook loads, and cleaning it never removes one. To try a build in your own Outlook, for instance before a release:
+**Which build your Outlook loads.** Building inside Visual Studio registers the build with your Outlook and marks it as trusted, as VSTO projects always have — F5 debugging needs that — and leaves Outlook pointed at `bin\Debug` afterwards. A build outside Visual Studio (`msbuild` on a command line) registers nothing and writes no trust entry, so it never changes the add-in your Outlook loads, and cleaning it never removes one. To try a build in your own Outlook, for instance before a release:
 
 ```
 powershell -File Tools\Switch-AddInBuild.ps1 -Commit <commit> -Execute   # build it, copy it to %LOCALAPPDATA%\OutlookAI\DevBuilds\, register the copy
@@ -415,11 +423,10 @@ The mail server is a separate .NET 11 project built with `dotnet`, not through t
 
 ### Opening the Assistant
 
-1. Open Outlook and start composing an email (New, Reply, or Forward)
-2. Click the **AI Assistant** toggle button in the ribbon — the task pane opens on the right side
-3. Click the button again to hide the pane
+1. Open Outlook and start composing an email (New, Reply, or Forward): the sidebar opens by itself on the right side
+2. Click the **AI Assistant** button in the ribbon to hide the sidebar, and again to show it
 
-The task pane automatically appears when you open a compose window. It resets its state (clears instructions, edit history, and cached context) each time you start a new email.
+Each new email starts clean: no instruction, no edit history and no context of an earlier one.
 
 ### Using Quick Actions
 
@@ -454,9 +461,9 @@ The task pane automatically appears when you open a compose window. It resets it
 The assistant works with Outlook's inline response feature (replying directly from the reading pane):
 
 - The **AI Assistant** button appears in the inline response ribbon
-- The task pane opens within the Explorer window
+- The sidebar opens in Outlook's main window
 - All features (quick actions, drafting, editing, selection editing) work identically
-- The pane automatically hides when you close the inline response
+- The sidebar hides when you close the inline response
 
 ---
 
@@ -570,33 +577,24 @@ This is not the first-start *"Publisher cannot be verified"* prompt, which is ex
 </details>
 
 <details>
-<summary><strong>"Claude Code CLI was not found" error</strong></summary>
+<summary><strong>"Claude Code was not found" error</strong></summary>
 
-The CLI was not found at `%USERPROFILE%\.local\bin\claude.exe`. That is the only path the add-in searches, so an npm or WinGet install produces this error even when `claude` works fine in your terminal — those methods install elsewhere.
+Claude Code was not found at `%USERPROFILE%\.local\bin\claude.exe`. That is the only path the add-in searches, so an npm or WinGet install produces this error even when `claude` works fine in your terminal — those methods install elsewhere.
 
 1. Install Claude Code with the [native installer](https://code.claude.com/docs/en/setup) — in PowerShell: `irm https://claude.ai/install.ps1 | iex`
 2. Sign in by running `claude`, and try again in the sidebar - Outlook needs no restart
 </details>
 
 <details>
-<summary><strong>"Node.js is required" error</strong></summary>
-
-Only an npm install of Claude Code can produce this — the native installer ships a self-contained binary that never invokes Node.
-
-1. Reinstall with the [native installer](https://code.claude.com/docs/en/setup) — in PowerShell: `irm https://claude.ai/install.ps1 | iex`
-2. Restart Outlook
-</details>
-
-<details>
 <summary><strong>"Your Claude Code does not know ..., which OutlookAI needs" error</strong></summary>
 
-Your Claude Code is probably too old. Run `claude update` in a terminal, then try again in the sidebar.
+Your Claude Code is probably too old. Run `claude update` in PowerShell, then try again in the sidebar.
 </details>
 
 <details>
-<summary><strong>"Claude Code is not authenticated" error</strong></summary>
+<summary><strong>"You are not signed in to Claude Code" error</strong></summary>
 
-1. Open a terminal and run `claude` — it opens a browser to sign in (inside an existing session, use `/login`)
+1. Open PowerShell and run `claude` — it opens a browser to sign in (inside an existing session, use `/login`)
 2. Sign in with your Claude Pro or Max subscription
 3. Try again in the sidebar - Outlook needs no restart
 </details>
@@ -604,7 +602,7 @@ Your Claude Code is probably too old. Run `claude update` in a terminal, then tr
 <details>
 <summary><strong>The mail tools aren't available to my agent</strong></summary>
 
-Open **OutlookAI Settings** on the Mail ribbon and read your app's lines on the **AI apps** tab — they name the actual cause:
+Open **OutlookAI Settings** (the **Settings** button on Outlook's **Home** tab) and read your app's lines on the **AI apps** tab — they name the actual cause:
 
 - the app's switch is off — tick **Keep OutlookAI registered in …**, or add the one project you need with **Add to a specific project…** (see [Setup and Registration](#setup-and-registration)).
 - the .NET 11 runtime the mail server needs is not on this PC — setup could not put it in place: no internet when it ran, or the download failed. OutlookAI tries again at every Outlook start, so with internet it is enough to restart Outlook and wait a few minutes. If that does not help, install the base runtime from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/11.0), then restart Outlook. The log of the last try is `%LOCALAPPDATA%\OutlookAI\dotnet-setup.log`.
@@ -667,7 +665,7 @@ The installer overwrites files and re-registers the add-in on every run. It also
 <details>
 <summary><strong>Update check shows an error</strong></summary>
 
-Click the "update error" link at the bottom of the task pane to see the full error message. Common causes:
+Click the "update error" link at the bottom of the sidebar to see the full error message. Common causes:
 
 - No internet connection
 - GitHub API rate limiting (the add-in uses ETags to minimize this)
@@ -684,11 +682,11 @@ It is not the canonical FSL, and must not be referred to by, or distributed unde
 
 **Every release up to and including v3.1.0.325 was published under the MIT License, and stays under it for whoever has it**, as does the source up to the commit that changed the licence. That commit, everything after it, and every release from the next one on are under the licence above.
 
-This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/main/LICENSE). It began as a fork of that project, as a note at the end of [LICENSE](LICENSE) records.
+This project is inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI), which is licensed under the [MIT License](https://github.com/kirklandsig/OutlookAI/blob/master/LICENSE). It began as a fork of that project, as a note at the end of [LICENSE](LICENSE) records.
 
 Setup puts the licence in OutlookAI's folder as `LICENSE.txt`, beside [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which names every program file it carries for that folder that OutlookAI did not build and where each comes from, reproduces in full the licence of every package among them, and says what else setup brings: Microsoft's .NET 11 runtime, the Office runtime's installer and Inno Setup's uninstaller. The notices of other people's code that 25 of those packages carry are beside it, in `package-notices`, as the packages ship them.
 
 ## Acknowledgments
 
 - [kirklandsig/OutlookAI](https://github.com/kirklandsig/OutlookAI) — Original project that inspired this one
-- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code/overview) — AI backend
+- [Claude Code](https://code.claude.com/docs/en/overview) — AI backend

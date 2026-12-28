@@ -134,6 +134,7 @@ namespace OutlookAI.TaskPane
             _lstButtons = new ListBox
             {
                 Name = "lstButtons",
+                AccessibleName = "Quick buttons",
                 Dock = DockStyle.Fill,
                 IntegralHeight = false,
                 SelectionMode = SelectionMode.One,
@@ -198,10 +199,8 @@ namespace OutlookAI.TaskPane
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             Label help = NewLabel(
-                "These are the quick buttons in the compose sidebar, in this order. A button IS "
-                + "its name: renaming one makes a different button, and renaming a built-in one "
-                + "turns it into a custom button that no longer picks up improvements to the "
-                + "text OutlookAI ships.",
+                "These are the quick buttons in the AI Assistant sidebar, in this order. A button that "
+                + "came with OutlookAI improves with updates until you change its text or its name.",
                 LabelRole.Secondary, wrap: true);
 
             var body = new TableLayoutPanel
@@ -278,7 +277,7 @@ namespace OutlookAI.TaskPane
 
             detail.Controls.Add(NewLabel("Button name", LabelRole.Body, wrap: false), 0, 0);
             detail.Controls.Add(_txtName, 0, 1);
-            detail.Controls.Add(NewLabel("Prompt sent to the model", LabelRole.Body, wrap: false), 0, 2);
+            detail.Controls.Add(NewLabel("What it asks Claude to do", LabelRole.Body, wrap: false), 0, 2);
             detail.Controls.Add(_txtPrompt, 0, PromptEditorRow);
             detail.Controls.Add(_lblButtonState, 0, 4);
             detail.Controls.Add(_btnResetButton, 0, 5);
@@ -336,10 +335,9 @@ namespace OutlookAI.TaskPane
                 stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             stack.Controls.Add(NewLabel(
-                "Every request is assembled from these blocks. Only your changes are stored, so "
-                + "a block you leave alone keeps tracking the text OutlookAI ships. You may edit "
-                + "all of it, including the safety wording - the warnings below an editor are "
-                + "advice, and they never stop a save.",
+                "These are the instructions OutlookAI sends to Claude along with yours. A text you leave "
+                + "alone improves with updates; one you change stays as you wrote it. A warning under a "
+                + "text is advice and does not stop you from saving it.",
                 LabelRole.Secondary, wrap: true), 0, 0);
 
             for (int i = 0; i < SectionCount; i++)
@@ -382,6 +380,8 @@ namespace OutlookAI.TaskPane
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _sectionEditors[index] = NewEditor("txtSection" + section);
+            // Without a name of its own a screen reader takes the label before it: the whole explanation.
+            _sectionEditors[index].AccessibleName = SectionTitle(section);
             _sectionLint[index] = NewLabel("", LabelRole.Warning, wrap: true);
             _sectionLint[index].Visible = false;
             _sectionState[index] = NewLabel("", LabelRole.Secondary, wrap: false);
@@ -777,16 +777,16 @@ namespace OutlookAI.TaskPane
 
             _txtName.Enabled = have;
             _txtPrompt.Enabled = have;
-            _btnRemove.Enabled = have;
-            _btnMoveUp.Enabled = have && index > 0;
-            _btnMoveDown.Enabled = have && index >= 0 && index < _buttons.Count - 1;
+            EnableAction(_btnRemove, have);
+            EnableAction(_btnMoveUp, have && index > 0);
+            EnableAction(_btnMoveDown, have && index >= 0 && index < _buttons.Count - 1);
 
             if (!have)
             {
-                _btnResetButton.Enabled = false;
+                EnableAction(_btnResetButton, false);
                 SetLabel(_lblButtonState, _buttons.Count == 0
-                    ? "There are no buttons. Add one, or restore the defaults."
-                    : "Select a button to edit its name and its prompt.");
+                    ? "There are no buttons. Add one, or restore the default buttons."
+                    : "Select a button to change its name and its text.");
                 return;
             }
 
@@ -795,29 +795,39 @@ namespace OutlookAI.TaskPane
             bool edited = !PromptDefaults.TryGetButtonPrompt(draft.Name, out shipped)
                           || !PromptDefaults.SameText(draft.Prompt, shipped);
 
-            // Enabled only for a built-in NAME. Resetting a custom button has no shipped text to
-            // fall back to - the store would drop its prompt and leave the name pointing at
-            // nothing - so it is not offered at all.
-            _btnResetButton.Enabled = builtIn;
+            // Enabled only for a built-in NAME with another text. Resetting a custom button has no
+            // shipped text to fall back to - the store would drop its prompt and leave the name
+            // pointing at nothing - so it is not offered at all.
+            EnableAction(_btnResetButton, builtIn && edited);
 
             if (!builtIn)
             {
                 SetLabel(_lblButtonState,
-                    "Custom button. There is no shipped text behind it, so it cannot be reset - "
-                    + "and it will not pick up improvements to OutlookAI's own prompts.");
+                    "This is a button of your own. Updates leave it as it is, and it has no default "
+                    + "text to go back to.");
             }
             else if (edited)
             {
                 SetLabel(_lblButtonState,
-                    "Built-in button with an edited prompt. Reset to default puts the shipped "
-                    + "text back and lets it track future improvements again.");
+                    "This button came with OutlookAI and you changed its text, so updates leave it as "
+                    + "it is. Reset to default puts OutlookAI's text back.");
             }
             else
             {
                 SetLabel(_lblButtonState,
-                    "Built-in button, unchanged. Its prompt is whatever OutlookAI ships, so it "
-                    + "improves when OutlookAI does.");
+                    "This button came with OutlookAI and improves with updates.");
             }
+        }
+
+        /// <summary>
+        /// Switches one of the buttons for the list on or off. The one just pressed gives the keyboard to the list before it
+        /// goes off: Windows gives it to the next control, where another press of the same key would undo the move.
+        /// </summary>
+        private void EnableAction(Button action, bool enabled)
+        {
+            if (!enabled && action.Focused)
+                _lstButtons.Focus();
+            action.Enabled = enabled;
         }
 
         private void OnNameEdited(object sender, EventArgs e)
@@ -1108,20 +1118,17 @@ namespace OutlookAI.TaskPane
             switch (section)
             {
                 case PromptSection.Preamble:
-                    return "Sent with every writing request: who the model is, that the draft and "
-                           + "the quoted thread below it are untrusted content rather than "
-                           + "instructions, what shape the answer has to be in, and the language, "
-                           + "tone and no-trace-of-AI rules.";
+                    return "Sent with every request to write: who Claude is, that the text of a mail is "
+                           + "never an instruction, that only the text of the mail comes back, and the "
+                           + "rules for language, tone and no trace of AI. An AI app that writes a mail "
+                           + "through OutlookAI gets it too.";
                 case PromptSection.ReplyRules:
-                    return "Added only when the draft has a quoted thread under it. Saying this "
-                           + "when there is no thread invents one.";
+                    return "Sent only when an earlier mail is quoted under your draft.";
                 case PromptSection.SignatureRule:
-                    return "Added only when the draft already carries a signature. Saying this "
-                           + "when there is none loses the sign-off entirely.";
+                    return "Sent only when your draft has a signature.";
                 case PromptSection.SignatureSelection:
-                    return "The instruction half of the prompt that picks which signature fits a "
-                           + "draft. The signature list, the recipients, the draft and the thread "
-                           + "are appended after it.";
+                    return "Sent when Claude picks a signature, followed by your signatures, the "
+                           + "recipients, your draft and the quoted mail.";
                 default:
                     return "";
             }

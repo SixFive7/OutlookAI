@@ -3427,6 +3427,21 @@ published under the MIT License and stay under it.
   install v3.2.0.2100". The window behind "update error" says first that OutlookAI tries again by
   itself, and gives the bare message of the failure after that.
 
+- 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
+  In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
+  background of OutlookAI's. In such a theme every colour is now the theme's own. In the light look
+  the grey of all explanations stood out from its background by 3.76 to 1 and the links by 4.31 and
+  3.78, where WCAG 2.1, the standard for readable text, asks for 4.5. They are darker now, and
+  `T1/ThemePaletteTests` holds every text to that number, the tabs of OutlookAI Settings too. The
+  tabs that are not selected are written in the colour of any other text: in grey they looked
+  switched off.
+
+- 🐛 **The AI pane no longer asks for Node.js when Claude Code fails.**
+  Only a Claude Code installed with npm needs Node.js, and OutlookAI starts the native program and no
+  other, so installing Node.js could never help. The message is gone, with its section in README.md.
+  The one about signing in now begins with "You are not signed in to Claude Code" and no longer with
+  "not authenticated".
+
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is and
   a data file on this PC never is. A file with only contacts in it got the word, and so did a new
@@ -4289,6 +4304,15 @@ published under the MIT License and stay under it.
   Deleted Items, so the two folders were still there, empty. The line now ends with `folders moved to
   Deleted Items 2`, and a T1 test holds it. The folders stay: a guest's test mailbox is rebuilt only for
   a new frozen checkpoint, and no test sees them.
+
+- 📝 **README.md says what leaves your PC, and its steps and links are right again.**
+  Read as somebody who has never seen OutlookAI. New: which texts go to Claude and when, where to
+  begin, that Windows may warn about the installer and what to choose then, and that OutlookAI is
+  not tested on the classic Outlook of a Microsoft 365 subscription. Put right: the pane opens by
+  itself beside a mail and the button in the ribbon hides it, where the steps said that the button
+  opens it; the Settings button is on Outlook's Home tab; the box that lets the AI apps work without
+  asking was missing from the list of what the AI apps tab holds; and the link to the licence of the
+  project OutlookAI began from led nowhere.
 
 - ✅ **A live test that waits for a mail it sent says where the mail is when it stays away.**
   On 2026-12-28 one test of 161 on the Exchange test machine ended because the mail it had sent itself was

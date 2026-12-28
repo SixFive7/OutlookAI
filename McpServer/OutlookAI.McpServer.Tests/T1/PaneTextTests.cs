@@ -49,7 +49,6 @@ public sealed class PaneTextTests : IDisposable
         ClaudeFailure.TooOld("--no-session-persistence"),
         "Applied signature \"Sales & Service, R&D\".",
         ClaudeFailure.OfResult(null, LongAnswer, null),
-        ClaudeFailure.WithoutResult("node: not found", 1, null),
         ClaudeFailure.WithoutResult(null, null, (LongAnswer + " " + LongAnswer).Substring(0, 500)),
         ClaudeProgressText.WaitsForOutlook,
         ClaudeProgressText.LeftWithItsReply,
