@@ -48,13 +48,12 @@ namespace OutlookAI.Core.Services
                     return null;
                 }
 
-                string version = OutlookProfileRegistry.OfficeVersion;
-                string[] policies = { CachedModeSettings.CloudPolicyKeyPath(version), CachedModeSettings.GroupPolicyKeyPath(version) };
+                OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
                 return new MailboxOfflinePeriods(
                     new LiveProfileSectionRegistry(profile!).ReadSections(),
-                    FirstDword(policies, CachedModeSettings.SyncWindowSetting),
-                    FirstDword(policies, CachedModeSettings.SyncWindowSettingDays),
-                    FirstDword(policies.Concat(new[] { CachedModeSettings.UserKeyPath(version) }), CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
+                    keys.ByPolicy(ReadDword, CachedModeSettings.SyncWindowSetting),
+                    keys.ByPolicy(ReadDword, CachedModeSettings.SyncWindowSettingDays),
+                    keys.Effective(ReadDword, CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -110,18 +109,10 @@ namespace OutlookAI.Core.Services
             return periods.Contains(false) ? false : periods.Count > 0 && periods.All(p => p == true) ? true : (bool?)null;
         }
 
-        private static int? FirstDword(IEnumerable<string> keyPaths, string valueName)
+        private static int? ReadDword(string keyPath, string valueName)
         {
-            foreach (string path in keyPaths)
-            {
-                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(path, writable: false);
-                if (key?.GetValue(valueName) is int value)
-                {
-                    return value;
-                }
-            }
-
-            return null;
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
+            return key?.GetValue(valueName) as int?;
         }
     }
 }

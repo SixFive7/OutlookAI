@@ -184,17 +184,6 @@ public sealed class CachedModeSettingsTests
 
     // ===== Where they live =====
 
-    [Theory]
-    [InlineData("16.0")]
-    [InlineData("15.0")]
-    [InlineData("17.0")]
-    public void TheThreeKeys_UserGroupPolicyAndCloudPolicy(string version)
-    {
-        Assert.Equal(@"Software\Microsoft\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.UserKeyPath(version));
-        Assert.Equal(@"Software\Policies\Microsoft\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.GroupPolicyKeyPath(version));
-        Assert.Equal(@"Software\Policies\Microsoft\Cloud\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.CloudPolicyKeyPath(version));
-    }
-
     [Fact]
     public void TheCatalogsFiveEntries_WriteOnlyTheUsersKey_AndConsultBothPolicyKeys()
     {
@@ -208,13 +197,13 @@ public sealed class CachedModeSettingsTests
             Assert.Equal(UserKey, e.KeyPath);
             Assert.Equal(TuningReconciler.GroupCaching, e.GroupId);
             Assert.DoesNotContain("Policies", e.KeyPath, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(new[] { CloudPolicyKey, GroupPolicyKey }, e.PolicyKeyPaths);
+            Assert.Equal(new[] { CloudPolicyKey, GroupPolicyKey }, e.Keys.Policies);
         });
-        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[0].PolicyValueNames);
-        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[1].PolicyValueNames);
-        Assert.Equal(new[] { "DownloadSharedFolders" }, entries[2].PolicyValueNames);
-        Assert.Equal(new[] { "CacheOthersMail" }, entries[3].PolicyValueNames);
-        Assert.Equal(new[] { "DisableSyncSliderForSharedMailbox" }, entries[4].PolicyValueNames);
+        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[0].SetTogether);
+        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[1].SetTogether);
+        Assert.Equal(new[] { "DownloadSharedFolders" }, entries[2].SetTogether);
+        Assert.Equal(new[] { "CacheOthersMail" }, entries[3].SetTogether);
+        Assert.Equal(new[] { "DisableSyncSliderForSharedMailbox" }, entries[4].SetTogether);
     }
 
     [Fact]
@@ -523,12 +512,11 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void NothingWritesUnderThePoliciesHive_OnlyReadsIt()
     {
-        // Every path built under a policy root is handed to a read: CachedModeSettings builds the
-        // two policy keys only for the catalog's PolicyKeyPaths and for Read, and the one delete
-        // there is the removal nothing calls (EarlierPolicyRemoval).
+        // The policy keys come from OfficeSettingKeys, and the catalog writes only its user key (TuningCatalogTests). The one
+        // delete there is the removal nothing calls (EarlierPolicyRemoval).
         string source = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "OutlookTuningService.cs"));
 
-        Assert.DoesNotContain("PolicyOutlookKeyPath", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("OfficeSettingKeys", source, StringComparison.Ordinal);
         Assert.DoesNotContain(@"Software\Policies", source, StringComparison.Ordinal);
     }
 

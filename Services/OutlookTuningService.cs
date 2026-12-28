@@ -48,39 +48,10 @@ namespace OutlookAI.Services
         /// </summary>
         private static readonly string OfficeVersion = OfficeVersions.DetectOutlookVersion();
 
-        /// <summary>
-        /// Outlook's Search key, built by <see cref="OfficeVersions.OutlookSearchKeyPath"/>
-        /// rather than concatenated here. THE SERVER READS THIS KEY: <c>HealthReporting</c> takes
-        /// <c>DisableServerAssistedSearch</c> out of it and reports it as
-        /// <c>uiSearchBackend</c>, which is what tells an agent whether the user's Outlook search
-        /// box is looking at the same corpus the agent searched. Both sides therefore build one
-        /// address from one expression - hand-building it here was the last surviving copy of a
-        /// path spelled twice across a boundary no compiler crosses, and a typo in either copy
-        /// aims at a key Outlook never touches while both halves go on working.
-        /// </summary>
-        private static readonly string SearchKeyPath = OfficeVersions.OutlookSearchKeyPath(OfficeVersion);
-
-        // The other keys are the add-in's alone - the server neither reads nor reports them - but
-        // the HIVE ROOTS are not: the Policies roots in particular are read on both sides (here,
-        // through CachedModeSettings, for the Cached Mode values; in HealthReporting for the Search
-        // policy). So the roots come from OfficeVersions, and this file spells no Office hive path.
-        private static readonly string PstKeyPath =
-            OfficeVersions.OutlookKeyPath(OfficeVersion) + @"\PST";
-
         internal const string GroupSearch = TuningReconciler.GroupSearch;
         internal const string GroupCaching = TuningReconciler.GroupCaching;
         internal const string GroupOst = TuningReconciler.GroupOst;
 
-        /// <summary>
-        /// The OST size cap, in the megabytes Outlook stores it as. Named because the settings
-        /// dialog's tick box has to say what the cap is, and a caption that spells the number
-        /// out by hand states a figure the product may no longer be applying - the desired
-        /// values live in the registry and are meant to be tunable. See
-        /// <see cref="DescribeOstMaxSize"/>, which the caption is built from.
-        /// </summary>
-        internal const string OstMaxEntryId = "ost.MaxLargeFileSize";
-        private const int OstMaxDefaultMb = 102400;   // 100 GB
-        private const int OstWarnDefaultMb = 96256;   // ~94 GB, Outlook's own warn-below-max gap
         private const int MegabytesPerGigabyte = 1024;
 
         private static readonly object _gate = new object();
@@ -95,34 +66,11 @@ namespace OutlookAI.Services
         /// </summary>
         private static readonly IAccountOfflinePeriods AccountPeriods = AccountOfflinePeriodsNotYetBuilt.Instance;
 
-        // The full desired-state catalog (defaults per v3 plan D22/D24/D25). The registry
-        // stores the desired NUMBERS (self-healing, future-tunable); this catalog is the
-        // authoritative structure: which value lives in which key, and its default.
-        private static readonly TuningEntry[] Catalog = BuildCatalog();
-
-        private static TuningEntry[] BuildCatalog()
-        {
-            var catalog = new List<TuningEntry>
-            {
-                // Search (D22) - the user's proven local-search setup.
-                new TuningEntry("search.DisableServerAssistedSearch", GroupSearch, SearchKeyPath, AddInServerContract.DisableServerAssistedSearchValueName, 1),
-                new TuningEntry("search.SearchResultsCap",            GroupSearch, SearchKeyPath, "SearchResultsCap",            0),
-                new TuningEntry("search.IncludeDeletedItems",         GroupSearch, SearchKeyPath, "IncludeDeletedItems",         1),
-                new TuningEntry("search.DefaultSearchScope",          GroupSearch, SearchKeyPath, "DefaultSearchScope",          2),
-            };
-
-            // Full caching (D25) - the offline period All for accounts added from now on, and
-            // shared-folder caching, as the user's own settings; each left alone while a policy sets
-            // it. The five values, their defaults and the values a user may choose come from
-            // CachedModeSettings, which the test suite pins.
-            catalog.AddRange(CachedModeSettings.CatalogEntries(OfficeVersion));
-
-            // OST headroom (D25) - 100 GB max / ~94 GB warn so full caching never stalls at
-            // the default 50 GB cap. Outlook stores both as megabytes.
-            catalog.Add(new TuningEntry(OstMaxEntryId,           GroupOst, PstKeyPath, "MaxLargeFileSize",  OstMaxDefaultMb));
-            catalog.Add(new TuningEntry("ost.WarnLargeFileSize", GroupOst, PstKeyPath, "WarnLargeFileSize", OstWarnDefaultMb));
-            return catalog.ToArray();
-        }
+        /// <summary>
+        /// Which value lives in which key, and its default - OutlookAI.Core's (<see cref="TuningCatalog"/>), where the test
+        /// suite reaches it: nothing builds this project but Visual Studio's own build.
+        /// </summary>
+        private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries(OfficeVersion);
 
         internal static IReadOnlyList<TuningEntry> Entries
         {
@@ -297,14 +245,14 @@ namespace OutlookAI.Services
         /// </summary>
         public static string DescribeOstMaxSize()
         {
-            int megabytes = OstMaxDefaultMb;
+            int megabytes = TuningCatalog.OstMaxDefaultMb;
             lock (_gate)
             {
                 try
                 {
                     foreach (var entry in Catalog)
                     {
-                        if (entry.Id == OstMaxEntryId)
+                        if (entry.Id == TuningCatalog.OstMaxEntryId)
                         {
                             megabytes = TuningReconciler.ReadDesired(Store, entry);
                             break;

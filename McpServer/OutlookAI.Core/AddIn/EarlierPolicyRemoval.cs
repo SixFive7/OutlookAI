@@ -94,7 +94,7 @@ namespace OutlookAI.Core.AddIn
                     result.AccountsSetToAll = true;
                 }
 
-                string policyKey = CachedModeSettings.GroupPolicyKeyPath(officeVersion);
+                string policyKey = CachedModeSettings.Keys(officeVersion).GroupPolicy;
                 foreach (string name in plan)
                 {
                     try

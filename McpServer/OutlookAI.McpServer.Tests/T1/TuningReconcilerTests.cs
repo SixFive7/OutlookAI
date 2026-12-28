@@ -23,10 +23,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 ///
 /// <para>
-/// The catalog below has the add-in's shape: four search values, the five Cached Mode entries
-/// exactly as the add-in builds them (<see cref="CachedModeSettings.CatalogEntries"/>), and two OST
-/// sizes, in that order. The add-in's own catalog lives in its <c>OutlookTuningService</c>, which
-/// no test can load (it is the add-in's, net48/VSTO); what is pinned here is the walk.
+/// The catalog is the add-in's own (<see cref="TuningCatalog"/>), so what a policy may set and what is
+/// written where is the product's.
 /// </para>
 /// </summary>
 public sealed class TuningReconcilerTests
@@ -44,20 +42,7 @@ public sealed class TuningReconcilerTests
     private static readonly string[] CachingIds = CachedModeSettings.ValueNames.Select(n => "caching.user." + n).ToArray();
     private static readonly string[] PeriodIds = { "caching.user.SyncWindowSetting", "caching.user.SyncWindowSettingDays" };
 
-    private static List<TuningEntry> Catalog()
-    {
-        var catalog = new List<TuningEntry>
-        {
-            new TuningEntry("search.DisableServerAssistedSearch", TuningReconciler.GroupSearch, SearchKey, AddInServerContract.DisableServerAssistedSearchValueName, 1),
-            new TuningEntry("search.SearchResultsCap", TuningReconciler.GroupSearch, SearchKey, "SearchResultsCap", 0),
-            new TuningEntry("search.IncludeDeletedItems", TuningReconciler.GroupSearch, SearchKey, "IncludeDeletedItems", 1),
-            new TuningEntry("search.DefaultSearchScope", TuningReconciler.GroupSearch, SearchKey, "DefaultSearchScope", 2),
-        };
-        catalog.AddRange(CachedModeSettings.CatalogEntries(Office));
-        catalog.Add(new TuningEntry("ost.MaxLargeFileSize", TuningReconciler.GroupOst, PstKey, "MaxLargeFileSize", 102400));
-        catalog.Add(new TuningEntry("ost.WarnLargeFileSize", TuningReconciler.GroupOst, PstKey, "WarnLargeFileSize", 96256));
-        return catalog;
-    }
+    private static List<TuningEntry> Catalog() => TuningCatalog.Entries(Office);
 
     /// <summary>What a filtered token meets: HKCU\Software\Policies is ReadKey for the user.</summary>
     private static FakeTuningStore NotElevated()

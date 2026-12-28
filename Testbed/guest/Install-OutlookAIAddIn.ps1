@@ -913,7 +913,7 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Managed);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Enabled);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.NotNull(report.Tuning.LastReconcileUtc);'; Why = 'what LiveHealthTests asserts' }
-        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveUiSearchBackendTests.cs'; Needle = 'policyValue.HasValue ? Array.Empty<string>() : new[] { HealthReporting.OutlookSearchUserKeyPath },'; Why = 'a POLICY value leaves that test nothing to flip: PROVED NOTHING on this guest, a failure on a Production profile' }
+        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveUiSearchBackendTests.cs'; Needle = 'policyValue.HasValue ? Array.Empty<string>() : new[] { HealthReporting.OutlookSearchKeys.User },'; Why = 'a POLICY value leaves that test nothing to flip: PROVED NOTHING on this guest, a failure on a Production profile' }
     )
 }
 

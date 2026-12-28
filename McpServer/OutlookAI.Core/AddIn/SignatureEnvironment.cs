@@ -295,14 +295,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>HKCU path of the MailSettings key of one source.</summary>
         public static string KeyPath(SignaturePolicySource source, string officeVersion)
         {
+            var keys = new OfficeSettingKeys(officeVersion, @"Common\MailSettings");
             switch (source)
             {
                 case SignaturePolicySource.CloudPolicy:
-                    return @"Software\Policies\Microsoft\Cloud\Office\" + officeVersion + @"\Common\MailSettings";
+                    return keys.CloudPolicy;
                 case SignaturePolicySource.GroupPolicy:
-                    return @"Software\Policies\Microsoft\Office\" + officeVersion + @"\Common\MailSettings";
+                    return keys.GroupPolicy;
                 default:
-                    return OfficeVersions.CommonKeyPath(officeVersion) + @"\MailSettings";
+                    return keys.User;
             }
         }
 
@@ -541,14 +542,10 @@ namespace OutlookAI.Core.AddIn
                 || (State == SignatureRoamingState.Evident && EvidentAccounts.Any(a => ProfileAccountEntries.AddressEquals(a, account)));
         }
 
-        /// <summary>HKCU paths of the two Setup keys that can carry the switch.</summary>
+        /// <summary>HKCU paths of the Setup keys that can carry the switch, the one that decides first.</summary>
         public static IReadOnlyList<string> SwitchKeyPaths(string officeVersion)
         {
-            return new[]
-            {
-                OfficeVersions.OutlookKeyPath(officeVersion) + @"\Setup",
-                OfficeVersions.PolicyOutlookKeyPath(officeVersion) + @"\Setup",
-            };
+            return new OfficeSettingKeys(officeVersion, @"Outlook\Setup").InOrder;
         }
 
         /// <summary>Reads and decides for one Office major, before any evidence.</summary>
@@ -560,14 +557,15 @@ namespace OutlookAI.Core.AddIn
             }
 
             string? switchedOffAt = null;
-            foreach (string key in SwitchKeyPaths(officeVersion))
+            foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
             {
-                foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
+                foreach (string key in SwitchKeyPaths(officeVersion))
                 {
                     object? raw = registry.ReadValue(SignatureRegistryHive.CurrentUser, key, value);
-                    if (switchedOffAt == null && IsOne(raw))
+                    if (raw != null)
                     {
-                        switchedOffAt = "HKCU\\" + key + "\\" + value;
+                        switchedOffAt ??= IsOne(raw) ? "HKCU\\" + key + "\\" + value : null;
+                        break;
                     }
                 }
             }

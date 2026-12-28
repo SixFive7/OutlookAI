@@ -14,10 +14,6 @@ using OutlookAI.Core.Com;
 // Core's AddIn\AddInServerContract.cs, which the add-in takes them from too (Q163 (a), Q167 (a)),
 // so these are not copies of the add-in's constants - they are the add-in's constants.
 using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
-// And the Office majors, plus the hive paths built from whichever one this machine has.
-// Core's AddIn\OfficeVersions.cs is the add-in's too, so the Outlook Search key this file reads is
-// built by the same expression the add-in writes it with - see OutlookSearchUserKeyPath below.
-using OfficeVersions = global::OutlookAI.Core.AddIn.OfficeVersions;
 using AddInServerContract = global::OutlookAI.Core.AddIn.AddInServerContract;
 using McpConfigEditor = global::OutlookAI.Core.AddIn.McpConfigEditor;
 
@@ -48,61 +44,11 @@ namespace OutlookAI.Core.Services
             Contract.DisableServerAssistedSearchValueName;
 
         /// <summary>
-        /// User-hive Outlook search key carrying DisableServerAssistedSearch (D22; the tuning
-        /// Search group writes here). Aimed at the Office major this machine actually has - it
-        /// was a hardcoded 16.0, which read a non-existent hive on Outlook 2013 or a future 17.0
-        /// and reported the resulting nothing as "server-assisted", the default.
+        /// The keys Outlook takes DisableServerAssistedSearch from (D22), for the Office major this machine has. The user's own
+        /// is the one OutlookAI Settings writes. A policy comes before it, so a report that passed a policy over would call a
+        /// machine tuned whose organization has turned local search off.
         /// </summary>
-        public static readonly string OutlookSearchUserKeyPath =
-            BuildOutlookSearchUserKeyPath(OutlookProfileRegistry.OfficeVersion);
-
-        /// <summary>Policy-hive Outlook search key - authoritative over the user hive when its value exists (ADMX-managed).</summary>
-        public static readonly string OutlookSearchPolicyKeyPath =
-            BuildOutlookSearchPolicyKeyPath(OutlookProfileRegistry.OfficeVersion);
-
-        /// <summary>
-        /// The user-hive search key for an arbitrary Office major (pure, so the 15.0 and 17.0
-        /// shapes are assertable on a machine that has neither).
-        /// <para>
-        /// Built by the SHARED <c>OfficeVersions.OutlookSearchKeyPath</c>, which the add-in's
-        /// <c>OutlookTuningService</c> also builds its Search key from. Sharing that file used to
-        /// settle only the VERSION in this path: the add-in concatenated the rest of it by hand,
-        /// so one address had two spellings across a boundary no compiler crosses, and a typo in
-        /// either aimed at a key Outlook never touches with both halves still compiling.
-        /// </para>
-        /// </summary>
-        public static string BuildOutlookSearchUserKeyPath(string officeVersion)
-        {
-            if (officeVersion == null)
-            {
-                throw new ArgumentNullException(nameof(officeVersion));
-            }
-
-            return OfficeVersions.OutlookSearchKeyPath(officeVersion);
-        }
-
-        /// <summary>
-        /// The policy-hive mirror of the key above, from the same shared file: a policy value
-        /// outranks the user hive, so a report that ignored it would call a policy-disabled
-        /// machine tuned.
-        /// <para>
-        /// READ HERE AND NOWHERE ELSE, and that asymmetry is deliberate rather than an omission:
-        /// the add-in sets a user preference, not search policy, so it has no reason to write
-        /// this key. It is NOT true that the add-in leaves the Policies hive alone in general -
-        /// its tuning service writes five values under
-        /// <c>...\Policies\...\Outlook\Cached Mode</c> (D25's sync-slider settings), which is why
-        /// the policy ROOT is built by <c>OfficeVersions.PolicyOutlookKeyPath</c> on both sides.
-        /// </para>
-        /// </summary>
-        public static string BuildOutlookSearchPolicyKeyPath(string officeVersion)
-        {
-            if (officeVersion == null)
-            {
-                throw new ArgumentNullException(nameof(officeVersion));
-            }
-
-            return OfficeVersions.PolicyOutlookSearchKeyPath(officeVersion);
-        }
+        public static readonly OfficeSettingKeys OutlookSearchKeys = OfficeSettingKeys.OutlookSearch(OutlookProfileRegistry.OfficeVersion);
 
         /// <summary>uiSearchBackend value: Outlook UI search queries the local SystemIndex - the same corpus agent search uses.</summary>
         public const string UiSearchBackendLocal = "local";
@@ -196,29 +142,20 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps the DisableServerAssistedSearch DWORDs to the effective UI search backend
-        /// (pure, T1-pinned). The policy-hive value is authoritative when present; with
-        /// neither hive set (or an explicit 0) Outlook uses its server-assisted default.
+        /// Which search Outlook's own search box uses (D22 coupling made visible, D35): "local" when
+        /// DisableServerAssistedSearch is in force - the box then queries the same SystemIndex corpus agent search uses -
+        /// "server-assisted" when it is absent or 0, Outlook's default (UI results server-capped and differently ranked, so
+        /// they can diverge from agent search). <paramref name="readDword"/> reads a number by key and value name.
         /// </summary>
-        public static string DescribeUiSearchBackend(int? policyValue, int? userValue)
+        public static string ReadUiSearchBackend(Func<string, string, int?> readDword)
         {
-            int effective = (policyValue ?? userValue) ?? 0;
-            return effective != 0 ? UiSearchBackendLocal : UiSearchBackendServerAssisted;
+            return (OutlookSearchKeys.Effective(readDword, Contract.DisableServerAssistedSearchValueName) ?? 0) != 0
+                ? UiSearchBackendLocal
+                : UiSearchBackendServerAssisted;
         }
 
-        /// <summary>
-        /// EFFECTIVE Outlook UI search backend from the live registry (D22 coupling made
-        /// visible, D35): "local" when DisableServerAssistedSearch is in force - Outlook's
-        /// search box then queries the same SystemIndex corpus agent search uses -
-        /// "server-assisted" when the value is absent/0 (UI results server-capped and
-        /// differently ranked, so they can diverge from agent search). Never throws.
-        /// </summary>
-        public static string ReadUiSearchBackendFromRegistry()
-        {
-            return DescribeUiSearchBackend(
-                TryReadCurrentUserDword(OutlookSearchPolicyKeyPath, Contract.DisableServerAssistedSearchValueName),
-                TryReadCurrentUserDword(OutlookSearchUserKeyPath, Contract.DisableServerAssistedSearchValueName));
-        }
+        /// <summary>The same from the live registry. Never throws.</summary>
+        public static string ReadUiSearchBackendFromRegistry() => ReadUiSearchBackend(TryReadCurrentUserDword);
 
         /// <summary>HKCU DWORD read that treats absent keys/values/non-DWORD data and failures as null.</summary>
         private static int? TryReadCurrentUserDword(string keyPath, string valueName)

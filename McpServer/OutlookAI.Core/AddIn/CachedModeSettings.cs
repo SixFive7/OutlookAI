@@ -21,17 +21,8 @@ namespace OutlookAI.Core.AddIn
     /// </para>
     ///
     /// <para>
-    /// TWO POLICY KEYS ARE READ, AND NEVER WRITTEN, to say who sets a value. Outlook takes each value
-    /// from the first of these that holds it - "Read the policy value first, and then if not found,
-    /// read the preference. (Policy always takes priority)" (bb742499), and Cloud Policy "take[s]
-    /// precedence over ... Group Policy" (the Cloud Policy overview):
-    /// </para>
-    /// <list type="number">
-    ///   <item>Microsoft 365 Cloud Policy, <see cref="CloudPolicyKeyPath"/>;</item>
-    ///   <item>Group Policy, <see cref="GroupPolicyKeyPath"/>;</item>
-    ///   <item>the user's own setting, <see cref="UserKeyPath"/> - the one OutlookAI writes.</item>
-    /// </list>
-    /// <para>
+    /// TWO POLICY KEYS ARE READ, AND NEVER WRITTEN, to say who sets a value: Outlook takes each value from the
+    /// first that holds it of Cloud Policy, Group Policy and the user's own setting (<see cref="OfficeSettingKeys"/>).
     /// A value under either policy key is shown as "Set by your organization" and left alone - except
     /// a Group Policy value an earlier OutlookAI wrote, recognised by the same number in
     /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, which is shown as "Set by an earlier
@@ -264,22 +255,10 @@ namespace OutlookAI.Core.AddIn
 
         // ===== Where they live =====
 
-        /// <summary>The user's own Cached Mode key - the one OutlookAI writes.</summary>
-        public static string UserKeyPath(string officeVersion)
+        /// <summary>The three Cached Mode keys: the user's own, which OutlookAI writes, and the two policy keys, which it reads.</summary>
+        public static OfficeSettingKeys Keys(string officeVersion)
         {
-            return OfficeVersions.OutlookKeyPath(officeVersion) + @"\" + SubKeyName;
-        }
-
-        /// <summary>Group Policy's Cached Mode key: read, never written.</summary>
-        public static string GroupPolicyKeyPath(string officeVersion)
-        {
-            return OfficeVersions.PolicyOutlookKeyPath(officeVersion) + @"\" + SubKeyName;
-        }
-
-        /// <summary>Microsoft 365 Cloud Policy's Cached Mode key: read, never written. It outranks Group Policy.</summary>
-        public static string CloudPolicyKeyPath(string officeVersion)
-        {
-            return OfficeVersions.CloudPolicyOutlookKeyPath(officeVersion) + @"\" + SubKeyName;
+            return new OfficeSettingKeys(officeVersion, @"Outlook\" + SubKeyName);
         }
 
         // ===== The tuning catalog's five entries =====
@@ -292,23 +271,20 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static List<TuningEntry> CatalogEntries(string officeVersion)
         {
-            string userKey = UserKeyPath(officeVersion);
-            string[] policyKeys = { CloudPolicyKeyPath(officeVersion), GroupPolicyKeyPath(officeVersion) };
-            string[] periodNames = { SyncWindowSetting, SyncWindowSettingDays };
-            Func<ITuningStore, bool> periodOffered = IsDesiredPeriodOffered;
-
+            OfficeSettingKeys keys = Keys(officeVersion);
+            string[] period = { SyncWindowSetting, SyncWindowSettingDays };
             var entries = new List<TuningEntry>
             {
-                new TuningEntry(EntryIdPrefix + SyncWindowSetting, TuningReconciler.GroupCaching, userKey,
-                                SyncWindowSetting, OfflinePeriods.All.Months, policyKeys, periodNames, periodOffered),
-                new TuningEntry(EntryIdPrefix + SyncWindowSettingDays, TuningReconciler.GroupCaching, userKey,
-                                SyncWindowSettingDays, OfflinePeriods.All.Days, policyKeys, periodNames, periodOffered),
+                new TuningEntry(EntryIdPrefix + SyncWindowSetting, TuningReconciler.GroupCaching, keys,
+                                SyncWindowSetting, OfflinePeriods.All.Months, period, IsDesiredPeriodOffered),
+                new TuningEntry(EntryIdPrefix + SyncWindowSettingDays, TuningReconciler.GroupCaching, keys,
+                                SyncWindowSettingDays, OfflinePeriods.All.Days, period, IsDesiredPeriodOffered),
             };
             foreach (string name in new[] { DownloadSharedFolders, CacheOthersMail, DisableSyncSliderForSharedMailbox })
             {
                 string id = EntryIdPrefix + name;
-                entries.Add(new TuningEntry(id, TuningReconciler.GroupCaching, userKey, name, 1, policyKeys, new[] { name },
-                                            store => IsOfferedSwitch(DesiredOf(store, id, 1))));
+                entries.Add(new TuningEntry(id, TuningReconciler.GroupCaching, keys, name, 1,
+                                            desiredIsOffered: store => IsOfferedSwitch(DesiredOf(store, id, 1))));
             }
             return entries;
         }
@@ -332,11 +308,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>One value as the three keys hold it, and what an earlier OutlookAI recorded applying.</summary>
         public static CachedModeValueReading Read(ITuningStore store, string officeVersion, string valueName)
         {
+            OfficeSettingKeys keys = Keys(officeVersion);
             return new CachedModeValueReading(
                 valueName,
-                store.ReadDword(CloudPolicyKeyPath(officeVersion), valueName),
-                store.ReadDword(GroupPolicyKeyPath(officeVersion), valueName),
-                store.ReadDword(UserKeyPath(officeVersion), valueName),
+                store.ReadDword(keys.CloudPolicy, valueName),
+                store.ReadDword(keys.GroupPolicy, valueName),
+                store.ReadDword(keys.User, valueName),
                 store.ReadDword(TuningReconciler.AppliedKeyPath, EarlierPolicyEntryIdPrefix + valueName));
         }
 

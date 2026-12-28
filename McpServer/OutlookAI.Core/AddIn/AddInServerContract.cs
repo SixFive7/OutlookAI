@@ -124,8 +124,8 @@ namespace OutlookAI.Core.AddIn
         // tuning Search group (D22) WRITES the value below, and HealthReporting READS it back as
         // outlook_health's tuning.uiSearchBackend - which show_search_results then uses to decide
         // whether to tell an agent that the user's Outlook search box is looking somewhere other
-        // than the corpus the agent searched. The KEY PATH is version-dependent and is therefore
-        // built by OfficeVersions.OutlookSearchKeyPath, beside this file; only the VALUE NAME is a
+        // than the corpus the agent searched. The KEY PATH depends on the Office version and is
+        // built by OfficeSettingKeys.OutlookSearch, beside this file; only the VALUE NAME is a
         // constant, and it lives here with the rest of them.
 
         /// <summary>
