@@ -143,10 +143,43 @@ The first round took at most 92 ms with the clause above, and at most 138 ms wit
   Manager`) holds the values: 20 s to the first piece of an item, 20 s from piece to piece, 120 s for the filter process,
   4 retries, 120 s apart. Windows pauses indexing under 1,024 MB of free disk and under 64 MB of free memory.
 
+**Counting the index's mails a folder, measured on the guest** (`guest-q6-counts.txt`, run 20261228-003608). The answer to
+`GROUP ON ... AGGREGATE COUNT()` holds a column that is itself a set of rows. What reads it decides everything:
+
+| How it is read | Result | 24 folders, 180,418 mails |
+| --- | --- | --- |
+| ADODB with its usual cursor on the server's side | right, 20 of 20 | 78 to 102 ms |
+| one row a mail, counted in our own code | right, 20 of 20 | 10 to 24 s, the first time 87 s |
+| ADODB with a cursor on the client's side | `0x800A0CB3`, every time | - |
+| System.Data.OleDb, in four ways | fails every time, 80 of 80: `0x80040E25`, or a null reference inside `RowBinding.FreeChapter` | - |
+
+`System.Data.OleDb` cannot read this statement at all. That is why every count of the first night failed.
+
+**How long the counts differ after a change, measured on the guest** (the same run; Outlook's count read four times a second):
+
+| What changed | Counts agree again after |
+| --- | --- |
+| one mail arrives | 10.3, 15.9 and 16.8 s |
+| 20 mails arrive at once | 16.0 s, 13.2 s after the last of them |
+| 300 mails arrive (first night, by the queue and the row count) | 23 s after the first, 8 s after the last |
+| one mail moved to another folder | 1.0, 8.1 and 8.3 s; 20 mails 7.4 s |
+| one mail deleted, into Deleted Items | 8.0, 8.5 and 11.2 s; 20 mails 7.7 s |
+| one mail deleted for good | 8.2, 8.3 and 8.3 s; 20 mails 7.8 s |
+
+**For nearly all of that time Windows says IDLE with nothing waiting**: 61 of 67 readings after the first mail, 15.5 s on end, and
+the first 17 of the 23 s for the 300 mails. Windows knows of nothing to do until Outlook hands the change over. The work itself is
+short: 300 mails were read in 5 s, and one mail with 13.6 million characters of text attached in 10 s.
+
+**The service, measured on the guest** (run 20261226-063727):
+
+- **Asking the catalog starts a stopped service**, within a second: `RECOVERING` with 536 waiting, then `IDLE`. Ask the service
+  manager first, or the check itself changes what it checks. Asking the index in SQL starts nothing in 8 s and gives `0x80041820`.
+- A pause is refused (error 1052). An ordinary program may not stop the service (error 5).
+- Five mails that arrived while the service was stopped were in the index as soon as it ran again.
+
 **Measured before, on the indexed guest** (`Docs/live-tier-on-the-vm.md`, the Q69 block of section 2.4, and section 8 items 22
 and 24):
 
-- "Finished" took all three together: the queues at 0, the status IDLE and the row count standing still.
 - 19,800 mails were queued in the first minute of an Outlook start and indexed 7.6 to 9.6 minutes after it.
 - After a reset, a store no open profile holds keeps only its own row and nothing below it. It is empty and Windows says IDLE.
 - `Store.IsInstantSearchEnabled` read False for a store whose mails were being indexed: no evidence either way.
@@ -156,13 +189,11 @@ and 24):
 | Reading | What it means | How sure |
 | --- | --- | --- |
 | counts equal | answer | the counts decide, not the status. One leftover and one missing mail cancel out (section 4) |
+| counts differ, IDLE, queues 0, for less than about 20 s | a change Outlook has not handed over yet | measured, the longest was 16.8 s. IDLE alone proves nothing |
+| counts differ, IDLE, queues 0, for longer than that | Windows considers itself done | unreadable, left over, or out of scope |
 | counts differ, queue above 0 or status not IDLE | busy, or stuck | cannot be told apart in one reading. The stuck index of 23 December read PROCESSING_NOTIFICATIONS with a growing queue, as a working one does. Falling queue or rising count means busy |
-| counts differ, IDLE, queues 0 | Windows considers itself done | unreadable, left over, or out of scope. Not measured: whether a mail that just arrived shows this for a moment too |
 | the service is not running | stopped | certain, by the service manager, before the index is asked |
 | `IncludedInCrawlScopeEx` says no for the mailbox | left out of the index | certain, at once, and it needs no rights |
-
-How long is stuck: one item may take 20 s between pieces, a filter process 120 s, and four retries 120 s apart make 8
-minutes. That is arithmetic from the registry, not a measurement. A mail that keeps failing may hold the queue that long.
 
 ## 4. Entries of mails that are gone
 
@@ -178,11 +209,14 @@ minutes. That is arithmetic from the registry, not a measurement. A mail that ke
 asking Windows. The folder's count says only the difference of the two. Comparing the lists of a folder whose counts differ
 is the sure way, and it costs 2.5 s for 110,000 mails (measured on this workstation, the brief of question 260).
 
-**Not measured:** whether deleting mail while the service is stopped or crashes leaves entries, and the three cures short of a
-rebuild. The live test is written and compiles (`Q4_EntriesOfMailsThatAreGone`). It tries `ReindexMatchingURLs` for one folder,
-the mailbox left out of the scope and taken in again, `ReindexSearchRoot`, and telling the indexer that one address was deleted
-(`ISearchPersistentItemsChangedSink::OnItemsChanged`), the call an indexed store makes itself. If that last call works without
-administrator rights, it also breaks an index on purpose, one mail at a time, for the tests of the check.
+**Deleting leaves nothing over, measured on the guest** (run 20261226-063727). Outlook's list of both folders against the index's,
+address by address, one to three minutes after each step:
+
+| 60 mails, of which | Inbox | Deleted Items | left over | missing | twice |
+| --- | --- | --- | --- | --- | --- |
+| five deleted, everything running | 55 of 55 | 5 of 5 | 0 | 0 | 0 |
+| five more deleted while the service was stopped | 50 of 50 | 10 of 10 | 0 | 0 | 0 |
+| ten more deleted, and the indexer's process ended at once | 40 of 40 | 20 of 20 | 0 | 0 | 0 |
 
 ## Running what is left
 
