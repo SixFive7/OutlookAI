@@ -1951,6 +1951,18 @@ published under the MIT License and stay under it.
   folder it runs from was unpacked fresh for this run and built by that check. A suite that does not
   build is refused as before, with the check's own words.
 
+- ✅ **A live run says how many of its passed tests did their work, and which did not.**
+  A whole tier of 2026-12-28 read "203 passed" while 53 of those tests had not run and 6 had found
+  nothing to check. A measurement that runs only when it is selected alone, or a check whose subject the
+  machine lacks, writes NOT RUN or PROVED NOTHING and passes, and the summary showed none of the 53 and
+  one count of the rest. Now the suite's line reads "203 passed (144 did their work, 53 NOT RUN, 6 PROVED
+  NOTHING)", and below it each reason stands once with the tests that gave it. `summary.json` has every
+  name with its reason. The runner reads this from the output each test left in the TRX file, so a passed
+  test that wrote neither line counts as one that did its work. The exit code stays as it was: these tests
+  are known and allowed. Reporting them as skipped was looked at and left: xunit 2, which the suite uses,
+  cannot skip a test that already runs, and one of the 6 had timed an answer before it found nothing more
+  to check.
+
 - ✅ **The live test that closes Outlook prints which question to the index took how long.**
   In two whole runs of 2026-12-26 a search with Outlook closed took 47 and 53 seconds, and
   `outlook_health` just before it 4. In 49 of the 52 runs of that test whose logs are kept, the search

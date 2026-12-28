@@ -1225,7 +1225,8 @@ the lease. The exit code is the verdict - 0 pass, 1 a test or a safety proof fai
 did not build or stage, 3 not tested, 4 refused, which a run is too when Hyper-V has none of its guests or
 not their checkpoint; a question Hyper-V does not answer is no refusal, and is asked again on the next turn
 (2026-12-28) - and `summary.txt` and `summary.json` in
-`.work\guest-live-runs\<run>\` say why. A run that passed drops its payloads, feed, add-in build and build
+`.work\guest-live-runs\<run>\` say why, and how many of the passed tests did their work, wrote NOT RUN or PROVED
+NOTHING, and which (2026-12-28). A run that passed drops its payloads, feed, add-in build and build
 trees, about 1.1 GB; one that did not keeps them, as section 1c says. When one crash left several dumps -
 the hunt's debugger writes one at the first chance and one at the second, and WER one of its own - the
 first is kept, with the reading of all three: it holds the process as it was at the fault, before any

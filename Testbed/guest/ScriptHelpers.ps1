@@ -287,9 +287,22 @@ function New-RunDirectory {
     }
 }
 
+# What a passed test wrote when it did not do its work, or only part of it: a line that begins with NOT RUN or
+# PROVED NOTHING (Docs/live-tier-on-the-vm.md), bare or behind the measurements' own time stamp. A test that wrote
+# both is one that did not run. $null for a test that wrote neither. Pure.
+function Get-TestWorkLine {
+    param([string] $Output)
+    $found = $null
+    foreach ($m in [regex]::Matches($Output, '(?m)^[ \t]*(?:q149 \d\d:\d\d:\d\d\.\d{3}: )?((NOT RUN|PROVED NOTHING)\b[^\r\n]*)')) {
+        if ($null -eq $found -or ($found.Kind -ceq 'PROVED NOTHING' -and $m.Groups[2].Value -ceq 'NOT RUN')) { $found = [pscustomobject]@{ Kind = $m.Groups[2].Value; Said = $m.Groups[1].Value.Trim() } }
+    }
+    return $found
+}
+
 # What a TRX file says. Outcomes are counted from the results themselves, and the file's own
 # counters are kept beside them so a disagreement can be seen; NotExecuted is how xUnit's skips
-# arrive. Failed tests carry the first line of their message.
+# arrive. Failed tests carry the first line of their message, and the passed ones that said they did
+# not do their work what they said (NotDone: name, kind, said).
 function ConvertFrom-TrxText {
     param([string] $Text)
     $doc = New-Object System.Xml.XmlDocument
@@ -300,9 +313,17 @@ function ConvertFrom-TrxText {
     $counts = [ordered]@{ total = $results.Count; passed = 0; failed = 0; skipped = 0; other = 0 }
     $failed = @()
     $skipped = @()
+    $notDone = New-Object System.Collections.Generic.List[object]
     foreach ($r in $results) {
         $outcome = $r.GetAttribute('outcome')
-        if ($outcome -eq 'Passed') { $counts['passed']++ }
+        if ($outcome -eq 'Passed') {
+            $counts['passed']++
+            $node = $r.SelectSingleNode('t:Output/t:StdOut', $ns)
+            if ($null -ne $node) {
+                $line = Get-TestWorkLine $node.InnerText
+                if ($null -ne $line) { $notDone.Add([pscustomobject]@{ name = $r.GetAttribute('testName'); kind = $line.Kind; said = $line.Said }) }
+            }
+        }
         elseif ($outcome -eq 'Failed') {
             $counts['failed']++
             $message = ''
@@ -323,12 +344,12 @@ function ConvertFrom-TrxText {
             notExecuted = [int]$counters.GetAttribute('notExecuted')
         }
     }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
+    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
 # Several TRX files as one result - a hunting run's rounds, the two halves of the suite on the build VM: the counts
-# summed, each failed or skipped test named with the label of its file ("[live-r03-typed] <test>") when that has one,
-# the files' own counters summed when every file has them. Pure.
+# summed, each failed or skipped test, and each that did not do its work, named with the label of its file
+# ("[live-r03-typed] <test>") when that has one, the files' own counters summed when every file has them. Pure.
 function Merge-TrxResults {
     param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
     $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
@@ -336,6 +357,7 @@ function Merge-TrxResults {
     $allDeclared = @($Files).Count -gt 0
     $failed = @()
     $skipped = @()
+    $notDone = New-Object System.Collections.Generic.List[object]
     foreach ($f in @($Files)) {
         $from = ''
         if ($f.Label) { $from = "[$($f.Label)] " }
@@ -344,9 +366,10 @@ function Merge-TrxResults {
         else { foreach ($k in @($declared.Keys)) { $declared[$k] += [int]$f.Result.Declared[$k] } }
         foreach ($x in @($f.Result.Failed)) { $failed += [pscustomobject]@{ name = "$from$($x.name)"; message = $x.message } }
         foreach ($s in @($f.Result.Skipped)) { $skipped += "$from$s" }
+        foreach ($d in @($f.Result.NotDone)) { if ($null -ne $d) { $notDone.Add([pscustomobject]@{ name = "$from$($d.name)"; kind = $d.kind; said = $d.said }) } }
     }
     if (-not $allDeclared) { $declared = $null }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
+    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
 # A test VM's lease, as Set-TestbedLease.ps1 writes it, judged for one run or caller: 'free' when there

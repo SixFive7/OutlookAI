@@ -1392,6 +1392,67 @@ function Get-LiveVerdict {
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
 }
 
+# HOW MANY OF THE PASSED TESTS DID THEIR WORK (2026-12-28). A test that has nothing to do in this run - a
+# measurement that runs only when it is selected alone, a check whose subject this machine lacks - says NOT RUN or
+# PROVED NOTHING, and passes. That is known and allowed and no part of the verdict, but a whole tier of that day read
+# "203 passed" while 53 had not run and 6 had proved nothing. xunit 2 cannot skip a test while it runs (its own
+# documentation gives that to version 3), and a test that proved nothing may have checked something else first, so
+# the runner reads the lines instead. A passed test that wrote neither counts as one that did its work. Pure.
+function Get-SuiteWork {
+    param([object] $Trx)
+    $notRun = @(); $proved = @(); $passed = 0
+    if ($null -ne $Trx) {
+        $passed = [int]$Trx.Counts['passed']
+        $notRun = @($Trx.NotDone | Where-Object { $null -ne $_ -and $_.kind -ceq 'NOT RUN' })
+        $proved = @($Trx.NotDone | Where-Object { $null -ne $_ -and $_.kind -ceq 'PROVED NOTHING' })
+    }
+    return [pscustomobject]@{ DidTheirWork = ($passed - $notRun.Count - $proved.Count); NotRun = $notRun; ProvedNothing = $proved }
+}
+
+# summary.txt's suite line. Pure.
+function Format-SuiteLine {
+    param([object] $Trx, [object] $SuiteExit)
+    if ($null -eq $Trx) { return 'suite      no TRX file' }
+    $work = Get-SuiteWork $Trx
+    $line = "suite      $($Trx.Counts['total']) total: $($Trx.Counts['passed']) passed ($($work.DidTheirWork) did their work, $($work.NotRun.Count) NOT RUN, $($work.ProvedNothing.Count) PROVED NOTHING), $($Trx.Counts['failed']) failed, $($Trx.Counts['skipped']) skipped"
+    if ($Trx.Counts['other'] -gt 0) { $line += ", $($Trx.Counts['other']) other" }
+    return "$line; dotnet test exit $SuiteExit"
+}
+
+# The tests one reason was given by, short: up to six by class and method, more as their classes with a count - every
+# name is in summary.json. Pure.
+function Format-TestNames {
+    param([string[]] $Names)
+    $short = @($Names | ForEach-Object { (@(((($_ -replace '^\[[^\]]*\] ', '') -split '\(')[0]) -split '\.') | Select-Object -Last 2) -join '.' })
+    if ($short.Count -gt 6) { $short = @($short | ForEach-Object { ($_ -split '\.')[0] }) }
+    return ((@($short | Group-Object | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name) | ForEach-Object { if ($_.Count -gt 1) { "$($_.Name) ($($_.Count))" } else { $_.Name } }) -join ', ')
+}
+
+# summary.txt's two lists: each reason once, with how many tests gave it and which. $ConsoleLines are the PROVED
+# NOTHING lines of the console; one that no passed test wrote - a fixture's, a failed test's, every one when there is
+# no TRX file - is listed as it stands. Pure.
+function Format-SuiteWorkLines {
+    param([object] $Trx, [string[]] $ConsoleLines = @())
+    $work = Get-SuiteWork $Trx
+    $lines = @()
+    $cut = { param([string] $text) $text.Substring(0, [Math]::Min(240, $text.Length)) }
+    $said = @($work.ProvedNothing | ForEach-Object { $_.said })
+    $others = @($ConsoleLines | Where-Object { $_ -and $said -cnotcontains $_ })
+    foreach ($part in @(
+            [pscustomobject]@{ Title = 'NOT RUN'; What = 'passed test(s) did none of their work, and said why'; Tests = $work.NotRun; Others = @() },
+            [pscustomobject]@{ Title = 'PROVED NOTHING'; What = 'passed test(s) found nothing to check, in all or in part'; Tests = $work.ProvedNothing; Others = $others })) {
+        if ($part.Tests.Count -eq 0 -and $part.Others.Count -eq 0) { continue }
+        $lines += ''
+        $lines += "$($part.Title) - $($part.Tests.Count) $($part.What)"
+        foreach ($g in @($part.Tests | Group-Object said | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name)) {
+            $lines += "  $($g.Count) x $(& $cut (([string]$g.Group[0].said) -creplace '^(NOT RUN|PROVED NOTHING): ', ''))"
+            $lines += "      $(Format-TestNames @($g.Group | ForEach-Object { $_.name }))"
+        }
+        foreach ($o in $part.Others) { $lines += "  no passed test's own: $(& $cut ($o -creplace '^PROVED NOTHING: ', ''))" }
+    }
+    return $lines
+}
+
 # summary.json. EVERY LIST IS A JSON ARRAY AT EVERY LENGTH (Invoke-TestsOnBuildVm.ps1 says why).
 function New-LiveRunSummary {
     param(
@@ -1412,7 +1473,13 @@ function New-LiveRunSummary {
         [bool]   $HasLedger = $false
     )
     $suite = $null; $failed = @(); $skipped = @()
-    if ($null -ne $Trx) { $suite = $Trx.Counts; $failed = @($Trx.Failed); $skipped = @($Trx.Skipped) }
+    $work = Get-SuiteWork $Trx
+    if ($null -ne $Trx) {
+        $suite = [ordered]@{}
+        foreach ($k in @($Trx.Counts.Keys)) { $suite[$k] = $Trx.Counts[$k] }
+        $suite['passedAndDidTheirWork'] = $work.DidTheirWork
+        $failed = @($Trx.Failed); $skipped = @($Trx.Skipped)
+    }
     $proved = @(); $sweepRan = $false; $left = $null; $tripwire = $null
     $ledger = [ordered]@{ inCommit = $HasLedger; swept = $false; leftOpenByEntryId = $null; lookedUpInOneSweep = 0; found = 0; removed = 0; sweptAfterRestart = $false; refusals = @(); outlookEndedUnexpectedly = @(); notRestarted = @() }
     if ($null -ne $Console) {
@@ -1435,7 +1502,8 @@ function New-LiveRunSummary {
         suiteExitCode  = $SuiteExit
         failed         = $failed
         skipped        = $skipped
-        provedNothing  = [ordered]@{ count = $proved.Count; lines = $proved }
+        notRun         = [ordered]@{ count = $work.NotRun.Count; tests = @($work.NotRun | Select-Object name, said) }
+        provedNothing  = [ordered]@{ count = $work.ProvedNothing.Count; tests = @($work.ProvedNothing | Select-Object name, said); lines = $proved }
         artifacts      = [ordered]@{ sweepRan = $sweepRan; leftInAStore = $left; proven = $proof.Proven; proof = $proof.Text; ledger = $ledger }
         tripwire       = [ordered]@{ reported = ($null -ne $tripwire); failures = $tripwire }
         outlookCrashes = $crashValue
@@ -1898,8 +1966,41 @@ function Invoke-SelfTest {
         '<UnitTestResult testName="A.Skip" outcome="NotExecuted" /></Results></TestRun>')
     Assert-SelfTestEqual 'counts' @('3', '1', '1', '1', '0') @($trx.Counts['total'], $trx.Counts['passed'], $trx.Counts['failed'], $trx.Counts['skipped'], $trx.Counts['other'])
     Assert-SelfTestEqual 'a failure keeps its first message line' 'A.Fail: boom' ("$($trx.Failed[0].name): $($trx.Failed[0].message)")
+    Assert-SelfTestEqual 'a test that wrote nothing did its work, as far as anyone can tell' 0 @($trx.NotDone).Count
     $green = ConvertFrom-TrxText ("<TestRun $ns><Results><UnitTestResult testName=`"A.Pass`" outcome=`"Passed`" /></Results></TestRun>")
     $empty = ConvertFrom-TrxText ("<TestRun $ns><Results></Results></TestRun>")
+
+    Write-Host '== a passed test that did not do its work is not counted as one that did (2026-12-28) =='
+    $resultXml = { param([string] $name, [string] $outcome, [string] $output) "<UnitTestResult testName=`"$name`" outcome=`"$outcome`"><Output><StdOut>$output</StdOut></Output></UnitTestResult>" }
+    $alone = 'NOT RUN: the measurement runs only in a run that selects it alone.'
+    $gone = 'PROVED NOTHING: driving the pane iterated nothing - here.'
+    $workXml = (& $resultXml 'N.T2.Pass.Works' 'Passed' "looked at 3 stores`nnothing NOT RUN here") +
+        (& $resultXml 'N.T2.Window.Waits(cell: &quot;a.b&quot;)' 'Passed' "q149 08:15:02.123: NOT RUN: no released server on this machine (a).") +
+        (& $resultXml 'N.T2.Pane.Rewrites' 'Passed' "3 drafts made`n$gone") + (& $resultXml 'N.T2.Pane.Stops' 'Passed' "  $gone") +
+        (& $resultXml 'N.T3.Both.Says' 'Passed' "$gone`n$alone") + (& $resultXml 'N.T2.Pane.Fails' 'Failed' $gone)
+    foreach ($i in 1..7) { $workXml += (& $resultXml "N.T2.Measure.Cell(n: $i)" 'Passed' $alone) }
+    $workTrx = ConvertFrom-TrxText "<TestRun $ns><Results>$workXml</Results></TestRun>"
+    $work = Get-SuiteWork $workTrx
+    Assert-SelfTestEqual 'of 12 passed, one did its work, nine did not run and two proved nothing; a failed one is only failed' '1|9|2' "$($work.DidTheirWork)|$($work.NotRun.Count)|$($work.ProvedNothing.Count)"
+    Assert-SelfTestEqual 'the suite line says so, and the counts beside it stay' 'suite      13 total: 12 passed (1 did their work, 9 NOT RUN, 2 PROVED NOTHING), 1 failed, 0 skipped; dotnet test exit 1' (Format-SuiteLine $workTrx 1)
+    $workLines = @(Format-SuiteWorkLines $workTrx @($gone, 'PROVED NOTHING: a fixture saw no store.'))
+    Assert-SelfTestEqual 'below it each reason stands once, with how many gave it and which: many by class, few by name, a line of nobody''s as it is' @(
+        '', 'NOT RUN - 9 passed test(s) did none of their work, and said why',
+        '  8 x the measurement runs only in a run that selects it alone.', '      Measure (7), Both',
+        '  1 x no released server on this machine (a).', '      Window.Waits',
+        '', 'PROVED NOTHING - 2 passed test(s) found nothing to check, in all or in part',
+        '  2 x driving the pane iterated nothing - here.', '      Pane.Rewrites, Pane.Stops',
+        '  no passed test''s own: a fixture saw no store.') $workLines
+    Assert-SelfTestEqual 'nothing to say is nothing said' 0 @(Format-SuiteWorkLines $green @()).Count
+    Assert-SelfTestEqual 'and without a TRX file the console''s lines still stand' 'suite      no TRX file|3|PROVED NOTHING - 0 passed test(s) found nothing to check, in all or in part' "$(Format-SuiteLine $null $null)|$(@(Format-SuiteWorkLines $null @($gone)).Count)|$(@(Format-SuiteWorkLines $null @($gone))[1])"
+    Assert-SelfTestEqual 'and it is no part of the verdict: the same run without a failure passes' 'PASS' (Get-LiveVerdict '' '' ([pscustomobject]@{ Counts = @{ total = 1; passed = 1; failed = 0; skipped = 0; other = 0 }; Failed = @(); Skipped = @(); NotDone = @([pscustomobject]@{ name = 'N.T2.Measure.Cell'; kind = 'NOT RUN'; said = $alone }) }) $null -1 0 $true).Verdict
+    $workRound = Merge-TrxResults @([pscustomobject]@{ Label = 'live-r01-typed'; Result = $workTrx }, [pscustomobject]@{ Label = 'live-r02-typed'; Result = $green })
+    Assert-SelfTestEqual 'a hunting run adds up its rounds, and names a test the same' '2|9|2|[live-r01-typed] N.T2.Window.Waits(cell: "a.b")|Window.Waits' "$((Get-SuiteWork $workRound).DidTheirWork)|$((Get-SuiteWork $workRound).NotRun.Count)|$((Get-SuiteWork $workRound).ProvedNothing.Count)|$((Get-SuiteWork $workRound).NotRun[0].name)|$(Format-TestNames @((Get-SuiteWork $workRound).NotRun[0].name))"
+    $workJson = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $workTrx $null -1 1 $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $workTrx -Console $null -Crashes -1 -SuiteExit 1 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd') | ConvertTo-Json -Depth 8
+    $workBack = $workJson | ConvertFrom-Json
+    Assert-SelfTestEqual 'summary.json has the counts, and every name with its reason' "12|1|9|2|N.T2.Pane.Rewrites|$gone" "$($workBack.suite.passed)|$($workBack.suite.passedAndDidTheirWork)|$($workBack.notRun.count)|$($workBack.provedNothing.count)|$(@($workBack.provedNothing.tests)[0].name)|$(@($workBack.provedNothing.tests)[0].said)"
+    $measures = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\Q149ComposeMeasurement.cs')) + [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveComposeDrafts.cs'))
+    Assert-SelfTestEqual 'the measurements say it in the words and behind the time stamp this reads' $true ($measures.Contains('"NOT RUN: the Q149 measurement') -and $measures.Contains('"q149 " + DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + ": " + line'))
 
     Write-Host '== the console reader =='
     $clean = Read-ConsoleFacts ((@(
@@ -3315,17 +3416,12 @@ $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)
 if ($ReleasedServer) { $lines.Add("released   the server of $ReleasedServer ($($releasedSha.Substring(0, 12))), staged beside it") }
-if ($null -ne $trx) {
-    $suiteLine = "suite      $($trx.Counts['total']) total: $($trx.Counts['passed']) passed, $($trx.Counts['failed']) failed, $($trx.Counts['skipped']) skipped"
-    if ($trx.Counts['other'] -gt 0) { $suiteLine += ", $($trx.Counts['other']) other" }
-    $lines.Add("$suiteLine; dotnet test exit $suiteExit")
-}
-else { $lines.Add('suite      no TRX file') }
+$lines.Add((Format-SuiteLine $trx $suiteExit))
 if ($null -ne $consoleFacts) {
     $artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text
     $censusText = 'NOT REPORTED'
     if ($null -ne $consoleFacts.Tripwire) { $censusText = "$($consoleFacts.Tripwire) failure(s)" }
-    $lines.Add("safety     artifacts: $artifactText; tripwire census: $censusText; PROVED NOTHING: $(@($consoleFacts.ProvedNothing).Count)")
+    $lines.Add("safety     artifacts: $artifactText; tripwire census: $censusText")
 }
 $crashText = 'could not be read'
 if ($crashes -ge 0) { $crashText = [string]$crashes }
@@ -3371,10 +3467,9 @@ if ($dumpList.Count -gt 0) {
         foreach ($h in @($dl['headline'])) { if ($h) { $lines.Add("      $h") } }
     }
 }
-if ($null -ne $consoleFacts -and @($consoleFacts.ProvedNothing).Count -gt 0) {
-    $lines.Add(''); $lines.Add('PROVED NOTHING')
-    foreach ($p in $consoleFacts.ProvedNothing) { $lines.Add("  $($p.Substring(0, [Math]::Min(240, $p.Length)))") }
-}
+$provedLines = @()
+if ($null -ne $consoleFacts) { $provedLines = @($consoleFacts.ProvedNothing) }
+foreach ($l in @(Format-SuiteWorkLines $trx $provedLines)) { $lines.Add($l) }
 $lines.Add(''); $lines.Add("results    $runDir")
 $lines.Add('           summary.txt and summary.json here; results\ the TRX, console.txt and VSTest logs; guest\ every guest call; guest-clock.log the guest''s clock around each; run.log the steps')
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $lines)
