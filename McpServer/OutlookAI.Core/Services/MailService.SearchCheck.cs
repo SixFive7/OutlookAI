@@ -62,8 +62,30 @@ namespace OutlookAI.Core.Services
             return CheckSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
         }
 
-        /// <summary>Never throws for what it could not read: that is the verdict cannotJudge, with which step failed and why.</summary>
         private SearchCheckView CheckSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
+        {
+            SearchJudgement judged = JudgeSearch(scope, indexSeconds, outlookMs, foldersMs);
+            return judged.Failure == null
+                ? DescribeSearchCheck(judged.Mailboxes, judged.Reading, judged.Windows, judged.Standstill, judged.ElapsedMs)
+                : new SearchCheckView
+                {
+                    Verdict = NameOf(SearchVerdict.CannotJudge),
+                    Message = "Whether searches find every mail could not be checked: " + judged.FailedStep + " did not come ("
+                        + ComObjects.DescribeFailure(judged.Failure) + ": " + judged.Failure.Message + ").",
+                    Failure = judged.Failure,
+                    WindowsSearch = DescribeWindowsSearch(judged.Reading, judged.Windows, TimeSpan.Zero),
+                    ElapsedMs = judged.ElapsedMs,
+                };
+        }
+
+        /// <summary>The comparison itself, for whoever decides on it: a search that answers or refuses, and a repair that looks for itself.</summary>
+        internal SearchJudgement JudgeSearch(SearchCheckScope scope)
+        {
+            return JudgeSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
+        }
+
+        /// <summary>Never throws for what it could not read: that is <see cref="SearchJudgement.Failure"/>, with the step that failed.</summary>
+        private SearchJudgement JudgeSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
         {
             Stopwatch clock = Stopwatch.StartNew();
             string step = "Outlook's list of mailboxes";
@@ -101,20 +123,13 @@ namespace OutlookAI.Core.Services
                 IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
                     mailboxes, counts, windows,
                     (key, inOutlook, inIndex) => _differences.StoodFor(key, inOutlook, inIndex, windows == WindowsSearchCondition.Done, now));
-                return DescribeSearchCheck(verdicts, reading, windows, standstill, clock.ElapsedMilliseconds);
+                return new SearchJudgement(verdicts, reading, windows, standstill, clock.ElapsedMilliseconds);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 WindowsSearchReading reading = ReadWindowsSearch();
-                return new SearchCheckView
-                {
-                    Verdict = NameOf(SearchVerdict.CannotJudge),
-                    Message = "Whether searches find every mail could not be checked: " + step + " did not come (" + ComObjects.DescribeFailure(ex)
-                        + ": " + ex.Message + ").",
-                    Failure = ex,
-                    WindowsSearch = DescribeWindowsSearch(reading, WindowsSearchWatch.ConditionOf(reading, TimeSpan.Zero), TimeSpan.Zero),
-                    ElapsedMs = clock.ElapsedMilliseconds,
-                };
+                return new SearchJudgement(
+                    Array.Empty<MailboxVerdict>(), reading, WindowsSearchWatch.ConditionOf(reading, TimeSpan.Zero), TimeSpan.Zero, clock.ElapsedMilliseconds, step, ex);
             }
         }
 

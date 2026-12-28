@@ -1,0 +1,40 @@
+using System;
+using System.Collections.Generic;
+
+namespace OutlookAI.Core.AddIn
+{
+    /// <summary>One mailbox that is left out of searches after the user's yes (question 270).</summary>
+    public sealed class LeftOutMailbox
+    {
+        /// <summary>Its store id as Outlook gives it, in hex: both entries of a mailbox Outlook lists twice carry it.</summary>
+        public string StoreEntryId { get; set; } = string.Empty;
+
+        /// <summary>Its name in Outlook when it was left out.</summary>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Why it could not be searched, as a refusal's reason word.</summary>
+        public string Reason { get; set; } = string.Empty;
+
+        /// <summary>Since when.</summary>
+        public DateTime SinceUtc { get; set; }
+
+        /// <summary>The user's own words, when those were the direction; null after a yes to a question.</summary>
+        public string? UserDirection { get; set; }
+    }
+
+    /// <summary>The mailboxes left out of searches. The mail server and OutlookAI Settings read and write the same list.</summary>
+    public interface ILeftOutMailboxes
+    {
+        /// <summary>All of them; empty when there are none or the list does not read.</summary>
+        IReadOnlyList<LeftOutMailbox> Read();
+
+        /// <summary>Leaves one out from now on; one that is left out already keeps its date.</summary>
+        void LeaveOut(LeftOutMailbox mailbox);
+
+        /// <summary>
+        /// Takes one back. True for the caller that took the mark away: of several servers that find it searchable at the
+        /// same moment one says so.
+        /// </summary>
+        bool TakeBack(string storeEntryId);
+    }
+}
