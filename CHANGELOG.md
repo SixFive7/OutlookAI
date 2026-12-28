@@ -55,6 +55,22 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **The AI reads and writes bold, italics, links and lists in your draft, and leaves the rest alone.**
+  The pane sent the AI your draft as bare text and wrote its answer over all of it, so every edit
+  cost you the formatting, and asterisks in an answer stood in your mail as asterisks. Now the AI
+  reads the draft's bold and italic words, its links and its lists in Markdown, and what its answer
+  says of them becomes Outlook's own formatting. Only what differs is written: a line the AI repeats
+  is not touched, and in a line it changed only the changed words are. So everything the AI is not
+  shown stays too: fonts, colors, underlining, spacing, links to a file, and the empty lines above
+  and below your text. A line that goes or comes leaves the lines beside it their alignment and
+  spacing, and an item the AI adds joins the list it was added to. "Edit selection only" works the
+  same way. What you typed yourself stays what it is: an asterisk in a calculation, a dash before a
+  name, a date at the start of a line, a file's path. A link to an address that is neither in your
+  draft nor in your request shows that address in the text, because a received mail can try to talk
+  the AI into one. Headings, tables and code in an answer are still text. When the AI answers with
+  the draft as it was, the sidebar says so. Its note about a changed prompt, and README, say what
+  the AI can set.
+
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
@@ -3162,8 +3178,8 @@ published under the MIT License and stay under it.
   a refused call used to close it. When Outlook does not say what the draft holds, nothing is
   written. The kinds are counted again after the write, and a write that lost one is taken back. The
   advice `update_draft` gives about a lost picture no longer says that only an old signature picture
-  can be one. Bold, lists and links are still lost. The live tests `LiveDraftObjectProbeTests` and
-  `LiveDraftEditTests` hold all of this to Outlook's own compose window.
+  can be one. The live tests `LiveDraftObjectProbeTests` and `LiveDraftEditTests` hold all of this
+  to Outlook's own compose window.
 
 - 🐛 **"Edit selection only" changes the text you selected and nothing else in the draft.**
   It asked the AI for the whole draft with only that part changed, and then wrote the answer over

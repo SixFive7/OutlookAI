@@ -110,7 +110,7 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 List<DraftObject> numbered = UnderTheDraftsNumbers(objects, DraftObjectScan.Find(document, 0, draftEnd, selected: false));
-                string text = ComposeDocument.ReadWithTokens(document, start, end, numbered).Trim('\r', '\n');
+                string text = ComposeDocument.ReadShown(document, start, end, numbered);
                 if (string.IsNullOrWhiteSpace(ObjectTokens.Any.Replace(text, string.Empty)))
                 {
                     refusal = NoText;
@@ -176,8 +176,8 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 DraftWriteReport written = DraftWriteReport.Nothing;
-                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
-                    written = Write(document, start, end, text ?? string.Empty, objects, going, TextOf));
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, formatted =>
+                    written = Write(document, start, end, Trimmed(text ?? string.Empty), objects, going, TextOf, formatted));
                 report = outcome.Error == null ? written : DraftWriteReport.Failed(outcome.PartlyChanged);
                 return (outcome.Error == null, outcome.Error);
             }
@@ -187,12 +187,22 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>
+        /// The answer without the spaces around it, which the selection was read without. The ones in front of an item that
+        /// stands deeper in its list are no such spaces.
+        /// </summary>
+        private string Trimmed(string answer)
+        {
+            string text = answer.Trim('\r', '\n').TrimEnd(' ');
+            return this.Text.StartsWith(" ", StringComparison.Ordinal) ? text : text.TrimStart(' ');
+        }
+
         /// <summary>Lets go of the range.</summary>
         public void Dispose() => ComObjects.Release(_range);
 
         private static DraftWriteReport Write(
             object document, int start, int end, string text, IReadOnlyList<DraftObject> objects, HashSet<int> going,
-            Func<DraftObject, string> textOf)
+            Func<DraftObject, string> textOf, Action formatted)
         {
             int draftEnd = ComposeDocument.FindDraftEnd(document);
             int documentEnd = ComposeDocument.GetDocumentEnd(document);
@@ -200,22 +210,11 @@ namespace OutlookAI.Core.AddIn
                 .Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList();
             List<DraftObject> staying = ComposeDocument.TakeOut(
                 document, objects, going, start, end, selected: true, out int left, out int shapesRemoved);
-            string body = text.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n', ' ');
-            DraftWritePlan plan = DraftWritePlan.Create(staying, start, left, body, '\r', string.Empty);
-            if (plan.LacksRoomAbove && ComposeDocument.MakeRoomAbove(document, ref staying))
-            {
-                left++;
-                plan = DraftWritePlan.Create(staying, start, left, body, '\r', string.Empty);
-            }
 
-            if (staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left
-                && plan.Gaps[plan.Gaps.Count - 1].Text.Length > 0)
-            {
-                // Text below a table that ends the selection would run into the paragraph that follows it.
-                plan = DraftWritePlan.Create(staying, start, left, body, '\r', "\r");
-            }
-
-            ComposeDocument.WriteGaps(document, plan);
+            // Text below a table that ends the selection would run into the paragraph that follows it.
+            bool endsInTable = staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left;
+            DraftWritePlan plan = DraftEdit.Write(
+                document, start, left, draftEnd - (end - left), text, staying, endsInTable, freshLook: null, formatted, out bool unchanged);
 
             int moved = ComposeDocument.GetDocumentEnd(document) - documentEnd;
             if (ComposeDocument.FindDraftEnd(document) != draftEnd + moved)
@@ -235,7 +234,10 @@ namespace OutlookAI.Core.AddIn
 
             return new DraftWriteReport(
                 kept.Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList(), removed, shapesRemoved,
-                plan.OutOfOrder, plan.UnknownTokens, partlyChanged: false);
+                plan.OutOfOrder, plan.UnknownTokens, partlyChanged: false)
+            {
+                Unchanged = unchanged && going.Count == 0,
+            };
         }
 
         /// <summary>

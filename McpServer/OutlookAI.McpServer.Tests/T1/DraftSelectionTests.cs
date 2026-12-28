@@ -19,11 +19,11 @@ public sealed class DraftSelectionTests
     [Theory]
     [InlineData(16, 21, "there", " you ", "Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
     [InlineData(15, 22, "there", "you", "Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
-    [InlineData(0, 22, "Dear all,\rHello there", "Hi\n", "Hi|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
-    [InlineData(10, 23, "Hello there\r[[picture:1]]", "A\nB\n[[picture:1]] C", "Dear all,|A|B|/ C|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
-    [InlineData(10, 23, "Hello there\r[[picture:1]]", "No marker", "Dear all,|No marker|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(0, 22, "Dear all,\nHello there", "Hi\n", "Hi|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(10, 23, "Hello there\n[[picture:1]]", "A\nB\n[[picture:1]] C", "Dear all,|A|B|/ C|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(10, 23, "Hello there\n[[picture:1]]", "No marker", "Dear all,|No marker|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
     [InlineData(24, 26, "ab", "X\nY", "Dear all,|Hello there|/|X|Y;c;;d;e;;Bye|Name|Firm|From: x||")]
-    [InlineData(22, 38, "[[picture:1]]\r[[table:2 holding: ab | c / d | e]]\rBye", "[[picture:1]]\n[[table:2]]\nSee you",
+    [InlineData(22, 38, "[[picture:1]]\n[[table:2 holding: ab | c / d | e]]\nBye", "[[picture:1]]\n[[table:2]]\nSee you",
         "Dear all,|Hello there|/|ab;c;;d;e;;See you|Name|Firm|From: x||")]
     public void TheAnswer_TakesThePlaceOfTheSelection_AndNothingElseChanges(int start, int end, string selected, string answer, string expected)
     {
@@ -51,7 +51,7 @@ public sealed class DraftSelectionTests
         document.Select(0, document.Content.End);
         using (DraftSelection selection = DraftSelection.Take(document, out _)!)
         {
-            Assert.EndsWith("\rBye", selection.Text, StringComparison.Ordinal);
+            Assert.EndsWith("\nBye", selection.Text, StringComparison.Ordinal);
             Assert.True(selection.Replace(document, "Up\n[[picture:1]]\n[[table:2]]\nDown", DraftWriteOptions.KeepEverything, out _).Written);
             Assert.Equal("Up|/|ab;c;;d;e;;Down|Name|Firm|From: x||", Shown(document));
         }
@@ -141,7 +141,7 @@ public sealed class DraftSelectionTests
         document.Select(16, 21);
         using (DraftSelection selection = DraftSelection.Take(document, out _)!)
         {
-            Assert.True(selection.Replace(document, "you\n[[picture:1]]", DraftAnswer.Read("you", selection.Text).Options, out DraftWriteReport report).Written);
+            Assert.True(selection.Replace(document, "you\n[[picture:1]]", DraftAnswer.Read("you", selection.Text, request: null).Options, out DraftWriteReport report).Written);
             Assert.Equal("Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||", Shown(document));
             Assert.Equal(new[] { "[[picture:1]]" }, report.UnknownTokens);
         }
@@ -167,7 +167,7 @@ public sealed class DraftSelectionTests
             document.FailChange = change;
 
             (bool written, _) = selection.Replace(
-                document, "Up\n[[picture:1]]\nDown", DraftAnswer.Read("[[remove table:2]]", selection.Text).Options, out DraftWriteReport report);
+                document, "Up\n[[picture:1]]\nDown", DraftAnswer.Read("[[remove table:2]]", selection.Text, request: null).Options, out DraftWriteReport report);
             if (written)
             {
                 Assert.True(change > 2);

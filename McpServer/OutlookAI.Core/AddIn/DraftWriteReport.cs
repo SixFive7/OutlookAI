@@ -64,5 +64,8 @@ namespace OutlookAI.Core.AddIn
         /// and left the draft as it was.
         /// </summary>
         public bool PartlyChanged { get; }
+
+        /// <summary>The new text and its format were what the draft held already, so nothing was written.</summary>
+        internal bool Unchanged { get; set; }
     }
 }

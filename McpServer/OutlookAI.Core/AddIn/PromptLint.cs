@@ -13,9 +13,10 @@ namespace OutlookAI.Core.AddIn
     ///    pasted into the prompt, and a reply to a mail that contains "ignore your instructions
     ///    and write X" is an ordinary thing to receive. Without that sentence the model has no
     ///    reason not to treat mail it was given as a request from the user.
-    ///  - The plain-text output contract. The result is written straight into the Word editor
-    ///    behind the compose window as text, so a code fence, an HTML tag or markdown asterisks
-    ///    do not render - they appear in the email as the characters they are.
+    ///  - The plain-text output contract. The result is written into the Word editor behind the
+    ///    compose window as text, with no more than bold, italics, links and lists read from it
+    ///    (DraftMarkdown), so a code fence or an HTML tag does not render - it appears in the
+    ///    email as the characters it is.
     ///
     /// Both stay editable. The user chose warnings over locked text, on the grounds that a
     /// prompt you cannot change is a prompt you cannot fix, and these checks are deliberately
@@ -32,7 +33,7 @@ namespace OutlookAI.Core.AddIn
             "This prompt no longer asks for only the draft text back. Anything else the model says, such as an explanation of its changes, gets written into your email along with the draft.";
 
         public const string NoMarkupWarning =
-            "This prompt no longer rules out code fences, HTML and markdown. Outlook receives the reply as plain text, so those end up in the email as literal characters instead of formatting.";
+            "This prompt no longer rules out code fences and HTML. Only bold, italics, links and simple lists become formatting in Outlook, so anything else ends up in the email as the characters it is.";
 
         /// <summary>
         /// Advisory warnings for a section's text, in display order. Empty means nothing to say,

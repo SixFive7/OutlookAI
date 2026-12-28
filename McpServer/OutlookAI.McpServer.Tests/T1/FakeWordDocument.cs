@@ -27,11 +27,16 @@ public sealed class FakeWordDocument
     private readonly List<WordRange> _ranges = new();
 
     /// <summary>
-    /// One document position: what Range.Text shows for it, the table, the inline shape and the equation it is in, and the
-    /// shape's size in points.
+    /// One document position: what Range.Text shows for it; the table, the inline shape and the equation it is in, and the
+    /// shape's size in points; what it shows when field codes are asked for; its format; and, for a paragraph mark, the
+    /// paragraph's place in a list and whether it is centred.
     /// </summary>
     private readonly record struct Mark(
-        string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0);
+        string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0,
+        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false)
+    {
+        public bool EndsAParagraph => Shows.StartsWith('\r');
+    }
 
     private sealed record State(IReadOnlyList<Mark> Marks, IReadOnlyDictionary<string, (int Start, int End)> Bookmarks);
 
@@ -60,6 +65,50 @@ public sealed class FakeWordDocument
         string.Concat(_now.Marks.Select(m => (m.Table > 0 ? "t" : string.Empty) + (m.Shape > 0 ? "s" : string.Empty) + m.Shows))
         + " " + string.Join(" ", _now.Bookmarks.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Key + b.Value));
 
+    /// <summary>
+    /// The text with its format, a paragraph a line: <c>&lt;b&gt;</c>, <c>&lt;i&gt;</c>, a link as <c>[text|address]</c>, and
+    /// <c>o1</c> or <c>n1</c> before an item of a list, with its level, and <c>c</c> before a centred paragraph.
+    /// </summary>
+    public string Formatted
+    {
+        get
+        {
+            StringBuilder text = new();
+            string paragraph = string.Empty;
+            string code = string.Empty;
+            Mark last = new(string.Empty);
+            foreach (Mark mark in _now.Marks)
+            {
+                foreach ((bool now, bool before, string tag) in new[] { (mark.Bold, last.Bold, "b>"), (mark.Italic, last.Italic, "i>") })
+                {
+                    paragraph += now == before || mark.Code != null ? string.Empty : now ? "<" + tag : "</" + tag;
+                }
+
+                code += mark.Code;
+                paragraph += mark.Code == "\u0013" ? "[" : mark.EndsAParagraph ? string.Empty : mark.Shows;
+                if (mark.Code == "\u0015")
+                {
+                    paragraph += "|" + code.Split('"')[1] + "]";
+                    code = string.Empty;
+                }
+
+                if (mark.EndsAParagraph)
+                {
+                    _ = text.Append(mark.Centred ? "c " : string.Empty).Append(mark.List == BulletList ? "o" + mark.Level + " " : mark.List == NumberList ? "n" + mark.Level + " " : string.Empty)
+                        .Append(paragraph).Append(mark.Table > 0 ? ';' : '\n');
+                    paragraph = string.Empty;
+                }
+
+                last = mark.Code != null ? last : mark;
+            }
+
+            return text.ToString();
+        }
+    }
+
+    private const int BulletList = 2;
+    private const int NumberList = 3;
+
     public void CountFrom() => _changes = 0;
 
     // ------------------------------------------------------------------ building one
@@ -67,8 +116,10 @@ public sealed class FakeWordDocument
     /// <summary>
     /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
     /// Word says, <c>{F}</c> a paragraph with a floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart,
-    /// <c>{E x=1}</c> an equation, <c>{T a;b/c;d}</c> a table, in which <c>^</c> is a picture. A signature and a quoted mail
-    /// follow when given, each with its bookmark. Word's last paragraph mark is added.
+    /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
+    /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, and
+    /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
+    /// centres it. A signature and a quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added.
     /// </summary>
     public static FakeWordDocument Draft(string draft, string? signature = null, string? quote = null)
     {
@@ -91,10 +142,23 @@ public sealed class FakeWordDocument
         return document;
     }
 
+    /// <summary>The start of a link's field: a mark, its code, one position a character, and a mark.</summary>
+    private static IEnumerable<Mark> LinkTo(string address)
+    {
+        foreach (char c in "\u0013 HYPERLINK \"" + address + "\" \u0014")
+        {
+            yield return new Mark(string.Empty, Code: c.ToString());
+        }
+    }
+
     private void Append(List<Mark> marks, string text)
     {
+        Mark item = new(string.Empty);
         foreach (Match part in Regex.Matches(
-            text, @"\{T (?<rows>[^}]*)\}|\{P (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOC])\}|(?<c>.)", RegexOptions.Singleline))
+            text,
+            @"\{T (?<rows>[^}]*)\}|\{P (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOCH])\}|\{(?<how>[BI]) (?<words>[^}]*)\}"
+                + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<c>.)",
+            RegexOptions.Singleline))
         {
             if (part.Groups["rows"].Success)
             {
@@ -110,12 +174,32 @@ public sealed class FakeWordDocument
                 int equation = ++_tables;
                 marks.AddRange(part.Groups["e"].Value.Select(c => new Mark(c.ToString(), Equation: equation)));
             }
+            else if (part.Groups["how"].Success)
+            {
+                marks.AddRange(part.Groups["words"].Value.Select(c =>
+                    new Mark(c.ToString(), Bold: part.Groups["how"].Value == "B", Italic: part.Groups["how"].Value == "I")));
+            }
+            else if (part.Groups["to"].Success)
+            {
+                marks.AddRange(LinkTo(part.Groups["to"].Value));
+                marks.AddRange(Marks(part.Groups["link"].Value));
+                marks.Add(new Mark(string.Empty, Code: "\u0015"));
+            }
+            else if (part.Groups["list"].Success)
+            {
+                item = new Mark(string.Empty, List: part.Groups["list"].Value == "o" ? BulletList : NumberList, Level: part.Groups["level"].Value[0] - '0');
+            }
+            else if (part.Groups["centred"].Success)
+            {
+                item = new Mark(string.Empty, Centred: true);
+            }
             else if (part.Groups["kind"].Success)
             {
                 switch (part.Groups["kind"].Value)
                 {
                     case "P": marks.Add(new Mark("/", Shape: 3)); break;
                     case "C": marks.Add(new Mark("/", Shape: 12)); break;
+                    case "H": marks.Add(new Mark(string.Empty)); break;
                     case "F": marks.Add(new Mark(string.Empty, Floating: true)); break;
                     default:
                         // The field's marks and code, which the text does not show, and the object in its result.
@@ -127,7 +211,9 @@ public sealed class FakeWordDocument
             }
             else
             {
-                marks.Add(new Mark(part.Value == "|" ? "\r" : part.Value));
+                bool ends = part.Value == "|";
+                marks.Add(ends ? new Mark("\r", List: item.List, Level: item.Level, Centred: item.Centred) : new Mark(part.Value));
+                item = ends ? new Mark(string.Empty) : item;
             }
         }
     }
@@ -161,6 +247,8 @@ public sealed class FakeWordDocument
 
     /// <summary>Anchors a floating drawing at a position, without a character of its own there.</summary>
     public void Float(int at) => Change(now => now with { Marks = now.Marks.Select((m, i) => i == at ? m with { Floating = true } : m).ToList() });
+
+    public WordHyperlinks Hyperlinks => new(this);
 
     /// <summary>What a person selected, and Word's kind and story of it: 2 and 1 are text in the mail itself.</summary>
     public void Select(int start, int end, int type = 2, int story = 1) => _selected = (start, end, type, story);
@@ -263,6 +351,43 @@ public sealed class FakeWordDocument
         {
             range.Move(Shift(range.Start), Shift(range.End));
         }
+    }
+
+    /// <summary>
+    /// New text in the format Word gives it: that of what it takes the place of, or of the character before it; and a new
+    /// paragraph is what the one it came into is.
+    /// </summary>
+    private IReadOnlyList<Mark> Marks(string text, int start, int end)
+    {
+        Mark format = end > start || start == 0 || _now.Marks[start - 1].EndsAParagraph ? _now.Marks[start] : _now.Marks[start - 1];
+        Mark paragraph = _now.Marks.Skip(end).First(m => m.EndsAParagraph);
+        return Marks(text).Select(m => m.EndsAParagraph
+            ? m with { List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred }
+            : m with { Bold = format.Bold, Italic = format.Italic }).ToList();
+    }
+
+    private void Set(int start, int end, Func<Mark, Mark> to, IReadOnlyList<int>? only = null) => Change(now => now with
+    {
+        Marks = now.Marks.Select((m, i) => i >= start && i < end && only?.Contains(i) != false ? to(m) : m).ToList(),
+    });
+
+    /// <summary>The marks of the paragraphs [start, end) touches, as positions.</summary>
+    private IReadOnlyList<int> ParagraphMarks(int start, int end)
+    {
+        List<int> marks = new();
+        for (int i = start; i < _now.Marks.Count; i++)
+        {
+            if (_now.Marks[i].EndsAParagraph)
+            {
+                marks.Add(i);
+                if (i >= end - 1)
+                {
+                    break;
+                }
+            }
+        }
+
+        return marks;
     }
 
     /// <summary>A line feed is a paragraph to Word as well.</summary>
@@ -382,14 +507,37 @@ public sealed class FakeWordDocument
 
         public string Text
         {
-            get => string.Concat(_document._now.Marks.Skip(Start).Take(End - Start).Select(m => m.Shows));
+            get => string.Concat(_document._now.Marks.Skip(Start).Take(End - Start)
+                .Select(m => TextRetrievalMode.IncludeFieldCodes ? m.Code ?? m.Shows : m.Shows));
             set
             {
-                IReadOnlyList<Mark> marks = Marks(value);
+                IReadOnlyList<Mark> marks = _document.Marks(value, Start, End);
                 _document.Replace(Start, End, marks);
                 End = Start + marks.Count;
             }
         }
+
+        public WordTextRetrieval TextRetrievalMode { get; } = new();
+
+        public int Bold
+        {
+            get => Toggle(m => m.Bold);
+            set => _document.Set(Start, End, m => m with { Bold = value != 0 });
+        }
+
+        public int Italic
+        {
+            get => Toggle(m => m.Italic);
+            set => _document.Set(Start, End, m => m with { Italic = value != 0 });
+        }
+
+        private int Toggle(Func<Mark, bool> of)
+        {
+            List<bool> all = _document._now.Marks.Skip(Start).Take(End - Start).Select(of).Distinct().ToList();
+            return all.Count > 1 ? 9999999 : all.Count == 1 && all[0] ? -1 : 0;
+        }
+
+        public WordListFormat ListFormat => new(_document, Start, End);
 
         public string WordOpenXML
         {
@@ -503,6 +651,79 @@ public sealed class FakeWordDocument
         }
 
         private static string Plain(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", string.Empty)).Trim('\r', '\n');
+    }
+
+    public sealed class WordTextRetrieval
+    {
+        public bool IncludeFieldCodes { get; set; }
+
+        public bool IncludeHiddenText { get; set; }
+    }
+
+    public sealed class WordListFormat
+    {
+        private readonly FakeWordDocument _document;
+        private readonly IReadOnlyList<int> _marks;
+
+        internal WordListFormat(FakeWordDocument document, int start, int end) =>
+            (_document, _marks) = (document, document.ParagraphMarks(start, end));
+
+        private Mark First => _document._now.Marks[_marks[0]];
+
+        public int ListType => _marks.Select(m => _document._now.Marks[m].List).Distinct().Count() > 1 ? 5 : First.List;
+
+        public int ListLevelNumber => First.Level;
+
+        /// <summary>Which item of its list it is, counted over deeper items and up to a paragraph that is none.</summary>
+        public int ListValue
+        {
+            get
+            {
+                List<Mark> before = _document._now.Marks.Take(_marks[0] + 1).Where(m => m.EndsAParagraph).Reverse()
+                    .TakeWhile(m => m.List != 0 && m.Level >= First.Level).ToList();
+                return before.TakeWhile(m => m.Level > First.Level || m.List == First.List).Count(m => m.Level == First.Level);
+            }
+        }
+
+        public void ApplyBulletDefault(int behavior) => Apply(BulletList);
+
+        public void ApplyNumberDefault(int behavior) => Apply(NumberList);
+
+        public void RemoveNumbers() => Each(m => m with { List = 0, Level = 0 });
+
+        public void ListIndent() => Each(m => m with { Level = m.Level + 1 });
+
+        public void ListOutdent() => Each(m => m with { Level = Math.Max(1, m.Level - 1) });
+
+        /// <summary>Asked for the kind it has, Word takes the list away.</summary>
+        private void Apply(int list)
+        {
+            if (ListType == list)
+            {
+                RemoveNumbers();
+            }
+            else
+            {
+                Each(m => m with { List = list, Level = Math.Max(1, m.Level) });
+            }
+        }
+
+        private void Each(Func<Mark, Mark> to) => _document.Set(0, _document._now.Marks.Count, to, _marks);
+    }
+
+    public sealed class WordHyperlinks
+    {
+        private readonly FakeWordDocument _document;
+
+        internal WordHyperlinks(FakeWordDocument document) => _document = document;
+
+        public object Add(object range, string address)
+        {
+            WordRange at = (WordRange)range;
+            _document.Replace(at.Start, at.End, LinkTo(address)
+                .Concat(_document._now.Marks.Skip(at.Start).Take(at.End - at.Start)).Append(new Mark(string.Empty, Code: "\u0015")).ToList());
+            return new object();
+        }
     }
 
     public sealed class WordShape

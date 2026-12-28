@@ -1,0 +1,254 @@
+using OutlookAI.Core.AddIn;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// What becomes of a draft's format when the pane's AI edits it (<see cref="DraftEdit"/>, <see cref="DraftRegion"/>, on a
+/// <see cref="FakeWordDocument"/>): the AI reads bold, italics, links and lists, its answer brings them in as Word's own, and
+/// what it did not change is not written.
+/// </summary>
+public sealed class DraftEditTests
+{
+    private const string Listed = "{B Dear} all,|{o1}one|{o2}{I two} more|{o1}three|Then {L https://example.com/x our page}.|{n1}first|{n1}second|Bye|";
+
+    private const string ListedAsRead =
+        "**Dear** all,\n- one\n    - *two* more\n- three\nThen [our page](https://example.com/x).\n1. first\n2. second\nBye";
+
+    private static string After(string draft, string answer, string? signature = "Name|", string? quote = null)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, signature, quote);
+        string before = document.Everything;
+
+        (bool inserted, string? error) = Write(document, answer);
+
+        Assert.True(inserted, error);
+        string after = document.Formatted;
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+        return after;
+    }
+
+    private static (bool Inserted, string? Error) Write(FakeWordDocument document, string answer) => ComposeDocument.WriteDraftText(
+        document, answer, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+
+    [Fact]
+    public void TheAI_ReadsTheFormatOfADraft()
+    {
+        Assert.Equal(ListedAsRead, ComposeDocument.ReadDraftText(FakeWordDocument.Draft(Listed, "Name|")));
+        Assert.Equal(
+            "Look: **a [[picture:1]] b**\n[[table:2 holding: c]]\n- d",
+            ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Look: {B a }{P}{B  b}|{T c}{o1}d||", "Name|")));
+    }
+
+    [Theory]
+    [InlineData("Dear all,|{B Rent}: 100|Bye|", "Dear all,\n**Rent**: 200\nBye", "Dear all,\n<b>Rent</b>: 200\nBye\nName\n\n")]
+    [InlineData("Dear all,|Bye|", "Dear **all**,\n*Thanks*\nBye", "Dear <b>all</b>,\n<i>Thanks</i>\nBye\nName\n\n")]
+    [InlineData("{B Dear all}|Bye|", "Dear all\nBye", "Dear all\nBye\nName\n\n")]
+    [InlineData("We need|Bye|", "We need\n- milk\n- eggs\n    - six\nBye", "We need\no1 milk\no1 eggs\no2 six\nBye\nName\n\n")]
+    [InlineData("{o1}milk|{o1}eggs|Bye|", "- milk\n- **two** eggs\n- salt\nBye", "o1 milk\no1 <b>two</b> eggs\no1 salt\nBye\nName\n\n")]
+    [InlineData("{o1}milk|{o1}eggs|{o1}salt|Bye|", "- milk\n- salt\nBye", "o1 milk\no1 salt\nBye\nName\n\n")]
+    [InlineData("{o1}milk|{o1}eggs|Bye|", "Milk and eggs.\nBye", "Milk and eggs.\nBye\nName\n\n")]
+    [InlineData("{o1}milk|{o1}eggs|", "1. milk\n2. eggs", "n1 milk\nn1 eggs\nName\n\n")]
+    [InlineData("{n1}a|{n1}c|Bye|", "1. a\n2. b\n3. c\nBye", "n1 a\nn1 b\nn1 c\nBye\nName\n\n")]
+    [InlineData("{o1}only one|Bye|", "- only this one\nBye", "o1 only this one\nBye\nName\n\n")]
+    [InlineData("- typed|- too|", "- typed\n- by hand\n- too", "- typed\n- by hand\n- too\nName\n\n")]
+    [InlineData("Milk, eggs|- Anna|", "- milk\n- eggs\n\\- Anna", "o1 milk\no1 eggs\n- Anna\nName\n\n")]
+    [InlineData("{o1}Budget|{o1}Planning|15. August suits me.|", "- Budget\n- Planning\n15. August suits me well.", "o1 Budget\no1 Planning\n15. August suits me well.\nName\n\n")]
+    [InlineData("{o1}Budget|1. First|so|2. Second|", "- Budget\n1. First then\nso\n2. Second then", "o1 Budget\n1. First then\nso\n2. Second then\nName\n\n")]
+    [InlineData("{o1}Budget|Bye|- Anna|", "- Budget\nBye\n- Anna B.", "o1 Budget\nBye\n- Anna B.\nName\n\n")]
+    [InlineData("{o1}Budget|Bye|", "- Budget\n15. August suits me.\nBye", "o1 Budget\n15. August suits me.\nBye\nName\n\n")]
+    [InlineData("{n1}a|{n1}b|Bye|", "1. a\n2. b\n3. c\nBye", "n1 a\nn1 b\nn1 c\nBye\nName\n\n")]
+    [InlineData("{o1}{P} b|", "[[picture:1]] b", "/ b\nName\n\n")]
+    [InlineData("See {L https://example.com/x our page}.|", "Please see [our page](https://example.com/x).", "Please see [our page|https://example.com/x].\nName\n\n")]
+    [InlineData("See {L https://example.com/x our page}.|", "See [the page](https://example.com/x).", "See [the page|https://example.com/x].\nName\n\n")]
+    [InlineData("See {L https://example.com/x our page}.|", "See our page.", "See our page.\nName\n\n")]
+    [InlineData("See our page.|", "See **[our page](https://example.com/x)**.", "See [<b>our page|https://example.com/x]</b>.\nName\n\n")]
+    [InlineData("A {P} b|", "**A** [[picture:1]] c", "<b>A</b> / c\nName\n\n")]
+    [InlineData("{o1}{P} b|{o1}c|", "- [[picture:1]] b\n- d", "o1 / b\no1 d\nName\n\n")]
+    [InlineData("100\u00A0euro, {B now}|\u00A0|Bye|", "100 euro, **soon**\n\nBye", "100\u00A0euro, <b>soon</b>\n\u00A0\nBye\nName\n\n")]
+    [InlineData("5*3 = 15|", "5*3 = 15, and *that* is it", "5*3 = 15, and <i>that</i> is it\nName\n\n")]
+    public void WhatTheAnswerSays_BecomesOutlooksOwnFormat(string draft, string answer, string expected) =>
+        Assert.Equal(expected, After(draft, answer));
+
+    /// <summary>A line that goes or comes leaves its neighbours their paragraph, and a field stays when none of its words changed.</summary>
+    [Theory]
+    [InlineData("Dear all,|{c}CONFIDENTIAL|", "Dear all,", "Dear all,\nName\n\n")]
+    [InlineData("Dear all,|{c}CONFIDENTIAL|{c}Bye|", "Dear all,\nBye", "Dear all,\nc Bye\nName\n\n")]
+    [InlineData("Dear all,|{c}CONFIDENTIAL|", "Dear all,\nSee below.\nCONFIDENTIAL", "Dear all,\nSee below.\nc CONFIDENTIAL\nName\n\n")]
+    [InlineData("{c}one two three|four five six|", "one two 3\nfour 5 six", "c one two 3\nfour 5 six\nName\n\n")]
+    [InlineData("one two three|{c}four five six|", "four 5 six", "c four 5 six\nName\n\n")]
+    [InlineData("See {L file:///S:/plan.docx the plan} of Monday|", "See the plan of Friday", "See [the plan|file:///S:/plan.docx] of Friday\nName\n\n")]
+    [InlineData("See {L file:///S:/plan.docx the old plan now} of Monday|", "See the new plan then of Friday", "See the new plan then of Friday\nName\n\n")]
+    [InlineData("See {L https://example.com/x our page }now|", "See [the page](https://example.com/x) now", "See [the page|https://example.com/x] now\nName\n\n")]
+    [InlineData("{o1}Milk\vsemi-skimmed|Thanks|", "- Milk\nThanks", "o1 Milk\nThanks\nName\n\n")]
+    [InlineData("{o1}Milk\vsemi-skimmed|Thanks|", "- Milk\nor soy\nsemi-skimmed\nThanks", "o1 Milk\vor soy\vsemi-skimmed\nThanks\nName\n\n")]
+    [InlineData("\U0001F389 yes|", "\U0001F38A\U0001F389 yes", "\U0001F38A\U0001F389 yes\nName\n\n")]
+    public void WhatTheAnswerLeft_KeepsItsParagraphAndItsFields(string draft, string answer, string expected) =>
+        Assert.Equal(expected, After(draft, answer));
+
+    [Fact]
+    public void AnEditThatFailsAnywhere_IsTakenBack_AlsoWhenItChangedOnlyTheFormat()
+    {
+        const string Answer = "**one**\n*two*\n- three\n[four](https://example.com)";
+        for (int change = 1; change < 20; change++)
+        {
+            FakeWordDocument document = FakeWordDocument.Draft("one|two|three|four|", "Name|");
+            string before = document.Formatted;
+            document.FailChange = change;
+
+            (bool inserted, _) = ComposeDocument.WriteDraftText(
+                document, Answer, DraftTextLayout.Paragraphs, true, DraftAnswer.Read(Answer, null, Answer).Options, out DraftWriteReport report);
+            if (inserted)
+            {
+                Assert.True(change > 5);
+                return;
+            }
+
+            Assert.False(report.PartlyChanged);
+            Assert.Equal(before, document.Formatted);
+        }
+
+        Assert.Fail("the edit never went through");
+    }
+
+    [Fact]
+    public void AnAnswerThatIsTheDraft_IsSaidToBe()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
+        DraftWriteOptions options = DraftAnswer.Read(ListedAsRead, null, null).Options;
+
+        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead, DraftTextLayout.Paragraphs, true, options, out DraftWriteReport report).Inserted);
+        Assert.Equal("The AI left the text as it was.", DraftAnswer.Done(report));
+        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead + "!", DraftTextLayout.Paragraphs, true, options, out report).Inserted);
+        Assert.Equal("Done!", DraftAnswer.Done(report));
+    }
+
+    [Theory]
+    [InlineData("|Dear all,||Bye|||", "Hello all,\n\nBye", "\nHello all,\n\nBye\n\n\nName\n\n")]
+    [InlineData("||", "Hello\n- a\n- b", "Hello\no1 a\no1 b\n\nName\n\n")]
+    [InlineData("", "Hello\nBye", "Hello\nBye\nName\n\n")]
+    [InlineData("{T a}", "Above\n[[table:1]]\nBelow", "Above\na;;Below\nName\n\n")]
+    [InlineData("||{T a}|", "**Above**\n[[table:1]]\nBelow", "\n<b>Above</b>\na;;Below\nName\n\n")]
+    [InlineData("||{T a}Old|", "[[table:1]]\nNew", "\n\na;;New\nName\n\n")]
+    [InlineData("Old", "New", "New\nName\n\n")]
+    public void TheEmptyLinesAroundTheText_StayAsTheyWere(string draft, string answer, string expected) => Assert.Equal(expected, After(draft, answer));
+
+    [Fact]
+    public void WithoutASignature_TheTextEndsWhereItDid()
+    {
+        Assert.Equal("New\n", After("Old", "New", signature: null));
+        Assert.Equal("New\n\n\n", After("Old||", "New", signature: null));
+        Assert.Equal("New\n\nFrom: x\n\n", After("||", "New", signature: null, quote: "From: x|"));
+    }
+
+    /// <summary>Only the changes the write itself needs: the signature's marker goes and comes back.</summary>
+    [Fact]
+    public void ALineTheAnswerRepeats_IsNotWritten_AndOfAChangedOneOnlyTheNewWordsAre()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
+        string before = document.Everything;
+
+        Assert.True(Write(document, ListedAsRead).Inserted);
+
+        Assert.Equal(2, document.Changes);
+        Assert.Equal(before, document.Everything);
+
+        document.CountFrom();
+        Assert.True(Write(document, ListedAsRead.Replace("*two* more", "*two* less", StringComparison.Ordinal)).Inserted);
+        Assert.Equal(3, document.Changes);
+        Assert.Contains("o2 <i>two</i> less\n", document.Formatted, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whatever the draft was, what the AI answered is what it would read next; but a single item in a draft without lists is
+    /// text, and is shown with the backslash that says so.
+    /// </summary>
+    [Fact]
+    public void AnyAnswerInAnyDraft_ReadsBackAsItself()
+    {
+        string[] drafts =
+        {
+            Listed, "", "|", "Plain|", "Two|lines|", "||Text||{B Bold}||", "{B Dear} all,|{I Bye}|", "{o1}one|{o1}two|", "{o2}deep|{o1}out|",
+            "{n1}a|{n2}b|{n2}c|{n1}d|", "{o1}a|text|{n1}b|", "{L https://example.com/x page}|", "x{L mailto:a@example.com mail us}, {B now}|",
+            "one two three four five|six seven|", "five four three two one|", "Then our page.|first|second|",
+        };
+        foreach (string draft in drafts)
+        {
+            // An answer's own list starts at the outside, however far in it is written.
+            foreach (string wanted in drafts.Where(d => !d.StartsWith("{o2}", StringComparison.Ordinal) || d == draft))
+            {
+                string answer = ComposeDocument.ReadDraftText(FakeWordDocument.Draft(wanted, "Name|"));
+                FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
+
+                (bool inserted, string? error) = Write(document, answer);
+
+                string how = "\"" + answer + "\" in \"" + draft + "\"";
+                Assert.True(inserted, how + ": " + error);
+                string read = ComposeDocument.ReadDraftText(document);
+                Assert.True(answer == read.Replace("\\-", "-", StringComparison.Ordinal).Replace("\\.", ".", StringComparison.Ordinal), how + " became \"" + read + "\"");
+                Assert.EndsWith("Name\n\n", document.Formatted, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public void AnAnswerToASelection_KeepsTheRestOfItsLine_AndTheListItIsIn()
+    {
+        // "Dear all,|" 0-9, "one two|" 10-17.
+        FakeWordDocument document = FakeWordDocument.Draft("{B Dear all,}|{o1}one two|{o1}three|", "Name|");
+        document.Select(14, 17);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.Equal("two", selection.Text);
+            Assert.True(selection.Replace(document, "**2**\nand", DraftWriteOptions.KeepEverything, out _).Written);
+        }
+
+        Assert.Equal("<b>Dear all,</b>\no1 one <b>2</b>\no1 and\no1 three\nName\n\n", document.Formatted);
+
+        document.Select(10, 26);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.Equal("- one **2**\n- and\n- three", selection.Text);
+            Assert.True(selection.Replace(document, "All of it", DraftWriteOptions.KeepEverything, out _).Written);
+        }
+
+        Assert.Equal("<b>Dear all,</b>\nAll of it\nName\n\n", document.Formatted);
+    }
+
+    /// <summary>What stands beside the selection on its line keeps its place in a list, or stays out of one.</summary>
+    [Theory]
+    [InlineData("We need milk and eggs|", 8, 21, "milk and eggs", "- milk\n- eggs", "We need \no1 milk\no1 eggs\nName\n\n")]
+    [InlineData("{o1}one two|", 0, 3, "one", "first", "o1 first two\nName\n\n")]
+    [InlineData("{o1}one two|", 4, 7, "two", "second", "o1 one second\nName\n\n")]
+    [InlineData("{o1}one two|", 0, 7, "- one two", "one, two", "one, two\nName\n\n")]
+    public void ASelectedPartOfALine_LeavesTheRestAsItIs(string draft, int start, int end, string read, string answer, string expected)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
+        document.Select(start, end);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+
+        Assert.Equal(read, selection.Text);
+        Assert.True(selection.Replace(document, answer, DraftWriteOptions.KeepEverything, out _).Written);
+        Assert.Equal(expected, document.Formatted);
+    }
+
+    [Fact]
+    public void WhereTextAndPositionsDoNotRunTogether_WhatTheAnswerRepeats_StaysAsTyped()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("*Mind* the date{H}|+ a|+ b|", "Name|");
+
+        Assert.True(Write(document, "*Mind* the date\n+ a\n+ c").Inserted);
+        Assert.Equal("*Mind* the date\n+ a\n+ c\nName\n\n", document.Formatted);
+    }
+
+    [Fact]
+    public void WhereTextAndPositionsDoNotRunTogether_TheDraftIsReadAndWrittenAsText()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Dear all,{H}|{B Bye}|", "Name|");
+
+        Assert.Equal("Dear all,\rBye", ComposeDocument.ReadDraftText(document));
+        Assert.True(Write(document, "Dear **all**, see [us](https://example.com)\n- a\n- b").Inserted);
+        Assert.Equal("Dear all, see us (https://example.com)\n- a\n- b\nName\n\n", document.Formatted);
+    }
+}

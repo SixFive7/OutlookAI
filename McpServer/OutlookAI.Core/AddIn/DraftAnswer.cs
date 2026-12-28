@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The task pane's agreement with the AI about what text cannot hold: how its request explains the markers in a draft,
-    /// and what an answer asks for with them. Nothing goes by accident: a marker the answer leaves out stays in the draft,
-    /// and one goes only when the answer says so in so many words.
+    /// The task pane's agreement with the AI about what text cannot hold: how its request explains the format
+    /// (<see cref="DraftMarkdown"/>) and the markers in a draft, and what an answer asks for with them. Nothing goes by
+    /// accident: a marker the answer leaves out stays in the draft, and one goes only when the answer says so in so many words.
     /// </summary>
     public sealed class DraftAnswer
     {
@@ -18,6 +18,9 @@ namespace OutlookAI.Core.AddIn
 
         private static readonly Regex AloneOnItsLine = new Regex(
             @"(?m)^[ \t]*" + Removal + @"[ \t]*(\r?\n|\z)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
+
+        private static readonly Regex Link = new Regex(
+            DraftMarkdown.LinkEnd, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
         private readonly IReadOnlyList<string> _asRead;
 
@@ -42,11 +45,15 @@ namespace OutlookAI.Core.AddIn
         public DraftWriteOptions Options => new DraftWriteOptions(Remove, Array.Empty<string>(), _asRead);
 
         /// <summary>
-        /// Reads an answer to a request that carried <paramref name="sent"/>: the draft, or the part of it that was selected.
+        /// Reads an answer to a request that carried <paramref name="sent"/>: the draft, or the part of it that was selected. A
+        /// link to an address that is neither there nor in what the person asked for (<paramref name="request"/>) gets its
+        /// address in the text: the quoted mail can have talked the AI into it, and behind other words nobody would see it.
         /// </summary>
-        public static DraftAnswer Read(string? answer, string? sent)
+        public static DraftAnswer Read(string? answer, string? sent, string? request)
         {
-            string text = answer ?? string.Empty;
+            string known = sent + "\n" + request;
+            string text = Link.Replace(answer ?? string.Empty, m =>
+                Names(known, m.Groups["to"].Value) ? m.Value : m.Value + " (" + m.Groups["to"].Value + ")");
             List<string> remove = Removal.Matches(text).Cast<Match>().Select(m => m.Groups["name"].Value.ToLowerInvariant()).Distinct().ToList();
             return new DraftAnswer(
                 remove.Count == 0 ? text : Removal.Replace(AloneOnItsLine.Replace(text, string.Empty), string.Empty), remove,
@@ -54,14 +61,37 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// What a request says about the markers in the draft it carries; empty when <paramref name="draftText"/> has none.
-        /// With <paramref name="selectedText"/> the answer is for that part of the draft alone.
+        /// Whether <paramref name="text"/> has the address, as a whole and not as a part of a longer one. A person asks for
+        /// www.example.com or anna@example.com; the answer's link has https:// or mailto: before it, or a / behind it.
+        /// </summary>
+        private static bool Names(string text, string address)
+        {
+            string bare = Regex.Replace(address, @"^(?:https?://|mailto:)", string.Empty, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5))
+                .TrimEnd('/');
+            return Regex.IsMatch(
+                text, @"(?<![\w@.%+-])(?<!(?<!/)/)" + Regex.Escape(bare) + @"/?(?![\w@/?#&=%+-]|[.:](?=\w))",
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
+        }
+
+        /// <summary>
+        /// What a request says about the format of the draft it carries and of the answer, and about the markers in it when
+        /// <paramref name="draftText"/> has any. With <paramref name="selectedText"/> the answer is for that part of the draft
+        /// alone.
         /// </summary>
         public static string Rules(string? draftText, string? selectedText = null)
         {
+            string format = string.Join(
+                "\r\n",
+                "Outlook shows this much Markdown as real formatting, in the draft above and in your answer: **bold**, *italic*, "
+                + "[text](https://address), and lines that start with \"- \" or \"1. \" for a list, with four spaces in front for each "
+                + "level further in. A backslash before such a mark means it is an ordinary character:",
+                "- Repeat each line you do not change exactly, marks included: only what differs is written into the draft, and the rest "
+                + "keeps its font, colors and layout.",
+                "- Use formatting where the draft or the request calls for it, not for decoration.",
+                "- No headings, tables, quotes, rules or code: those would stand in the mail as characters.");
             if (string.IsNullOrEmpty(draftText) || !ObjectTokens.Any.IsMatch(draftText!))
             {
-                return string.Empty;
+                return format;
             }
 
             const string MayLeaveOut = "What follows the number may be left out.";
@@ -71,7 +101,7 @@ namespace OutlookAI.Core.AddIn
                 ? "- Your answer is for the selected part alone. Repeat each marker that stands in that part once, in its order, at "
                 + "the place your text goes around it, and none of the others. " + MayLeaveOut
                 : "- Your answer is for the selected part alone, and no marker stands in it. Write none.";
-            return string.Join(
+            return format + "\r\n\r\n" + string.Join(
                 "\r\n",
                 "The draft holds things that are not text. Each stands in it as a marker in double square brackets: [[picture:1 320x200]] is "
                 + "a picture and its size in pixels, [[object:2 480x120]] an Office object, [[chart:3 480x300]] a chart, [[drawing:4 90x90]] a "
@@ -104,7 +134,7 @@ namespace OutlookAI.Core.AddIn
                     + "around them.");
             }
 
-            return said.Count == 0 ? Plain : "Done. " + string.Join(" ", said);
+            return said.Count > 0 ? "Done. " + string.Join(" ", said) : report.Unchanged ? NothingNew : Plain;
         }
 
         /// <summary>
@@ -119,5 +149,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         private const string Plain = "Done!";
+
+        private const string NothingNew = "The AI left the text as it was.";
     }
 }

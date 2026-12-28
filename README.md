@@ -72,6 +72,8 @@ Three ways to use natural-language instructions:
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
 - **Edit selection only** — Highlight specific text in the email editor and give an instruction. Only the selected text is modified; everything else stays exactly as-is.
 
+The AI also reads and writes bold, italics, links, and bulleted and numbered lists, as Outlook's own formatting. Only what it changed is written: a line or word it leaves alone keeps its font, color and layout, which the AI does not see. A link it adds to an address that is neither in your draft nor in your request shows that address in the text.
+
 Pictures, tables, charts, equations and Office objects in your draft stay where they are: the AI reads the text of a table, sees where each of the others stands, and writes around them. It can take one out when you ask for that or when it no longer belongs in the mail; the sidebar then says what went. One press of Ctrl+Z takes back everything an edit did.
 
 ### Context Awareness
@@ -114,7 +116,7 @@ Two things worth knowing. If you type an id OutlookAI does not recognise, it say
 
 Nothing is stored until you change something, and only your changes are stored. Anything you have not touched keeps following the shipped default, so improvements to the built-in prompts still reach you; anything you have edited stays exactly as you wrote it. Edits apply to the next action - no Outlook restart - and every open compose window picks them up at once.
 
-The editor will warn you if an edited preamble no longer tells the AI to ignore instructions hidden inside a draft or quoted thread, or no longer demands plain text with no markdown or HTML. Those warnings are advice, not a veto: the first protects you from a malicious email steering the assistant, the second is what keeps code fences and tags out of your mail. You can save anyway.
+The editor will warn you if an edited preamble no longer tells the AI to ignore instructions hidden inside a draft or quoted thread, or no longer demands only the draft text with no code fences or HTML. Those warnings are advice, not a veto: the first protects you from a malicious email steering the assistant, the second is what keeps code fences and tags out of your mail. You can save anyway.
 
 Your prompts and buttons live in `HKCU\Software\OutlookAI\Prompts` and **survive an uninstall**, so reinstalling keeps them.
 
@@ -317,7 +319,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 - **No saved one-off instructions** — Quick buttons hold instructions you reuse (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)), but the free-text instruction box itself keeps no history or templates, so a one-off instruction must be typed each time.
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
 - **No attachment awareness in the sidebar** — The sidebar AI does not see email attachments (agents can read them via the MCP server's `save_attachment`).
-- **No HTML or rich-text formatting control** — The AI returns plain text. Formatting is handled by Outlook's editor.
+- **No full rich-text control** — The AI sets bold, italics, links and lists. Fonts, colors, headings and new tables are yours to add in Outlook's editor.
 - **No Outlook for Mac, Outlook on the web, or new Outlook** — Only classic desktop Outlook (2016, 2019, 2021, 2024) on Windows is supported.
 - **No keyboard shortcuts** — All actions require clicking buttons in the task pane.
 - **No offline mode** — Requires an internet connection and an active Claude subscription.
@@ -470,7 +472,7 @@ This gives the zero-latency benefit of a persistent process with the simplicity 
 - CLI arguments: `-p - --output-format json --max-turns 1`, with ` --model "<value>"` appended only when you have chosen a model in [OutlookAI Settings](#outlook-tuning-and-settings). With no choice stored, no `--model` argument is sent at all and Claude Code resolves the model itself - its own `model` setting, then `ANTHROPIC_MODEL`, then your account default
 - Timeout: 2 minutes per request (overridable via `HKCU\Software\OutlookAI\RequestTimeoutSeconds`)
 - Output: JSON response parsed for the `result` field (with `text` field as fallback for older CLI versions)
-- By default the system prompt instructs Claude to return plain text only — no markdown, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
+- By default the system prompt instructs Claude to return only the draft text — no comments, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
 
 ---
 

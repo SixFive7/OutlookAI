@@ -639,16 +639,12 @@ namespace OutlookAI.Services
             else
             {
                 Fence(sb, draftText);
-
-                // What the markers in it stand for, when it has any. Not one of the editable sections: it is
-                // the format the pane reads the answer by.
-                string rules = DraftAnswer.Rules(draftText, selectedText);
-                if (rules.Length > 0)
-                {
-                    sb.AppendLine();
-                    sb.AppendLine(rules);
-                }
             }
+
+            // How its format is written, and what the markers in it stand for when it has any. Not one of the
+            // editable sections: it is what the pane reads the answer by.
+            sb.AppendLine();
+            sb.AppendLine(DraftAnswer.Rules(draftText, selectedText));
             sb.AppendLine();
 
             // Signature context

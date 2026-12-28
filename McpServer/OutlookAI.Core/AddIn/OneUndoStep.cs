@@ -46,19 +46,26 @@ namespace OutlookAI.Core.AddIn
         /// <see cref="DraftWriteException"/> ends it, is taken back and is the outcome; any other exception, a full disk
         /// for one, is taken back too and thrown on. <paramref name="name"/> is what Word shows behind "Undo".
         /// </summary>
-        public static Outcome Run(object document, string name, Action change)
+        public static Outcome Run(object document, string name, Action change) => Run(document, name, _ => change());
+
+        /// <summary>
+        /// As the other, for a change of format as well: <paramref name="change"/> calls what it is given after each step that
+        /// the document's text does not show, because from the text alone there would then seem to be nothing to take back.
+        /// </summary>
+        public static Outcome Run(object document, string name, Action<Action> change)
         {
+            int formatted = 0;
             // Read before anything is touched: a document that cannot be read is not written into either.
             string before = StateOf(document);
             bool recording = StartRecord(document, name);
             try
             {
-                change();
+                change(() => formatted++);
             }
             catch (Exception ex)
             {
                 EndRecord(document, recording);
-                bool takenBack = TakeBack(document, before);
+                bool takenBack = TakeBack(document, before, recording ? Math.Min(formatted, 1) : formatted);
                 if (ex is DraftWriteException || ComObjects.IsCallFailure(ex))
                 {
                     return new Outcome(
@@ -75,15 +82,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
         /// step on top is then the person's own. When the steps do not lead back there, or Word stops answering on the way,
-        /// they are redone, for the same reason.
+        /// they are redone, for the same reason. <paramref name="atLeast"/> steps are known to be the change's.
         /// </summary>
-        private static bool TakeBack(object document, string before)
+        private static bool TakeBack(object document, string before, int atLeast)
         {
             dynamic doc = document;
             int undone = 0;
             try
             {
-                while (StateOf(document) != before)
+                while (undone < atLeast || StateOf(document) != before)
                 {
                     if (undone >= MostSteps || !(bool)doc.Undo(1))
                     {

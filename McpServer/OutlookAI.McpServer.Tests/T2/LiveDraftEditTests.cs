@@ -162,7 +162,7 @@ public sealed class LiveDraftEditTests
                 (start, _) = OpenDraftDocument.Find(document, "Line one");
                 (_, end) = OpenDraftDocument.Find(document, "Line two");
                 OpenDraftDocument.Select(document, start, end + 1);
-                Replace(document, "Line one\r[[picture:1]]Line two", "First\nSecond\n[[picture:1]] seen");
+                Replace(document, "Line one\n[[picture:1]]Line two", "First\nSecond\n[[picture:1]] seen");
                 Say("two paragraphs and the picture: " + OpenDraftDocument.Whole(document));
                 Check(OpenDraftDocument.Whole(document).Contains("text \"First\\x0DSecond\\x0D/ seen\\x0DItem", StringComparison.Ordinal), "the paragraphs around the picture");
                 Undo(document, before, "the edit around the picture");
@@ -243,7 +243,7 @@ public sealed class LiveDraftEditTests
                     Check(Equations(document) == equation, "the equation is as it was, and the new text is not part of it");
                     UndoTo(document, before, "the edit around the equation");
 
-                    DraftAnswer answer = DraftAnswer.Read("[[remove equation:1]]\nAll new", read);
+                    DraftAnswer answer = DraftAnswer.Read("[[remove equation:1]]\nAll new", read, request: null);
                     (bool written, string? error) = ComposeDocument.WriteDraftText(
                         document, answer.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, answer.Options, out report);
                     Say("the equation named: " + Whole(document));

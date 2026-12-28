@@ -9,11 +9,12 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What one stretch of the draft between two objects is to hold.</summary>
     public sealed class DraftGap
     {
-        internal DraftGap(int start, int end, string text)
+        internal DraftGap(int start, int end, FormattedText content)
         {
             Start = start;
             End = end;
-            Text = text;
+            Content = content;
+            Text = content.ToString();
         }
 
         /// <summary>The stretch's first document position.</summary>
@@ -24,6 +25,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The text it is to hold, paragraph marks (<c>\r</c>) and line breaks (<c>\v</c>) included.</summary>
         public string Text { get; }
+
+        /// <summary>The same with the format it is to have.</summary>
+        internal FormattedText Content { get; }
     }
 
     /// <summary>
@@ -82,18 +86,22 @@ namespace OutlookAI.Core.AddIn
         /// layout has it (<see cref="DraftTextLayout"/>).
         /// </summary>
         public static DraftWritePlan Create(
-            IReadOnlyList<DraftObject> objects, int regionStart, int regionEnd, string text, char lineBreak, string tail)
+            IReadOnlyList<DraftObject> objects, int regionStart, int regionEnd, string text, char lineBreak, string tail) =>
+            Create(objects, regionStart, regionEnd, (FormattedText)(text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n'), lineBreak, tail);
+
+        /// <summary>As the other, for a text whose line breaks are <c>\n</c> and that has its format with it.</summary>
+        internal static DraftWritePlan Create(
+            IReadOnlyList<DraftObject> objects, int regionStart, int regionEnd, FormattedText text, char lineBreak, string tail)
         {
             if (objects.Count > 0 && (objects[0].Start < regionStart || objects[objects.Count - 1].End > regionEnd))
             {
                 throw new ArgumentOutOfRangeException(nameof(regionEnd), "An object reaches out of the region.");
             }
 
-            string body = (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
             List<string> unknown = new List<string>();
             List<Match> tokens = new List<Match>();
             List<int> named = new List<int>();
-            foreach (Match match in ObjectTokens.Any.Matches(body))
+            foreach (Match match in ObjectTokens.Any.Matches(text.ToString()))
             {
                 int index = int.TryParse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
                     ? IndexOf(objects, number, match.Groups["kind"].Value)
@@ -109,14 +117,15 @@ namespace OutlookAI.Core.AddIn
             }
 
             HashSet<int> anchors = LongestRisingRun(named);
-            string[] pieces = Enumerable.Repeat(string.Empty, objects.Count + 1).ToArray();
+            FormattedText[] pieces = Enumerable.Repeat(FormattedText.Empty, objects.Count + 1).ToArray();
             int gap = 0;
             int at = 0;
             for (int i = 0; i < tokens.Count; i++)
             {
-                pieces[gap] += body.Substring(at, tokens[i].Index - at);
+                pieces[gap] += text.Substring(at, tokens[i].Index - at);
                 at = tokens[i].Index + tokens[i].Length;
-                if (named[i] < 0 && (tokens[i].Index == 0 || body[tokens[i].Index - 1] == '\n') && at < body.Length && body[at] == '\n')
+                if (named[i] < 0 && (tokens[i].Index == 0 || text.Chars[tokens[i].Index - 1].Char == '\n')
+                    && at < text.Length && text.Chars[at].Char == '\n')
                 {
                     // It had a line to itself, and the line goes with it.
                     at++;
@@ -128,16 +137,16 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            pieces[gap] += body.Substring(at);
+            pieces[gap] += text.Substring(at);
 
             int textGap = objects.Count > 0 && objects[0].Kind == DraftObjectKind.Table && objects[0].Start == regionStart ? 1 : 0;
             bool lacksRoomAbove = false;
             if (textGap == 1)
             {
-                string above = pieces[0].Trim('\n');
+                FormattedText above = pieces[0].Trim('\n');
                 lacksRoomAbove = above.Length > 0;
                 pieces[1] = above.Length == 0 ? pieces[1] : above + "\n" + pieces[1].TrimStart('\n');
-                pieces[0] = string.Empty;
+                pieces[0] = FormattedText.Empty;
             }
 
             List<DraftGap> gaps = new List<DraftGap>();
@@ -175,11 +184,11 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>One stretch's text with its marks: an object the text did not place gets a paragraph of its own.</summary>
-        private static string Lay(
-            string piece, DraftObject? before, DraftObject? after, bool placed, bool hadText, char lineBreak, string tail)
+        private static FormattedText Lay(
+            FormattedText piece, DraftObject? before, DraftObject? after, bool placed, bool hadText, char lineBreak, string tail)
         {
             // A table ends its own line: the break that follows its token is that end, not an empty line.
-            string text = before?.Kind == DraftObjectKind.Table && piece.StartsWith("\n", StringComparison.Ordinal)
+            FormattedText text = before?.Kind == DraftObjectKind.Table && piece.StartsWith('\n')
                 ? piece.Substring(1)
                 : piece;
             if (after == null)
@@ -197,7 +206,7 @@ namespace OutlookAI.Core.AddIn
             {
                 // Nothing to say here. Two objects stay apart, and a table keeps the paragraph above it.
                 bool needsMark = before != null || (after.Kind == DraftObjectKind.Table && hadText);
-                return needsMark ? "\r" : string.Empty;
+                return needsMark ? "\r" : FormattedText.Empty;
             }
 
             return text.TrimEnd('\n').Replace('\n', lineBreak) + "\r";

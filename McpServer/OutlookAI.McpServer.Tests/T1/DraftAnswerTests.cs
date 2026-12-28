@@ -7,10 +7,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class DraftAnswerTests
 {
     [Fact]
-    public void ARequest_ExplainsTheMarkers_OnlyWhenTheDraftHasOne()
+    public void ARequest_ExplainsTheFormat_AndTheMarkersOnlyWhenTheDraftHasOne()
     {
-        Assert.Empty(DraftAnswer.Rules(null));
-        Assert.Empty(DraftAnswer.Rules("Dear all, see [1] and [[2]]"));
+        Assert.Contains("**bold**, *italic*, [text](https://address)", DraftAnswer.Rules(null), StringComparison.Ordinal);
+        Assert.DoesNotContain("[[", DraftAnswer.Rules("Dear all, see [1] and [[2]]"), StringComparison.Ordinal);
 
         string rules = DraftAnswer.Rules("Dear all,\r[[picture:1]]\rBye");
 
@@ -20,7 +20,7 @@ public sealed class DraftAnswerTests
             Assert.Contains("[[" + word + ":", rules, StringComparison.Ordinal);
         }
 
-        Assert.Equal(new[] { "picture:1" }, DraftAnswer.Read(rules, sent: null).Remove);
+        Assert.Equal(new[] { "picture:1" }, DraftAnswer.Read(rules, sent: null, request: null).Remove);
     }
 
     [Fact]
@@ -59,10 +59,23 @@ public sealed class DraftAnswerTests
     [InlineData(null, "", null)]
     public void AnAnswer_IsItsText_AndWhatItTakesOut(string? answer, string text, string? removed)
     {
-        DraftAnswer read = DraftAnswer.Read(answer, sent: null);
+        DraftAnswer read = DraftAnswer.Read(answer, sent: null, request: null);
 
         Assert.Equal(text, read.Text);
         Assert.Equal(removed == null ? Array.Empty<string>() : new[] { removed }, read.Remove);
+    }
+
+    [Theory]
+    [InlineData("See [the form](https://example.com/f).", "See [the form](https://example.com/f) (https://example.com/f).")]
+    [InlineData("See [the offer](https://example.com/offer) and [us](mailto:us@example.com)", "See [the offer](https://example.com/offer) and [us](mailto:us@example.com)")]
+    [InlineData("See https://example.com/f", "See https://example.com/f")]
+    [InlineData("See [our site](https://www.example.com/) or [Anna](mailto:Anna@example.com)", "See [our site](https://www.example.com/) or [Anna](mailto:Anna@example.com)")]
+    [InlineData("See [it](https://example.com/off)", "See [it](https://example.com/off) (https://example.com/off)")]
+    [InlineData("See [it](https://example.com)", "See [it](https://example.com) (https://example.com)")]
+    public void ALinkNobodyAskedFor_ShowsWhereItGoes(string answer, string text)
+    {
+        Assert.Equal(text, DraftAnswer.Read(
+            answer, sent: "Look at [it](https://example.com/offer)", request: "Link our address, mailto:us@example.com, our site to www.example.com, and my name to anna@example.com.").Text);
     }
 
     [Fact]
@@ -71,7 +84,7 @@ public sealed class DraftAnswerTests
         FakeWordDocument document = FakeWordDocument.Draft("Hello|{P}|{T a;b}|Bye|", "Name|");
         string before = document.Everything;
         DraftAnswer read = DraftAnswer.Read(
-            "New\n[[picture:1]]\n[[remove table:2]]\n[[remove chart:7]]\nEnd", ComposeDocument.ReadDraftText(document));
+            "New\n[[picture:1]]\n[[remove table:2]]\n[[remove chart:7]]\nEnd", ComposeDocument.ReadDraftText(document), request: null);
 
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
             document, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
@@ -93,7 +106,7 @@ public sealed class DraftAnswerTests
 
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
             document, "New", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
-            DraftAnswer.Read("[[remove table:1]]\nNew", sent).Options, out DraftWriteReport report);
+            DraftAnswer.Read("[[remove table:1]]\nNew", sent, request: null).Options, out DraftWriteReport report);
 
         Assert.True(inserted, error);
         Assert.Empty(report.Removed);

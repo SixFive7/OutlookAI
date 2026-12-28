@@ -1158,7 +1158,7 @@ namespace OutlookAI.TaskPane
 
                     return doc =>
                     {
-                        if (!WriteAnswerToDocument(result, doc, draftText, selection, out string done))
+                        if (!WriteAnswerToDocument(result, doc, actionLabel, draftText, selection, out string done))
                             return false;
 
                         _editHistory.Add(new EditTurn
@@ -1300,16 +1300,17 @@ namespace OutlookAI.TaskPane
         /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
         /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
         /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
-        /// says. One step for Ctrl+Z, and a write that fails is taken back. One paragraph a line, as the pane
-        /// has always written; the MCP server writes soft line breaks instead, and which of the two the pane
-        /// should write is measured on a test machine before it changes (Q165 (c)).
+        /// says. Only what differs from the draft is written, and the answer's bold, italics, links and lists become
+        /// Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph a line, as the pane
+        /// has always written; the MCP server writes soft line breaks instead.
         /// </summary>
-        private bool WriteAnswerToDocument(string answer, object doc, string draftText, DraftSelection selection, out string done)
+        private bool WriteAnswerToDocument(
+            string answer, object doc, string request, string draftText, DraftSelection selection, out string done)
         {
             done = null;
             try
             {
-                DraftAnswer read = DraftAnswer.Read(answer, sent: selection?.Text ?? draftText);
+                DraftAnswer read = DraftAnswer.Read(answer, sent: selection?.Text ?? draftText, request);
                 DebugLog("WriteDraft BEFORE", doc);
                 DraftWriteReport report;
                 var written = selection != null

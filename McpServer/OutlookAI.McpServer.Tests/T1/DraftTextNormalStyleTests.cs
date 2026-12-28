@@ -31,7 +31,7 @@ public sealed class DraftTextNormalStyleTests
 
         // Text only - an HTML body keeps the styles Word's converter gave its headings, lists and tables - and only
         // above a signature: with no signature the text already is in the paragraph typed text would be in.
-        int guard = body.LastIndexOf("if (text != null && boundary.Marker == SignatureBookmark)", styled, StringComparison.Ordinal);
+        int guard = body.LastIndexOf("if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)", styled, StringComparison.Ordinal);
         Assert.True(guard > restored, "the Normal style must be given to a text body written above a signature, and only to that");
     }
 

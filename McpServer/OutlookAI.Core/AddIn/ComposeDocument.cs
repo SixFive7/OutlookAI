@@ -17,8 +17,8 @@ namespace OutlookAI.Core.AddIn
         LineBreaks,
 
         /// <summary>
-        /// Every line its own paragraph, and one paragraph mark after the body: what the add-in's task
-        /// pane writes.
+        /// Every line its own paragraph, with the format it has in Markdown (<see cref="DraftMarkdown"/>), and only
+        /// what differs from the draft written (<see cref="DraftEdit"/>): what the add-in's task pane writes.
         /// </summary>
         Paragraphs,
     }
@@ -101,7 +101,18 @@ namespace OutlookAI.Core.AddIn
                 throw new InvalidOperationException(LookRefusal(look.Failure, string.Empty) + ".");
             }
 
-            return ReadWithTokens(document, 0, draftEnd, look.Objects).Trim('\r', '\n');
+            return ReadShown(document, 0, draftEnd, look.Objects);
+        }
+
+        /// <summary>
+        /// <c>[start, end)</c> as the AI reads it, without the line breaks around it: with its format
+        /// (<see cref="DraftMarkdown"/>), and as text alone where Word does not say what stands where.
+        /// </summary>
+        internal static string ReadShown(object document, int start, int end, IReadOnlyList<DraftObject> objects)
+        {
+            DraftEdit.Narrow(document, objects, ref start, ref end, out _);
+            return DraftRegion.Read(document, start, end, objects)?.Markdown.TrimStart('\n')
+                ?? ReadWithTokens(document, start, end, objects).Trim('\r', '\n');
         }
 
         /// <summary>The text of <c>[start, end)</c> with a token for each of <paramref name="objects"/>.</summary>
@@ -642,9 +653,9 @@ namespace OutlookAI.Core.AddIn
                     .Where(o => going.Contains(o.Number)).Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList();
                 DraftWriteReport written = DraftWriteReport.Nothing;
                 failing = boundary;
-                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, formatted =>
                     written = WriteLookedInto(
-                        document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout, options.ReadsTokens));
+                        document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout, options.ReadsTokens, formatted));
                 if (outcome.Error == null)
                 {
                     failing = null;
@@ -739,7 +750,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static DraftWriteReport WriteLookedInto(
             object document, object bookmarks, DraftBoundary boundary, IReadOnlyList<DraftObject> objects, HashSet<int> going,
-            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout, bool readsTokens)
+            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout, bool readsTokens, Action formatted)
         {
             dynamic doc = document;
             dynamic bm = (dynamic)bookmarks;
@@ -785,7 +796,9 @@ namespace OutlookAI.Core.AddIn
             int newStart = 0;
             int newEnd = 0;
             DraftWritePlan? plan = null;
-            if (text != null && staying.Count == 0 && readsTokens && ObjectTokens.Any.IsMatch(text))
+            bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
+            bool unchanged = false;
+            if (text != null && !byLine && staying.Count == 0 && readsTokens && ObjectTokens.Any.IsMatch(text))
             {
                 // What they stand for has gone from the draft since it was read.
                 plan = DraftWritePlan.Create(staying, 0, insertAt, text, '\n', string.Empty);
@@ -796,10 +809,19 @@ namespace OutlookAI.Core.AddIn
             {
                 writtenEnd = insertAt;
             }
+            else if (byLine)
+            {
+                int documentEnd = GetDocumentEnd(document);
+                plan = DraftEdit.Write(
+                    document, 0, insertAt, insertAt, text!, staying, markAtEnd: hasBoundary || boundary.AboveQuote,
+                    hasBoundary ? (from, to) => GiveTheWrittenTextTheNormalStyle(document, to, Array.Empty<DraftObject>()) : (Action<int, int>?)null,
+                    formatted, out unchanged);
+                writtenEnd = insertAt + (GetDocumentEnd(document) - documentEnd);
+            }
             else if (staying.Count > 0)
             {
                 int documentEnd = GetDocumentEnd(document);
-                plan = WriteAroundObjects(document, text, html, layout, insertAt, hasBoundary, ref staying, out newStart, out newEnd);
+                plan = WriteAroundObjects(document, text, html, insertAt, hasBoundary, staying, out newStart, out newEnd);
                 writtenEnd = insertAt + (GetDocumentEnd(document) - documentEnd);
             }
             else if (html != null)
@@ -808,9 +830,7 @@ namespace OutlookAI.Core.AddIn
             }
             else
             {
-                string written = layout == DraftTextLayout.Paragraphs
-                    ? text + "\r\n"
-                    : text!.Replace("\r\n", "\n").Replace('\n', '\v') + (hasBoundary ? "\r\r" : "\r");
+                string written = text!.Replace("\r\n", "\n").Replace('\n', '\v') + (hasBoundary ? "\r\r" : "\r");
                 object? range = null;
                 try
                 {
@@ -865,7 +885,7 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
                 ? DraftObjectScan.Find(document, 0, writtenEnd, selected: false)
                 : staying;
-            if (text != null && boundary.Marker == SignatureBookmark)
+            if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)
             {
                 // Q222 (a): text written above a signature took the signature's first paragraph's format. Only once
                 // the marker is back over the signature, and never failing the write it follows.
@@ -887,7 +907,10 @@ namespace OutlookAI.Core.AddIn
                 shapesRemoved,
                 plan?.OutOfOrder ?? Array.Empty<int>(),
                 plan?.UnknownTokens ?? Array.Empty<string>(),
-                partlyChanged: false);
+                partlyChanged: false)
+            {
+                Unchanged = unchanged && going.Count == 0,
+            };
         }
 
         /// <summary>
@@ -1005,24 +1028,25 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Writes a body into a draft region that holds objects, without ever writing over or deleting a range one of them
         /// is in. <paramref name="newStart"/> and <paramref name="newEnd"/> bound what an HTML body brought in, which can hold
-        /// tables of its own; <paramref name="objects"/> are where they then stood.
+        /// tables of its own.
         /// </summary>
         private static DraftWritePlan WriteAroundObjects(
-            object document, string? text, string? html, DraftTextLayout layout, int regionEnd, bool hasBoundary,
-            ref List<DraftObject> objects, out int newStart, out int newEnd)
+            object document, string? text, string? html, int regionEnd, bool hasBoundary, IReadOnlyList<DraftObject> objects,
+            out int newStart, out int newEnd)
         {
-            bool paragraphs = layout == DraftTextLayout.Paragraphs;
-            string tail = html == null && !paragraphs && hasBoundary ? "\r\r" : "\r";
-            DraftWritePlan PlanFor(List<DraftObject> at, int end) =>
-                DraftWritePlan.Create(at, 0, end, text ?? string.Empty, paragraphs ? '\r' : '\v', tail);
-
-            DraftWritePlan plan = PlanFor(objects, regionEnd);
+            string tail = html == null && hasBoundary ? "\r\r" : "\r";
+            DraftWritePlan plan = DraftWritePlan.Create(objects, 0, regionEnd, text ?? string.Empty, '\v', tail);
             if ((plan.LacksRoomAbove || (html != null && plan.TextGap == 1)) && MakeRoomAbove(document, ref objects))
             {
-                plan = PlanFor(objects, regionEnd + 1);
+                plan = DraftWritePlan.Create(objects, 0, regionEnd + 1, text ?? string.Empty, '\v', tail);
             }
 
-            WriteGaps(document, plan);
+            // Back to front, so that a stretch not yet written keeps its place.
+            for (int i = plan.Gaps.Count - 1; i >= 0; i--)
+            {
+                WriteGap(document, plan.Gaps[i]);
+            }
+
             newStart = newEnd = 0;
             if (html != null)
             {
@@ -1040,7 +1064,7 @@ namespace OutlookAI.Core.AddIn
         /// Word would not, and the text then goes below the table, which the write reports
         /// (<see cref="DraftWritePlan.OutOfOrder"/>).
         /// </summary>
-        internal static bool MakeRoomAbove(object document, ref List<DraftObject> objects)
+        internal static bool MakeRoomAbove(object document, ref IReadOnlyList<DraftObject> objects)
         {
             int at = objects[0].Start;
             int end = GetDocumentEnd(document);
@@ -1082,20 +1106,11 @@ namespace OutlookAI.Core.AddIn
             return true;
         }
 
-        /// <summary>Back to front, so that a stretch not yet written keeps its place.</summary>
-        internal static void WriteGaps(object document, DraftWritePlan plan)
-        {
-            for (int i = plan.Gaps.Count - 1; i >= 0; i--)
-            {
-                WriteGap(document, plan.Gaps[i]);
-            }
-        }
-
         /// <summary>
         /// Gives one stretch between objects its new text. A paragraph mark it had at either end and is to have again is
         /// left alone: the last one belongs to what follows, and a table or a signature below must not lose it.
         /// </summary>
-        private static void WriteGap(object document, DraftGap gap)
+        internal static void WriteGap(object document, DraftGap gap)
         {
             int start = gap.Start;
             int end = gap.End;
@@ -1130,7 +1145,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static bool IsParagraphMark(object document, int position) => RangeText(document, position, position + 1) == "\r";
+        internal static bool IsParagraphMark(object document, int position) => RangeText(document, position, position + 1) == "\r";
 
         /// <summary>
         /// Places an already-normalized HTML fragment into the draft region and returns the document

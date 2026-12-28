@@ -290,8 +290,9 @@ public sealed class DraftWriteTests
         Assert.Equal(new[] { "[[picture:1 320x200]]", "[[table:3]]" }, report.UnknownTokens);
 
         document = FakeWordDocument.Draft("Old|", Signature);
-        Assert.Empty(Write(document, Answer).Report.UnknownTokens);
-        Assert.StartsWith("One\r[[picture:1 320x200]]\rTwo [[table:3]]\r", document.Content.Text, StringComparison.Ordinal);
+        Assert.True(ComposeDocument.WriteDraftText(document, Answer, DraftTextLayout.LineBreaks, true, DraftWriteOptions.KeepEverything, out report).Inserted);
+        Assert.Empty(report.UnknownTokens);
+        Assert.StartsWith("One\v[[picture:1 320x200]]\vTwo [[table:3]]\r", document.Content.Text, StringComparison.Ordinal);
     }
 
     [Fact]
