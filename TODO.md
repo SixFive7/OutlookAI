@@ -21,13 +21,12 @@
 - [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
   `mcp__outlookai__*` into his own Claude Code settings.**
 
-- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
-  the whole draft, although its tooltip says otherwise. (2) Keys typed in Outlook itself while an agent makes a draft
-  can become recipients of that draft (4 of 4). (3) A reply to a plain-text mail loses the quoted text (4 of 4), and
-  `update_draft` on such a reply writes over its signature too (3 of 3 on 2026-12-28; the mail itself leaves as it
-  should). The live tests that read a mail as it leaves name (3) in their output and do not fail on it
-  (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects, (2)
-  and (3) with question 223.
+- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
+  replaces the whole draft, although its tooltip says otherwise. (2) Keys typed in Outlook itself while an agent makes a
+  draft can become recipients of that draft (4 of 4). (3) `update_draft` on a reply to a plain-text mail writes over its
+  signature, which Outlook marks nowhere in plain text (3 of 3 on 2026-12-28). The live tests that read a mail as it
+  leaves name (3) in their output and do not fail on it (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that
+  out. (1) goes with the drafts that keep their objects, (2) and (3) with question 223.
 
 - [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`, `replyall_draft`,
   `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook refuses one, it is left

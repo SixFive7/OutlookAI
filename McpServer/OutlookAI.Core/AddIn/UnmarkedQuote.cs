@@ -10,7 +10,8 @@ namespace OutlookAI.Core.AddIn
     /// plain text could not store one, so the whole document counted as the draft: the new text took the place of the
     /// quoted mail wherever no signature stood between the two. This finds where the quote begins and
     /// puts the bookmark there, in the open document; every member of <see cref="ComposeDocument"/> then treats that draft
-    /// as it treats an HTML one. Plain text stores none of it.
+    /// as it treats an HTML one. Plain text stores none of it. Only for a plain-text or rich-text draft: in an HTML one
+    /// Outlook marks the quote itself, and a mark of ours would be stored with the mail.
     /// </para>
     /// </summary>
     public static class UnmarkedQuote
@@ -54,14 +55,136 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts the bookmark over the quote, which begins at the line Outlook puts above it (<see cref="FindHeader"/>). True
-        /// when it was put; false when the document has it already or no such line.
+        /// For a draft Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>, before anything is written
+        /// in it: what it holds is the quoted mail, whatever stands above that and in whatever language, so the bookmark goes
+        /// over all of it from the first paragraph with text on. Never for a new mail, whose template is no quote. A signature
+        /// Outlook put in above the quote itself stays out of it. True when the bookmark was put; false when the document has
+        /// it already or holds no text.
+        /// </summary>
+        public static bool MarkWhatIsThere(object document)
+        {
+            return Mark(document, bookmarks => FirstText(document, BelowOutlooksSignature(document, bookmarks)));
+        }
+
+        /// <summary>
+        /// For a draft that may hold a person's own text: the quote begins at the line Outlook puts above it
+        /// (<see cref="FindHeader"/>). True when the bookmark was put; false when the document has it already or no such line.
         /// </summary>
         public static bool MarkFromItsHeader(object document)
         {
+            return Mark(document, _ => HeaderIn(document));
+        }
+
+        /// <summary>
+        /// The end of the signature Outlook put in above the quote and marked, else 0. A signature's mark with text above it
+        /// came along with the quoted mail and is its sender's: that mark goes and its text stays, so that nothing written
+        /// above "the signature" takes the place of what the sender wrote above his.
+        /// </summary>
+        private static int BelowOutlooksSignature(object document, object bookmarks)
+        {
+            dynamic bm = (dynamic)bookmarks;
+            if (!(bool)bm.Exists(ComposeDocument.SignatureBookmark))
+            {
+                return 0;
+            }
+
+            (int start, int end) = ComposeDocument.BookmarkSpan(bookmarks, ComposeDocument.SignatureBookmark);
+            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(TextBetween(document, 0, start)))
+            {
+                return end;
+            }
+
+            object? mark = null;
+            try
+            {
+                mark = bm.Item(ComposeDocument.SignatureBookmark);
+                ((dynamic)mark!).Delete();
+            }
+            finally
+            {
+                ComObjects.Release(mark);
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Where the first paragraph with text at or after <paramref name="from"/> begins, or -1. Asked of Word paragraph by
+        /// paragraph: a link above it takes positions its text does not show, so a place in the text is not one in the document.
+        /// </summary>
+        private static int FirstText(object document, int from)
+        {
+            dynamic doc = document;
+            object? rest = null;
+            object? paragraphs = null;
+            try
+            {
+                rest = doc.Range(from, ComposeDocument.GetDocumentEnd(document));
+                paragraphs = ((dynamic)rest!).Paragraphs;
+                int count = (int)((dynamic)paragraphs!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    (int start, int end) = ParagraphSpan(paragraphs, i);
+                    start = Math.Max(start, from);
+                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(TextBetween(document, start, end)))
+                    {
+                        return start;
+                    }
+                }
+
+                return -1;
+            }
+            finally
+            {
+                ComObjects.Release(paragraphs);
+                ComObjects.Release(rest);
+            }
+        }
+
+        private static (int Start, int End) ParagraphSpan(object paragraphs, int index)
+        {
+            object? paragraph = null;
+            object? range = null;
+            try
+            {
+                paragraph = ((dynamic)paragraphs).Item(index);
+                range = ((dynamic)paragraph!).Range;
+                return ((int)((dynamic)range!).Start, (int)((dynamic)range).End);
+            }
+            finally
+            {
+                ComObjects.Release(range);
+                ComObjects.Release(paragraph);
+            }
+        }
+
+        private static string TextBetween(object document, int start, int end)
+        {
+            dynamic doc = document;
+            object? range = null;
+            try
+            {
+                range = doc.Range(start, end);
+                return (string?)((dynamic)range!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(range);
+            }
+        }
+
+        private static int HeaderIn(object document)
+        {
+            string text = ComposeDocument.ReadWholeText(document);
+            int found = FindHeader(text);
+            return found < 0 ? found : PositionOf(document, text, found);
+        }
+
+        /// <summary>Puts the bookmark from where <paramref name="findStart"/> says, given the document's bookmarks, to the end.</summary>
+        private static bool Mark(object document, Func<object, int> findStart)
+        {
             dynamic doc = document;
             object? bookmarks = null;
-            object? content = null;
             object? quote = null;
             object? mark = null;
             try
@@ -76,15 +199,12 @@ namespace OutlookAI.Core.AddIn
                     return false;
                 }
 
-                content = doc.Content;
-                string text = (string?)((dynamic)content!).Text ?? string.Empty;
-                int found = FindHeader(text);
-                if (found < 0)
+                int start = findStart(bookmarks!);
+                if (start < 0)
                 {
                     return false;
                 }
 
-                int start = PositionOf(document, text, found);
                 quote = doc.Range(start, ComposeDocument.GetDocumentEnd(document));
                 mark = bm.Add(ComposeDocument.OriginalBookmark, quote);
                 return true;
@@ -93,7 +213,6 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(mark);
                 ComObjects.Release(quote);
-                ComObjects.Release(content);
                 ComObjects.Release(bookmarks);
             }
         }

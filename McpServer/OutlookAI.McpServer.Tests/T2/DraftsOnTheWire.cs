@@ -20,6 +20,15 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// <summary>A reply to a plain-text mail: a plain-text draft.</summary>
     public const string PlainReply = "plainreply";
 
+    /// <summary>
+    /// The other ways to a draft that quotes a mail: "plain" or "rich" for the mail it is made from, then what is done with it.
+    /// </summary>
+    public const string PlainReplyAll = "plainreplyall";
+    public const string PlainForward = "plainforward";
+    public const string RichReply = "richreply";
+    public const string RichReplyAll = "richreplyall";
+    public const string RichForward = "richforward";
+
     /// <summary>The distinctive word every test signature carries.</summary>
     public const string SignatureWord = "testhandtekening";
 
@@ -49,25 +58,31 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// <summary>What the sink did not give, for the end of a run.</summary>
     public string SinkFacts => _sink.Missed + " mail(s) listed and gone before they were read; last failure: " + (_sink.LastFailure ?? "none");
 
-    /// <summary>The text a draft is given: HTML, or for a plain-text draft plain text, with <paramref name="token"/> in it.</summary>
+    /// <summary>Whether a kind is made from a plain-text mail, and so is a plain-text draft.</summary>
+    public static bool IsPlain(string kind) => kind.StartsWith("plain", StringComparison.Ordinal);
+
+    /// <summary>Whether a kind is made from a rich-text mail, and so is a rich-text draft.</summary>
+    public static bool IsRich(string kind) => kind.StartsWith("rich", StringComparison.Ordinal);
+
+    /// <summary>The text a draft is given: HTML, or for a plain-text or rich-text draft plain text, with <paramref name="token"/> in it.</summary>
     public static (string? Text, string? Html) Body(string kind, string token)
     {
-        return kind == PlainReply
+        return IsPlain(kind) || IsRich(kind)
             ? ("Regel een " + token + "\nRegel twee.", null)
             : (null, HtmlFragmentNormalizer.Normalize("<p>Beste lezer,</p><p>Tekst " + token + " met <strong>nadruk</strong>.</p>").Html);
     }
 
     /// <summary>A draft by the product's own tool, addressed to the hub, not shown.</summary>
-    public DraftOutcome Make(MailService service, string kind, string? source, string token, string subject, IReadOnlyList<string>? attachments = null)
+    public DraftOutcome Make(MailService service, string kind, string? source, string token, string subject, IReadOnlyList<string>? attachments = null, bool signed = true)
     {
         LiveStoreWriteGuard.Assert(_hub, StoreWriteKind.Draft, "wire " + kind);
         (string? text, string? html) = Body(kind, token);
-        return kind switch
-        {
-            New => service.NewDraft(_hub, _hub, cc: null, subject, text, display: false, signature: Signature.Name, bodyHtml: html, attachments: attachments),
-            Forward => service.ForwardDraft(source!, text, to: _hub, display: false, signature: Signature.Name, bodyHtml: html, attachments: attachments),
-            _ => service.ReplyDraft(source!, text, replyAll: false, display: false, signature: Signature.Name, bodyHtml: html, attachments: attachments),
-        };
+        string signature = signed ? Signature.Name : "none";
+        return kind == New
+            ? service.NewDraft(_hub, _hub, cc: null, subject, text, display: false, signature: signature, bodyHtml: html, attachments: attachments)
+            : kind.EndsWith(Forward, StringComparison.Ordinal)
+                ? service.ForwardDraft(source!, text, to: _hub, display: false, signature: signature, bodyHtml: html, attachments: attachments)
+                : service.ReplyDraft(source!, text, replyAll: kind.EndsWith("all", StringComparison.Ordinal), display: false, signature: signature, bodyHtml: html, attachments: attachments);
     }
 
     /// <summary>Sends the draft by the product's send, confirmed as an agent does, and gives the mail as it left; null when the sink never had it.</summary>
@@ -106,16 +121,18 @@ internal sealed class DraftsOnTheWire : IDisposable
 
     /// <summary>
     /// What is wrong with a draft of the product as it left; null when nothing is. It carries no winmail.dat; it holds the
-    /// text and the signature in parts any mail program reads - HTML, and plain text alone for a plain-text draft; the
-    /// signature's picture stands in the HTML and is not an attachment beside it; and OutlookAI is named nowhere but in
+    /// text, the signature and the mail it quotes, in that order, in parts any mail program reads - HTML, and plain text
+    /// alone for a plain-text draft; the signature's picture stands in the HTML and is not an attachment beside it, which a
+    /// rich-text draft, where Outlook decides, is not held to; and OutlookAI is named nowhere but in
     /// what the test itself wrote (the maintainer's wish of question 248: nothing OutlookAI notes on a draft for its own use
-    /// reaches a recipient). <paramref name="signed"/> is false for a draft that a fault of its own leaves without its
-    /// signature. Pure.
+    /// reaches a recipient). <paramref name="signed"/> is false for a draft made without a signature, or left without one by a
+    /// fault of its own (<see cref="KnownFault"/>). Pure.
     /// </summary>
     public static string? WhatIsWrong(WireMail left, string kind, string token, bool signed = true)
     {
         List<string> wrong = new();
-        bool plain = kind == PlainReply;
+        bool plain = IsPlain(kind);
+        bool pictures = !plain && !IsRich(kind);
         if (left.HasTnef)
         {
             wrong.Add("it carries a winmail.dat");
@@ -136,12 +153,22 @@ internal sealed class DraftsOnTheWire : IDisposable
             wrong.Add("the signature is not in it");
         }
 
-        if (!plain && !left.Pictures.Any(left.ShowsInItsText))
+        if (kind != New && !left.TextHolds(QuotedWords))
+        {
+            wrong.Add("the quoted mail is not in it");
+        }
+
+        if (!InOrder(left, token, SignatureWord, QuotedWords))
+        {
+            wrong.Add("the text, the signature and the quoted mail do not stand in that order");
+        }
+
+        if (pictures && signed && !left.Pictures.Any(left.ShowsInItsText))
         {
             wrong.Add("the signature's picture does not stand in the HTML text");
         }
 
-        foreach (WireMailPart picture in left.Pictures.Where(p => !left.ShowsInItsText(p)))
+        foreach (WireMailPart picture in left.Pictures.Where(p => pictures && !left.ShowsInItsText(p)))
         {
             wrong.Add("a picture is an attachment beside the text (" + picture.Describe() + ")");
         }
@@ -150,20 +177,23 @@ internal sealed class DraftsOnTheWire : IDisposable
         return wrong.Count == 0 ? null : string.Join("; ", wrong) + " - " + left.Root.Describe();
     }
 
-    /// <summary>
-    /// What a reply to a plain-text mail met of the known fault of such replies, for the run's output; null for every other
-    /// kind. It is not a way a draft leaves Outlook wrong, so it turns no test here red: a case that has it is held to the
-    /// rest (<see cref="WhatIsWrong"/>, signed: false) and says what it met. Whoever repairs the fault takes this member out
-    /// and holds the case to the signature and to <see cref="QuotedWords"/>. Pure.
-    /// </summary>
-    public static string? KnownFault(WireMail left, string kind)
+    /// <summary>Whether those of the words that stand in the mail's plain text stand there in the given order.</summary>
+    private static bool InOrder(WireMail left, params string[] words)
     {
-        string Found(string words) => left.TextHolds(words) ? "there" : "MISSING";
-        return kind != PlainReply
-            ? null
-            : "KNOWN FAULT, not held against this run (TODO.md, \"Three faults in drafts\", (3); question 223): in a reply to a"
-                + " plain-text mail the new text takes the place of the quoted mail, and with update_draft of the signature too."
-                + " Here the quoted mail is " + Found(QuotedWords) + " and the signature " + Found(SignatureWord);
+        string text = left.Root.All().FirstOrDefault(p => p.ContentType == "text/plain" && p.Name == null)?.Text ?? string.Empty;
+        List<int> places = words.Select(w => text.IndexOf(w, StringComparison.Ordinal)).Where(at => at >= 0).ToList();
+        return places.SequenceEqual(places.OrderBy(at => at));
+    }
+
+    /// <summary>
+    /// What an updated reply to a plain-text mail met of its known fault, for the run's output. It is not a way a draft leaves
+    /// Outlook wrong, so it turns no test here red: such a case is held to the rest (<see cref="WhatIsWrong"/>, signed: false)
+    /// and says what it met. Whoever repairs the fault takes this member out and holds the case to the signature. Pure.
+    /// </summary>
+    public static string KnownFault(WireMail left)
+    {
+        return "KNOWN FAULT, not held against this run (TODO.md, \"Three faults in drafts\", (3); question 223): update_draft on a reply"
+            + " to a plain-text mail writes over its signature, which is " + (left.TextHolds(SignatureWord) ? "there" : "MISSING") + " here";
     }
 
     /// <summary>

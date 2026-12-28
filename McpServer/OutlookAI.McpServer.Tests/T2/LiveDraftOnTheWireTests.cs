@@ -33,6 +33,9 @@ public sealed class LiveDraftOnTheWireTests
     private const string TypedByHand = "Nog iets getypt. ";
     private const string AttachedName = "bijlage.txt";
 
+    /// <summary>Outlook's number for the folder with the sent mails.</summary>
+    private const int SentItems = 5;
+
     /// <summary>PidLidCustomFlag, which a draft with a page of its own carries.</summary>
     private const string CustomForm = "0x85420003";
 
@@ -42,6 +45,8 @@ public sealed class LiveDraftOnTheWireTests
     private const string Revised = "revised by update_draft";
     private const string Resigned = "signature taken out and put back by update_draft";
     private const string Attached = "with a file attached";
+    private const string Unsigned = "without a signature";
+    private const string UnsignedRevised = "without a signature, revised by update_draft";
 
     /// <summary>The controls: the harness's own steps, each with one thing left out or put in.</summary>
     private const string WithThePage = "control: with the Message page";
@@ -62,8 +67,10 @@ public sealed class LiveDraftOnTheWireTests
     private string _storeId = string.Empty;
     private string _htmlSource = string.Empty;
     private string _plainSource = string.Empty;
+    private string _richSource = string.Empty;
     private string _scratch = string.Empty;
     private string _attached = string.Empty;
+    private string _label = "wire-";
     private int _mails;
     private int _failures;
 
@@ -83,6 +90,80 @@ public sealed class LiveDraftOnTheWireTests
     [Trait("Requires", "Transport")]
     public void EachDraftOfTheProduct_LeavesAsNormalMail_WithAWindowAndWithout()
     {
+        Measure("wire-", () =>
+        {
+            _htmlSource = Source(plain: false);
+            _plainSource = Source(plain: true);
+            WithAWindow();
+            for (int start = 1; start <= 5; start++)
+            {
+                WithoutAWindow(start);
+            }
+        });
+    }
+
+    /// <summary>
+    /// A reply, a reply to all and a forward of a plain-text and of a rich-text mail keep the mail they quote, below their text
+    /// and their signature. Outlook marks no quoted mail in a plain-text draft, so until 2026-12-28 the text took its place (23
+    /// of 23 read here). What Outlook puts in such a draft itself, and what it keeps of its marks when the draft is saved, goes
+    /// to the output: nobody had looked at a rich-text one.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "Transport")]
+    public void AReplyOrForwardOfAPlainTextOrRichTextMail_KeepsTheMailItQuotes()
+    {
+        Measure("quote-", () =>
+        {
+            string[] kinds =
+            {
+                DraftsOnTheWire.PlainReply, DraftsOnTheWire.PlainReplyAll, DraftsOnTheWire.PlainForward,
+                DraftsOnTheWire.RichReply, DraftsOnTheWire.RichReplyAll, DraftsOnTheWire.RichForward,
+            };
+            _htmlSource = Source(plain: false);
+            _plainSource = Source(plain: true);
+            _richSource = RichSource();
+            foreach (string kind in new[] { DraftsOnTheWire.PlainReply, DraftsOnTheWire.PlainForward, DraftsOnTheWire.RichReply, DraftsOnTheWire.RichForward })
+            {
+                bool forward = kind.EndsWith(DraftsOnTheWire.Forward, StringComparison.Ordinal);
+                Show("fresh " + kind, Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, SourceOf(kind)!, _storeId, forward, "quote-fresh-" + kind).EntryId);
+                DraftOutcome made = _wire!.Make(Service, kind, SourceOf(kind), "TOON" + Run.Marker, Run.TaggedSubject("quote-saved-" + kind));
+                Run.Allow(made.EntryId);
+                Show("saved by the product, " + kind, made.EntryId);
+            }
+
+            for (int round = 1; round <= 2; round++)
+            {
+                foreach (string kind in kinds)
+                {
+                    Mail("window", round, kind, Sent);
+                    Mail("window", round, kind, Unsigned);
+                    Mail("window", round, kind, Revised);
+                }
+
+                Mail("window", round, DraftsOnTheWire.PlainReply, UnsignedRevised);
+                Mail("window", round, DraftsOnTheWire.RichReply, UnsignedRevised);
+            }
+
+            Mail("window", 1, DraftsOnTheWire.Reply, Sent);
+            StartWithoutAWindow(state: "no window, start 1", place =>
+            {
+                Mail(place, 1, DraftsOnTheWire.PlainReply, Sent);
+                Mail(place, 2, DraftsOnTheWire.RichReply, Sent);
+                Mail(place, 3, DraftsOnTheWire.PlainForward, Unsigned);
+            });
+            StartWithoutAWindow(state: "no window, start 2", place =>
+            {
+                Mail(place, 1, DraftsOnTheWire.RichForward, Unsigned);
+                Mail(place, 2, DraftsOnTheWire.PlainReplyAll, Sent);
+            });
+        });
+    }
+
+    private void Measure(string label, Action mails)
+    {
+        _label = label;
         if (!_fixture.Begin(_output))
         {
             return;
@@ -99,13 +180,7 @@ public sealed class LiveDraftOnTheWireTests
         {
             _client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
             _storeId = Q149Drafts.HubStoreId(Run, _client);
-            _htmlSource = Source(plain: false);
-            _plainSource = Source(plain: true);
-            WithAWindow();
-            for (int start = 1; start <= 5; start++)
-            {
-                WithoutAWindow(start);
-            }
+            mails();
         }
         finally
         {
@@ -169,7 +244,22 @@ public sealed class LiveDraftOnTheWireTests
     /// </summary>
     private void WithoutAWindow(int start)
     {
-        string state = "no window, start " + start.ToString(CultureInfo.InvariantCulture);
+        StartWithoutAWindow("no window, start " + start.ToString(CultureInfo.InvariantCulture), state =>
+        {
+            for (int i = 0; i < DraftsOnTheWire.Kinds.Count && _failures == 0; i++)
+            {
+                Mail(state, i + 1, DraftsOnTheWire.Kinds[(start - 1 + i) % DraftsOnTheWire.Kinds.Count], Sent);
+            }
+
+            if (_failures == 0)
+            {
+                Mail(state, 5, DraftsOnTheWire.New, Revised);
+            }
+        });
+    }
+
+    private void StartWithoutAWindow(string state, Action<string> mails)
+    {
         _windows?.Dispose();
         _windows = null;
         _client?.Dispose();
@@ -183,16 +273,7 @@ public sealed class LiveDraftOnTheWireTests
         Assert.True(outlook.Embedding && ComposeSurface.CountUserVisibleWindows() == 0, "wire: the product's start of Outlook shows a window - this would not be a start without one");
         _windows = new Q149WindowWatch(outlook.Pid);
         _client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
-        for (int i = 0; i < DraftsOnTheWire.Kinds.Count && _failures == 0; i++)
-        {
-            Mail(state, i + 1, DraftsOnTheWire.Kinds[(start - 1 + i) % DraftsOnTheWire.Kinds.Count], Sent);
-        }
-
-        if (_failures == 0)
-        {
-            Mail(state, 5, DraftsOnTheWire.New, Revised);
-        }
-
+        mails(state);
         Run.Log("wire: " + state + ": windows of Outlook a person could see at its end: " + ComposeSurface.CountUserVisibleWindows());
     }
 
@@ -214,7 +295,7 @@ public sealed class LiveDraftOnTheWireTests
         string? wrong = null;
         try
         {
-            (string entryId, string note, string? unlike) = Make(attempt, state, round, kind, how, token, "wire-" + n.ToString("000", CultureInfo.InvariantCulture));
+            (string entryId, string note, string? unlike) = Make(attempt, state, round, kind, how, token, _label + n.ToString("000", CultureInfo.InvariantCulture));
             row += note + " | ";
             if (how == NotMarked)
             {
@@ -242,7 +323,7 @@ public sealed class LiveDraftOnTheWireTests
                 {
                     WithThePage => left.HasTnef ? null : "the control left without a winmail.dat: the reader proves nothing",
                     Rich or RichRevised => null,
-                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token, signed: !LosesItsSignature(kind, how)), Lacks(left, how, token) }.Where(w => w != null)),
+                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token) }.Where(w => w != null)),
                 };
             wrong = string.IsNullOrEmpty(wrong) ? null : wrong;
             string? arrived = Arrival(subject);
@@ -253,7 +334,7 @@ public sealed class LiveDraftOnTheWireTests
                 row += " | received: " + string.Join(" ", received.Where(f => f.Key.StartsWith("attachment", StringComparison.Ordinal)).Select(f => f.Value));
             }
 
-            row += left != null && LosesItsSignature(kind, how) ? " | " + DraftsOnTheWire.KnownFault(left, kind) : string.Empty;
+            row += left != null && LosesItsSignature(kind, how) ? " | " + DraftsOnTheWire.KnownFault(left) : string.Empty;
             row += wrong == null ? string.Empty : " | WRONG: " + wrong;
             _failures = 0;
         }
@@ -285,12 +366,16 @@ public sealed class LiveDraftOnTheWireTests
 
     /// <summary>
     /// The case that has <see cref="DraftsOnTheWire.KnownFault"/>: it is held to everything but the signature (3 of 3 lost it
-    /// on 2026-12-28).
+    /// on 2026-12-28). A rich-text draft is looked at the same way: whether it keeps Outlook's mark was not known.
     /// </summary>
     private static bool LosesItsSignature(string kind, string how)
     {
-        return kind == DraftsOnTheWire.PlainReply && how == Revised;
+        return how == Revised && (DraftsOnTheWire.IsPlain(kind) || DraftsOnTheWire.IsRich(kind));
     }
+
+    private static bool IsSigned(string how) => how is not (Unsigned or UnsignedRevised);
+
+    private static bool IsRevised(string how) => how is Revised or UnsignedRevised;
 
     /// <summary>What this row alone asks of the mail, beside the rule every draft is held to.</summary>
     private static string? Lacks(WireMail left, string how, string token)
@@ -298,8 +383,9 @@ public sealed class LiveDraftOnTheWireTests
         return how switch
         {
             Typed when !left.TextHolds(TypedByHand.Trim()) => "what was typed in the window is not in it",
-            Revised when left.TextHolds("eerst" + token) => "the text update_draft replaced is still in it",
+            Revised or UnsignedRevised when left.TextHolds("eerst" + token) => "the text update_draft replaced is still in it",
             Attached when !left.Root.All().Any(p => p.Name == AttachedName && p.Bytes.Length > 0) => "the attached file is not in it",
+            Unsigned when left.TextHolds(DraftsOnTheWire.SignatureWord) => "a signature nobody asked for is in it",
             _ => null,
         };
     }
@@ -330,10 +416,13 @@ public sealed class LiveDraftOnTheWireTests
 
     // ------------------------------------------------------------------ making a draft
 
+    private string? SourceOf(string kind) =>
+        DraftsOnTheWire.IsPlain(kind) ? _plainSource : DraftsOnTheWire.IsRich(kind) ? _richSource : kind == DraftsOnTheWire.New ? null : _htmlSource;
+
     /// <summary>The draft, a note for its row, and what about its making was not as it should be.</summary>
     private (string EntryId, string Note, string? Unlike) Make(Q149Attempt attempt, string state, int round, string kind, string how, string token, string label)
     {
-        string? source = kind == DraftsOnTheWire.PlainReply ? _plainSource : kind == DraftsOnTheWire.New ? null : _htmlSource;
+        string? source = SourceOf(kind);
         if (how is WithThePage or NotMarked)
         {
             string draft = kind == DraftsOnTheWire.New
@@ -346,7 +435,7 @@ public sealed class LiveDraftOnTheWireTests
         if (how is Rich or RichRevised)
         {
             string draft = Q149Drafts.CreateTaggedDraft(Run, _client!, label, htmlBody: null, addressToHub: true).EntryId;
-            MakeRichText(draft, token);
+            MakeRichText(draft, "Tekst van een mens " + token);
             if (how == RichRevised)
             {
                 LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
@@ -360,11 +449,11 @@ public sealed class LiveDraftOnTheWireTests
 
         int shows = _windows?.Shows ?? 0;
         int foreground = _windows?.ForegroundToOutlook ?? 0;
-        DraftOutcome made = _wire!.Make(Service, kind, source, how == Revised ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null);
+        DraftOutcome made = _wire!.Make(Service, kind, source, IsRevised(how) ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null, IsSigned(how));
         Run.Allow(made.EntryId);
         string entryId = made.EntryId;
         string? placement = made.BodyPlacement;
-        if (how == Revised)
+        if (IsRevised(how))
         {
             (string? text, string? html) = DraftsOnTheWire.Body(kind, token);
             LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
@@ -492,7 +581,7 @@ public sealed class LiveDraftOnTheWireTests
         }
     }
 
-    private void MakeRichText(string entryId, string token)
+    private void MakeRichText(string entryId, string text)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire rich-text draft");
@@ -504,7 +593,7 @@ public sealed class LiveDraftOnTheWireTests
                 item = ns.GetItemFromID(entryId, _storeId);
                 Q149Drafts.RequireOwnUnsentDraft(Run, item);
                 item.BodyFormat = 3; // olFormatRichText
-                item.Body = "Tekst van een mens " + token;
+                item.Body = text;
                 item.Save();
                 return null;
             }
@@ -623,11 +712,7 @@ public sealed class LiveDraftOnTheWireTests
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(120);
         for (int polls = 0; wait.HasTimeLeft; polls++)
         {
-            if (polls % 8 == 0)
-            {
-                LiveOutlookTestMailer.RequestDelivery();
-            }
-
+            LiveInboxArrival.NudgeIfDue(polls);
             string? found = Newest(LiveComposeProbe.Inbox, "[ReceivedTime]", subject);
             if (found != null)
             {
@@ -853,6 +938,170 @@ public sealed class LiveDraftOnTheWireTests
         string subject = Run.TaggedSubject(plain ? "wire-source-plain" : "wire-source-html");
         _ = LiveOutlookTestMailer.SendSelfMail(Run.HubAddress, subject, DraftsOnTheWire.QuotedWords + " " + Run.Marker + "\r\nTweede regel.", attachmentPath: null, plainText: plain);
         return Arrival(subject) ?? throw new TimeoutException("wire: the mail to reply to did not arrive");
+    }
+
+    /// <summary>
+    /// A rich-text mail, sent to the hub: the copy that stays with the sent mails, because Outlook turns the one it hands to
+    /// a mail server into HTML. Its last line is a signature under Outlook's own mark, as a sender with Outlook has one.
+    /// </summary>
+    private string RichSource()
+    {
+        string subject = Run.TaggedSubject("quote-source-rich");
+        string draft = Q149Drafts.CreateTaggedDraft(Run, _client!, "quote-source-rich", htmlBody: null, addressToHub: true).EntryId;
+        MakeRichText(draft, DraftsOnTheWire.QuotedWords + " " + Run.Marker + "\r\nTweede regel.\r\nAfzender Voorbeeld");
+        MarkTheLastLineAsASignature(draft);
+        Show("the rich-text mail before it is sent", draft);
+        _ = Leave(new Q149Attempt("WIRE", 0), draft, fromTheWindow: false);
+        _ = Arrival(subject) ?? throw new TimeoutException("wire: the rich-text mail did not arrive");
+        string sent = SentCopy(draft, subject) ?? throw new TimeoutException("wire: no sent copy of the rich-text mail");
+        Assert.Equal("3", Facts(sent, export: null)["bodyFormat"]);
+        return sent;
+    }
+
+    /// <summary>The sent copy of <paramref name="draft"/>: the same item moved, or a new one in Sent Items; null after a minute.</summary>
+    private string? SentCopy(string draft, string subject)
+    {
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(60);
+        while (wait.HasTimeLeft)
+        {
+            string? found = _client!.Run((_, ns) =>
+            {
+                dynamic? item = null;
+                try
+                {
+                    item = ns.GetItemFromID(draft, _storeId);
+                    return (bool)item.Sent ? draft : null;
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    return null;
+                }
+                finally
+                {
+                    Q149Com.Release((object?)item);
+                }
+            }) ?? Newest(SentItems, "[SentOn]", subject);
+            if (found != null)
+            {
+                Run.Allow(found);
+                return found;
+            }
+
+            Thread.Sleep(700);
+        }
+
+        return null;
+    }
+
+    private void MarkTheLastLineAsASignature(string entryId)
+    {
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire signature mark");
+        WithDocument(entryId, save: true, document =>
+        {
+            dynamic doc = document;
+            dynamic paragraphs = doc.Paragraphs;
+            dynamic last = paragraphs.Item((int)paragraphs.Count);
+            dynamic range = last.Range;
+            dynamic names = doc.Bookmarks;
+            object mark = names.Add(ComposeDocument.SignatureBookmark, range);
+            foreach (object held in new object[] { mark, names, range, last, paragraphs })
+            {
+                Q149Com.Release(held);
+            }
+
+            return string.Empty;
+        });
+    }
+
+    /// <summary>What Word has of a draft when it is opened: its format, its hidden bookmarks, and its first paragraphs.</summary>
+    private void Show(string what, string entryId)
+    {
+        string format = Facts(entryId, export: null)["bodyFormat"];
+        Say("DOC " + what + " | format " + format + " | " + WithDocument(entryId, save: false, document =>
+        {
+            dynamic doc = document;
+            List<string> seen = new();
+            dynamic names = doc.Bookmarks;
+            names.ShowHidden = true;
+            for (int i = 1; i <= (int)names.Count; i++)
+            {
+                dynamic name = names.Item(i);
+                dynamic at = name.Range;
+                seen.Add("bookmark " + (string)name.Name + " " + (int)at.Start + "-" + (int)at.End);
+                Q149Com.Release((object)at);
+                Q149Com.Release((object)name);
+            }
+
+            dynamic paragraphs = doc.Paragraphs;
+            for (int i = 1; i <= Math.Min(14, (int)paragraphs.Count); i++)
+            {
+                dynamic paragraph = paragraphs.Item(i);
+                dynamic range = paragraph.Range;
+                string text = ((string?)range.Text ?? string.Empty).Replace("\r", "<p>", StringComparison.Ordinal).Replace("\v", "<br>", StringComparison.Ordinal);
+                seen.Add((int)range.Start + ": " + string.Concat(text.Select(c => char.IsControl(c) ? "<" + (int)c + ">" : c.ToString())) + TopBorder((object)paragraph));
+                Q149Com.Release((object)range);
+                Q149Com.Release((object)paragraph);
+            }
+
+            Q149Com.Release((object)paragraphs);
+            Q149Com.Release((object)names);
+            return string.Join(" | ", seen);
+        }));
+    }
+
+    private static string TopBorder(object paragraph)
+    {
+        object? borders = null;
+        object? top = null;
+        try
+        {
+            borders = ((dynamic)paragraph).Borders;
+            top = ((dynamic)borders!).Item(-1); // wdBorderTop
+            return (int)((dynamic)top!).LineStyle == 0 ? string.Empty : " (a line above it)";
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return " (border not read)";
+        }
+        finally
+        {
+            Q149Com.Release(top);
+            Q149Com.Release(borders);
+        }
+    }
+
+    /// <summary>A draft of this run in a window that is not shown, as the product opens one, closed again saved or not.</summary>
+    private string WithDocument(string entryId, bool save, Func<object, string> work)
+    {
+        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
+        return _client!.Run((_, ns) =>
+        {
+            dynamic? item = null;
+            dynamic? inspector = null;
+            object? document = null;
+            try
+            {
+                item = ns.GetItemFromID(entryId, _storeId);
+                Q149Drafts.RequireOwnUnsentDraft(Run, item);
+                inspector = item.GetInspector;
+                document = ComposeSurface.ReadEditorDirectly((object)inspector, out string? error)
+                    ?? throw new InvalidOperationException("wire: no editor (" + error + ")");
+                string seen = work(document);
+                if (save)
+                {
+                    Assert.Null(DraftEdit.MarkChanged((object)inspector));
+                }
+
+                inspector.Close(save ? LiveComposeProbe.OlSave : LiveComposeProbe.OlDiscard);
+                return seen;
+            }
+            finally
+            {
+                Q149Com.Release(document);
+                Q149Com.Release((object?)inspector);
+                Q149Com.Release((object?)item);
+            }
+        });
     }
 
     private static string Pack(byte[] bytes)

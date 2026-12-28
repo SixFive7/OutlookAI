@@ -101,9 +101,9 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
 
         WireMail left = WireMail.Parse(mail.Raw);
         _output.WriteLine("wire " + what + ": " + left.Root.Describe());
-        if (DraftsOnTheWire.KnownFault(left, kind) is string known)
+        if (!signed)
         {
-            _output.WriteLine("wire " + what + ": " + known);
+            _output.WriteLine("wire " + what + ": " + DraftsOnTheWire.KnownFault(left));
         }
 
         if (DraftsOnTheWire.WhatIsWrong(left, kind, token, signed) is string problem)
