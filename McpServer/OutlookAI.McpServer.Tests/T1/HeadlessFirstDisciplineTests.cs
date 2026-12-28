@@ -30,7 +30,9 @@ public sealed class HeadlessFirstDisciplineTests
          "create_folder",
          "list_signatures", "manage_signature", "send", "move_mail", "archive_mail", "discard_draft",
          // Q93: a file read that never reaches Outlook at all, so it cannot open a window either.
-         "audit_log"];
+         "audit_log",
+         // 265: it waits for a call made before, and opens nothing itself.
+         "wait_for_result"];
 
     private static Dictionary<string, MethodInfo> DiscoverAdvertisedTools()
     {

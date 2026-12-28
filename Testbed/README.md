@@ -1208,7 +1208,8 @@ fetches every full crash dump Windows Error Reporting wrote into `dumps\<guest>\
 `host/Read-CrashDump.ps1`'s first look at it in the summary (the dumps are armed after the restore at every run,
 by `guest/Set-OutlookCrashDumps.ps1`; `-ProveCrashDumps` proves them first; runbook section 4.6) - and, since
 2026-11-18, WER's own report of each OUTLOOK.EXE crash: its event 1001 in `guest\crash-events.log` and the
-files of its report folder in `wer\<guest>\` (runbook section 4.15); with `-HuntFirstChance`, and only then, a
+files of its report folder in `wer\<guest>\` (runbook section 4.15); a fetch that fails is tried again over a
+new connection while the run's lease lasts, half an hour (2026-12-28); with `-HuntFirstChance`, and only then, a
 debugger on every OUTLOOK.EXE (`guest/Watch-OutlookFirstChance.ps1`) while the suite repeats the tests the
 crashes of 2026-11-18 struck in, up to `-HuntRounds` rounds in `-HuntMinutes` minutes (runbook section 4.15); and then, on
 every path, restores the resting checkpoint, stages the settings on it, SAVES the guest and releases
@@ -1769,8 +1770,15 @@ work slowed down, and every run took about twice as long. So a run starts only t
   priority like everything agents start here. On a full host six of those builds at once took 8 to 11
   minutes each, and one or two at once 3 to 11: one after another, six would have taken longer (runbook
   section 4.13).
-- **The memory budget** (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf
-  by the coordinating chat, 2026-12-15). A VM starts only while the host's available memory covers its
+- **The testbed's own load on this host runs below normal priority** (question 268, 2026-12-28), so that it
+  gives way to the maintainer's programs. What an agent starts inherits that. Two things did not and now
+  do: a build of the server's projects outside Visual Studio compiles in processes of its own instead of in
+  the compiler server, which always runs at normal priority (`McpServer/Directory.Build.props`), and the
+  build runner's janitor, which WMI would start at normal. A VM cannot be given a lower priority: Windows
+  accepts one for its processes and goes on as before, and a busy VM took nothing measurable from a normal
+  program beside it (runbook section 4.13 has the measurements).
+- **The memory budget** (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
+  2026-12-15). A VM starts only while the host's available memory covers its
   realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free
   for the maintainer. Realistic is what a VM holds once a run has it going: a build VM its static 6 GB, the
   Exchange VM its static 8 GB, an Outlook guest about 6 GB of its dynamic memory (it resumes at about 2.5 GB

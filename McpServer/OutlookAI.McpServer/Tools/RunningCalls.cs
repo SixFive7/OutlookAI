@@ -1,0 +1,395 @@
+using System.Collections.Frozen;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using OutlookAI.Core.Com;
+
+namespace OutlookAI.McpServer.Tools;
+
+/// <summary>
+/// Every tool answers within <see cref="ComOperationBudgets.AnswerWithinMs"/>, however long its work takes
+/// (question 265 (a), decided by the maintainer 2026-12-28). A call that is not done by then answers
+/// "still_running" with a value to ask by; its work goes on, and <c>wait_for_result</c> gives the tool's own result.
+/// <para>
+/// WHY. The apps give up on a slow call, each at its own limit - DeepSeek Harness after 60 s, Codex after
+/// 300 s - and then the answer is lost while the work goes on. BrowserAI does the same with the same words and
+/// numbers, so that an agent meets one way in both.
+/// </para>
+/// <para>
+/// ONE PLACE, around every tool: a call-tool filter (<see cref="ServerHost"/>). It knows the tool's name and
+/// its arguments, which the tools' own <c>GuardAsync</c> does not, and both are needed to see that a call is a
+/// repeat. A new tool is covered without a line of its own.
+/// </para>
+/// <para>
+/// THE SAME CALL AGAIN - same tool, same arguments. While the first one runs, the second joins it: one draft,
+/// one move, one search. A CHANGE that finished after its caller had gone gives the repeat that result, once,
+/// and does nothing a second time. A read that finished runs again, since an old answer would hide newer mail;
+/// so does one that began before a change this server has made since, whose answer would not show that change.
+/// </para>
+/// <para>
+/// WHAT IS KEPT, in memory only, because a result holds mail text: the result of a call that answered
+/// still_running, and of a change whose caller went away while Outlook was at work on it. It is let go when it is
+/// handed over, and at the latest <see cref="KeptFor"/> after it was ready (question 269, the maintainer's words
+/// of 2026-12-28: "the result stay in mem for max 1 hour. And can only be fetched once. Once fetched the mem is
+/// released."). Handed over means given to a request that was still open; requests that wait at the same moment
+/// all get it. Every other result goes with its own answer.
+/// </para>
+/// <para>
+/// THE VALUE an agent asks by is a secret, 128 random bits, "to prevent stealing data": whoever has it gets the
+/// result. It stands in the answer to the caller and nowhere else - in no error, no log and no audit line.
+/// </para>
+/// <para>
+/// WHEN THE CALLER GOES (an Esc, or the app's own limit), the work is told to stop once nobody waits for it
+/// and nobody was given a value to ask by. A read stops. A change stops only between its steps: what Outlook already
+/// has is waited for to its answer (<c>ComHostSupervisor.InvokeAsync</c>).
+/// </para>
+/// </summary>
+internal sealed class RunningCalls
+{
+    /// <summary>
+    /// The longest a finished result is kept. The words "within an hour" stand in two texts
+    /// (<c>OutlookTools.WaitForResult.cs</c>), and T1 holds them together.
+    /// </summary>
+    internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Environment override for <see cref="ComOperationBudgets.AnswerWithinMs"/>, in milliseconds. For the
+    /// tests, which could otherwise see a still_running answer only by waiting 45 s for each. Unset in production.
+    /// </summary>
+    internal const string AnswerWithinVariable = "OUTLOOKAI_ANSWER_WITHIN_MS";
+
+    /// <summary>The tool that gives a running call's result. It is never wrapped in a running call itself.</summary>
+    internal const string WaitTool = "wait_for_result";
+
+    /// <summary>
+    /// The tools that change nothing, so that running one again costs time and no more. Every other tool counts
+    /// as a change, a new one too until it is added here: T1 holds the list to the pinned classification of all tools.
+    /// </summary>
+    internal static readonly FrozenSet<string> Reads = FrozenSet.Create(
+        StringComparer.Ordinal,
+        "search", "thread", "read", "list_accounts", "list_folders", "find_folder", "list_signatures", "outlook_health", "audit_log");
+
+    /// <summary>The one of this server process.</summary>
+    internal static RunningCalls Shared { get; } = new(ConfiguredAnswerWithin(), KeptFor, TimeProvider.System);
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Call> _byKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Call> _byValue = new(StringComparer.Ordinal);
+    private readonly TimeSpan _answerWithin;
+    private readonly TimeSpan _keptFor;
+    private readonly TimeProvider _time;
+
+    // How often a change has begun or ended: what a read that began at another count may not show.
+    private int _changes;
+
+    internal RunningCalls(TimeSpan answerWithin, TimeSpan keptFor, TimeProvider time)
+    {
+        _answerWithin = answerWithin;
+        _keptFor = keptFor;
+        _time = time;
+    }
+
+    /// <summary>How many calls are held at this moment, at work or finished. For the tests.</summary>
+    internal (int ByKey, int ByValue) Held
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return (_byKey.Count, _byValue.Count);
+            }
+        }
+    }
+
+    /// <summary>The call-tool filter (registered in <see cref="ServerHost"/>).</summary>
+    internal McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
+        McpRequestHandler<CallToolRequestParams, CallToolResult> next)
+    {
+        return async (context, cancellationToken) =>
+        {
+            string? tool = context.Params?.Name;
+            return tool == null || tool == WaitTool
+                ? await next(context, cancellationToken).ConfigureAwait(false)
+                : await AnswerAsync(tool, context.Params!.Arguments, token => next(context, token), cancellationToken).ConfigureAwait(false);
+        };
+    }
+
+    /// <summary>
+    /// Answers one call of <paramref name="tool"/>: with <paramref name="work"/>'s own result, or with
+    /// still_running and a value to ask by when that takes longer than an answer may. <paramref name="work"/> is started
+    /// only when no call with the same name and arguments has the answer already or is about to.
+    /// </summary>
+    internal async ValueTask<CallToolResult> AnswerAsync(
+        string tool,
+        IDictionary<string, JsonElement>? arguments,
+        Func<CancellationToken, ValueTask<CallToolResult>> work,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string key = KeyOf(tool, arguments);
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task clock = Task.Delay(_answerWithin, _time, answered.Token);
+        while (true)
+        {
+            Call call;
+            lock (_lock)
+            {
+                if (!_byKey.TryGetValue(key, out call!) || (call.IsRead && call.Changes != Volatile.Read(ref _changes)))
+                {
+                    call = new Call(tool, key, _time.GetTimestamp()) { Changes = Volatile.Read(ref _changes) };
+                    _byKey[key] = call;
+
+                    // Off this thread, since the work may do something before its first wait - and not at all once
+                    // its caller has gone, because the request it belongs to is then over.
+                    CancellationToken stop = call.Stop.Token;
+                    call.Work = Task.Run(() => call.IsRead ? work(stop).AsTask() : ChangeAsync(work, stop), stop);
+                }
+
+                call.Waiting++;
+            }
+
+            CallToolResult? answer = await WaitForAsync(call, clock, cancellationToken).ConfigureAwait(false);
+            if (answer != null)
+            {
+                await answered.CancelAsync().ConfigureAwait(false);
+                return answer;
+            }
+
+            // It joined a call that its own caller had told to stop, and that stopped before it was done.
+        }
+    }
+
+    /// <summary>
+    /// The <c>wait_for_result</c> tool: the result of the call that answered with <paramref name="value"/>,
+    /// still_running when it is not there in time, or null when nothing is held under it.
+    /// </summary>
+    internal async Task<CallToolResult?> WaitAsync(string value, CancellationToken cancellationToken)
+    {
+        Call? call;
+        lock (_lock)
+        {
+            if (!_byValue.TryGetValue(value, out call))
+            {
+                return null;
+            }
+
+            call.Waiting++;
+        }
+
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CallToolResult? answer = await WaitForAsync(call, Task.Delay(_answerWithin, _time, answered.Token), cancellationToken).ConfigureAwait(false);
+        await answered.CancelAsync().ConfigureAwait(false);
+        return answer;
+    }
+
+    /// <summary>
+    /// What makes two calls the same one: the tool, and its arguments whatever their order, a null being the
+    /// same as an argument that was left out.
+    /// </summary>
+    internal static string KeyOf(string tool, IDictionary<string, JsonElement>? arguments)
+    {
+        var key = new StringBuilder(tool);
+        foreach ((string name, JsonElement value) in (arguments ?? new Dictionary<string, JsonElement>())
+            .Where(argument => argument.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            .OrderBy(argument => argument.Key, StringComparer.Ordinal))
+        {
+            // A line break cannot stand in either half: a tool's argument names have none, and JSON text escapes it.
+            key.Append('\n').Append(name).Append('=').Append(JsonSerializer.Serialize(value));
+        }
+
+        return key.ToString();
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="call"/>, of which this is one <see cref="Call.Waiting"/>. Null: it was stopped
+    /// before it was done, and has no result.
+    /// </summary>
+    private async Task<CallToolResult?> WaitForAsync(Call call, Task clock, CancellationToken cancellationToken)
+    {
+        await Task.WhenAny(call.Work, clock).ConfigureAwait(false);
+        lock (_lock)
+        {
+            call.Waiting--;
+
+            // Asked first, also when the work is done: nobody receives an answer to a request that was cancelled.
+            if (cancellationToken.IsCancellationRequested)
+            {
+                LeftAlone(call);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (!call.Work.IsCompleted)
+            {
+                if (call.Value == null)
+                {
+                    call.Value = RandomNumberGenerator.GetHexString(32, lowercase: true);
+                    _byValue.Add(call.Value, call);
+                    Keep(call);
+                }
+
+                return OutlookTools.StillRunning(call.Value, call.Tool, (long)_time.GetElapsedTime(call.StartedAt).TotalSeconds);
+            }
+
+            // Handed over: from here nothing gives this result again, and the same call does its work anew.
+            LetGo(call);
+            if (WasStopped(call))
+            {
+                return null;
+            }
+        }
+
+        return await call.Work.ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ChangeAsync(Func<CancellationToken, ValueTask<CallToolResult>> work, CancellationToken stop)
+    {
+        Interlocked.Increment(ref _changes);
+        try
+        {
+            return await work(stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Increment(ref _changes);
+        }
+    }
+
+    /// <summary>A caller went away without its answer. Called under the lock.</summary>
+    private void LeftAlone(Call call)
+    {
+        if (call.Waiting > 0 || call.Value != null)
+        {
+            return;
+        }
+
+        if (call.IsRead)
+        {
+            Forget(_byKey, call.Key, call);
+        }
+        else
+        {
+            Keep(call);
+        }
+
+        // Off this thread and out of the lock: what listens to a token runs inside Cancel.
+        _ = call.Stop.CancelAsync();
+    }
+
+    /// <summary>Holds the result of a call for whoever asks for it, from now to its hour. Called under the lock.</summary>
+    private void Keep(Call call)
+    {
+        if (!call.IsKept)
+        {
+            call.IsKept = true;
+            _ = LetGoInTimeAsync(call);
+        }
+    }
+
+    private async Task LetGoInTimeAsync(Call call)
+    {
+        await ((Task)call.Work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (_lock)
+        {
+            if (WasStopped(call))
+            {
+                LetGo(call);
+                return;
+            }
+
+            if (call.IsRead)
+            {
+                Forget(_byKey, call.Key, call);
+            }
+
+            if (!Holds(_byKey, call.Key, call) && !Holds(_byValue, call.Value, call))
+            {
+                return;
+            }
+
+            // A timer and not the next call, so that a chat gone quiet holds no mail text either. LetGo ends it,
+            // since it would hold the result for its hour.
+            call.Hour = _time.CreateTimer(
+                _ =>
+                {
+                    lock (_lock)
+                    {
+                        LetGo(call);
+                    }
+                },
+                null,
+                _keptFor,
+                Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>Holds nothing of a call any more. Called under the lock.</summary>
+    private void LetGo(Call call)
+    {
+        Forget(_byKey, call.Key, call);
+        Forget(_byValue, call.Value, call);
+        call.Hour?.Dispose();
+    }
+
+    /// <summary>Whether the call ended because its caller had gone, and so without a result.</summary>
+    private static bool WasStopped(Call call)
+    {
+        return call.Work.IsCanceled && call.Stop.IsCancellationRequested;
+    }
+
+    private static bool Holds(Dictionary<string, Call> calls, string? name, Call call)
+    {
+        return name != null && calls.TryGetValue(name, out Call? held) && ReferenceEquals(held, call);
+    }
+
+    private static void Forget(Dictionary<string, Call> calls, string? name, Call call)
+    {
+        if (Holds(calls, name, call))
+        {
+            calls.Remove(name!);
+        }
+    }
+
+    private static TimeSpan ConfiguredAnswerWithin()
+    {
+        string? raw = Environment.GetEnvironmentVariable(AnswerWithinVariable);
+        return TimeSpan.FromMilliseconds(
+            int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value > 0
+                ? value
+                : ComOperationBudgets.AnswerWithinMs);
+    }
+
+    /// <summary>One call at work or kept. Everything that changes in it changes under the lock.</summary>
+    private sealed class Call(string tool, string key, long startedAt)
+    {
+        internal string Tool { get; } = tool;
+
+        internal bool IsRead { get; } = Reads.Contains(tool);
+
+        internal string Key { get; } = key;
+
+        internal long StartedAt { get; } = startedAt;
+
+        internal Task<CallToolResult> Work { get; set; } = null!;
+
+        /// <summary>The count of <see cref="_changes"/> a read began at.</summary>
+        internal int Changes { get; init; }
+
+        /// <summary>Tells the work that nobody wants it any more. Never disposed: it has no timer and no handle of its own.</summary>
+        internal CancellationTokenSource Stop { get; } = new();
+
+        /// <summary>How many requests wait for it at this moment.</summary>
+        internal int Waiting { get; set; }
+
+        /// <summary>What <c>wait_for_result</c> takes, from the first still_running answer on.</summary>
+        internal string? Value { get; set; }
+
+        /// <summary>Whether its result outlives the requests that wait for it.</summary>
+        internal bool IsKept { get; set; }
+
+        /// <summary>Lets a kept result go when its time is up.</summary>
+        internal ITimer? Hour { get; set; }
+    }
+}

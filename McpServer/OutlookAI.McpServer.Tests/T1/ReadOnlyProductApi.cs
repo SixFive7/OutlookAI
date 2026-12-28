@@ -216,7 +216,18 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.SetValue"] =
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
+
+        // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
+        ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
+            "sets how long the ADODB connection this member has just made waits for one question to the Windows Search index, "
+            + "which only answers questions: Windows' own component and never an Outlook object",
     };
+
+    /// <summary>
+    /// What stands before the property's name in an exemption for a late-bound property SET, so that one for a call never
+    /// covers a set.
+    /// </summary>
+    internal const string PropertySet = "set ";
 
     /// <summary>
     /// Test-side methods that name a write-capable MCP tool ONLY to refuse it before anything is sent -

@@ -52,7 +52,9 @@
                    Reporting wrote (dumps\<guest>\) - armed in STAGE by guest\Set-OutlookCrashDumps.ps1,
                    full dumps of OUTLOOK.EXE and WINWORD.EXE, since 2026-10-04 - and, since 2026-11-18,
                    WER's own report of each such crash: its event 1001 and the files of its report
-                   folder (wer\<guest>\), which say which way a crash went that left no dump.
+                   folder (wer\<guest>\), which say which way a crash went that left no dump. A fetch
+                   that fails is tried again over a new connection while the run's lease lasts, half an
+                   hour (2026-12-28): a finished run is not lost to one connection.
       7. REST    - optionally a checkpoint of a GREEN run (-GreenCheckpoint), then the resting
                    checkpoint restored, the settings staged on it, the guest SAVED and the lease
                    released - on every path, failures included, once the guest was touched.
@@ -1726,6 +1728,41 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['$refusals[$guest.Name] = Get-GuestRunRefusal $guest'])
     Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('if (-not $refusals.ContainsKey($guest.Name))') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
     Assert-SelfTestEqual 'between passes it sleeps on the testbed''s files, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
+    # What the guest holds once the tests are done, fetched again when a connection fails (2026-12-28).
+    $fetchScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-fetch-selftest-' + [guid]::NewGuid().ToString('N'))
+    $script:TestbedLeaseDirectoryOverride = $fetchScratch
+    try {
+        $leaseFor = {
+            param([int] $seconds, [string] $reason)
+            [System.IO.File]::WriteAllText((Join-Path (Get-TestbedLeaseDirectory) 'OutlookAI-Indexed.lease.json'), ([pscustomobject]@{ expiresUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $seconds; holderPid = $PID; holderHost = $env:COMPUTERNAME; byHand = $false; reason = $reason } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+        }
+        $fetched = @{ Tries = 0; Fail = 0; Said = @() }
+        $fetchIt = {
+            param([int] $failures, [scriptblock] $meanwhile)
+            $fetched.Tries = 0
+            $fetched.Fail = $failures
+            $fetched.Said = @()
+            $got = ''
+            try { $got = Invoke-WhileLeased -VMName 'OutlookAI-Indexed' -Reason 'live run S' -What 'fetching the results' -PauseSeconds 0 -Say { param($line) $fetched.Said += $line } -Work { $fetched.Tries++; & $meanwhile; if ($fetched.Tries -le $fetched.Fail) { throw 'State Broken.' }; 'fetched' } }
+            catch { $got = "threw $($_.Exception.Message)" }
+            return "$got|$($fetched.Tries)|$($fetched.Said.Count)"
+        }
+        & $leaseFor 1200 'live run S'
+        Assert-SelfTestEqual 'a fetch that succeeds runs once and says nothing' 'fetched|1|0' (& $fetchIt 0 { })
+        Assert-SelfTestEqual 'one whose connection fails twice is tried a third time, and gives its results' 'fetched|3|2' (& $fetchIt 2 { })
+        Assert-SelfTestEqual 'and says why, and that it tries again' 'fetching the results failed at try 1: State Broken. - again over a new connection in 0 s, while the lease lasts' ([string]$fetched.Said[0])
+        Assert-SelfTestEqual 'once the lease is another''s it is not tried again' 'threw State Broken.|1|0' (& $fetchIt 9 { & $leaseFor 1200 'live run T' })
+        & $leaseFor -5 'live run S'
+        Assert-SelfTestEqual 'nor once it has ended' 'threw State Broken.|1|0' (& $fetchIt 9 { })
+        & $leaseFor 2 'live run S'
+        Assert-SelfTestTrue 'and a renewal inside the fetch does not move that end' ((& $fetchIt ([int]::MaxValue) { Start-Sleep -Milliseconds 100; & $leaseFor 1200 'live run S' }).StartsWith('threw State Broken.|'))
+    }
+    finally {
+        $script:TestbedLeaseDirectoryOverride = ''
+        Remove-Item -LiteralPath $fetchScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $fetchPart = $runCode.Substring($runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'), $runCode.IndexOf('$trxFile = Get-ChildItem') - $runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'))
+    Assert-SelfTestTrue 'the results and VSTest''s logs come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
     # TestbedPool.ps1's functions, which the run asks Hyper-V through, by name.
     $poolAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'TestbedPool.ps1'), [ref] $null, [ref] $null)
     $poolBody = @{}
@@ -3028,12 +3065,16 @@ exit `$LASTEXITCODE
         Say "hunt: the .NET runtime's exception events $huntClrTrace"
     }
 
-    # ---- FETCH: results, console, logs, crash events.
+    # ---- FETCH: results, console, logs, crash events - each again over a new connection when one fails, while
+    # the lease lasts (TestbedPool.ps1's Invoke-WhileLeased): the tests are done, and only this brings them back.
     $resultsDir = Join-Path $runDir 'results'
-    # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-    & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *> (Join-Path $runDir 'fetch.log')
-    # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-    & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$guestRunDir\diag" -Include '*.log' -Destination (Join-Path $resultsDir 'diag') -Force *>> (Join-Path $runDir 'fetch.log')
+    Use-Lease 30
+    Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'fetching the results' -Say { param($line) Say $line } -Work {
+        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
+        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$guestRunDir\diag" -Include '*.log' -Destination (Join-Path $resultsDir 'diag') -Force *>> (Join-Path $runDir 'fetch.log')
+    }
     $trxFile = Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($HuntFirstChance) {
         $trxFiles = @(Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Sort-Object Name)
@@ -3056,7 +3097,8 @@ exit `$LASTEXITCODE
     # Event 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash
     # that left an Application Error event and no dump can be told apart (2026-11-18, runbook section 4.15).
     # WER-REPORTS counts the reports the events name: WER logs 1001 more than once for one report.
-    $o = Invoke-Guest 'crash-events' "`$s = ([datetime]'$since').ToLocalTime(); `$e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1000 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `"CRASHES `$(`$e.Count)`"; `$e | ForEach-Object { `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | Select-Object -First 4) -join ' | ') }; `$w = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1001 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `$ids = @(`$w | ForEach-Object { if (`$_.Message -match 'Report Id: ([0-9a-fA-F-]+)') { `$Matches[1] } } | Sort-Object -Unique); `"WER-REPORTS `$(`$ids.Count)`"; `$w | ForEach-Object { 'WER-REPORT ' + `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | ForEach-Object { `$_.Trim() } | Where-Object { `$_ }) -join ' | ') }" 300 -Session0
+    $crashEvents = "`$s = ([datetime]'$since').ToLocalTime(); `$e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1000 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `"CRASHES `$(`$e.Count)`"; `$e | ForEach-Object { `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | Select-Object -First 4) -join ' | ') }; `$w = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1001 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `$ids = @(`$w | ForEach-Object { if (`$_.Message -match 'Report Id: ([0-9a-fA-F-]+)') { `$Matches[1] } } | Sort-Object -Unique); `"WER-REPORTS `$(`$ids.Count)`"; `$w | ForEach-Object { 'WER-REPORT ' + `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | ForEach-Object { `$_.Trim() } | Where-Object { `$_ }) -join ' | ') }"
+    $o = Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'reading the crash events' -Say { param($line) Say $line } -Work { Invoke-Guest 'crash-events' $crashEvents 300 -Session0 }
     $cm = [regex]::Match($o, 'CRASHES (\d+)')
     if ($cm.Success) { $crashes = [int]$cm.Groups[1].Value }
     $wm = [regex]::Match($o, 'WER-REPORTS (\d+)')

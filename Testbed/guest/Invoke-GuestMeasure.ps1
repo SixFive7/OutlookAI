@@ -68,7 +68,7 @@ $session = $null
 function Call { param([int]$Id, [string]$Tool, $CallArgs, [string]$Label)
     Add-Content -Path $OutFile -Value "### CASE $Id : $Label"
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-McpRequest -Session $session -Method 'tools/call' -Id $Id -Params @{ name = $Tool; arguments = $CallArgs }
+    $r = Invoke-McpToolCall -Session $session -Tool $Tool -Arguments $CallArgs -Id $Id
     $sw.Stop()
     Add-Content -Path $OutFile -Value "### WALL $Id : $($sw.ElapsedMilliseconds) ms"
     return $r

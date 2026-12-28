@@ -304,17 +304,19 @@ internal static class WritePathAnalyzer
         {
             // Keyed by the source member and what it calls: a late-bound member's name, or - for a file or registry
             // write - the framework member ("...TrySave|File.Replace", "...WriteValue|RegistryKey.SetValue"), so one
-            // exemption never covers another member's writes, nor another call of the same member. A property SET
-            // on a COM object is never exempt.
+            // exemption never covers another member's writes, nor another call of the same member. A property SET is
+            // named by the property with "set " before it ("...CreateConnection|set CommandTimeout"), and is exempt only
+            // on a COM object that is not Outlook's: ReadOnlyLiveTestTests.AnExemptedPropertySet_IsNeverOnOutlook.
             string called;
             if (target.DeclaringType?.FullName == "Microsoft.CSharp.RuntimeBinder.Binder")
             {
-                if (target.Name != "InvokeMember")
+                if (target.Name is not ("InvokeMember" or "SetMember"))
                 {
                     return false;
                 }
 
-                called = BinderMemberName(body, at) ?? "?";
+                called = (target.Name == "SetMember" ? ReadOnlyProductApi.PropertySet : string.Empty)
+                    + (BinderMemberName(body, at) ?? "?");
             }
             else
             {
