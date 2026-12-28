@@ -3264,6 +3264,13 @@ published under the MIT License and stay under it.
   the quoted mail, because that was written in Outlook too, it counts as its sender's and no longer
   as the draft's, so no signature put in or taken out can take it away.
 
+- 🐛 **A change to a draft is refused when Word does not show where its quoted mail or signature begins.**
+  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail or
+  a signature and Word's editor shows no mark for it, the text would have taken its place and nobody
+  would have been told. `update_draft` now refuses before it writes, names the part and leaves the
+  draft as it was. No Outlook did this in the measurements of question 223. In a draft you have open
+  yourself nothing is refused for it: there you may have taken the part out yourself.
+
 - 🐛 **A new text leaves the quoted mail alone when you moved your signature below it.**
   OutlookAI wrote its text from the top of the mail down to the signature, wherever that stood. In a
   reply with the signature at the very bottom the new text therefore took the place of the quoted

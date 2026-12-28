@@ -169,6 +169,22 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("justDerived: true", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
     }
 
+    /// <summary>A quoted mail or signature that the stored draft has and the editor does not show would be written over.</summary>
+    [Fact]
+    public void AnUpdateWhoseEditorDoesNotShowAPart_IsRefusedBeforeItWrites()
+    {
+        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
+        int marked = body.IndexOf("UnmarkedSignature.Mark(", StringComparison.Ordinal);
+        int refused = body.IndexOf("stored.NotShownIn(DraftAsOpened.Read(", StringComparison.Ordinal);
+        Assert.True(marked >= 0 && refused > marked && refused < FirstWrites(body).Min(), "a part the editor does not show must be missed before anything is written over it");
+        string update = CodeOnly(MemberBody("TryUpdateDraft"));
+        Assert.True(
+            update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int read && read >= 0
+            && read < update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
+            "TryUpdateDraft must read the stored draft before its editor is had");
+        Assert.Contains("justDerived: false, before)", update, StringComparison.Ordinal);
+    }
+
     /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>
     private static IEnumerable<int> FirstWrites(string body)
     {

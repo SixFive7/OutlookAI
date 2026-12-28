@@ -90,6 +90,13 @@ namespace OutlookAI.Core.Com
         public const string ActivateFailed = "ActivateFailed";
 
         /// <summary>
+        /// update_draft wrote nothing, because the draft's editor does not show where its quoted mail or its signature is,
+        /// which the stored draft has: a new text would have taken its place (question 223, 2026-12-28). Written as
+        /// <c>PartNotInEditor:&lt;part&gt;</c>, the part being "quoted mail" or "signature" (<c>DraftPart</c>).
+        /// </summary>
+        public const string PartNotInEditor = "PartNotInEditor";
+
+        /// <summary>
         /// A draft tool's signature request was refused in the COM host - the one place the sending
         /// account of a reply, forward or revised draft is known (Q157 (a): only a signature the account
         /// can use; Q156: policy). Set BEFORE anything that can save a draft, so no draft exists and

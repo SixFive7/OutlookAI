@@ -5299,6 +5299,11 @@ namespace OutlookAI.Core.Services
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
                         + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
                         + "moment, and close any compose window that already has this draft open.");
+                case string unmarked when Com.ComErrorTokens.TryRead(unmarked, Com.ComErrorTokens.PartNotInEditor, out string part):
+                    return RefuseDraft("compose_surface_unavailable", operation, entryId,
+                        "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken "
+                        + "its place. The draft is unchanged. Retry in a moment. If it says the same again, the draft can only be "
+                        + "changed in Outlook itself: ask the person to do it, or make a new draft.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");

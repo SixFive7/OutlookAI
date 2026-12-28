@@ -6903,6 +6903,10 @@ drafts OutlookAI makes that lose a person's text. The first: a reply to a plain-
 signature, and the quoted mail was gone, 4 of 4. `McpServer/README.md` says how each repair works; this section says how
 it is proven.
 
+A draft whose editor does not show where its quoted mail or signature begins, though the stored draft has it, is refused
+before anything is written (`PartNotInEditor`). No Outlook did that in a measurement, so T1 alone holds it
+(`DraftAsOpenedTests`, `ComposeOnReopenedDraftTests`).
+
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
   mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a
   table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
