@@ -3232,6 +3232,18 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A signature added to an empty mail leaves a line above it for your text.**
+  In a new mail from an account without a default signature, "Select the best signature" put the
+  signature on the mail's only line. You then typed right in front of it, and Word counted all of that
+  as part of the signature: Claude was not given it as your draft, and pressing the button again
+  deleted it. v3.1.0.325 has this fault too. Now the signature goes below an empty line. And when your
+  text ends the mail with no line under it, the signature starts on a new line, not at the end of
+  your last one. The mail server puts signatures in with the same code: a draft it makes without
+  text, or a signature it adds to a draft that has none, changes in the same way. A draft with text
+  and a signature reads as it did, since its text takes the place of the empty line. Found by reading
+  the code. T1 `SignatureAtTheEndTests` shows it on a stand-in for Word's document; in Outlook it has
+  not been run yet.
+
 - 🐛 **The AI's automatic signature choice never deletes what you typed in or next to a signature.**
   Click in front of "Kind regards", type a paragraph, and Word counts that paragraph as part of the
   signature. The next edit in the AI pane then put another signature in the place of both, and said
