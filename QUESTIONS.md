@@ -355,6 +355,13 @@ the pause of 2026-12-27 with *"resume all work"*.
   search, and takes part again as soon as the index holds it. The four mailboxes on his PC that 3.1.0.325 calls "not in the
   index" turned out whole: two are one mailbox that Outlook lists twice, two are data files that hold only contacts.
 
+- **What Claude gets of a draft's pictures and attachments** (Q262's "full copy", worked out). Told what a second press with a
+  100-page PDF costs, he wrote: *"Maybe only re-send the attachements if they change?"* and *"And a short text message for
+  unchanged attachements instead?"* So a draft that is open is one conversation with Claude: the first press sends
+  everything, a later one the text as it stands, only the files that are new or changed, and one line that names the
+  unchanged ones. Decided on his behalf: OutlookAI sets no limit of its own on their size, because his answer to Q262 was "a
+  full copy"; a file Anthropic does not take stays out and is named with its size.
+
 ### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
 
 **What this is.** The maintainer's words, typed in the RegisterAI chat between 14:04 and 14:35, checked in that chat's own
