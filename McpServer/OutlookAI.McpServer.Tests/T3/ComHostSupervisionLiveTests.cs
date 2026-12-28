@@ -154,10 +154,13 @@ public sealed class ComHostSupervisionLiveTests
         JsonElement health = PayloadOf(await CallRawAsync(client, "outlook_health", new { }));
         JsonElement outlook = health.GetProperty("outlook");
         _output.WriteLine($"status {health.GetProperty("status").GetString()}, outlook {outlook.GetRawText()}");
+        // Health's own note on the stand-in names it, operation and all; that one is this test's doing.
+        IEnumerable<string> problems = health.TryGetProperty("problems", out JsonElement listed)
+            ? listed.EnumerateArray().Select(p => p.GetString()!)
+            : Enumerable.Empty<string>();
         Assert.DoesNotContain(
-            "GetAccounts",
-            health.TryGetProperty("problems", out JsonElement problems) ? problems.GetRawText() : string.Empty,
-            StringComparison.Ordinal);
+            problems.Where(p => !p.StartsWith("A TEST FAULT is injected", StringComparison.Ordinal)),
+            p => p.Contains("GetAccounts", StringComparison.Ordinal));
         if (outlook.GetProperty("state").GetString() == "responsive")
         {
             Assert.Contains("'GetAccounts'", outlook.GetProperty("busy").GetString(), StringComparison.Ordinal);
