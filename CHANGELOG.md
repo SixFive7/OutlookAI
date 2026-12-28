@@ -409,6 +409,22 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
+- ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
+  A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
+  a picture, and a draft that `update_draft` rewrote, are made and sent by OutlookAI to the test
+  machine itself and read raw from its mail server. Each must carry its text as HTML - the reply to
+  a plain-text mail as plain text - with the picture in its place in it, no `winmail.dat`, and no
+  word of OutlookAI's own outside what the test wrote: the maintainer asked with question 248 that
+  nothing OutlookAI notes on a draft reaches a recipient. The tests before it read the received mail
+  in Outlook, which unpacks a `winmail.dat` and shows a whole mail, and so missed that OutlookAI's
+  drafts left with one from 2026-11-18 on, in no release. A second test, run only when it is
+  selected alone, does the same many times, in an Outlook with a window and in fresh ones without,
+  with a file attached, after a person typed in the draft, and after `update_draft`. On Office LTSC
+  2024 all 101 drafts of the product left as normal mail: 76 from an Outlook with a window and 25 in
+  five fresh starts without one. The two that the test gave Outlook's Message page left with a
+  `winmail.dat`, so the test does see one. `T1/WireMailTests` pins the reader and the rule, and
+  `T1/DraftEditTests` that no program of OutlookAI's touches Outlook's form pages.
+
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
   level off, and question 256 (a), decided by the maintainer on 2026-12-21, asked which call keeps
@@ -1115,9 +1131,11 @@ published under the MIT License and stay under it.
   180 included), and no Windows-level show of a window changed that, but after one activation in a
   process every later inspector handed it out (120 of 120). An edit made that way reached the draft
   when committed with ModifiedFormPages and Close(olSave) (60 of 60 in a window-less Outlook, 40 of
-  40 in a windowed one), and not with CurrentItem.Save (0 of 100). No draft written as HTML alone
-  looked the same as today's, opened in Outlook or as received. The merged plan, its decision rules,
-  every attempt line and the results are in Docs/research/q149-draft-text.
+  40 in a windowed one), and not with CurrentItem.Save (0 of 100). What these runs did not see, and
+  a run of 2026-12-28 did, is that such a draft leaves Outlook with a `winmail.dat`: they read the
+  received copy in Outlook, which hides it. No draft written as HTML alone looked the same as
+  today's, opened in Outlook or as received. The merged plan, its decision rules, every attempt line
+  and the results are in Docs/research/q149-draft-text.
 
 - ✅ **Tests that can read the machine's time zone run again in Central European time (Q144).**
   The build machine runs the suite in UTC (Q126), where the machine's zone and UTC are one zone, so
@@ -1604,6 +1622,17 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
+  Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
+  was saved with it. Now the saved draft is opened again and its text compared with what it held
+  before. When the edit is not in it, `new_draft`, `reply_draft`, `replyall_draft` and
+  `forward_draft` put the text in as HTML and say so, and `update_draft` answers `edit_not_kept`
+  with the draft as it was; the next draft then takes the other way into the editor. When the saved
+  draft cannot be read, that is the answer, and the text is not put in a second time. An edit that
+  changes no text, such as a picture alone, cannot be told this way. On a test machine with Office
+  LTSC 2024 the look saw both edits that a test made in a way Outlook does not keep, and passed the
+  101 drafts of the product's own, whose text was then in the mail that left.
+
 - 📝 **`list_folders` asks the agent to name one mailbox.**
   The tool lists every mailbox of the profile when none is named, and Outlook walks each folder tree to
   do it. In this PC's logs of v3.1.0.325 all 9 calls without a mailbox took 17 to 37 seconds. With one
@@ -1762,25 +1791,31 @@ published under the MIT License and stay under it.
   indexed one, on a day its Outlook started slowly, so such an Outlook can settle later than one
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
-- 🔧 **A draft puts a window on screen at most once per Outlook start, and never while Outlook is open.**
+- 🔧 **The window a draft is written in shows once per Outlook start, no longer with every draft.**
   OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window of
   its own, Word lends that window its editor only after a compose window has been activated in the
   process, and the activation put the window on screen at the top left for 130 to 650 ms: for every
   draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B), only the
   first draft after each Outlook start activates its window now, and every later one reads its
   editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts. While
-  Outlook has a window open, no draft activates anything at all (40 of 40). An edit read that way is
-  kept by adding Outlook's Message form page before the editor is read and saving as the window
-  closes, which kept all 100 measured edits and changed no message's class or form. The activation is
-  recorded per Outlook process for every OutlookAI session of the user, and decided under a shared
-  lock, so agents drafting at the same moment make one between them. Measured on the change itself,
-  170 drafts in 22 starts of Outlook: the first draft of each of the 18 starts with no window showed
-  its window, for 81 to 410 ms, no other draft showed one, every edit was kept, and a person typing in
-  another program throughout 30 of the drafts lost none of 1,090 keys. Windows announced Outlook's
-  windows as the foreground during most drafts, but never made one the foreground window. With
-  Windows' default foreground lock of 200 s in effect, which the test machines do not have, the
-  window took the foreground once in 12 first drafts made after more than 200 s without input, and
-  left it on a hidden Outlook window (Q223 (b), measured 2026-12-15).
+  Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not notice
+  an edit made that way, so OutlookAI changes the open mail before it saves and closes it: the
+  mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
+  Message page to the mail instead, which kept every edit too, but stays in the draft as a form of
+  its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72, read at the
+  test machine's mail server, so that everyone without Outlook would have missed the formatting, the
+  links and the signature's picture. No release had it. Should Outlook refuse the editor of a draft
+  that activates nothing, that same draft's window is activated after all, where until then the next
+  one's was. The activation is recorded per Outlook process for every OutlookAI session of the user,
+  and decided under a shared lock, so agents drafting at the same moment make one between them.
+  Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each of the
+  18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one, every
+  edit was kept, and a person typing in another program throughout 30 of the drafts lost none of
+  1,090 keys. Windows announced Outlook's windows as the foreground during most drafts, but never
+  made one the foreground window. With Windows' default foreground lock of 200 s in effect, which
+  the test machines do not have, the window took the foreground once in 12 first drafts made after
+  more than 200 s without input, and left it on a hidden Outlook window (Q223 (b), measured
+  2026-12-15).
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does (Q175 (b)).**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
@@ -2572,13 +2607,15 @@ published under the MIT License and stay under it.
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
   first paragraph has a top border or its text or signature is not above the quoted header block
   (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
-  message class and form-definition properties, because a draft is now committed through Outlook's
-  Message form page and then saved again, and a one-off form would be sent as an attachment. The
-  pin test checks that connecting makes no hidden window and that a session is listed while it is
-  connected and gone once it ends; the disconnect test expects the close of Outlook's only window to
-  end it, with no pin to hold it. `T1/OutlookSessionRegistryTests` pins every rule of the session
-  list and its file, `T1/QuoteSlotRulesTests` where the text goes, and the source checks that
-  connecting makes no pin and that a draft gets its editor only through the decided route.
+  message class and what gives away a form of its own, because a draft that has one is sent with a
+  `winmail.dat`. Until 2026-12-28 they asked only for four properties Outlook keeps to itself, and
+  found no form on drafts that all had one; now they read the flag Outlook does show, which was set
+  on 72 of 72 such drafts and on none of 25 others. The pin test checks that connecting makes no
+  hidden window and that a session is listed while it is connected and gone once it ends; the
+  disconnect test expects the close of Outlook's only window to end it, with no pin to hold it.
+  `T1/OutlookSessionRegistryTests` pins every rule of the session list and its file,
+  `T1/QuoteSlotRulesTests` where the text goes, and the source checks that connecting makes no pin
+  and that a draft gets its editor only through the decided route.
 
 - ✅ **A live run that starts Outlook closes Office's activation wizard and records it.**
   Past Office's 30-day activation grace, which the Exchange test machine's real clock has crossed,

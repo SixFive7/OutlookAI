@@ -4741,7 +4741,8 @@ namespace OutlookAI.Core.Services
         /// because the D48 defect was precisely that this degradation was invisible.
         /// </summary>
         internal const string ComposeSurfaceDegradedAdvice =
-            "Outlook's Word compose surface could not be obtained, so this draft was composed by the HTMLBody fallback: "
+            "Outlook's Word compose surface could not be obtained, or did not keep the text (EditNotKept), so this draft was "
+            + "composed by the HTMLBody fallback: "
             + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
             + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
             + "The draft was still created and nothing was lost. Retry once. If it keeps happening, composeSurfaceError carries "
@@ -5313,6 +5314,11 @@ namespace OutlookAI.Core.Services
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
                         + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
                         + "moment, and close any compose window that already has this draft open.");
+                case Com.ComErrorTokens.EditNotKept:
+                    return RefuseDraft("edit_not_kept", operation, entryId,
+                        "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
+                        + "before. The draft is unchanged. Retry: the next attempt takes OutlookAI's other way into the editor. If it "
+                        + "keeps happening, check outlook_health and close any compose window that has this draft open.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");

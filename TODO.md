@@ -21,11 +21,11 @@
 - [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
   `mcp__outlookai__*` into his own Claude Code settings.**
 
-- [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
-  the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
-  picture as an attachment that is not marked hidden (6 of 6). (3) Keys typed in Outlook itself while an agent makes a draft
-  can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
-  go with the drafts that keep their objects, (3) and (4) with question 223.
+- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
+  the whole draft, although its tooltip says otherwise. (2) Keys typed in Outlook itself while an agent makes a draft
+  can become recipients of that draft (4 of 4). (3) A reply to a plain-text mail loses the quoted text (4 of 4), and
+  `update_draft` on such a reply writes over its signature too (3 of 3 on 2026-12-28; the mail itself leaves as it
+  should). (1) goes with the drafts that keep their objects, (2) and (3) with question 223.
 
 - [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`, `replyall_draft`,
   `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook refuses one, it is left
