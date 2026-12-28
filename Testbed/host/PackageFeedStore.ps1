@@ -30,7 +30,7 @@
         not there ends the restore by name, and the runner then stages the revision's own packages and
         starts again, as it always did;
       - and a restore that took another version than the one asked for, because the feed has only that,
-        counts as a package that is not there (Invoke-BuildVmRun.ps1's Get-MissingPackages).
+        counts as a package that is not there (Invoke-BuildVmRun.ps1's Get-ApproximatedPackages).
 
     WHERE: .work\package-feeds\ of the main checkout, one folder a key, shared by every worktree. This
     PC clears .work of what was not touched for 31 days, and a use touches the entry.
@@ -128,12 +128,6 @@ function Save-PackageFeed {
     finally { if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue } }
 }
 
-# Takes a key out of the store: a machine found its packages wanting.
-function Remove-StoredPackageFeed([string] $StoreRoot, [string] $Key) {
-    $entry = Get-PackageFeedEntry $StoreRoot $Key
-    if (Test-Path -LiteralPath $entry.Folder) { Remove-Item -LiteralPath $entry.Folder -Recurse -Force }
-}
-
 # The names of an archive's files, its folders left out.
 function Get-ArchiveFileNames([string] $Archive) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -170,8 +164,10 @@ function New-ArchiveOfFiles {
 
 # A commit's packages as $OutDir\NuGet.zip: copied from the store, or staged and then stored. Needs Say and
 # Invoke-NativeCommand (Testbed/guest/ScriptHelpers.ps1). $BeforeStaging runs before a staging, which loads
-# this host: the runners wait there for the testbed's gate, and it throws when that never opens. Throws when
-# the packages cannot be had; the caller says what it does then.
+# this host: the runners wait there for the testbed's gate, and it throws when that never opens. -Fresh stages
+# them whatever the store holds, for a machine that found those wanting, and puts them in their place - under the
+# key's lock, so never while another run copies them. Throws when the packages cannot be had; the caller says what
+# it does then.
 function Get-PackageFeed {
     param(
         [string] $RepoRoot,
@@ -180,7 +176,8 @@ function Get-PackageFeed {
         [string] $OutDir,
         [string] $MadeBy,
         [scriptblock] $BeforeStaging,
-        [int] $LockMinutes = 15
+        [int] $LockMinutes = 15,
+        [switch] $Fresh
     )
     New-Item -ItemType Directory -Force -Path $OutDir, $StoreRoot | Out-Null
     $archive = Join-Path $OutDir $PackageFeedArchive
@@ -207,7 +204,8 @@ function Get-PackageFeed {
     }
     try {
         $why = "the store's lock was held for $LockMinutes minutes"
-        if ($null -ne $lock) { $why = Copy-StoredPackageFeed -StoreRoot $StoreRoot -Key $key -To $archive }
+        if ($Fresh) { $why = 'the stored ones did not do' }
+        elseif ($null -ne $lock) { $why = Copy-StoredPackageFeed -StoreRoot $StoreRoot -Key $key -To $archive }
         if (-not $why) {
             $count = @(Get-ArchiveFileNames $archive).Count
             Say "packages: $count, from the store ($($key.Substring(0, 12)))"

@@ -315,6 +315,14 @@ function Get-SuiteTrxFiles([string] $RequestFilter) {
     return @('suite.trx', 't3\suite-t3.trx')
 }
 
+# What is amiss with one of a suite's $Of TRX files as it was read back, or '': it did not come back, or it is one
+# of two and holds no test - neither half of the suite is ever empty, and the other half's tests would hide it.
+function Get-SuiteTrxFault([string] $Name, [object] $Result, [int] $Of) {
+    if ($null -eq $Result) { return "$Name did not come back" }
+    if ($Of -gt 1 -and [int]$Result.Counts['total'] -eq 0) { return "$Name holds no test" }
+    return ''
+}
+
 # The zone pass's zone (Q144, decided by the maintainer 2026-10-11): the build VM stays in UTC, and the
 # tests that can read the machine's zone run a second time in the zone of the maintainer's workstation
 # and the two Outlook guests, which is not UTC and keeps daylight saving. Every run asks for it; the
@@ -541,7 +549,7 @@ function Get-HostVerdict {
         [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass (Q144)
         [object] $ZonePass = $null,             # run.json's zonePass record, or $null
         [object] $ZoneTrx = $null,              # ConvertFrom-TrxText's result for the zone pass, or $null
-        [string[]] $TrxMissing = @()            # the suite's TRX files that did not come back
+        [string[]] $TrxFaults = @()             # what is amiss with the suite's TRX files (Get-SuiteTrxFault)
     )
     if (-not $GuestVerdict) {
         $why = 'the guest script left no verdict - no run.json came back'
@@ -573,7 +581,7 @@ function Get-HostVerdict {
     }
     if ($SuiteRequested) {
         if ($null -eq $Trx) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the suite ran and no TRX file came back' } }
-        if (@($TrxMissing).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "the suite ran and $(@($TrxMissing) -join ', ') did not come back, so what half of it did is not known" } }
+        if (@($TrxFaults).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "the suite ran and $(@($TrxFaults) -join ' and '), so what half of it did is not known" } }
         if ($Trx.Counts['total'] -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the filter selected no test - nothing was tested' } }
         $zoneWhy = ''
         if ($ZonePassRequested) { $zoneWhy = Get-ZonePassFailure -ZonePass $ZonePass -ZoneTrx $ZoneTrx }
@@ -955,8 +963,9 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a failed test is FAIL even if the guest said PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL, not PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $empty -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a requested suite with no TRX is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
-    $half = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0 -TrxMissing @('t3\suite-t3.trx')
-    Assert-SelfTestEqual 'half a suite is FAIL, however green, and says which half is missing' 'FAIL|True' ('{0}|{1}' -f $half.Verdict, $half.Why.Contains('t3\suite-t3.trx'))
+    $half = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0 -TrxFaults @((Get-SuiteTrxFault 't3\suite-t3.trx' $null 2))
+    Assert-SelfTestEqual 'half a suite is FAIL, however green, and says which half is missing' 'FAIL|True' ('{0}|{1}' -f $half.Verdict, $half.Why.Contains('t3\suite-t3.trx did not come back'))
+    Assert-SelfTestEqual 'a half that came back with no test in it is as good as missing; a narrowed suite of none has its own words, and one with tests has no fault' 'b.trx holds no test||' ('{0}|{1}|{2}' -f (Get-SuiteTrxFault 'b.trx' $empty 2), (Get-SuiteTrxFault 'suite.trx' $empty 1), (Get-SuiteTrxFault 'suite.trx' $green 2))
     Assert-SelfTestEqual 'a failed self-test is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'FAIL' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 1).Verdict
     Assert-SelfTestEqual 'self-tests only, none selected, is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'self-tests only, all green, is PASS' 'PASS' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 3 -SelfTestsFailed 0).Verdict
@@ -1346,12 +1355,12 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         $feedLacking = @(Get-ArchiveFileNames $feedCopy | Where-Object { @(& $FeedNamesBlock $guestFeed) -notcontains $_ })
         Assert-SelfTestEqual 'an archive of what a machine lacks holds that and no more' '2|one.1.0.0.nupkg,three.3.0.0.nupkg' ('{0}|{1}' -f (New-ArchiveOfFiles -From $feedCopy -Names $feedLacking -To $feedPart), (@(Get-ArchiveFileNames $feedPart | Sort-Object) -join ','))
         Assert-SelfTestEqual 'and the machine''s feed takes it, leaving what it had' "2|3|the base checkpoint's own|package three.3.0.0.nupkg" ('{0}|{1}|{2}|{3}' -f (& $AddPackagesBlock $feedPart $guestFeed), @(& $FeedNamesBlock $guestFeed).Count, [System.IO.File]::ReadAllText((Join-Path $guestFeed 'two.2.0.0.nupkg')), [System.IO.File]::ReadAllText((Join-Path $guestFeed 'three.3.0.0.nupkg')))
-        Remove-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey
-        Assert-SelfTestEqual 'a key taken out is not there' 'no run has staged them yet' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
     }
     finally { if (Test-Path -LiteralPath $feedScratch) { Remove-Item -LiteralPath $feedScratch -Recurse -Force } }
     $ownForFeed = [System.IO.File]::ReadAllText($PSCommandPath)
     $readyAt = $ownForFeed.LastIndexOf('$packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -Before' + 'Staging')
+    $storeText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PackageFeedStore.ps1'))
+    Assert-SelfTestEqual 'and once a machine found the stored ones wanting, they are staged afresh and take their place, under the key''s lock' '1|True|True' ('{0}|{1}|{2}' -f [regex]::Matches($ownForFeed, '-LockMinutes 1 -Fre[s]h').Count, $storeText.Contains('elseif ($null -ne $lock) { $why = Copy-StoredPackageFeed'), ($storeText.IndexOf('try { Save-PackageFeed -StoreRoot') -gt $storeText.IndexOf('elseif ($null -ne $lock) { $why = Copy-StoredPackageFeed')))
     Assert-SelfTestEqual 'the packages are ready before the run queues for a VM, and a staging waits at the gate first' $true ($readyAt -gt 0 -and $readyAt -lt $ownForFeed.LastIndexOf('try { $lock = Enter-' + 'PoolVm') -and $ownForFeed.IndexOf('Wait-TestbedGate -Run $runId', $readyAt) -gt $readyAt)
 
     Write-Host ''
@@ -2097,7 +2106,7 @@ function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @(), [d
 
 # Brings the VM's feed up to a revision's packages, for this run only: what it lacks of them, in one archive.
 function Add-GuestPackages([object] $Feed) {
-    $there = @(Invoke-InGuest -ArgumentList @($GuestFeedRoot) -Block $FeedNamesBlock)
+    $there = @(Invoke-InGuest -Minutes $TestbedConnectMinutes -ArgumentList @($GuestFeedRoot) -Block $FeedNamesBlock)
     $lacking = @(Get-ArchiveFileNames $Feed.Archive | Where-Object { $there -notcontains $_ })
     if ($lacking.Count -eq 0) { Say "packages: the VM's feed holds all $($Feed.Packages)"; return }
     $part = Join-Path $feedDir 'added.zip'
@@ -2261,9 +2270,8 @@ try {
         Measure-Phase 'guest-attempt-1' $t0
         $tp = Get-Date
         Say "packages: the VM's offline feed lacks package(s) this revision needs - staging them on this host"
-        # Whatever the store holds for this revision did not do, so it goes, and this run stages its own.
-        if ($null -ne $packageFeed) { Remove-StoredPackageFeed -StoreRoot $packageStore -Key $packageFeed.Key }
-        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1
+        # Whatever the store holds for this revision did not do, so this run stages its own, which takes its place.
+        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1 -Fresh
         Add-GuestPackages $packageFeed
         # These are the revision's own, from this host's restore of it: what they still approximate, nuget.org does too.
         $request['packagesFresh'] = $true
@@ -2383,13 +2391,16 @@ function Read-TrxFile([string] $Path, [string] $What) {
         return $null
     }
 }
-# The suite's TRX file, or its two halves' as one result, with those that did not come back named.
+# The suite's TRX file, or its two halves' as one result, with what is amiss with either.
 $trxRead = @()
-$trxMissing = @()
+$trxFaults = @()
 if (-not $SkipSuite) {
-    foreach ($name in @(Get-SuiteTrxFiles $requestFilter)) {
+    $trxNames = @(Get-SuiteTrxFiles $requestFilter)
+    foreach ($name in $trxNames) {
         $one = Read-TrxFile (Join-Path $vmDir "trx\$name") "the TRX file $name"
-        if ($null -eq $one) { $trxMissing += $name } else { $trxRead += [pscustomobject]@{ Label = ''; Result = $one } }
+        $fault = Get-SuiteTrxFault $name $one $trxNames.Count
+        if ($fault) { $trxFaults += $fault }
+        if ($null -ne $one) { $trxRead += [pscustomobject]@{ Label = ''; Result = $one } }
     }
 }
 $trx = $null
@@ -2402,7 +2413,7 @@ $selfTests = @()
 $selfTestSkips = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
-$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxMissing $trxMissing
+$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults
 # The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit
 # can make again, and one that did not keeps them for whoever looks at it.
 $ownCopies = $null
@@ -2435,7 +2446,7 @@ if ($SkipSuite) { $lines.Add('suite      skipped') }
 elseif ($null -ne $trx) {
     $c = $trx.Counts
     $lines.Add(("suite      {0} total: {1} passed, {2} failed, {3} skipped{4} - filter {5}" -f $c['total'], $c['passed'], $c['failed'], $c['skipped'], $(if ($c['other'] -gt 0) { ", $($c['other']) other" } else { '' }), $filterShown))
-    if ($trxMissing.Count -gt 0) { $lines.Add("           NOT ALL OF IT: $($trxMissing -join ', ') did not come back") }
+    if ($trxFaults.Count -gt 0) { $lines.Add("           NOT ALL OF IT: $($trxFaults -join ' and ')") }
 }
 else { $lines.Add("suite      no TRX file - guest verdict '$guestVerdict'") }
 foreach ($l in @(Format-ZonePassLines -Requested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx)) { $lines.Add($l) }
