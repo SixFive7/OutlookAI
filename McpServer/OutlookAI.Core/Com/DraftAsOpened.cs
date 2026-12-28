@@ -4,10 +4,10 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// What a draft's open document held right before an update wrote in it (question 223, 2026-12-28): what the update
-    /// has to leave there. It is read in the document and not from the stored draft, because the person may have the draft
-    /// open: then his signature and his quoted mail are the ones in his window. And only the document knows both in every
-    /// format, a rich-text draft's too.
+    /// What a draft's open document held right before an update wrote in it (question 223 (a), 2026-12-28): what the update
+    /// has to leave there, for the read-back after it (<see cref="DraftExpectation.OfAnUpdate"/>). It is read in the document
+    /// and not from the stored draft, because the person may have the draft open: then his signature and his quoted mail are
+    /// the ones in his window. And only the document knows both in every format, a rich-text draft's too.
     /// </summary>
     internal sealed class DraftAsOpened
     {

@@ -97,6 +97,13 @@ namespace OutlookAI.Core.Com
         public const string PartNotInEditor = "PartNotInEditor";
 
         /// <summary>
+        /// A draft was written and saved, and reading it back showed that it is not what was asked (question 223 (a),
+        /// 2026-12-28). Written as <c>DraftNotAsAsked:&lt;parts&gt;</c>, the parts being names such as "text, recipients"
+        /// (<c>DraftPart</c>), never mail content. The draft exists.
+        /// </summary>
+        public const string DraftNotAsAsked = "DraftNotAsAsked";
+
+        /// <summary>
         /// A draft tool's signature request was refused in the COM host - the one place the sending
         /// account of a reply, forward or revised draft is known (Q157 (a): only a signature the account
         /// can use; Q156: policy). Set BEFORE anything that can save a draft, so no draft exists and

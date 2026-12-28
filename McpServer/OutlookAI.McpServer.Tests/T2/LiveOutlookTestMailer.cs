@@ -5104,6 +5104,50 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Changes a tagged draft in its OPEN compose window and saves nothing, as a person who is working in it does:
+    /// <paramref name="subjectAddition"/> behind its subject, the test mailbox itself as a Cc recipient, and
+    /// <paramref name="text"/> before its first line. False, with nothing changed, when no open window shows the draft or
+    /// its editor is not there yet.
+    /// </summary>
+    public static bool ChangeOpenDraftWithoutSaving(string storeDisplayName, string entryIdHex, string uniqueMarker, string subjectAddition, string text)
+    {
+        RequireStrongMarker(uniqueMarker);
+        _ = LiveStoreWriteGuard.Writable(storeDisplayName, StoreWriteKind.Draft, nameof(ChangeOpenDraftWithoutSaving));
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ChangeOpenDraftWithoutSaving));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            if (document == null)
+            {
+                return null;
+            }
+
+            object? item = null;
+            object? recipients = null;
+            object? recipient = null;
+            object? start = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
+                ((dynamic)item!).Subject = (string)((dynamic)item).Subject + subjectAddition;
+                recipients = ((dynamic)item).Recipients;
+                recipient = ((dynamic)recipients!).Add(storeDisplayName);
+                ((dynamic)recipient!).Type = 2; // olCC
+                _ = (bool)((dynamic)recipient).Resolve();
+                start = ((dynamic)document).Range(0, 0);
+                ((dynamic)start!).InsertBefore(text);
+                return true;
+            }
+            finally
+            {
+                Release(start);
+                Release(recipient);
+                Release(recipients);
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
     /// question 262): the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is stored unless
     /// <paramref name="saveAndClose"/> closes the window with olSave. False when no open window shows the draft.

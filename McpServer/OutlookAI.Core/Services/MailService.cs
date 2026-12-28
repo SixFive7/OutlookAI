@@ -4062,7 +4062,8 @@ namespace OutlookAI.Core.Services
                 // was structurally unable to touch it. Registering an id for a draft that
                 // then succeeded costs nothing: the success path registers the same id again.
                 _draftRegistry.Register(savedEntryId);
-                return r ?? throw BuildDraftCreationFailure(error, account, savedEntryId);
+                return r ?? throw DraftNotAsAsked.OfACreatedDraft("new_draft", error, savedEntryId)
+                    ?? BuildDraftCreationFailure(error, account, savedEntryId);
             });
 
             _draftRegistry.Register(created.Draft.EntryId);
@@ -4187,7 +4188,7 @@ namespace OutlookAI.Core.Services
                 requestReadReceipt,
                 bodyHtml,
                 attachments);
-            string op = replyAll ? "replyall_draft" : "reply_draft";
+            string op = DerivedOperation(replyAll ? ComDerivedDraftKind.ReplyAll : ComDerivedDraftKind.Reply);
             _draftRegistry.Register(created.Draft.EntryId);
             AuditDraft(op, created, requestedAccount: null, sourceEntryId, draftBody, files);
             return ToDraftOutcome(replyAll ? "replyall" : "reply", created, hitId, sourceEntryId, draftBody, htmlAdjustments, files);
@@ -4306,7 +4307,8 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return r ?? throw BuildDerivedDraftFailure(error, savedEntryId);
+                return r ?? throw DraftNotAsAsked.OfACreatedDraft(DerivedOperation(kind), error, savedEntryId)
+                    ?? BuildDerivedDraftFailure(error, savedEntryId);
             });
 
             return (hitId, entryId, created, draftBody, htmlAdjustments, files);
@@ -4645,6 +4647,17 @@ namespace OutlookAI.Core.Services
             return count > 0 ? count.ToString(CultureInfo.InvariantCulture) : null;
         }
 
+        /// <summary>The tool that makes a draft of this kind, as the log names it.</summary>
+        private static string DerivedOperation(ComDerivedDraftKind kind)
+        {
+            return kind switch
+            {
+                ComDerivedDraftKind.Forward => "forward_draft",
+                ComDerivedDraftKind.ReplyAll => "replyall_draft",
+                _ => "reply_draft",
+            };
+        }
+
         private DraftOutcome ToDraftOutcome(
             string kind,
             ComDraftCreateResult created,
@@ -4896,7 +4909,8 @@ namespace OutlookAI.Core.Services
                     }
 
                     lastComError = error;
-                    return r ?? throw BuildDraftRefusal("update_draft", error, entryId);
+                    return r ?? throw DraftNotAsAsked.OfAnUpdatedDraft(error, entryId)
+                        ?? BuildDraftRefusal("update_draft", error, entryId);
                 });
             }
             catch (Exception) when (string.Equals(lastComError, ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
@@ -4923,7 +4937,8 @@ namespace OutlookAI.Core.Services
             {
                 // Every OTHER refusal is proof of the negative: each is decided before anything
                 // is written (BuildDraftRefusal), and the one that is not - a body replace that
-                // failed - discards its own inspector so the draft survives untouched. So the
+                // failed - discards its own inspector so the draft survives untouched. And a draft
+                // that read back differently (DraftNotAsAsked) went through every step. So the
                 // intent is settled: there is nothing left to complete.
                 _updateIntents.Settle(intentKey);
                 throw;

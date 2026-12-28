@@ -667,15 +667,21 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// Brings the holder to the foreground the way a program a person clicked would have it - attached to the input of
     /// whatever has the foreground, so Windows' foreground lock lets it - and says whether it has it now.
     /// </summary>
-    public bool TakeForeground()
+    public bool TakeForeground() => BringForward(_hwnd);
+
+    /// <summary>
+    /// Brings <paramref name="window"/> to the foreground as <see cref="TakeForeground"/> brings the holder's own: another
+    /// program's window that the person clicks. True when it has it now.
+    /// </summary>
+    public static bool BringForward(IntPtr window)
     {
-        if (_hwnd == IntPtr.Zero)
+        if (window == IntPtr.Zero)
         {
             return false;
         }
 
         IntPtr current = TestWin32.GetForegroundWindow();
-        if (current == _hwnd)
+        if (current == window)
         {
             return true;
         }
@@ -685,8 +691,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
         bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
         try
         {
-            _ = BringWindowToTop(_hwnd);
-            _ = TestWin32.SetForegroundWindow(_hwnd);
+            _ = BringWindowToTop(window);
+            _ = TestWin32.SetForegroundWindow(window);
         }
         finally
         {
@@ -697,7 +703,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
         }
 
         PumpedStaRunner.PumpedWait(100);
-        return HasForeground;
+        return TestWin32.GetForegroundWindow() == window;
     }
 
     /// <summary>

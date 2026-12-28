@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -12,7 +13,8 @@ namespace OutlookAI.Core.Com
     /// screen shows it, and it touches only a person who is typing in Outlook itself at that moment: the keys go into the
     /// hidden mail, into its To line in every one of 12 drafts measured, and Outlook made recipients of them when the window
     /// closed, or changed the one that was there. They are taken out here. What the person was typing misses those keys: that
-    /// cannot be repaired from here.
+    /// cannot be repaired from here. Keys that end up in the text are found when the draft is read back
+    /// (<see cref="DraftReadBack"/>).
     /// </para>
     /// <para>
     /// A draft the person has open is another matter: Outlook hands out his window, and what he typed there and did not save
@@ -21,6 +23,8 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal sealed class DraftBefore
     {
+        private readonly int _format;
+
         /// <summary>Where the quoted mail starts in <see cref="PlainText"/>; -1 when none is known there.</summary>
         private readonly int _plainQuote;
 
@@ -28,19 +32,21 @@ namespace OutlookAI.Core.Com
         private readonly (int Start, int End)? _plainSignature;
 
         internal DraftBefore(
-            IReadOnlyList<RecipientKey>? recipients, string? subject, string? html, string? plainText, IReadOnlyCollection<string> signatures)
+            IReadOnlyList<RecipientKey>? recipients, string? subject, string? html, string? plainText, int format,
+            IReadOnlyCollection<string> signatures)
         {
             Recipients = recipients;
             Subject = subject;
             Html = html == null ? null : StoredBody.OfHtml(html);
             PlainText = plainText;
+            _format = format;
             _plainQuote = UnmarkedQuote.FindHeader(plainText);
             _plainSignature = plainText == null
                 ? null
                 : UnmarkedSignature.Find(plainText, _plainQuote < 0 ? plainText.Length : _plainQuote, signatures);
         }
 
-        /// <summary>The recipients, or null when Outlook would not say: then none is touched.</summary>
+        /// <summary>The recipients, or null when Outlook would not say: then none is touched and none is checked.</summary>
         internal IReadOnlyList<RecipientKey>? Recipients { get; private set; }
 
         /// <summary>
@@ -67,6 +73,24 @@ namespace OutlookAI.Core.Com
         internal string? PlainText { get; }
 
         /// <summary>
+        /// The draft's own text, above its signature and its quoted mail: an HTML draft's by its characters. Null for a
+        /// rich-text draft, whose signature and quote cannot be told from it here.
+        /// </summary>
+        internal string? OwnText
+        {
+            get
+            {
+                if (_format != DraftFormat.Plain)
+                {
+                    return _format == DraftFormat.Html ? Html!.Before : null;
+                }
+
+                int end = _plainSignature?.Start ?? (_plainQuote < 0 ? PlainText!.Length : _plainQuote);
+                return PlainText!.Substring(0, end);
+            }
+        }
+
+        /// <summary>
         /// What the stored draft has and its open document shows nowhere, the quoted mail or the signature: null when it shows
         /// both. A new text would take the place of a part that is not marked in the document, and nothing would tell. Pure.
         /// </summary>
@@ -82,14 +106,36 @@ namespace OutlookAI.Core.Com
         /// <summary>Reads what <paramref name="item"/> holds.</summary>
         internal static DraftBefore Read(object item)
         {
-            bool plain = HasNoMarkers(DraftFormat.Of(item));
+            int format = DraftFormat.Of(item);
+            bool plain = HasNoMarkers(format);
             return new DraftBefore(
                 ReadRecipients(item),
                 OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
                 plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) ?? string.Empty : null,
+                format,
                 plain ? UnmarkedSignature.ReadInstalled() : Array.Empty<string>());
         }
+
+        /// <summary>
+        /// Everything the draft held. In one Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c> that is
+        /// the quoted mail, an HTML draft's by its characters.
+        /// </summary>
+        internal string Everything => Html?.All ?? PlainText ?? string.Empty;
+
+        /// <summary>How many recipients of each kind the draft has to have with these on top of its own, or null.</summary>
+        internal IReadOnlyList<int>? CountsWith(int to, int cc, int bcc)
+        {
+            return Recipients == null ? null : new[] { Count(1) + to, Count(2) + cc, Count(3) + bcc };
+        }
+
+        /// <summary>The same with a kind's own list replaced where a number is given, or null.</summary>
+        internal IReadOnlyList<int>? CountsReplacing(int? to, int? cc, int? bcc)
+        {
+            return Recipients == null ? null : new[] { to ?? Count(1), cc ?? Count(2), bcc ?? Count(3) };
+        }
+
+        private int Count(int type) => Recipients!.Count(r => r.Type == type);
 
         /// <summary>
         /// For a draft that was open in a window of the person's: its recipients and its subject are as <paramref name="item"/>,
@@ -175,6 +221,39 @@ namespace OutlookAI.Core.Com
         /// format, where Word finds them again and nothing else reads them.
         /// </summary>
         private static bool HasNoMarkers(int format) => format == DraftFormat.Plain || format == DraftFormat.RichText;
+
+        /// <summary>What <paramref name="item"/>, opened again after its last save, holds now.</summary>
+        internal static StoredDraft ReadStored(object item)
+        {
+            bool plain = HasNoMarkers(DraftFormat.Of(item));
+            IReadOnlyList<RecipientKey>? recipients = ReadRecipients(item);
+            return new StoredDraft
+            {
+                Html = plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
+                PlainText = plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) : null,
+                Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
+                Recipients = recipients == null ? null : new[] { 1, 2, 3 }.Select(type => recipients.Count(r => r.Type == type)).ToArray(),
+                Attachments = CountAttachments(item),
+            };
+        }
+
+        private static int? CountAttachments(object item)
+        {
+            object? attachments = null;
+            try
+            {
+                attachments = ((dynamic)item).Attachments;
+                return (int)((dynamic)attachments!).Count;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                ComObjects.Release(attachments);
+            }
+        }
 
         /// <summary>Every recipient, or null when Outlook would not say all of them: half a list must never decide who is removed.</summary>
         private static IReadOnlyList<RecipientKey>? ReadRecipients(object item)

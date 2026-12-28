@@ -184,6 +184,7 @@ public sealed class ComposeOnReopenedDraftTests
             && stored < update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
             "TryUpdateDraft must read the stored draft before its editor is had");
         Assert.Contains("justDerived: false, before, out opened)", update, StringComparison.Ordinal);
+        Assert.Contains("expected = DraftExpectation.OfAnUpdate(", update, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -237,6 +238,22 @@ public sealed class ComposeOnReopenedDraftTests
         int own = update.IndexOf("if (opened?.OnScreen == true)", StringComparison.Ordinal);
         int taken = update.IndexOf("before.TakeHeadOf(fresh!)", StringComparison.Ordinal);
         Assert.True(own > written && taken > own && restored > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
+    }
+
+    [Theory]
+    [InlineData("TryCreateNewDraft")]
+    [InlineData("TryCreateDerivedDraft")]
+    [InlineData("TryUpdateDraft")]
+    public void EveryDraft_IsReadBackAfterItsLastSave_AndBeforeItIsShown(string member)
+    {
+        string body = CodeOnly(MemberBody(member));
+        int save = body.LastIndexOf(".Save();", StringComparison.Ordinal);
+        int readBack = body.IndexOf("capturedError = ReadBack(ref ", StringComparison.Ordinal);
+        int stop = body.IndexOf("if (capturedError != null)", readBack < 0 ? 0 : readBack, StringComparison.Ordinal);
+        int shown = body.IndexOf("OpenedWindows.Open(", StringComparison.Ordinal);
+        Assert.True(save >= 0 && readBack > save, member + " must read the draft back after its last save");
+        Assert.True(stop > readBack && shown > stop, member + " must refuse a draft that is not what was asked before it shows one");
+        Assert.Equal(1, Count(body, "ReadBack(ref "));
     }
 
     /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>

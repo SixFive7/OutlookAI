@@ -160,7 +160,7 @@ public sealed class LiveDraftWindowPlaceTests
             "the stop stood aside for a person at the keyboard - nothing was proved");
         try
         {
-            StartWithNoWindow("OutlookAI starts Outlook, as an agent's first question does");
+            LiveOutlookRestart.StartWithNoWindow(Service, "OutlookAI starts Outlook, as an agent's first question does", _output.WriteLine);
             string own = SaveAMailOfThePersonsOwn("windowless-own");
             DraftOutcome draft = null!;
             Step(
@@ -186,7 +186,10 @@ public sealed class LiveDraftWindowPlaceTests
 
             // His close of the last window: Office LTSC 2024 ends Outlook there, though OutlookAI holds it (runbook section 4.17).
             bool ended = ThePersonCloses("windowless-own");
-            StartWithNoWindow(ended ? "OutlookAI starts Outlook again, after the person's close ended it" : "Outlook kept running with no window");
+            LiveOutlookRestart.StartWithNoWindow(
+                Service,
+                ended ? "OutlookAI starts Outlook again, after the person's close ended it" : "Outlook kept running with no window",
+                _output.WriteLine);
             DraftOutcome after = null!;
             Step(
                 ended ? "new_draft, shown, in the Outlook started again" : "new_draft, shown, in the Outlook with no window",
@@ -306,16 +309,6 @@ public sealed class LiveDraftWindowPlaceTests
         bool ended = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
         _output.WriteLine("the person closed the window of " + label + (ended ? "; it was Outlook's last, and Outlook ended" : string.Empty));
         return ended;
-    }
-
-    /// <summary>Outlook running with no window, started by the product's own first call when none runs.</summary>
-    private void StartWithNoWindow(string step)
-    {
-        bool wasRunning = LiveOutlookRestart.OutlookProcessCount() > 0;
-        Assert.True(Service.ListAccounts().Accounts.Count > 0, "the product reached no account");
-        IReadOnlyList<IntPtr> visible = WindowProbe.VisibleOutlookWindows();
-        _output.WriteLine(step + ": " + (wasRunning ? "it was running" : "OutlookAI started it") + ", " + visible.Count.ToString(CultureInfo.InvariantCulture) + " window(s) shown");
-        Assert.True(visible.Count == 0, step + ": Outlook shows a window, so nothing here is about an Outlook with none");
     }
 
     /// <summary>Moves every hidden window of Outlook's to where release 3.1.0.325 left them, as it moved them: position only.</summary>

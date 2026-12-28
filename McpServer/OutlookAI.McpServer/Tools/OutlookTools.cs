@@ -1109,7 +1109,9 @@ public static partial class OutlookTools
     /// </summary>
     internal static string DraftRefusalAdvice(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason)
+        return IsNotAsAskedRefusal(reason)
+            ? "The draft WAS changed, and it is not what was asked. The message says which parts differ and what to do."
+            : IsUnknownOutcomeRefusal(reason)
             ? "WHETHER THE DRAFT WAS CHANGED IS UNKNOWN - this failure comes from inside the sequence, not from a "
                 + "precondition, so read the draft before deciding what to do next. The message says which remedy fits."
             : "Nothing was changed or deleted. Check the draft with read, or create a new draft instead.";
@@ -1118,7 +1120,14 @@ public static partial class OutlookTools
     /// <summary>The machine-readable half of <see cref="DraftRefusalAdvice"/>.</summary>
     internal static string DraftRefusalOutcome(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+        return IsNotAsAskedRefusal(reason) ? MutationOutcome.Applied
+            : IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+    }
+
+    /// <summary>The one refusal of a draft that was changed: it read back differently from what was asked.</summary>
+    private static bool IsNotAsAskedRefusal(string? reason)
+    {
+        return string.Equals(reason, DraftNotAsAsked.Reason, StringComparison.Ordinal);
     }
 
     /// <summary>

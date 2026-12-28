@@ -296,7 +296,9 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **What you may see.** In an Outlook with no window, Word lends a compose window its editor only after one compose window has been activated in that Outlook. So the first draft after each start of a window-less Outlook activates its compose window, which shows near the top left of the screen for a fraction of a second (80 to 650 ms on Office LTSC 2024). On the test machines it took neither the foreground nor a single key from a person typing in another program while it showed. Where Windows' default foreground lock of 200 s is in effect, which the test machines do not have, it took the foreground once in 12 such drafts made after more than 200 s without input, and left it on a hidden Outlook window. Every later draft in that Outlook, from any agent session, shows nothing, and with your Outlook open no draft activates anything at all. `Docs/research/q149-draft-text` has the measurements.
 
-**If you type in Outlook itself while an agent makes a draft**, the keys of up to a second go into the hidden draft instead of where you were typing. OutlookAI takes them out of the draft's recipients and subject again, but what you were typing misses them. Your keys in any other program are not touched.
+**If you type in Outlook itself while an agent makes a draft**, the keys of up to a second go into the hidden draft instead of where you were typing. OutlookAI takes them out of the draft's recipients and subject again and checks its text, so the draft is right, but what you were typing misses them. Your keys in any other program are not touched.
+
+**Every draft is read back.** After saving a draft, or a change to one, OutlookAI opens it again from your mailbox and compares it with what was asked: the text, the signature, the quoted mail, the subject, the recipients and the attachments. If something differs, your assistant gets an error that names it, and the draft is not opened as if it were finished.
 
 How the lifetime behaves:
 

@@ -55,6 +55,21 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **Every draft is read back after it is saved, and one that is not what was asked is an error.**
+  The five draft tools now open the draft again from the mailbox after their last save and compare it
+  with what was asked: the letters and digits of the text above the signature and the quoted mail,
+  whether the signature and the quoted mail are there, the subject, how many recipients of each kind
+  it has and whether its attachments are there (question 223, answer a). After `update_draft` that
+  goes for what the change had to leave as well: the text, the signature and the quoted mail the draft
+  had, also in a draft you have open on screen. Before, a draft whose text Outlook had not kept, or
+  one with a file missing, was reported as made. A draft that differs is read three times more over
+  about two seconds and is then an error that names the parts, never what is in them. The tools that
+  make a draft say that it exists and give its entryId, so that the assistant can put it right or
+  remove it; `update_draft` refuses with the reason `draft_not_as_asked`; the draft is not opened for
+  you; and the audit log gets a line of its own. Compared with some 900 drafts stored in the
+  measurements of question 223, the comparison found no difference in any. It does not see how a mail
+  leaves Outlook, only what is saved.
+
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
   Decided by the maintainer: "make everything either fast or async for slow calls so they become fast
   as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps give
@@ -3285,8 +3300,9 @@ published under the MIT License and stay under it.
   them, or changed the one that was there. OutlookAI now gives the draft the recipients and the
   subject it had before the text went in, and the audit log counts the recipients it put right in
   `recipientsRestored`. What you were typing in Outlook still misses those keys, and a key that lands
-  in the middle of an address, where Outlook then reads another address, is not recognised. Your keys
-  in any other program are not touched. In a draft you have open yourself, the recipients and the
+  in the middle of an address, where Outlook then reads another address, is not recognised. Keys that
+  end up in the text are found when the draft is read back. Your keys in any other program are not
+  touched. In a draft you have open yourself, the recipients and the
   subject you typed there are yours and stay as they are.
 
 - 🐛 **A change that fails leaves the draft you have open on screen as it was.**

@@ -6896,26 +6896,45 @@ when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 * Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
   doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
 
-### 4.19 Drafts that keep what they had - the Outlook guests, from 2026-12-28 (question 223)
+### 4.19 Drafts that are what was asked - the Outlook guests, from 2026-12-28 (question 223 (a))
 
-**Why this section exists.** The measurements for question 223 found faults in the
-drafts OutlookAI makes that lose a person's text. The first: a reply to a plain-text mail held the new text and the
-signature, and the quoted mail was gone, 4 of 4. `McpServer/README.md` says how each repair works; this section says how
-it is proven.
+**Why this section exists.** The measurements for question 223 found faults in the drafts OutlookAI makes that lose a
+person's text or change whom a mail goes to: a reply to a plain-text mail held the new text and the signature, and the
+quoted mail was gone, 4 of 4; keys a person typed in Outlook itself at that moment became recipients, 12 of 12. And a
+draft that Outlook had not kept as asked was reported as made. `McpServer/README.md` says how each repair works; this
+section says how it is proven.
 
-A draft whose editor does not show where its quoted mail or signature begins, though the stored draft has it, is refused
-before anything is written (`PartNotInEditor`). No Outlook did that in a measurement, so T1 alone holds it
-(`DraftAsOpenedTests`, `ComposeOnReopenedDraftTests`). An update that fails leaves the window the person has the draft open
-in as it was when it had changed nothing yet; T1 holds the order of the steps. The recipients and the subject from before
-the editor was had are put back where typed keys changed them (`RecipientRepairTests`).
+**T1.** `UnmarkedQuoteTests`, `SignatureBelowTheQuoteTests`, `RecipientRepairTests`, `DraftAsOpenedTests` and
+`DraftReadBackTests` hold the repairs and the comparison to made-up drafts, and `ComposeOnReopenedDraftTests` the order
+of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
+signature begins, though the stored draft has it, is refused before anything is written (`PartNotInEditor`), which no
+Outlook did in a measurement; and `update_draft`'s answer for a draft that reads back differently.
 
+**Live**, two classes, both for the PST guests alone (`Requires=LocalSignatures`), because they write signatures:
+
+* `T2/LiveDraftAsAskedTests`, in the lifecycle collection because it ends Outlook. The first draft of each kind - new,
+  reply, reply to all, forward - is the first in a fresh Outlook with no window, with a second one and an update after
+  it, while a program outside logs every window of Outlook's that shows: for the second and the update none may. A draft
+  made with a file whose far end the test holds locked, which OutlookAI can open and Outlook cannot copy, has to come
+  back as the error, and the remedies the error names have to work. An address asked for twice may not be called wrong.
+  A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
+  saved, stay where an update writes something else. An update that Word refuses - the document is protected, so that it
+  can be read and not changed - leaves that window open with what was typed there. A mail written in Outlook has
+  Outlook's marks in it, over its sender's signature and over what he quoted: replies to one and forwards of one, with a
+  signature and without, updated and given another, keep all of it. And 18 calls with a person typing in Outlook's own
+  window, a key every 40 ms: every draft goes to whom it was asked for, with none of the keys in its text.
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
   mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a
   table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
-  Outlook writes a link's address, a list's marks and a file's place into such a text: the test prints what the draft
-  holds. For the PST guests alone (`Requires=LocalSignatures`), because it writes signatures.
+  Outlook writes a link's address, a list's marks and a file's place into such a text, and none of them may be called a
+  fault: the test prints what the draft holds.
 
 **The runs.** Not yet.
+
+**What it does not do.** A key typed into the middle of an address, where Outlook then reads another address, is not
+seen as a typed key; the read-back counts recipients and does not compare them. A draft made elsewhere, in HTML and
+without Outlook's marks, still loses its quoted mail when its text is replaced. The read-back opens the saved draft in
+Outlook and says nothing about the form in which the mail leaves it.
 
 ## 5. Which tests are in which bucket, and how to find out
 

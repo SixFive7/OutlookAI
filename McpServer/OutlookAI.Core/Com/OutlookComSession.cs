@@ -4667,10 +4667,9 @@ namespace OutlookAI.Core.Com
 
                     // Attachments AFTER the composition closed the inspector (D46/C3):
                     // adding a file re-renders the item, and the Word edits must already
-                    // be committed by then. A per-file COM refusal is reported through the
-                    // saved-item snapshot below (requested count vs what is really there)
-                    // rather than losing the draft.
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    // be committed by then. A file Outlook refuses is reported by the read-back
+                    // below, rather than losing the draft.
+                    (List<string> _, List<string> notAttached) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
                     // The draft is now a real item in the mailbox, and everything below can
@@ -4691,6 +4690,22 @@ namespace OutlookAI.Core.Com
                     if (moved)
                     {
                         capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
+                    }
+
+                    // Read back before anybody sees it: a draft that is not what was asked is an error, never shown as done.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? deliveryStoreId, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Subject = subject,
+                        Recipients = before.CountsWith(
+                            toRecipients.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        AttachmentRefused = notAttached.Count > 0,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
                     }
 
                     if (display)
@@ -4932,7 +4947,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    (List<string> _, List<string> notAttached) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
                     // Captured here for the same reason as the new-draft path: the draft is
@@ -4973,6 +4988,25 @@ namespace OutlookAI.Core.Com
                             // A Move mints a new EntryID; the cleanup handle has to follow it.
                             capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
                         }
+                    }
+
+                    // Read back before anybody sees it, as in TryCreateNewDraft; the quoted mail is looked for too.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? sourceStoreIdActual, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Quote = before.Everything,
+                        Subject = subjectToWrite ?? before.Subject,
+                        Recipients = before.CountsWith(
+                            kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
+                            options?.CcRecipients?.Count ?? 0,
+                            options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        AttachmentRefused = notAttached.Count > 0,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
                     }
 
                     if (display)
@@ -6690,8 +6724,10 @@ namespace OutlookAI.Core.Com
                     List<string> changed = new List<string>();
                     List<string> unresolved = new List<string>();
 
-                    // What the draft holds now: the recipients and the subject the writing must leave alone.
+                    // What the draft holds now: the recipients and the subject the writing must leave alone, and the text,
+                    // signature and quoted mail the read-back at the end looks for.
                     DraftBefore before = DraftBefore.Read(item!);
+                    DraftExpectation expected = new DraftExpectation();
                     DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
                     bool wordPlaced = false;
@@ -6780,6 +6816,11 @@ namespace OutlookAI.Core.Com
                             signatureOutcome = ComSignatureOutcome.From(
                                 signature, toInsert?.Name, signature.RemoveExisting ? signatureRemoved : (bool?)null);
                         }
+
+                        // Without a new text the old one has to be there still, without a new signature the old one, and the
+                        // quoted mail always.
+                        expected = DraftExpectation.OfAnUpdate(
+                            body == null ? null : CharactersOf(body), toInsert != null, signature?.RemoveExisting == true, before, opened!);
                     }
 
                     // Re-open AFTER the inspector committed: this instance carries the Word
@@ -6921,12 +6962,22 @@ namespace OutlookAI.Core.Com
 
                     draft.Save();
 
+                    expected.Subject = subjectToWrite ?? before.Subject;
+                    expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    expected.Attachments = added.Count;
+                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
                     bool displayed = false;
                     if (display)
                     {
+                        object draftToShow = fresh!;
                         try
                         {
-                            OpenedWindows.Open(() => draft.Display());
+                            OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
                             displayed = true;
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -7371,7 +7422,8 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && stored != null)
                 {
-                    // What the document holds before anything is written: what an update that fails has to have left there.
+                    // An update keeps what it does not replace: this is what that was, for the read-back after the save and for
+                    // an update that fails, which has to have left it all.
                     opened = DraftAsOpened.Read(document!, openOnScreen);
 
                     // In his own window the person may have taken a part out; in a hidden one a part that is not marked is
@@ -8214,6 +8266,12 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>The characters a draft's own text has to have when it is read back.</summary>
+        private static string CharactersOf(ComDraftBody body)
+        {
+            return body.IsHtml ? DraftCharacters.OfHtml(body.Html) : DraftCharacters.Of(body.Text);
+        }
+
         /// <summary>
         /// The subject to write back when it changed while the text was written - keys a person typed in Outlook went into
         /// the hidden mail - or null when it is as it was.
@@ -8224,6 +8282,50 @@ namespace OutlookAI.Core.Com
             return before.Subject == null || now == null || string.Equals(before.Subject, now, StringComparison.Ordinal)
                 ? null
                 : before.Subject;
+        }
+
+        /// <summary>The pauses before a draft that read back differently is read again, in milliseconds.</summary>
+        private static readonly int[] ReadBackPauses = { 250, 500, 1000 };
+
+        /// <summary>
+        /// Opens a draft again from the mailbox after its last save and compares it with what was asked
+        /// (<see cref="DraftReadBack"/>; question 223 (a)): null when it is that, else <see cref="ComErrorTokens.DraftNotAsAsked"/>
+        /// with the parts that differ. The object the draft was written through is released first, so that nothing it still
+        /// held in memory is read in the mailbox's place, and <paramref name="draft"/> is the one opened again. An Outlook that
+        /// is still starting gives empty answers for a moment, so a difference is read three times more, over 1.75
+        /// seconds, before it counts. A draft that cannot be opened again by then fails as every call after its save does.
+        /// </summary>
+        private string? ReadBack(ref object? draft, string? entryId, string? storeId, DraftExpectation expected)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                bool last = attempt == ReadBackPauses.Length;
+                try
+                {
+                    if (entryId != null)
+                    {
+                        Release(draft);
+                        draft = null;
+                        draft = OpenItem(entryId, storeId);
+                    }
+
+                    IReadOnlyList<string> parts = DraftReadBack.Differences(expected, DraftBefore.ReadStored(draft!));
+                    if (parts.Count == 0)
+                    {
+                        return null;
+                    }
+
+                    if (last)
+                    {
+                        return ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, string.Join(", ", parts));
+                    }
+                }
+                catch (Exception ex) when (!last && IsComCallFailure(ex))
+                {
+                }
+
+                PumpedStaRunner.PumpedWait(ReadBackPauses[attempt]);
+            }
         }
 
         /// <summary>
