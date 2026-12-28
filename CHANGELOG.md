@@ -449,8 +449,8 @@ published under the MIT License and stay under it.
   of the product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts
   without one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`,
   so the test does see one. Two more read replies and forwards of a plain-text mail and of a mail
-  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on Office
-  LTSC 2024. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
+  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on both
+  versions. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
   with a `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones
   by hand first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of
   v3.1.0.325 and 14 of 16 as OutlookAI makes them now left with one, all but the two forwards with
@@ -1741,27 +1741,29 @@ published under the MIT License and stay under it.
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
 - 🔧 **The window a draft is written in shows once per Outlook start, no longer with every draft.**
-  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window of
-  its own, Word lends that window its editor only after a compose window has been activated in the
-  process, and the activation put the window on screen at the top left for 130 to 650 ms: for every
-  draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B), only the
-  first draft after each Outlook start activates its window now, and every later one reads its
-  editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts. While
-  Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not notice
-  an edit made that way, so OutlookAI changes the open mail before it saves and closes it: the
-  mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
+  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window
+  of its own, Word lends that window its editor only after a compose window has been activated in
+  the process, and the activation put the window on screen at the top left for 130 to 650 ms: for
+  every draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B),
+  only the first draft after each Outlook start activates its window now, and every later one reads
+  its editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts.
+  While Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not
+  notice an edit made that way, so OutlookAI changes the open mail before it saves and closes it:
+  the mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
   Message page to the mail instead, which kept every edit too, but stays in the draft as a form of
   its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72, read at the
-  test machine's mail server, so that everyone without Outlook would have missed the formatting, the
-  links and the signature's picture. No release had it. Should Outlook refuse the editor of a draft
-  that activates nothing, that same draft's window is activated after all, where until then the next
-  one's was. The activation is recorded per Outlook process for every OutlookAI session of the user,
-  and decided under a shared lock, so agents drafting at the same moment make one between them.
-  Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each of the
-  18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one, every
-  edit was kept, and a person typing in another program throughout 30 of the drafts lost none of
-  1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and 2021:
-  the first draft of each start showed its window, and none of the 40 after them did. Windows
+  test machine's mail server, so that everyone without Outlook would have missed the formatting,
+  the links and the signature's picture. It also took the keyboard from a person typing in
+  Outlook's own window for about a second, and what he typed became a recipient of the draft (6 of
+  6); now neither happens (0 of 6). No release had it. Should Outlook refuse the editor of a draft
+  that activates nothing, that same draft's window is activated after all, where until then the
+  next one's was. The activation is recorded per Outlook process for every OutlookAI session of the
+  user, and decided under a shared lock, so agents drafting at the same moment make one between
+  them. Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each
+  of the 18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one,
+  every edit was kept, and a person typing in another program throughout 30 of the drafts lost none
+  of 1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and
+  2021: the first draft of each start showed its window, and none of the 40 after them did. Windows
   announced Outlook's windows as the foreground during most drafts, but never made one the
   foreground window. With Windows' default foreground lock of 200 s in effect, which the test
   machines do not have, the window took the foreground once in 12 first drafts made after more than

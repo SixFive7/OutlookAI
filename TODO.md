@@ -9,13 +9,12 @@
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
   mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
 
-- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
+- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
-  Keys typed in Outlook itself while an agent makes a draft can become recipients of that draft (4 of 4). (3)
   `update_draft` on a reply to a plain-text mail writes over its signature, which Outlook marks nowhere in plain text
-  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (3) in their output and do not fail on it
+  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (2) in their output and do not fail on it
   (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
-  (2) and (3) with question 223.
+  (2) with question 223.
 
 - [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`,
   `replyall_draft`, `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook
