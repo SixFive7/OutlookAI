@@ -62,7 +62,8 @@ namespace OutlookAI.TaskPane
     ///     secondary, warning) are registered by <see cref="NewLabel"/>, the factory that makes
     ///     the label, so forgetting to register is not a thing you can do.
     ///
-    /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs.
+    /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs, the AI apps tab in
+    /// SettingsDialog.AiApps.cs, and the mailboxes left out of searches in SettingsDialog.LeftOut.cs.
     /// </summary>
     public partial class SettingsDialog : Form
     {
@@ -308,7 +309,7 @@ namespace OutlookAI.TaskPane
                 + "'show me' results may no longer match what the agent finds.",
                 LabelRole.Secondary, wrap: true);
             grpSearch = NewGroup("grpSearch", "Search",
-                                 chkSearch, lblSearchValues, lblSearchWarning);
+                                 chkSearch, lblSearchValues, lblSearchWarning, BuildLeftOutControls());
 
             chkCaching = NewCheck("chkCaching", "Keep full Cached Mode sync applied");
 
@@ -969,6 +970,7 @@ namespace OutlookAI.TaskPane
 
                 ApplyPromptMetrics(pad, gap, rowHeight);
                 ApplyAiAppsMetrics(pad, gap, rowHeight);
+                ApplyLeftOutMetrics(gap, rowHeight);
             }
             catch (Exception ex)
             {
@@ -1860,6 +1862,7 @@ namespace OutlookAI.TaskPane
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
             // either repaints the AI apps tab: a switch and a line for every app.
             RefreshApps(false);
+            ShowLeftOut();
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 
