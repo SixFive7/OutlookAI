@@ -1833,9 +1833,19 @@ published under the MIT License and stay under it.
   mailbox one ordinary check for new mail across five accounts takes about a minute, and a complete
   answer you waited for beats a fast one with holes in it. A check that runs out of time stops at
   the next folder, hands back the folders it did cover, and says plainly that it ran out of time and
-  that naming an account or a folder will let it finish. A move or archive of several mails has four
-  minutes in all: each mail runs on what is left of that, one cut off by it is reported on its own,
-  saying that whether it moved is unknown, and those it never came to are reported as not attempted.
+  that naming an account or a folder will let it finish. Outlook gets one request at a time, and a
+  limit starts when Outlook gets the request, so a short one never cuts off a longer one in front of
+  it. One whose time is up before its turn gives up on its own wait and says which request it waited
+  for and that nothing was changed (`OutlookBusy`); `outlook_health` names that request too, in
+  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`,
+  which it could not ask. This matters when agents of one chat work side by side: of 19,188 calls in
+  one PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. A
+  draft, a move or a send always gets its whole five minutes from the moment Outlook has it, however
+  long it waited or its earlier steps took. The tests in `T3/ComHostTurnTests` run the real helper
+  with a stand-in for Outlook that answers after a set time. A move or archive of several mails has
+  four minutes in all: each mail runs on what is left of that, one cut off by it is reported on its
+  own, saying that whether it moved is unknown, and those it never came to are reported as not
+  attempted.
 
 - 🔧 **The check for new mail reads the first 500,000 characters of a mail, and says when it cut one.**
   Mail too new for the index is matched against its full text, and v3.1.0.325 read all of that text
@@ -2997,39 +3007,6 @@ published under the MIT License and stay under it.
   code; ADO's 30 seconds is what Microsoft documents. A test reads the limit back from ADO, and on
   the build VM, against its own index, a question with a limit of 1 second ended after 1.1.
 
-- 🐛 **A draft whose app gave up waiting is still registered and logged.**
-  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while
-  Outlook was making the draft, the mail server stopped waiting too. Outlook finished the draft, and
-  it stood in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had
-  not made, and a repeated call made a second one. Moves and edits lost their line in the same way.
-  Now a cancel ends the wait of a call that only reads, and of any call Outlook does not have yet,
-  which then never happens. A change Outlook has is waited for to its answer or its time limit. A
-  `send` cancelled before Outlook had it is written down as not sent, where the log used to say the
-  outcome was unknown. A cancel while the helper process is still starting lets the start finish for
-  the next call; it used to count as a failed start, which the same call made again was told of
-  without a try. A chat that closes while Outlook is at work on a change has the server stay up to
-  10 seconds for it, so that the change is logged. v3.1.0.325 does not have this fault: it did not
-  stop at a cancelled call. The tests cancel a new draft, a reply and a forward half way, with a
-  stand-in for Outlook behind the real helper, and close the server while a draft is made and while
-  one hangs.
-
-- 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
-  The mail server hands Outlook one request at a time, through a helper process. Requests that came
-  in meanwhile were passed on at once and waited there with their time limits running, and when a
-  limit was reached the helper was ended, whatever it was doing. So `outlook_health`, whose question
-  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during
-  a longer call. That happens when agents of one chat work side by side: of 19,188 calls in this
-  PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found
-  by reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits
-  in the server for its turn and its limit starts when Outlook gets it. One whose time is up before
-  that gives up on its own wait, says which request it waited for and that nothing was changed
-  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, in
-  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`,
-  which it could not ask. A draft, a move or a send always gets its whole limit of 300 seconds from
-  the moment Outlook has it, however long it waited or its earlier steps took. A request that hangs
-  is still ended at its own limit. The tests in `T3/ComHostTurnTests` run the real helper with a
-  stand-in for Outlook that answers after a set time.
-
 - 🐛 **An empty or refused answer from Claude no longer empties your draft.**
   An answer without text was written into the mail as it came. It is now an error message and the
   draft stays. A request Claude Code reports as failed also shows Claude Code's own reason, such as
@@ -3688,8 +3665,15 @@ published under the MIT License and stay under it.
   this way says what it may have done: one that only reads can simply be asked again, and one that
   changes mail may already have taken effect, so its answer says to check first. A request whose
   caller has given up is ended at its time limit all the same, so a call stuck inside Outlook cannot
-  keep the helper from the next one (Q179 (b)). When your session ends, the helper is asked to leave
-  and gets two seconds to let go of Outlook before it is ended.
+  keep the helper from the next one (Q179 (b)). When the app cancels a call, a call that only reads
+  ends there, and so does any call Outlook does not have yet, which then never happens; a `send`
+  cancelled that early is written down as not sent. A change Outlook already has is waited for to
+  its answer or its time limit, so that a draft made that way still has its line in the audit log
+  and can be discarded. A cancel while the helper is still starting lets the start finish for the
+  next call. A chat that closes while Outlook is at work on a change has the server stay up to 10
+  seconds for it, so that the change is logged; the tests cancel a new draft, a reply and a forward
+  half way, and close the server while a draft is made and while one hangs. When your session ends,
+  the helper is asked to leave and gets two seconds to let go of Outlook before it is ended.
 
 - 🐛 **Mail tool failures are reported as real errors.**
   Mail tools that fail now mark the response as an error rather than returning a normal-looking
