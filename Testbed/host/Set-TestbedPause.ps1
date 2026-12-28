@@ -38,8 +38,9 @@
     With -On: a few words every waiting run prints, such as 'gaming'.
 
 .PARAMETER SelfTest
-    TestbedLoad.ps1's decisions, its files on a scratch directory, one real reading of this machine's
-    processor times, the gate's wait and start, and that AGENTS.md and Testbed/README.md name this
+    TestbedLoad.ps1's decisions, its files on a scratch directory, this machine's processor times read
+    for real - with every processor kept busy for a few seconds at below-normal and at normal priority,
+    to see which of them count - the gate's wait and start, and that AGENTS.md and Testbed/README.md name this
     command. No Hyper-V. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
@@ -68,21 +69,22 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== the decision''s numbers (Q195 (e)) =='
-    Assert-SelfTestEqual 'a run starts only under 70 % busy' 70 $TestbedLoadLimitPercent
+    Assert-SelfTestEqual 'a run starts only under 70 % busy at normal priority or above' 70 $TestbedLoadLimitPercent
     Assert-SelfTestEqual 'measured over the last 30 s' 30 $TestbedLoadWindowSeconds
     Assert-SelfTestEqual 'a VM taken counts at its full size for 120 s' 120 $TestbedStartSettleSeconds
     Assert-SelfTestEqual 'the gate''s claim is on a name no VM has' '' (Get-TestbedPoolOf $TestbedGateClaimName)
 
     Write-Host ''
     Write-Host '== the busy share and the window =='
-    $a = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1000L; Total = 2000L }
-    $b = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1300L; Total = 3000L }
-    Assert-SelfTestEqual 'idle 300 of 1000 is 70 % busy' 70 (Get-BusyPercent $a $b)
-    Assert-SelfTestEqual 'no time passed is no answer' $true ($null -eq (Get-BusyPercent $a $a))
+    $a = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1000L; Free = 4000L; Total = 2000L }
+    $b = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1100L; Free = 4500L; Total = 3000L }
+    Assert-SelfTestEqual 'idle 100 of 1000 is 90 % busy in all' 90 (Get-BusyPercent $a $b)
+    Assert-SelfTestEqual 'idle or at low priority 500 of 1000 is 50 % busy at normal priority or above (question 268)' 50 (Get-BusyPercent $a $b -AtNormalPriority)
+    Assert-SelfTestEqual 'no time passed is no answer' $true ($null -eq (Get-BusyPercent $a $a) -and $null -eq (Get-BusyPercent $a $a -AtNormalPriority))
     Assert-SelfTestEqual 'nor is a reading missing' $true ($null -eq (Get-BusyPercent $null $b))
-    Assert-SelfTestEqual 'it never reads above 100' 100 (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Total = 3000L }))
+    Assert-SelfTestEqual 'it never reads above 100, nor below 0' '100|0' ("{0}|{1}" -f (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Free = 4000L; Total = 3000L })), (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Free = 5100L; Total = 3000L }) -AtNormalPriority))
     $now = [DateTime]::new(2026, 11, 18, 12, 0, 0, [DateTimeKind]::Utc)
-    $r = @(65, 40, 31, 29, 5) | ForEach-Object { [pscustomobject]@{ When = $now.AddSeconds(-$_); Idle = 0L; Total = 0L; Age = $_ } }
+    $r = @(65, 40, 31, 29, 5) | ForEach-Object { [pscustomobject]@{ When = $now.AddSeconds(-$_); Idle = 0L; Free = 0L; Total = 0L; Age = $_ } }
     Assert-SelfTestEqual 'a look starts from the newest reading at least a window old' 31 (Select-LoadBaseline -Readings $r -Now $now -WindowSeconds 30).Age
     Assert-SelfTestEqual 'none that old: a fresh window is waited out' $true ($null -eq (Select-LoadBaseline -Readings @($r[3], $r[4]) -Now $now -WindowSeconds 30))
     Assert-SelfTestEqual 'one more than two windows old is too old - a run''s own build lies between' $true ($null -eq (Select-LoadBaseline -Readings @($r[0], $r[4]) -Now $now -WindowSeconds 30))
@@ -108,24 +110,27 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== the decision =='
-    Assert-SelfTestEqual 'under the limit, switch off: go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 69.9 -WindowSeconds 30)
-    $why = Get-TestbedGateVerdict -Pause $null -BusyPercent 70 -WindowSeconds 30
-    Assert-SelfTestEqual 'at the limit: wait, saying the load, the window and the limit' "the host's processors were 70 % busy over the last 30 s, not under the 70 % limit" $why
+    Assert-SelfTestEqual 'under the limit, switch off: go' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 69.9 -BusyPercent 75 -WindowSeconds 30)
+    Assert-SelfTestEqual 'a PC filled at low priority holds no run back (question 268)' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 25 -BusyPercent 100 -WindowSeconds 30)
+    $why = Get-TestbedGateVerdict -Pause $null -NormalPercent 70 -BusyPercent 98.6 -WindowSeconds 30
+    Assert-SelfTestEqual 'at the limit: wait, saying both shares, the window and the limit' "the host's processors were 98 % busy over the last 30 s, 70 % at normal priority or above and 28 % at low priority, which does not count: 70 % is not under the 70 % limit" $why
     Assert-SelfTestEqual 'a share just under the limit never prints as the limit' '69 %' (Format-Percent 69.96)
-    $why = Get-TestbedGateVerdict -Pause $null -BusyPercent 50 -WindowSeconds 30 -PendingPercent 25 -PendingCount 2
-    Assert-SelfTestEqual 'the VMs taken lately push it over: wait, naming them' $true ($why.Contains('50 % busy') -and $why.Contains('2 VM(s)') -and $why.Contains('25 % more') -and $why.Contains('75 %, not under the 70 % limit'))
-    Assert-SelfTestEqual 'and under it with them, go' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent 50 -WindowSeconds 30 -PendingPercent 12.5 -PendingCount 1)
-    Assert-SelfTestEqual 'a load that could not be read is no reason to wait' '' (Get-TestbedGateVerdict -Pause $null -BusyPercent $null -WindowSeconds 30 -PendingPercent 90 -PendingCount 5)
+    Assert-SelfTestEqual 'the two shares printed add up to the whole' '98 % busy over the last 30 s, 41 % at normal priority or above and 57 % at low priority, which does not count' (Format-TestbedLoad 98.2 41.9 30.4)
+    Assert-SelfTestEqual 'and neither is ever below nothing, a rounding apart' '41 % busy over the last 30 s, 41 % at normal priority or above and 0 % at low priority, which does not count' (Format-TestbedLoad 41.9 42.1 30)
+    $why = Get-TestbedGateVerdict -Pause $null -NormalPercent 50 -BusyPercent 90 -WindowSeconds 30 -PendingPercent 25 -PendingCount 2
+    Assert-SelfTestEqual 'the VMs taken lately push it over: wait, naming them' $true ($why.Contains('50 % at normal priority or above and 40 % at low priority') -and $why.Contains('2 VM(s)') -and $why.Contains('25 % more') -and $why.EndsWith(': 75 % is not under the 70 % limit'))
+    Assert-SelfTestEqual 'and under it with them, go' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 50 -BusyPercent 90 -WindowSeconds 30 -PendingPercent 12.5 -PendingCount 1)
+    Assert-SelfTestEqual 'a load that could not be read is no reason to wait' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent $null -WindowSeconds 30 -PendingPercent 90 -PendingCount 5)
     $pauseRecord = [pscustomobject]@{ paused = $true; sinceUnix = 1795000000L; reason = 'gaming' }
-    $why = Get-TestbedGateVerdict -Pause $pauseRecord -BusyPercent 1 -WindowSeconds 30
+    $why = Get-TestbedGateVerdict -Pause $pauseRecord -NormalPercent 1 -WindowSeconds 30
     Assert-SelfTestEqual 'the switch on outranks a quiet host, and says since when, why, and how to turn it off' $true ($why.StartsWith('the testbed is paused, since ') -and $why.Contains("('gaming')") -and $why.EndsWith('Set-TestbedPause.ps1 -Off'))
-    $why = Get-TestbedGateVerdict -Pause ([pscustomobject]@{ unreadable = 'bad json'; path = 'X:\gate\paused.json'; sinceUnix = 0; reason = '' }) -BusyPercent 1 -WindowSeconds 30
+    $why = Get-TestbedGateVerdict -Pause ([pscustomobject]@{ unreadable = 'bad json'; path = 'X:\gate\paused.json'; sinceUnix = 0; reason = '' }) -NormalPercent 1 -WindowSeconds 30
     Assert-SelfTestEqual 'an unreadable switch counts as ON, naming its file' $true ($why.Contains('X:\gate\paused.json') -and $why.Contains('counts as ON'))
     $since = [DateTime]::new(2026, 11, 18, 20, 15, 3)
     Assert-SelfTestEqual 'the first line of a wait says what for' 'waiting: x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $true -Now $since)
     Assert-SelfTestEqual 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
-    $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
-    Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 41 % busy over the last 30 s, 12 % more for 1 VM(s) other runs took in the last 120 s, under the 70 % limit" $open
+    $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 97.3; NormalPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
+    Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 97 % busy over the last 30 s, 41 % at normal priority or above and 56 % at low priority, which does not count, and 1 VM(s) other runs took in the last 120 s count 12 % more: 54 % is under the 70 % limit" $open
 
     Write-Host ''
     Write-Host '== the processor budget (237 (a)) =='
@@ -234,13 +239,45 @@ function Invoke-SelfTest {
         Write-Host ''
         Write-Host '== this machine''s processor times, read for real =='
         $reading = Get-HostProcessorTimes
-        Assert-SelfTestEqual 'GetSystemTimes answers, idle within total' $true ($null -ne $reading -and $reading.Total -gt 0 -and $reading.Idle -ge 0 -and $reading.Idle -le $reading.Total)
+        Assert-SelfTestEqual 'Windows answers: idle within idle-or-low-priority, within the clock' $true ($null -ne $reading -and $reading.Idle -ge 0 -and $reading.Idle -le $reading.Free -and $reading.Free -le $reading.Total)
         if ($null -eq $reading) { Write-Host "       ($TestbedLoadReadError)" }
         $m = Measure-HostBusy -WindowSeconds 1
-        Assert-SelfTestEqual 'a first look waits out its window and reads 0 to 100 %' $true ($null -ne $m -and $m.Seconds -ge 0.9 -and $m.Percent -ge 0 -and $m.Percent -le 100)
+        Assert-SelfTestEqual 'a first look waits out its window and reads both shares, 0 to 100 %' $true ($null -ne $m -and $m.Seconds -ge 0.9 -and $m.BusyPercent -ge 0 -and $m.BusyPercent -le 100 -and $m.NormalPercent -ge 0 -and $m.NormalPercent -le 100)
         $t0 = Get-Date
         $m2 = Measure-HostBusy -WindowSeconds 1
         Assert-SelfTestEqual 'the next look at once, from the readings kept' $true ($null -ne $m2 -and ((Get-Date) - $t0).TotalSeconds -lt 0.9 -and $m2.Seconds -ge 1)
+
+        Write-Host ''
+        Write-Host '== what low priority is, on this machine for real: every processor kept busy, at one priority after another =='
+        # One busy loop a processor, each this same shell at the priority named, ended after. Low work gives
+        # way to whatever else runs here just then, so it has five windows of 3 s to show; one is proof,
+        # since work that counts would fill every one of them.
+        $shellExe = (Get-Process -Id $PID).Path
+        foreach ($case in @(@{ Class = 'BelowNormal'; Low = $true }, @{ Class = 'Normal'; Low = $false })) {
+            $loops = @()
+            try {
+                for ($i = 0; $i -lt [Environment]::ProcessorCount; $i++) {
+                    $p = Start-Process -FilePath $shellExe -ArgumentList '-NoProfile', '-NonInteractive', '-Command', '$until = [DateTime]::UtcNow.AddSeconds(60); while ([DateTime]::UtcNow -lt $until) { }' -NoNewWindow -PassThru
+                    $loops += $p
+                    $p.PriorityClass = $case.Class
+                }
+                # Past their start, which is work too: the window begins once every loop has run a while.
+                $until = [DateTime]::UtcNow.AddSeconds(30)
+                while ([DateTime]::UtcNow -lt $until -and @($loops | Where-Object { $_.Refresh(); $_.TotalProcessorTime.TotalSeconds -lt 1.5 }).Count -gt 0) { Start-Sleep -Milliseconds 200 }
+                $asExpected = $false
+                for ($i = 0; $i -lt 5 -and -not $asExpected; $i++) {
+                    $TestbedLoadReadings.Clear()
+                    $m = Measure-HostBusy -WindowSeconds 3
+                    if ($case.Low) { $asExpected = $m.BusyPercent -ge 80 -and $m.NormalPercent -le 50 }
+                    else { $asExpected = $m.BusyPercent -ge 80 -and $m.NormalPercent -ge 80 }
+                }
+            }
+            finally { foreach ($p in $loops) { try { $p.Kill() } catch { }; $p.Dispose() } }
+            $does = 'fills the processors and counts'
+            if ($case.Low) { $does = 'fills the processors and does not count' }
+            Assert-SelfTestEqual "work at $($case.Class) $does - $(Format-TestbedLoad $m.BusyPercent $m.NormalPercent $m.Seconds)" $true $asExpected
+        }
+        $TestbedLoadReadings.Clear()
 
         Write-Host ''
         Write-Host '== the gate, end to end on the scratch directory =='
@@ -268,7 +305,7 @@ function Invoke-SelfTest {
 
         # The start, under the gate's claim: TestbedLeasePath.ps1's, in the machine's leases directory -
         # on the build VM, which every run restores.
-        $quiet = [pscustomobject]@{ Go = $true; BusyPercent = 60.0; Seconds = 30.0; Note = '' }
+        $quiet = [pscustomobject]@{ Go = $true; BusyPercent = 95.0; NormalPercent = 60.0; Seconds = 30.0; Note = '' }
         $first = Enter-TestbedStart -Look $quiet -Run 'r-first'
         try {
             Assert-SelfTestEqual 'a quiet host: the run may start, and holds the claim' 'True|True' ("{0}|{1}" -f $first.Go, ($null -ne $first.Claim))
@@ -278,7 +315,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'its start is written, at the VM''s share of this machine' ('OutlookAI-Build2|' + [Math]::Round((Get-VmSharePercent 4 ([Environment]::ProcessorCount)), 2)) "$(@(Read-TestbedStarts)[0].vm)|$(@(Read-TestbedStarts)[0].share)"
         Assert-SelfTestEqual 'and the claim is let go' $true ($null -eq $first.Claim)
         $share = [Math]::Round((Get-VmSharePercent 4 ([Environment]::ProcessorCount)), 2)
-        $busyLook = [pscustomobject]@{ Go = $true; BusyPercent = (70.5 - $share); Seconds = 30.0; Note = '' }
+        $busyLook = [pscustomobject]@{ Go = $true; BusyPercent = 95.0; NormalPercent = (70.5 - $share); Seconds = 30.0; Note = '' }
         $second = Enter-TestbedStart -Look $busyLook -Run 'r-second'
         Assert-SelfTestEqual 'the next run counts it, and is told to wait - holding no claim' $true ((-not $second.Go) -and $null -eq $second.Claim -and $second.Why.Contains('1 VM(s) other runs took'))
         $own = Enter-TestbedStart -Look $busyLook -Run 'r-first'
@@ -302,7 +339,7 @@ function Invoke-SelfTest {
     $section = ''
     if ($sectionAt -ge 0) { $section = $agents.Substring($sectionAt); $next = $section.IndexOf("`n## ", 5); if ($next -gt 0) { $section = $section.Substring(0, $next) } }
     Assert-SelfTestEqual 'AGENTS.md''s "Test VMs stay saved unless in use" gives the switch, both ways' $true ($section.Contains("$Command -On") -and $section.Contains("$Command -Off"))
-    Assert-SelfTestEqual 'and the load limit' $true ($section.Contains('70 %'))
+    Assert-SelfTestEqual 'and the load limit, at normal priority or above' $true (($section -replace '\s+', ' ').Contains('70 % busy or more with work at normal priority or above'))
     $readme = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\README.md'))
     Assert-SelfTestEqual 'Testbed/README.md gives it too' $true ($readme.Contains("$Command -On") -and $readme.Contains("$Command -Off"))
 
@@ -358,7 +395,7 @@ function Write-Recent {
     }
 }
 
-$limitText = "a run starts while the host's processors are under $(Format-Percent $TestbedLoadLimitPercent) busy over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
+$limitText = "a run starts while work at normal priority or above keeps them under $(Format-Percent $TestbedLoadLimitPercent) busy over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
 try {
     if ($On) {
         $record = Set-TestbedPauseOn -Reason $Reason
@@ -377,9 +414,9 @@ try {
         if ($wasOn) {
             $sinceText = 'an unknown moment'
             if ($null -ne $was -and -not $was.unreadable) { $sinceText = Format-Unix $was.sinceUnix }
-            Write-Host "Pause switch  OFF (it was on since $sinceText). Waiting runs start one after another as the load allows:"
+            Write-Host "Pause switch  OFF (it was on since $sinceText). Waiting runs start one after another as the host's load allows:"
         }
-        else { Write-Host 'Pause switch  OFF - it was not on. Waiting runs start one after another as the load allows:' }
+        else { Write-Host 'Pause switch  OFF - it was not on. Waiting runs start one after another as the host''s load allows:' }
         Write-Host "              $limitText."
         Write-Waiting
         exit 0
@@ -390,7 +427,10 @@ try {
     else { Write-Host "Pause switch  ON - $(Format-TestbedPause $pause)" }
     $m = Measure-HostBusy -WindowSeconds 5
     if ($null -eq $m) { Write-Host "Host load     not known: $TestbedLoadReadError" }
-    else { Write-Host ("Host load     {0} busy over the last {1:N0} s; {2}" -f (Format-Percent $m.Percent), $m.Seconds, $limitText) }
+    else {
+        Write-Host "Host load     the processors were $(Format-TestbedLoad $m.BusyPercent $m.NormalPercent $m.Seconds)"
+        Write-Host "              $limitText"
+    }
     Write-Recent
     Write-Waiting
     Write-Running
