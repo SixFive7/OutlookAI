@@ -29,6 +29,10 @@
 .PARAMETER Destination
     Guest path. A directory when several files are given; a file path when one is.
 
+.PARAMETER Session
+    A session into that guest which the caller holds: used, and left open. Without it the script
+    opens one of its own and closes it.
+
 .EXAMPLE
     pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path .work/testbed-payload/McpServer.zip -Destination C:\OutlookAI-Q5\McpServer.zip
 #>
@@ -37,7 +41,8 @@ param(
     [Parameter(Mandatory = $true)] [string] $VMName,
     [Parameter(Mandatory = $true)] [string[]] $Path,
     [Parameter(Mandatory = $true)] [string] $Destination,
-    [string] $RepoRoot
+    [string] $RepoRoot,
+    [System.Management.Automation.Runspaces.PSSession] $Session
 )
 # Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
 # $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
@@ -56,8 +61,12 @@ foreach ($p in $Path) {
     $resolved += $item.Path
 }
 
-$cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
-$session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Write-Host "  $line" }
+$opened = $null
+if ($null -eq $Session) {
+    $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
+    $opened = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Write-Host "  $line" }
+    $Session = $opened
+}
 try {
     $destDir = Split-Path -Parent $Destination
     if ($resolved.Count -gt 1) { $destDir = $Destination }
@@ -76,7 +85,7 @@ try {
     }
 }
 finally {
-    Remove-PSSession $session
+    if ($null -ne $opened) { Remove-PSSession $opened }
 }
 
 Write-Host "Copied $($resolved.Count) file(s) into $VMName."
