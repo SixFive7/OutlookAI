@@ -71,7 +71,6 @@ namespace OutlookAI.Core.SearchCheck
 
         private static SearchRemedy ForObstacle(MailboxObstacle? obstacle, WindowsSearchCondition windows)
         {
-            bool working = windows == WindowsSearchCondition.Working;
             switch (obstacle)
             {
                 case MailboxObstacle.NotOpened:
@@ -90,9 +89,9 @@ namespace OutlookAI.Core.SearchCheck
                     // An Online Archive never comes into the index, and Outlook does not say which of the two it is.
                     return new SearchRemedy("sharedNotInTheIndex", null, LeavingOut.AtOnce);
                 case MailboxObstacle.NotInTheIndex:
-                    return new SearchRemedy("notInTheIndex", null, working ? LeavingOut.Never : LeavingOut.AtOnce);
+                    return NotTakenIn("notInTheIndex", windows);
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return new SearchRemedy("indexedAtAnotherPlace", null, working ? LeavingOut.Never : LeavingOut.AtOnce);
+                    return NotTakenIn("indexedAtAnotherPlace", windows);
                 case MailboxObstacle.NotConnected:
                     return new SearchRemedy("notConnected", null, LeavingOut.Never);
                 case MailboxObstacle.FoldersNotAllRead:
@@ -105,6 +104,17 @@ namespace OutlookAI.Core.SearchCheck
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }
+        }
+
+        /// <summary>
+        /// A mailbox the index holds nothing of. A Windows Search that works comes to it, and one that stands still is what has to
+        /// be cured, so it may be left out only where Windows Search has nothing more to do.
+        /// </summary>
+        private static SearchRemedy NotTakenIn(string reason, WindowsSearchCondition windows)
+        {
+            return windows == WindowsSearchCondition.Done || windows == WindowsSearchCondition.Working
+                ? new SearchRemedy(reason, null, windows == WindowsSearchCondition.Done ? LeavingOut.AtOnce : LeavingOut.Never)
+                : For(SearchVerdict.Stopped, null, windows)!;
         }
     }
 }

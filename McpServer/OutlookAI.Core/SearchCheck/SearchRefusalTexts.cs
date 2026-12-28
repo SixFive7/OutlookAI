@@ -269,28 +269,32 @@ namespace OutlookAI.Core.SearchCheck
                     AboutMailbox(refusal, worst);
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix);
                     what = ServiceState(judged) + ". " + MissingOf(worst) + " missing from the index.";
-                    help = remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away." : RestartHelp;
+                    help = EndOfAStandstill(remedy);
                     works = WithoutTheIndexWorks;
                     break;
                 default:
                     MailboxObstacle? obstacle = mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : mailbox.Obstacles[0];
                     bool working = judged.Windows == WindowsSearchCondition.Working;
+                    bool notTakenIn = obstacle is MailboxObstacle.NotInTheIndex or MailboxObstacle.IndexedAtAnotherPlace;
+                    bool standsStill = notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done;
 
                     // Outlook gave its number, and the index has more folders than one count goes through.
                     bool tooManyFolders = obstacle == null && folder?.InOutlook != null;
                     refusal.AskAgainInSeconds = tooManyFolders ? null : AskAgainFor(obstacle, working);
-                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, mailbox.StoreId);
+                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, standsStill ? null : mailbox.StoreId);
                     what = obstacle == null
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
-                    help = Join(
-                        obstacle == MailboxObstacle.NotInTheIndex || obstacle == MailboxObstacle.IndexedAtAnotherPlace
-                            ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
-                            : null,
-                        obstacle == null ? "outlook_health says more." : ForObstacle(obstacle.Value, working),
-                        remedy.Fix == null ? null : AskFirst("repair"));
+                        : (standsStill ? ServiceState(judged) + ". " : null) + MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
+                    help = standsStill
+                        ? EndOfAStandstill(remedy)
+                        : Join(
+                            notTakenIn
+                                ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
+                                : null,
+                            obstacle == null ? "outlook_health says more." : ForObstacle(obstacle.Value, working),
+                            remedy.Fix == null ? null : AskFirst("repair"));
                     break;
             }
 
@@ -348,6 +352,12 @@ namespace OutlookAI.Core.SearchCheck
 
         private static readonly string RestartHelp =
             "Restarting the Windows Search service cured that before. It harms no mail, and Windows asks for administrator rights. " + AskFirst("repair");
+
+        /// <summary>What gets a Windows Search that stands still going again.</summary>
+        private static string EndOfAStandstill(SearchRemedy remedy)
+        {
+            return remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away." : RestartHelp;
+        }
 
         private static string AskFirst(string field)
         {
