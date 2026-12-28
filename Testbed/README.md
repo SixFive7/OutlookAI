@@ -1775,10 +1775,17 @@ work slowed down, and every run took about twice as long. So a run starts only t
 - **First come, first served, over all kinds of test VM** (2026-12-28). A run does not take processors of
   the budget that a run queued before it waits for, whatever VMs the two want. Before, whichever run
   looked first took what a build VM gave back, 4 processors, which is too few for an Outlook guest: a live
-  run could wait for as long as build runs kept coming. An earlier run that cannot start for another
-  reason - its guests are all busy, or the memory does not hold one yet - is passed over, and the later one
-  goes on. The price is that 4 processors of the budget can stay unused until a second build VM is given
-  back.
+  run could wait for as long as build runs kept coming. An earlier run whose guests are all busy is
+  passed over, and the later one goes on: the guest it waits for gives back what it needs.
+- **A run passes one that waits only where that costs it nothing** (2026-12-28, decided on the maintainer's
+  behalf). When a run queued before it cannot start yet, for the processors or the memory, a later run starts
+  if, with it at work too, the waiting one still fits as soon as the first of the test VMs now at work is
+  free: in use, less the smallest of them, plus the later run, plus the waiting one, is within the budget, and
+  so with the memory. It holds for every run it would pass. With two Outlook guests at work, 12 processors, and
+  a run waiting for a third, a build run goes: 12 - 6 + 4 + 6 is 16. With three build VMs at work it does not
+  pass that run, 12 - 4 + 4 + 6 is 18, and 4 processors stay unused until one of the three is given back.
+  Nothing starts above the budget by it. A run uses the code of its own checkout, so one from before this
+  rule waits as it did.
 - **Nothing holds the live runs' builds on this host apart**, and nothing needs to (measured 2026-12-28).
   A live run publishes the server, the tools and the suite here before it takes a guest, below normal
   priority like everything agents start here. On a full host six of those builds at once took 8 to 11
