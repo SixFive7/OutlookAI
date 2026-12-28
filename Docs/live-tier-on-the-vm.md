@@ -3037,7 +3037,7 @@ without it (runs 2 to 5), and master alone (run 8, from a separate worktree, res
 `IdentityDrafts` in 0.28 s with no crash and no `APPCRASH` - its 14 failures are run 1's kinds again,
 F1 to F10, which confirms each of those diagnoses a second time. So the crash comes from the
 two together, and the branch tip was put back to `c1b67d9`, the last state the guest ran clean; the
-merge needs that interaction found before it lands (`TODO.md`).
+merge needed that interaction found before it landed: next.
 
 **The crash, found (same day, later runs; every one from `CP-12B`, restaged).**
 
@@ -7378,7 +7378,7 @@ unrecorded or unverified.
     converted to it on 2026-08-25 after being found green-while-iterating-nothing.
     **The silently-empty cases found since are fixed the same way.** Three iterations on
     2026-09-15 (`LiveFolderScopeTests`, `LiveSignatureTests`, `LiveIndexSearchTests`, all through
-    `T2/LivePopulationCoverage`; `TODO.md` has them). On 2026-09-27 (Q76) the early returns of
+    `T2/LivePopulationCoverage`). On 2026-09-27 (Q76) the early returns of
     `LiveResumableScanTests` - four, not the three first counted, plus its acceptance, which on a
     one-page hub compared two sets that agree by construction - and the delegate-tree return of
     `LiveStaleIndexRowTests`, pinned by `T1/LiveEarlyReturnGuardTests`; the same decision made
@@ -7735,8 +7735,8 @@ unrecorded or unverified.
       name is found by its parent's recursive search (folder
       `OutlookAI-McpTest-Folder-Enc/OutlookAI-McpTest-Folder a/b`, `urlSegments`) but cannot be
       named in `folder`, which splits on `/`: asked for that way the search finds nothing and the
-      guard says the path "matched NOTHING" - a limit of the product's path syntax, not of the index
-      (`TODO.md`).
+      guard says the path "matched NOTHING" - a limit of the product's path syntax, not of the index.
+      Since Q131 to Q136 such a folder is searched by its ID.
     - **Two oddities in the folders' OWN index rows**, which no search returns: the `back\slash`
       folder's `System.ItemNameDisplay` is `slash`, and the `a/b` folder's
       `System.ItemFolderPathDisplay` is `.../OutlookAI-McpTest-Folder a` - the index splits a display
