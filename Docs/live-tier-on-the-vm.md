@@ -6908,7 +6908,7 @@ Settings button on the Home tab right after that, and one request from the pane 
     pwsh -File Tools/Publish-Release.ps1 -VersionBump X.Y.Z          # the dry run: builds and signs the candidate
     pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v<version>\OutlookAI-v<version>.exe -Execute
 
-About 60 minutes on the guest, and it waits its turn before that. Exit 0 is PASS. `summary.txt` in
+About 40 minutes on the guest, and it waits its turn before that. Exit 0 is PASS. `summary.txt` in
 `.work\release-rehearsals\<run>\` says every check, and each case's folder there holds numbered pictures of its steps:
 **look at them**, because a check sees only what it was written for - the pane that was cut off at its right edge was
 found by a person's look at two pictures. The candidate a release then publishes is built again from the same commit, so
@@ -6956,7 +6956,7 @@ it is the same code under another signature.
   folder the run goes without them and says so. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
 
-**What was seen**, 3.1.0.325 to three candidates, each built by a release dry run ended before its tests:
+**What was seen**, 3.1.0.325 to four candidates, each built by a release dry run ended before its tests:
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
@@ -6965,6 +6965,7 @@ it is the same code under another signature.
 | `20261228-063208` | the same | the same; the pane measured: 10 px over at 100 %, 15 to 16 at 150 % |
 | `20261228-064635` | the same, `-ClaudeCodeOff` | the person's "no" for Claude Code survived the update, and its switch in Settings put the entry in and took it out; the uninstall went from 77 values to 0 |
 | `20261228-074207` | `f2cc34a5`, v3.2.0.1916, with the uninstall repaired | the uninstall: 77 values before, 75 after, the two gone setup's own `InstallDir` and a time stamp; an uninstall broken off, 70 before and 70 after the next setup; the candidate on a PC that never had OutlookAI. Not, as meant, for their repairs were not in it: the pane, and the two cases without Microsoft's runtime: nobody fetched it at the next Outlook start, and with a download that hung setup still ran after 1,290 s |
+| `20261228-101114` | `76428b6e`, v3.2.0.1992, with every repair in it | all five cases, every check: the pane inside its edges at 100, 125 and 150 % and dragged; the uninstall as before; setup gave up 120 s after the last byte; the runtime came by itself at the next Outlook start, 91 s later where the download of the start before still hung. A picture showed what no check looked at: the end of an error was cut off in the pane |
 
 **What was found.**
 
@@ -6980,7 +6981,9 @@ it is the same code under another signature.
   stayed open, setup waited on**: it still ran 1,290 s after the last byte. Outlook opened normally meanwhile. Since
   2026-12-28 setup gives up after two minutes without a byte, and the add-in fetches a missing runtime at the next
   Outlook start.
-* **The new pane was cut off at its right edge**, 3.1's was not. No test had compared the two.
+* **The new pane was cut off at its right edge**, 3.1's was not. No test had compared the two. Repaired, it still cut off the
+  last line of an error ("Then sign in with your Claude subscription in th..."): its height was measured with TextRenderer,
+  and a label paints with GDI+, whose lines are higher. Since then the run reads the error from the screen.
 * **On a 1024x768 screen Outlook puts the group behind "..."** at the end of its one-line Home ribbon, as it does with
   any group that has no room; the menu ends with a heading "OutlookAI" and "Settings" under it. The run uses 1920x1080.
 * Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
