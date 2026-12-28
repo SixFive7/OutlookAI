@@ -19,8 +19,9 @@ namespace OutlookAI.Core.Mapi
     /// LTSC 2024): eight PST stores on a test guest - Unicode and ANSI, renamed, copied to a new
     /// path, re-keyed by Outlook, mounted in two profiles - each carried exactly
     /// <c>Compute(Store.StoreID)</c>, two of them predicted from the file path before Outlook
-    /// was asked. The Exchange half is documented and NOT measured here: no test guest can
-    /// have Exchange (Docs/live-tier-on-the-vm.md section 8 item 24).
+    /// was asked. MEASURED for the second on the Exchange VM (Q113 (b), 2026-10-03, 2026-12-16 and
+    /// 2026-12-28): a cached primary mailbox and a cached additional one each carried
+    /// <c>Compute</c> of the signature the profile holds. Not measured: public folders.
     /// </para>
     /// <para>
     /// Pure: no COM, no I/O. The hash is a 32-bit DJB-style value, so it identifies a store
@@ -100,10 +101,10 @@ namespace OutlookAI.Core.Mapi
         /// this code guessing the store's type:
         /// <list type="bullet">
         /// <item><c>entryId</c> - <c>Compute(Store.StoreID)</c>; the documented rule for every
-        /// non-Exchange store, and the only input measured.</item>
+        /// non-Exchange store, measured for a data file.</item>
         /// <item><c>mappingSignature</c> / <c>profileMappingSignature</c> - the documented rule for
-        /// a cached Exchange store, from the store object and from its profile section; with
-        /// <c>'.PUB'</c> for a public-folder store.</item>
+        /// a cached Exchange store, from the store object and from its profile section, the second measured;
+        /// with <c>'.PUB'</c> for a public-folder store.</item>
         /// <item><c>entryIdAndPath</c> - the documented entry-ID variant for a cached Exchange
         /// store, which also hashes in the offline-store path.</item>
         /// </list>
@@ -156,7 +157,7 @@ namespace OutlookAI.Core.Mapi
         /// <summary><c>Store.StoreID</c> (<c>PR_ENTRYID</c>) - every non-Exchange store; measured.</summary>
         EntryId = 0,
 
-        /// <summary>The cached Exchange store's <c>PR_MAPPING_SIGNATURE</c> as its profile section holds it - documented.</summary>
+        /// <summary>The cached Exchange store's <c>PR_MAPPING_SIGNATURE</c> as its profile section holds it - measured.</summary>
         ProfileMappingSignature = 1,
 
         /// <summary>The cached Exchange store's own <c>PR_MAPPING_SIGNATURE</c> - documented input, other route.</summary>

@@ -7,12 +7,7 @@
   for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
   `keep_all_mail` is not measured, and until it has it all every answer says for three days that older mail may be
   missing (`OfflinePeriodHistory`). The server's own number of mails per folder, which can be read (measured
-  2026-12-28), takes the place of the three days. (4) Windows can file an attachment without its text, and no number
-  shows that; no sign of it in the index is known. (5) What a look at a folder found, and since when its two numbers
-  differ, are in one server's memory, so the first search of a new chat refuses for a time over a mailbox with entries
-  of mail that is gone in a folder of more than 10,000 mails. If the index and Outlook say at the first look that a
-  difference is final, `DifferenceWatch` and `WindowsSearchWatch` go; if not, that memory goes where every server
-  reads it. Done when (1) to (3) have been seen on a machine and (4) and (5) are measured or decided.
+  2026-12-28), takes the place of the three days. Done when (1) to (3) have been seen on a machine.
 
 - [ ] **Before the next release: three things on a clean machine that nobody has seen work.** Left over from the
   clean-machine test of August 2026, handed over 2026-12-26 by the chat that ran it. (1) The updater's own last step on
@@ -578,20 +573,6 @@
   reach when its title bar is not; a frame that was already shown is meant to move only when it stands
   on no monitor. Return null for "unknown", and judge every frame then as one already shown, as
   `SelectMoves` does when it is given null.
-
-- [ ] **Measure which store-hash input - and which name - a cached Exchange store is filed under
-  (Q113 (b)), then remove the one open exception.** Every store that is not Exchange is now matched to
-  the search index by its own name AND hash, never by a guess (Q113 (a), `McpServer/README.md`
-  load-bearing fact 16). An Exchange store still keeps the pre-Q113 match - its hash alone when one
-  documented input fits (`storeHash`), else the old name rule (`displayName`) - because Microsoft
-  documents its input (the profile's `PR_MAPPING_SIGNATURE`; the product also tries the store's own
-  signature and the entry-ID-plus-`.ost` variant) but nothing has measured it, nor the name the index
-  files it under. MEASURED 2026-10-03 on the Exchange test VM (`OutlookAI-Exchange`, one cached Exchange account): `matchedBy` `storeHash`, `matchedInput` `profileMappingSignature` - the profile's `PR_MAPPING_SIGNATURE`, as Microsoft documents. Still open: the name the index files it under, and a shared mailbox's row (Q109). Read both from each Exchange row's `matchedBy`,
-  `matchedInput` and `indexStore` in `outlook_health` (or the maintainer's own, read-only, on a build
-  he asks for). Then make `StoreIndexIdentity.InExchangeException` false for the measured store
-  types - the one switch - read the own name for them in `GetStoreDetails`, and delete
-  `StoreIndexMatchKind.StoreHash` and `NameRule` with the tests that pin them
-  (`T1/StoreIndexMatcherTests`, the "open exception" cases). Delegate rows stay `delegateFolder`.
 
 - [ ] **Measure `/ \ * ?` in an ATTACHMENT's file name in an `/at=` URL (Q99 follow-up, 2026-10-03).**
   Measured: the index does not encode `%` there (`OutlookAI 50% off.txt`, `OutlookAI %2A look-alike.txt`
@@ -1614,12 +1595,9 @@
     (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
     Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
     how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
-    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
-    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
-    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
-    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
-    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
-    1 MB; that a server that ends lets a change finish.
+    (e) On health and the server's end: what `outlook_health` says of the sessions and the hidden window, and its other
+    blocks; a third way for Outlook to be stuck; that the start log is cut at 1 MB; that a server that ends lets a change
+    finish.
   - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
     deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
