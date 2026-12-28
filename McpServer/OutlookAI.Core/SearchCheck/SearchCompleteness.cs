@@ -1,0 +1,397 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using OutlookAI.Core.IndexSearch;
+
+namespace OutlookAI.Core.SearchCheck
+{
+    /// <summary>
+    /// Whether a search can find every mail, per folder and per mailbox (question 260). A mailbox takes the highest
+    /// value among its folders, so the order is from "answer" to "nothing can be said".
+    /// </summary>
+    public enum SearchVerdict
+    {
+        /// <summary>Outlook and the index hold the same number of mails, or Outlook holds none.</summary>
+        Complete = 0,
+
+        /// <summary>
+        /// The index holds more than Outlook, whether Windows is working or done: entries of mail that is gone. They can stay
+        /// for weeks. No mail is known to be missing, and one can be hidden behind them; <see cref="MissingMails"/> tells.
+        /// </summary>
+        MoreInIndex = 1,
+
+        /// <summary>Windows is done, and mails are missing: it cannot read them.</summary>
+        UnreadableMails = 2,
+
+        /// <summary>Mails are missing, and Windows is still working on it or may not have heard of it yet.</summary>
+        Behind = 3,
+
+        /// <summary>
+        /// Windows Search did not say in time what it is doing, so it can be standing still behind any numbers. Asking again
+        /// is all there is to do: a busy PC is late too.
+        /// </summary>
+        NoAnswer = 4,
+
+        /// <summary>
+        /// Windows Search does not run, was paused or is stuck. No numbers prove anything then, equal ones included: of a
+        /// folder in which three mails went and three others came the index still holds the first three.
+        /// </summary>
+        Stopped = 5,
+
+        /// <summary>The comparison would prove nothing: the mailbox or the count has an obstacle.</summary>
+        CannotJudge = 6,
+    }
+
+    /// <summary>One folder as Outlook counts it.</summary>
+    public sealed class OutlookFolderCount
+    {
+        /// <summary>Creates a count.</summary>
+        public OutlookFolderCount(string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true)
+        {
+            IsMailFolder = isMailFolder;
+            Path = path ?? throw new ArgumentNullException(nameof(path));
+            Name = name ?? throw new ArgumentNullException(nameof(name));
+            EntryId = entryId;
+            Items = items;
+            FoundWithNewMail = foundWithNewMail;
+        }
+
+        /// <summary>Path below the store: <c>Inbox/Sub</c>.</summary>
+        public string Path { get; }
+
+        /// <summary>The folder's own name, by which a shared mailbox's folder is filed in the index.</summary>
+        public string Name { get; }
+
+        /// <summary>The folder's entry id.</summary>
+        public string? EntryId { get; }
+
+        /// <summary>Items in the folder itself (PR_CONTENT_COUNT); null when it would not read.</summary>
+        public long? Items { get; }
+
+        /// <summary>
+        /// What a search finds in this folder: the index's older mails and the newer ones its new-mail check read from
+        /// Outlook itself (<see cref="NewMailRead"/>). Null where no such check read anything in the folder, as in
+        /// outlook_health: then a search finds what the index holds.
+        /// </summary>
+        public long? FoundWithNewMail { get; }
+
+        /// <summary>
+        /// False for a folder of contacts, appointments and the like. It is not compared; it is known, so that what the
+        /// index holds of it is no leftover.
+        /// </summary>
+        public bool IsMailFolder { get; }
+    }
+
+    /// <summary>One mailbox to judge.</summary>
+    public sealed class MailboxToJudge
+    {
+        /// <summary>The mailbox's name in Outlook.</summary>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Its ID as the tools show it.</summary>
+        public string? StoreId { get; set; }
+
+        /// <summary>The index store its mail is filed under - for a shared mailbox, that of the account which opened it.</summary>
+        public StoreScopeInfo? IndexStore { get; set; }
+
+        /// <summary>
+        /// The name the index files its folders under, flat, below the account that opened it: <c>mailbox/folder</c>. That
+        /// is a shared mailbox's place. Null for a mailbox with a place of its own.
+        /// </summary>
+        public string? FiledAs { get; set; }
+
+        /// <summary>
+        /// The names of the shared mailboxes Outlook has open, whether or not they are judged too. The index files their
+        /// folders below the account that opened them, so what it holds under such a name is not that account's own.
+        /// </summary>
+        public IReadOnlyCollection<string> SharedMailboxes { get; set; } = Array.Empty<string>();
+
+        /// <summary>Why it cannot be judged; empty when it can.</summary>
+        public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
+
+        /// <summary>Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>); null when they were.</summary>
+        public string? FoldersNotReadBecause { get; set; }
+
+        /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
+        public string? NotEstablished { get; set; }
+
+        /// <summary>Its folders as Outlook counts them: the folders in scope and no others.</summary>
+        public IReadOnlyList<OutlookFolderCount> Folders { get; set; } = Array.Empty<OutlookFolderCount>();
+
+        /// <summary>
+        /// True when <see cref="Folders"/> is the whole mailbox. Only then is a folder the index holds and Outlook does
+        /// not a leftover; otherwise it is simply out of scope.
+        /// </summary>
+        public bool WholeMailbox { get; set; } = true;
+
+        /// <summary>The folder's path in the index, below its store.</summary>
+        public string IndexPathOf(OutlookFolderCount folder)
+        {
+            return FiledAs != null ? FiledAs + "/" + folder.Name : folder.Path;
+        }
+    }
+
+    /// <summary>One folder's verdict.</summary>
+    public sealed class FolderVerdict
+    {
+        internal FolderVerdict(string path, IReadOnlyList<string> folderEntryIds, long? inOutlook, long inIndex, SearchVerdict verdict, TimeSpan stood)
+        {
+            Stood = stood;
+            Path = path;
+            FolderEntryIds = folderEntryIds;
+            InOutlook = inOutlook;
+            InIndex = inIndex;
+            Verdict = verdict;
+        }
+
+        /// <summary>The folder's path in Outlook, or in the index when Outlook has no such folder any more.</summary>
+        public string Path { get; }
+
+        /// <summary>
+        /// The Outlook folders behind this one count: more than one when the index files folders of one name together -
+        /// a shared mailbox's, or two of one name side by side. None when Outlook has no such folder any more.
+        /// </summary>
+        public IReadOnlyList<string> FolderEntryIds { get; }
+
+        /// <summary>Items in Outlook; null when it would not read.</summary>
+        public long? InOutlook { get; }
+
+        /// <summary>Items in the index, and those a search read from Outlook itself.</summary>
+        public long InIndex { get; }
+
+        /// <summary>How long the two numbers have stood apart like this while Windows Search was idle.</summary>
+        public TimeSpan Stood { get; }
+
+        /// <summary>The verdict.</summary>
+        public SearchVerdict Verdict { get; }
+    }
+
+    /// <summary>One mailbox's verdict.</summary>
+    public sealed class MailboxVerdict
+    {
+        internal MailboxVerdict(MailboxToJudge mailbox, SearchVerdict verdict, IReadOnlyList<FolderVerdict> folders)
+        {
+            Mailbox = mailbox;
+            Verdict = verdict;
+            Folders = folders;
+        }
+
+        /// <summary>The mailbox.</summary>
+        public MailboxToJudge Mailbox { get; }
+
+        /// <summary>The verdict: the highest among its folders, or <see cref="SearchVerdict.CannotJudge"/>.</summary>
+        public SearchVerdict Verdict { get; }
+
+        /// <summary>Its folders, each index folder once.</summary>
+        public IReadOnlyList<FolderVerdict> Folders { get; }
+
+        /// <summary>Items in Outlook, over the folders that read.</summary>
+        public long InOutlook => Folders.Sum(f => f.InOutlook ?? 0);
+
+        /// <summary>Items in the index.</summary>
+        public long InIndex => Folders.Sum(f => f.InIndex);
+
+        /// <summary>Mails Outlook holds and the index does not, summed per folder so that no leftover hides one elsewhere.</summary>
+        public long Missing => Folders.Sum(f => Math.Max(0, (f.InOutlook ?? 0) - f.InIndex));
+
+        /// <summary>Entries of the index Outlook holds no mail for, summed per folder.</summary>
+        public long Leftover => Folders.Sum(f => f.InOutlook.HasValue ? Math.Max(0, f.InIndex - f.InOutlook.Value) : 0);
+    }
+
+    /// <summary>
+    /// The one function that decides whether a search can find everything. Pure: it is given what Outlook counted, what
+    /// the index counted and what Windows Search is doing, and asks nothing itself.
+    /// <para>
+    /// It compares NUMBERS, so a leftover entry and a missing mail in one folder cancel out. The lookup that names a
+    /// folder's missing mails (<see cref="MissingMails"/>) sees both.
+    /// </para>
+    /// </summary>
+    public static class SearchCompleteness
+    {
+        /// <summary>
+        /// One verdict per mailbox, in the order given. <paramref name="stoodFor"/> says for a folder - by a key of its
+        /// own, with its number in Outlook and in the index - how long the two have stood apart like this while Windows
+        /// Search was idle (<see cref="DifferenceWatch"/>).
+        /// </summary>
+        public static IReadOnlyList<MailboxVerdict> Judge(
+            IReadOnlyList<MailboxToJudge> mailboxes, IndexFolderCounts index, WindowsSearchCondition windows, Func<string, long, long, TimeSpan> stoodFor)
+        {
+            if (mailboxes == null)
+            {
+                throw new ArgumentNullException(nameof(mailboxes));
+            }
+
+            if (index == null)
+            {
+                throw new ArgumentNullException(nameof(index));
+            }
+
+            if (stoodFor == null)
+            {
+                throw new ArgumentNullException(nameof(stoodFor));
+            }
+
+            // How long the numbers stood goes by what the index itself holds, so that a search and outlook_health, which
+            // reads no new mail, watch the same two numbers.
+            FolderVerdict Compare(string key, string path, IReadOnlyList<string> entryIds, long? inOutlook, long held, long? foundWithNewMail)
+            {
+                TimeSpan stood = inOutlook.HasValue ? stoodFor(key, inOutlook.Value, held) : TimeSpan.Zero;
+                long found = foundWithNewMail ?? held;
+                SearchVerdict verdict = index.Cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
+                return new FolderVerdict(path, entryIds, inOutlook, found, verdict, stood);
+            }
+
+            // What the index files as one folder is compared as one folder, whichever Outlook folders are behind it.
+            var sums = new Dictionary<string, IndexedFolder>(StringComparer.OrdinalIgnoreCase);
+            foreach (MailboxToJudge mailbox in mailboxes)
+            {
+                foreach (OutlookFolderCount folder in mailbox.Folders)
+                {
+                    string key = KeyOf(mailbox, mailbox.IndexPathOf(folder));
+                    if (!sums.TryGetValue(key, out IndexedFolder? sum))
+                    {
+                        sums[key] = sum = new IndexedFolder();
+                    }
+
+                    sum.Add(folder);
+                }
+            }
+
+            List<MailboxVerdict> verdicts = new List<MailboxVerdict>(mailboxes.Count);
+            foreach (MailboxToJudge mailbox in mailboxes)
+            {
+                IReadOnlyDictionary<string, long> held = mailbox.IndexStore == null
+                    ? new Dictionary<string, long>()
+                    : index.Of(mailbox.IndexStore);
+                List<FolderVerdict> folders = new List<FolderVerdict>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (OutlookFolderCount folder in mailbox.Folders)
+                {
+                    string indexPath = mailbox.IndexPathOf(folder);
+                    string key = KeyOf(mailbox, indexPath);
+                    if (!seen.Add(key))
+                    {
+                        continue;
+                    }
+
+                    IndexedFolder sum = sums[key];
+                    if (!sum.HoldsMail)
+                    {
+                        continue;
+                    }
+
+                    held.TryGetValue(indexPath, out long inIndex);
+                    folders.Add(Compare(key, folder.Path, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail));
+                }
+
+                if (mailbox.WholeMailbox)
+                {
+                    foreach (KeyValuePair<string, long> gone in held.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (BelongsTo(mailbox, gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
+                        {
+                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, Array.Empty<string>(), 0, gone.Value, null));
+                        }
+                    }
+                }
+
+                SearchVerdict verdict = mailbox.Obstacles.Count > 0
+                    ? SearchVerdict.CannotJudge
+                    : folders.Count == 0 ? SearchVerdict.Complete : folders.Max(f => f.Verdict);
+                verdicts.Add(new MailboxVerdict(mailbox, verdict, folders));
+            }
+
+            return verdicts;
+        }
+
+        /// <summary>
+        /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
+        /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
+        /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-28: 59 where Outlook held 3). While
+        /// Windows Search stands still, or does not say what it does, no two numbers say anything.
+        /// </summary>
+        public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
+        {
+            if (inOutlook == null)
+            {
+                return SearchVerdict.CannotJudge;
+            }
+
+            if (inOutlook.Value == 0)
+            {
+                return SearchVerdict.Complete;
+            }
+
+            if (windows == WindowsSearchCondition.NoAnswer)
+            {
+                return SearchVerdict.NoAnswer;
+            }
+
+            if (windows == WindowsSearchCondition.Stopped || windows == WindowsSearchCondition.Stuck)
+            {
+                return SearchVerdict.Stopped;
+            }
+
+            if (inOutlook.Value == inIndex)
+            {
+                return SearchVerdict.Complete;
+            }
+
+            if (inIndex > inOutlook.Value)
+            {
+                return SearchVerdict.MoreInIndex;
+            }
+
+            return windows == WindowsSearchCondition.Working || stood < DifferenceWatch.AnnouncementTime
+                ? SearchVerdict.Behind
+                : SearchVerdict.UnreadableMails;
+        }
+
+        /// <summary>
+        /// Whether an index folder no Outlook folder answers to is this mailbox's: below its own name for a shared
+        /// mailbox, and for an account everything but what stands below the shared mailboxes it opened.
+        /// </summary>
+        private static bool BelongsTo(MailboxToJudge mailbox, string indexPath)
+        {
+            return mailbox.FiledAs != null ? IsBelow(indexPath, mailbox.FiledAs) : !mailbox.SharedMailboxes.Any(shared => IsBelow(indexPath, shared));
+        }
+
+        private static bool IsBelow(string path, string top)
+        {
+            return path.StartsWith(top + "/", StringComparison.OrdinalIgnoreCase) || string.Equals(path, top, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string KeyOf(MailboxToJudge mailbox, string indexPath)
+        {
+            // A mailbox tied to no index store shares its folders with nobody: its own name keeps them apart.
+            return (mailbox.IndexStore?.StorePrefix ?? "\0" + (mailbox.StoreId ?? mailbox.Name)) + "\0" + indexPath;
+        }
+
+        private sealed class IndexedFolder
+        {
+            private readonly List<string> _entryIds = new List<string>();
+
+            internal long? Items { get; private set; } = 0;
+
+            internal long? FoundWithNewMail { get; private set; }
+
+            /// <summary>Whether any of the folders behind it is for mail.</summary>
+            internal bool HoldsMail { get; private set; }
+
+            internal IReadOnlyList<string> EntryIds => _entryIds;
+
+            internal void Add(OutlookFolderCount folder)
+            {
+                Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
+                FoundWithNewMail ??= folder.FoundWithNewMail;
+                HoldsMail |= folder.IsMailFolder;
+                if (folder.EntryId != null)
+                {
+                    _entryIds.Add(folder.EntryId);
+                }
+            }
+        }
+    }
+}

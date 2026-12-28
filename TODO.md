@@ -1,21 +1,20 @@
 # TODO
 
 - [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
-  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Three parts are left, on branches of their own: what the index,
-  Outlook's search box and Windows Search's state really do, measured on a test machine; the check, which first only
-  reports in `outlook_health`; then the refusals, with the fix that moves unreadable mails to a folder
+  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Two parts are left, on branches of their own: what the index,
+  Outlook's search box and Windows Search's state really do, measured on a test machine; and the refusals, which rest on
+  the check that `outlook_health` reports as `searchCheck`, with the fix that moves unreadable mails to a folder
   "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
   get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
   mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
 
-- [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
+- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
-  Keys typed in Outlook itself while an agent makes a draft can become recipients of that draft (4 of 4). (3)
   `update_draft` on a reply to a plain-text mail writes over its signature, which Outlook marks nowhere in plain text
-  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (3) in their output and do not fail on it
+  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (2) in their output and do not fail on it
   (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
-  (2) and (3) with question 223.
+  (2) with question 223.
 
 - [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`,
   `replyall_draft`, `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook
@@ -76,7 +75,7 @@
   checkout. When every open branch has landed or been dropped: look at the local branches whose work is not on master
   (`q99-name-encoding-followup`, `stream/k2-*`, `measure/r2c-230-no-pointer-park`), because new clones will not have
   them; rehearse once more on that day's history and private list, and replace the one account SID of unknown origin
-  too; then, on his word, push master and the moved tags as updates of the same names, and make every clone and
+  too; then, on his word of 2026-12-28 (question 283 (a)), push master and the moved tags as updates of the same names, and make every clone and
   worktree again.
   After it: GitHub's API still names the newest release; a second request to GitHub Support names the replaced
   commits; the old Actions runs go and the workflow "Dependabot Updates" is switched off; and one commit repoints the
