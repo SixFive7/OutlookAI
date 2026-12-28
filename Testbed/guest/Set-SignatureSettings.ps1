@@ -366,6 +366,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an error answer to the request is its reply too' '-32601' ([string](Get-McpReplyFor '{"jsonrpc":"2.0","id":3,"error":{"code":-32601}}' 3).error.code)
     Assert-SelfTestEqual 'a line that carries the id but neither a result nor an error is no reply' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"method":"sampling/createMessage","params":{}}' 7))
 
+    $slow = '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"status\":\"still_running\",\"call\":\"5f0c2a9be1d34786a0b1c2d3e4f50617\",\"tool\":\"list_folders\"}"}]}}' | ConvertFrom-Json
+    Assert-SelfTestEqual 'a call that still runs is known by its value' '5f0c2a9be1d34786a0b1c2d3e4f50617' (Get-McpStillRunningCall $slow)
+    Assert-SelfTestEqual 'and a tool''s own answer is not taken for one' $true ($null -eq (Get-McpStillRunningCall ('{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"name\":\"still_running\"}"}]}}' | ConvertFrom-Json)))
+
     # The client against a stand-in server: a Windows PowerShell that answers each request on a line of its own,
     # after a notification that carries the request's id in its params, and takes 4 s over one called 'slow'. For
     # what no pure check can show: the reads, a silence, the read a silence leaves waiting, and the end (Q154, S7).
@@ -377,6 +381,13 @@ while ($null -ne ($line = $reader.ReadLine())) {
     $m = $line | ConvertFrom-Json
     if (-not ($m.PSObject.Properties.Name -contains 'id')) { continue }
     if ($m.method -eq 'slow') { Start-Sleep -Seconds 4 }
+    if ($m.method -eq 'tools/call') {
+        $text = '{\"done\":\"' + $m.params.arguments.call + '\"}'
+        if ($m.params.name -ne 'wait_for_result') { $text = '{\"status\":\"still_running\",\"call\":\"5f0c2a9be1d34786a0b1c2d3e4f50617\"}' }
+        [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $m.id + ',"result":{"content":[{"type":"text","text":"' + $text + '"}]}}')
+        [Console]::Out.Flush()
+        continue
+    }
     [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"notifications/message","params":{"id":' + $m.id + '}}')
     [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $m.id + ',"result":{"method":"' + $m.method + '"}}')
     [Console]::Out.Flush()
@@ -396,6 +407,7 @@ while ($null -ne ($line = $reader.ReadLine())) {
         Assert-SelfTestEqual 'and the read still waiting is kept for the next call' $true ($null -ne $s.PendingRead)
         Assert-SelfTestEqual 'which takes it up: the late reply is skipped and the next request''s found' 'ping' ([string](Invoke-McpRequest -Session $s -Method 'ping').result.method)
         Assert-SelfTestEqual 'and the line a reply came in is kept as the server wrote it' $true ([string]$s.LastReplyLine).Contains('"method":"ping"')
+        Assert-SelfTestEqual 'a tool call that answers still_running is waited for by its value' '5f0c2a9be1d34786a0b1c2d3e4f50617' (Invoke-McpTool -Session $s -Tool 'list_folders').done
         $threw = ''
         try { [void](Read-McpReply -Session $s -Id 999 -TimeoutSeconds 1) } catch { $threw = $_.Exception.Message }
         Assert-SelfTestEqual 'without -NullWhenNone a silence throws, naming the request' $true ($threw.Contains('request 999'))

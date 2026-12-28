@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ModelContextProtocol.Protocol;
 using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
@@ -168,6 +169,40 @@ public sealed class ComHostTurnTests
         DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
             () => service.DiscardDraft(ComHostFaultInjection.AnsweredDraftEntryId));
         Assert.NotEqual("not_created_by_this_server", refusal.Reason);
+    }
+
+    /// <summary>And the same call again gets that draft, instead of making a second one (question 265).</summary>
+    [Fact]
+    public async Task TheSameCallAfterTheAppGaveUp_GetsTheDraftThatWasMade()
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        using MailService service = new(new RemoteComGateway(supervisor));
+        RunningCalls calls = new(TimeSpan.FromSeconds(45), RunningCalls.KeptFor, TimeProvider.System);
+        int made = 0;
+        int before = DraftLines("new_draft");
+        ValueTask<CallToolResult> NewDraft(CancellationToken cancellationToken) => calls.AnswerAsync(
+            "new_draft",
+            null,
+            async stop => await OutlookTools.GuardAsync(stop, () =>
+            {
+                Interlocked.Increment(ref made);
+                return service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body");
+            }),
+            cancellationToken);
+
+        using CancellationTokenSource gaveUp = new(1_500);
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await NewDraft(gaveUp.Token));
+
+        CallToolResult repeated = await NewDraft(CancellationToken.None);
+        Assert.NotEqual(true, repeated.IsError);
+        Assert.Contains(
+            ComHostFaultInjection.AnsweredDraftEntryId,
+            Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text,
+            StringComparison.Ordinal);
+        Assert.Equal(1, made);
+        Assert.Equal(before + 1, DraftLines("new_draft"));
     }
 
     private static int DraftLines(string tool)

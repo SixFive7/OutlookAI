@@ -28,6 +28,7 @@ public sealed class McpToolWriteClassificationTests
     private static readonly string[] ReadOnlyTools =
     {
         "search", "thread", "read", "list_accounts", "list_folders", "find_folder", "list_signatures", "outlook_health", "audit_log",
+        "wait_for_result",
     };
 
     private readonly ITestOutputHelper _output;

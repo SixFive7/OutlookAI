@@ -111,6 +111,12 @@ or at its deadline. A request that changes something is waited for to the end on
 child that hangs is still ended, at the deadline of the request that hangs in it, and the next
 request gets a new child.
 
+**None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
+within 45 s: with its result, or with a value that `wait_for_result` gives the result for, while the
+work goes on here to its own deadline (`Tools/RunningCalls.cs`, `McpServer/README.md`). A Timeout is then
+the result under that value. The server that ends with work under way gives the child the same grace as
+always and waits for nothing else.
+
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
 not give every other tool ten minutes: its budget expiry is a documented partial answer
 rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real

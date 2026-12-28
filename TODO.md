@@ -22,17 +22,8 @@
   RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
   pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
   With it land, from a branch of their own, the calls that name no app and pass no time limit (decided by the maintainer
-  2026-12-26; `QUESTIONS.md` decision log), and never without the fast tool calls of the next item: without the 700 seconds
-  Codex gives up after 300, and the strictest app after 60.
-
-- [ ] **Every tool call answers fast; slow work goes on in the background and is asked for by its id** (decided by the
-  maintainer 2026-12-26: *"make everything either fast or async for slow calls so they become fast as well"*). The strictest
-  app gives up after 60 seconds, so every call has to end well before that, on a start of Outlook too. How is put to him
-  first, with what a write does that is still running when its call has answered. What was read from the code on 2026-12-21,
-  not measured: with every wait at its limit 14 of the 24 tools could pass 700 s, the worst `thread` with a store, about
-  2,135 s plus about 180 s for each further mailbox in the search index, because each step opens a wait of its own and
-  nothing bounds a call as a whole.
-  T1 `McpClientSettingsTests` still holds the budgets to 700 s.
+  2026-12-26; `QUESTIONS.md` decision log), and never without the tools that answer within 45 seconds (question 265), which
+  land together with them: without the 700 seconds Codex gives up after 300, and the strictest app after 60.
 
 - [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
   the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's

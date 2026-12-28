@@ -55,6 +55,25 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
+  Decided by the maintainer: "make everything either fast or async for slow calls so they become fast
+  as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps give
+  up on a tool that takes long, each at its own limit: DeepSeek Harness after 60 seconds, Codex after
+  300. The answer was then lost, and the work went on unseen. Now a call that is not done after 45
+  seconds answers `still_running` with a value in `call`, and the new tool `wait_for_result` gives that
+  call's own result as soon as it is there, or says after another 45 seconds that it still runs. The
+  same call made again meanwhile joins the first one. A draft, a move or a send that finished after
+  the app had given up, or after an Esc, gives the repeated call its result and is not done a second
+  time; a read runs again, because an old answer would hide newer mail. When nobody waits for a call
+  any more, a read stops, and a change stops only between its steps, never while Outlook is at work
+  on one. The result of such a call can be fetched once, stays in memory for at most an hour and is
+  never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max 1
+  hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random bits,
+  so that no other chat can guess it, and appears nowhere but in the answer to the caller. Of 19,188 calls in this PC's logs of v3.1.0.325 one took longer than 45
+  seconds. BrowserAI is to do the same with the same words and numbers. The tests in
+  `T1/RunningCallsTests` hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the
+  server with a stand-in for Outlook that is slow or hangs.
+
 - 🔒 **The ChatGPT app runs every OutlookAI tool without asking, sending mail included.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's

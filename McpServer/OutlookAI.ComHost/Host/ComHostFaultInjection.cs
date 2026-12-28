@@ -263,7 +263,7 @@ namespace OutlookAI.ComHost.Host
                 throw Build(_shape);
             }
 
-            /// <summary>A draft that exists nowhere for the two that create one, a name for the profile, no accounts; else null.</summary>
+            /// <summary>A draft that exists nowhere for the two that create one, a name for the profile, no accounts, no stores; else null.</summary>
             private static object? Answer(string operation)
             {
                 switch (operation)
@@ -272,6 +272,8 @@ namespace OutlookAI.ComHost.Host
                         return "InjectedProfile";
                     case nameof(IOutlookSession.GetAccounts):
                         return Array.Empty<ComAccountInfo>();
+                    case nameof(IOutlookSession.GetStoreDetails):
+                        return Array.Empty<ComStoreDetail>();
                     case nameof(IOutlookSession.TryCreateNewDraft):
                     case nameof(IOutlookSession.TryCreateDerivedDraft):
                         return new ComDraftCreateResult(
