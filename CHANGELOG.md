@@ -58,12 +58,12 @@ published under the MIT License and stay under it.
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
   version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
-  answer the ai gives is based on a version not touched since the last call?" An answer used to
-  replace the draft as it was when it came, with what you had typed meanwhile. The pane now looks at
-  the draft first. When nobody touched it the answer goes in. When somebody did, the answer stays out
-  and Claude is asked again, with the draft as it stands, its own previous answer and what changed,
-  and is told that what you typed or took out stays that way unless your instruction clearly asks
-  otherwise. The pane then says "Incorporating changes since the last AI call..." and the running
+  answer the ai gives is based on a version not touched since the last call?" An answer used to take
+  the place of the whole draft, and what you had typed while Claude worked was lost. The pane now
+  looks at the draft first. When nobody touched it the answer goes in. When somebody did, the answer
+  stays out and Claude is asked again, with the draft as it stands, its own previous answer and what
+  changed, and is told that what you typed or took out stays that way unless your instruction clearly
+  asks otherwise. The pane then says "Incorporating changes since the last AI call..." and the running
   time. There is no limit on the number of calls: Stop, closing the draft or a failed call ends it,
   with the draft as you have it. Looking at the draft and putting the answer in are one step on
   Outlook's own thread, so nothing can be typed between the two. Changed is the text of the draft,

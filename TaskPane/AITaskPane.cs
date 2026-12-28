@@ -1223,6 +1223,8 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool PutAnswerIntoDraft(object doc, EditTurn turn)
         {
+            // From here the status line says how it ended, and the clock has nothing more to add.
+            _requestTimer.Stop();
             if (!WriteDraftToDocument(turn.Result, doc))
                 return false;
 
