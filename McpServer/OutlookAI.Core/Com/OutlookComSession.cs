@@ -466,6 +466,14 @@ namespace OutlookAI.Core.Com
             return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
         }
 
+        /// <summary>
+        /// What a call is told that needs Outlook while setup runs and Outlook is closed (D17). One text for the
+        /// two places that refuse: the gate in front of the COM host, and the connect inside it.
+        /// </summary>
+        public const string BeingUpdatedMessage =
+            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
+            + "setup has finished.";
+
         private static bool MutexExists(string name)
         {
             Mutex? mutex = null;
@@ -646,8 +654,7 @@ namespace OutlookAI.Core.Com
         {
             if (IsInstallerMutexHeld())
             {
-                throw new InvalidOperationException(
-                    "Outlook is not running and the OutlookAISetup installer mutex is held - retry after the add-in update completes (D17).");
+                throw new InvalidOperationException(BeingUpdatedMessage);
             }
 
             if (!allowStartingOutlook)
@@ -6334,7 +6341,6 @@ namespace OutlookAI.Core.Com
 
                     ComDraftInfo info = SnapshotDraft(item!);
                     bool isSent = ReadsSentOrSubmitted(item!);
-                    string? body = TryGetString(() => (string?)((dynamic)item!).Body);
 
                     string? accountSmtp = null;
                     if (info.StoreId != null || info.StoreDisplayName != null)
@@ -6346,18 +6352,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    return new ComSendableDraftState(
-                        info.EntryId,
-                        info.StoreId,
-                        info.StoreDisplayName,
-                        info.ParentFolderName,
-                        info.Subject,
-                        isSent,
-                        body,
-                        accountSmtp,
-                        info.Recipients,
-                        SnapshotAttachments(item!),
-                        SendContentHash.DigestHtml(TryGetString(() => (string?)((dynamic)item!).HTMLBody)));
+                    return ReadSendable(item!, info, isSent, accountSmtp);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -6374,6 +6369,59 @@ namespace OutlookAI.Core.Com
             error = capturedError;
             return result;
         }
+
+        /// <summary>
+        /// What a send shows and what its content hash covers, read from a draft: the one read behind the preview
+        /// and the send itself, which also says what Outlook did not give (<see cref="ComSendableDraftState.UnreadPart"/>).
+        /// </summary>
+        internal static ComSendableDraftState ReadSendable(object item, ComDraftInfo info, bool isSent, string? accountSmtp)
+        {
+            // Not SnapshotDraft's subject: that reads a refused one as none. The text is what the preview shows and the
+            // HTML the hash covers, and a refusal of either is the text's.
+            bool subjectRead = TryReadString(() => (string?)((dynamic)item).Subject, out string? subject);
+            bool textRead = TryReadString(() => (string?)((dynamic)item).Body, out string? body)
+                & TryReadString(() => (string?)((dynamic)item).HTMLBody, out string? html);
+            IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete);
+            return new ComSendableDraftState(
+                info.EntryId,
+                info.StoreId,
+                info.StoreDisplayName,
+                info.ParentFolderName,
+                subject,
+                isSent,
+                body,
+                accountSmtp,
+                info.Recipients,
+                attachments,
+                SendContentHash.DigestHtml(html),
+                info.RecipientsComplete,
+                attachmentsComplete,
+                subjectRead,
+                textRead);
+        }
+
+        /// <summary>
+        /// The error that stops an approved send of <paramref name="now"/>, the draft as it reads right before
+        /// <c>Send()</c>, or null. A draft Outlook does not give whole is stopped before its hash is compared:
+        /// two reads that miss the same recipient, or the text, give the same hash, and the mail goes out whole all
+        /// the same. The hash covers the attachments and the HTML body too (D46), so a file added or removed, or
+        /// an edit of the markup alone, after the code was given stops it as well.
+        /// </summary>
+        internal static string? WhatStopsTheSend(ComSendableDraftState now, string expectedContentHash, string? sentOnBehalfOfName)
+        {
+            string? unread = now.UnreadPart();
+            if (unread != null)
+            {
+                return DraftNotReadWholePrefix + unread;
+            }
+
+            string currentHash = SendContentHash.Compute(
+                now.Subject, now.Recipients, now.BodyText, sentOnBehalfOfName, now.Attachments, now.BodyHtmlDigest);
+            return string.Equals(currentHash, expectedContentHash, StringComparison.Ordinal) ? null : "ContentChangedSinceToken";
+        }
+
+        /// <summary>The error of a send stopped because Outlook did not give the whole draft; the part it did not give follows.</summary>
+        public const string DraftNotReadWholePrefix = "DraftNotReadWhole:";
 
         /// <summary>
         /// The <c>SentOnBehalfOfName</c> a confirmed send writes onto the draft - null to write
@@ -6448,23 +6496,12 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // Read again right here, inside the STA, immediately before Send().
                     ComDraftInfo info = SnapshotDraft(item!);
-                    string? body = TryGetString(() => (string?)((dynamic)item!).Body);
-
-                    // D46: the attachment set and an HTML-body digest are hash inputs too,
-                    // so a file added/removed - or a markup-only edit the plain text cannot
-                    // show - after the token was issued invalidates it right here, inside
-                    // the STA, immediately before Send().
-                    string currentHash = SendContentHash.Compute(
-                        info.Subject,
-                        info.Recipients,
-                        body,
-                        sentOnBehalfOfName,
-                        SnapshotAttachments(item!),
-                        SendContentHash.DigestHtml(TryGetString(() => (string?)((dynamic)item!).HTMLBody)));
-                    if (!string.Equals(currentHash, expectedContentHash, StringComparison.Ordinal))
+                    ComSendableDraftState now = ReadSendable(item!, info, isSent: false, accountSmtp: null);
+                    capturedError = WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
+                    if (capturedError != null)
                     {
-                        capturedError = "ContentChangedSinceToken";
                         return null;
                     }
 
@@ -6523,8 +6560,8 @@ namespace OutlookAI.Core.Com
                         info.StoreDisplayName,
                         accountSmtp!,
                         onBehalfOf,
-                        info.Subject,
-                        info.Recipients);
+                        now.Subject,
+                        now.Recipients);
 
                     try
                     {
@@ -7721,12 +7758,22 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Attachment snapshot of an item (name + size, 1-based index) - the shape
-        /// <c>read</c> already reports, reused by the draft tools' result and by the send
+        /// <c>read</c> reports, reused by the draft tools' result and by the send
         /// content hash.
         /// </summary>
-        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject)
+        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject) => SnapshotAttachments(itemObject, out _);
+
+        /// <summary>
+        /// The same, and whether it is all of them, as <see cref="MailRecipients.Read(object, out bool)"/> says it
+        /// of the recipients: <paramref name="complete"/> when Outlook gave its count and every attachment it
+        /// counted, with a name or a size. One it refuses is left out, and the rest keep their index; one of the
+        /// two that will not read stays null, for some attachments have no file name.
+        /// </summary>
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete)
         {
             List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
+            int unread = 0;
+            complete = false;
             object? attachments = null;
             try
             {
@@ -7751,15 +7798,26 @@ namespace OutlookAI.Core.Com
                         }
 
                         infos.Add(new ComAttachmentInfo(i, fileName, size));
+                        if (fileName == null && size == null)
+                        {
+                            unread++;
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        unread++;
                     }
                     finally
                     {
                         Release(attachment);
                     }
                 }
+
+                complete = unread == 0;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
+                complete = attachments == null && MailRecipients.IsNoMail(itemObject);
             }
             finally
             {
@@ -8540,7 +8598,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side identity/threading snapshot of a mail item.</summary>
-        private ComDraftInfo SnapshotDraft(object itemObject, string? fallbackStoreName = null, string? fallbackStoreId = null, string? fallbackFolderName = null, string? fallbackFolderEntryId = null, string? fallbackSendUsingSmtp = null)
+        internal static ComDraftInfo SnapshotDraft(object itemObject, string? fallbackStoreName = null, string? fallbackStoreId = null, string? fallbackFolderName = null, string? fallbackFolderEntryId = null, string? fallbackSendUsingSmtp = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -8628,7 +8686,7 @@ namespace OutlookAI.Core.Com
             folderEntryId ??= fallbackFolderEntryId;
             sendUsingSmtp ??= fallbackSendUsingSmtp; // Only passed when the caller PINNED the identity.
 
-            List<ComRecipientInfo> recipients = MailRecipients.Read((object)item);
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
 
             return new ComDraftInfo(
                 entryId,
@@ -8643,7 +8701,8 @@ namespace OutlookAI.Core.Com
                 recipients,
                 conversationTopic,
                 importance,
-                readReceiptRequested);
+                readReceiptRequested,
+                recipientsComplete);
         }
 
         /// <summary>STA-side: the profile account with the given SmtpAddress (caller releases), or null.</summary>
@@ -9482,51 +9541,8 @@ namespace OutlookAI.Core.Com
             string? htmlBody = includeHtml ? (TryGetString(() => (string?)item.HTMLBody) ?? string.Empty) : null;
 
             // Recipients with SMTP resolution (PR_SMTP_ADDRESS via PropertyAccessor).
-            List<ComRecipientInfo> recipients = MailRecipients.Read((object)item);
-
-            // Attachments.
-            List<ComAttachmentInfo> attachmentInfos = new List<ComAttachmentInfo>();
-            object? attachmentsObject = null;
-            try
-            {
-                attachmentsObject = item.Attachments;
-                dynamic attachmentCollection = (dynamic)attachmentsObject!;
-                int attachmentCount = attachmentCollection.Count;
-                for (int i = 1; i <= attachmentCount; i++)
-                {
-                    object? attachment = null;
-                    try
-                    {
-                        attachment = attachmentCollection[i];
-                        dynamic a = (dynamic)attachment!;
-                        string? fileName = TryGetString(() => (string?)a.FileName);
-                        long? attachmentSize = null;
-                        try
-                        {
-                            attachmentSize = (long)(int)a.Size;
-                        }
-                        catch (COMException)
-                        {
-                        }
-
-                        attachmentInfos.Add(new ComAttachmentInfo(i, fileName, attachmentSize));
-                    }
-                    finally
-                    {
-                        Release(attachment);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-            finally
-            {
-                Release(attachmentsObject);
-            }
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
+            IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(itemObject, out bool attachmentsComplete);
 
             // Folder + store.
             string? folderPath = null;
@@ -9586,7 +9602,9 @@ namespace OutlookAI.Core.Com
                 internetMessageId,
                 headers,
                 htmlBody,
-                folderEntryId);
+                folderEntryId,
+                recipientsComplete,
+                attachmentsComplete);
         }
 
         /// <summary>
@@ -10836,6 +10854,21 @@ namespace OutlookAI.Core.Com
         {
             string? value = TryGetString(getter);
             return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        /// <summary>A text and whether Outlook gave it, for a caller to whom a refused one is not an empty one.</summary>
+        private static bool TryReadString(Func<string?> getter, out string? value)
+        {
+            try
+            {
+                value = getter();
+                return true;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                value = null;
+                return false;
+            }
         }
 
         private static string? TryGetString(Func<string?> getter)

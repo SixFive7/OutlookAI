@@ -968,7 +968,9 @@ function Start-InstallerRound([string] $Round, [string] $Log) {
     $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + $Log + '"'))
     if ($Round -eq 'install') { return (Start-Process -FilePath $InstallerPath -ArgumentList $arguments -PassThru -WindowStyle Hidden) }
     $u = Get-ItemProperty -LiteralPath $UninstallKey -ErrorAction Stop
-    return (Start-Process -FilePath ([string]$u.UninstallString).Trim('"') -ArgumentList $arguments -PassThru -WindowStyle Hidden)
+    # "<path>" and, since setup asks for a log of every uninstall (UninstallLogging), /LOG after it.
+    if ([string]$u.UninstallString -notmatch '^"([^"]+)"') { throw "The uninstall key names no uninstaller: '$($u.UninstallString)'." }
+    return (Start-Process -FilePath $Matches[1] -ArgumentList $arguments -PassThru -WindowStyle Hidden)
 }
 
 function Invoke-InstallerCleanup {

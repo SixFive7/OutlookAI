@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.McpServer.Tests.T2;
+using OutlookAI.McpServer.Tools;
 using System.Text.Json;
 using Xunit;
 using Xunit.Abstractions;
@@ -132,6 +133,40 @@ public sealed class ComHostSupervisionLiveTests
         // And nothing was refused: this test wedges Outlook, it does not overflow a frame.
         // A non-zero count here would mean the meter is counting something else.
         Assert.Equal(0, comHost.GetProperty("framesRefusedTooLarge").GetInt32());
+    }
+
+    /// <summary>An Outlook at work for another call of this server is not a problem, and health said "degraded" over it.</summary>
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    public async Task WhileOutlookIsAtWorkForAnotherCall_HealthNamesThatCall_AndCountsItAsNoProblem()
+    {
+        // The stand-in answers for the accounts only, after 25 s; everything else is the machine's own Outlook.
+        Dictionary<string, string> environment = Fault("sessionanswer:25000:GetAccounts");
+        environment["OUTLOOKAI_COMHOST_DEADLINE_MS"] = "60000";
+        environment[RunningCalls.AnswerWithinVariable] = "1000";
+        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
+            TimeSpan.FromSeconds(180), environment, McpStdioClient.OutlookReachingToolsAllowed);
+        client.WaitsForSlowCalls = false;
+        JsonElement accounts = await client.RoundTripAsync("tools/call", new { name = "list_accounts", arguments = new { } });
+        Assert.NotNull(McpStdioClient.StillRunningCall(accounts));
+
+        client.WaitsForSlowCalls = true;
+        JsonElement health = PayloadOf(await CallRawAsync(client, "outlook_health", new { }));
+        JsonElement outlook = health.GetProperty("outlook");
+        _output.WriteLine($"status {health.GetProperty("status").GetString()}, outlook {outlook.GetRawText()}");
+        Assert.DoesNotContain(
+            "GetAccounts",
+            health.TryGetProperty("problems", out JsonElement problems) ? problems.GetRawText() : string.Empty,
+            StringComparison.Ordinal);
+        if (outlook.GetProperty("state").GetString() == "responsive")
+        {
+            Assert.Contains("'GetAccounts'", outlook.GetProperty("busy").GetString(), StringComparison.Ordinal);
+            Assert.False(outlook.TryGetProperty("comConnected", out _), "Outlook was not asked, so nothing is known of its connection");
+        }
+        else
+        {
+            Assert.False(outlook.TryGetProperty("busy", out _), "nothing can be at work in an Outlook that is not up");
+        }
     }
 
     [Fact]

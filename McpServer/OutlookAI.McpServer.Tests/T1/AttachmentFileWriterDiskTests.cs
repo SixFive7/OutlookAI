@@ -395,6 +395,9 @@ public sealed class FakeOutlookAttachment
     /// <summary>What the attachment holds.</summary>
     public byte[] Content { get; }
 
+    /// <summary>Its size, for the tests that list a draft's attachments (<see cref="FakeOutlookItem"/>).</summary>
+    public int Size => Content.Length;
+
     /// <summary>Thrown before anything is written, when set.</summary>
     public Exception? FailBeforeWriting { get; set; }
 

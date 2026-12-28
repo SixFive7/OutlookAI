@@ -1,0 +1,124 @@
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// T1 for the one read of a mail's recipients and of its attachments: whether it says that it is not all of
+/// them. Until 2026-12-28 both lists ended at the first member Outlook refused, with no sign of it, so a send
+/// could be shown with fewer people than the mail went to. What <c>send</c> does with it is in
+/// <see cref="SendWaysTests"/>.
+/// </summary>
+public sealed class UnreadRecipientsTests
+{
+    private static readonly FakeOutlookList Three = FakeOutlookList.Of(
+        new FakeOutlookRecipient("Ann", "ann@example.com"),
+        new FakeOutlookRecipient("Bob", "bob@example.com", type: 2),
+        new FakeOutlookRecipient("Cor", "cor@example.com", type: 3));
+
+    [Fact]
+    public void RecipientsOutlookGives_AreAllOfThem_AndNoneIsAllOfThemToo()
+    {
+        List<ComRecipientInfo> recipients = MailRecipients.Read(new FakeOutlookItem { Recipients = Three }, out bool complete);
+
+        Assert.True(complete);
+        Assert.Equal(new[] { "to:ann@example.com", "cc:bob@example.com", "bcc:cor@example.com" }, recipients.Select(r => r.Kind + ":" + r.Address));
+
+        Assert.Empty(MailRecipients.Read(new FakeOutlookItem(), out complete));
+        Assert.True(complete);
+    }
+
+    [Theory]
+    [InlineData(1, "bob@example.com cor@example.com")]
+    [InlineData(2, "ann@example.com cor@example.com")]
+    [InlineData(3, "ann@example.com bob@example.com")]
+    [InlineData(0, "")]
+    public void ARecipientOrTheCountRefused_IsSaid_AndTheOthersAreStillGiven(int refused, string given)
+    {
+        List<ComRecipientInfo> recipients =
+            MailRecipients.Read(new FakeOutlookItem { Recipients = Three.Refusing(refused) }, out bool complete);
+
+        Assert.False(complete);
+        Assert.Equal(given, string.Join(" ", recipients.Select(r => r.Address)));
+    }
+
+    [Fact]
+    public void ARecipientWithNeitherNameNorAddress_IsNotAllOfThem_AndOneOfTheTwoIsEnough()
+    {
+        _ = MailRecipients.Read(
+            new FakeOutlookItem { Recipients = FakeOutlookList.Of(new FakeOutlookRecipient(null, null)) }, out bool complete);
+        Assert.False(complete);
+
+        _ = MailRecipients.Read(
+            new FakeOutlookItem { Recipients = FakeOutlookList.Of(new FakeOutlookRecipient("Ann", null)) }, out complete);
+        Assert.True(complete);
+    }
+
+    [Fact]
+    public void AnItemThatIsNoMail_AndHasNoLists_MissesNothing_ButAMailWithoutThemDoes()
+    {
+        Assert.Empty(MailRecipients.Read(new FakeOutlookNote(), out bool recipientsComplete));
+        Assert.True(recipientsComplete);
+        Assert.Empty(OutlookComSession.SnapshotAttachments(new FakeOutlookNote(), out bool attachmentsComplete));
+        Assert.True(attachmentsComplete);
+
+        // No Class to read either: what cannot be told is not called complete.
+        Assert.Empty(MailRecipients.Read(new object(), out recipientsComplete));
+        Assert.False(recipientsComplete);
+        Assert.Empty(OutlookComSession.SnapshotAttachments(new object(), out attachmentsComplete));
+        Assert.False(attachmentsComplete);
+    }
+
+    [Fact]
+    public void AnAttachmentOrTheCountRefused_IsSaid_AndTheOthersKeepTheirIndex()
+    {
+        FakeOutlookList files = FakeOutlookList.Of(
+            new FakeOutlookAttachment("a.pdf", new byte[1]), new FakeOutlookAttachment(null, new byte[2]), new FakeOutlookAttachment("c.pdf", new byte[3]));
+
+        Assert.Equal(new[] { 1, 2, 3 }, Indexes(files, out bool complete));
+        Assert.True(complete);
+
+        Assert.Equal(new[] { 1, 3 }, Indexes(files.Refusing(2), out complete));
+        Assert.False(complete);
+
+        Assert.Empty(Indexes(files.Refusing(0), out complete));
+        Assert.False(complete);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, true)]
+    public void Read_GivesWhatWasRead_AndFlagsAListThatIsNotAllOfIt(bool complete, bool? flag)
+    {
+        ComItemDetail detail = new ComItemDetail(
+            entryId: "00000000AA", storeDisplayName: "Work", folderPath: "\\\\Work\\Inbox", itemClass: 43, subject: "Order 4711",
+            senderName: null, senderAddress: null, receivedTime: null, sentTime: null,
+            recipients: new[] { new ComRecipientInfo("to", "Ann", "ann@example.com") },
+            body: "text", bodyTotalChars: 4, bodyOrigin: "text",
+            attachments: new[] { new ComAttachmentInfo(1, "a.pdf", 1) },
+            sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null,
+            recipientsComplete: complete, attachmentsComplete: complete);
+        using MailService service = new MailService(new DirectGateway(ForwardingSession.Create((method, args) =>
+        {
+            Assert.Equal(nameof(IOutlookSession.TryReadItem), method.Name);
+            ProxyArgs.SetOut(method, args, "error", null);
+            return detail;
+        })));
+
+        ReadOutcome read = service.Read(new string('A', 80));
+
+        Assert.Equal("ann@example.com", Assert.Single(read.Recipients).Address);
+        Assert.Equal(flag, read.RecipientsTruncated);
+        Assert.Null(read.RecipientsTotal);
+        Assert.Equal("a.pdf", Assert.Single(read.Attachments).FileName);
+        Assert.Equal(flag, read.AttachmentsTruncated);
+        Assert.Null(read.AttachmentsTotal);
+    }
+
+    private static IEnumerable<int> Indexes(FakeOutlookList files, out bool complete)
+    {
+        return OutlookComSession.SnapshotAttachments(new FakeOutlookItem { Attachments = files }, out complete).Select(a => a.Index);
+    }
+}

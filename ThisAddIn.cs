@@ -26,7 +26,9 @@ namespace OutlookAI
 
         private Outlook.Inspectors _inspectors;
         private Outlook.Explorers _explorers;
-        private readonly List<Outlook.Explorer> _hookedExplorers = new List<Outlook.Explorer>();
+        private readonly List<HookedExplorer> _hookedExplorers = new List<HookedExplorer>();
+        private readonly RequestLeftBehind _requestLeft = new RequestLeftBehind();
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private Ribbon _ribbon;
 
         /// <summary>The ribbon's callbacks, once Office has asked for them; the automation surface reads the toggle through them.</summary>
@@ -140,7 +142,9 @@ namespace OutlookAI
             // every Outlook start - the maintainer's "re-done if need be on every install, update and
             // launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the tuning reconcile above:
             // it runs RegisterAI, which reads every app it knows and writes only where an entry
-            // differs, and Outlook startup must not wait on it. It touches no COM and no
+            // differs, and Outlook startup must not wait on it. Where the mail server's .NET runtime is
+            // missing, because setup could not download it, this pass fetches that first, which can
+            // take minutes. It touches no COM and no
             // Outlook object model, so running it on a worker thread does not disturb the add-in's
             // COM ownership rules.
             try
@@ -226,15 +230,11 @@ namespace OutlookAI
             if (_explorers != null)
                 _explorers.NewExplorer -= Explorers_NewExplorer;
 
-            foreach (var explorer in _hookedExplorers)
+            foreach (var hooked in _hookedExplorers)
             {
-                try
-                {
-                    ((Outlook.ExplorerEvents_10_Event)explorer).InlineResponse -= Explorer_InlineResponse;
-                    ((Outlook.ExplorerEvents_10_Event)explorer).InlineResponseClose -= Explorer_InlineResponseClose;
-                }
+                try { hooked.StopListening(); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Unhook explorer: " + ex.Message); }
-                ReleaseCom(explorer);
+                ReleaseCom(hooked.Explorer);
             }
             _hookedExplorers.Clear();
 
@@ -244,25 +244,54 @@ namespace OutlookAI
             _explorers = null;
         }
 
-        private bool IsExplorerHooked(Outlook.Explorer explorer)
+        /// <summary>
+        /// A main window the add-in listens to. Outlook does not say from which window a reply's events come, and the active
+        /// one can be another, with a reply of its own; so each window has handlers that know theirs.
+        /// </summary>
+        private sealed class HookedExplorer
+        {
+            private readonly Outlook.ExplorerEvents_10_InlineResponseEventHandler _opened;
+            private readonly Outlook.ExplorerEvents_10_InlineResponseCloseEventHandler _closed;
+
+            internal HookedExplorer(Outlook.Explorer explorer, ThisAddIn addIn)
+            {
+                Explorer = explorer;
+                _opened = item => addIn.Explorer_InlineResponse(explorer, item);
+                _closed = () => addIn.Explorer_InlineResponseClose(explorer);
+                var events = (Outlook.ExplorerEvents_10_Event)explorer;
+                events.InlineResponse += _opened;
+                events.InlineResponseClose += _closed;
+            }
+
+            internal Outlook.Explorer Explorer { get; }
+
+            internal void StopListening()
+            {
+                var events = (Outlook.ExplorerEvents_10_Event)Explorer;
+                events.InlineResponse -= _opened;
+                events.InlineResponseClose -= _closed;
+            }
+        }
+
+        /// <summary>The add-in's own reference to a main window, or null while it does not listen to it.</summary>
+        private HookedExplorer FindHooked(Outlook.Explorer explorer)
         {
             foreach (var hooked in _hookedExplorers)
             {
-                if (ComObjects.SameObject(hooked, explorer))
-                    return true;
+                if (ComObjects.SameObject(hooked.Explorer, explorer))
+                    return hooked;
             }
-            return false;
+            return null;
         }
 
         private bool HookExplorer(Outlook.Explorer explorer)
         {
             try
             {
-                if (IsExplorerHooked(explorer))
+                if (FindHooked(explorer) != null)
                     return false;
+                var hooked = new HookedExplorer(explorer, this);
                 var events = (Outlook.ExplorerEvents_10_Event)explorer;
-                events.InlineResponse += Explorer_InlineResponse;
-                events.InlineResponseClose += Explorer_InlineResponseClose;
 
                 // Mirror the Inspector close pattern: when the Explorer window closes, dispose its
                 // inline pane (stops the pane's timer + unsubscribes it from theme changes), unhook
@@ -273,8 +302,7 @@ namespace OutlookAI
                 {
                     try
                     {
-                        events.InlineResponse -= Explorer_InlineResponse;
-                        events.InlineResponseClose -= Explorer_InlineResponseClose;
+                        hooked.StopListening();
                         events.Close -= closeHandler;
                         RemovePaneForWindow(explorer);
                         bool wasTracked = UnhookExplorer(explorer);
@@ -287,7 +315,7 @@ namespace OutlookAI
                 };
                 events.Close += closeHandler;
 
-                _hookedExplorers.Add(explorer);
+                _hookedExplorers.Add(hooked);
                 return true;
             }
             catch (Exception ex)
@@ -302,7 +330,7 @@ namespace OutlookAI
             bool removed = false;
             for (int i = _hookedExplorers.Count - 1; i >= 0; i--)
             {
-                if (ComObjects.SameObject(_hookedExplorers[i], explorer))
+                if (ComObjects.SameObject(_hookedExplorers[i].Explorer, explorer))
                 {
                     _hookedExplorers.RemoveAt(i);
                     removed = true;
@@ -380,11 +408,13 @@ namespace OutlookAI
                 if (mailItem.Sent)
                     return false;
 
-                var taskPaneControl = new AITaskPane(isInlineResponse: false, inspector: inspector);
+                var taskPaneControl = new AITaskPane(inspector: inspector);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
                 customTaskPane.Visible = true;
+                if (_requestLeft.OpenedInAWindow(taskPaneControl, _clock.Elapsed))
+                    taskPaneControl.SayTheRequestLeft();
                 return true;
             }
             catch (Exception ex)
@@ -417,28 +447,29 @@ namespace OutlookAI
             return false;
         }
 
-        private void Explorer_InlineResponse(object item)
+        /// <param name="explorer">The window the reply opened in; the add-in's own reference, which it keeps.</param>
+        private void Explorer_InlineResponse(Outlook.Explorer explorer, object item)
         {
-            Outlook.Explorer explorer = null;
             try
             {
                 if (!(item is Outlook.MailItem))
                     return;
 
-                explorer = this.Application.ActiveExplorer();
-                if (explorer == null)
-                    return;
-
                 var existingPane = FindPaneForWindow(explorer);
                 if (existingPane != null)
                 {
-                    var ctrl = existingPane.Control as AITaskPane;
-                    ctrl?.ResetForNewEmail();
+                    if (existingPane.Control is AITaskPane ctrl)
+                    {
+                        EndRequestOf(ctrl);
+                        ctrl.ResetForNewEmail();
+                        if (_requestLeft.ReplyIsBack(ctrl))
+                            ctrl.SayTheRequestLeft();
+                    }
                     existingPane.Visible = true;
                     return;
                 }
 
-                var taskPaneControl = new AITaskPane(isInlineResponse: true);
+                var taskPaneControl = new AITaskPane(explorer: explorer);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", explorer);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -448,26 +479,18 @@ namespace OutlookAI
             {
                 System.Diagnostics.Debug.WriteLine("InlineResponse error: " + ex.Message);
             }
-            finally
-            {
-                ReleaseCom(explorer);
-            }
         }
 
-        private void Explorer_InlineResponseClose()
+        private void Explorer_InlineResponseClose(Outlook.Explorer explorer)
         {
-            Outlook.Explorer explorer = null;
             try
             {
-                explorer = this.Application.ActiveExplorer();
-                if (explorer == null)
-                    return;
-
                 var pane = FindPaneForWindow(explorer);
                 if (pane != null)
                 {
                     // The reply is gone, the pane is only hidden: its request must not outlive it.
-                    (pane.Control as AITaskPane)?.StopRequest();
+                    if (pane.Control is AITaskPane ctrl)
+                        EndRequestOf(ctrl);
                     pane.Visible = false;
                 }
             }
@@ -475,10 +498,13 @@ namespace OutlookAI
             {
                 System.Diagnostics.Debug.WriteLine("InlineResponseClose error: " + ex.Message);
             }
-            finally
-            {
-                ReleaseCom(explorer);
-            }
+        }
+
+        /// <summary>Ends the request of a pane whose reply left the reading pane, and has the right pane say so.</summary>
+        private void EndRequestOf(AITaskPane pane)
+        {
+            if (pane.EndRequestWithItsReply())
+                (_requestLeft.Ended(pane, _clock.Elapsed) as AITaskPane)?.SayTheRequestLeft();
         }
 
         public void ToggleTaskPane(object context)
@@ -508,7 +534,7 @@ namespace OutlookAI
                         }
                         else if (!mailItem.Sent)
                         {
-                            var taskPaneControl = new AITaskPane(isInlineResponse: false, inspector: asInspector);
+                            var taskPaneControl = new AITaskPane(inspector: asInspector);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asInspector);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -533,7 +559,7 @@ namespace OutlookAI
                         }
                         else
                         {
-                            var taskPaneControl = new AITaskPane(isInlineResponse: true);
+                            var taskPaneControl = new AITaskPane(explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asExplorer);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;

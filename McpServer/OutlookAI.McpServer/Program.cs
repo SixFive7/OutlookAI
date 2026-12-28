@@ -45,5 +45,9 @@ try
 }
 finally
 {
+    // Before the release, which closes the way to Outlook: a draft that is made then would have no line in the
+    // audit log. Requests that were still open have had their answer by now, so this is about the calls that answered
+    // still_running and the ones whose caller had left.
+    await RunningCalls.Shared.EndAsync(RunningCalls.EndsWithin).ConfigureAwait(false);
     ServerRuntime.ReleaseOutlookResources();
 }
