@@ -1549,7 +1549,8 @@ on every run.
 **Q113 (b), answered**: Outlook ties a cached Exchange store to its index root by the store hash of
 the profile's `PR_MAPPING_SIGNATURE` - `outlook_health` reports `matchedBy` `storeHash`,
 `matchedInput` `profileMappingSignature` for the mailbox, `storesNotInProfile` 0 - so the name
-fallback is not what finds a cached Exchange store (`McpServer/README.md`, load-bearing fact 16).
+fallback is not what finds a cached Exchange store. Since 2026-12-28, with its name measured too, the product has no such
+fallback any more and `matchedBy` reads `nameAndHash` (`McpServer/README.md`, load-bearing fact 16).
 
 **A VSTest property this filter depends on, measured 2026-10-03.** To the filter, a test that does
 not carry a trait has the value `None` for it: `Requires=None` lists all 3,144 tests without a
