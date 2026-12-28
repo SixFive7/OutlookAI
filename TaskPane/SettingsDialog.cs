@@ -1534,9 +1534,8 @@ namespace OutlookAI.TaskPane
         /// The two lines under the picker: what will actually be sent, and the one honest thing
         /// there is to say about a hand-typed id.
         ///
-        /// The state line quotes the ARGUMENT, not a friendly paraphrase, because the whole
-        /// point of the default is that no argument is sent and a paraphrase would hide exactly
-        /// that. The note appears only for the custom box - an alias is not a model id and is
+        /// The state line quotes the ARGUMENT, not a friendly paraphrase, because one of the
+        /// choices is that no argument is sent and a paraphrase would hide exactly that. The note appears only for the custom box - an alias is not a model id and is
         /// not checked against the known families, because Claude Code resolves it and the
         /// families list has nothing to say about it.
         /// </summary>
@@ -1807,6 +1806,7 @@ namespace OutlookAI.TaskPane
         // above the button, not in a crash dialog.
         private async void OnCheckForUpdates(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             if (_checkInFlight)
                 return;
             _checkInFlight = true;

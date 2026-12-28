@@ -97,6 +97,21 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>The whole document's text: the draft region, the signature and the quoted mail.</summary>
+        internal static string ReadWholeText(object document)
+        {
+            object? content = null;
+            try
+            {
+                content = ((dynamic)document).Content;
+                return (string?)((dynamic)content!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(content);
+            }
+        }
+
         /// <summary>
         /// What the draft region holds that a new draft would replace: its text, its pictures and other objects, its
         /// tables. The signature and the quoted mail are not part of it.
@@ -168,7 +183,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static (int Start, int End) BookmarkSpan(object bookmarks, string name)
+        internal static (int Start, int End) BookmarkSpan(object bookmarks, string name)
         {
             object? bookmark = null;
             object? range = null;
@@ -243,8 +258,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    // Plain new draft: end of document (before the final paragraph mark).
-                    insertAt = Math.Max(0, GetDocumentEnd(document) - 1);
+                    insertAt = PrepareSlotAtTheEnd(document);
                 }
 
                 int endBefore = GetDocumentEnd(document);
@@ -733,6 +747,26 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Where a signature goes in a mail that has none and quotes nothing: in an empty paragraph at the end, below the
+        /// text or below another empty paragraph. An empty mail is one paragraph, and a signature put into that one had
+        /// its region start where a person types next. Word takes text typed at a bookmark's start into the bookmark, so
+        /// the whole mail became part of the signature, and the next signature put in deleted it. Text that ends the mail
+        /// without a line under it gets one, so that the signature does not go on in its last line.
+        /// </summary>
+        private static int PrepareSlotAtTheEnd(object document)
+        {
+            int end = Math.Max(0, GetDocumentEnd(document) - 1);
+            (int lastStart, string? last) = ParagraphAt(document, end);
+            if (lastStart > 0 && QuoteSlotRules.IsBlankParagraphText(last))
+            {
+                return end;
+            }
+
+            InsertParagraphMark(document, end);
+            return end + 1;
+        }
+
+        /// <summary>
         /// Q209 (a), decided 2026-11-18: the start of the empty paragraph directly above a reply's or forward's quoted
         /// header block - where the text and signature go, and the paragraph that then stays as the blank line
         /// between them and the quote. <c>Reply()</c> and <c>Forward()</c> leave two empty paragraphs above the header
@@ -750,54 +784,18 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             int headerStart = ParagraphStartAt(document, originalStart);
-            bool lastIsBlank = false;
-            int lastStart = 0;
-            if (headerStart > 0)
-            {
-                object? probe = null;
-                object? paragraphs = null;
-                object? paragraph = null;
-                object? range = null;
-                try
-                {
-                    probe = doc.Range(headerStart - 1, headerStart - 1);
-                    paragraphs = ((dynamic)probe!).Paragraphs;
-                    paragraph = ((dynamic)paragraphs!).Item(1);
-                    range = ((dynamic)paragraph!).Range;
-                    lastStart = (int)((dynamic)range!).Start;
-                    lastIsBlank = QuoteSlotRules.IsBlankParagraphText(TryGetString(() => (string?)((dynamic)range!).Text));
-                }
-                finally
-                {
-                    ComObjects.Release(range);
-                    ComObjects.Release(paragraph);
-                    ComObjects.Release(paragraphs);
-                    ComObjects.Release(probe);
-                }
-            }
+            (int lastStart, string? last) = headerStart > 0 ? ParagraphAt(document, headerStart - 1) : (0, null);
 
-            switch (QuoteSlotRules.Decide(headerStart, lastIsBlank))
+            switch (QuoteSlotRules.Decide(headerStart, QuoteSlotRules.IsBlankParagraphText(last)))
             {
                 case QuoteSlotAction.UseLastParagraph:
                     return lastStart;
 
                 case QuoteSlotAction.SplitLastParagraph:
-                {
                     // A paragraph mark just before the last paragraph's own: its text keeps its paragraph, and an empty
                     // paragraph with the same formatting - outside the header block - is left above the block.
-                    object? at = null;
-                    try
-                    {
-                        at = doc.Range(headerStart - 1, headerStart - 1);
-                        ((dynamic)at!).InsertBefore("\r");
-                    }
-                    finally
-                    {
-                        ComObjects.Release(at);
-                    }
-
+                    InsertParagraphMark(document, headerStart - 1);
                     return headerStart;
-                }
 
                 default:
                 {
@@ -834,8 +832,26 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        private static void InsertParagraphMark(object document, int position)
+        {
+            dynamic doc = document;
+            object? at = null;
+            try
+            {
+                at = doc.Range(position, position);
+                ((dynamic)at!).InsertBefore("\r");
+            }
+            finally
+            {
+                ComObjects.Release(at);
+            }
+        }
+
         /// <summary>The start of the paragraph that holds document position <paramref name="position"/>.</summary>
-        private static int ParagraphStartAt(object document, int position)
+        private static int ParagraphStartAt(object document, int position) => ParagraphAt(document, position).Start;
+
+        /// <summary>The paragraph that holds document position <paramref name="position"/>: its start, and its text, null when Word does not give it.</summary>
+        private static (int Start, string? Text) ParagraphAt(object document, int position)
         {
             dynamic doc = document;
             object? probe = null;
@@ -848,7 +864,7 @@ namespace OutlookAI.Core.AddIn
                 paragraphs = ((dynamic)probe!).Paragraphs;
                 paragraph = ((dynamic)paragraphs!).Item(1);
                 range = ((dynamic)paragraph!).Range;
-                return (int)((dynamic)range!).Start;
+                return ((int)((dynamic)range!).Start, TryGetString(() => (string?)((dynamic)range!).Text));
             }
             finally
             {

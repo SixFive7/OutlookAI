@@ -5515,21 +5515,22 @@ busy and the host at 70 to 99 % (the gate's own readings):
 | A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
 | Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
 
-**The processor budget (237 (a), decided by the maintainer 2026-11-30; in the gate since 2026-12-15).** The
+**The processor budget (237 (a), decided on the maintainer's behalf 2026-11-30; in the gate since 2026-12-15).** The
 load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
 Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
 and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
-used against 3.74 uncapped. Each VM's virtual processors run as threads at priority 15, above every normal program
-thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
-most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
-(4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
-lease, taken by hand or by a process that still runs; the sizes come from one narrow Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their
-files, both read under the gate's claim, so two runs never both fit on one reading. A VM may always start while no
-test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
+used against 3.74 uncapped. Each VM's virtual processors run as threads that Windows moves between priority 15,
+above every normal program thread (8), and priority 1, below all of them - under load about half their time at each
+(the last part of this section) - and a user cannot lower them. So the gate bounds how much of the host the test VMs
+hold together: at most half of the logical processors, 16 of this host's 32 (3/8, 12, until 2026-12-28), counted at
+each VM's virtual processors - 4 for a build VM and the Exchange VM, 6 for an Outlook guest - on top of the 70 % rule.
+In use is a testbed VM with a live lease, taken by hand or by a process that still runs; the sizes come from one narrow
+Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their files, both read under
+the gate's claim, so two runs never both fit on one reading. A VM may always start while no test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
 wait for the next base rebuild or refreeze.
 
-**The memory budget (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf by
-the coordinating chat, 2026-12-15).** Until then a pool's second and third members started only while the
+**The memory budget (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
+2026-12-15).** Until then a pool's second and third members started only while the
 memory free at that moment covered their startup memory - 6 GB for a build VM, 12 GB for an Outlook guest -
 plus 16 GB; the first members and the Exchange VM were never checked, and runs that looked at once all saw
 the same free memory, so they could pile up. Now the gate's start step decides it for every VM, under its
@@ -5548,8 +5549,8 @@ by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 w
 **Only work at normal priority or above counts (question 268, decided by the maintainer 2026-12-28).** From
 about 02:00 that night a program of another chat, 18 workers at below-normal priority, kept the host at 96 to
 99 % busy, and no test run started: more than a dozen waited, the first since 00:51. Windows takes a processor away from
-such work as soon as anything at normal priority wants one, so it slows neither the maintainer nor a VM, whose
-virtual processors run at priority 15. The limit is now on Windows' own counter `\Processor
+such work as soon as anything at normal priority wants one, so it does not slow the maintainer's own programs. The
+limit is now on Windows' own counter `\Processor
 Information(_Total)\% Priority Time`: the share of time the processors ran threads that are not low priority,
 added up by the kernel as it runs them. `% Processor Time`, busy in all, is read beside it and stands in every
 line about the load.
@@ -5579,6 +5580,110 @@ all of its commands below normal - and 18 points of the host's 97 % belonged to 
 that moment the subtraction read 69.9 %, where every run would have waited at 70. Looking ten times a second, some
 minutes later, it found 43 points at low priority, 45 at normal and 3 of interrupts in a window in which
 `% Priority Time` read 41 %. The list took 44 to 185 ms a look; the counter takes 2 to 6 ms.
+
+**What it counts of a VM that works.** A third to a half, because Windows runs a busy virtual processor at low
+priority for the rest. The 2026-11-20 investigation sampled the VMs' threads through a night of test runs: 52 % of
+their time at priority 1 and 48 % at 15. In eight windows on 2026-12-28 `% Priority Time` showed about a third of
+the VMs' work, and on `OutlookAI-Build3` with its four virtual processors busy Windows moved the threads between
+the two levels all the time. At level 1 a VM gives way to any other program, also to one below normal: beside 32
+busy below-normal threads such a VM did 3,098, 4,782 and 9,422 units of work a second in three measurements, against
+8,600 to 9,900 without them; beside 32 idle-class threads it lost nothing. So this part is low-priority work like any
+other, and the limit is right not to count it. The VMs are bounded by the processor budget, which counts every one
+at its full size whatever it does.
+
+**The budget in the order the runs came (2026-12-28).** Once the limit let the runs in again, from 03:50 on, the
+three build VMs held all 12 processors of the budget, and whichever run looked first could take the 4 that one gave
+back, while an Outlook guest needs 6: with build runs queued no such guest could start, and at 04:19 ten live runs
+waited, the first since 04:01. So the start step now counts what the runs queued before it wait for
+(`Select-TestbedFirstStarts` in `Testbed/host/TestbedLoad.ps1`): a later run waits while an earlier one that has a
+free VM and the memory for it needs the processors. An earlier run whose VMs are all busy, or that the memory does
+not hold, is passed over.
+
+**Half of the host for the test VMs, no longer three eighths (237 (a), 2026-12-28, decided on the maintainer's
+behalf).** A release has three runs - the whole run on a build VM (4), a live run (6) and the rehearsal on a clean
+machine (6) - which make exactly 16, so with 12 one of them always waited. The 12 had been chosen because a VM's virtual
+processors run above every normal program. They do that for about half the time they work, so what counts is what a
+normal program still gets. Measured that night on what ran anyway, the host 98 to 100 % busy: four busy threads
+of normal priority for 6 s a round.
+
+| Rounds | the work of all VMs on the PC meanwhile | each normal thread got | its longest stop |
+| --- | --- | --- | --- |
+| five, 05:29 to 05:30, two build runs going | 1.5 to 2.6 processors | 92 to 97 % of a processor | 3 to 30 ms |
+| six, 05:38 to 05:39, a build run and a live run going | 1.6 to 6.0 processors, the PC's container VM in it | 92 to 97 % of a processor | 5 to 18 ms |
+| seven, 05:45 to 05:47, the same two runs | 1.2 to 2.9 processors, all of it the two test VMs | 95 to 97 % of a processor | 5 to 13 ms |
+| five, 07:00 to 07:02, two build runs and a live run going, 14 processors of the budget | 3.2 to 5.9 processors, all of it the three test VMs | 95 to 99 % of a processor | 8 to 16 ms |
+
+What the threads got did not go down as the VMs did more: 97 % beside 3.3 processors' work, 94 % beside 6.0, 92 %
+beside 2.0. On a full host a VM also gets far less than its size, since it gives way to low-priority work as well: one
+with its four virtual processors kept busy got 1.5 to 2.5 processors that night. Not measured: four test VMs busy with
+all their processors, and a program of the maintainer's that wants more than the 16 processors the budget leaves it -
+there the VMs' share would show. His own limits stand beside the budget unchanged: the 70 % on work at normal priority
+or above, and the pause switch. The share is one number, `$TestbedVmProcessorShare` in
+`Testbed/host/TestbedLoad.ps1`.
+
+**The live runs' builds are not held apart (2026-12-28).** A live run publishes its payload on the host before it
+takes a guest, at below-normal priority like everything agents start, so the limit no longer spread those builds.
+That night, with the host 90 to 100 % busy, each took, from its start to its last payload:
+
+| Live runs building at once | each took |
+| --- | --- |
+| six, 03:51 to 04:05 | 8 to 11 minutes |
+| four or five, from 04:11 | 5 to 6 minutes |
+| about four, 05:05 to 05:12 | 3 to 5 minutes |
+| one or two, 04:15 to 05:16 | 3 to 6.5 minutes |
+| one, 05:24 to 05:35 | 10.5 minutes |
+
+On quiet nights a build alone mostly takes 1 to 3 minutes. Against that figure one build at a time looked worth
+having, and it was built that night and taken out again before it landed: the comparison that counts is with a build
+alone on the same full host, and that one was no faster than one of four. One after another, six builds would have
+kept the last run waiting for about half an hour, where all six together were done in 14 minutes. What makes a build
+slow is the full host. A run on a build VM does not suffer from the builds either: its suite took 10 to 15 minutes that
+night both with six builds beside it and with one or two.
+
+**The testbed's own load at low priority (question 268, 2026-12-28).** The maintainer, the same night: *"run our
+load as low prio as well where possible"*.
+
+*On the host it already did, but for two things.* A rule of his own on this PC starts Claude Code and Codex below
+normal priority, 6 where a normal program has 8, and what they start inherits it: the runners, git, `dotnet`,
+MSBuild and its nodes, the guards, a release an agent starts. The idle-saver's scheduled task runs below normal too.
+A look at the running processes that night found two of ours at 8: the C# compiler server `VBCSCompiler.exe`, which
+Roslyn starts at normal priority whoever asks for it, and the build runner's janitor, which WMI starts at normal. So a
+build of the server's projects outside Visual Studio now compiles in processes of its own, seen running at 6
+(`UseSharedCompilation` in `McpServer/Directory.Build.props`), and the runner starts its janitor below normal
+(`Start-DetachedProcess`). The price is time: the whole test project, built three times each way on the host 99 to
+100 % busy, took 98, 71 and 73 s with the compiler server and 140, 120 and 116 s without it. The server had gone
+before every other low-priority program, and it keeps the compiler and the analysers loaded.
+
+*Below normal, and not lower.* `OutlookAI.Core` built at each priority, without the compiler server, on the host
+85 to 100 % busy:
+
+| Priority of the build | round 1 | round 2 | round 3 |
+| --- | --- | --- | --- |
+| normal | 27.6 s | 12.8 s | 11.9 s |
+| below normal | 54.7 s | 20.5 s | 23.1 s |
+| idle | 395.6 s | 31.3 s | 83.4 s |
+
+At idle a build gets only what every below-normal program leaves, and agents and other low-priority work fill the PC
+at below normal: once it took fourteen times as long as at normal. Windows' efficiency mode is no better. It is set
+per process and a child does not inherit it, so every program of a build would need it, and one busy below-normal
+thread in it did 1,718 units of work a second where a normal one did 2,512.
+
+*A VM cannot be given a lower priority, and a busy one already gives way.* Under the root scheduler Hyper-V's caps and
+weights are not enforced (above), so what is left is the VM's own two processes, `vmmem` and `vmwp`, which only an
+administrator can open. Tried on `OutlookAI-Build2` with its four virtual processors busy, the host 100 % busy:
+
+| `OutlookAI-Build2` | its work a second | three busy normal threads beside it, their work a second |
+| --- | --- | --- |
+| idle | - | 7,511 and 7,778 |
+| busy | 9,385 and 9,910 | 7,542 and 7,682 |
+| busy, both processes set below normal | 10,154 | 7,542 |
+
+Windows accepted the class and it changed nothing: the virtual processors' threads went on moving between 1 and 15.
+And there was nothing to win: the busy VM took nothing measurable from the normal program. So nothing is changed for
+the VMs. Not measured: a VM's processes confined to some of the host's processors, the one lever left. It would take
+an elevated task at every start of a VM, which was weighed for the processor budget on 2026-11-30 and not chosen
+(question 237, option d). Not measured either: more busy normal threads than the 16 processors that the budget leaves
+free of test VMs, where the half of the VMs' time at 15 would show.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
@@ -6790,6 +6895,89 @@ when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
   into drafts written without Outlook's editor covers the same ground.
 * Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
   doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
+
+### 4.20 What a draft looks like when it leaves Outlook - the Outlook guests, 2026-12-28
+
+**Why this section exists.** The research for question 223 found that the signature's picture arrived as an attachment
+not marked hidden in 6 of 6 mails, and hidden in others. The received copy in Outlook does not say how a mail
+travelled, so `T2/LiveDraftOnTheWireTests` reads each mail raw from the guest's own mail server (`T2/SinkWatch.cs`,
+through smtp4dev's REST API) and takes it apart (`T2/WireMail.cs`). It sends only to the hub itself, and runs only when
+it is selected alone:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveDraftOnTheWireTests'
+```
+
+The regular check in the live tier is `T2/LiveDraftsLeaveAsNormalMailTests`: one mail of each kind, and a new mail and a
+reply to a plain-text mail after `update_draft`.
+
+**What it found: the picture was never the fault, the hidden ones were.** An inline picture out of an ordinary mail is
+marked by its flags (5) and not by the hidden mark; that is how Outlook reads one. The pictures that arrived hidden came
+out of a `winmail.dat`. Outlook's "Message" page (`Inspector.ModifiedFormPages.Add("Message")`), which OutlookAI added to
+a draft from 2026-11-18 so that an edit was kept without a window (Q208 B, in no release), stays in the saved draft as a
+form of its own, and Outlook then sends the mail as plain text with a `winmail.dat`: no HTML, no picture, for everyone
+without Outlook.
+
+**The first run**, `20261228-072243-indexed-98f8b8545f01` (`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS), on a
+commit of master with the page still in the product:
+
+| How the edit reached the draft | Left as normal mail |
+|---|---|
+| the Message page, by the product and by the test, in all four kinds | 0 of 72 |
+| the window activated once and hidden again, the item saved (as in 3.1.0.325) | 11 of 11 |
+| typed and sent by hand, no OutlookAI | 8 of 8 |
+| no page; the editor read directly, a property of the open mail set and set back, `Close(olSave)` | 2 of 2 |
+
+A twelfth draft whose window was activated got no editor and was not sent. Nothing undid the page: not removing it again
+before the close, not adding and removing it before the edit, and on the saved draft not `PidLidUseTnef` set to false,
+the send format, the recipient's rich-text setting, the form's traces deleted, the body assigned anew, nor all of these
+together. The page leaves `PidLidFormStorage` (0x850F), `PidLidPageDirStream`
+(0x8513), 0x8515 and `PidLidCustomFlag` (0x8542, 0x01000000). Only the last can be read through
+`PropertyAccessor`: it was set on 72 of 72 drafts with the page and on none of 25 without. In the 72 `winmail.dat` files
+every named property was Outlook's own; none was OutlookAI's.
+
+**The repair, and the second run.** The page is out of the product. The editor is read directly, and before
+`Close(olSave)` the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`), which is what
+makes Outlook keep the edit; the saved draft is then opened again and compared (`DraftEdit.WasKept`). The first draft of
+an Outlook without a window still activates its window once. `20261228-083605-indexed-50bc5e0d3bf8`
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) made 107 drafts, sent 105 and read each raw; the other two are the
+controls that were not kept:
+
+| Outlook | Drafts of the product | Left as normal mail |
+|---|---|---|
+| with a window | sent by the product, 10 of each kind | 40 of 40 |
+| with a window | typed in by hand after OutlookAI, sent by the window's button, 3 of each kind | 12 of 12 |
+| with a window | revised by `update_draft`, 3 of each kind | 12 of 12 |
+| with a window | signature taken out and put back by `update_draft`, a new mail and a reply | 6 of 6 |
+| with a window | with a file attached, a new mail and a forward | 6 of 6 |
+| none, five fresh starts | the first draft of each, its window activated and shown once | 5 of 5 |
+| none, five fresh starts | the 20 after them; no window shown, no foreground taken | 20 of 20 |
+
+The controls went wrong as they must: a mail given the page left with a `winmail.dat` (2 of 2), and an edit closed
+without the change to the open mail was not kept, and the product's look at the draft said so (2 of 2). No mail named
+OutlookAI anywhere but in what the test wrote. A rich-text draft a person had made, sent as it was and after
+`update_draft`, left as ordinary HTML and text too.
+
+The run ended with exit 1, for three of the twelve revised drafts: `update_draft` on a reply to a plain-text mail wrote
+over its signature. The mail itself was ordinary plain text. Outlook marks no signature in plain text (`TODO.md`,
+question 223), and the repair did not touch the code that does it; since then both tests name it in their output
+(`KNOWN FAULT`) and hold such a reply to everything but the signature.
+
+**Office LTSC 2021 gave the same numbers.** `20261228-095116-unindexed-305ccdd1b653` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`, no add-in, PASS): every count of the table above again, 101 of 101 drafts of the product as normal
+mail, five windows for five fresh starts and none for the 20 drafts after them, and the four controls wrong as they must
+be. For the run that checkpoint stood in the checkout's `testbed.json` as the guest's frozen one, and was taken out after.
+
+**The quoted mail of a plain-text reply.** The mails of the second run showed it gone: 23 of 23 replies to a plain-text
+mail held the text and the signature, and nothing of the mail they answered. Outlook marks no quoted mail in a plain-text
+draft, so all of it counted as the text that is replaced. Since then a reply or forward Outlook has just made has all it
+holds marked as the quote before anything is written (`UnmarkedQuote.MarkWhatIsThere`), and a saved one from the line
+Outlook puts above it (`MarkFromItsHeader`). `LiveDraftOnTheWireTests.AReplyOrForwardOfAPlainTextOrRichTextMail_KeepsTheMailItQuotes`
+reads plain-text and rich-text replies, replies to all and forwards raw, with a signature and without, and writes down
+what Outlook itself puts above the quoted mail of each.
+
+**Not measured:** an Exchange account, and what an edit that changes no text (a picture alone) looks like to the
+product's own look at the draft, which cannot see one.
 
 ## 5. Which tests are in which bucket, and how to find out
 

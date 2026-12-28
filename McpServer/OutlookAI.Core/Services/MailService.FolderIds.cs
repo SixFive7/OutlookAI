@@ -298,7 +298,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Sorts <paramref name="ex"/>, from a read of Outlook's store list, and gives its <paramref name="cause"/> in
-        /// words (question 243 (d)): the wait's exception type for <see cref="StoreListFailure.NoAnswer"/>, the reason
+        /// words (question 243 (d)): for <see cref="StoreListFailure.NoAnswer"/> the wait's exception type or that Outlook is busy, the reason
         /// the attach gave for <see cref="StoreListFailure.NotAttached"/>, and for <see cref="StoreListFailure.Failed"/> a
         /// COM failure decoded or anything else by its type and message. Pure.
         /// </summary>
@@ -311,7 +311,7 @@ namespace OutlookAI.Core.Services
 
             if (ex is TimeoutException)
             {
-                cause = ex.GetType().Name;
+                cause = Com.OutlookBusyException.ShortReason(ex);
                 return StoreListFailure.NoAnswer;
             }
 

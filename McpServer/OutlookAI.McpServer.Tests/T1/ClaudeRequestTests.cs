@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
@@ -45,7 +46,7 @@ public sealed class ClaudeRequestTests
     }
 
     /// <summary>
-    /// The whole line, spelled out: no tools, no servers, no transcript, the highest effort twice, and the events. The
+    /// The whole line, spelled out: no tools, no servers, no transcript, no file that the text names, the highest effort twice, and the events. The
     /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeProcessTests</c> and the live
     /// pane tests read it back from the program that was started with it.
     /// </summary>
@@ -53,7 +54,7 @@ public sealed class ClaudeRequestTests
     {
         "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}""",
+        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}}""",
         "--max-turns", "1", "--effort", "max",
     };
 
@@ -113,12 +114,73 @@ public sealed class ClaudeRequestTests
         Assert.Contains(says, answer.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    private const string TextDelta = """{"type":"text_delta","text":"half a mail"}""";
+    private const string ThinkingDelta = """{"type":"thinking_delta","thinking":"hm"}""";
+
+    /// <summary>One message of Claude's, as its events come: what it holds, and why the API ended it.</summary>
+    private static void ReadMessage(ClaudeStream stream, string delta, string stopReason, string startedBy = "null")
+    {
+        foreach (string item in new[]
+        {
+            """{"type":"message_start"}""",
+            $$$"""{"type":"content_block_delta","delta":{{{delta}}}}""",
+            $$$"""{"type":"message_delta","delta":{"stop_reason":"{{{stopReason}}}"}}""",
+        })
+        {
+            stream.Read($$$"""{"type":"stream_event","event":{{{item}}},"parent_tool_use_id":{{{startedBy}}}}""");
+        }
+    }
+
+    [Fact]
+    public void AnAnswerCutOffAtTheOutputLimit_IsNotItsLastPiece()
+    {
+        var stream = new ClaudeStream();
+        ReadMessage(stream, TextDelta, "max_tokens");
+        ReadMessage(stream, TextDelta, "end_turn");
+        stream.Read(Success);
+
+        Assert.Null(stream.Answer("", 0).Text);
+        Assert.Contains("too long", stream.Answer("", 0).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThinkingOrASubagentThatReachesTheOutputLimit_TakesNothingFromTheAnswer()
+    {
+        var stream = new ClaudeStream();
+        ReadMessage(stream, TextDelta, "end_turn");
+        ReadMessage(stream, ThinkingDelta, "max_tokens");
+        ReadMessage(stream, TextDelta, "max_tokens", startedBy: "\"toolu_1\"");
+        ReadMessage(stream, TextDelta, "end_turn");
+        stream.Read(Success);
+
+        Assert.Equal("Dear all", stream.Answer("", 0).Text);
+    }
+
     [Fact]
     public void ARunWithoutAResult_SaysWhatStderrSaid_ThenTheExitCode()
     {
         Assert.Contains("exited with code 7", new ClaudeStream().Answer("", 7).Error, StringComparison.Ordinal);
         Assert.Contains("boom", new ClaudeStream().Answer("boom", 1).Error, StringComparison.Ordinal);
         Assert.Contains("empty response", new ClaudeStream().Answer("", 0).Error, StringComparison.Ordinal);
+
+        // Claude Code is there, or it could not have said this: what is missing is something else, a hook's program here.
+        Assert.Equal(
+            "Claude Code error: 'mytool' is not recognized as an internal or external command",
+            new ClaudeStream().Answer("'mytool' is not recognized as an internal or external command\r\n", 1).Error);
+    }
+
+    [Fact]
+    public void ALineThatCannotBeRead_IsKeptAsItCame_AndNoMoreOfThemThanFitsAMessage()
+    {
+        var stream = new ClaudeStream();
+        for (int i = 0; i < 100; i++)
+        {
+            stream.Read("""{"n":1e999}""");
+        }
+
+        string error = stream.Answer("", 0).Error!;
+        Assert.Contains("1e999", error, StringComparison.Ordinal);
+        Assert.InRange(error.Length, 500, 600);
     }
 
     [Fact]
@@ -177,10 +239,13 @@ public sealed class ClaudeRequestTests
         Assert.StartsWith("Claude Code gave no sign of life for 90 seconds", ClaudeProgressText.NoSignOfLife(TimeSpan.FromSeconds(90)), StringComparison.Ordinal);
     }
 
+    /// <summary>Windows' own setting for a double-click, as it comes.</summary>
+    private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
+
     [Fact]
     public void AnEmptyDraftIsReplacedAtOnce_AndAnyOtherOnlyOnASecondPressWithinFiveSeconds()
     {
-        var asking = new DraftReplacement();
+        var asking = new DraftReplacement(DoubleClick);
         Assert.True(asking.Press(TimeSpan.Zero, new DraftContent(" \r\n\t", 0, 0)));
 
         var draft = new DraftContent("Dear all", 0, 0);
@@ -194,6 +259,18 @@ public sealed class ClaudeRequestTests
         Assert.False(asking.Press(TimeSpan.FromSeconds(16), new DraftContent("Dear all,", 0, 0)));
         asking.Reset();
         Assert.False(asking.Press(TimeSpan.FromSeconds(17), new DraftContent("Dear all,", 0, 0)));
+    }
+
+    [Fact]
+    public void ADoubleClickIsOnePress_AndThePressAfterItAnswers()
+    {
+        var asking = new DraftReplacement(DoubleClick);
+        var draft = new DraftContent("Dear all", 0, 0);
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1), draft));
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1.2), draft));
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1.5), draft));
+        Assert.True(asking.IsAsking);
+        Assert.True(asking.Press(TimeSpan.FromSeconds(1.6), draft));
     }
 
     [Theory]
@@ -244,8 +321,8 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         _stub = stub;
     }
 
-    /// <summary>A prompt that a shell, a wrong encoding or a wrong quote would change.</summary>
-    private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\";
+    /// <summary>A prompt that a shell, a wrong encoding or a wrong quote would change, and a path as a mail can hold one.</summary>
+    private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\\r\n @C:/file.txt";
 
     /// <summary>
     /// The end of the road: what the program started for a request was given, read back from that program - every argument,
@@ -377,6 +454,67 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         AssertGone(run.Error);
     }
 
+    /// <summary>
+    /// A process that Claude Code starts inherits its output, so the end of that output does not come while the process
+    /// runs. The answer does not wait for it, and it is not ended: it is the person's own.
+    /// </summary>
+    [Fact]
+    public void AnAnswerIsGivenAtOnce_ThoughAProcessClaudeCodeStartedHoldsItsOutput()
+    {
+        _stub.ForgetProcesses();
+        Stopwatch clock = Stopwatch.StartNew();
+        ClaudeRun run = Ask("leaves a process", Long);
+        TimeSpan took = clock.Elapsed;
+
+        string ids = _stub.WaitForProcesses(TimeSpan.FromSeconds(5))!;
+        using Process left = Process.GetProcessById(int.Parse(ids.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture));
+        left.Kill();
+        Assert.Equal("the answer", run.Answer.Text);
+        Assert.True(took < TimeSpan.FromSeconds(8), "the answer took " + took);
+    }
+
+    [Fact]
+    public void StopIsHeard_WhileAProcessClaudeCodeStartedHoldsItsOutput()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        Stopwatch clock = Stopwatch.StartNew();
+        ClaudeRun run = Ask("leaves a process and no answer", Long, stop.Token);
+
+        Assert.True(run.Stopped);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), "Stop took " + clock.Elapsed);
+        AssertGone(run.Error);
+    }
+
+    [Fact]
+    public void ClaudeCodeIsEnded_AlsoWhereTaskkillCannotStart()
+    {
+        using Process claude = Process.Start(new ProcessStartInfo(_stub.Executable, "sleep") { UseShellExecute = false, CreateNoWindow = true })!;
+        ClaudeProcess.End(claude, () => throw new Win32Exception(2));
+
+        Assert.True(claude.WaitForExit(5000), "it is still running");
+    }
+
+    [Fact]
+    public void WhatClaudeCodePrints_AndAProgressThatThrows_EndNothing_AndOnlyTheStartOfStderrIsKept()
+    {
+        ClaudeRun run = Ask("noise", Long, progress: _ => throw new InvalidOperationException("the pane is gone"));
+
+        Assert.Equal("the answer", run.Answer.Text);
+        Assert.StartsWith("first words", run.Error, StringComparison.Ordinal);
+        Assert.InRange(run.Error.Length, ClaudeProcess.ErrorKept, ClaudeProcess.ErrorKept + 1);
+    }
+
+    /// <summary>On the .NET Framework a number too large for a double is an exception, and one that nobody caught ended the host.</summary>
+    [Fact]
+    public void OnTheNetFramework_ALineThatCannotBeRead_DoesNotEndTheHost()
+    {
+        using Process host = StartFrameworkHost(_stub.EmptyFolder(), "noise");
+        string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
+        Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
+
+        Assert.Equal("the answer", said.Trim());
+    }
+
     [Fact]
     public void AFailedRequestGivesClaudeCodesOwnWords_ThoughItExitsWithACode()
     {
@@ -464,7 +602,7 @@ public sealed class ClaudeStub : IDisposable
                     }
                 }
                 Console.WriteLine("{\"type\":\"system\",\"subtype\":\"status\"}");
-                if (prompt == "silent")
+                if (prompt == "silent" || prompt.StartsWith("leaves a process"))
                 {
                     ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "sleep");
                     start.UseShellExecute = false;
@@ -474,11 +612,18 @@ public sealed class ClaudeStub : IDisposable
                     File.Delete(Path.Combine(here, "ids.txt"));
                     File.WriteAllText(Path.Combine(here, "ids.tmp"), ids);
                     File.Move(Path.Combine(here, "ids.tmp"), Path.Combine(here, "ids.txt"));
-                    Thread.Sleep(60000);
+                    if (prompt == "silent") Thread.Sleep(60000);
+                    if (prompt.EndsWith("no answer")) return 0;
                 }
                 if (prompt == "slow")
                 {
                     for (int i = 0; i < 16; i++) { Thread.Sleep(500); Console.WriteLine("{\"type\":\"system\",\"subtype\":\"thinking_tokens\"}"); }
+                }
+                if (prompt == "noise")
+                {
+                    Console.WriteLine("{\"type\":\"system\",\"n\":1e999}");
+                    Console.Error.WriteLine("first words");
+                    for (int i = 0; i < 100; i++) Console.Error.WriteLine(new string('x', 4000));
                 }
                 if (prompt == "fail")
                 {

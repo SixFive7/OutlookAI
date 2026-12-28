@@ -39,6 +39,115 @@ public sealed class SendWaysTests
         Assert.True(AuditLog.IsRedirected, "this test process was never redirected, so these tests would write the real audit log");
     }
 
+    // ---------------------------------------------------------------- a draft Outlook does not give whole
+
+    /// <summary>The member Outlook refuses, what of a list (0 is its count), and how the refusal names the part.</summary>
+    public static TheoryData<string, int, string> UnreadParts => new()
+    {
+        { nameof(FakeOutlookItem.Recipients), 2, "did not give all the recipients of this draft" },
+        { nameof(FakeOutlookItem.Recipients), 0, "did not give all the recipients of this draft" },
+        { nameof(FakeOutlookItem.Attachments), 1, "did not give all the attachments of this draft" },
+        { nameof(FakeOutlookItem.Attachments), 0, "did not give all the attachments of this draft" },
+        { nameof(FakeOutlookItem.Subject), 0, "did not give the subject of this draft" },
+        { nameof(FakeOutlookItem.Body), 0, "did not give the text of this draft" },
+        { nameof(FakeOutlookItem.HTMLBody), 0, "did not give the text of this draft" },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnreadParts))]
+    public void ADraftOutlookDoesNotGiveWhole_IsNeitherShownNorSent(string member, int refused, string part)
+    {
+        Draft draft = new Draft();
+        draft.Item = Unread(draft.EntryId, member, refused, onlyOnRead: 0);
+        using MailService service = draft.Service();
+
+        // The preview, a code, and the user's words given up front: the same answer to all three.
+        foreach ((string? code, string? words) in new (string?, string?)[] { (null, null), ("SEND-0000", null), (null, UserWords) })
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+                () => service.Send(draft.EntryId, code, userDirection: words));
+
+            Assert.Equal("draft_not_read_whole", refusal.Reason);
+            Assert.Contains(part, refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("nothing was sent", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("call send again", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("look at the draft in Outlook", refusal.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, draft.SendCalls);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
+        Assert.Equal(3, lines.Count);
+        Assert.All(lines, line => Assert.Contains("reason=\"draft_not_read_whole\"", line, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(UnreadParts))]
+    public void ADraftThatReadsWholeAtFirst_AndNotAtTheSend_IsNotSent_AndTheNextCallSendsItOnce(string member, int refused, string part)
+    {
+        // Allowed up front, so the first read is the check and the second is the one right before Send().
+        Draft draft = new Draft();
+        draft.Item = Unread(draft.EntryId, member, refused, onlyOnRead: 2);
+        using MailService service = draft.Service();
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal("draft_not_read_whole", refusal.Reason);
+        Assert.Contains(part, refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("nothing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(1, draft.SendCalls);
+        Assert.Empty(draft.SentWithHash);
+
+        SendOutcome sent = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.Equal(3, sent.Recipients!.Count);
+        Assert.Single(draft.SentWithHash);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void ADraftWithNoSubjectAndNoText_IsNoRefusal_ItIsShownAsItIs(string? nothing)
+    {
+        Draft draft = new Draft();
+        draft.Item = new FakeOutlookItem { EntryID = draft.EntryId, Subject = nothing, Body = nothing, HTMLBody = nothing };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.Equal("confirmation_required", preview.Status);
+        Assert.Equal(nothing, preview.Subject);
+        Assert.Equal(string.Empty, preview.Body);
+    }
+
+    [Fact]
+    public void SeveralPartsNotGiven_AreAllNamed()
+    {
+        ComSendableDraftState state = new ComSendableDraftState(
+            "id", null, null, null, null, false, null, null, Array.Empty<ComRecipientInfo>(),
+            recipientsComplete: false, attachmentsComplete: false, subjectRead: false, textRead: false);
+
+        Assert.Equal("the subject and the text and all the recipients and all the attachments", state.UnreadPart());
+    }
+
+    private static FakeOutlookItem Unread(string entryId, string member, int refused, int onlyOnRead)
+    {
+        FakeOutlookList people = FakeOutlookList.Of(
+            new FakeOutlookRecipient("Ann", "ann@example.com"),
+            new FakeOutlookRecipient("Bob", "bob@example.com"),
+            new FakeOutlookRecipient("Cor", "cor@example.com", type: 3));
+        FakeOutlookList files = FakeOutlookList.Of(new FakeOutlookAttachment("order.pdf", new byte[1234]));
+        return new FakeOutlookItem
+        {
+            EntryID = entryId,
+            Refuses = member,
+            OnlyOnRead = onlyOnRead,
+            Recipients = member == nameof(FakeOutlookItem.Recipients) ? people.Refusing(refused, onlyOnRead) : people,
+            Attachments = member == nameof(FakeOutlookItem.Attachments) ? files.Refusing(refused, onlyOnRead) : files,
+        };
+    }
+
     // ---------------------------------------------------------------- way 1: the preview, then the code
 
     [Fact]
@@ -638,6 +747,9 @@ public sealed class SendWaysTests
 
         internal bool Gone { get; set; }
 
+        /// <summary>The draft as Outlook's object model shows it; when set, both calls read it with the product's own read and check.</summary>
+        internal FakeOutlookItem? Item { get; set; }
+
         internal Func<Exception>? SendThrows { get; set; }
 
         internal string? SendRefusal { get; set; }
@@ -662,6 +774,11 @@ public sealed class SendWaysTests
                     }
 
                     ProxyArgs.SetOut(method, args, "error", null);
+                    if (Item != null)
+                    {
+                        return ReadItem();
+                    }
+
                     return new ComSendableDraftState(
                         EntryId, "store-work", "Work", "Drafts", Subject, ReadsSent, Body, Account, Recipients, Attachments, null);
 
@@ -675,19 +792,24 @@ public sealed class SendWaysTests
                         throw SendThrows();
                     }
 
-                    if (SendRefusal != null)
+                    ComSendableDraftState? now = Item == null ? null : ReadItem();
+                    string? refusal = now == null ? SendRefusal : OutlookComSession.WhatStopsTheSend(now, (string)args![2]!, (string?)args[3]);
+                    if (refusal != null)
                     {
-                        ProxyArgs.SetOut(method, args, "error", SendRefusal);
+                        ProxyArgs.SetOut(method, args, "error", refusal);
                         return null;
                     }
 
                     SentWithHash.Add((string)args![2]!);
                     ProxyArgs.SetOut(method, args, "error", null);
-                    return new ComSendResult(EntryId, "Work", Account!, null, Subject, Recipients);
+                    return new ComSendResult(EntryId, "Work", Account!, null, Subject, now?.Recipients ?? Recipients);
 
                 default:
                     throw new NotSupportedException("The stand-in draft was asked for " + method.Name + ", which send is not expected to need.");
             }
         }
+
+        private ComSendableDraftState ReadItem() =>
+            OutlookComSession.ReadSendable(Item!, OutlookComSession.SnapshotDraft(Item!), ReadsSent, Account);
     }
 }

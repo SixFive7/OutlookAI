@@ -39,7 +39,8 @@
          here with Testbed/host/Publish-LiveTierPayload.ps1, adds them to the VM's feed and runs
          step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
-         and TRX file one at a time, each read with sharing - restores the base checkpoint again,
+         and TRX file one at a time, each read with sharing; up to five tries, each over a new
+         connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
          which leaves the VM SAVED, holding no RAM, releases the lease and the lock, and writes
          summary.txt and summary.json.
       8. When it passed, removes its copies of what the commit can make again - the archive and the
@@ -112,8 +113,9 @@
     counted (question 268, 2026-12-28) - the run waits, holds no lock and no lease meanwhile, and says
     what for, and since when, once a minute. The first look takes those 30 seconds; later ones read
     the run's own readings at once. When a member's lock is had, the start itself is decided once more
-    under the gate's claim, for that moment only: the switch again, and the VMs other runs took in the
-    last 120 s counted at their size, since their load cannot show yet; a run told to wait lets the lock
+    under the gate's claim, for that moment only: the switch again, the VMs other runs took in the
+    last 120 s counted at their size, since their load cannot show yet, and the processors and memory the
+    test VMs share, given to whichever run queued first; a run told to wait lets the lock
     go. A run that starts writes its own start there for the runs
     after it. Waiting on the gate counts against -QueueTimeoutMinutes like any wait in the queue, and
     summary.txt's time line gives it as 'gate', apart from the 'queue' for a member.
@@ -716,6 +718,15 @@ function Add-FailedTests {
     if ($all.Count -gt 50) { $Lines.Add("  ... and $($all.Count - 50) more - see $TrxFile") }
 }
 
+# Starts a program through WMI's Win32_Process.Create, so that it is no child of this process and outlives
+# it: hidden, so no console appears, and at below-normal priority. WMI would start it at normal, whatever this
+# process runs at, and the testbed's own load runs at low priority where it can (question 268, 2026-12-28).
+# Returns what Create answers: ReturnValue, 0 when it started, and ProcessId.
+function Start-DetachedProcess([string] $CommandLine) {
+    $startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0; PriorityClass = [uint32]16384 } -ClientOnly
+    return (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine; ProcessStartupInformation = $startup })
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
 
@@ -846,13 +857,22 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'which is no end line: a janitor still watching that run does its work' $false (Test-RunEnded -History ($history + "`r`n2026-11-20 09:32:42  " + $goneLine) -RunId '20261118-203146-3ca41927bf3c')
     Assert-SelfTestEqual 'no gone line for a run whose process runs, nor one that wrote its end line' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner $owner -Alive $true -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = '20261003-041915-ff55a603e9c2'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'))
     Assert-SelfTestEqual 'nor for a janitor''s record, nor the run''s own' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = 'janitor for 20261118-203146-3ca41927bf3c'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner $owner -Alive $false -History $history -RunId '20261118-203146-3ca41927bf3c' -VmName 'OutlookAI-Build'))
+    $detached = $null
+    try {
+        $made = Start-DetachedProcess ('"{0}" -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 60"' -f (Get-Process -Id $PID).Path)
+        Assert-SelfTestEqual 'a program started detached - the janitor - starts' 0 $made.ReturnValue
+        $detached = Get-Process -Id $made.ProcessId
+        Assert-SelfTestEqual 'below normal priority, which WMI alone would not give it' 6 $detached.BasePriority
+    }
+    finally { if ($null -ne $detached) { $detached.Kill() } }
+    Assert-SelfTestTrue 'and the janitor is started that way' ($mainCode.Contains('$created = Start-DetachedProcess $janitorCommand'))
     $runOwner = '[ordered]@{ runId = $runId; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = $Ref'
     Assert-SelfTestEqual 'a run''s owner file says when its process started, as a queue ticket does, and so does a janitor''s' $true ($mainCode.Contains($runOwner) -and $mainCode.Contains('[ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds();'))
     Assert-SelfTestEqual 'the gone line is written before the run writes its own owner file over the old one' $true ($mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -gt 0 -and $mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -lt $mainCode.IndexOf($runOwner))
     $leaseDecisions = [regex]::Matches($mainCode, 'Get-LeaseDecision \$lease "\$LeaseReasonPrefix \$runId" \(\[DateTimeOffset\]::UtcNow\.ToUnixTimeSeconds\(\)\) -IsAlive \$\{function:Test-TestbedTicketAlive\}\) -eq ''theirs''').Count
     Assert-SelfTestEqual 'a lease that is not a build run''s holds a member back only while its process lives, on a turn and under the claim alike' 2 $leaseDecisions
     Assert-SelfTestEqual 'a run and the janitor release a lease with the reason it was taken with' $true ($mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"') -and $mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId"'))
-    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget (237 (a))' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name'))
+    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget (237 (a)), and its ticket, for the order the budget is given out in' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket'))
     Assert-SelfTestEqual 'and the janitor says who holds a lock as a queued run does, in one place' $true ($mainCode.Contains('$who = Get-LockHolder $ownerPath') -and -not $mainCode.Contains('"run $($o.runId) (pid'))
 
     Write-Host ''
@@ -1074,6 +1094,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
+    $sessionAt = $mainCode.IndexOf('function Get-VmSession {')
+    $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession)') -and ([regex]::Matches($mainCode, 'New-PSSession')).Count -eq 1 -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
@@ -1164,6 +1188,46 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     try { [void](Get-TestbedVmStateById "x' OR Name LIKE '%") } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'and an id that is no GUID' $true ($threw.Contains('not a VM id'))
     Assert-SelfTestEqual 'and ask nothing for no name' 0 @(Get-TestbedVms -Name @()).Count
+    # A question that fails is not a "no" (2026-12-28): Hyper-V stood in for, with the pause between two tries taken out.
+    & {
+        $TestbedAskPauseSeconds = 0
+        $script:TestbedCimSession = 'a stand-in'
+        $id = '11111111-2222-3333-4444-555555555555'
+        $hyperV = @{ Asked = 0; Fail = 0; Rows = @(); All = @() }
+        function New-CimSession { param($SessionOption) return 'a stand-in' }
+        function Get-CimInstance {
+            param($CimSession, $Namespace, $Query, $ErrorAction)
+            $hyperV.Asked++
+            if ($hyperV.Asked -le $hyperV.Fail) { throw 'the RPC server is unavailable' }
+            if ($Query -match ' WHERE ') { return $hyperV.Rows }
+            return $hyperV.All
+        }
+        $askFor = {
+            param([int] $fail, [object[]] $rows, [object[]] $all, [scriptblock] $question)
+            $hyperV.Asked = 0; $hyperV.Fail = $fail; $hyperV.Rows = $rows; $hyperV.All = $all
+            $answer = ''
+            try { $answer = @(& $question) -join ',' } catch { $answer = "threw $($_.Exception.Message)" }
+            return "$answer|$($hyperV.Asked)"
+        }
+        $vmRow = [pscustomobject]@{ Name = $id; ElementName = 'OutlookAI-Build'; EnabledState = 6 }
+        $hostRow = [pscustomobject]@{ Name = 'A-PC'; ElementName = 'A-PC'; EnabledState = 2 }
+        $whichVm = { Get-TestbedVms -Name @('OutlookAI-Build') | ForEach-Object { "$($_.Name) $($_.State)" } }
+        Assert-SelfTestEqual 'a VM that is there is found with one question' 'OutlookAI-Build Saved|1' (& $askFor 0 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'a question that throws once is asked again, and answered' 'OutlookAI-Build Saved|2' (& $askFor 1 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'one that throws three times throws what Hyper-V said, and is no answer' 'threw the RPC server is unavailable|3' (& $askFor 9 @($vmRow) @() $whichVm)
+        Assert-SelfTestEqual 'a name with no row is there after all when the whole list holds it' 'OutlookAI-Build Saved|2' (& $askFor 0 @() @($hostRow, $vmRow) $whichVm)
+        Assert-SelfTestEqual 'there is no such VM only when that list, this PC itself in it, lacks it too' '|2' (& $askFor 0 @() @($hostRow) $whichVm)
+        Assert-SelfTestTrue 'and an empty list is no answer, however often it comes' ((& $askFor 0 @() @() $whichVm) -like "threw Hyper-V's answer lacks the row every answer holds*|4")
+        $ownRow = [pscustomobject]@{ ElementName = 'OutlookAI-Build'; VirtualSystemType = 'Microsoft:Hyper-V:System:Realized' }
+        $checkpointRow = [pscustomobject]@{ ElementName = 'CP-A'; VirtualSystemType = 'Microsoft:Hyper-V:Snapshot:Realized' }
+        $whichCheckpoints = { Get-TestbedCheckpointNames $id }
+        Assert-SelfTestEqual 'a VM''s checkpoints are named, itself left out' 'CP-A|1' (& $askFor 0 @($ownRow, $checkpointRow) @() $whichCheckpoints)
+        Assert-SelfTestEqual 'a VM that has none has none' '|1' (& $askFor 0 @($ownRow) @() $whichCheckpoints)
+        Assert-SelfTestTrue 'and an answer without the VM itself is no answer' ((& $askFor 0 @() @() $whichCheckpoints) -like "threw Hyper-V's answer lacks the row every answer holds*|3")
+    }
+    $script:TestbedCimSession = $null
+    $silenced = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Get-VM', 'Get-VMSnapshot') -contains $n.GetCommandName() }, $true) | Where-Object { $_.Extent.Text -match 'SilentlyContinue' })
+    Assert-SelfTestEqual 'and this runner silences no question about its VM or its checkpoint' 0 $silenced.Count
     $t = { param($name, $run, [string[]] $wants) [pscustomobject]@{ Name = $name; Run = $run; Candidates = $wants } }
     $pool = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
     $turn = Select-TestbedQueueTurn -Tickets @((& $t '01-1.json' 'early' $pool), (& $t '02-2.json' 'mine' $pool)) -Mine '02-2.json' -Candidates $pool
@@ -1286,13 +1350,13 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         $pool2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
         $load2 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
         $shared = @()
-        foreach ($pair in @(@($pool2, 'Exit-TestbedQueue'), @($pool2, 'Read-TestbedLiveRecords'), @($pool2, 'Get-TestbedQueueTurn'), @($load2, 'Set-TestbedPauseOff'), @($load2, 'Remove-TestbedWaiting'), @($load2, 'Get-TestbedWaiting'))) {
+        foreach ($pair in @(@($pool2, 'Exit-TestbedQueue'), @($pool2, 'Read-TestbedLiveRecords'), @($pool2, 'Get-TestbedQueueBefore'), @($pool2, 'Get-TestbedQueueTurn'), @($load2, 'Set-TestbedPauseOff'), @($load2, 'Remove-TestbedWaiting'), @($load2, 'Get-TestbedWaiting'))) {
             $fn = @([System.Management.Automation.Language.Parser]::ParseInput($pair[0], [ref] $null, [ref] $null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $pair[1] }, $true))
             $body = ''
             if ($fn.Count -eq 1) { $body = $fn[0].Body.Extent.Text }
             $shared += ("{0}:{1}" -f $pair[1], ($body.Length -gt 0 -and -not $body.Contains('Remove-Item') -and -not $body.Contains('Get-ChildItem')))
         }
-        Assert-SelfTestEqual 'the shared files are listed and deleted only through the helpers: no Remove-Item, no Get-ChildItem' 'Exit-TestbedQueue:True|Read-TestbedLiveRecords:True|Get-TestbedQueueTurn:True|Set-TestbedPauseOff:True|Remove-TestbedWaiting:True|Get-TestbedWaiting:True' ($shared -join '|')
+        Assert-SelfTestEqual 'the shared files are listed and deleted only through the helpers: no Remove-Item, no Get-ChildItem' 'Exit-TestbedQueue:True|Read-TestbedLiveRecords:True|Get-TestbedQueueBefore:True|Get-TestbedQueueTurn:True|Set-TestbedPauseOff:True|Remove-TestbedWaiting:True|Get-TestbedWaiting:True' ($shared -join '|')
     }
     finally {
         $script:TestbedQueueDirectoryOverride = ''
@@ -1454,7 +1518,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $since = $null
     # What Hyper-V must say, said once, before the run waits: which members are on this host and their
     # ids - one narrow query - then, for each, its virtual processors, which the gate counts for the runs
-    # after this one.
+    # after this one: 4, a build VM's, where Hyper-V does not say (Register-TestbedStart).
     $ids = @{}
     foreach ($row in @(Get-PoolVms $Candidates)) { if (-not $ids.ContainsKey($row.Name)) { $ids[$row.Name] = $row.Id } }
     $here = @($Candidates | Where-Object { $ids.ContainsKey($_) })
@@ -1462,7 +1526,8 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $processors = @{}
     for ($i = 0; $i -lt $Candidates.Count; $i++) {
         if ($here -notcontains $Candidates[$i]) { continue }
-        $found = @(Find-PoolVm $Candidates[$i])
+        $found = @()
+        try { $found = @(Find-PoolVm $Candidates[$i]) } catch { Say "queue: how many processors $($Candidates[$i]) has is not known: $($_.Exception.Message)" }
         if ($found.Count -ne 1) { continue }
         $processors[$Candidates[$i]] = [int]$found[0].ProcessorCount
     }
@@ -1492,7 +1557,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     catch [System.IO.IOException] { $why.Add("$name is busy with $(Get-LockHolder $script:ownerPath)"); continue }
                     $script:BuildVmId = $ids[$name]
                     # The start itself, under the gate's claim, this member's lock held for that moment only.
-                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket
                     if (-not $start.Go) { $held.Dispose(); $gated = $true; $why.Clear(); $why.Add($start.Why); break }
                     $byHand = $null
                     try {
@@ -1575,10 +1640,11 @@ function Write-History([string] $Line) {
 }
 
 # The one place a VM is looked up: a member of the build pool, by name, refused before Hyper-V is
-# asked when it is no build VM, and checked again on what Hyper-V returns.
+# asked when it is no build VM, and checked again on what Hyper-V returns. Throws when Hyper-V does not
+# answer, or has none of the name (2026-12-28; TestbedPool.ps1's Invoke-TestbedQuestion says why).
 function Find-PoolVm([string] $Name) {
     if (-not (Test-IsBuildVmName $Name)) { throw "'$Name' is not a build VM of the pool ($($BuildVmPool -join ', ')). Refusing to look it up." }
-    return @(Get-VM -Name $Name -ErrorAction SilentlyContinue | Where-Object { Test-IsBuildVmName $_.Name })
+    return @(Invoke-TestbedQuestion { Get-VM -Name $Name -ErrorAction Stop } | Where-Object { Test-IsBuildVmName $_.Name })
 }
 
 function Get-BuildVm {
@@ -1615,7 +1681,7 @@ function Get-BuildVmState {
 }
 
 function Get-BaseCheckpoint {
-    $found = @(Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $BaseCheckpointName })
+    $found = @(Invoke-TestbedQuestion { Get-VMSnapshot -VM $vm -ErrorAction Stop } | Where-Object { $_.Name -eq $BaseCheckpointName })
     if ($found.Count -ne 1) { throw "'$BuildVmName' has $($found.Count) checkpoint(s) named '$BaseCheckpointName', not one. Testbed/README.md section 1c takes it." }
     return $found[0]
 }
@@ -1855,14 +1921,13 @@ Say "VM: $BuildVmName is ours$queueText"
 Write-History "start  $runId  $Ref  $repo  $BuildVmName"
 
 # The janitor, for the case this process is stopped part-way (the banner). Through WMI, so it is
-# no child of this process and survives whatever stops it; hidden, so no console appears. A run
-# that cannot start one still runs, and says so.
+# no child of this process and survives whatever stops it (Start-DetachedProcess). A run that cannot start
+# one still runs, and says so.
 if (-not $KeepVmRunning) {
     try {
         $shellExe = (Get-Process -Id $PID).Path
         $janitorCommand = '"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{1}" -JanitorForPid {2} -JanitorRunId {3} -JanitorVmName {4}' -f $shellExe, $PSCommandPath, $PID, $runId, $BuildVmName
-        $hidden = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0 } -ClientOnly
-        $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $janitorCommand; ProcessStartupInformation = $hidden }
+        $created = Start-DetachedProcess $janitorCommand
         if ($created.ReturnValue -ne 0) { Say "janitor: Win32_Process.Create returned $($created.ReturnValue) - this run has none, and if it is stopped part-way the VM stays running until the next run" }
         else { Write-Verbose "janitor pid $($created.ProcessId)" }
     }
@@ -1879,8 +1944,18 @@ $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
 $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
+# The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
+# broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
+# included. One try to open it: whoever calls tries again, each as long as it did.
+function Get-VmSession {
+    if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
+    if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
+    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
+    $script:session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop
+    return $script:session
+}
 function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -Session $session -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+    Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -1991,18 +2066,16 @@ try {
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
-    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
     $psDeadline = (Get-Date).AddMinutes(3)
     $lastError = ''
     while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop }
+        try { [void](Get-VmSession) }
         catch {
             $lastError = $_.Exception.Message
             if ((Get-Date) -ge $psDeadline) { throw "PowerShell Direct did not answer within 3 minutes: $lastError" }
             Start-Sleep -Seconds 2
         }
     }
-    $credential = $null
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
@@ -2101,21 +2174,21 @@ finally {
         if ($infraError) { Wait-GuestDone -Minutes 5 }
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
-            $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
-                param($root)
-                @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
-            }
-            foreach ($name in @($present)) {
-                # Retried: a file the guest still holds for a moment is not a missing result.
-                for ($attempt = 1; $true; $attempt++) {
-                    try {
-                        Copy-Item -FromSession $session -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name)
-                        break
+            # Tried again, over a new session when the one there was has broken: neither a connection that fails
+            # once nor a file the guest still holds for a moment is a missing result.
+            for ($attempt = 1; $true; $attempt++) {
+                try {
+                    $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
+                        param($root)
+                        @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
                     }
-                    catch {
-                        if ($attempt -ge 5) { throw }
-                        Start-Sleep -Seconds (2 * $attempt)
-                    }
+                    foreach ($name in @($present)) { Copy-Item -FromSession (Get-VmSession) -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name) }
+                    break
+                }
+                catch {
+                    if ($attempt -ge 5) { throw }
+                    Say "fetch: try $attempt failed: $($_.Exception.Message) - again in $(2 * $attempt) s"
+                    Start-Sleep -Seconds (2 * $attempt)
                 }
             }
             $zip = Join-Path $vmDir 'results.zip'
