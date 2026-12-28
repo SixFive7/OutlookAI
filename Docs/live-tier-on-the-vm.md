@@ -1026,9 +1026,9 @@ store is asked exactly as before. What that changes here:
   hub's Inbox: if they refuse the hub's own drafts as `not_in_drafts_folder`, the designation is
   not where MS-OXOSFLD 2.2.3 puts it on this kind of store.
 
-Whether a PST that is not an account's delivery store (the bystander, a corpus) keeps these
-designations where the specification puts them was not measured, and neither was the hub after
-Q84: the first guest run after it is where both get measured.
+The hub keeps its Drafts designation on its Inbox, where the specification puts it: all ten
+`LiveUpdateDiscardTests` pass on a guest. A data file without an Inbox keeps it on its true root folder
+(section 8a item 25).
 
 Two things the runs showed about the machine rather than the scripts, recorded here because this
 is where a rebuilder meets them:
@@ -2563,13 +2563,12 @@ this test equals X", which is what makes a multi-valued trait usable as an exclu
 
 ### 4.1 The unindexed guest's build-out - `OutlookAI-Unindexed`, 2026-09-24 (the live run itself: on hold)
 
-**Why this section exists.** Until this date the live tier had never run on a test machine (section 9,
-`Testbed/README.md` section 6 item 13). This is the record of bringing `OutlookAI-Unindexed` from
+**Why this section exists.** Until this date the live tier had never run on a test machine. This is the record of bringing `OutlookAI-Unindexed` from
 `CP-05-CORPUS-B-CLEAN-UNINDEXED` to the full design, one scripted step at a time, each step proven
 on the guest and checkpointed, and then running the tier there.
 *(Retitled 2026-09-27: it was called "The first live-tier run on a VM", and that run never
-happened - step 9 below was put on hold, and the tier has still not run on any guest (section 8
-item 22). What the section records is the build-out.)* Raw logs of every step were kept
+happened - step 9 below was put on hold; the tier first ran there on 2026-10-03, section 4.1e. What the
+section records is the build-out.)* Raw logs of every step were kept
 outside the repository (`.work\g2-buildout\` in the main checkout).
 
 **The build-out, step by step:**
@@ -3122,16 +3121,12 @@ Outlook closed and with it running NOT elevated on `OutlookAI-Tier`, and after t
 installer's first-run Outlook (started from its elevated task; that Outlook's own token was not
 read).
 
-**That one elevated start is gone from the procedure since 2026-10-03 (Q100, option 3), and its
-guest proof is PENDING.** `Install-OutlookAIAddIn.ps1` now runs as `-Phase Install` from the
+**That one elevated start is gone from the procedure since 2026-10-03 (Q100, option 3).** `Install-OutlookAIAddIn.ps1` now runs as `-Phase Install` from the
 elevated task, which never starts Outlook, and `-Phase FirstRun` from a `-RunLevel Limited` one,
 which starts Outlook NOT elevated and reads that Outlook's token (section 2.3; `Testbed/README.md`
 section 1, steps 5b and 7c). Step 4.4 above is the old single `-Execute`, and this guest still
 carries what it installed - `-Verify` reads it as before, since it has no install record. The
-two-phase form has not run here or on `OutlookAI-Unindexed`: both were busy when it was written, so
-it waits for the next rebuild of this guest or a free slot, and section 2.3 lists what that run must
-record. Until it has run, "every Outlook start on this guest NOT elevated" holds for the procedure
-as written, not yet for a build that followed it.
+two-phase form ran on `OutlookAI-Unindexed` the same day (section 2.3).
 
 **The guard prompt, and why Q80 came first.** CaptureStore's first attempt, about two minutes after
 the restart that closed the mint profile, raised the Object Model Guard prompt ("A program is trying
@@ -5232,7 +5227,7 @@ read `UTC` and `vmadmin`'s password `never` on every member.
 
 
 
-**The two Outlook guests: new frozen checkpoints with SDK 11 - not yet the ones a run restores.** By
+**The two Outlook guests: new frozen checkpoints with SDK 11.** By
 section 4.5's "Making a new frozen checkpoint", each under a lease, and as fast as it could be done,
 because every second between the restore and the next checkpoint moves the frozen instant and the
 indexed guest's frontier margin had 6 minutes 49 seconds left: the frozen checkpoint restored (time sync
@@ -7182,9 +7177,8 @@ down: a cached Exchange store's object model hands out 70-byte Exchange entry id
 decoded from an index URL is REFUSED there, while on a PST those 24 bytes are the entry id itself and
 should open. One check had both facts in it and could pass on neither kind of machine but one; it is
 two halves now - `LiveDecodeVerifyTests.ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded`
-(`Requires=CachedExchange`, the workstation) and `..._OpensAsTheItemItself_OnAPstStore` (the guests;
-INFERRED from `Mapi/EntryIdCodec.cs` and section 8 item 24, not yet run - its first guest run confirms
-it or fails it). The six capabilities that used to sit beside `DelegateStore`
+(`Requires=CachedExchange`, the Exchange VM) and `..._OpensAsTheItemItself_OnAPstStore` (the guests,
+where it passes). The six capabilities that used to sit beside `DelegateStore`
 (`SearchIndex`, `MailAccount`, `Transport`, `MultipleStores`, `SmallHubStore`, `ProbePopulation`)
 stopped being production-only the moment this machine's shape was settled: sections 1 and 2 build
 every one of them.
@@ -7353,400 +7347,111 @@ again.
 
 ---
 
-## 8. What a rebuilder still has to establish
+## 8. What is still open, and what was measured
 
-This list is a deliverable in its own right: the point of naming a gap is that a rebuilder
-should not have to discover it is missing.
+**An item keeps its number for good**: code and documents point at "section 8 item N". What is open comes
+first; what was measured stands under 8a, in the same run of numbers. A number that is in neither was
+answered elsewhere or stopped mattering, and its text is in this file's history (before 2026-12-28).
+What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
-**Closed items are kept, with the answer, rather than deleted.** A numbered gap that vanishes
-reads as one that was never there, and the answer is usually the more useful half. Items 6, 7,
-14, 15, 18 and 20 are now closed and say where the answer lives; the rest are genuinely
-unrecorded or unverified.
+6. **What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for
+   the data files, the index or Outlook, and nobody has looked which exclusions a guest has or whether
+   real-time scanning is on there.
+17. **The generated data holds no HTML bodies, categories, follow-up flags or unsent drafts.** The
+    measurement corpus is mail with a subject, a body, a read state and two dates, and stays so: its shape
+    is what every published measurement rests on. The hub, bystander and identity populations add senders,
+    recipients, attachments, conversations, subfolders and the other item classes (section 3b). They hold
+    no unsent draft on purpose: a new unsent mail's first save lands in the Drafts of the profile's DEFAULT
+    store, where no population is built. A test that needs one of the four makes it itself.
+19. **Nothing counts whether a test asserted anything.** On a `Portable` profile, which is what every
+    Outlook guest declares, a test that found nothing to test passes. The tests known to be exposed say so:
+    `RequireProductionPopulation` and `T2/LivePopulationCoverage` print `PROVED NOTHING:` and what would
+    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). What
+    still passes on a skip without that line: `LiveAttachmentKindRecallTests`' two `SKIP (the parent-open
+    assertion ONLY ...)` returns, below assertions that did run, and
+    `T3/OutlookHealthLiveToolShapeTests`' advice assertion, skipped where the index cannot be reached.
 
-**Verify before building anything else**
+### 8a. What was measured
 
-1. ~~That one Windows account's Outlook profile can be excluded from the index while another's
-   is not~~ - **NO LONGER LOAD-BEARING, 2026-09-15.** This was the riskiest item on the list: the
-   whole three-store layout rested on it, and it was *derived from how the `mapi16://{SID}/` scope
-   is addressed, never measured*. It is now moot, because **the fallback this entry itself named
-   has been taken** - "two VMs, and the store layout collapses to one corpus per machine". Index
-   state is a property of the **machine** now, which Indexing Options controls unambiguously.
-   **Nobody has to verify it, and nobody has to build around it.** See 1.1a. Note the distinction:
-   the assumption was not disproved, we simply stopped depending on it, and the two-guest build
-   was adopted for an unrelated reason.
-2. ~~That Outlook accepts `@` in a store display name~~ - **ANSWERED 2026-09-15: YES, MEASURED.**
-   This was called out as gating the whole draft family, and no documentation or community source
-   stated a restriction either way. It came out as a side effect of the PRF spike rather than from
-   the probe written for it: the profile Outlook built from `Testbed/guest/tier-profile.prf` on
-   Office LTSC 2024 build 16.0.17932 carries a `MSUPST MS` service whose `Account Name` reads
-   literally **`tier@vm.invalid`**. The `@` is accepted, stored and read back unchanged.
+2. **Outlook accepts `@` in a store's display name**, and gives it back unchanged (2026-09-15, Office LTSC
+   2024 build 16.0.17932). A profile Outlook built from a `.prf` had a data file named `tier@vm.invalid`, and
+   `Store.DisplayName` read the same over COM; and `Testbed/guest/Rename-OutlookStore.ps1` renamed a root
+   folder from `Outlook Data File` to `tier@vm.invalid`, which `Store.DisplayName`, the account's address
+   and its delivery store followed. Typing such a name into Outlook's own Data File Properties was not
+   tried, and no script does that.
+9. **Every profile, account and data file of a guest is made by script**; `Testbed/README.md` section 4b
+   lists them. (b) `IProfAdmin` works on this Office build: the first scripts declared it with the wrong IID,
+   `00020379`, where Microsoft's `MAPIGuid.h` has `0002031C` (2026-09-24). The routes in use do not need it.
+10. **A one-line job's own `exit N` reaches its caller on the guests** (Q91). Until 2026-09-27
+    `Testbed/guest/Register-InteractiveTask.ps1` read an inline `-Script`'s failure as 0; since then it writes
+    the text as a script of its own, `work.ps1`. Every live run hands its suite over this way, at
+    `-RunLevel Limited`, ending in `exit $LASTEXITCODE`: all 18 runs whose suite failed, of those whose
+    records were still on the host on 2026-12-28, came back as `exit 1` with the job directory kept, on the
+    indexed, the unindexed and the Exchange guests. A throw, a script that does not parse and
+    `-RunLevel Highest` were tried on the host only, with the same wrapper.
+21. **A machine whose index cannot be reached is not Corpus B.** Corpus B is an unindexed store on a
+    working indexer: the question about its newest indexed mail is answered, with no rows. With the Windows
+    Search service stopped every question to the index fails instead, with `0x80041820` within 15 ms
+    (measured on the indexed guest for question 260, 2026-12). It needs no guest of its own: stopping that
+    service on an indexed guest makes it.
+22. **An ELEVATED Outlook does not use Windows Search at all** (Q69, 2026-09-24), and nothing announces it:
+    no event, no prompt, no log line. That was why `OutlookAI-Indexed` was never indexed: until then
+    `Testbed/guest/Register-InteractiveTask.ps1` registered every job at `RunLevel Highest`, so every Outlook
+    it started was elevated. Measured on that guest from one checkpoint, with one profile, a graceful restart
+    in between and nothing but the integrity level differing:
 
-   **The second caveat this item used to carry is now closed as well**, and by a second
-   independent measurement. It read: *"this is the name on the profile's PST service; whether
-   `Store.DisplayName` reports the same string over COM has not been read back yet, and that is
-   the property the live tier keys on."* It has been read back, twice:
-   - from the PRF-built profile, `Store.DisplayName` reports `tier@vm.invalid` **over COM**;
-   - `Testbed/guest/Rename-OutlookStore.ps1` renamed a store's **root folder** from `Outlook Data
-     File` to `tier@vm.invalid` and `Store.DisplayName` FOLLOWED - which also settles a question
-     four research passes could not answer in any source - and the account afterwards still
-     reported `SmtpAddress='tier@vm.invalid'` and `DeliveryStore='tier@vm.invalid'`, so the rename
-     does not break the binding.
-
-   **One caveat stands.** The name was set **at profile-creation time through the PRF**, or by a
-   scripted folder rename - never typed into Data File Properties - so a validation rule in *that
-   dialog* is still untested. It is irrelevant while stores are always created by script, which is
-   the plan.
-
-   **THIS ITEM IS THE SINGLE PLACE THIS ANSWER LIVES.** Sections 2.6 and 2.8b used to restate the
-   question as open and now point here instead. A document that contradicts itself is worse than
-   one that is merely out of date, so if this ever changes, change it here.
-3. **Whether smtp4dev's POP3 side maps an arbitrary `USER` to the catch-all mailbox**, or
-   whether the username must match a configured mailbox name. If the latter, add an explicit
-   `Mailboxes` entry with `Recipients: "*"` and use its name as the POP3 username.
-4. **That the corpus store's `IsDataFileStore` stays true once the profile has an account**
-   (section 2.6). If it flips, the generator is locked out of that store permanently.
-
-**Not recorded anywhere**
-
-5. Hyper-V generation, Secure Boot, TPM, vCPU, RAM, disk size, checkpoint type (production
-   checkpoints use VSS and behave differently with Outlook mid-run).
-6. ~~Windows edition, build, ISO, licensing~~ - **RECORDED 2026-08-25 in `Testbed/MEDIA.md`**:
-   Windows 11 Pro from the consumer multi-edition English International image, unactivated
-   (which watermarks and nags but, unlike the Enterprise evaluation it replaces, **never
-   expires**). The locale the guests are built to is recorded there as a measured table, and it
-   deliberately matches the maintainer's own machine rather than a neutral en-US default,
-   because that configuration is where the userbase sits: display en-GB, formats **nl-NL**,
-   system locale en-US, keyboard **US-International**, `W. Europe Standard Time`. **Expect
-   `4.000,50` for four thousand and `25-8-2026` for a date, on purpose.**
-   Still unrecorded: computer name, and Defender exclusions - an indexer, a 400 MB PST and
-   real-time AV interact, and nobody has measured how much.
-   *(2026-09-27: the computer name IS recorded for the script-built guests, by construction:
-   `Testbed/host/New-AnswerFile.ps1` sets it from the VM name, `OutlookAI-` shortened to `OAI-`,
-   unless `-ComputerName` is given, refuses any name not starting `OAI-`, and writes it into
-   `Testbed/guest/autounattend.template.xml`'s `<ComputerName>`; the guests report `OAI-INDEXED`
-   and `OAI-UNINDEXED`, and the first-logon script refuses a guest named otherwise
-   (`Testbed/README.md` section 1b). It is still unrecorded for the original guest,
-   `OutlookAI-TestVM`, and stays so: that guest was retired and deleted on 2026-10-03. Defender
-   exclusions stay open on every guest: no script here adds one, and none has been read off a
-   guest - README section 6 item 2.)*
-7. ~~Office version, channel, bitness, install method~~ - **RECORDED in `Testbed/MEDIA.md`**:
-   Office Deployment Tool with `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit, and
-   **`ExcludeApp OutlookForWindows`, which is load-bearing** - it suppresses the new Outlook,
-   which offers no COM object model. The guest build was read on 2026-09-15 and is
-   16.0.17932.20884. Office's out-of-box grace is **30 days, not 90** - but **that clock turned
-   out not to matter, and the monthly rebuild cadence it justified was RETIRED on 2026-09-15**.
-   **Past grace, Office does NOT lose functionality**: the documented state is "Unlicensed
-   notification" - nags and a red title bar - the guest was measured at `LicenseStatus=5` with
-   every COM read this project uses still working, and **a cold COM start completed in 3.7 s with
-   no dialog**. The grace clock also exists only because the guest is a KMS client; the
-   maintainer's Office is MAK-activated with no clock at all. Rebuilds now have two triggers,
-   neither a calendar: `corpus-verify` refusing, and a rebuild before a release. Still
-   unrecorded: how the first-run wizard is suppressed. Still unmeasured, and stated as a gap in
-   evidence rather than a known risk: the **write** path, which mailbox-safety rule 1 keeps out
-   of a probe's reach.
-8. The two Windows account names and their roles; whether both need a clone and an SDK; whether
-   checkpoints must be taken with both logged on.
-9. Outlook profile names, how they are created, which is default, and how the switch between the
-   no-accounts profile and the tier profile is automated.
-   **HALF-ANSWERED, and the other half is CLOSED-NEGATIVE.** Profiles, PSTs with exact display
-   names, and the default-profile switch all have scripts - `Testbed/README.md` section 4b
-   indexes them and `Docs/research/profile-automation-research.md` is the evidence. **The first
-   route they were all built on, Extended MAPI's `IProfAdmin`, is measured broken on this Office
-   build** (2026-09-16, `E_NOINTERFACE` on `IID_IProfAdmin`) and all three have been moved onto
-   routes that work: a `.prf` import for the profile and its named stores, `AddStoreEx` plus a
-   root-folder rename for a store going into a profile that already exists, and the registry
-   `DefaultProfile` value for the switch. The default switch **has run on a guest**; the other two
-   have not, so this item stays open until they have - what exists for them today is a `-SelfTest`
-   over their decision logic, which is not the same claim. Section 2.5a carries the one hazard a
-   rebuilder must not skip.
-   **The mail account is the closed-negative half: there is no free programmatic route to creating
-   one.** The object model has no `Accounts.Add` and `Account.DeliveryStore` is read-only; MAPI has
-   no POP3 message service, because account administration moved behind the undocumented
-   `IOlkAccountManager`; the registry has no published recipe on 16.x and DPAPI-seals its stored
-   passwords per user per machine; and a `.prf` cannot carry `PROP_ACCT_DELIVERY_STORE`, which is a
-   binary EntryID. `Testbed/guest/New-PopAccountPrf.ps1` is the spike that tests the last of those
-   and is expected to fail. **So sections 2.8 and 2.8b keep ONE GUI pass per guest** - two accounts
-   and their delivery stores - and the mitigation is a checkpoint immediately after it.
-   **CORRECTED 2026-09-24, three times over.** (a) **The closed-negative half is not negative:**
-   both accounts are built by script with no GUI - the tier account by `New-TierProfile.ps1` with
-   `tier-profile-forcepst.prf` (both guests, 2026-09-15/16), the identity account with its own
-   delivery store by `Testbed/guest/Add-IdentityAccount.ps1` (`OutlookAI-Indexed`, one
-   undocumented registry step - section 2.8b and the research doc's §4). There is no GUI pass left
-   in sections 2.8 and 2.8b. (b) **`IProfAdmin` was never "measured broken on this Office build".**
-   The deleted interop declared it with the wrong IID - `00020379` where Microsoft's `MAPIGuid.h`
-   has `IID_IProfAdmin` = `0002031C` - and a `QueryInterface` for the right one succeeds on this
-   build (`Testbed/guest/OutlookMapiInterop.ps1`, REOPEN section). Nothing was rebuilt on MAPI; the
-   routes above stay. (c) **The hazard section 2.5a carries does not occur as described on this
-   build:** Outlook deletes `ImportPRF` after importing and writes `First-Run` back - observed on
-   the tier profile's own nine-day-old import and on four controlled imports on 2026-09-24. What
-   does stay true is that an `OverwriteProfile=Yes` import drops every store the file does not
-   name; a repeated import still costs the corpus, it just has to be repeated by someone.
-   `Add-OutlookPstStore.ps1` has now also run on a guest (2026-09-24, `AddStoreEx` returned
-   promptly, the rename carried) - so of the profile scripts only `New-OutlookProfile.ps1` is
-   still unexecuted as far as this guest's record goes.
-10. ~~The scheduled-task recipe for session 1~~ - **ANSWERED by `Testbed/guest/Register-InteractiveTask.ps1`,
-    whose banner is the recipe - with ONE CHECK STILL OWED ON A GUEST (Q91, 2026-09-27).** Task
-    `OutlookAI-Interactive`, principal `-LogonType Interactive` at `-RunLevel Highest` (the default)
-    or `Limited`, a job directory `C:\OutlookAI-Q5\jobs\<id>` holding `cmd.ps1` (the wrapper), the
-    inline work as `work.ps1`, `out.txt` and `exit.txt` - output goes to a file because a task's
-    stdout never reaches the caller. **Exit-code capture changed on 2026-09-27:** an inline `-Script`
-    used to be pasted into `cmd.ps1`, where its `exit N` ended the wrapper itself and `exit.txt`
-    recorded 0 - a failure read as success - and a body that did not parse left no `exit.txt` at all,
-    so the caller waited out `-TimeoutSeconds`. It now runs as its own `work.ps1`, the shape
-    `Testbed/host/Restart-Guest.ps1`'s quit task has used since Q69, whose `exit 10` and `exit 16`
-    reached `exit.txt` on `OAI-INDEXED`. **Proven on the host only**: 15 cases - `exit N`, `exit` in a
-    function, a bare `exit`, a throw, `-ErrorAction Stop`, `$ErrorActionPreference = 'Stop'`, a
-    non-terminating error, a trailing native exit code, a parse error, non-ASCII text - for `-Script`
-    and `-ScriptPath`, at both run levels, each job written by and run under both PowerShells, with
-    the old wrapper as the control (it recorded `exit 7` as 0 and wrote no `exit.txt` for the parse
-    error); `-ScriptPath` wrote byte-identical `cmd.ps1` files old and new
-    (`.work/aa5e-2026-09-27-q91-inline-exit/`). **PENDING - at the next use of either guest, before
-    anything relies on an inline job's exit code** (a minute; no Outlook, no mailbox): stage the new
-    script beside `OutlookMapiInterop.ps1` in `C:\OutlookAI-Q5` and, over PowerShell Direct, run
-    `.\Register-InteractiveTask.ps1 -Script "'q91'; exit 7"` - expect `exit 7` printed and returned,
-    and a kept job directory holding `work.ps1` - then the same with `-RunLevel Limited` (`exit 7`),
-    with `-Script "'q91'; throw 'boom'"` (`exit 1`, `WRAPPER CAUGHT`), and with `-Script "'q91'"`
-    (`exit 0`). Record the result here and in the script's banner.
-11. The exact PST file paths and names for all four stores, and the mapping from file name to
-    display name.
-12. .NET SDK version, clone path, build configuration, and how the built server exe reaches the
-    path the tier-3 tests expect.
-13. How results, screenshots and logs get out of the guest, and where `ScreenCapture` writes.
-14. **CLOSED, with a caveat that matters.** `Docs/v3-probes/soakfix13-probe-sweep-cost.ps1` was
-    gitignored, so it lived on one machine and is gone. It has been **reconstructed in the
-    repository** as `Testbed/guest/Measure-SweepCost.ps1`, written from the shipped sweep's own
-    source rather than from memory, and read-only by construction. **It first ran on
-    2026-10-03** (section 4.2e), against Corpus A on `OutlookAI-Indexed`: that run found two
-    faults - default folders resolved by the call that creates them, and every COM collection
-    unrolled by PowerShell - and fixed both; its banner now says what it did, and that its
-    absolute milliseconds are PowerShell's rather than the sweep's.
-15. **CLOSED 2026-08-24.** The real parameters are `vm2 / 7777 / 2026-08-19 / 20000`, recorded
-    machine-readably in `Testbed/testbed.json` together with the expected plan, the per-folder
-    and per-window counts, the store path and the build cost. They are not an example: they were
-    read out of the recovered manifest header and re-derived on the host with `corpus-plan`,
-    which reproduced Inbox=10,912 / Sent=4,964 / Deleted=2,461 / Junk=1,663 and 7d=1,612 exactly
-    - the figures `Docs/magic-numbers.md` quotes. `check-testbed-references.ps1` pins the four
-    values across `testbed.json`, `Build-Corpus.ps1` and `corpus-measurement-plan.md`.
-    **The `vm1 / 4242 / 2026-08-01 / 40000` set that appears in this document's command
-    examples is an EXAMPLE and always was.** Do not build from it.
-16. Whether Corpus A and Corpus B should share a seed and anchor, and how their manifests are
-    named apart.
-
-**Known gaps in what the corpus contains**
-
-17. **NARROWED 2026-09-24 - the measurement CORPUS is unchanged; the fixture POPULATIONS carry the
-    rest.** The corpus still writes `IPM.Note` with a subject, a body, a read state, message flags
-    and two date properties, and nothing else, on purpose: its shape key is what every published
-    measurement rests on. What tests need beyond that is built into the hub, the bystander and the
-    identity store as generated populations (section 3b): senders and recipients - the store's
-    owner a resolved recipient of every received item since generator v2 - attachments of four
-    kinds, conversations, created subfolders, and, since v2, UNDATED items of other classes
-    (appointments, contacts and tasks; hub 12, bystander 42) for the three
-    `LiveOrderKeyCollationTests`. **Still in neither: HTML bodies, categories, follow-up flags, and
-    unsent drafts** - the last deliberately: a new unsent mail item's first save lands in the
-    profile's DEFAULT store's Drafts (measured on `OutlookAI-Unindexed`, 2026-09-24), and a
-    population is never built into the default store. A test needing one of those is in the VM
-    bucket and still fails here - because of what the generator builds, not because of the machine,
-    and nothing in the traits says so. **None of the v2 populations has been built on a guest yet**
-    (section 4.1 step 6 is v1's build, which was not clean).
-
-**Open behaviour**
-
-18. **CLOSED 2026-08-24, in both halves.** The policy is decided *and* built - and the answer for
-    this machine is that there is no ladder at all. `TripwireRetryPolicy.None` applies to a
-    `Portable` profile, so a suspected loss fails on the first reading with `NO RE-CENSUS IS
-    CONFIGURED`. Section 7 says so; the re-census-then-re-run behaviour is `Production` only.
-19. **STILL OPEN, and narrower than it was.** `machineProfile: "Portable"` still turns "found
-    nothing to test" into a pass, and there is still **no assertion-counting hook anywhere in the
-    suite** - confirmed by reading, not assumed: xunit 2.9.3, no `BeforeAfterTestAttribute`, no
-    analyzer that fails an assertion-free `[Fact]`. What changed is that the tests known to be
-    exposed now announce it: the `RequireProductionPopulation` + `PROVED NOTHING:` idiom throws
-    on a `Production` profile and prints on a `Portable` one, and the two identity tests were
-    converted to it on 2026-08-25 after being found green-while-iterating-nothing.
-    **The silently-empty cases found since are fixed the same way.** Three iterations on
-    2026-09-15 (`LiveFolderScopeTests`, `LiveSignatureTests`, `LiveIndexSearchTests`, all through
-    `T2/LivePopulationCoverage`). On 2026-09-27 (Q76) the early returns of
-    `LiveResumableScanTests` - four, not the three first counted, plus its acceptance, which on a
-    one-page hub compared two sets that agree by construction - and the delegate-tree return of
-    `LiveStaleIndexRowTests`, pinned by `T1/LiveEarlyReturnGuardTests`; the same decision made
-    `LiveDisconnectRecoveryTests`' non-empty Outbox a FAILURE on every profile rather than an
-    announcement (section 6 says why). **The maintainer decided the rest on 2026-10-03 (Q101)**,
-    case by case. `T3/OutlookAvailabilityLiveTests` (both tests), `T3/ComHostSupervisionLiveTests`'
-    no-host branch, `LiveUiSearchBackendTests`' policy-hive skip and `LiveHeadlessGuaranteeTests`'
-    read/thread checks went through `T2/LivePopulationCoverage` the same way - and the search test
-    now FAILS on every error but an unreachable index, which it used to pass on whatever went wrong.
-    `LiveDisconnectRecoveryTests`' user-protection stops (a user active in the last three minutes, an
-    open Inspector, a window appearing mid-scenario, a second window beside its own, the installer
-    mutex) took the INVERSE: a `SKIP (user protection):` line on `Production`, where a person may be
-    at the keyboard, and a failure on `Portable`, where nobody is
-    (`LivePopulationCoverage.StandAsideForAUser`). The same decision moved that test's Inspector and
-    Outbox counts ahead of its window check, and gave `LiveStaleIndexRowTests` a bounded wait for the
-    delegate tree. All pinned by `T1/LiveEarlyReturnGuardTests`. What still passes on a skip:
-    `LiveAttachmentKindRecallTests`' two `SKIP (the parent-open assertion ONLY ...)` returns, kept on
-    purpose on 2026-09-15 - that line is accurate, and the test has asserted recall above them - and
-    `T3/OutlookHealthLiveToolShapeTests`' advice assertion, skipped where the index is unreachable.
-20. **CLOSED 2026-08-24 - and worth reading how, because the obvious fix was the wrong one.** The
-    grant was NOT narrowed: two live tests legitimately need draft-create in a non-hub store.
-    Instead a store is now **declared** a bystander in `bystanderStoreDisplayNames`, the write
-    allowlist checks that list *ahead of* the identity grant, and the tripwire verifies the
-    declaration. Sections 1.3 and 2.6 carry the rule. The corpus stores are declared too, which
-    is what stopped the identity tests drafting into the measurement corpus.
-
- 21. **OPEN, and deliberately named rather than folded into item 2 - a guest whose index is
-    genuinely UNREACHABLE.** Corpus B is an *unindexed store on a working indexer*: the frontier
-    probe runs and returns no rows, which is the shape `ResolveSweepWindows` handles through
-    `IndexFrontierMissing` / `GapNoIndexFrontier` and the seven-day fallback window. A machine
-    with **no catalog at all** is a different thing entirely - the probe *throws*, and the
-    product goes down its "SystemIndex is unreachable" branch, which **no test in this
-    repository exercises today**: `MailService.Search` does not wrap `_index.Value.Search` or
-    `GetStaleness` in a catch, and all four `Unindexed*Tests` classes use a client that answers
-    and merely holds nothing. Nobody has established whether `Search.CollatorDSO` throws,
-    returns empty, or serves stale rows with the Windows Search service stopped; measuring it
-    would mean stopping that service on the maintainer's workstation, so it has not been
-    measured. **Conflating this with Corpus B is the mistake section 2.4 exists to prevent, and
-    leaving it unnamed was a different one.** If it is ever built, it is a *third* guest shape,
-    not a setting on the second.
-
-22. **CLOSED 2026-09-24 (Q69) - `OutlookAI-Indexed` was never indexed because every Outlook the
-    testbed ever started on it was ELEVATED, and an elevated Outlook does not use Windows Search at
-    all.** The session-1 route, `Testbed/guest/Register-InteractiveTask.ps1`, registers its task at
-    `RunLevel Highest`, so every Outlook started through it - every UI watch, every
-    `Build-Corpus.ps1` run, every COM start - inherited an elevated token. A non-elevated Outlook
-    adds itself to the crawl scope within seconds - and the maintainer's workstation has exactly that
-    rule (its Outlook's integrity level was not inspected: the host is read-only registry and files). Measured on `OutlookAI-Indexed` from the same clean
-    checkpoint (`CP-09-IDENTITY-ACCOUNT`: no `mapi16` rule, zero Outlook rows), the same profile
-    (`CorpusProfile`), a graceful restart in between, and nothing but the integrity level differing
-    (`.work/aa5e-2026-09-24-q69-index-scope/ab-control.txt`):
-
-    | | ELEVATED (`RunLevel Highest`, the testbed's route) | NOT elevated (`RunLevel Limited`) |
+    | | ELEVATED (`RunLevel Highest`) | NOT elevated (`RunLevel Limited`) |
     | --- | --- | --- |
     | crawl scope | no rule in 8 minutes, Explorer up the whole time | a search root and a user INCLUDE rule for `mapi16://{SID}/` within 8 s of the start |
-    | catalog | 0 Outlook rows, nothing queued | crawl running at once: 19,874 item notifications queued within 70 s (the whole corpus took 8.5 min - below) |
+    | catalog | 0 Outlook rows, nothing queued | crawl running at once: 19,874 item notifications queued within 70 s |
     | `Store.IsInstantSearchEnabled` - Outlook's own view, read over COM at the same level | `False` | `True` |
     | `mssprxy.dll` - the Windows Search interfaces' proxy - loaded in OUTLOOK.EXE | no | yes |
-    | per-store marker in `HKCU\...\Outlook\Search` (a DWORD named by the PST path) | never written | written - the same kind of value the maintainer's machine carries per store |
+    | per-store marker in `HKCU\...\Outlook\Search` (a DWORD named by the PST path) | never written | written |
 
     Microsoft's own wording for the state, as support pages quote it: *"Instant Search is not
-    available when Outlook is running with administrator permissions."* Nothing announces it: no
-    event, no prompt, no log line.
+    available when Outlook is running with administrator permissions."*
 
-    **Ruled out, each by evidence rather than by assumption.** The protocol handler: `Mapi16` is
-    registered (`ProtocolHandlers\Mapi16\0` -> `Outlook.Search.MAPI16Handler.1` -> CLSID
-    `{F8E61EDD-...}` -> Click-to-Run's `Interceptor.dll` -> `MAPIPH.DLL`), identically on the
-    maintainer's workstation, and it crawls the moment a rule exists. Outlook's search settings: the
-    guest's `HKCU\...\Outlook\Search` holds only `IndexAvailableBody=0`; there is no disabling value.
-    Policy: nothing under `Windows Search` or `Outlook\Search` in HKLM or HKCU. Event logs: no
-    protocol-handler or gatherer failure. The 25H2 key and *Default indexed paths* (Q68). **And the
-    comparison with the maintainer's workstation settles the shape**: the rule a non-elevated Outlook
-    wrote on the guest - `WorkingSetRules` `Include=1 Suppress=0 Default=0 Policy=0 NoContent=0
-    Container=0`, `SearchRoots` `ProvidesNotifications=1 Container=0` - is value for value the
-    workstation's (which carries one more, `IntelligentlyAdded=0`). The workstation's key timestamps
-    cannot say when its rule was made: every crawl-scope key there carries the same last-write time,
-    because the service rewrites them all on every save.
+    **Ruled out, each by evidence.** The protocol handler: `Mapi16` is registered
+    (`ProtocolHandlers\Mapi16\0` -> `Outlook.Search.MAPI16Handler.1` -> CLSID `{F8E61EDD-...}` ->
+    Click-to-Run's `Interceptor.dll` -> `MAPIPH.DLL`), and it crawls the moment a rule exists. Outlook's
+    search settings: there is no disabling value. Policy: nothing under `Windows Search` or
+    `Outlook\Search`. Event logs: no protocol-handler or gatherer failure. The 25H2 key and *Default
+    indexed paths* (Q68). The rule a non-elevated Outlook writes on the guest is value for value the one
+    on a workstation where indexing works.
 
-    **The fix is two steps, and both are now in the build order** (`Testbed/README.md` section 1,
-    7b and 8c). The scope is written deterministically through the documented API -
-    `Set-OutlookIndexingDisabled.ps1 -Enable -Execute` (the Crawl Scope Manager interop in
-    `Testbed/guest/SearchCrawlScope.cs`), which leaves exactly the shape above - and the stores are
-    crawled with Outlook running NOT elevated (`Testbed/guest/Start-OutlookUnelevated.ps1`): **the
-    20,000-item corpus was fully crawled 7.6 to 9.6 minutes after Outlook's start**, four times over:
-    9.6, 8.6, 7.6 and 8.8 minutes to the first reading with nothing left, readings a minute apart
-    (the last two are the committed build step replayed from the clean checkpoint -
-    `.work/aa5e-2026-09-24-q69-index-scope/task2b-build-step-and-checkpoint.txt`), about 3,500 items a
-    minute at the peak; the tier profile's two small stores then took under three. **How
-    "finished" is known**: three signals fell due in the same minute - the catalog's
-    `NumberOfItemsToIndex` queues at 0, `GetCatalogStatus` back to `IDLE` (it had gone
-    `INCREMENTAL_CRAWL` -> `PROCESSING_NOTIFICATIONS`), and the Outlook row count no longer moving
-    (20,030 = 20,000 items plus the store's folders). `Set-OutlookIndexingDisabled.ps1 -Verify`
-    now requires all three across two readings before it says `INDEXED`, and `-WaitMinutes` waits
-    for them. **A rule alone crawls nothing**: with the scope in, the count stayed at zero for four
-    minutes with Outlook closed and for six with Outlook running ELEVATED, whose
-    `IsInstantSearchEnabled` still read `False`. The guest is INDEXED and checkpointed as
-    `CP-10-INDEXED`. The exclusion was then measured from that checkpoint - five ways, and the order
-    it needs - in section 2.4's Q69 block, item 3; the guest was restored to `CP-10-INDEXED` after
-    it and re-verified `INDEXED` (20,048 rows over three stores, the catalog IDLE, nothing queued).
+    **What the testbed does about it.** The scope is written through the documented API
+    (`Set-OutlookIndexingDisabled.ps1 -Enable -Execute`, the Crawl Scope Manager interop in
+    `Testbed/guest/SearchCrawlScope.cs`), and the stores are crawled with Outlook running NOT elevated
+    (`Testbed/guest/Start-OutlookUnelevated.ps1`); `Testbed/README.md` section 1, 7b and 8c. The 20,000-item
+    corpus was fully crawled 7.6 to 9.6 minutes after Outlook's start, four times over. **How "finished" is
+    known**: the catalog's `NumberOfItemsToIndex` queues at 0, `GetCatalogStatus` back to `IDLE`, and the
+    Outlook row count no longer moving; `-Verify` requires all three across two readings before it says
+    `INDEXED`, and `-WaitMinutes` waits for them. **A rule alone crawls nothing**: with the scope in, the
+    count stayed at zero for four minutes with Outlook closed and for six with Outlook running elevated.
 
-    **What follows for the live tier on the guests - DECIDED 2026-09-24 and built: the tier runs at
-    `RunLevel Limited`.** The index tests need the index to MOVE while they run - a test creates an
-    item and waits for the index to show it - and on these guests the index moves only while a
-    NON-elevated Outlook runs. Run through `Register-InteractiveTask.ps1` as it stood, Outlook is
-    elevated, `IsInstantSearchEnabled` is `False`, and nothing a test creates is ever indexed: the
-    "not indexed yet" state, permanently, which the suite reads as a slow indexer. So the tier's
-    session-1 route must run Outlook - and the test host with it, because an elevation mismatch
-    breaks COM attach (v3.MD S8) - at `RunLevel Limited`. Of the three routes (a `-RunLevel`
-    parameter on `Register-InteractiveTask.ps1`; a second, Limited task for the tier; Outlook started
-    by `Start-OutlookUnelevated.ps1` with the suite in a Limited task beside it) the first was
-    chosen: `Register-InteractiveTask.ps1 -RunLevel Highest|Limited`, **Highest by default** because
-    every existing caller expects it and the installers refuse without it. `Testbed/README.md`
-    section 4c carries the run lines, why, and the elevation audit - nothing in the live tier needs
-    elevation; three things need the SAME level as Outlook. Measured on `OAI-UNINDEXED`: the default
-    gave the job `High Mandatory Level`, `-RunLevel Limited` gave `Medium Mandatory Level`, the
-    suite's source tree rebuilt from scratch at Limited and `--list-tests` discovered the live
-    tests there; a live test was NOT executed at Limited - the tier has not yet run on any guest.
+    **So the live tier runs at `RunLevel Limited`** (decided 2026-09-24): the index tests need the index to
+    move while they run, and Outlook and the test host need the same integrity level, because COM does not
+    attach across them (v3.MD S8). `Register-InteractiveTask.ps1 -RunLevel` stays `Highest` by default,
+    because the installers refuse without it. `Testbed/README.md` section 4c carries the run lines and the
+    elevation audit: nothing in the live tier needs elevation.
 
-    **A side finding for the identity tests, not chased.** ~~The index names a store by the name in
-    its profile's service, not by the root-folder name COM reports.~~ **CORRECTED 2026-09-27 (Q92,
-    item 24), by measurement - it is the other way round:** the index names a store by the store's
-    OWN display name (`PR_DISPLAY_NAME` on the store, which is its root folder's name), while
-    `Store.DisplayName` reports the name in the profile. At `CP-15` the identity store's profile
-    sections both say `identity@vm.invalid`; its root folder and `PR_DISPLAY_NAME` say
-    `Outlook Data File` - so whatever named it changed the profile and not the root folder, since a
-    root-folder rename through `Rename-OutlookStore.ps1` changes both (measured on the tier store,
-    item 24). The tier store appears as
-    `tier@vm.invalid($93f42b43)`, but the identity store - named by `Add-OutlookPstStore.ps1` through a
-    root-folder rename - appears as `Outlook Data File($b25ac20a)`, its folders under
-    `/Outlook Data File`, while `Store.DisplayName` reads `identity@vm.invalid` (identified since Q92
-    by its hash - `ComputeHash(Store.StoreID)` is `b25ac20a` - not by elimination). `IndexSearchService.TryDiscoverStoreScopeByAddress`
-    accepts a store only when the index's name EQUALS the address, so it cannot find the identity
-    store here. **Checked by reading, 2026-09-24 - nothing changed:** the identity tests themselves
-    (`LiveDraftTests.IdentityDrafts_BusinessAccounts_...`, `LiveDraftOptionsTests.NewDraft_BusinessAccounts_...`)
-    are COM only and never reach the index, and every test caller of the method passes the hub, the
-    SF-6 probe store (the hub) or an INDEXED-list entry, which the settings keep the identity store
-    out of. **One path does need the index name to be the address: `outlook_health`.** For every
-    Outlook store whose name contains `@` and that the index sample does not name, it asks this
-    method (`MailService.AddStoresMissingFromIndex` -> `StoreHasIndexRows` -> `ProbeStoreInIndex`), a
-    `false` becomes a problem ("the local index holds nothing for identity@vm.invalid"), and any
-    problem makes the verdict `degraded`. `LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail`
-    (Requires `SearchIndex` and `MultipleStores`, so the VM filter keeps it on the indexed guest)
-    asserts `"ok"` - so on `OutlookAI-Indexed`, with the identity store indexed under
-    `Outlook Data File`, it should fail. INFERRED from the code and the measured index name; not run.
-    `ListAccounts_ExactAccountsDelegatesAndFlags` would fail the same way (`InLocalIndex` for every
-    watched store) but carries `Requires: DelegateStore` and is never selected on a guest. The corpus
-    tool asks the same question (`CorpusCommands.cs`, `corpus-indexed` for a store named like an
-    address), so waiting for an identity population to reach the index would never end either. ~~The
-    index name is fixed where the store is made: a PST named through its profile service, not by a
-    root-folder rename, would be indexed under its address - untested, and a question for however
-    `identity.pst` gets its real Inbox (section 3b).~~ **Superseded by item 24:** the index name is
-    not fixed - it is the store's own name, a root-folder rename changes it, and the index follows
-    the rename (by dropping the store and indexing it again). A name set only in the profile service
-    is exactly what the index does NOT use. The product fix is Q92: find a store's slice by its hash.
-    **Since 2026-09-27 the identity store is minted and renamed BEFORE it is attached to the tier
-    profile** (section 4.1b): `Rename-OutlookStore.ps1` renames the store itself - item 24 measured
-    that exact script changing the name the index files a store under - so by item 24's rule the
-    index should file it under `identity@vm.invalid`. The tier profile's service section names it
-    so too, but that is not what the index reads. The indexed guest has not been rebuilt this way
-    yet, so this is still unmeasured.
-23. **OPEN - Outlook's Object Model Guard prompts on the guests, and the live tier reads protected
-    members.** Windows Security Center reports Defender's signatures out of date (dated 2025-09-17,
-    372 days on 2026-09-24; the guests have no network), so Outlook treats every out-of-process COM
-    caller as untrusted and raises *"A program is trying to access email address information stored
-    in Outlook"* - a modal dialog on the guest's desktop that nothing answers. Measured 2026-09-24 on
-    `OutlookAI-Indexed`: `Account.UserName` (not on Microsoft's published list of protected members)
-    raised it and blocked; `Account.SmtpAddress` (on the list) blocked in one run and returned while
-    another run's prompt was already pending; `DisplayName`, `AccountType`, `DeliveryStore` and its
-    folders never did. Microsoft's list also covers `MailItem.Body`, `HTMLBody`, `SenderEmailAddress`,
-    `Recipients`, `PropertyAccessor` and more - members the product reads - so **expect the live tier
-    to stall on a prompt on these guests**. It did not show on 2026-09-15, when the account probe read
-    `SmtpAddress` freely; what changed in between is not established. Options, each a decision: the
-    documented Outlook security policy that auto-approves programmatic access, updated signatures
-    staged offline, or the Trust Center's programmatic-access setting (HKLM, per machine).
-    **Still open and still the user's decision, 2026-09-24 (Q69) - one thing changed around it.** A
-    pending prompt used to be cleared by a forced guest restart. `Testbed/host/Restart-Guest.ps1`
-    will not do that: it refuses to quit Outlook behind ANY visible Outlook dialog and names it, and
-    it never answers a security prompt - its one exception, `-CancelLogonPrompt`, cancels only the
-    POP3 "Internet Email - <account>" logon prompt. So a guest with this prompt up now needs a person
-    (or the decision above) before it can be restarted gracefully. Q69 read no address property and
-    raised no prompt: `Store.DisplayName`, `FilePath` and `IsInstantSearchEnabled` never did.
+    **The name the index files a store under is the store's own** (item 24), which a root-folder rename
+    changes, and not the name in the profile's service. `outlook_health` counts an indexed store whose
+    address the index does not know as a problem, so a guest's identity store is renamed BEFORE it is
+    attached (section 4.1b), and is then filed as `identity@vm.invalid($be889d8b)` (section 4.2b).
+23. **Outlook's Object Model Guard prompts on a guest without network** (measured 2026-09-24): Windows
+    reports Defender's signatures out of date there, so Outlook treats every out-of-process COM caller as
+    untrusted and raises *"A program is trying to access email address information stored in Outlook"*, a
+    modal dialog on the guest's desktop that nothing answers. `Account.UserName` raised it, which is not on
+    Microsoft's published list of protected members; `Account.SmtpAddress`, which is, raised it in one run
+    and returned in another whose prompt was already pending; `DisplayName`, `AccountType`, `DeliveryStore`
+    and its folders never did, nor did `Store.DisplayName`, `FilePath` and `IsInstantSearchEnabled`.
+    Microsoft's list also covers `MailItem.Body`, `HTMLBody`, `SenderEmailAddress`, `Recipients` and
+    `PropertyAccessor`, which the product reads. **Both Outlook guests therefore carry the Outlook security
+    policy that approves them, written by `Testbed/guest/Set-OutlookProgrammaticAccess.ps1` (Q80)**, whose
+    reading of a prepared guest is `NO-PROMPT`. A guest where the prompt is up all the same needs a person:
+    `Testbed/host/Restart-Guest.ps1` refuses to quit Outlook behind any visible dialog and never answers a
+    security prompt.
 24. **MEASURED 2026-09-27 (Q92) - how the index identifies a store, and what a rename does to it.**
     On `OutlookAI-Indexed` from `CP-15-SIGNATURE-SUITE-STAGED` (own checkpoint `CP-15a-Q92-BEFORE`,
     restored to `CP-15` afterwards), Outlook started NOT elevated through `Start-OutlookUnelevated.ps1`,
