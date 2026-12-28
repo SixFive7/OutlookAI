@@ -472,7 +472,9 @@ published under the MIT License and stay under it.
   `remove_attachments` replaces it. The code adds first and then removes the copies with the lowest
   numbers, so it counts on Outlook putting a new file last, and until now the live test used
   different names only. The other test gives the check for new mail half the time a whole one just
-  took, and asks that it says it stopped and covers fewer folders.
+  took, and asks that it says it stopped and covers fewer folders. Both held on an indexed test guest
+  on 2026-12-28: the file left was the new one, and a check of 10 folders in 450 ms, given 225 ms,
+  covered 6 and said so.
 
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds

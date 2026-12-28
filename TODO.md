@@ -327,14 +327,6 @@
   moved while its audit line could not be written answers `applied` and the rest of the batch is not tried, and a COM
   host that crashes during `new_draft` answers `unknown`. Done when T1 and T3 hold all of this.
 
-- [ ] **Two live tests for what only a real Outlook can show.** (1) `update_draft` promises that attaching a file and
-  naming one of the same name in `remove_attachments` replaces it. The code adds the new file first and then removes
-  the copies with the lowest numbers, so it counts on Outlook putting a new file last. The live test uses different
-  names only, and if this is wrong the old file is what gets sent. Replace a file by one of the same name and another
-  size, and check which one is left. (2) The check for new mail stops at its time limit and keeps what it has, and no
-  real run has ever reached that limit. Give it half the time a whole check took (`timeBudgetMs`), and check that it
-  says so and covers fewer folders. Done when both pass on a test guest.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in

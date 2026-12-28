@@ -77,12 +77,26 @@ internal sealed class MapiMailbox : IServerCopy
     public IReadOnlyList<ServerFolder> Read()
     {
         byte[] top = Properties((t, f, out c, out v) => _store.GetProps(t, f, out c, out v), IpmSubtree)[0] as byte[] ?? throw new InvalidOperationException("The mailbox names no top folder.");
-        List<object?[]> rows = With(OpenFolder(top, 0), folder =>
+        List<ServerFolder> folders = new();
+        ReadBelow(top, 0);
+        return folders;
+
+        // Level by level. CONVENIENT_DEPTH asks for every level in one table, and a store may ignore it: a test guest's mail
+        // file gave a test folder and not the folder inside it (2026-12-28).
+        void ReadBelow(byte[] parent, int depth)
         {
-            Check("GetHierarchyTable", folder.GetHierarchyTable(ConvenientDepth | Unicode, out IMapiTable? table));
-            return Rows(table, EntryId, DisplayName, Depth, ContentCount);
-        });
-        return rows.Select(r => new ServerFolder((byte[])r[0]!, r[1] as string ?? string.Empty, r[2] as int? ?? 0, r[3] is 0 ? [] : Items((byte[])r[0]!))).ToList();
+            List<object?[]> rows = With(OpenFolder(parent, 0), folder =>
+            {
+                Check("GetHierarchyTable", folder.GetHierarchyTable(Unicode, out IMapiTable? table));
+                return Rows(table, EntryId, DisplayName, ContentCount);
+            });
+            foreach (object?[] row in rows)
+            {
+                byte[] id = (byte[])row[0]!;
+                folders.Add(new ServerFolder(id, row[1] as string ?? string.Empty, depth, row[2] is 0 ? [] : Items(id)));
+                ReadBelow(id, depth + 1);
+            }
+        }
     }
 
     private List<ServerItem> Items(byte[] folderId)
@@ -256,7 +270,6 @@ internal sealed class MapiMailbox : IServerCopy
     private const uint StoreNoMail = 0x80;             // MDB_NO_MAIL
     private const uint Online = 0x100;                 // MDB_ONLINE
     private const uint Modify = 0x1;                   // MAPI_MODIFY
-    private const uint ConvenientDepth = 0x1;          // CONVENIENT_DEPTH
     private const int Submitted = 0x4;                 // MSGFLAG_SUBMIT
 
     private const uint Subject = 0x0037001F;           // PR_SUBJECT_W
@@ -264,7 +277,6 @@ internal sealed class MapiMailbox : IServerCopy
     private const uint ParentEntryId = 0x0E090102;     // PR_PARENT_ENTRYID
     private const uint EntryId = 0x0FFF0102;           // PR_ENTRYID
     private const uint DisplayName = 0x3001001F;       // PR_DISPLAY_NAME_W
-    private const uint Depth = 0x30050003;             // PR_DEPTH
     private const uint IpmSubtree = 0x35E00102;        // PR_IPM_SUBTREE_ENTRYID
     private const uint ContentCount = 0x36020003;      // PR_CONTENT_COUNT
     private const uint StoreOffline = 0x6632000B;      // PR_STORE_OFFLINE: true when this is the copy in the machine's own file
