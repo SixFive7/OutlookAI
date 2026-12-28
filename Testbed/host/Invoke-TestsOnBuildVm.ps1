@@ -23,6 +23,10 @@
       2. Takes a build VM of the pool that is free - its lock, queueing while every one is busy
          (see CONCURRENT CALLERS) - or the one -VMName names; and only while the testbed's pause
          switch is off and the host's processors are under the load limit (see THE GATE).
+         Before that, since 2026-12-28, it makes the revision's NuGet packages ready, so that no VM is
+         held while they are staged: from the store every checkout shares, when a run has staged the
+         same ones before, or here with Testbed/host/Publish-LiveTierPayload.ps1 (PackageFeedStore.ps1).
+         Step 5 adds to the VM's feed those it lacks.
       3. Takes a lease on that VM (Testbed/README.md section 5b), so the idle-saver keeps away.
       4. Restores the base checkpoint and resumes the VM from it, waits for its heartbeat and
          PowerShell Direct, proves it is OAI-BUILD logged on as the autologon account in the UTC
@@ -31,13 +35,13 @@
       5. Copies in the archive, Testbed/guest/Invoke-BuildVmRun.ps1 and a request file, starts the
          guest script detached, and follows its log until it writes done.txt. That script restores
          from the VM's offline feed, builds, runs `dotnet test --filter Category!=Live` (ANDed in
-         code with -Filter) into a TRX file, then THE ZONE PASS (Q144): it switches the VM to W. Europe
-         Standard Time ($ZonePassTimeZone), runs the tests marked `TimeZone=Machine` - those that can
-         read the machine's zone, which on a UTC machine is UTC itself - again into a second TRX
-         file, and switches it back; then it runs every -SelfTest it finds under Testbed\ and Tools\.
-      6. If the revision needs a NuGet package the VM's feed lacks, stages that revision's packages
-         here with Testbed/host/Publish-LiveTierPayload.ps1, adds them to the VM's feed and runs
-         step 5 again - once.
+         code with -Filter) into a TRX file - with no -Filter in two halves side by side, a TRX file
+         each (2026-12-28) - and beside it every -SelfTest it finds under Testbed\ and Tools\. Then THE
+         ZONE PASS (Q144): it switches the VM to W. Europe Standard Time ($ZonePassTimeZone), runs the
+         tests marked `TimeZone=Machine` - those that can read the machine's zone, which on a UTC
+         machine is UTC itself - again into a TRX file of their own, and switches it back.
+      6. If the revision needs a NuGet package the VM's feed lacks all the same, stages that
+         revision's packages here again, adds them to the VM's feed and runs step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
          and TRX file one at a time, each read with sharing; up to five tries, each over a new
          connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
@@ -274,6 +278,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
+# THE REVISION'S PACKAGES, ready before a VM is taken and shared by every run that needs the same ones (2026-12-28).
+. (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 $BuildVmPool = @($TestbedPools['build'])
 $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
@@ -301,6 +307,22 @@ $MaxClockSkewSeconds = 2
 # Exit codes - see the banner.
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 
+# The suite's TRX files for a request's filter, under a run's trx folder: one, and one more for the half that runs
+# beside it when nothing narrows the suite (2026-12-28). The guest script's Get-SuiteHalves writes them; -SelfTest
+# holds the two to the same names.
+function Get-SuiteTrxFiles([string] $RequestFilter) {
+    if ($RequestFilter.Trim()) { return @('suite.trx') }
+    return @('suite.trx', 't3\suite-t3.trx')
+}
+
+# What is amiss with one of a suite's $Of TRX files as it was read back, or '': it did not come back, or it is one
+# of two and holds no test - neither half of the suite is ever empty, and the other half's tests would hide it.
+function Get-SuiteTrxFault([string] $Name, [object] $Result, [int] $Of) {
+    if ($null -eq $Result) { return "$Name did not come back" }
+    if ($Of -gt 1 -and [int]$Result.Counts['total'] -eq 0) { return "$Name holds no test" }
+    return ''
+}
+
 # The zone pass's zone (Q144, decided by the maintainer 2026-10-11): the build VM stays in UTC, and the
 # tests that can read the machine's zone run a second time in the zone of the maintainer's workstation
 # and the two Outlook guests, which is not UTC and keeps daylight saving. Every run asks for it; the
@@ -316,8 +338,13 @@ $ZonePassTimeZone = 'W. Europe Standard Time'
 # had already finished as INFRA. The guest now appends with sharing, and this still never throws
 # on a busy log: the next poll reads what this one could not. FileShare.ReadWrite on this side so
 # the guest's writer is never shut out either.
+# WITH A WAIT IT ANSWERS WHEN THERE IS SOMETHING TO SAY (2026-12-28): it returns once done.txt is there or the
+# script has ended, and after $wait seconds at the latest. Until then the host slept between two calls, so a run
+# that had finished held its VM for up to 15 seconds more. It costs the host no more calls: one every 15 s, as before.
 $PollGuestBlock = {
-    param($log, $from, $procId, $done)
+    param($log, $from, $procId, $done, $wait = 0)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $wait -and -not (Test-Path -LiteralPath $done) -and $null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
     $text = ''
     $next = $from
     $busy = $false
@@ -368,6 +395,29 @@ $GuestStateBlock = {
         Alive = ($null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue))
         Done  = (Test-Path -LiteralPath $done)
     }
+}
+
+# The guest's half of handing packages over: the names its feed holds, and an archive's files added to it - only
+# those it has not, so the base checkpoint's own stay as they are. Returns how many it added.
+$FeedNamesBlock = {
+    param($feed)
+    if (Test-Path -LiteralPath $feed) { Get-ChildItem -LiteralPath $feed -File | ForEach-Object { $_.Name } }
+}
+$AddPackagesBlock = {
+    param($zip, $feed)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (-not (Test-Path -LiteralPath $feed)) { New-Item -ItemType Directory -Force -Path $feed | Out-Null }
+    $n = 0
+    $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($e in $z.Entries) {
+            if (-not $e.Name) { continue }
+            $target = Join-Path $feed $e.Name
+            if (-not (Test-Path -LiteralPath $target)) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target); $n++ }
+        }
+    }
+    finally { $z.Dispose() }
+    $n
 }
 
 # One of the guest's result files as it stands, for a run that left no results.zip - its log, its
@@ -498,7 +548,8 @@ function Get-HostVerdict {
         [int]    $SelfTestsFailed,
         [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass (Q144)
         [object] $ZonePass = $null,             # run.json's zonePass record, or $null
-        [object] $ZoneTrx = $null               # ConvertFrom-TrxText's result for the zone pass, or $null
+        [object] $ZoneTrx = $null,              # ConvertFrom-TrxText's result for the zone pass, or $null
+        [string[]] $TrxFaults = @()             # what is amiss with the suite's TRX files (Get-SuiteTrxFault)
     )
     if (-not $GuestVerdict) {
         $why = 'the guest script left no verdict - no run.json came back'
@@ -530,6 +581,7 @@ function Get-HostVerdict {
     }
     if ($SuiteRequested) {
         if ($null -eq $Trx) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the suite ran and no TRX file came back' } }
+        if (@($TrxFaults).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "the suite ran and $(@($TrxFaults) -join ' and '), so what half of it did is not known" } }
         if ($Trx.Counts['total'] -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the filter selected no test - nothing was tested' } }
         $zoneWhy = ''
         if ($ZonePassRequested) { $zoneWhy = Get-ZonePassFailure -ZonePass $ZonePass -ZoneTrx $ZoneTrx }
@@ -900,6 +952,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'an outcome that is neither pass nor fail is listed with the failures' 'outcome Timeout' (@($trx.Failed | Where-Object { $_.name -eq 'T1.A.Times' })[0].message)
     Assert-SelfTestEqual 'the file''s own counters are kept beside the count' 4 $trx.Declared['total']
     Assert-SelfTestEqual 'the skipped test is named' 'T1.A.Skips' (@($trx.Skipped) -join ',')
+    $both = Merge-TrxResults @([pscustomobject]@{ Label = ''; Result = $trx }, [pscustomobject]@{ Label = ''; Result = $trx })
+    Assert-SelfTestEqual 'the suite''s two halves are one result: every count summed, every test under its own name' ('{0}|{1}|{2}|T1.A.Skips,T1.A.Skips|{3}' -f (2 * $trx.Counts['total']), (2 * $trx.Counts['passed']), (2 * $trx.Counts['failed']), (2 * @($trx.Failed).Count)) ('{0}|{1}|{2}|{3}|{4}' -f $both.Counts['total'], $both.Counts['passed'], $both.Counts['failed'], (@($both.Skipped) -join ','), @($both.Failed | Where-Object { $_.name -and -not $_.name.StartsWith('[') }).Count)
 
     Write-Host ''
     Write-Host '== the verdict =='
@@ -909,6 +963,9 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a failed test is FAIL even if the guest said PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL, not PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $empty -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a requested suite with no TRX is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
+    $half = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0 -TrxFaults @((Get-SuiteTrxFault 't3\suite-t3.trx' $null 2))
+    Assert-SelfTestEqual 'half a suite is FAIL, however green, and says which half is missing' 'FAIL|True' ('{0}|{1}' -f $half.Verdict, $half.Why.Contains('t3\suite-t3.trx did not come back'))
+    Assert-SelfTestEqual 'a half that came back with no test in it is as good as missing; a narrowed suite of none has its own words, and one with tests has no fault' 'b.trx holds no test||' ('{0}|{1}|{2}' -f (Get-SuiteTrxFault 'b.trx' $empty 2), (Get-SuiteTrxFault 'suite.trx' $empty 1), (Get-SuiteTrxFault 'suite.trx' $green 2))
     Assert-SelfTestEqual 'a failed self-test is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'FAIL' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 1).Verdict
     Assert-SelfTestEqual 'self-tests only, none selected, is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'self-tests only, all green, is PASS' 'PASS' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 3 -SelfTestsFailed 0).Verdict
@@ -1038,7 +1095,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     # first found this line, ahead of the call it looks for, and the check failed on a correct runner.
     $retry = $ownText.IndexOf('$code = Invoke-GuestRun' + ' -Attempt 2')
     $restage = if ($retry -gt 0) { $ownText.LastIndexOf('if ($privateList) {' + ' Copy-Item', $retry) } else { -1 }
-    Assert-SelfTestEqual 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.IndexOf("packages: `$added package(s)"))
+    Assert-SelfTestEqual 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.LastIndexOf('Add-GuestPackages' + ' $packageFeed', $retry))
     $j = New-RunSummary -RunId 'x' -Verdict ([pscustomobject]@{ Verdict = 'PASS'; Why = '' }) -Revision ([ordered]@{}) -Filter '' -Trx $null -SelfTests @() -SelfTestSkips @() -GuestVerdict 'PASS' -HostError '' -BuildErrors @() -PackagesStaged $false -Timings ([ordered]@{}) -GuestPhases ([ordered]@{}) -Results 'C:\x' -Vm 'OutlookAI-Build' -PersonalData $none.State
     Assert-SelfTestEqual 'summary.json carries the state' 'not checked: no private list' $j.personalData
 
@@ -1084,6 +1141,15 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         [System.IO.File]::WriteAllText($done, '1')
         $p = & $PollGuestBlock $log 0 $PID $done
         Assert-SelfTestEqual 'done.txt ends the wait, and its exit code is read' 'True|1' ('{0}|{1}' -f $p.Done, $p.Code)
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 $PID $done 60
+        Assert-SelfTestEqual 'a call that may wait 60 s answers at once when the run is done' 'True|1|True' ('{0}|{1}|{2}' -f $p.Done, $p.Code, (((Get-Date) - $t0).TotalSeconds -lt 30))
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 ([int]::MaxValue) (Join-Path $scratch 'absent.txt') 60
+        Assert-SelfTestEqual 'and when the script has ended without it' 'False|False|True' ('{0}|{1}|{2}' -f $p.Done, $p.Alive, (((Get-Date) - $t0).TotalSeconds -lt 30))
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 $PID (Join-Path $scratch 'absent.txt') 1
+        Assert-SelfTestEqual 'one that goes on is waited for as long as was said, and its log is read then' 'False|True|True|True' ('{0}|{1}|{2}|{3}' -f $p.Done, $p.Alive, $p.Text.Contains('second'), (((Get-Date) - $t0).TotalSeconds -ge 1))
         $s = & $GuestStateBlock $PID $done
         Assert-SelfTestEqual 'the state block Wait-GuestDone asks: alive, and done' 'True|True' ('{0}|{1}' -f $s.Alive, $s.Done)
         Assert-SelfTestEqual 'and no done.txt is not done' $false (& $GuestStateBlock $PID (Join-Path $scratch 'absent.txt')).Done
@@ -1094,15 +1160,15 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
-    $sessionAt = $mainCode.IndexOf('function Get-VmSession {')
+    $sessionAt = $mainCode.IndexOf('function Get-VmSession(')
     $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
-    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession)') -and ([regex]::Matches($mainCode, 'New-PSSession')).Count -eq 1 -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
 
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $forbidden = @('Stop-VM', 'Restart-VM', 'Remove-VM', 'Remove-VMSnapshot', 'Remove-VMCheckpoint', 'Checkpoint-VM', 'Suspend-VM', 'Set-VM', 'Set-VMProcessor', 'Set-VMMemory', 'Export-VM', 'Import-VM', 'Rename-VM', 'Stop-Process')
-    $vmCommands = @('Get-VM', 'Start-VM', 'Restore-VMSnapshot', 'Get-VMSnapshot', 'Get-VMIntegrationService', 'New-PSSession', 'Save-VM')
+    $vmCommands = @('Get-VM', 'Start-VM', 'Restore-VMSnapshot', 'Get-VMSnapshot', 'Get-VMIntegrationService', 'Open-TestbedSession', 'Save-VM')
     $used = @()
     $loose = @()
     foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
@@ -1169,7 +1235,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     $runText = [System.IO.File]::ReadAllText($PSCommandPath)
     $guestRun = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-GuestRun' }, $true))
     $guestDone = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Wait-GuestDone' }, $true))
-    Assert-SelfTestEqual 'a running run asks its guest every 15 s, and so does the wait for a guest that outlives its run' $true ($guestRun.Count -eq 1 -and $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and $guestDone.Count -eq 1 -and $guestDone[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and -not $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds 3'))
+    Assert-SelfTestEqual 'a running run asks its guest every 15 s, and so does the wait for a guest that outlives its run' $true ($guestRun.Count -eq 1 -and $guestRun[0].Body.Extent.Text.Contains('-ArgumentList @($logPath, $offset, $guestPid, $donePath, $TestbedGuestPollSeconds) -Block $PollGuestBlock') -and $guestDone.Count -eq 1 -and $guestDone[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and -not $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds 3'))
     $waitAt = $poolText.IndexOf('function Wait-TestbedHeartbeat')
     $waitBody = ''
     if ($waitAt -ge 0) { $waitBody = $poolText.Substring($waitAt, [Math]::Min(600, $poolText.Length - $waitAt)) }
@@ -1240,6 +1306,62 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'names are compared as Hyper-V compares them' 'OutlookAI-Build3' (@($turn.Keys) -join '|')
     $turn = Select-TestbedQueueTurn -Tickets @((& $t '02-2.json' 'mine' $pool), (& $t '01-1.json' 'early' $pool)) -Mine '02-2.json' -Candidates $pool
     Assert-SelfTestEqual 'queue order is the tickets'' names, whatever order they are read in' 3 $turn.Count
+
+    Write-Host ''
+    Write-Host '== a revision''s packages, ready before the VM is taken (PackageFeedStore.ps1, 2026-12-28) =='
+    $blobA = 'a' * 40
+    $blobB = 'b' * 40
+    $treeLines = @("100644 blob $blobA`tMcpServer/X/X.csproj", "100644 blob $blobA`tDirectory.Build.targets", "100644 blob $blobA`tREADME.md", "100644 blob $blobA`tOutlookAI.csproj")
+    $feedKey = Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`r`nb"
+    Assert-SelfTestEqual 'a key is 64 hex digits, whatever order git lists the files in and however the script''s lines end' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[3], $treeLines[2], $treeLines[1], $treeLines[0]) -SdkVersion " 11.0.100`n" -StagingScript "a`nb")
+    Assert-SelfTestEqual 'of that form' $true ($feedKey -cmatch '^[0-9a-f]{64}$')
+    $otherKeys = @(
+        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace($blobA, $blobB), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace('X/X', 'Y/X'), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines + "100644 blob $blobA`tdeep/down/NuGet.Config") -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.101' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`nc"))
+    Assert-SelfTestEqual 'a changed project, property file, path, NuGet file, SDK or staging script is each another key' 7 @(@($feedKey) + $otherKeys | Sort-Object -Unique).Count
+    Assert-SelfTestEqual 'a changed document or add-in project is the same one: neither decides a package' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1], $treeLines[2].Replace($blobA, $blobB), $treeLines[3].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb")
+    Assert-SelfTestThrows 'a commit with no project gets no key, and no entry that others would share' { Get-PackageFeedKey -TreeLines @($treeLines[2]) -SdkVersion '11.0.100' -StagingScript 'a' } 'names no project'
+    Assert-SelfTestThrows 'nor does an SDK that did not name its version' { Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '' -StagingScript 'a' } 'did not name its version'
+    $feedScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-feedstore-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $feedScratch 'in') | Out-Null
+        foreach ($n in @('one.1.0.0.nupkg', 'two.2.0.0.nupkg', 'three.3.0.0.nupkg')) { [System.IO.File]::WriteAllText((Join-Path $feedScratch "in\$n"), "package $n") }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $feedZip = Join-Path $feedScratch 'made.zip'
+        [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $feedScratch 'in'), $feedZip)
+        $feedStore = Join-Path $feedScratch 'store'
+        $feedCopy = Join-Path $feedScratch 'copy.zip'
+        Assert-SelfTestEqual 'a store without the key says so' 'no run has staged them yet' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
+        Save-PackageFeed -StoreRoot $feedStore -Key $feedKey -Archive $feedZip -MadeBy 'selftest'
+        Assert-SelfTestEqual 'what was stored comes back, byte for byte' '|True' ('{0}|{1}' -f (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy), ((Get-FileSha256 $feedCopy) -ceq (Get-FileSha256 $feedZip)))
+        $feedEntry = Get-PackageFeedEntry $feedStore $feedKey
+        Assert-SelfTestEqual 'an entry is its two files, and nothing of its making is left' 'feed.json,NuGet.zip|1' ('{0}|{1}' -f (@(Get-ChildItem -LiteralPath $feedEntry.Folder | Sort-Object Name | ForEach-Object { $_.Name }) -join ','), @(Get-ChildItem -LiteralPath $feedStore -Directory).Count)
+        $sharedStart = $feedKey.Substring(0, 24) + ('0' * 40)
+        Assert-SelfTestEqual 'a key that only begins alike is refused by the record''s whole key' 'the stored record is of another key' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $sharedStart -To $feedCopy)
+        $feedBytes = [System.IO.File]::ReadAllBytes($feedEntry.Archive)
+        $feedBytes[40] = $feedBytes[40] -bxor 1
+        [System.IO.File]::WriteAllBytes($feedEntry.Archive, $feedBytes)
+        Assert-SelfTestEqual 'a stored archive with one bit changed is refused, and no copy of it is left' 'the stored archive is not the file its record names|False' ('{0}|{1}' -f (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy), (Test-Path -LiteralPath $feedCopy))
+        Save-PackageFeed -StoreRoot $feedStore -Key $feedKey -Archive $feedZip -MadeBy 'selftest'
+        Assert-SelfTestEqual 'a new staging takes its place' '' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
+        $feedPart = Join-Path $feedScratch 'part.zip'
+        $guestFeed = Join-Path $feedScratch 'guest-feed'
+        New-Item -ItemType Directory -Force -Path $guestFeed | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $guestFeed 'two.2.0.0.nupkg'), 'the base checkpoint''s own')
+        $feedLacking = @(Get-ArchiveFileNames $feedCopy | Where-Object { @(& $FeedNamesBlock $guestFeed) -notcontains $_ })
+        Assert-SelfTestEqual 'an archive of what a machine lacks holds that and no more' '2|one.1.0.0.nupkg,three.3.0.0.nupkg' ('{0}|{1}' -f (New-ArchiveOfFiles -From $feedCopy -Names $feedLacking -To $feedPart), (@(Get-ArchiveFileNames $feedPart | Sort-Object) -join ','))
+        Assert-SelfTestEqual 'and the machine''s feed takes it, leaving what it had' "2|3|the base checkpoint's own|package three.3.0.0.nupkg" ('{0}|{1}|{2}|{3}' -f (& $AddPackagesBlock $feedPart $guestFeed), @(& $FeedNamesBlock $guestFeed).Count, [System.IO.File]::ReadAllText((Join-Path $guestFeed 'two.2.0.0.nupkg')), [System.IO.File]::ReadAllText((Join-Path $guestFeed 'three.3.0.0.nupkg')))
+    }
+    finally { if (Test-Path -LiteralPath $feedScratch) { Remove-Item -LiteralPath $feedScratch -Recurse -Force } }
+    $ownForFeed = [System.IO.File]::ReadAllText($PSCommandPath)
+    $readyAt = $ownForFeed.LastIndexOf('$packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -Before' + 'Staging')
+    $storeText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PackageFeedStore.ps1'))
+    Assert-SelfTestEqual 'and once a machine found the stored ones wanting, they are staged afresh and take their place, under the key''s lock' '1|True|True' ('{0}|{1}|{2}' -f [regex]::Matches($ownForFeed, '-LockMinutes 1 -Fre[s]h').Count, $storeText.Contains('elseif ($null -ne $lock) { $why = Copy-StoredPackageFeed'), ($storeText.IndexOf('try { Save-PackageFeed -StoreRoot') -gt $storeText.IndexOf('elseif ($null -ne $lock) { $why = Copy-StoredPackageFeed')))
+    Assert-SelfTestEqual 'the packages are ready before the run queues for a VM, and a staging waits at the gate first' $true ($readyAt -gt 0 -and $readyAt -lt $ownForFeed.LastIndexOf('try { $lock = Enter-' + 'PoolVm') -and $ownForFeed.IndexOf('Wait-TestbedGate -Run $runId', $readyAt) -gt $readyAt)
 
     Write-Host ''
     Write-Host '== the queue''s files, on a scratch directory =='
@@ -1453,6 +1575,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'its offline feed is this one' $true ($guestText.Contains("[string]   `$OfflineFeed = '$GuestFeedRoot'"))
     Assert-SelfTestEqual 'its guard names this computer' $true ($guestText.Contains("[string]   `$ExpectedComputerName = '$BuildVmComputerName'"))
     Assert-SelfTestEqual 'and this account' $true ($guestText.Contains("[string[]] `$ExpectedUser = @('$BuildVmUser')"))
+    $guestAst = [System.Management.Automation.Language.Parser]::ParseInput($guestText, [ref] $null, [ref] $null)
+    $halvesText = @($guestAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-SuiteHalves' }, $true) | ForEach-Object { $_.Extent.Text }) -join ''
+    $written = @([regex]::Matches($halvesText, "Trx = '([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+    Assert-SelfTestEqual 'it writes the TRX files this file reads: one for a narrowed suite, then the whole suite''s two' (@(@(Get-SuiteTrxFiles 'FullyQualifiedName~X') + @(Get-SuiteTrxFiles '')) -join '|') ($written -join '|')
     Assert-SelfTestEqual 'it reads the zone pass''s zone from the request this file writes' $true ($guestText.Contains('zonePassTimeZone') -and $guestText.Contains('Set-TimeZone -Id $zone'))
 
     Write-Host ''
@@ -1879,6 +2005,26 @@ $request = [ordered]@{
 $requestPath = Join-Path $runDir 'request.json'
 ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
 
+# ---- the packages, before a VM is taken (2026-12-28, PackageFeedStore.ps1) ----------------------
+# Until then each run found on the VM that its feed lacks three of them, and held the VM while they were staged.
+# Not to be had here is no reason to stop: the VM's own feed may hold them all, and if it does not, the run
+# stages them again once the VM has said so.
+$packageStore = Join-Path $CredentialRepoRoot $PackageFeedFolder
+$feedDir = Join-Path $runDir 'feed'
+$packageFeed = $null
+$packagesStaged = $false
+if (-not $SkipSuite) {
+    $t0 = Get-Date
+    try {
+        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -BeforeStaging {
+            $gate = Wait-TestbedGate -Run $runId -What "Invoke-TestsOnBuildVm run $runId, before it stages its packages" -TimeoutMinutes $QueueTimeoutMinutes -Say { param($line) Say $line }
+            if (-not $gate.Go) { throw "the gate did not open in $QueueTimeoutMinutes minute(s) - $($gate.Why)" }
+        }
+    }
+    catch { Say "packages: not ready before the VM is taken: $($_.Exception.Message)" }
+    Measure-Phase 'packages' $t0
+}
+
 # ---- a build VM of the pool: the gate, its lock, then its lease (Enter-PoolVm) -----------------
 $t0 = Get-Date
 $leaseTaken = $false
@@ -1938,7 +2084,6 @@ if (-not $KeepVmRunning) {
 $infraError = ''
 $guestVerdict = ''
 $session = $null
-$packagesStaged = $false
 $script:guestPid = $null
 $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
@@ -1946,16 +2091,31 @@ $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
 # The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
 # broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
-# included. One try to open it: whoever calls tries again, each as long as it did.
-function Get-VmSession {
+# included. TestbedPool.ps1's Open-TestbedSession opens it: with one try for the polls, which ask twelve times
+# themselves, and for as long as -Minutes says where nobody asks again.
+function Get-VmSession([double] $Minutes = 0) {
     if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
     if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
-    $script:session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop
+    $script:session = Open-TestbedSession -VMName $BuildVmName -Credential $credential -Minutes $Minutes -Say { param($line) Say $line }
     return $script:session
 }
-function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @(), [double] $Minutes = 0) {
+    Invoke-Command -Session (Get-VmSession $Minutes) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+}
+
+# Brings the VM's feed up to a revision's packages, for this run only: what it lacks of them, in one archive.
+function Add-GuestPackages([object] $Feed) {
+    $there = @(Invoke-InGuest -Minutes $TestbedConnectMinutes -ArgumentList @($GuestFeedRoot) -Block $FeedNamesBlock)
+    $lacking = @(Get-ArchiveFileNames $Feed.Archive | Where-Object { $there -notcontains $_ })
+    if ($lacking.Count -eq 0) { Say "packages: the VM's feed holds all $($Feed.Packages)"; return }
+    $part = Join-Path $feedDir 'added.zip'
+    [void](New-ArchiveOfFiles -From $Feed.Archive -Names $lacking -To $part)
+    Copy-Item -LiteralPath $part -Destination (Join-Path $GuestRunRoot 'packages.zip') -ToSession (Get-VmSession)
+    $added = [int](Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot 'packages.zip'), $GuestFeedRoot) -Block $AddPackagesBlock)
+    if ($added -ne $lacking.Count) { throw "the VM's feed lacked $($lacking.Count) package(s) and $added were added" }
+    $script:packagesStaged = $true
+    Say "packages: $added package(s) added to the VM's feed for this run only - the base checkpoint keeps its own feed"
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -1985,14 +2145,14 @@ function Invoke-GuestRun([int] $Attempt) {
     # Only for a script that has died does a busy log stop counting, after about half a minute of
     # polls: there is nothing more to wait for, and the results are fetched as they are.
     # The guest is asked every $TestbedGuestPollSeconds (15 s, TestbedPool.ps1) - every 3 s until
-    # 2026-11-18 - so its log arrives in batches of that length.
+    # 2026-11-18 - so its log arrives in batches of that length; the call that finds it done returns at once.
     $failedPolls = 0
     $busyPolls = 0
     $busyLimit = [Math]::Max(2, [int][Math]::Ceiling(30 / $TestbedGuestPollSeconds))
     while ($true) {
         if ((Get-Date) -ge $deadline) { $script:guestTimedOut = $true; throw "the guest run did not finish within $RunTimeoutMinutes minute(s)" }
         $poll = $null
-        try { $poll = Invoke-InGuest -ArgumentList @($logPath, $offset, $guestPid, $donePath) -Block $PollGuestBlock }
+        try { $poll = Invoke-InGuest -ArgumentList @($logPath, $offset, $guestPid, $donePath, $TestbedGuestPollSeconds) -Block $PollGuestBlock }
         catch {
             $failedPolls++
             if ($failedPolls -ge 12) { throw "the guest did not answer $failedPolls polls in a row: $($_.Exception.Message)" }
@@ -2022,14 +2182,15 @@ function Invoke-GuestRun([int] $Attempt) {
             }
             return $null
         }
-        Start-Sleep -Seconds $TestbedGuestPollSeconds
+        # The wait is in the call itself; only a log that is held, which the call does not wait for, needs one here.
+        if ($poll.Busy) { Start-Sleep -Seconds $TestbedGuestPollSeconds }
     }
 }
 
 # After a run ends for a reason on THIS side, with the guest script perhaps still going: wait for
 # its done.txt while its process lives, a few minutes at most, so its results can still be fetched
-# and decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not over a
-# PowerShell Direct session that has broken - nothing would come back through it.
+# and decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not once a new
+# PowerShell Direct session does not open either, tried for three minutes - nothing would come back.
 function Wait-GuestDone([int] $Minutes) {
     if ($null -eq $session -or $null -eq $script:guestPid -or $script:guestTimedOut) { return }
     $donePath = Join-Path $GuestRunRoot 'done.txt'
@@ -2037,7 +2198,7 @@ function Wait-GuestDone([int] $Minutes) {
     $said = $false
     while ((Get-Date) -lt $until) {
         $state = $null
-        try { $state = Invoke-InGuest -ArgumentList @($script:guestPid, $donePath) -Block $GuestStateBlock }
+        try { $state = Invoke-InGuest -Minutes $TestbedConnectMinutes -ArgumentList @($script:guestPid, $donePath) -Block $GuestStateBlock }
         catch { if ([string]$session.State -ne 'Opened') { return } }
         if ($null -ne $state) {
             if ($state.Done -or -not $state.Alive) { return }
@@ -2066,16 +2227,7 @@ try {
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
-    $psDeadline = (Get-Date).AddMinutes(3)
-    $lastError = ''
-    while ($null -eq $session) {
-        try { [void](Get-VmSession) }
-        catch {
-            $lastError = $_.Exception.Message
-            if ((Get-Date) -ge $psDeadline) { throw "PowerShell Direct did not answer within 3 minutes: $lastError" }
-            Start-Sleep -Seconds 2
-        }
-    }
+    [void](Get-VmSession $TestbedConnectMinutes)
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
@@ -2108,48 +2260,24 @@ try {
     Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) (Join-Path 'guest' $GuestScriptName)) -Destination (Join-Path $GuestRunRoot $GuestScriptName) -ToSession $session
     Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession $session
     if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
+    if ($null -ne $packageFeed) { Add-GuestPackages $packageFeed }
     Measure-Phase 'stage' $t0
 
-    # Run - and once more if the feed lacked a package this revision needs.
+    # Run - and once more if the feed lacked a package this revision needs all the same.
     $t0 = Get-Date
     $code = Invoke-GuestRun -Attempt 1
     if ($code -eq '20') {
         Measure-Phase 'guest-attempt-1' $t0
         $tp = Get-Date
-        Say "packages: the VM's offline feed lacks package(s) this revision needs - staging its restore closure on this host"
-        $feedDir = Join-Path $runDir 'feed'
-        New-Item -ItemType Directory -Force -Path $feedDir | Out-Null
-        $publishLog = Join-Path $feedDir 'publish.log'
-        # Its whole transcript goes to a file - it ends with copy-in instructions meant for a person
-        # staging a guest by hand - and only the lines about the packages are shown here.
-        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $repo -Ref $sha -OutDir $feedDir *> $publishLog
-        foreach ($line in @(Get-Content -LiteralPath $publishLog | Where-Object { $_ -match 'package\(s\)|NuGet\.zip  |The feed restores|FAIL' })) { Write-Host "  host| $($line.Trim())" }
-        $nugetZip = Join-Path $feedDir 'NuGet.zip'
-        if (-not (Test-Path -LiteralPath $nugetZip)) { throw "Publish-LiveTierPayload.ps1 left no $nugetZip - its transcript is $publishLog" }
-        Copy-Item -LiteralPath $nugetZip -Destination (Join-Path $GuestRunRoot 'NuGet.zip') -ToSession $session
-        $added = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot 'NuGet.zip'), $GuestFeedRoot) -Block {
-            param($zip, $feed)
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $n = 0
-            $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
-            try {
-                foreach ($e in $z.Entries) {
-                    if (-not $e.Name) { continue }
-                    $target = Join-Path $feed $e.Name
-                    if (-not (Test-Path -LiteralPath $target)) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target); $n++ }
-                }
-            }
-            finally { $z.Dispose() }
-            $n
-        }
-        foreach ($bulky in @('source', 'package-cache', 'nuget-offline')) {
-            $p = Join-Path $feedDir $bulky
-            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
-        }
-        $packagesStaged = $true
-        Measure-Phase 'packages' $tp
-        Say "packages: $added package(s) added to the VM's feed for this run only - the base checkpoint keeps its own feed"
+        Say "packages: the VM's offline feed lacks package(s) this revision needs - staging them on this host"
+        # Whatever the store holds for this revision did not do, so this run stages its own, which takes its place.
+        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1 -Fresh
+        Add-GuestPackages $packageFeed
+        # These are the revision's own, from this host's restore of it: what they still approximate, nuget.org does too.
+        $request['packagesFresh'] = $true
+        ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
+        Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession (Get-VmSession)
+        Measure-Phase 'packages-again' $tp
         # The private list again: the first attempt moved it into the source tree, which the second
         # expands afresh, so without this the known identifiers went unchecked on every run that
         # staged packages (found 2026-11-18, Q172: 11.0.0 packages the base feed predates).
@@ -2175,7 +2303,8 @@ finally {
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
             # Tried again, over a new session when the one there was has broken: neither a connection that fails
-            # once nor a file the guest still holds for a moment is a missing result.
+            # once nor a file the guest still holds for a moment is a missing result. A session to try with first.
+            [void](Get-VmSession $TestbedConnectMinutes)
             for ($attempt = 1; $true; $attempt++) {
                 try {
                     $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
@@ -2202,7 +2331,7 @@ finally {
                 # what it left one file at a time, each read with sharing - the guest may still be
                 # writing - so that a run.json and a TRX file that exist still decide the verdict.
                 $fetched = @()
-                foreach ($rel in @('run.log', 'run.json', 'trx\suite.trx', 'trx\zone.trx', 'restore.out.txt', 'build.out.txt')) {
+                foreach ($rel in @('run.log', 'run.json') + @(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "trx\$_" }) + @('trx\zone.trx', 'restore.out.txt', 'build.out.txt')) {
                     $text = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot (Join-Path 'results' $rel))) -Block $ReadGuestLogBlock
                     if ($null -eq $text) { continue }
                     $target = Join-Path $vmDir $rel
@@ -2262,7 +2391,20 @@ function Read-TrxFile([string] $Path, [string] $What) {
         return $null
     }
 }
-$trx = Read-TrxFile (Join-Path $vmDir 'trx\suite.trx') 'the TRX file'
+# The suite's TRX file, or its two halves' as one result, with what is amiss with either.
+$trxRead = @()
+$trxFaults = @()
+if (-not $SkipSuite) {
+    $trxNames = @(Get-SuiteTrxFiles $requestFilter)
+    foreach ($name in $trxNames) {
+        $one = Read-TrxFile (Join-Path $vmDir "trx\$name") "the TRX file $name"
+        $fault = Get-SuiteTrxFault $name $one $trxNames.Count
+        if ($fault) { $trxFaults += $fault }
+        if ($null -ne $one) { $trxRead += [pscustomobject]@{ Label = ''; Result = $one } }
+    }
+}
+$trx = $null
+if ($trxRead.Count -gt 0) { $trx = Merge-TrxResults $trxRead }
 # The zone pass (Q144): its TRX file and its record in run.json.
 $zoneTrx = Read-TrxFile (Join-Path $vmDir 'trx\zone.trx') "the zone pass's TRX file"
 $zonePassRequested = -not $SkipSuite
@@ -2271,7 +2413,7 @@ $selfTests = @()
 $selfTestSkips = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
-$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx
+$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults
 # The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit
 # can make again, and one that did not keeps them for whoever looks at it.
 $ownCopies = $null
@@ -2304,6 +2446,7 @@ if ($SkipSuite) { $lines.Add('suite      skipped') }
 elseif ($null -ne $trx) {
     $c = $trx.Counts
     $lines.Add(("suite      {0} total: {1} passed, {2} failed, {3} skipped{4} - filter {5}" -f $c['total'], $c['passed'], $c['failed'], $c['skipped'], $(if ($c['other'] -gt 0) { ", $($c['other']) other" } else { '' }), $filterShown))
+    if ($trxFaults.Count -gt 0) { $lines.Add("           NOT ALL OF IT: $($trxFaults -join ' and ')") }
 }
 else { $lines.Add("suite      no TRX file - guest verdict '$guestVerdict'") }
 foreach ($l in @(Format-ZonePassLines -Requested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx)) { $lines.Add($l) }
@@ -2316,7 +2459,7 @@ if ($null -ne $guestRecord -and $null -ne $guestRecord.machine) {
     $lines.Add(("machine    {0} ({1}), {2} / {3}, {4}, {5} CPU, {6} GB, session {7}, Outlook.Application registered: {8}" -f $m.computerName, $m.os, $m.culture, $m.uiCulture, $m.timeZone, $m.logicalProcessors, $m.memoryGB, $m.sessionId, $m.outlookInstalled))
 }
 $timeParts = @()
-foreach ($k in @('gate', 'queue', 'archive', 'resume', 'connect', 'stage', 'packages', 'guest', 'fetch', 'revert')) {
+foreach ($k in @('gate', 'queue', 'archive', 'packages', 'resume', 'connect', 'stage', 'packages-again', 'guest', 'fetch', 'revert')) {
     if ($timings.Contains($k)) { $timeParts += "$k $(Format-Seconds $timings[$k])" }
 }
 $lines.Add("time       $(Format-Seconds $timings['total']) in all: $($timeParts -join ', ')")
@@ -2324,7 +2467,7 @@ if ($guestPhases.Count -gt 0) {
     $lines.Add("           in the VM: $((@($guestPhases.Keys | ForEach-Object { "$_ $(Format-Seconds $guestPhases[$_])" })) -join ', ')")
 }
 foreach ($l in @(Format-RunCopyLines $ownCopies $earlierCopies)) { $lines.Add($l) }
-if ($packagesStaged) { $lines.Add('packages   staged for this revision on the host and added to the VM''s feed for this run (the base checkpoint''s feed predates them)') }
+if ($packagesStaged) { $lines.Add('packages   those the VM''s feed lacked were added to it for this run (the base checkpoint''s feed predates them)') }
 # A revision that does not build: its compiler or NuGet errors, once each, so the summary alone says why.
 $buildErrors = @()
 if ($guestVerdict -eq 'BUILD-FAILED' -or $guestVerdict -eq 'RESTORE-FAILED') {
@@ -2340,7 +2483,7 @@ if ($guestVerdict -eq 'BUILD-FAILED' -or $guestVerdict -eq 'RESTORE-FAILED') {
         if ($buildErrors.Count -gt 30) { $lines.Add("  ... and $($buildErrors.Count - 30) more - see $phaseLog") }
     }
 }
-if ($null -ne $trx) { Add-FailedTests -Lines $lines -Title 'FAILED TESTS' -Failed @($trx.Failed) -TrxFile 'vm\trx\suite.trx' }
+if ($null -ne $trx) { Add-FailedTests -Lines $lines -Title 'FAILED TESTS' -Failed @($trx.Failed) -TrxFile (@(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "vm\trx\$_" }) -join ' and ') }
 if ($null -ne $zoneTrx) { Add-FailedTests -Lines $lines -Title "FAILED IN THE ZONE PASS, IN $($ZonePassTimeZone.ToUpperInvariant())" -Failed @($zoneTrx.Failed) -TrxFile 'vm\trx\zone.trx' }
 if ($null -ne $trx -and @($trx.Skipped).Count -gt 0) {
     $lines.Add('')
@@ -2365,7 +2508,7 @@ if ($null -ne $guestRecord -and @($guestRecord.notes).Count -gt 0) {
 }
 $lines.Add('')
 $lines.Add("results    $runDir")
-$lines.Add('           summary.txt and summary.json here; vm\run.log, vm\trx\suite.trx, vm\trx\zone.trx and every build, test and self-test log under vm\')
+$lines.Add('           summary.txt and summary.json here; vm\run.log, the TRX files under vm\trx\ and every build, test and self-test log under vm\')
 
 Set-Content -LiteralPath (Join-Path $runDir 'summary.txt') -Value $lines -Encoding UTF8
 $summaryFilter = $filterShown

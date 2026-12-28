@@ -7429,6 +7429,12 @@ Six guards arm themselves; none needs remembering.
   means the bystander store is empty or the hub is the only store.
 * `[tripwire] post-run census in T ms (identified ...); 0 failure(s), K note(s).` Notes are
   benign; failures throw.
+* **`summary.txt`'s suite line says how many of the passed tests did their work** (2026-12-28), for example
+  `203 passed (144 did their work, 53 NOT RUN, 6 PROVED NOTHING)`, and lists each reason below it with the tests
+  that gave it; every name is in `summary.json`, under `notRun` and `provedNothing`. The runner reads the lines the
+  next two bullets name from each test's own output in the TRX file. None of them changes the exit code.
+* `NOT RUN:` - a test that did none of its work, because this run did not ask for it: a measurement that runs only
+  when it is selected alone, the crash hunt, a comparison with a released server. It passes.
 * `PROVED NOTHING:` - a test that ran but found no population to test. On a machine declaring
   `machineProfile: "Portable"`
   that is expected for the handful of tests that discover their own population; on a Production
