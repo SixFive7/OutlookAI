@@ -537,15 +537,22 @@ published under the MIT License and stay under it.
   same gave the box's list in 38 of 42 searches and takes about as long. The language number of a
   query decides how an amount or a version is cut: Outlook sends its keyboard's language and so misses
   mails that hold exactly what was typed, a query without a number goes by the user's regional format,
-  and only the system's language found every one of them. A new, moved or deleted mail took 1 to 17
+  and only the system's language found every mail that names no language. A mail is cut in the language
+  its HTML names or its text is written in, so no single number finds the same version number in an
+  English, a Dutch and a German mail. The forms Outlook asks for beside a word found nothing: `invoices`
+  does not find `invoice`, in English nor in Dutch. A new, moved or deleted mail took 1 to 17
   seconds to reach the index, and for nearly all of that time Windows Search said it had nothing to do,
   so its word alone proves nothing. With one of its own processes hanging, the index stood still for at
-  most 6.5 minutes, so one that has not moved for 8 is stuck; and when Windows had ended the hanging
-  process, a mail or the words of an attachment stayed out of the index for good while Windows said it
-  was done. The index's mails a folder can be counted in a tenth of a second, but not through .NET's
-  own `System.Data.OleDb`, which cannot read that answer.
+  most 6.5 minutes, so one that has not moved for 8 is stuck. When one of them crashes or hangs, a mail,
+  an attachment or an attachment's words stay out of the index for good while Windows says it is done,
+  and in four rounds of twelve the numbers of mails were equal all the same; a power cut, a stopped
+  service and a closed Outlook left nothing out. Asking Windows to read the mail's own address again
+  brought back 3 of 3 without administrator rights, and moving the mail 4 of 4. An index that is built
+  again is never called done in its first 22 minutes, and most mailboxes are still empty then. The
+  index's mails a folder can be counted in a tenth of a second, but not through .NET's own
+  `System.Data.OleDb`, which cannot read that answer.
   `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
-  serves their requests to Windows Search with `-SearchServiceRequests`.
+  serves their requests to Windows Search with `-SearchServiceRequests`; a run without it passes them by.
 
 - ✅ **One command shows an installed OutlookAI updating itself to a release before it is released.**
   Every installed copy reaches a release through the updater of the release before it, and no test

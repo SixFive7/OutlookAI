@@ -637,6 +637,9 @@ internal static class IndexAsks
         return counts;
     }
 
+    /// <summary>Per folder path, the mails of <paramref name="scope"/>, counted by the index itself: the one way of <see cref="CountWays"/> that works, for a large mailbox.</summary>
+    public static IReadOnlyDictionary<string, int> CountedByTheIndex(string scope) => ThroughAdodb(GroupOn(scope), 2);
+
     /// <summary>The ways to have the index count per folder in one statement, each to be tried and timed on its own.</summary>
     public static IReadOnlyList<(string Name, Func<string, IReadOnlyDictionary<string, int>> Count)> CountWays { get; } = new (string, Func<string, IReadOnlyDictionary<string, int>>)[]
     {
@@ -645,7 +648,7 @@ internal static class IndexAsks
         ("OLE DB, each group's rows opened and closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.Default, true)),
         ("OLE DB, column by column", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, false)),
         ("OLE DB, column by column, each group's rows closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, true)),
-        ("ADODB, server cursor", s => ThroughAdodb(GroupOn(s), 2)),
+        ("ADODB, server cursor", CountedByTheIndex),
         ("ADODB, client cursor", s => ThroughAdodb(GroupOn(s), 3)),
     };
 
