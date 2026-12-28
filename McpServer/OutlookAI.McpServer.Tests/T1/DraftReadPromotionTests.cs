@@ -18,7 +18,8 @@ public sealed class DraftReadPromotionTests
     /// <summary>
     /// Every member of the live tests that may promote an inspector, by file: the readers of Outlook's own signature
     /// engine, which were measured through promoted windows; the one test of the promoted read and the hunt's
-    /// reproduction of the crash; the hunt's shown windows; and the windowless cells that measure the promotion itself.
+    /// reproduction of the crash; the hunt's shown windows; the windowless cells that measure the promotion itself; and the
+    /// one comparison with how 3.1.0.325 wrote a draft.
     /// A new one needs its reason beside it, under the marker, and its place here.
     /// </summary>
     private static readonly (string File, string Member)[] KeptPromotions =
@@ -29,6 +30,7 @@ public sealed class DraftReadPromotionTests
         ("LiveComposeDrafts.cs", "ReadLookOfPromoted"),
         ("LiveHuntDerivedDraftTests.cs", "ShowAndClose"),
         ("LiveQ149WindowlessComposeTests.cs", "PromoteOnce"),
+        ("LiveDraftOnTheWireTests.cs", "WriteAs325"),
     };
 
     [Theory]
