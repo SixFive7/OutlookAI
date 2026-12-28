@@ -71,7 +71,8 @@ published under the MIT License and stay under it.
   on one. The result of such a call can be fetched once, stays in memory for at most an hour and is
   never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max 1
   hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random bits,
-  so that no other chat can guess it, and appears nowhere but in the answer to the caller. Of 19,188
+  so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two agents
+  that ask the same at once each get a value of their own, and each fetches the result by it. Of 19,188
   calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the
   same with the same words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock
   of their own, and `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or

@@ -134,7 +134,7 @@ public sealed class RunningCallsTests
     }
 
     [Fact]
-    public async Task EverybodyWhoWaitsWhenTheResultIsReady_GetsIt()
+    public async Task EverybodyWhoWaitsOnOneValueWhenTheResultIsReady_GetsIt()
     {
         (string value, Work work) = await SlowCall("search");
         Task<CallToolResult?> one = _calls.WaitAsync(value, default);
@@ -150,18 +150,51 @@ public sealed class RunningCallsTests
     [Theory]
     [InlineData("list_folders")]
     [InlineData("move_mail")]
+    public async Task TwoCallersOfOneCall_EachFetchTheResult_OneAfterTheOther(string tool)
+    {
+        // Two agents of one chat ask the same: the first to fetch the result left the second with nothing.
+        var work = new Work();
+        Task<CallToolResult> first = Ask(tool, work);
+        Task<CallToolResult> second = Ask(tool, work);
+        await work.Started;
+        _time.Advance(AnswerWithin);
+        string one = ValueIn(await Ends(first), tool, 45);
+        string two = ValueIn(await Ends(second), tool, 45);
+        Assert.NotEqual(one, two);
+
+        CallToolResult result = Result("the result");
+        work.Finish(result);
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+        Assert.Same(result, await Ends(_calls.WaitAsync(one, default)));
+        Assert.Null(await _calls.WaitAsync(one, default));
+        Assert.True(_time.Counts(RunningCalls.KeptFor));
+
+        Assert.Same(result, await Ends(_calls.WaitAsync(two, default)));
+        Assert.Null(await _calls.WaitAsync(two, default));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
+        Assert.Equal(1, work.Runs);
+    }
+
+    [Theory]
+    [InlineData("list_folders")]
+    [InlineData("move_mail")]
     public async Task AResultNobodyFetches_GoesByItself_AnHourAfterItWasReady(string tool)
     {
         (string value, Work work) = await SlowCall(tool);
+        Task<CallToolResult> another = Ask(tool, work);
+        _time.Advance(AnswerWithin);
+        string second = ValueIn(await Ends(another), tool, 90);
         _time.Advance(TimeSpan.FromMinutes(20));
         work.Finish(Result("the result"));
         await Until(() => _time.Counts(RunningCalls.KeptFor));
 
         _time.Advance(RunningCalls.KeptFor - TimeSpan.FromMilliseconds(1));
-        Assert.Equal(1, _calls.Held.ByValue);
+        Assert.Equal(2, _calls.Held.ByValue);
         _time.Advance(TimeSpan.FromMilliseconds(1));
         Assert.Equal((0, 0), _calls.Held);
         Assert.Null(await _calls.WaitAsync(value, default));
+        Assert.Null(await _calls.WaitAsync(second, default));
     }
 
     [Fact]
@@ -214,8 +247,8 @@ public sealed class RunningCallsTests
         Task<CallToolResult> second = Ask(tool, work, new { top = 5, subject = "one", cc = (string?)null });
         await work.Started;
         _time.Advance(AnswerWithin);
-        string value = ValueIn(await Ends(first), tool, 45);
-        Assert.Equal(value, ValueIn(await Ends(second), tool, 45));
+        ValueIn(await Ends(first), tool, 45);
+        ValueIn(await Ends(second), tool, 45);
 
         Task<CallToolResult> third = Ask(tool, work, new { subject = "one", top = 5 });
         CallToolResult result = Result("the result");
@@ -293,10 +326,12 @@ public sealed class RunningCallsTests
             Text(await Ends(Ask(tool, work))));
         Assert.Equal(1, work.Runs);
 
-        // Given, and so gone under its value too. A second identical draft may well be wanted now.
-        Assert.Null(await _calls.WaitAsync(value, default));
+        // Given. A second identical draft may well be wanted now. The value is the first caller's, who may be another one.
         Assert.Same(result, await Ends(Ask(tool, work)));
         Assert.Equal(2, work.Runs);
+        Assert.Same(result, await Ends(_calls.WaitAsync(value, default)));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
     }
 
     [Theory]
