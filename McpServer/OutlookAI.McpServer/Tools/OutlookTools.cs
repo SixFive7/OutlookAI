@@ -1368,7 +1368,7 @@ public static partial class OutlookTools
         catch (HeldBackException ex)
         {
             // Not a fault: the same call goes through (HeldBackOnce). The message is the whole of it.
-            return Error("HeldBack", ex.Message, null, outcome: ex.Outcome);
+            return Error(HeldBackException.ErrorType, ex.Message, null, outcome: ex.Outcome);
         }
         catch (OperationOutcomeException ex)
         {

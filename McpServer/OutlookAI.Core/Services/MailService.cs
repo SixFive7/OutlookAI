@@ -5715,7 +5715,8 @@ namespace OutlookAI.Core.Services
             }
 
             bool codeApproved = code != null && codeSetAside == null;
-            if (thrownAway != null && !codeApproved && !WasToldOfDeletedItems(state, contentHash))
+            string heldBackAs = HeldBackAs(state, contentHash);
+            if (thrownAway != null && !codeApproved && !_heldBack.WasTold(heldBackAs))
             {
                 Audit.AuditLog.Append(
                     "send_held_back",
@@ -5769,6 +5770,7 @@ namespace OutlookAI.Core.Services
                 throw MapSendFailure(sendError, state, hitId);
             }
 
+            _heldBack.WentThrough(heldBackAs);
             AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
@@ -5872,13 +5874,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether the AI was told before that this draft, with this content, lies in Deleted Items: by a preview or by a
-        /// call held back. The user's words are not part of it, so new words the user gave when asked go through.
+        /// What <see cref="HeldBackOnce"/> knows the send of a draft in Deleted Items by: the draft and its content as it is
+        /// now. The preview counts as the telling too. The user's words are not part of it, so new words the user gave when
+        /// asked go through.
         /// </summary>
-        private bool WasToldOfDeletedItems(ComSendableDraftState state, string contentHash)
-        {
-            return _heldBack.WasTold("send " + state.EntryId, contentHash);
-        }
+        private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
         private SendOutcome PreviewSend(
             ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway)
@@ -5908,7 +5908,7 @@ namespace OutlookAI.Core.Services
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
             if (thrownAway != null)
             {
-                _ = WasToldOfDeletedItems(state, contentHash);
+                _ = _heldBack.WasTold(HeldBackAs(state, contentHash));
                 warning += " This draft " + thrownAway + " Find out why it was thrown away, and tell the user when you ask.";
             }
 

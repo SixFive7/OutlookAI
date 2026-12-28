@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 
 namespace OutlookAI.Core.Services
 {
@@ -8,28 +9,38 @@ namespace OutlookAI.Core.Services
     /// <para>
     /// Decided by the maintainer 2026-12-28 (277), in his words: <i>"the goal is to steer the ai not hard block it. [...]
     /// It should jsut be instructed to at least think about it. Maybe the same refuse once pattern for sends is also
-    /// acceptable here?"</i> The pattern is BrowserAI's. No flag and no code confirms the call: the same call made again
-    /// goes through.
+    /// acceptable here?"</i> The pattern is BrowserAI's, and both use the same words. No flag and no code confirms the
+    /// call: the same call sent again goes through.
     /// </para>
     /// <para>
-    /// Kept in memory for as long as the server runs, without a time limit. The answer is a <see cref="HeldBackException"/>.
+    /// A call is the tool and the arguments that decide what it does, and for a draft its content too. Each is remembered
+    /// by itself, in memory for as long as the server runs, without a time limit, until it has gone through. The answer is
+    /// a <see cref="HeldBackException"/>.
     /// </para>
     /// </summary>
     public sealed class HeldBackOnce
     {
-        private readonly ConcurrentDictionary<string, string> _told = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, bool> _told = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
 
         /// <summary>
-        /// Whether the AI app was told of this before: the last time <paramref name="key"/> came by, what was asked was
-        /// <paramref name="asked"/> too. When not, it counts as told from now on, so the caller must tell it.
+        /// Whether the AI app was told about <paramref name="call"/> before. When not, it counts as told from now on, so the
+        /// caller must tell it.
         /// </summary>
-        /// <param name="key">What the call is about, the tool included: one draft, one search.</param>
-        /// <param name="asked">What was asked of it. Something else is held back anew.</param>
-        public bool WasTold(string key, string asked)
+        public bool WasTold(string call) => !_told.TryAdd(call, true);
+
+        /// <summary>
+        /// The call did what it was held back from, so the next one like it is held back anew. A repeat that failed for
+        /// another reason has not gone through and is not held back again.
+        /// </summary>
+        public void WentThrough(string call) => _told.TryRemove(call, out _);
+
+        /// <summary>Forgets every call that <paramref name="heldBackFor"/> picks, because what it was held back for is over.</summary>
+        public void Forget(Func<string, bool> heldBackFor)
         {
-            bool told = _told.TryGetValue(key, out string? before) && string.Equals(before, asked, StringComparison.Ordinal);
-            _told[key] = asked;
-            return told;
+            foreach (string call in _told.Keys.Where(heldBackFor))
+            {
+                WentThrough(call);
+            }
         }
     }
 
@@ -39,16 +50,27 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class HeldBackException : OperationOutcomeException
     {
-        /// <summary>Creates the answer.</summary>
+        /// <summary>The <c>error.type</c> of every answer that holds a call back once.</summary>
+        public const string ErrorType = "HeldBack";
+
+        /// <summary>How every such answer opens.</summary>
+        public const string Opening = "Held back once, and the call is valid: ";
+
+        /// <summary>Creates the answer, in the words of <see cref="Say"/>.</summary>
+        public HeldBackException(string notDoneAndWhy, string? whatWillLack = null)
+            : base(Com.MutationOutcome.Unchanged, Say(notDoneAndWhy, whatWillLack))
+        {
+        }
+
+        /// <summary>The whole answer, for a tool whose refusals have a type of their own.</summary>
         /// <param name="notDoneAndWhy">
         /// What was not done, why, and what to think about first: one or more whole sentences, the first starting small.
         /// </param>
-        public HeldBackException(string notDoneAndWhy)
-            : base(
-                Com.MutationOutcome.Unchanged,
-                "Held back once, and the call is valid: " + notDoneAndWhy
-                + " If it is right, make exactly the same call again: it goes through.")
+        /// <param name="whatWillLack">A whole sentence on what the answer will lack once the call goes through, or null.</param>
+        public static string Say(string notDoneAndWhy, string? whatWillLack = null)
         {
+            return Opening + notDoneAndWhy + (whatWillLack == null ? string.Empty : " " + whatWillLack)
+                + " If you meant it, send exactly the same call again and it will go through.";
         }
     }
 }

@@ -687,7 +687,7 @@ public sealed class SendWaysTests
             "Held back once, and the call is valid: the mail was not sent, because the draft lies in Deleted Items (folder "
             + "'Old orders'), and OutlookAI has no record of putting it there: most probably the user or another program did. "
             + "Find out why it was thrown away, and ask the user if their words do not clearly mean this mail. "
-            + "If it is right, make exactly the same call again: it goes through.",
+            + "If you meant it, send exactly the same call again and it will go through.",
             error.GetProperty("message").GetString());
         Assert.Equal(0, draft.SendCalls);
         string line = Assert.Single(AuditLinesOf(draft.EntryId));
@@ -695,8 +695,12 @@ public sealed class SendWaysTests
         Assert.Contains("reason=\"in_deleted_items\"", line, StringComparison.Ordinal);
         Assert.Contains("userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
 
+        // A repeat that fails for another reason has not gone through, and is not held back a second time.
+        draft.SendThrows = () => NotReadyFailures.Create(nameof(OutlookBusyException));
+        Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        draft.SendThrows = null;
         Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
-        Assert.Equal(1, draft.SendCalls);
+        Assert.Equal(2, draft.SendCalls);
     }
 
     [Fact]
