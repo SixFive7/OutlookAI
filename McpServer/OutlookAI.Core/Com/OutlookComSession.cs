@@ -2842,7 +2842,6 @@ namespace OutlookAI.Core.Com
                                     WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
                                     tally,
                                     out int rowsUnreadable,
-                                    out bool sortApplied,
                                     out bool sortRefused);
                                 tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
 
@@ -2864,14 +2863,6 @@ namespace OutlookAI.Core.Com
                                 if (outcome == SweepOutcome.ItemCapped)
                                 {
                                     tally.ItemCapped.Add(label);
-                                    if (!sortApplied)
-                                    {
-                                        // Only where BOTH happened: an unsorted folder
-                                        // that stayed under the cap lost nothing, and a
-                                        // sorted folder that hit it lost its oldest end,
-                                        // which is exactly what the advice already says.
-                                        tally.ItemCappedUnsorted.Add(label);
-                                    }
                                 }
                             }
                             catch (Exception ex) when (IsComCallFailure(ex))
@@ -2946,7 +2937,6 @@ namespace OutlookAI.Core.Com
                 foldersAbsent,
                 tally.StoresRead.ToList(),
                 tally.RowsUnreadable,
-                tally.ItemCappedUnsorted,
                 tally.SortRefused,
                 tally.StoppedEarly,
                 tally.ReadWhole,
@@ -3066,15 +3056,6 @@ namespace OutlookAI.Core.Com
             internal List<string> ItemCapped { get; } = new List<string>();
 
             /// <summary>
-            /// The subset of <see cref="ItemCapped"/> whose table Outlook would not sort, so
-            /// the cap cut an arbitrary slice of the window rather than its oldest end
-            /// (gap H2). Kept apart rather than folded in, because the two carry different
-            /// advice: one says what is missing, the other says that what is missing is
-            /// unknown.
-            /// </summary>
-            internal List<string> ItemCappedUnsorted { get; } = new List<string>();
-
-            /// <summary>
             /// Folders where the date COLUMN was added and <c>Table.Sort</c> then threw
             /// anyway, counted over every folder swept rather than only the capped ones.
             /// <para>
@@ -3161,7 +3142,7 @@ namespace OutlookAI.Core.Com
             /// <summary>The per-folder item cap cut the (newest-first) list short.</summary>
             ItemCapped = 1,
 
-            /// <summary>The folder's table could not be read - no coverage at all.</summary>
+            /// <summary>The folder's table could not be read, or stopped early without an order - no coverage at all.</summary>
             Failed = 2,
 
             /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedEarly"/>).</summary>
@@ -3295,7 +3276,6 @@ namespace OutlookAI.Core.Com
                     sinceUtc, perFolderCap, includeBodies, items,
                     tally,
                     out int rowsUnreadable,
-                    out bool sortApplied,
                     out bool sortRefused);
                 tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
 
@@ -3312,10 +3292,6 @@ namespace OutlookAI.Core.Com
                     if (outcome == SweepOutcome.ItemCapped)
                     {
                         tally.ItemCapped.Add(label);
-                        if (!sortApplied)
-                        {
-                            tally.ItemCappedUnsorted.Add(label); // gap H2, same pairing as above.
-                        }
                     }
                 }
             }
@@ -8756,23 +8732,8 @@ namespace OutlookAI.Core.Com
         /// separately.
         /// </para>
         /// <para>
-        /// <paramref name="sortApplied"/> closes gap H2, and it is the ONE fact that decides
-        /// whether the cap's advice sentence is true. The table is sorted newest-first so
-        /// that <see cref="SweepOutcome.ItemCapped"/> means "the OLDEST of this window was
-        /// dropped", which is what the caller is told and what makes narrowing with 'after'
-        /// a real remedy. The sort can fail - the property has to exist as a column and
-        /// late-bound COM maps E_INVALIDARG to ArgumentException - and that failure used to
-        /// be swallowed with the note that an unsorted sweep still works and "the cap just
-        /// cuts arbitrarily". It does work; the SENTENCE stops being true, because an
-        /// arbitrary cut leaves an arbitrary hole, and an agent told the oldest is missing
-        /// reasons about the wrong gap rather than merely an incomplete one. So the caller
-        /// gets the fact instead of the assumption.
-        /// </para>
-        /// <para>
-        /// It reports what was ASKED FOR and not refused: a <c>Sort</c> that returns without
-        /// throwing is the only evidence a table is ordered that COM offers. It matters only
-        /// where the cap also fired - an uncapped folder yields its whole window whatever
-        /// order it came in - so the two are only ever paired at the call sites.
+        /// Whether the table was sorted matters only where the reading stops before its end (gap H2, <see cref="StopEarly"/>). A
+        /// <c>Sort</c> that returns without throwing is the only evidence of an order that COM offers.
         /// </para>
         /// </summary>
         /// <param name="folderPath">
@@ -8792,11 +8753,9 @@ namespace OutlookAI.Core.Com
             List<ComMailBrief> results,
             SweepTally tally,
             out int rowsUnreadable,
-            out bool sortApplied,
             out bool sortRefused)
         {
             rowsUnreadable = 0;
-            sortApplied = false;
             sortRefused = false;
             dynamic folder = folderObject;
             string? folderName = TryGetString(() => (string?)folder.Name);
@@ -8805,7 +8764,7 @@ namespace OutlookAI.Core.Com
             if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersToReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
             {
                 SweepOutcome waiting = ReadWaitingMail(
-                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, tally, out rowsUnreadable, out sortApplied);
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, tally, out rowsUnreadable);
                 if (waiting == SweepOutcome.Complete && rowsUnreadable == 0 && sweptFolderEntryId != null)
                 {
                     tally.ReadWhole.Add(sweptFolderEntryId);
@@ -8848,11 +8807,7 @@ namespace OutlookAI.Core.Com
                 //
                 // Late-bound COM maps E_INVALIDARG to ArgumentException, hence the broad
                 // catch on each half inside the helper.
-                TryOrderSweptTable(t, SweepSortProperties(folderKind), out bool columnAdded, out sortApplied);
-
-                // The sweep still works unsorted - every row in the window is read until the
-                // cap fires. What stops working is the CLAIM attached to the cap, so the
-                // failure is reported instead of swallowed (H2).
+                TryOrderSweptTable(t, SweepSortProperties(folderKind), out bool columnAdded, out bool sortApplied);
                 sortRefused = SweepSortWasRefused(columnAdded, sortApplied);
 
                 int entryIdIndex = FindTableColumn(t, "EntryID");
@@ -8869,7 +8824,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (rowsTried > 0 && tally.CheckSweepDeadline())
                     {
-                        return StopInTime(results, readBefore, sortApplied, sweptFolderEntryId, tally);
+                        return StopEarly(SweepOutcome.OutOfTime, results, readBefore, sortApplied, sweptFolderEntryId, tally);
                     }
 
                     rowsTried++;
@@ -8922,7 +8877,10 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return EndOfReading(table!, sweptFolderEntryId, tally);
+                // At the cap that is only a truncation when the table still has rows to give.
+                return (bool)t.EndOfTable
+                    ? SweepOutcome.Complete
+                    : StopEarly(SweepOutcome.ItemCapped, results, readBefore, sortApplied, sweptFolderEntryId, tally);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -8936,34 +8894,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Ends the reading of a folder at its last mail or at the limit, which is only a truncation when the table still had rows
-        /// to give.
+        /// Ends the reading of a folder before its last mail, at the cap or because the time is up. Newest first, what was read is whole
+        /// from the oldest of it on. Some mails of an unsorted table say nothing about which are missing: that folder was not read.
         /// </summary>
-        private static SweepOutcome EndOfReading(object table, string? folderEntryId, SweepTally tally)
-        {
-            if ((bool)((dynamic)table).EndOfTable)
-            {
-                return SweepOutcome.Complete;
-            }
-
-            if (folderEntryId != null)
-            {
-                tally.StoppedEarly.Add(folderEntryId);
-            }
-
-            return SweepOutcome.ItemCapped;
-        }
-
-        /// <summary>
-        /// Ends the reading of a folder whose time is up. Newest first, what was read is whole from the oldest of it on, as at the
-        /// cap. Some mails of an unsorted table say nothing about which are missing: that folder was not read.
-        /// </summary>
-        private static SweepOutcome StopInTime(List<ComMailBrief> results, int readBefore, bool sorted, string? folderEntryId, SweepTally tally)
+        private static SweepOutcome StopEarly(
+            SweepOutcome why, List<ComMailBrief> results, int readBefore, bool sorted, string? folderEntryId, SweepTally tally)
         {
             if (sorted && folderEntryId != null)
             {
                 tally.StoppedEarly.Add(folderEntryId);
-                return SweepOutcome.OutOfTime;
+                return why;
             }
 
             results.RemoveRange(readBefore, results.Count - readBefore);

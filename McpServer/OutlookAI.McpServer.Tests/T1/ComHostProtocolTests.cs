@@ -340,28 +340,6 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ComSweepResult_CarriesTheUnsortedCappedFoldersAcrossTheWire()
-    {
-        // The sort failure is observed in the CHILD, where the table lives, and it decides from
-        // when on the parent takes the folder for read (NewMailRead). Lost on the hop, the list
-        // reads as empty and the parent takes the oldest mail read for the border of a folder
-        // that was not sorted, so mail that is only missing here would count as compared.
-        ComSweepResult original = new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            itemCappedFolders: new[] { "alice@example.com/Inbox", "alice@example.com/Sent Items" },
-            itemCappedFoldersUnsorted: new[] { "alice@example.com/Sent Items" });
-
-        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
-        ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
-
-        Assert.NotNull(read);
-        Assert.Equal(2, read!.ItemCappedFolders.Count);
-        Assert.Equal(new[] { "alice@example.com/Sent Items" }, read.ItemCappedFoldersUnsorted);
-    }
-
-    [Fact]
     public void ComSweepResult_CarriesACutBodyAcrossTheWire()
     {
         // Measured in the CHILD, where the body bounds are applied, and the PARENT refuses by it. Lost on the hop, the flag
