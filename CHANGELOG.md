@@ -908,6 +908,16 @@ published under the MIT License and stay under it.
   20 seconds after any Outlook start; the server's README and `McpServer/Docs/com-host.md` describe
   the settle wait, the start lock, the limit, the record, the log and the report.
 
+- ✅ **Live test runs build on the PC one at a time, in the order they came.**
+  A live run publishes the mail server, its tools and the test suite on the maintainer's PC before it
+  takes a test machine. Everything an agent starts there runs below normal priority, which the load
+  limit no longer counts, so nothing held those builds apart: in the night of 2026-12-28 about nine ran
+  at once and took 5 to 11 minutes each, where one alone mostly takes 1 to 3. A live run now takes a
+  ticket for the build in the queue the test machines have, waits until no earlier run builds or waits
+  to, and says which run it waits for. The ticket goes when the build ends, or with the run when that is
+  stopped. Nothing else is limited: the runs on the build machines build inside those machines, and the
+  release builds alone.
+
 - ✅ **Test runs wait while normal work keeps the PC 70 % busy, and a pause switch holds new ones back.**
   With every testbed machine running at once, the host's 32 logical processors were 82 to 100 % busy:
   the maintainer's own work slowed down, and every run took about twice as long. He decided on
@@ -926,8 +936,9 @@ published under the MIT License and stay under it.
   night (question 268) that work at low priority no longer counts. The limit is now on Windows' own
   counter `% Priority Time`, the time the processors ran threads at normal priority or above: 36 to
   41 % that night, where the PC was 96 to 99 % busy in all. Every line a waiting run prints, and the
-  status of `Set-TestbedPause.ps1`, give both figures. The counter includes the virtual machines,
-  whose processors run above every program because Hyper-V runs its root scheduler on this host.
+  status of `Set-TestbedPause.ps1`, give both figures. Of a virtual machine that works hard the counter
+  shows a third to a half: for the rest Windows runs it at its lowest priority, where it gives way to
+  every other program.
 
 - ✅ **The compose measurement also runs the product's own drafting, Outlook's typed text, and cold starts.**
   As the maintainer decided on 2026-11-18, the Q149 suite stays (Q210 (a)) and gains seven cells.
@@ -1952,7 +1963,7 @@ published under the MIT License and stay under it.
   A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
   read less than 70 % busy, and under Windows 11's root scheduler Hyper-V's own processor caps and
   weights are not enforced: a 25 % cap changed nothing, and a machine's virtual processors run above
-  every program of the maintainer's. Now a run also starts only when its machine's virtual processors
+  every program of the maintainer's for about half the time they work. Now a run also starts only when its machine's virtual processors
   fit, beside those of the test machines in use, within 3/8 of the host's logical processors - 12 of
   32: three build machines, two Outlook machines, or one of each. In use is a testbed machine with a
   live lease, taken by hand or by a process that still runs, read from the lease files under the
@@ -1960,7 +1971,11 @@ published under the MIT License and stay under it.
   a machine may always start while none is in use. Both runners name the machine they start, the
   idle-saver and the pause switch's status take the testbed's machines from one list, and the pause
   switch's self-test pins the budget, the decision and which leases count. Runbook section 4.13 and
-  `AGENTS.md` say so; fewer virtual processors per machine wait for the next rebuild.
+  `AGENTS.md` say so; fewer virtual processors per machine wait for the next rebuild. Since 2026-12-28
+  the 12 go to the runs in the order they queued, whatever machine each wants. Until then whichever run
+  looked first took the 4 processors a build machine gave back, an Outlook machine needs 6, and at 04:19
+  that night ten live runs waited while more build runs queued. A run that came earlier and cannot start for
+  another reason, because its machines are busy or the memory does not hold one, is passed over.
 
 - 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
   On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in

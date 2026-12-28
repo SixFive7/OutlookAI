@@ -5519,8 +5519,9 @@ busy and the host at 70 to 99 % (the gate's own readings):
 load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
 Hyper-V lets Windows schedule the VMs - the root scheduler, the only one Microsoft supports on client Windows -
 and then Hyper-V's own processor caps and weights are not enforced: a 25 % cap changed nothing, 3.70 processors
-used against 3.74 uncapped. Each VM's virtual processors run as threads at priority 15, above every normal program
-thread (8), and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
+used against 3.74 uncapped. Each VM's virtual processors run as threads that Windows moves between priority 15,
+above every normal program thread (8), and priority 1, below all of them - under load about half their time at each
+(the last part of this section) - and a user cannot lower them. So the gate bounds how much of the host the test VMs hold together: at
 most 3/8 of the logical processors, 12 of this host's 32, counted at each VM's virtual processors - three build VMs
 (4 each), two Outlook guests (6 each), or one of each - on top of the 70 % rule. In use is a testbed VM with a live
 lease, taken by hand or by a process that still runs; the sizes come from one narrow Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the leases from their
@@ -5548,8 +5549,8 @@ by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 w
 **Only work at normal priority or above counts (question 268, decided by the maintainer 2026-12-28).** From
 about 02:00 that night a program of another chat, 18 workers at below-normal priority, kept the host at 96 to
 99 % busy, and no test run started: more than a dozen waited, the first since 00:51. Windows takes a processor away from
-such work as soon as anything at normal priority wants one, so it slows neither the maintainer nor a VM, whose
-virtual processors run at priority 15. The limit is now on Windows' own counter `\Processor
+such work as soon as anything at normal priority wants one, so it does not slow the maintainer's own programs. The
+limit is now on Windows' own counter `\Processor
 Information(_Total)\% Priority Time`: the share of time the processors ran threads that are not low priority,
 added up by the kernel as it runs them. `% Processor Time`, busy in all, is read beside it and stands in every
 line about the load.
@@ -5579,6 +5580,28 @@ all of its commands below normal - and 18 points of the host's 97 % belonged to 
 that moment the subtraction read 69.9 %, where every run would have waited at 70. Looking ten times a second, some
 minutes later, it found 43 points at low priority, 45 at normal and 3 of interrupts in a window in which
 `% Priority Time` read 41 %. The list took 44 to 185 ms a look; the counter takes 2 to 6 ms.
+
+**What it counts of a VM that works.** A third to a half, because Windows runs a busy virtual processor at low
+priority for the rest. The 2026-11-20 investigation sampled the VMs' threads through a night of test runs: 52 % of
+their time at priority 1 and 48 % at 15. In eight windows on 2026-12-28 `% Priority Time` showed about a third of
+the VMs' work, and on `OutlookAI-Build3` with its four virtual processors busy Windows moved the threads between
+the two levels all the time. At level 1 a VM gives way to any other program, also to one below normal: with 32
+busy below-normal threads beside it that VM got 1.1 processors instead of 4 and did 3,098 units of work a second
+instead of about 8,800; beside 32 idle-class threads it lost nothing. So this part is low-priority work like any
+other, and the limit is right not to count it. The VMs are bounded by the processor budget, which counts every one
+at its full size whatever it does.
+
+**The budget in the order the runs came, and one live run's build at a time (2026-12-28).** Once the limit let the
+runs in again, two things showed from 03:50 on. The three build VMs held all 12 processors of the budget, and
+whichever run looked first could take the 4 that one gave back, while an Outlook guest needs 6: with build runs
+queued no such guest could start, and at 04:19 ten live runs waited, the first since 04:01. So the start step now
+counts what the runs queued before it wait for (`Select-TestbedFirstStarts` in `Testbed/host/TestbedLoad.ps1`): a
+later run waits while an earlier one that has a free VM and the memory for it needs the processors. An earlier run
+whose VMs are all busy, or that the memory does not hold, is passed over. And about nine live runs built their
+payloads on the host at once, at below-normal priority like everything agents start, so the limit did not hold
+them apart: 5 m 23 s to 11 m 03 s each, against mostly 1 to 3 minutes on earlier nights. They now build one at a
+time, in the order they came, on a ticket in the same queue. That adds no number to choose: two guests is the most
+the budget holds, and a guest keeps a live run longer than the next one's build takes.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
