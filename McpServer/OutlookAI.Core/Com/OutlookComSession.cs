@@ -6369,28 +6369,34 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static ComSendableDraftState ReadSendable(object item, ComDraftInfo info, bool isSent, string? accountSmtp)
         {
-            string? body = TryGetString(() => (string?)((dynamic)item).Body);
+            // Not SnapshotDraft's subject: that reads a refused one as none. The text is what the preview shows and the
+            // HTML the hash covers, and a refusal of either is the text's.
+            bool subjectRead = TryReadString(() => (string?)((dynamic)item).Subject, out string? subject);
+            bool textRead = TryReadString(() => (string?)((dynamic)item).Body, out string? body)
+                & TryReadString(() => (string?)((dynamic)item).HTMLBody, out string? html);
             IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete);
             return new ComSendableDraftState(
                 info.EntryId,
                 info.StoreId,
                 info.StoreDisplayName,
                 info.ParentFolderName,
-                info.Subject,
+                subject,
                 isSent,
                 body,
                 accountSmtp,
                 info.Recipients,
                 attachments,
-                SendContentHash.DigestHtml(TryGetString(() => (string?)((dynamic)item).HTMLBody)),
+                SendContentHash.DigestHtml(html),
                 info.RecipientsComplete,
-                attachmentsComplete);
+                attachmentsComplete,
+                subjectRead,
+                textRead);
         }
 
         /// <summary>
         /// The error that stops an approved send of <paramref name="now"/>, the draft as it reads right before
         /// <c>Send()</c>, or null. A draft Outlook does not give whole is stopped before its hash is compared:
-        /// two reads that miss the same recipient give the same hash, and the mail goes to that recipient all
+        /// two reads that miss the same recipient, or the text, give the same hash, and the mail goes out whole all
         /// the same. The hash covers the attachments and the HTML body too (D46), so a file added or removed, or
         /// an edit of the markup alone, after the code was given stops it as well.
         /// </summary>
@@ -6547,8 +6553,8 @@ namespace OutlookAI.Core.Com
                         info.StoreDisplayName,
                         accountSmtp!,
                         onBehalfOf,
-                        info.Subject,
-                        info.Recipients);
+                        now.Subject,
+                        now.Recipients);
 
                     try
                     {
@@ -10802,6 +10808,21 @@ namespace OutlookAI.Core.Com
         {
             string? value = TryGetString(getter);
             return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        /// <summary>A text and whether Outlook gave it, for a caller to whom a refused one is not an empty one.</summary>
+        private static bool TryReadString(Func<string?> getter, out string? value)
+        {
+            try
+            {
+                value = getter();
+                return true;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                value = null;
+                return false;
+            }
         }
 
         private static string? TryGetString(Func<string?> getter)

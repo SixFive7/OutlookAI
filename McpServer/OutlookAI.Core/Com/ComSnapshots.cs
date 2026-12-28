@@ -1459,10 +1459,14 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             string? bodyHtmlDigest = null,
             bool recipientsComplete = true,
-            bool attachmentsComplete = true)
+            bool attachmentsComplete = true,
+            bool subjectRead = true,
+            bool textRead = true)
         {
             RecipientsComplete = recipientsComplete;
             AttachmentsComplete = attachmentsComplete;
+            SubjectRead = subjectRead;
+            TextRead = textRead;
             EntryId = entryId;
             StoreId = storeId;
             StoreDisplayName = storeDisplayName;
@@ -1522,16 +1526,41 @@ namespace OutlookAI.Core.Com
         /// <summary>The same for <see cref="Attachments"/>.</summary>
         public bool AttachmentsComplete { get; }
 
+        /// <summary>Whether Outlook gave the subject; false is a refusal, not a mail without one.</summary>
+        public bool SubjectRead { get; }
+
+        /// <summary>The same for the text, as plain text and as HTML.</summary>
+        public bool TextRead { get; }
+
         /// <summary>
-        /// The part of the draft Outlook did not give whole, in words, or null when it gave it all. A draft with
-        /// such a part is neither shown for a yes nor sent: the mail would go to somebody, or carry a file, that
+        /// What Outlook did not give of the draft, in words, or null when it gave it all. A draft with such a part
+        /// is neither shown for a yes nor sent: the mail would say something, carry a file or go to somebody that
         /// nobody was shown.
         /// </summary>
         public string? UnreadPart()
         {
-            return RecipientsComplete
-                ? (AttachmentsComplete ? null : "attachments")
-                : AttachmentsComplete ? "recipients" : "recipients and attachments";
+            List<string> parts = new List<string>();
+            if (!SubjectRead)
+            {
+                parts.Add("the subject");
+            }
+
+            if (!TextRead)
+            {
+                parts.Add("the text");
+            }
+
+            if (!RecipientsComplete)
+            {
+                parts.Add("all the recipients");
+            }
+
+            if (!AttachmentsComplete)
+            {
+                parts.Add("all the attachments");
+            }
+
+            return parts.Count == 0 ? null : string.Join(" and ", parts);
         }
     }
 

@@ -41,21 +41,24 @@ public sealed class SendWaysTests
 
     // ---------------------------------------------------------------- a draft Outlook does not give whole
 
-    /// <summary>Which list Outlook does not give whole, what it refuses of it (0 is the count), and how the refusal names the part.</summary>
-    public static TheoryData<bool, int, string> UnreadLists => new()
+    /// <summary>The member Outlook refuses, what of a list (0 is its count), and how the refusal names the part.</summary>
+    public static TheoryData<string, int, string> UnreadParts => new()
     {
-        { true, 2, "all the recipients of this draft" },
-        { true, 0, "all the recipients of this draft" },
-        { false, 1, "all the attachments of this draft" },
-        { false, 0, "all the attachments of this draft" },
+        { nameof(FakeOutlookItem.Recipients), 2, "did not give all the recipients of this draft" },
+        { nameof(FakeOutlookItem.Recipients), 0, "did not give all the recipients of this draft" },
+        { nameof(FakeOutlookItem.Attachments), 1, "did not give all the attachments of this draft" },
+        { nameof(FakeOutlookItem.Attachments), 0, "did not give all the attachments of this draft" },
+        { nameof(FakeOutlookItem.Subject), 0, "did not give the subject of this draft" },
+        { nameof(FakeOutlookItem.Body), 0, "did not give the text of this draft" },
+        { nameof(FakeOutlookItem.HTMLBody), 0, "did not give the text of this draft" },
     };
 
     [Theory]
-    [MemberData(nameof(UnreadLists))]
-    public void ADraftOutlookDoesNotGiveWhole_IsNeitherShownNorSent(bool recipients, int refused, string part)
+    [MemberData(nameof(UnreadParts))]
+    public void ADraftOutlookDoesNotGiveWhole_IsNeitherShownNorSent(string member, int refused, string part)
     {
         Draft draft = new Draft();
-        draft.Item = Unread(draft.EntryId, recipients, refused, onlyOnRead: 0);
+        draft.Item = Unread(draft.EntryId, member, refused, onlyOnRead: 0);
         using MailService service = draft.Service();
 
         // The preview, a code, and the user's words given up front: the same answer to all three.
@@ -78,12 +81,12 @@ public sealed class SendWaysTests
     }
 
     [Theory]
-    [MemberData(nameof(UnreadLists))]
-    public void ADraftThatReadsWholeAtFirst_AndNotAtTheSend_IsNotSent_AndTheNextCallSendsItOnce(bool recipients, int refused, string part)
+    [MemberData(nameof(UnreadParts))]
+    public void ADraftThatReadsWholeAtFirst_AndNotAtTheSend_IsNotSent_AndTheNextCallSendsItOnce(string member, int refused, string part)
     {
         // Allowed up front, so the first read is the check and the second is the one right before Send().
         Draft draft = new Draft();
-        draft.Item = Unread(draft.EntryId, recipients, refused, onlyOnRead: 2);
+        draft.Item = Unread(draft.EntryId, member, refused, onlyOnRead: 2);
         using MailService service = draft.Service();
 
         SendRefusedException refusal = Assert.Throws<SendRefusedException>(
@@ -102,7 +105,33 @@ public sealed class SendWaysTests
         Assert.Single(draft.SentWithHash);
     }
 
-    private static FakeOutlookItem Unread(string entryId, bool recipients, int refused, int onlyOnRead)
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void ADraftWithNoSubjectAndNoText_IsNoRefusal_ItIsShownAsItIs(string? nothing)
+    {
+        Draft draft = new Draft();
+        draft.Item = new FakeOutlookItem { EntryID = draft.EntryId, Subject = nothing, Body = nothing, HTMLBody = nothing };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.Equal("confirmation_required", preview.Status);
+        Assert.Equal(nothing, preview.Subject);
+        Assert.Equal(string.Empty, preview.Body);
+    }
+
+    [Fact]
+    public void SeveralPartsNotGiven_AreAllNamed()
+    {
+        ComSendableDraftState state = new ComSendableDraftState(
+            "id", null, null, null, null, false, null, null, Array.Empty<ComRecipientInfo>(),
+            recipientsComplete: false, attachmentsComplete: false, subjectRead: false, textRead: false);
+
+        Assert.Equal("the subject and the text and all the recipients and all the attachments", state.UnreadPart());
+    }
+
+    private static FakeOutlookItem Unread(string entryId, string member, int refused, int onlyOnRead)
     {
         FakeOutlookList people = FakeOutlookList.Of(
             new FakeOutlookRecipient("Ann", "ann@example.com"),
@@ -112,8 +141,10 @@ public sealed class SendWaysTests
         return new FakeOutlookItem
         {
             EntryID = entryId,
-            Recipients = recipients ? people.Refusing(refused, onlyOnRead) : people,
-            Attachments = recipients ? files : files.Refusing(refused, onlyOnRead),
+            Refuses = member,
+            OnlyOnRead = onlyOnRead,
+            Recipients = member == nameof(FakeOutlookItem.Recipients) ? people.Refusing(refused, onlyOnRead) : people,
+            Attachments = member == nameof(FakeOutlookItem.Attachments) ? files.Refusing(refused, onlyOnRead) : files,
         };
     }
 

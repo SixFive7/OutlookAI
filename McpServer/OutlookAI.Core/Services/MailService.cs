@@ -5924,12 +5924,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes,
-        /// or words given up front, cannot cover a recipient or a file the read did not see.
+        /// or words given up front, cannot cover a recipient, a file or a text the read did not see.
         /// </summary>
         private static SendRefusedException RefuseUnreadDraft(string unread, ComSendableDraftState state, bool sendStarted)
         {
             return RefuseSend("draft_not_read_whole", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                "Outlook did not give all the " + unread + " of this draft, so nothing was sent: call send again, or have the user "
+                "Outlook did not give " + unread + " of this draft, so nothing was sent: call send again, or have the user "
                 + "look at the draft in Outlook.",
                 sendStarted);
         }

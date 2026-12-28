@@ -9,19 +9,58 @@ namespace OutlookAI.McpServer.Tests;
 /// </summary>
 public sealed class FakeOutlookItem
 {
-    public string EntryID { get; init; } = "00000000AA";
+    private readonly string _entryId = "00000000AA";
+    private readonly string? _subject = "Order 4711";
+    private readonly string? _body = "Please confirm the order.";
+    private readonly string? _html = "<p>Please confirm the order.</p>";
+    private int _reads;
+
+    /// <summary>The one text Outlook refuses, by its member's name; null none.</summary>
+    public string? Refuses { get; init; }
+
+    /// <summary>The one read of the draft, counted from 1, on which it refuses; 0 is every read. A read asks the EntryID first.</summary>
+    public int OnlyOnRead { get; init; }
+
+    public string EntryID
+    {
+        get
+        {
+            _reads++;
+            return _entryId;
+        }
+
+        init => _entryId = value;
+    }
 
     public int Class { get; init; } = 43;
 
-    public string Subject { get; init; } = "Order 4711";
+    public string? Subject
+    {
+        get => Text(nameof(Subject), _subject);
+        init => _subject = value;
+    }
 
-    public string Body { get; init; } = "Please confirm the order.";
+    public string? Body
+    {
+        get => Text(nameof(Body), _body);
+        init => _body = value;
+    }
 
-    public string HTMLBody { get; init; } = "<p>Please confirm the order.</p>";
+    public string? HTMLBody
+    {
+        get => Text(nameof(HTMLBody), _html);
+        init => _html = value;
+    }
 
     public FakeOutlookList Recipients { get; init; } = FakeOutlookList.Of();
 
     public FakeOutlookList Attachments { get; init; } = FakeOutlookList.Of();
+
+    /// <summary>The error Outlook gives where it refuses.</summary>
+    internal static COMException Refusal() => new("The operation failed.", unchecked((int)0x80004005));
+
+    private string? Text(string member, string? value) =>
+        Refuses == member && (OnlyOnRead == 0 || OnlyOnRead == _reads) ? throw Refusal() : value;
 }
 
 /// <summary>An item of another kind, which has neither recipients nor attachments: a note.</summary>
@@ -75,7 +114,7 @@ public sealed class FakeOutlookList
     {
         if (Refuses == asked && (OnlyOnRead == 0 || OnlyOnRead == _reads))
         {
-            throw new COMException("The operation failed.", unchecked((int)0x80004005));
+            throw FakeOutlookItem.Refusal();
         }
     }
 }

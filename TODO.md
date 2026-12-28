@@ -27,6 +27,11 @@
   can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
   go with the drafts that keep their objects, (3) and (4) with question 223.
 
+- [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`, `replyall_draft`,
+  `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook refuses one, it is left
+  out with no sign, where `send` refuses such a draft and `read` sets `recipientsTruncated`. The flag is there:
+  `ComDraftInfo.RecipientsComplete`. Done when all five answers set `recipientsTruncated` from it, with a test.
+
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
