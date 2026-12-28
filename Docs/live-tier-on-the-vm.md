@@ -6996,6 +6996,131 @@ in seven minutes. It is for a second look at the pane.
 * Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
   list and uses UI Automation for the ribbon alone.
 
+### 4.20 What a draft looks like when it leaves Outlook - the Outlook guests, 2026-12-28
+
+**Why this section exists.** The research for question 223 found that the signature's picture arrived as an attachment
+not marked hidden in 6 of 6 mails, and hidden in others. The received copy in Outlook does not say how a mail
+travelled, so `T2/LiveDraftOnTheWireTests` reads each mail raw from the guest's own mail server (`T2/SinkWatch.cs`,
+through smtp4dev's REST API) and takes it apart (`T2/WireMail.cs`). It sends only to the hub itself, and runs only when
+it is selected alone:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveDraftOnTheWireTests'
+```
+
+The regular check in the live tier is `T2/LiveDraftsLeaveAsNormalMailTests`: one mail of each kind, and a new mail and a
+reply to a plain-text mail after `update_draft`.
+
+**What it found: the picture was never the fault, the hidden ones were.** An inline picture out of an ordinary mail is
+marked by its flags (5) and not by the hidden mark; that is how Outlook reads one. The pictures that arrived hidden came
+out of a `winmail.dat`. Outlook's "Message" page (`Inspector.ModifiedFormPages.Add("Message")`), which OutlookAI added to
+a draft from 2026-11-18 so that an edit was kept without a window (Q208 B, in no release), stays in the saved draft as a
+form of its own, and Outlook then sends the mail as plain text with a `winmail.dat`: no HTML, no picture, for everyone
+without Outlook.
+
+**The first run**, `20261228-072243-indexed-98f8b8545f01` (`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS), on a
+commit of master with the page still in the product:
+
+| How the edit reached the draft | Left as normal mail |
+|---|---|
+| the Message page, by the product and by the test, in all four kinds | 0 of 72 |
+| the window activated once and hidden again, the item saved (as in 3.1.0.325) | 11 of 11 |
+| typed and sent by hand, no OutlookAI | 8 of 8 |
+| no page; the editor read directly, a property of the open mail set and set back, `Close(olSave)` | 2 of 2 |
+
+A twelfth draft whose window was activated got no editor and was not sent. Nothing undid the page: not removing it again
+before the close, not adding and removing it before the edit, and on the saved draft not `PidLidUseTnef` set to false,
+the send format, the recipient's rich-text setting, the form's traces deleted, the body assigned anew, nor all of these
+together. The page leaves `PidLidFormStorage` (0x850F), `PidLidPageDirStream`
+(0x8513), 0x8515 and `PidLidCustomFlag` (0x8542, 0x01000000). Only the last can be read through
+`PropertyAccessor`: it was set on 72 of 72 drafts with the page and on none of 25 without. In the 72 `winmail.dat` files
+every named property was Outlook's own; none was OutlookAI's.
+
+**The repair, and the second run.** The page is out of the product. The editor is read directly, and before
+`Close(olSave)` the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`), which is what
+makes Outlook keep the edit; the saved draft is then opened again and compared (`DraftEdit.WasKept`). The first draft of
+an Outlook without a window still activates its window once. `20261228-083605-indexed-50bc5e0d3bf8`
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) made 107 drafts, sent 105 and read each raw; the other two are the
+controls that were not kept:
+
+| Outlook | Drafts of the product | Left as normal mail |
+|---|---|---|
+| with a window | sent by the product, 10 of each kind | 40 of 40 |
+| with a window | typed in by hand after OutlookAI, sent by the window's button, 3 of each kind | 12 of 12 |
+| with a window | revised by `update_draft`, 3 of each kind | 12 of 12 |
+| with a window | signature taken out and put back by `update_draft`, a new mail and a reply | 6 of 6 |
+| with a window | with a file attached, a new mail and a forward | 6 of 6 |
+| none, five fresh starts | the first draft of each, its window activated and shown once | 5 of 5 |
+| none, five fresh starts | the 20 after them; no window shown, no foreground taken | 20 of 20 |
+
+The controls went wrong as they must: a mail given the page left with a `winmail.dat` (2 of 2), and an edit closed
+without the change to the open mail was not kept, and the product's look at the draft said so (2 of 2). No mail named
+OutlookAI anywhere but in what the test wrote. A rich-text draft a person had made, sent as it was and after
+`update_draft`, left as ordinary HTML and text too.
+
+The run ended with exit 1, for three of the twelve revised drafts: `update_draft` on a reply to a plain-text mail wrote
+over its signature. The mail itself was ordinary plain text. Outlook marks no signature in plain text (`TODO.md`,
+question 223), and the repair did not touch the code that does it; since then both tests name it in their output
+(`KNOWN FAULT`) and hold such a reply to everything but the signature.
+
+**Office LTSC 2021 gave the same numbers.** `20261228-095116-unindexed-305ccdd1b653` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`, no add-in, PASS): every count of the table above again, 101 of 101 drafts of the product as normal
+mail, five windows for five fresh starts and none for the 20 drafts after them, and the four controls wrong as they must
+be. For the run that checkpoint stood in the checkout's `testbed.json` as the guest's frozen one, and was taken out after.
+
+**The quoted mail of a plain-text reply.** The mails of the second run showed it gone: 23 of 23 replies to a plain-text
+mail held the text and the signature, and nothing of the mail they answered. Outlook marks no quoted mail in a plain-text
+draft, so all of it counted as the text that is replaced. Since then a reply or forward Outlook has just made has all it
+holds marked as the quote before anything is written (`UnmarkedQuote.MarkWhatIsThere`), and a saved one from the line
+Outlook puts above it (`MarkFromItsHeader`). `LiveDraftOnTheWireTests.AReplyOrForwardOfAPlainTextOrRichTextMail_KeepsTheMailItQuotes`
+read 46 drafts of the product raw in `20261228-105600-indexed-9904fcab100c` (`OutlookAI-Indexed`, Office LTSC 2024, no
+add-in), replies, replies to all and forwards, 41 from an Outlook with a window and 5 in two fresh starts without one:
+
+| Mail answered or forwarded | Text, signature and quoted mail, each in its place | `update_draft` keeps the quoted mail | and the signature |
+|---|---|---|---|
+| plain text | 23 of 23 | 8 of 8 | 0 of 6 (the known fault, question 223) |
+| rich text | 22 of 22 | 8 of 8 | 6 of 6 |
+| HTML, as a control | 1 of 1 | | |
+
+In a rich-text reply Outlook marks the quoted mail itself, and both its marks are still there when the saved draft is
+opened again. Above the quoted mail of a rich-text one stands one paragraph: 45 underscores, then the lines From, Sent,
+To and Subject with line breaks between them.
+
+That run ended with exit 1, because 19 of the 22 rich-text drafts left with a `winmail.dat`, without the page and without
+its flag (0x8542): every reply, and the forwards that held the signature's picture. Whose doing that is, the next run asked.
+
+**A rich-text mail is answered in rich text, and Outlook decides how that leaves.** `20261228-113826-indexed-b4fdd9d11a84`
+(`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS) made the same replies and forwards in three ways and read the 48
+raw: by hand, so opened, typed in and sent in Outlook's window by the test, with no code of OutlookAI's; by the steps of
+3.1.0.325, whose window was shown and whose draft was saved by its close; and by the product. Half of them answer a
+rich-text mail in Sent Items, half one that was received as rich text:
+
+| Left with a `winmail.dat` | by hand | by the steps of 3.1.0.325 | by the product |
+|---|---|---|---|
+| a reply, with a picture or without | 8 of 8 | 8 of 8 | 8 of 8 |
+| a forward with a picture: the signature's, one put in, or one in the forwarded mail | 6 of 6 | 6 of 6 | 6 of 6 |
+| a forward with no picture in it | 0 of 2 | 0 of 2 | 0 of 2 |
+
+The reply's recipient is in the draft as an address that can read rich text, which the forward's typed address is not (the
+one-off entry id has 0x8000 for the first and 0x8001 for the second, `MAPI_ONE_OFF_NO_RICH_INFO`); Outlook takes that from
+the mail it answers. A picture in a rich-text mail is an object of its own (attachment method 6) and not a file, which is
+the likely reason for the forwards; that was not looked into further. The test that holds the product to leaving as a
+person's own does is `AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes`.
+
+**A mail its sender signed in Outlook.** Outlook sends its hidden mark of the signature along with an HTML mail, and in
+an answer the mark of the quoted mail too. `AReplyOrForwardOfAMailSignedInOutlook_KeepsItsSendersTextAndSignature` asked
+whether a reply takes them over, in `20261228-104706-indexed-383751952956` (`OutlookAI-Indexed`, Office LTSC 2024, no
+add-in, PASS). Both mails arrived with their marks, and Outlook dropped them: 10 of 10 fresh replies and forwards, four
+of them made without a window, four in Outlook's own and two there with a default signature set, had one mark,
+`_MailOriginal` at the new From line. All 35 drafts left with the text, their own signature, and all that the senders
+wrote and signed, each once and in order; so did the AI pane's three steps in each of six windows (18 of 18). The rule
+that a signature's mark below the start of the quoted mail is never the draft's (`ComposeDocument.HasItsOwnSignature`)
+therefore guards against a case Outlook did not make; what it does repair is a signature a person moved down there. A
+default signature for replies, set while Outlook ran, did not go into a reply that Outlook then made in its window.
+
+**Not measured:** an Exchange account; rich-text mail and mail signed in Outlook on Office LTSC 2021; and what an edit
+that changes no text (a picture alone) looks like to the product's own look at the draft, which cannot see one.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -

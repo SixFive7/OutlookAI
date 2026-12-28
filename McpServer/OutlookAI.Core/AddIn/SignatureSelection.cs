@@ -290,8 +290,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Checks a request BEFORE any COM work, as far as it can be checked without Outlook: that a
         /// named signature exists, that policy allows it, and - when the sending account is already
-        /// known (new_draft) - that the account can use it. Throws the refusal as an
-        /// <see cref="ArgumentException"/>; returns the signature to hand the COM host.
+        /// known (new_draft) - that the account can use it. With the account not known yet (a reply, a
+        /// forward, update_draft), a roaming signature passes here as its own account's: whose draft it
+        /// is, only the COM host learns, and it refuses there, by the same rule and before anything is
+        /// saved. Throws the refusal as an <see cref="ArgumentException"/>; returns the signature to hand
+        /// the COM host.
         /// </summary>
         public static SignatureInfo? Validate(
             SignatureEnvironment environment, SignatureRequest request, string? knownSendingAccount, bool? replyOrForward)
@@ -301,14 +304,16 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            SignatureSendingAccount? account = knownSendingAccount == null ? null : new SignatureSendingAccount(knownSendingAccount, null);
+            SignatureInfo? named = request.Kind == SignatureRequestKind.Named ? environment.FindSignature(request.Name) : null;
+            string? address = knownSendingAccount ?? named?.ScopeAccount;
+            SignatureSendingAccount? account = address == null ? null : new SignatureSendingAccount(address, null);
             SignatureDecision decision = Decide(environment, request, account, replyOrForward, null);
             if (decision.Refusal != null)
             {
                 throw new SignatureRefusedException("signature_not_usable", decision.Refusal);
             }
 
-            return request.Kind == SignatureRequestKind.Named ? environment.FindSignature(request.Name) : null;
+            return named;
         }
 
         /// <summary>

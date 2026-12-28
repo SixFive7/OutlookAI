@@ -134,7 +134,7 @@ public sealed class RunningCallsTests
     }
 
     [Fact]
-    public async Task EverybodyWhoWaitsWhenTheResultIsReady_GetsIt()
+    public async Task EverybodyWhoWaitsOnOneValueWhenTheResultIsReady_GetsIt()
     {
         (string value, Work work) = await SlowCall("search");
         Task<CallToolResult?> one = _calls.WaitAsync(value, default);
@@ -150,18 +150,51 @@ public sealed class RunningCallsTests
     [Theory]
     [InlineData("list_folders")]
     [InlineData("move_mail")]
+    public async Task TwoCallersOfOneCall_EachFetchTheResult_OneAfterTheOther(string tool)
+    {
+        // Two agents of one chat ask the same: the first to fetch the result left the second with nothing.
+        var work = new Work();
+        Task<CallToolResult> first = Ask(tool, work);
+        Task<CallToolResult> second = Ask(tool, work);
+        await work.Started;
+        _time.Advance(AnswerWithin);
+        string one = ValueIn(await Ends(first), tool, 45);
+        string two = ValueIn(await Ends(second), tool, 45);
+        Assert.NotEqual(one, two);
+
+        CallToolResult result = Result("the result");
+        work.Finish(result);
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+        Assert.Same(result, await Ends(_calls.WaitAsync(one, default)));
+        Assert.Null(await _calls.WaitAsync(one, default));
+        Assert.True(_time.Counts(RunningCalls.KeptFor));
+
+        Assert.Same(result, await Ends(_calls.WaitAsync(two, default)));
+        Assert.Null(await _calls.WaitAsync(two, default));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
+        Assert.Equal(1, work.Runs);
+    }
+
+    [Theory]
+    [InlineData("list_folders")]
+    [InlineData("move_mail")]
     public async Task AResultNobodyFetches_GoesByItself_AnHourAfterItWasReady(string tool)
     {
         (string value, Work work) = await SlowCall(tool);
+        Task<CallToolResult> another = Ask(tool, work);
+        _time.Advance(AnswerWithin);
+        string second = ValueIn(await Ends(another), tool, 90);
         _time.Advance(TimeSpan.FromMinutes(20));
         work.Finish(Result("the result"));
         await Until(() => _time.Counts(RunningCalls.KeptFor));
 
         _time.Advance(RunningCalls.KeptFor - TimeSpan.FromMilliseconds(1));
-        Assert.Equal(1, _calls.Held.ByValue);
+        Assert.Equal(2, _calls.Held.ByValue);
         _time.Advance(TimeSpan.FromMilliseconds(1));
         Assert.Equal((0, 0), _calls.Held);
         Assert.Null(await _calls.WaitAsync(value, default));
+        Assert.Null(await _calls.WaitAsync(second, default));
     }
 
     [Fact]
@@ -214,8 +247,8 @@ public sealed class RunningCallsTests
         Task<CallToolResult> second = Ask(tool, work, new { top = 5, subject = "one", cc = (string?)null });
         await work.Started;
         _time.Advance(AnswerWithin);
-        string value = ValueIn(await Ends(first), tool, 45);
-        Assert.Equal(value, ValueIn(await Ends(second), tool, 45));
+        ValueIn(await Ends(first), tool, 45);
+        ValueIn(await Ends(second), tool, 45);
 
         Task<CallToolResult> third = Ask(tool, work, new { subject = "one", top = 5 });
         CallToolResult result = Result("the result");
@@ -274,21 +307,64 @@ public sealed class RunningCallsTests
         Assert.Equal((0, 0), _calls.Held);
     }
 
-    [Fact]
-    public async Task AChangeThatFinishedUnseen_GivesTheRepeatItsResultOnce_AndThenRunsAgain()
+    [Theory]
+    [InlineData("new_draft")]
+    [InlineData("open_in_outlook")]
+    public async Task AChangeThatFinishedUnseen_GivesTheRepeatItsResultOnce_AndSaysItIsOld_AndThenRunsAgain(string tool)
     {
-        (string value, Work work) = await SlowCall("new_draft");
-        CallToolResult result = Result("the draft");
+        // Between the two the user may have deleted the draft or closed the window: "done" alone would be untrue.
+        (string value, Work work) = await SlowCall(tool);
+        CallToolResult result = Result("{\"status\":\"done\",\"id\":\"1\"}");
         work.Finish(result);
         await Until(() => _time.Counts(RunningCalls.KeptFor));
+        _time.Advance(TimeSpan.FromSeconds(200));
 
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        Assert.Equal(
+            "{\"earlierCall\":\"Nothing was done just now. This is the result of the same call made earlier, which finished 3 minutes "
+            + "ago. If what it did was changed or undone since, or is wanted once more, make the call again: it then runs.\","
+            + "\"status\":\"done\",\"id\":\"1\"}",
+            Text(await Ends(Ask(tool, work))));
         Assert.Equal(1, work.Runs);
 
-        // Given, and so gone under its value too. A second identical draft may well be wanted now.
-        Assert.Null(await _calls.WaitAsync(value, default));
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        // Given. A second identical draft may well be wanted now. The value is the first caller's, who may be another one.
+        Assert.Same(result, await Ends(Ask(tool, work)));
         Assert.Equal(2, work.Runs);
+        Assert.Same(result, await Ends(_calls.WaitAsync(value, default)));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
+    }
+
+    [Theory]
+    [InlineData(0, "less than a minute")]
+    [InlineData(59, "less than a minute")]
+    [InlineData(60, "a minute")]
+    [InlineData(120, "2 minutes")]
+    [InlineData(3599, "59 minutes")]
+    public void AnOldResult_SaysHowOldItIs_WhateverItsShape(int seconds, string age)
+    {
+        // A failure has a structured copy as well, which an app may show in place of the text.
+        const string Text = "{\"error\":{\"type\":\"Timeout\"}}";
+        CallToolResult failure = OutlookTools.OfAnEarlierCall(
+            new CallToolResult
+            {
+                IsError = true,
+                Content = [new TextContentBlock { Text = Text }],
+                StructuredContent = JsonSerializer.Deserialize<JsonElement>(Text),
+            },
+            TimeSpan.FromSeconds(seconds));
+        Assert.True(failure.IsError);
+        using JsonDocument text = JsonDocument.Parse(RunningCallsTests.Text(failure));
+        foreach (JsonElement answer in new[] { text.RootElement, failure.StructuredContent!.Value })
+        {
+            Assert.Contains($"which finished {age} ago", answer.GetProperty("earlierCall").GetString(), StringComparison.Ordinal);
+            Assert.Equal("Timeout", answer.GetProperty("error").GetProperty("type").GetString());
+        }
+
+        // No tool answers with anything but one JSON object. One that ever does is given the sentence before it.
+        CallToolResult plain = OutlookTools.OfAnEarlierCall(Result("[]"), TimeSpan.FromSeconds(seconds));
+        Assert.Equal(2, plain.Content.Count);
+        Assert.Contains($"which finished {age} ago", ((TextContentBlock)plain.Content[0]).Text, StringComparison.Ordinal);
+        Assert.Equal("[]", ((TextContentBlock)plain.Content[1]).Text);
     }
 
     // ------------------------------------------------------------------ a caller that goes away
@@ -322,10 +398,11 @@ public sealed class RunningCallsTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(call));
         await Until(() => work.ToldToStop);
 
-        CallToolResult result = Result("the draft");
-        work.Finish(result);
+        work.Finish(Result("{\"status\":\"created\"}"));
         await Until(() => _time.Counts(RunningCalls.KeptFor));
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        string repeated = Text(await Ends(Ask("new_draft", work)));
+        Assert.StartsWith("{\"earlierCall\":\"Nothing was done just now.", repeated, StringComparison.Ordinal);
+        Assert.EndsWith(",\"status\":\"created\"}", repeated, StringComparison.Ordinal);
         Assert.Equal(1, work.Runs);
     }
 
@@ -347,6 +424,38 @@ public sealed class RunningCallsTests
 
         Assert.Same(result, await Ends(joined));
         await Until(() => _calls.Held == (0, 0));
+    }
+
+    [Fact]
+    public async Task AStoppedChange_SaysSo_ToOneThatJoinedItAndWasGivenAValue()
+    {
+        // A batch of moves whose first caller left: it ends at its next step, 45 s after the second caller came.
+        var work = new Work { GoesOnWhenStopped = true };
+        using var gaveUp = new CancellationTokenSource();
+        Task<CallToolResult> first = Ask("move_mail", work, cancellationToken: gaveUp.Token);
+        await work.Started;
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(first));
+        Task<CallToolResult> second = Ask("move_mail", work);
+        _time.Advance(AnswerWithin);
+        string value = ValueIn(await Ends(second), "move_mail", 45);
+        work.Fail(new OperationCanceledException());
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+
+        CallToolResult answer = (await Ends(_calls.WaitAsync(value, default)))!;
+        Assert.True(answer.IsError);
+        using JsonDocument json = JsonDocument.Parse(Text(answer));
+        JsonElement error = json.RootElement.GetProperty("error");
+        Assert.Equal("Cancelled", error.GetProperty("type").GetString());
+        Assert.Equal("unknown", error.GetProperty("outcome").GetString());
+        Assert.Equal(
+            "The call was stopped before it was done, because the request that started it was cancelled. What it had done by then stays done.",
+            error.GetProperty("message").GetString());
+        Assert.Contains("audit_log", error.GetProperty("advice").GetString(), StringComparison.Ordinal);
+
+        Assert.Null(await _calls.WaitAsync(value, default));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
     }
 
     [Fact]
@@ -380,6 +489,37 @@ public sealed class RunningCallsTests
         CallToolResult result = Result("the result");
         work.Finish(result);
         Assert.Same(result, await Ends(_calls.WaitAsync(value, default)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheEndOfTheServer_StopsEveryCall_AndWaitsTenSecondsForAChange(bool ends)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), RunningCalls.EndsWithin);
+        await _calls.EndAsync(RunningCalls.EndsWithin);
+
+        (_, Work read) = await SlowCall("search");
+        var change = new Work { GoesOnWhenStopped = true };
+        Task<CallToolResult> asked = Ask("new_draft", change);
+        await change.Started;
+        _time.Advance(AnswerWithin);
+        ValueIn(await Ends(asked), "new_draft", 45);
+
+        Task end = _calls.EndAsync(RunningCalls.EndsWithin);
+        await Until(() => read.ToldToStop && change.ToldToStop);
+        _time.Advance(RunningCalls.EndsWithin - TimeSpan.FromMilliseconds(1));
+        Assert.False(end.IsCompleted);
+        if (ends)
+        {
+            change.Finish(Result("the draft"));
+        }
+        else
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(1));
+        }
+
+        await end.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

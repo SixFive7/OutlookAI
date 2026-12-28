@@ -80,7 +80,7 @@ namespace OutlookAI.TaskPane
         private void BuildAiAppsControls()
         {
             lblAppsHelp = NewLabel(
-                "OutlookAI registers its mail server in every AI app on this PC, for your Windows user, so a new "
+                "OutlookAI registers its mail server in the AI apps below, for your Windows user, so a new "
                 + "conversation there can search and read your mail. It checks the entries at every install, update and "
                 + "Outlook start and puts one back if need be. Switch an app off, and OutlookAI removes its own entry "
                 + "there and keeps it out. It never changes an entry it did not write. The program that does this is "
@@ -94,6 +94,9 @@ namespace OutlookAI.TaskPane
             // Dynamic: red while something kept the last check from its work.
             lblAppsState = NewLabel("", LabelRole.Dynamic, wrap: true);
             lblAppsState.Name = "lblAppsState";
+            // Never disabled: Windows moves the focus of a control that is switched off to the next one, and that is the
+            // box below, which lets every app run every tool, so one more press of the space bar changed it. A press while
+            // a check runs asks for one more after it.
             btnCheckApps = NewButton("Check again", "btnCheckApps");
             grpApps = NewGroup("grpApps", "Mail server in the AI apps",
                                lblAppsHelp, _appRows, lblAppsState, NewButtonRow("appsButtons", btnCheckApps));
@@ -152,9 +155,10 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void ChangeClientSetting(string client, bool wanted)
         {
-            if (!McpClientSettingsStore.WriteWanted(client, wanted))
-                Debug.WriteLine("MCP client setting not stored: " + client);
-            ReconcileClientsNow();
+            if (McpClientSettingsStore.WriteWanted(client, wanted))
+                ReconcileClientsNow();
+            else
+                ShowNotStored();
         }
 
         private void OnToolsWithoutAskingChanged(object sender, EventArgs e)
@@ -162,10 +166,36 @@ namespace OutlookAI.TaskPane
             if (_updating)
                 return;
             if (!McpClientSettingsStore.WriteToolsWithoutAsking(chkToolsWithoutAsking.Checked))
-                Debug.WriteLine("Tools-without-asking setting not stored");
+            {
+                ShowNotStored();
+                return;
+            }
+
             _toolsWithoutAskingChosen = true;
             ShowApprovalNote();
             ReconcileClientsNow();
+        }
+
+        /// <summary>
+        /// A choice Windows did not let OutlookAI store: every box goes back to what is stored, the state line says so,
+        /// and no pass runs. The approval box would otherwise show that the apps ask before a mail is sent, while they do not.
+        /// </summary>
+        private void ShowNotStored()
+        {
+            bool updating = _updating;
+            _updating = true;
+            try
+            {
+                LoadClientSettings();
+            }
+            finally
+            {
+                _updating = updating;
+            }
+
+            ShowApps();
+            SetAppsState("Windows did not let OutlookAI save this choice, so nothing was changed.", true);
+            RelayoutAfterTextChange();
         }
 
         /// <summary>
@@ -181,7 +211,7 @@ namespace OutlookAI.TaskPane
                     ? "The AI apps run every OutlookAI tool without asking first, sending mail included. A rule you set in an app yourself for one tool stays. "
                       + (_toolsWithoutAskingChosen ? "" : "Ticked as installed: where somebody set an app by hand to ask, that stays until you use this box. ")
                       + "Clear the box to leave it to each app whether it asks. "
-                    : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. An app that cannot ask says so in its own line above. ")
+                    : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. At every Outlook start it also takes out an approval of all its tools that you gave in an app yourself; one for a single tool stays. An app that cannot ask says so in its own line above. ")
                 + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail.";
         }
 
@@ -204,7 +234,6 @@ namespace OutlookAI.TaskPane
             }
 
             _clientsBusy = true;
-            btnCheckApps.Enabled = false;
             SetAppsState("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
 
@@ -273,7 +302,6 @@ namespace OutlookAI.TaskPane
             {
                 SetAppsState("No installed OutlookAI was found: setup records its folder, and there is none on this "
                              + "machine, so there is no RegisterAI to ask. A developer build registers nothing here.", true);
-                btnCheckApps.Enabled = false;
                 RelayoutAfterTextChange();
                 return;
             }
@@ -288,7 +316,6 @@ namespace OutlookAI.TaskPane
             }
 
             _clientsBusy = true;
-            btnCheckApps.Enabled = false;
             SetAppsState("Asking RegisterAI what the AI apps hold...", false);
             RelayoutAfterTextChange();
 
@@ -334,7 +361,6 @@ namespace OutlookAI.TaskPane
 
             try
             {
-                btnCheckApps.Enabled = true;
                 _appsDocument = reading.Document;
                 ShowApps();
 

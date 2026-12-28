@@ -622,6 +622,18 @@ namespace OutlookAI.Core.Services
                 McpClientRecord.ReadProblem());
         }
 
+        /// <summary>
+        /// What outlook_health says while the .NET runtime that the installed mail server needs is not on this PC, or null:
+        /// the server that answers can be another one than the installed one, or run on a .NET of its own.
+        /// </summary>
+        /// <param name="installDir">The install folder setup recorded, or null.</param>
+        public static string? MissingRuntime(string? installDir, Func<bool> runtimeAvailable)
+        {
+            return installDir == null || !File.Exists(McpClientRegistrar.ServerPathUnder(installDir)) || runtimeAvailable()
+                ? null
+                : ServerDotnetRuntime.MissingText();
+        }
+
         private static readonly object StatusCacheGate = new object();
         private static string? _statusCacheDir;
         private static McpClientStatusCache? _statusCache;

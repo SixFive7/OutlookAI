@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -19,7 +20,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Policy disables signatures: nothing may be inserted.</summary>
         SignaturesDisabled,
 
-        /// <summary>A person changed the signature after the pane put one in, or while it was writing: theirs stays.</summary>
+        /// <summary>
+        /// A person changed the signature after the pane put one in, or while it was writing, or may have typed in it
+        /// (<see cref="SignatureAutoChoice.MayBeReplaced"/>): theirs stays.
+        /// </summary>
         ChangedByPerson,
 
         /// <summary>
@@ -57,10 +61,11 @@ namespace OutlookAI.Core.AddIn
     /// With the box on, the signature in the draft may be replaced whoever chose it - the account's default, an agent's,
     /// one a person picked before the pane was used (Q248, the maintainer's words of 2026-12-21: "the signature may be
     /// changed. Even if the current version was chosen by an agent before"). Left alone is what a person changed after
-    /// the pane put one in or while it was writing, and a signature that is the AI's choice already. The signatures
+    /// the pane put one in or while it was writing, a signature that holds words no signature file has
+    /// (<see cref="MayBeReplaced"/>), and one that is the AI's choice already. The signatures
     /// come from <see cref="SignatureSelector.Candidates"/>, the rule the MCP server's drafts use; what is here is what
-    /// only the add-in decides. Pure but for <see cref="GoesIn"/>, which reads the signature files, so T1 pins it
-    /// (Q163 (a)).
+    /// only the add-in decides. Pure but for <see cref="MayBeReplaced"/> and <see cref="GoesIn"/>, which read the
+    /// signature files, so T1 pins it (Q163 (a)).
     /// </summary>
     public static class SignatureAutoChoice
     {
@@ -88,9 +93,31 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether the signature in the draft can go without taking a person's own words with it. Word takes text typed
+        /// right in front of the signature into the signature's region, so the region can hold a whole paragraph of the
+        /// mail, typed before the pane was used or between two edits, and replacing it deletes that paragraph. So its
+        /// words must be a signature's and nothing else: those this pane put in and nobody touched since
+        /// (<paramref name="namePut"/>, <paramref name="regionBefore"/>), or exactly those of a candidate's file. Any
+        /// other word leaves the draft alone: typed before, in or after the signature, a line of it changed or taken
+        /// out by hand, or a signature whose file has changed since, which reads just like that. A region without words
+        /// is no signature, or pictures alone.
+        /// </summary>
+        public static bool MayBeReplaced(
+            string? regionNow, string? regionBefore, string? namePut, IReadOnlyList<SignatureInfo> candidates)
+        {
+            if (ChangedByPerson(regionNow, regionBefore))
+            {
+                return false;
+            }
+
+            string words = Words(regionNow);
+            return words.Length == 0 || (namePut != null && regionBefore != null) || WithWords(words, candidates).Any();
+        }
+
+        /// <summary>
         /// Whether the AI's choice goes into the draft, asked once the AI has answered (Q248): yes, whoever put the
         /// signature that is there - Outlook, as the account's default, an agent, or a person before the pane was used -
-        /// unless a person changed it since <paramref name="regionBefore"/>, or it is the AI's choice already. That is
+        /// unless it may hold a person's own words (<see cref="MayBeReplaced"/>), or it is the AI's choice already. That is
         /// the signature this pane put in, <paramref name="namePut"/>, or one whose words are those of the chosen
         /// signature's file and of no other candidate's: the letters and digits in order, since Word lays out spacing,
         /// punctuation and pictures its own way. Put in over itself, a signature would gain nothing and add steps to
@@ -106,16 +133,13 @@ namespace OutlookAI.Core.AddIn
                 throw new ArgumentNullException(nameof(chosen));
             }
 
-            if (ChangedByPerson(regionNow, regionBefore) || string.Equals(chosen.Name, namePut, StringComparison.OrdinalIgnoreCase))
+            if (!MayBeReplaced(regionNow, regionBefore, namePut, candidates)
+                || string.Equals(chosen.Name, namePut, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
 
-            string words = Words(regionNow);
-            List<SignatureInfo> readAs = (candidates ?? Array.Empty<SignatureInfo>())
-                .Where(c => words.Length > 0 && string.Equals(Words(SignatureCatalog.TryReadPlainText(c.PreferredFilePath)), words, StringComparison.Ordinal))
-                .Take(2)
-                .ToList();
+            List<SignatureInfo> readAs = WithWords(Words(regionNow), candidates).Take(2).ToList();
             return !(readAs.Count == 1 && string.Equals(readAs[0].Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -184,6 +208,19 @@ namespace OutlookAI.Core.AddIn
 
         private static string Normalize(string? regionText) => (regionText ?? string.Empty).Trim();
 
-        private static string Words(string? text) => new string((text ?? string.Empty).Where(char.IsLetterOrDigit).ToArray());
+        /// <summary>
+        /// The candidates one of whose files has exactly these words: the file that goes into a mail, or the .txt, which
+        /// Outlook puts in a plain-text mail and which spells a link's address out. None for no words.
+        /// </summary>
+        private static IEnumerable<SignatureInfo> WithWords(string words, IReadOnlyList<SignatureInfo>? candidates) =>
+            (candidates ?? Array.Empty<SignatureInfo>()).Where(c => words.Length > 0
+                && new[] { c.PreferredFilePath, c.TextPath }.Any(f => string.Equals(WordsOfFile(f), words, StringComparison.Ordinal)));
+
+        /// <summary>A file's words, with the accents its HTML may spell as names (<c>&amp;eacute;</c>), which the catalog's reading leaves.</summary>
+        private static string WordsOfFile(string? path) => Words(WebUtility.HtmlDecode(SignatureCatalog.TryReadPlainText(path) ?? string.Empty));
+
+        /// <summary>The letters and digits in order, and an emoji, which is two characters that are neither.</summary>
+        private static string Words(string? text) =>
+            new string((text ?? string.Empty).Where(c => char.IsLetterOrDigit(c) || char.IsSurrogate(c)).ToArray());
     }
 }

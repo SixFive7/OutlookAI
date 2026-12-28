@@ -92,10 +92,10 @@ public sealed class PrivateRuntimeTests : IDisposable
     [Fact]
     public void ThePinnedPackageIsMicrosoftsRuntimeZip()
     {
-        Assert.Equal("11.0.0", ServerDotnetRuntime.Version);
-        Assert.Equal("dotnet-runtime-11.0.0-win-x64.zip", PrivateRuntime.PackageFileName);
-        Assert.Equal("https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-win-x64.zip", PrivateRuntime.PinnedUrl);
-        Assert.Equal(39856058, PrivateRuntime.PinnedLength);
+        Assert.Equal("11.0.1", ServerDotnetRuntime.Version);
+        Assert.Equal("dotnet-runtime-11.0.1-win-x64.zip", PrivateRuntime.PackageFileName);
+        Assert.Equal("https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-win-x64.zip", PrivateRuntime.PinnedUrl);
+        Assert.Equal(39988260, PrivateRuntime.PinnedLength);
         Assert.Matches("^[0-9a-f]{128}$", PrivateRuntime.PinnedSha512);
         Assert.Equal(PrivateRuntime.PinnedUrl, PrivateRuntime.Package.Pinned.Url.AbsoluteUri);
         Assert.Equal(PrivateRuntime.PinnedLength, PrivateRuntime.Package.Pinned.Length);
