@@ -370,17 +370,20 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree.
 
-- 📝 **Windows' own HTML reader glues words together, and Windows Search says little about itself.**
-  Measured for question 260, the search that answers correctly or refuses: the reader Windows indexes
-  HTML with hands over the first word of a link, a word after an image and lines without white space
-  as joined to what stands before them, so no index of such a mail finds those words. Windows Search
-  names an address as being indexed while it is idle, does not say whether one mail is indexed, and
-  lets no ordinary program restart it. The findings, and what is not measured yet, are in
-  `Docs/research/q260-search-truth/`. `T2/LiveSearchTruthMeasurementTests` measures the rest on the
-  indexed test guest - Outlook's search box against the index, the index stopped, ended, half built
-  and emptied, and entries of mails that are gone - and `Invoke-LiveTierOnGuest.ps1` serves its
-  requests to Windows Search with `-SearchServiceRequests`. No test guest had run it when this was
-  written.
+- 📝 **What the new search rests on is measured: glued words, Outlook's own query, the index's lag.**
+  Measured on the indexed test guest for question 260, the search that answers correctly or refuses;
+  the findings and every reading are in `Docs/research/q260-search-truth/`.
+  Windows' own HTML reader hands over the first word of a link, and lines without white space between
+  them, joined to what stands before: 22 of 42 test mails lost a word that way, Outlook's own box
+  missed the same ones, and no rebuild brings them back. The query OutlookAI sends today missed mail
+  that Outlook's box shows in 17 of 27 searches. Outlook asks for each word as the beginning of a word,
+  in 24 properties, and cuts a file name or an e-mail address at its marks; the clause that does the
+  same gave the box's list in 38 of 42 searches and takes about as long. A new, moved or deleted mail
+  took 1 to 17 seconds to reach the index, and for nearly all of that time Windows Search said it had
+  nothing to do, so its word alone proves nothing. The index's mails a folder can be counted in a tenth
+  of a second, but not through .NET's own `System.Data.OleDb`, which cannot read that answer.
+  `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
+  serves their requests to Windows Search with `-SearchServiceRequests`.
 
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
