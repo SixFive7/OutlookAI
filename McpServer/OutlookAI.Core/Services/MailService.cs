@@ -2061,94 +2061,48 @@ namespace OutlookAI.Core.Services
                     bodiesCapped++;
                 }
 
-                if (!FreshMerge.MatchesWords(item, words, request.SearchIn))
+                // The one case a body cut can have cost a result: this item was cut AND did not match. Whether the term
+                // really sat past the cut is exactly what the un-carried remainder would have answered, so this counts
+                // candidates and the advice says "may be".
+                if (bodyCut && termsReachTheBody && !FreshMerge.MatchesWords(item, words, request.SearchIn))
                 {
-                    // The one case a body cut can have cost a result: this item was cut AND
-                    // did not match. Whether the term really sat past the cut is exactly what
-                    // the un-carried remainder would have answered, so this counts candidates
-                    // and the advice says "may be".
-                    if (bodyCut && termsReachTheBody)
-                    {
-                        bodiesCappedUnmatched++;
-                        check.Doubtful.Add(item);
-                    }
-
-                    continue;
+                    bodiesCappedUnmatched++;
                 }
 
-                if (!FreshMerge.MatchesSender(item, sender) || !FreshMerge.MatchesRecipient(item, recipient))
-                {
-                    // Of a mail in the Outbox the names of the people are known, and their addresses are not.
-                    if (item.FolderKind == OutlookComSession.WholeSweptFolderKind && (HoldsAnAddress(request.From) || HoldsAnAddress(request.To)))
-                    {
-                        check.Doubtful.Add(item);
-                    }
-
-                    continue;
-                }
-
-                // Gap I1. Four filters below need a property the COM snapshot may not
-                // carry, and each of them used to drop such an item SILENTLY. The drop
-                // itself stays - a filter the caller asked for has to be honoured, and
-                // admitting an item that cannot be shown to match would corrupt the answer
-                // the other way round - but it is now counted, and the filter that could not
-                // be evaluated is named, so the caller can re-run without it. See
-                // FreshMerge.GapFilterUnreadable for the decision in full.
+                // First what is certain: a mail that one thing asked for rules out is no hit, whatever could not be read of it.
                 DateTime? receivedUtc = ToUtc(item.ReceivedTime);
-                bool dateFilterRequested = request.BeforeUtc.HasValue || request.AfterUtc.HasValue;
-                if (dateFilterRequested && receivedUtc == null)
+                if (!FreshMerge.MayMatch(item, words, request.SearchIn, sender, recipient)
+                    || (request.BeforeUtc.HasValue && receivedUtc >= request.BeforeUtc.Value)
+                    || (request.AfterUtc.HasValue && receivedUtc < request.AfterUtc.Value)
+                    || (request.UnreadOnly == true && item.IsRead == true)
+                    || (request.HasAttachments.HasValue && item.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments))
                 {
-                    // Deliberately BEFORE the comparisons: an item with no usable timestamp
-                    // fails both of them, and the reason is the missing value, not the
-                    // bound. Which of `before`/`after` is named follows what was asked.
-                    if (request.BeforeUtc.HasValue)
-                    {
-                        NoteUnevaluatedFilter(unevaluatedFilters, "before");
-                    }
+                    continue;
+                }
 
-                    if (request.AfterUtc.HasValue)
-                    {
-                        NoteUnevaluatedFilter(unevaluatedFilters, "after");
-                    }
-
+                // Gap I1. Four filters need a property the COM snapshot may not carry, and each of them used to drop such an
+                // item SILENTLY. A filter the caller asked for has to be honoured, so the item is no hit, but it is counted,
+                // and the filter that could not be evaluated is named. See FreshMerge.GapFilterUnreadable for the decision
+                // in full.
+                List<string> unreadable = new (string Name, bool Unread)[]
+                {
+                    ("before", request.BeforeUtc.HasValue && receivedUtc == null),
+                    ("after", request.AfterUtc.HasValue && receivedUtc == null),
+                    ("unread_only", request.UnreadOnly == true && item.IsRead == null),
+                    ("has_attachments", request.HasAttachments.HasValue && item.HasAttachments == null),
+                }.Where(filter => filter.Unread).Select(filter => filter.Name).ToList();
+                if (unreadable.Count > 0)
+                {
+                    unevaluatedFilters.UnionWith(unreadable);
                     info.ItemsFilterUnreadable++;
+                }
+
+                if (unreadable.Count > 0
+                    || !FreshMerge.MatchesWords(item, words, request.SearchIn)
+                    || !FreshMerge.MatchesSender(item, sender)
+                    || !FreshMerge.MatchesRecipient(item, recipient))
+                {
                     check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.BeforeUtc.HasValue && receivedUtc!.Value >= request.BeforeUtc.Value)
-                {
-                    continue;
-                }
-
-                if (request.AfterUtc.HasValue && receivedUtc!.Value < request.AfterUtc.Value)
-                {
-                    continue;
-                }
-
-                if (request.UnreadOnly == true && item.IsRead == null)
-                {
-                    NoteUnevaluatedFilter(unevaluatedFilters, "unread_only");
-                    info.ItemsFilterUnreadable++;
-                    check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.UnreadOnly == true && item.IsRead != false)
-                {
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments == null)
-                {
-                    NoteUnevaluatedFilter(unevaluatedFilters, "has_attachments");
-                    info.ItemsFilterUnreadable++;
-                    check.Doubtful.Add(item);
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments.Value)
-                {
                     continue;
                 }
 
@@ -2174,11 +2128,6 @@ namespace OutlookAI.Core.Services
                 : (bool?)null;
 
             return check;
-        }
-
-        private static bool HoldsAnAddress(string? asked)
-        {
-            return asked != null && asked.IndexOf('@') >= 0;
         }
 
         /// <summary>
@@ -2277,11 +2226,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static readonly IReadOnlyList<string> SweepFilterNames =
             new[] { "unread_only", "has_attachments", "before", "after" };
-
-        private static void NoteUnevaluatedFilter(HashSet<string> names, string filter)
-        {
-            names.Add(filter);
-        }
 
         /// <summary>
         /// The unevaluated-filter names in <see cref="SweepFilterNames"/> order, or null when

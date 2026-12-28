@@ -35,8 +35,12 @@ internal sealed class SearchWorld
     private readonly List<Mailbox> _onlyInTheIndex = new();
     private int _ids;
 
-    /// <summary>One mail. <see cref="Cut"/>: the check of new mail gets only a part of its text.</summary>
-    internal sealed record Mail(string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments);
+    /// <summary>
+    /// One mail. <see cref="Cut"/>: the check of new mail gets only a part of its text. <see cref="Fields"/>: what it gets of the
+    /// people, the categories and the names of attachments; null when it has all of it and that says nothing.
+    /// </summary>
+    internal sealed record Mail(
+        string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments, ComSearchFields? Fields = null);
 
     /// <summary>The text of an attachment, which only the index has.</summary>
     internal sealed record AttachmentText(Mail Of, string FileName, string? Kind);
@@ -252,9 +256,10 @@ internal sealed class SearchWorld
 
     /// <summary>A mail in Outlook and not in the index.</summary>
     internal Mail Put(
-        Folder folder, string subject, DateTime? receivedUtc = null, string? body = "text", bool cut = false, bool attachments = false, long size = 1000)
+        Folder folder, string subject, DateTime? receivedUtc = null, string? body = "text", bool cut = false, bool attachments = false, long size = 1000,
+        ComSearchFields? fields = null)
     {
-        Mail mail = new(NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut, attachments);
+        Mail mail = new(NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut, attachments, fields);
         folder.InOutlook.Add(mail);
         return mail;
     }
@@ -444,7 +449,8 @@ internal sealed class SearchWorld
             read.AddRange(found.Select(m => new ComMailBrief(
                 m.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, KindOf(folder), m.Subject, "Bob", "bob@example.com",
                 DateTime.SpecifyKind(m.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, m.HasAttachments, m.Size, m.Body, "IPM.Note",
-                bodyTruncated: m.Cut ? true : null, folder.EntryId, folder.Path)));
+                bodyTruncated: m.Cut ? true : null, folder.EntryId, folder.Path,
+                m.Fields ?? new ComSearchFields(null, null, null, null, null, recipientsComplete: true, attachmentsComplete: true, othersComplete: true))));
         }
 
         return new ComSweepResult(

@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string WholeSweptFolderKind = "outbox";
 
-        /// <summary>The Outbox's columns, in the order <see cref="WaitingMailOf"/> reads them; <see cref="WaitingMailText"/> comes after them where Outlook gives it.</summary>
+        /// <summary>The Outbox's columns, in the order <see cref="WaitingMailOf"/> reads them; those of <see cref="WaitingMailTexts"/> come after them.</summary>
         private static readonly string[] WaitingMailColumns =
         {
             "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn,
@@ -25,7 +25,12 @@ namespace OutlookAI.Core.Com
             "http://schemas.microsoft.com/mapi/proptag/0x0E03001F", // PR_DISPLAY_CC_W
             "http://schemas.microsoft.com/mapi/proptag/0x0E02001F", // PR_DISPLAY_BCC_W
             "http://schemas.microsoft.com/mapi/proptag/0x0E1B000B", // PR_HASATTACH
+            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME_W: From, where somebody sends on another's behalf
+            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
         };
+
+        /// <summary>The texts that come after the fixed columns, each where Outlook gives it: a mail counts as not wholly read without one.</summary>
+        internal static readonly IReadOnlyList<string> WaitingMailTexts = new[] { WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty };
 
         private const string WaitingMailText = "Body";
 
@@ -46,12 +51,12 @@ namespace OutlookAI.Core.Com
                 table = ((dynamic)outbox).GetTable();
                 dynamic t = table!;
                 SetTableColumns(table!, WaitingMailColumns);
-                bool withText = TryAddTableColumn(table!, WaitingMailText);
+                List<string> texts = WaitingMailTexts.Where(name => TryAddTableColumn(table!, name)).ToList();
                 int taken = 0;
                 while (!(bool)t.EndOfTable && taken < cap)
                 {
                     Array page = ReadTableRows(t, Math.Min(cap - taken, TableRowsPerCall));
-                    foreach (ComMailBrief? mail in WaitingMailOf(page, withText, storeName, storeId, folderName, folderEntryId, folderPath))
+                    foreach (ComMailBrief? mail in WaitingMailOf(page, texts, storeName, storeId, folderName, folderEntryId, folderPath))
                     {
                         taken++;
                         if (mail == null)
@@ -78,12 +83,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A page of the Outbox's table as mails, null for a row without an id. A mail with an attachment counts as cut as
-        /// well, because the names of its attachments are not in the table. Its time is its last change, as it was not sent
+        /// A page of the Outbox's table as mails, null for a row without an id. The names of a mail's attachments are not in
+        /// the table, and neither are the addresses of the people it goes to. Its time is its last change, as it was not sent
         /// yet. Pure; internal so T1 can hand it a page.
         /// </summary>
+        /// <param name="page">The rows, by the fixed columns and then <paramref name="texts"/>.</param>
+        /// <param name="texts">Which of <see cref="WaitingMailTexts"/> Outlook gave a column for, in that order.</param>
         internal static List<ComMailBrief?> WaitingMailOf(
-            Array page, bool withText, string storeName, string storeId, string? folderName, string? folderEntryId, string? folderPath)
+            Array page, List<string> texts, string storeName, string storeId, string? folderName, string? folderEntryId, string? folderPath)
         {
             List<ComMailBrief?> mails = new List<ComMailBrief?>(page.GetLength(0));
             int first = page.GetLowerBound(1);
@@ -97,15 +104,31 @@ namespace OutlookAI.Core.Com
                     continue;
                 }
 
-                DateTime? changedUtc = ComDateValue.FromTableValue(At(4));
-                string? text = withText ? At(WaitingMailColumns.Length) as string : null;
+                // The table cuts a long text off without a word, so one of that length is not read whole.
+                bool ReadWhole(int column, List<string> into)
+                {
+                    if (column < 0 || !TryReadTexts(At(column), out IReadOnlyList<string> found))
+                    {
+                        return false;
+                    }
+
+                    into.AddRange(found);
+                    return found.All(text => text.Length < TableTextLimit);
+                }
+
+                int ColumnOf(string name) => texts.IndexOf(name) is int place && place >= 0 ? WaitingMailColumns.Length + place : -1;
+                List<string> shownRecipients = new List<string>();
+                List<string> senderNames = new List<string>();
+                List<string> senderAddresses = new List<string>();
+                List<string> others = new List<string>();
+                bool recipientsRead = ReadWhole(7, shownRecipients) & ReadWhole(8, shownRecipients) & ReadWhole(9, shownRecipients);
+                bool othersRead = ReadWhole(1, new List<string>()) & ReadWhole(5, senderNames) & ReadWhole(11, senderNames)
+                    & ReadWhole(6, senderAddresses) & ReadWhole(12, senderAddresses)
+                    & ReadWhole(ColumnOf(CategoriesProperty), others) & ReadWhole(ColumnOf(PlaceProperty), others) & ReadWhole(ColumnOf(ToDoTitleProperty), others);
+                int bodyColumn = ColumnOf(WaitingMailText);
+                string? body = bodyColumn < 0 ? null : At(bodyColumn) as string;
                 bool? hasAttachments = At(10) as bool?;
-                List<string> recipients = new[] { At(7), At(8), At(9) }
-                    .OfType<string>()
-                    .SelectMany(names => names.Split(';'))
-                    .Select(name => name.Trim())
-                    .Where(name => name.Length > 0)
-                    .ToList();
+                List<string> recipients = shownRecipients.SelectMany(ShownNames).ToList();
                 mails.Add(new ComMailBrief(
                     entryId,
                     storeName,
@@ -115,17 +138,19 @@ namespace OutlookAI.Core.Com
                     At(1) as string,
                     At(5) as string,
                     At(6) as string,
-                    // An opened item gives its times by the clock on the wall, and so does every other mail of a sweep.
-                    changedUtc.HasValue ? DateTime.SpecifyKind(changedUtc.Value.ToLocalTime(), DateTimeKind.Unspecified) : (DateTime?)null,
+                    WallClock(ComDateValue.FromTableValue(At(4))),
                     isRead: true,
                     hasAttachments,
                     At(3) is int size ? size : (long?)null,
-                    text,
+                    body,
                     At(2) as string,
-                    bodyTruncated: text == null || text.Length >= TableTextLimit || hasAttachments != false ? true : (bool?)null,
+                    bodyTruncated: body == null || body.Length >= TableTextLimit ? true : (bool?)null,
                     folderEntryId,
                     folderPath,
-                    new ComSearchFields(null, null, recipients, recipients.Where(r => r.IndexOf('@') >= 0).ToList(), null)));
+                    new ComSearchFields(
+                        senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
+                        recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
+                        recipientsRead, attachmentsComplete: hasAttachments == false, othersRead)));
             }
 
             return mails;

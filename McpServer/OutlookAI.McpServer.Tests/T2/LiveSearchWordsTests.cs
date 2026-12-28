@@ -29,7 +29,11 @@ public sealed class LiveSearchWordsTests
 
     private const string Body =
         "The robinwood club wrote to jane.walnut@example.com about a zebra-finch, code part_number, the caf\u00E9taria of Mr O'Brien, "
-        + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40.";
+        + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40. "
+        + "\u26A0\uFE0F Gannet down in the Seestra\u00DFe, as annually reported, for 7.25 a piece.";
+
+    // What the test gives the mail after it arrived; a self-mail has none of it.
+    private const string Category = "heliotrope", ToDoTitle = "snowgoose errand", FromName = "Marigold Office";
 
     private static readonly (string Query, bool Found)[] Table =
     {
@@ -55,7 +59,14 @@ public sealed class LiveSearchWordsTests
 
         // Numbers and dates.
         ("1.234,56", true), ("28-12-2026", true), ("\"28-12-2026\"", true), ("12:30", true), ("v1.2.3", true), ("10.20.30.40", true),
-        ("1.234,57", false), ("29-12-2026", false),
+        ("1.234,57", false), ("29-12-2026", false), ("7.25", true),
+
+        // An emoji is no word, a sharp s is two, a star opens every word of a phrase, and curly quotes are quotes.
+        ("\u26A0\uFE0F gannet", true), ("seestrasse", true), ("Seestra\u00DFe", true), ("OBrien", true),
+        ("\"annual rep*\"", true), ("\u201Crobinwood club\u201D", true), ("\u201Cclub robinwood\u201D", false),
+
+        // What it is filed under, and the title of its flag.
+        (Category, true), ("heliotr", true), ("snowgoose", true), ("\"snowgoose errand\"", true),
     };
 
     private readonly LiveMoveArchiveFixture _fixture;
@@ -89,6 +100,8 @@ public sealed class LiveSearchWordsTests
         {
             DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, Body, attachment);
             entryId = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc).EntryId;
+            bool hasAnotherFrom = LiveOutlookTestMailer.LabelTaggedMail(Hub, entryId, Marker, Category, ToDoTitle, FromName);
+            _output.WriteLine($"a From other than its Sender: {(hasAnotherFrom ? "taken" : "Outlook does not let it be written")}");
 
             // As the sweep reads it, through the product: what arrived is found by its file name at once.
             Service.ClearSweepCache();
@@ -99,6 +112,7 @@ public sealed class LiveSearchWordsTests
             ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
                 sentUtc.AddMinutes(-2), perFolderCap: 100, includeBodies: true, onlyStoreDisplayName: Hub);
             ComMailBrief item = sweep.Items.First(mail => mail.Subject == subject && mail.FolderKind == "inbox");
+            AssertItsFieldsWereRead(item, hasAnotherFrom);
             WaitForTheIndex(subject);
 
             foreach ((string query, bool expected) in Table)
@@ -118,6 +132,16 @@ public sealed class LiveSearchWordsTests
             (int byContent, int contentRows) = InTheIndex("kingfisher", subject);
             _output.WriteLine($"a word inside the attachment: {byContent} mail(s) + {contentRows} attachment(s)");
             Assert.True(contentRows > 0, "the index did not find the attachment by a word inside it");
+
+            // Outlook's body: looks there too, and so does a search of the text alone.
+            (int inBody, int inBodyRows) = InTheIndex("kingfisher", subject, SearchIn.BodyOnly);
+            _output.WriteLine($"the same with search_in=body: {inBody} mail(s) + {inBodyRows} attachment(s)");
+            Assert.True(inBodyRows > 0, "a search of the text alone did not look inside the attachment");
+
+            if (hasAnotherFrom)
+            {
+                Filter(item, subject, "marigold", true, problems, from: true);
+            }
 
             foreach ((string text, bool expected) in new[] { (Hub, true), (Hub[..4], true), ("jane.walnut@example.com", false) })
             {
@@ -141,15 +165,41 @@ public sealed class LiveSearchWordsTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    /// <summary>
+    /// What the check of new mail reads beside the subject and the text. Until it was asserted here nothing had shown that
+    /// Outlook answers the call at all: an answer it refuses left every field empty, and the mail was then no match.
+    /// </summary>
+    private void AssertItsFieldsWereRead(ComMailBrief item, bool hasAnotherFrom)
+    {
+        ComSearchFields read = item.SearchFields ?? throw new InvalidOperationException("the sweep read the mail without the fields a search looks in");
+        _output.WriteLine(
+            $"read of the new mail: {read.SenderNames.Count} sender name(s), {read.SenderAddresses.Count} address(es), {read.RecipientNames.Count} recipient(s), "
+            + $"{read.RecipientAddresses.Count} address(es), {read.Others.Count} other text(s); complete: recipients={read.RecipientsComplete} "
+            + $"attachments={read.AttachmentsComplete} others={read.OthersComplete}");
+        Assert.NotEmpty(read.SenderNames);
+        Assert.Contains(read.SenderAddresses, address => string.Equals(address, Hub, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(read.RecipientNames);
+        Assert.Contains(read.RecipientAddresses, address => string.Equals(address, Hub, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("quarterplan.txt", read.Others);
+        Assert.Contains(Category, read.Others);
+        Assert.Contains(ToDoTitle, read.Others);
+        Assert.Equal((true, true, true), (read.RecipientsComplete, read.AttachmentsComplete, read.OthersComplete));
+        if (hasAnotherFrom)
+        {
+            Assert.Contains(FromName, read.SenderNames);
+        }
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void ManyWords_AreStillOneStatementTheIndexTakes()
+    public void AsManyWordsAsWeLetThrough_TheIndexTakes()
     {
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string largest = LiveLatencyTarget.Measure(_fixture.Settings).Largest;
         string scope = LiveIndexScopes.Require(index, largest).StorePrefix;
         int most = 0;
+        List<string> refusedByTheIndex = new();
         foreach (int count in new[] { 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 })
         {
             string words = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture)));
@@ -167,16 +217,22 @@ public sealed class LiveSearchWordsTests
                     result = index.Search(query).Hits.Count + " hit(s)";
                     most = label == "query" ? count : most;
                 }
+                catch (ArgumentException)
+                {
+                    result = "refused by OutlookAI, which counts the words before it asks";
+                }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     result = ex.GetType().Name + " " + ex.Message;
+                    refusedByTheIndex.Add($"{count} word(s) in {label}");
                 }
 
                 _output.WriteLine($"{count} word(s) in {label}: {result} in {clock.ElapsedMilliseconds} ms");
             }
         }
 
-        Assert.True(most >= 8, "the index refuses a query of " + most + " words");
+        Assert.True(refusedByTheIndex.Count == 0, "the index did not take: " + string.Join(", ", refusedByTheIndex));
+        Assert.True(most >= 32, "the longest query the index answered has " + most + " words");
     }
 
     [Fact]
@@ -186,20 +242,25 @@ public sealed class LiveSearchWordsTests
     {
         // The new-mail check runs with every search and reads names, addresses and attachment names of each mail
         // beside its body. Timed over far more mail than a search meets: everything the hub's four folders hold.
-        (int Items, long Ms) Sweep(bool everything)
+        (int Items, int NotWhole, long Ms) Sweep(bool everything)
         {
             Stopwatch clock = Stopwatch.StartNew();
             ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
                 new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), MailService.SweepPerFolderCap, includeBodies: everything, onlyStoreDisplayName: Hub);
-            return (sweep.Items.Count, clock.ElapsedMilliseconds);
+            int notWhole = sweep.Items.Count(mail => mail.SearchFields is { } fields
+                && !(fields.OthersComplete && fields.AttachmentsComplete && (fields.RecipientsComplete || fields.RecipientNames.Count > OutlookComSession.MostRecipientsRead)));
+            return (sweep.Items.Count, notWhole, clock.ElapsedMilliseconds);
         }
 
         Sweep(everything: true);
-        (int items, long bare) = Sweep(everything: false);
-        (int read, long whole) = Sweep(everything: true);
+        (int items, _, long bare) = Sweep(everything: false);
+        (int read, int notRead, long whole) = Sweep(everything: true);
         double perMail = (whole - bare) / (double)Math.Max(1, read);
         _output.WriteLine($"{read} mail(s): {bare} ms without body and fields, {whole} ms with them, {perMail:F1} ms a mail more");
         Assert.Equal(items, read);
+
+        // A mail that is not read whole holds up every search that does not find it, until the index has it.
+        Assert.True(notRead == 0, $"{notRead} of {read} mail(s) were not read whole");
         Assert.True(perMail < 50, $"the body and the fields of one mail take {perMail:F1} ms");
     }
 
@@ -219,13 +280,18 @@ public sealed class LiveSearchWordsTests
         }
     }
 
-    private (int Mails, int Attachments) InTheIndex(string query, string subject)
+    private (int Mails, int Attachments) InTheIndex(string query, string subject, SearchIn searchIn = SearchIn.Everywhere)
     {
-        IReadOnlyList<HitSummary> hits = Service.Search(Request(query, indexOnly: true)).Hits;
+        SearchRequest request = Request(query, indexOnly: true);
+        request.SearchIn = searchIn;
+        IReadOnlyList<HitSummary> hits = Service.Search(request).Hits;
         return (hits.Count(hit => !hit.IsAttachmentHit && hit.Subject == subject), hits.Count(hit => hit.IsAttachmentHit));
     }
 
-    /// <summary>Every query carries the run's marker, so only this mail can answer, and no other mail's text is logged.</summary>
+    /// <summary>
+    /// Every query carries the run's marker, which stands in the subject and in the attachment, so only this mail can answer, and
+    /// no other mail's text is logged.
+    /// </summary>
     private SearchRequest Request(string query, bool indexOnly) => new()
     {
         Query = Marker + " " + query,
@@ -243,7 +309,8 @@ public sealed class LiveSearchWordsTests
         {
             (int mails, _) = InTheIndex("robinwood", subject);
             (_, int attachments) = InTheIndex("kingfisher", subject);
-            if (mails > 0 && attachments > 0)
+            (int labelled, _) = InTheIndex(Category, subject);
+            if (mails > 0 && attachments > 0 && labelled > 0)
             {
                 _output.WriteLine($"the index holds the mail and its attachment after {waited.Elapsed.TotalSeconds:F0} s");
                 return;
@@ -251,7 +318,7 @@ public sealed class LiveSearchWordsTests
 
             Assert.True(
                 waited.Elapsed.TotalSeconds < IndexWaitSeconds,
-                $"after {IndexWaitSeconds} s the index holds {mails} mail(s) and {attachments} attachment(s) of this test");
+                $"after {IndexWaitSeconds} s the index holds {mails} mail(s), {labelled} of them with its category, and {attachments} attachment(s) of this test");
             Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
         }
     }

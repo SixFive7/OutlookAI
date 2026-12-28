@@ -951,54 +951,12 @@ public static class LiveOutlookTestMailer
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
-        RunSta<object?>(() =>
+        ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
-            dynamic? item = null;
-            try
-            {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for draft modification.");
-                item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
-
-                string? subject = null;
-                try
-                {
-                    subject = (string?)item.Subject;
-                }
-                catch (COMException)
-                {
-                }
-
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to modify: the item's subject does not carry both the test tag and this run's marker (S3).");
-                }
-
-                if ((bool)item.Sent)
-                {
-                    throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
-                }
-
-                item.Body = (string)item.Body + textToAppend;
-                item.Save();
-                return null;
-            }
-            finally
-            {
-                Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+            RefuseSentItem(item);
+            item.Body = (string)item.Body + textToAppend;
+            item.Save();
+            return true;
         });
     }
 
@@ -1024,7 +982,81 @@ public static class LiveOutlookTestMailer
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
-        RunSta<object?>(() =>
+        ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
+        {
+            RefuseSentItem(item);
+            item.HTMLBody = html;
+            item.Save();
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Gives one mail this run received what a self-mail does not have and a search looks in: a category, a flag with a title
+    /// of its own, and in From another name than its sender's, as a mail sent on somebody's behalf has. The same S3
+    /// double-match guard as <see cref="AppendToDraftBody"/>. Returns whether Outlook took the name; the rest has to succeed.
+    /// </summary>
+    public static bool LabelTaggedMail(
+        string storeDisplayName, string entryIdHex, string uniqueMarker, string category, string toDoTitle, string fromName)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(LabelTaggedMail));
+        if (string.IsNullOrWhiteSpace(entryIdHex))
+        {
+            throw new ArgumentException("EntryID required.", nameof(entryIdHex));
+        }
+
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+        }
+
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(LabelTaggedMail));
+        return ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
+        {
+            const string FromNameProperty = "http://schemas.microsoft.com/mapi/proptag/0x0042001F"; // PR_SENT_REPRESENTING_NAME
+            bool taken = false;
+            dynamic? accessor = null;
+            try
+            {
+                accessor = item.PropertyAccessor;
+                accessor.SetProperty(FromNameProperty, fromName);
+                item.Save();
+                taken = string.Equals((string?)accessor.GetProperty(FromNameProperty), fromName, StringComparison.Ordinal);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // Outlook need not let anybody write who a received mail is from.
+            }
+            finally
+            {
+                Release(accessor);
+            }
+
+            // Last, so that an index that holds the category holds the name as well.
+            item.Categories = category;
+            item.MarkAsTask(4); // olMarkNoDate
+            item.TaskSubject = toDoTitle;
+            item.Save();
+            return taken;
+        });
+    }
+
+    private static void RefuseSentItem(dynamic item)
+    {
+        if ((bool)item.Sent)
+        {
+            throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
+        }
+    }
+
+    /// <summary>
+    /// Opens one item by its EntryID and hands it to <paramref name="change"/>, but only when its subject carries BOTH the tag
+    /// and <paramref name="uniqueMarker"/> (S3 double-match: only artifacts of this run are ever touched). The caller asserts the
+    /// write guard, checks the marker and records the item before it comes here.
+    /// </summary>
+    private static T ChangeTaggedItem<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<dynamic, T> change)
+    {
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -1036,7 +1068,7 @@ public static class LiveOutlookTestMailer
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
                 store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for draft modification.");
+                    ?? throw new InvalidOperationException("Store not found for the change of an item.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
 
                 string? subject = null;
@@ -1055,14 +1087,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to modify: the item's subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                if ((bool)item.Sent)
-                {
-                    throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
-                }
-
-                item.HTMLBody = html;
-                item.Save();
-                return null;
+                return (T)change(item);
             }
             finally
             {

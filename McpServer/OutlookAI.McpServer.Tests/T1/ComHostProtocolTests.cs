@@ -487,7 +487,8 @@ public sealed class ComHostProtocolTests
             null,
             null,
             searchFields: new ComSearchFields(
-                new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" }));
+                new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" },
+                recipientsComplete: true, attachmentsComplete: false, othersComplete: true));
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComSearchFields? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json)!.SearchFields;
@@ -498,6 +499,7 @@ public sealed class ComHostProtocolTests
         Assert.Equal(new[] { "Dave Smith" }, read.RecipientNames);
         Assert.Equal(new[] { "dave@example.com" }, read.RecipientAddresses);
         Assert.Equal(new[] { "report.pdf", "Travel" }, read.Others);
+        Assert.Equal((true, false, true), (read.RecipientsComplete, read.AttachmentsComplete, read.OthersComplete));
     }
 
     [Fact]

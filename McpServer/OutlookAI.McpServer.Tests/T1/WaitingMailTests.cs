@@ -18,9 +18,12 @@ public sealed class WaitingMailTests
 
     /// <summary>
     /// A page as Outlook's table gives it, in the order the columns are asked for: id, subject, class, size, last change,
-    /// sender's name and address, To, Cc, Bcc, attachments, and the beginning of the text.
+    /// Sender's name and address, To, Cc, Bcc, attachments, From's name and address, and then the texts Outlook gave a column
+    /// for: the beginning of the text, the categories, the place and the to-do title.
     /// </summary>
-    private static List<ComMailBrief?> Page(bool withText, params object?[][] rows)
+    private static List<ComMailBrief?> Page(params object?[][] rows) => PageWith(OutlookComSession.WaitingMailTexts, rows);
+
+    private static List<ComMailBrief?> PageWith(IEnumerable<string> texts, params object?[][] rows)
     {
         // Outlook's arrays do not have to start at 0.
         Array page = Array.CreateInstance(typeof(object), new[] { rows.Length, rows[0].Length }, new[] { 1, 1 });
@@ -32,18 +35,27 @@ public sealed class WaitingMailTests
             }
         }
 
-        return OutlookComSession.WaitingMailOf(page, withText, Store, "AA10", "Outbox", Outbox, "Outbox");
+        return OutlookComSession.WaitingMailOf(page, texts.ToList(), Store, "AA10", "Outbox", Outbox, "Outbox");
     }
 
-    private static object?[] Waiting(string? id, string? text = "See you tomorrow.", object? attachments = null) => new[]
+    private static object?[] Waiting(
+        string? id, string? text = "See you tomorrow.", object? attachments = null, string subject = "Offer", object? to = null, object? from = null,
+        object? categories = null) => new[]
     {
-        id, "Offer", "IPM.Note", 1234, Noon, "Alice", Store, "Bob; carol@example.com", "", "dave@example.com", attachments ?? false, text,
+        id, subject, "IPM.Note", 1234, Noon, "Alice", Store, to ?? "Bob; carol@example.com", "", "dave@example.com", attachments ?? false,
+        from ?? "Alice", Store, text, categories, null, null,
     };
+
+    private static (bool Recipients, bool Attachments, bool Others) Whole(ComMailBrief? mail) =>
+        (mail!.SearchFields!.RecipientsComplete, mail.SearchFields.AttachmentsComplete, mail.SearchFields.OthersComplete);
+
+    private static bool MayMatch(ComMailBrief? mail, string? query = null, string? from = null, string? to = null) => FreshMerge.MayMatch(
+        mail!, SearchWords.Parse(query, "query"), SearchIn.Everywhere, SearchWords.Parse(from, "from"), SearchWords.Parse(to, "to"));
 
     [Fact]
     public void AMailInTheOutbox_IsReadFromItsRow()
     {
-        ComMailBrief mail = Assert.Single(Page(true, Waiting("AB01")))!;
+        ComMailBrief mail = Assert.Single(Page(Waiting("AB01", from: "Office Desk", categories: new[] { "Travel", "Later" })))!;
         Assert.Equal(
             ("AB01", "Offer", "Alice", Store, "Outbox", "Outbox", 1234L),
             (mail.EntryId, mail.Subject, mail.SenderName, mail.SenderAddress, mail.FolderPath, mail.FolderName, mail.SizeBytes));
@@ -58,26 +70,60 @@ public sealed class WaitingMailTests
         Assert.True(To(mail, "dave@example.com"));
         Assert.False(To(mail, "erin@example.com"));
         Assert.True(FreshMerge.MatchesWords(mail, SearchWords.Parse("tomorrow", "query"), SearchIn.Everywhere));
+
+        // And whoever it is sent for, and what the user filed it under.
+        Assert.True(FreshMerge.MatchesSender(mail, SearchWords.Parse("desk", "from")));
+        Assert.True(FreshMerge.MatchesWords(mail, SearchWords.Parse("travel later", "query"), SearchIn.Everywhere));
+        Assert.Equal((true, true, true), Whole(mail));
     }
 
     [Fact]
     public void WhatARowDoesNotHoldWhole_CountsAsCut()
     {
         string cut = new('x', OutlookComSession.TableTextLimit);
-        List<ComMailBrief?> mails = Page(true, Waiting("AB01", cut), Waiting("AB02", attachments: true), Waiting("AB03", null), Waiting(null), Waiting("AB04", cut[1..]));
-        Assert.Equal(new bool?[] { true, true, true, null }, mails.OfType<ComMailBrief>().Select(m => m.BodyTruncated));
+        List<ComMailBrief?> mails = Page(Waiting("AB01", cut), Waiting("AB03", null), Waiting(null), Waiting("AB04", cut[1..]));
+        Assert.Equal(new bool?[] { true, true, null }, mails.OfType<ComMailBrief>().Select(m => m.BodyTruncated));
 
         // A row without an id cannot be a mail to find, and is counted as one that was not read.
-        Assert.Null(mails[3]);
+        Assert.Null(mails[2]);
 
-        // An Outlook that does not give the text: every mail's text is unknown.
-        Assert.True(Assert.Single(Page(false, Waiting("AB05")))!.BodyTruncated);
+        // An Outlook that does not give the text: every mail's text is unknown. Nor the categories: they are.
+        string[] noText = OutlookComSession.WaitingMailTexts.Skip(1).ToArray(), noCategories = OutlookComSession.WaitingMailTexts.Where((_, i) => i != 1).ToArray();
+        object?[] row = Waiting("AB05");
+        Assert.True(Assert.Single(PageWith(noText, row.Where((_, i) => i != 13).ToArray()))!.BodyTruncated);
+        Assert.Equal((true, true, false), Whole(Assert.Single(PageWith(noCategories, row.Where((_, i) => i != 14).ToArray()))));
+
+        // Each of these was cut, or is not in the table: a long subject, a long list of names, the names of attachments.
+        Assert.Equal((true, true, false), Whole(Assert.Single(Page(Waiting("AB06", subject: cut)))));
+        Assert.Equal((false, true, true), Whole(Assert.Single(Page(Waiting("AB07", to: cut)))));
+        Assert.Equal((true, false, true), Whole(Assert.Single(Page(Waiting("AB02", attachments: true)))));
+    }
+
+    /// <summary>
+    /// The names of the people are in the table and their addresses are not. So a search for an address, or for its domain, is
+    /// not told that the mail is no match; one for a name is.
+    /// </summary>
+    [Fact]
+    public void AMailInTheOutbox_IsInDoubt_OnlyWhereItsAddressesAreAskedFor()
+    {
+        ComMailBrief? mail = Assert.Single(Page(Waiting("AB01")));
+        Assert.True(MayMatch(mail, to: "erin@example.com"));
+        Assert.True(MayMatch(mail, to: "example.org"));
+        Assert.True(MayMatch(mail, query: "erin@example.com"));
+        Assert.False(MayMatch(mail, to: "Erin"));
+        Assert.False(MayMatch(mail, query: "invoice"));
+        Assert.False(MayMatch(mail, from: "erin@example.com")); // Whoever sends it is known by the address too.
+
+        // Everyone it goes to is known by an address.
+        ComMailBrief? known = Assert.Single(Page(Waiting("AB02", to: "carol@example.com")));
+        Assert.False(MayMatch(known, to: "erin@example.com"));
+        Assert.False(MayMatch(known, query: "erin@example.com"));
     }
 
     [Fact]
     public void AFolderReadWhole_CountsByWhatWasRead_AndNotAtItsLimit()
     {
-        ComMailBrief[] waiting = { Page(true, Waiting("AB01"))[0]!, Page(true, Waiting("AB02"))[0]! };
+        ComMailBrief[] waiting = { Page(Waiting("AB01"))[0]!, Page(Waiting("AB02"))[0]! };
         NewMailRead read = NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon.AddDays(5), 3, time => time);
         Assert.Equal(2, read.CountReadWhole(Outbox));
         Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));

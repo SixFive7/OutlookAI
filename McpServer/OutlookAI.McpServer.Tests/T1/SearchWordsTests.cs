@@ -586,6 +586,8 @@ public sealed class SearchWordsTests
             hasAttachments: others != null,
             sizeBytes: 1000,
             body: body,
-            searchFields: new ComSearchFields(null, null, new[] { recipient }, new[] { recipientAddress }, others));
+            searchFields: new ComSearchFields(
+                null, null, new[] { recipient }, new[] { recipientAddress }, others,
+                recipientsComplete: true, attachmentsComplete: true, othersComplete: true));
     }
 }

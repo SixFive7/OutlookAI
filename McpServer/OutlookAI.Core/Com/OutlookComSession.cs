@@ -2306,7 +2306,7 @@ namespace OutlookAI.Core.Com
         /// Wall-clock budget for a folder-scoped sweep's subtree walk, evaluated PER
         /// FOLDER: a folder that yields no rows never
         /// reaches an inner loop, so folder-level checking is the only thing that bounds
-        /// a wide low-yield subtree.
+        /// a wide low-yield subtree. And between two mails (<see cref="SweepTally.IsTimeUp"/>), for a folder with many.
         /// <para>
         /// 2 s is deliberately far above any healthy sweep and small, because this walk runs
         /// INLINE on every folder-scoped search. Measured: a folder walk costs
@@ -3081,7 +3081,8 @@ namespace OutlookAI.Core.Com
                 tally.BodyBudgetExhausted,
                 tally.SweepBudgetExpired,
                 tally.SortRefused,
-                storesUnopened);
+                storesUnopened,
+                tally.StoppedInTime);
         }
 
         /// <summary>
@@ -3233,6 +3234,32 @@ namespace OutlookAI.Core.Com
                 return true;
             }
 
+            /// <summary>The clock of a folder-scoped walk, which has less time than the whole sweep; null in a sweep of whole mailboxes.</summary>
+            internal Stopwatch? WalkClock { get; set; }
+
+            /// <summary>The folders whose reading stopped between two mails because the time was up, by entry id.</summary>
+            internal List<string> StoppedInTime { get; } = new List<string>();
+
+            /// <summary>
+            /// Whether the time is up, asked between two mails as well as between folders: every mail takes some tens of
+            /// milliseconds and one to many people half a second, so one folder can take many times what a walk may.
+            /// </summary>
+            internal bool IsTimeUp()
+            {
+                if (CheckSweepDeadline())
+                {
+                    return true;
+                }
+
+                if (WalkClock == null || DecideSweepWalk(0, 0, WalkClock.Elapsed) != SweepWalkVerdict.TimeBudget)
+                {
+                    return false;
+                }
+
+                TimeBudgetExceeded = true;
+                return true;
+            }
+
             internal int Failed { get; set; }
 
             /// <summary>Table rows no folder counter can account for (gap H1).</summary>
@@ -3338,6 +3365,7 @@ namespace OutlookAI.Core.Com
             {
                 _tally = tally;
                 _clock = Stopwatch.StartNew();
+                tally.WalkClock = _clock;
             }
 
             /// <summary>Folders REACHED so far - mail, non-mail and unreadable alike.</summary>
@@ -3405,6 +3433,9 @@ namespace OutlookAI.Core.Com
 
             /// <summary>The folder's table could not be read - no coverage at all.</summary>
             Failed = 2,
+
+            /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedInTime"/>).</summary>
+            OutOfTime = 3,
         }
 
         /// <summary>
@@ -7746,7 +7777,10 @@ namespace OutlookAI.Core.Com
                         {
                         }
 
-                        infos.Add(new ComAttachmentInfo(i, fileName, size));
+                        string? shownAs = string.IsNullOrEmpty(fileName) && TryReadString(() => (string?)a.DisplayName, out string? shown)
+                            ? shown ?? string.Empty
+                            : null;
+                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs));
                         if (fileName == null && size == null)
                         {
                             unread++;
@@ -9188,8 +9222,23 @@ namespace OutlookAI.Core.Com
                 }
 
                 int taken = 0;
+                int readBefore = results.Count;
                 while (!(bool)t.EndOfTable && taken < cap)
                 {
+                    if (taken > 0 && tally.IsTimeUp())
+                    {
+                        if (sortApplied && sweptFolderEntryId != null)
+                        {
+                            // Newest first, so what was read is whole from the oldest of it on, as at the cap.
+                            tally.StoppedInTime.Add(sweptFolderEntryId);
+                            return SweepOutcome.OutOfTime;
+                        }
+
+                        // Some mails of an unsorted table say nothing about which are missing: the folder was not read.
+                        results.RemoveRange(readBefore, results.Count - readBefore);
+                        return SweepOutcome.Failed;
+                    }
+
                     object? row = null;
                     object? member = null;
                     try
@@ -9290,7 +9339,7 @@ namespace OutlookAI.Core.Com
             // 200 x 4 x N worst case is ~60 s at eight reads before this one is counted. So
             // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
-            string? subject = TryGetString(() => (string?)item.Subject);
+            bool subjectRead = TryReadString(() => (string?)item.Subject, out string? subject);
             DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
@@ -9320,18 +9369,12 @@ namespace OutlookAI.Core.Com
 
             bool? hasAttachments = null;
             object? attachments = null;
-            List<string> attachmentNames = new List<string>();
             try
             {
                 attachments = item.Attachments;
-                int attachmentCount = (int)((dynamic)attachments!).Count;
-                hasAttachments = attachmentCount > 0;
-                if (includeBody)
-                {
-                    ReadAttachmentNames(attachments!, attachmentCount, attachmentNames);
-                }
+                hasAttachments = (int)((dynamic)attachments!).Count > 0;
             }
-            catch (COMException)
+            catch (Exception ex) when (IsComCallFailure(ex))
             {
             }
             finally
@@ -9396,8 +9439,15 @@ namespace OutlookAI.Core.Com
             ComSearchFields? searchFields = null;
             if (includeBody)
             {
-                searchFields = ReadSearchFields(itemObject, attachmentNames);
-                body = TryGetString(() => (string?)item.Body);
+                bool bodyRead = TryReadString(() => (string?)item.Body, out body);
+                bool attachmentsRead = true;
+                IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
+                    ? Array.Empty<ComAttachmentInfo>()
+                    : SnapshotAttachments(itemObject, out attachmentsRead);
+                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out DateTime? deliveredUtc);
+
+                // A bounce, a receipt and a task request have no ReceivedTime of their own.
+                received ??= WallClock(deliveredUtc);
                 if (bodyBudget != null)
                 {
                     body = bodyBudget.SpendOnBody(body, out bool cut);
@@ -9426,114 +9476,10 @@ namespace OutlookAI.Core.Com
                 searchFields);
         }
 
-        /// <summary>
-        /// The properties a search looks in that no other read of the sweep gives, asked in ONE call a mail: who the
-        /// mail is from and who sent it - the name, the address, and the SMTP address where an Exchange one stands in
-        /// the address - then the categories, a meeting's place and a flagged mail's to-do title.
-        /// </summary>
-        private static readonly string[] SearchFieldProperties =
+        /// <summary>A moment by the clock on the wall, as an opened item gives its times.</summary>
+        private static DateTime? WallClock(DateTime? utc)
         {
-            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME: From
-            "http://schemas.microsoft.com/mapi/proptag/0x0065001F", // PR_SENT_REPRESENTING_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME: Sender
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F", // PR_SENDER_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D01001F", // PR_SENDER_SMTP_ADDRESS
-            "urn:schemas-microsoft-com:office:office#Keywords",
-            "http://schemas.microsoft.com/mapi/id/{00062002-0000-0000-C000-000000000046}/8208001F", // PidLidLocation
-            "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85A4001F", // PidLidToDoTitle
-        };
-
-        /// <summary>How many of <see cref="SearchFieldProperties"/> are the sender's: names and addresses by turns of three.</summary>
-        private const int SearchFieldSenderProperties = 6;
-
-        private static ComSearchFields ReadSearchFields(object item, List<string> attachmentNames)
-        {
-            List<string> senderNames = new List<string>();
-            List<string> senderAddresses = new List<string>();
-            List<string> others = new List<string>(attachmentNames);
-            object? accessor = null;
-            try
-            {
-                accessor = ((dynamic)item).PropertyAccessor;
-                object?[] values = (object?[])((dynamic)accessor!).GetProperties(SearchFieldProperties);
-                for (int i = 0; i < values.Length; i++)
-                {
-                    // A property the mail does not have comes back as an error number, which is no text.
-                    foreach (string text in Texts(values[i]))
-                    {
-                        if (i >= SearchFieldSenderProperties)
-                        {
-                            others.Add(text);
-                        }
-                        else if (i % 3 == 0)
-                        {
-                            senderNames.Add(text);
-                        }
-                        else if (IsSmtpAddress(text))
-                        {
-                            senderAddresses.Add(text);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-            finally
-            {
-                Release(accessor);
-            }
-
-            List<string> recipientNames = new List<string>();
-            List<string> recipientAddresses = new List<string>();
-            foreach (ComRecipientInfo recipient in MailRecipients.Read(item))
-            {
-                recipientNames.AddRange(Texts(recipient.Name));
-                recipientAddresses.AddRange(Texts(recipient.Address).Where(IsSmtpAddress));
-            }
-
-            return new ComSearchFields(senderNames, senderAddresses, recipientNames, recipientAddresses, others);
-        }
-
-        /// <summary>The texts in a property's value: one string, or the strings of a property with several.</summary>
-        private static IEnumerable<string> Texts(object? value)
-        {
-            IEnumerable<object?> values = value as object?[] ?? new[] { value };
-            return values.OfType<string>().Where(text => text.Length > 0);
-        }
-
-        /// <summary>Whether an address is one a person knows; Exchange's own form (<c>/o=...</c>) is not, and nobody searches for it.</summary>
-        private static bool IsSmtpAddress(string address)
-        {
-            return address.IndexOf('@') >= 0;
-        }
-
-        private static void ReadAttachmentNames(object attachments, int count, List<string> names)
-        {
-            for (int i = 1; i <= count; i++)
-            {
-                object? attachment = null;
-                try
-                {
-                    attachment = ((dynamic)attachments)[i];
-                    dynamic a = (dynamic)attachment!;
-
-                    // An attached mail has no file name, only the name it is shown by.
-                    string? name = TryGetNonEmptyString(() => (string?)a.FileName) ?? TryGetNonEmptyString(() => (string?)a.DisplayName);
-                    if (name != null)
-                    {
-                        names.Add(name);
-                    }
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(attachment);
-                }
-            }
+            return utc.HasValue ? DateTime.SpecifyKind(utc.Value.ToLocalTime(), DateTimeKind.Unspecified) : (DateTime?)null;
         }
 
         private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)

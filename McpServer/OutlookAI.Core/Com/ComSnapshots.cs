@@ -8,8 +8,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComAttachmentInfo
     {
         /// <summary>Creates an attachment snapshot.</summary>
-        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes)
+        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes, string? displayName = null)
         {
+            DisplayName = displayName;
             Index = index;
             FileName = fileName;
             SizeBytes = sizeBytes;
@@ -23,6 +24,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Size in bytes as reported by Outlook.</summary>
         public long? SizeBytes { get; }
+
+        /// <summary>
+        /// The name it is shown by, asked for only where it has no file name, as an attached mail has none: empty when it
+        /// has no such name either, null when it was not asked for or did not read.
+        /// </summary>
+        public string? DisplayName { get; }
     }
 
     /// <summary>
@@ -728,18 +735,25 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// The texts of a mail that a search looks in besides its subject and body, one string per value, as far as
     /// Outlook gives them: the properties of <see cref="OutlookAI.Core.IndexSearch.WsSqlBuilder.SearchedColumns"/> without
-    /// the text inside attachments, which only the index has (COM-free data).
+    /// the text inside attachments, which only the index has (COM-free data). What Outlook did not give is said beside them,
+    /// for a word that may stand there is not a word that is missing.
     /// </summary>
     public sealed class ComSearchFields
     {
-        /// <summary>Creates the snapshot.</summary>
+        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the three has a default.</summary>
         public ComSearchFields(
             IReadOnlyList<string>? senderNames,
             IReadOnlyList<string>? senderAddresses,
             IReadOnlyList<string>? recipientNames,
             IReadOnlyList<string>? recipientAddresses,
-            IReadOnlyList<string>? others)
+            IReadOnlyList<string>? others,
+            bool recipientsComplete,
+            bool attachmentsComplete,
+            bool othersComplete)
         {
+            RecipientsComplete = recipientsComplete;
+            AttachmentsComplete = attachmentsComplete;
+            OthersComplete = othersComplete;
             SenderNames = senderNames ?? Array.Empty<string>();
             SenderAddresses = senderAddresses ?? Array.Empty<string>();
             RecipientNames = recipientNames ?? Array.Empty<string>();
@@ -761,6 +775,18 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
         public IReadOnlyList<string> Others { get; }
+
+        /// <summary>
+        /// Whether these are all the names in To, Cc and Bcc, and all the addresses Outlook has for them. A bounce, a mail in
+        /// the Outbox and an Exchange recipient can have a name here and no address.
+        /// </summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>Whether <see cref="Others"/> has the name of every attachment.</summary>
+        public bool AttachmentsComplete { get; }
+
+        /// <summary>Whether everything else was read: the subject, the text, the sender, the categories, the place and the to-do title.</summary>
+        public bool OthersComplete { get; }
     }
 
     /// <summary>State snapshot of the active Outlook Explorer window (COM-free data).</summary>
@@ -1854,8 +1880,10 @@ namespace OutlookAI.Core.Com
             bool bodyBudgetExhausted = false,
             bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
-            IReadOnlyList<string>? storesUnopened = null)
+            IReadOnlyList<string>? storesUnopened = null,
+            IReadOnlyList<string>? foldersStoppedInTime = null)
         {
+            FoldersStoppedInTime = foldersStoppedInTime ?? Array.Empty<string>();
             StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
             SweepBudgetExpired = sweepBudgetExpired;
@@ -1916,6 +1944,12 @@ namespace OutlookAI.Core.Com
         /// leaves such a store alone, as it leaves an unnamed one, and lists none.
         /// </summary>
         public IReadOnlyList<string> StoresUnopened { get; }
+
+        /// <summary>
+        /// The folders whose reading stopped between two mails because the time was up, by entry id: read newest first, so
+        /// whole from the oldest of their <see cref="Items"/> on and not before it.
+        /// </summary>
+        public IReadOnlyList<string> FoldersStoppedInTime { get; }
 
         /// <summary>
         /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the
