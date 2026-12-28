@@ -27,6 +27,8 @@ namespace OutlookAI
         private Outlook.Inspectors _inspectors;
         private Outlook.Explorers _explorers;
         private readonly List<HookedExplorer> _hookedExplorers = new List<HookedExplorer>();
+        private readonly RequestLeftBehind _requestLeft = new RequestLeftBehind();
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private Ribbon _ribbon;
 
         /// <summary>The ribbon's callbacks, once Office has asked for them; the automation surface reads the toggle through them.</summary>
@@ -409,6 +411,8 @@ namespace OutlookAI
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
                 customTaskPane.Visible = true;
+                if (_requestLeft.OpenedInAWindow(taskPaneControl, _clock.Elapsed))
+                    taskPaneControl.SayTheRequestLeft();
                 return true;
             }
             catch (Exception ex)
@@ -452,8 +456,13 @@ namespace OutlookAI
                 var existingPane = FindPaneForWindow(explorer);
                 if (existingPane != null)
                 {
-                    var ctrl = existingPane.Control as AITaskPane;
-                    ctrl?.ResetForNewEmail();
+                    if (existingPane.Control is AITaskPane ctrl)
+                    {
+                        EndRequestOf(ctrl);
+                        ctrl.ResetForNewEmail();
+                        if (_requestLeft.ReplyIsBack(ctrl))
+                            ctrl.SayTheRequestLeft();
+                    }
                     existingPane.Visible = true;
                     return;
                 }
@@ -478,7 +487,8 @@ namespace OutlookAI
                 if (pane != null)
                 {
                     // The reply is gone, the pane is only hidden: its request must not outlive it.
-                    (pane.Control as AITaskPane)?.StopRequest();
+                    if (pane.Control is AITaskPane ctrl)
+                        EndRequestOf(ctrl);
                     pane.Visible = false;
                 }
             }
@@ -486,6 +496,13 @@ namespace OutlookAI
             {
                 System.Diagnostics.Debug.WriteLine("InlineResponseClose error: " + ex.Message);
             }
+        }
+
+        /// <summary>Ends the request of a pane whose reply left the reading pane, and has the right pane say so.</summary>
+        private void EndRequestOf(AITaskPane pane)
+        {
+            if (pane.EndRequestWithItsReply())
+                (_requestLeft.Ended(pane, _clock.Elapsed) as AITaskPane)?.SayTheRequestLeft();
         }
 
         public void ToggleTaskPane(object context)

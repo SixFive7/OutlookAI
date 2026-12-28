@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 
+using OutlookAI.Core.AddIn;
+
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -89,15 +91,50 @@ public sealed class ClaudeServiceProcessTests
         string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
         string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
 
-        foreach ((string[] lines, string member, string file) in new[]
+        foreach ((string[] lines, string member, string file, string call) in new[]
         {
-            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs"),
-            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs"),
-            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs"),
+            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (addIn, "private void EndRequestOf(", "ThisAddIn.cs", "pane.EndRequestWithItsReply()"),
+            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
+            (addIn, "private void Explorer_InlineResponse(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
         })
         {
-            Assert.Contains("StopRequest();", SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
+            Assert.Contains(call, SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// And the person is told, once, where the reply is: in the window it was popped out into, whichever of the two Outlook
+    /// reports first, else in the reading pane when a reply is there again. The order Outlook really keeps was not seen.
+    /// </summary>
+    [Fact]
+    public void ARequestThatEndedWithItsReply_IsToldOnce_InThePaneTheReplyIsIn()
+    {
+        object reading = new object();
+        object window = new object();
+        TimeSpan At(double seconds) => TimeSpan.FromSeconds(100 + seconds);
+
+        var closedFirst = new RequestLeftBehind();
+        Assert.Null(closedFirst.Ended(reading, At(0)));
+        Assert.True(closedFirst.OpenedInAWindow(window, At(1)));
+        Assert.False(closedFirst.ReplyIsBack(reading));
+
+        var openedFirst = new RequestLeftBehind();
+        Assert.False(openedFirst.OpenedInAWindow(window, At(0)));
+        Assert.Same(window, openedFirst.Ended(reading, At(1)));
+        Assert.False(openedFirst.ReplyIsBack(reading));
+
+        var anotherMail = new RequestLeftBehind();
+        Assert.False(anotherMail.OpenedInAWindow(window, At(0)));
+        Assert.Null(anotherMail.Ended(reading, At(6)));
+        Assert.False(anotherMail.OpenedInAWindow(new object(), At(12)));
+        Assert.False(anotherMail.ReplyIsBack(new object()));
+        Assert.True(anotherMail.ReplyIsBack(reading));
+        Assert.False(anotherMail.ReplyIsBack(reading));
+
+        GC.KeepAlive(window);
     }
 
     /// <summary>

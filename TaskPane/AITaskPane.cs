@@ -1319,6 +1319,24 @@ namespace OutlookAI.TaskPane
             catch (ObjectDisposedException) { }
         }
 
+        /// <summary>
+        /// Ends what runs because its reply left the reading pane. True when that was a request whose answer now goes
+        /// nowhere; the choice of a signature for an answer that is in the reply already is none.
+        /// </summary>
+        internal bool EndRequestWithItsReply()
+        {
+            bool ran = _isProcessing && _stop != null && !_stop.IsCancellationRequested;
+            StopRequest();
+            return ran;
+        }
+
+        /// <summary>Tells the person what became of it (<see cref="RequestLeftBehind"/>).</summary>
+        internal void SayTheRequestLeft()
+        {
+            if (!_disposed && !IsDisposed)
+                ShowStatus(ClaudeProgressText.LeftWithItsReply, true);
+        }
+
         private void btnStop_Click(object sender, EventArgs e)
         {
             btnStop.Enabled = false;

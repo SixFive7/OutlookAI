@@ -81,6 +81,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What the person reads while the answer waits for a window that Outlook has open over the mail.</summary>
         public const string WaitsForOutlook = "Claude's answer is ready. It goes in once you have closed the window that Outlook has open over this email.";
 
+        /// <summary>What the person reads when a request ended because its reply was closed, popped out or left for another mail.</summary>
+        public const string LeftWithItsReply = "Your request ended when its reply left the reading pane, and nothing was put into that reply. Press the button again there if you still want it.";
+
         /// <summary>What the person reads after pressing Stop.</summary>
         public const string Stopped = "Stopped. Your draft stays as you have it.";
 
