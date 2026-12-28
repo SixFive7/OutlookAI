@@ -23,10 +23,11 @@
       hang-filter-once, hang-protocol-once   freezes the first one only
       end-filter, end-protocol               ends the first SearchFilterHost or SearchProtocolHost that is at work - 0.1 s
                     of processor since the request - as a reader that crashes would
+      end-protocol-often   ends one SearchProtocolHost after another, each once it is at work, up to twelve, until hang-off
       end-all       ends the indexer and both of them while a mail's text is read, as when the power goes
       end-service   stops the service while a mail's text is read, as when Windows shuts down
       hang-off      freezes and ends no more, lets go of what is still frozen and says what was done to which process
-      fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB at which the indexer stops
+      fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB of the indexer's own setting; it went on all the same
       free-disk     takes that file away
       trace-start   an ETW session of Windows Search's own providers
       trace-stop    ends it and writes the queries it saw to trace.txt in -Folder
@@ -145,22 +146,23 @@ namespace OutlookAI.Testbed
             }
         }
 
-        public static void EndAtWork(string watched, string[] toEnd, bool stopService)
+        public static void EndAtWork(string watched, string[] toEnd, bool stopService, int times)
         {
             Stop();
             Process.EnterDebugMode();
             _run = true;
-            _thread = new Thread(delegate() { WaitAndEnd(watched, toEnd, stopService); });
+            _thread = new Thread(delegate() { WaitAndEnd(watched, toEnd, stopService, times); });
             _thread.IsBackground = true;
             _thread.Start();
         }
 
-        private static void WaitAndEnd(string watched, string[] toEnd, bool stopService)
+        private static void WaitAndEnd(string watched, string[] toEnd, bool stopService, int times)
         {
             // What a process had used before the request does not count: one that is idle since the last mail still exists.
             Dictionary<int, double> before = new Dictionary<int, double>();
             bool first = true;
-            while (_run)
+            int ended = 0;
+            while (_run && ended < times)
             {
                 double most = 0;
                 foreach (Process p in Process.GetProcessesByName(watched))
@@ -199,10 +201,12 @@ namespace OutlookAI.Testbed
                 }
 
                 lock (Gate) { Notes.Add(note); }
-                return;
+                ended++;
+                // One that was ended is still listed for a moment, and is not ended twice.
+                Thread.Sleep(200);
             }
 
-            lock (Gate) { Notes.Add(Now() + " " + watched + " was never at work: NOTHING was ended"); }
+            if (ended == 0) lock (Gate) { Notes.Add(Now() + " " + watched + " was never at work: NOTHING was ended"); }
         }
 
         public static string Stop()
@@ -253,10 +257,11 @@ function Invoke-Request([string] $Verb) {
         'hang-filter-once' { [OutlookAI.Testbed.Freezer]::Start('SearchFilterHost', $true); return 'freezing the first SearchFilterHost' }
         'hang-protocol' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $false); return 'freezing every SearchProtocolHost' }
         'hang-protocol-once' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $true); return 'freezing the first SearchProtocolHost' }
-        'end-filter' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchFilterHost'), $false); return 'ending the first SearchFilterHost at work' }
-        'end-protocol' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchProtocolHost', @('SearchProtocolHost'), $false); return 'ending the first SearchProtocolHost at work' }
-        'end-all' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchIndexer', 'SearchProtocolHost', 'SearchFilterHost'), $false); return 'ending the indexer and both hosts once a text is read' }
-        'end-service' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @(), $true); return 'stopping the service once a text is read' }
+        'end-filter' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchFilterHost'), $false, 1); return 'ending the first SearchFilterHost at work' }
+        'end-protocol' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchProtocolHost', @('SearchProtocolHost'), $false, 1); return 'ending the first SearchProtocolHost at work' }
+        'end-protocol-often' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchProtocolHost', @('SearchProtocolHost'), $false, 12); return 'ending one SearchProtocolHost after another, each once it is at work' }
+        'end-all' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchIndexer', 'SearchProtocolHost', 'SearchFilterHost'), $false, 1); return 'ending the indexer and both hosts once a text is read' }
+        'end-service' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @(), $true, 1); return 'stopping the service once a text is read' }
         'hang-off' { return [OutlookAI.Testbed.Freezer]::Stop() }
         'fill-disk' {
             $free = (Get-PSDrive C).Free
