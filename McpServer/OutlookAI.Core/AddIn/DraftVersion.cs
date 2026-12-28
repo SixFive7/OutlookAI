@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -10,8 +11,10 @@ namespace OutlookAI.Core.AddIn
     /// the answer was made for: the draft's own text and the quoted mail, which people answer inside of, and with a
     /// selection what became of it (<see cref="DraftSelection.ReadAgain"/>). The signature is no change, whatever it says now: an
     /// answer never holds one and never touches it, and Outlook and OutlookAI put signatures in by themselves. Nor is
-    /// anything that is not text at all - a mail saved by itself, a spelling mark - nor blank space before and after the
-    /// draft, which every answer replaces.
+    /// a mail saved by itself or a spelling mark, nor blank space before and after the draft, which every answer replaces.
+    /// </para>
+    /// <para>
+    /// A picture or an attachment that came, went or became another one is a change like typed words, when Claude got them.
     /// </para>
     /// </summary>
     public sealed class DraftVersion
@@ -20,12 +23,14 @@ namespace OutlookAI.Core.AddIn
         /// <param name="signature">The signature's text; empty for none.</param>
         /// <param name="thread">The quoted mail's text; empty for none.</param>
         /// <param name="selected">The part of the draft the request is about; null for all of it.</param>
-        public DraftVersion(string? text, string? signature, string? thread, string? selected = null)
+        /// <param name="files">The pictures and attachments of the mail; null when Claude does not get them.</param>
+        public DraftVersion(string? text, string? signature, string? thread, string? selected = null, IReadOnlyList<DraftSource>? files = null)
         {
             Text = text ?? "";
             Signature = signature ?? "";
             Thread = thread ?? "";
             Selected = selected;
+            Files = files;
         }
 
         /// <summary>The draft's own text.</summary>
@@ -40,16 +45,25 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The part of the draft the request is about; null for all of it.</summary>
         public string? Selected { get; }
 
+        /// <summary>The pictures and attachments of the mail; null when Claude does not get them.</summary>
+        public IReadOnlyList<DraftSource>? Files { get; }
+
         /// <summary>Whether an answer made for this version still fits a draft that now reads as <paramref name="now"/>.</summary>
         public bool StillStandsIn(DraftVersion now)
         {
-            return Same(Text, now.Text) && Same(Thread, now.Thread) && Same(Selected ?? "", now.Selected ?? "");
+            return Same(Text, now.Text) && Same(Thread, now.Thread) && Same(Selected ?? "", now.Selected ?? "") && HasTheFilesOf(now);
+        }
+
+        /// <summary>Whether the pictures and attachments are those of <paramref name="now"/>.</summary>
+        internal bool HasTheFilesOf(DraftVersion now)
+        {
+            return DraftSource.AreTheSame(Files, now.Files);
         }
 
         /// <summary>This version with another text for the draft.</summary>
         internal DraftVersion WithText(string text)
         {
-            return new DraftVersion(text, Signature, Thread, Selected);
+            return new DraftVersion(text, Signature, Thread, Selected, Files);
         }
 
         private static bool Same(string one, string other)

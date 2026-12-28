@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// The arguments a pane request starts Claude Code with, and what the stored model setting means. Pure.
     /// <para>
-    /// <b>No tools.</b> A request is text in and text out, and part of the text is somebody else's mail. So the
+    /// <b>No tools.</b> A request is a mail in and text out, and part of the mail is somebody else's. So the
     /// run gets no built-in tool and no MCP server: there is nothing the text could talk the model into using,
     /// whatever the person's own Claude Code settings allow. Nothing of the mail is kept either: the run saves no
     /// transcript.
@@ -28,8 +28,15 @@ namespace OutlookAI.Core.AddIn
     /// 2.1.358, 2026-12-26). What outranks both is the same variable in <c>--settings</c>, so it goes there too.
     /// </para>
     /// <para>
-    /// <b>The events.</b> <c>stream-json</c> with partial messages is what tells a request that works from one that
-    /// hangs: without the partial messages the API's keep-alives and the first byte are not passed on.
+    /// <b>No shortening.</b> Claude Code puts a summary in the place of a conversation that grows full, and of one that a
+    /// request became too large in, and the pictures and files in it are gone then. DISABLE_COMPACT switches that off, and
+    /// a full conversation ends with an error instead (measured on 2.1.358 against a stand-in for the API, 2026-12-28).
+    /// </para>
+    /// <para>
+    /// <b>The messages and the events.</b> Each message is a JSON document on a line of stdin, which is how it can hold
+    /// pictures and files, and how one can follow another. <c>stream-json</c> with partial messages on the way back is what
+    /// tells a request that works from one that hangs: without the partial messages the API's keep-alives and the first byte
+    /// are not passed on.
     /// </para>
     /// </summary>
     public static class ClaudeCommand
@@ -48,7 +55,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The settings of a run, which outrank the person's own.</summary>
         private const string Settings =
-            "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\"},"
+            "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\",\"DISABLE_COMPACT\":\"1\"},"
             + "\"permissions\":{\"deny\":[\"Read(//**)\",\"Read(~/**)\",\"Read(/**)\",\"Read(**)\"]}}";
 
         /// <summary>
@@ -85,6 +92,7 @@ namespace OutlookAI.Core.AddIn
             var arguments = new List<string>
             {
                 "-p",
+                "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--tools", "",
                 "--strict-mcp-config",
