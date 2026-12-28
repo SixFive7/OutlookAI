@@ -6873,7 +6873,7 @@ namespace OutlookAI.Core.Services
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
             // gateway would wait out the settle inside this report.
             bool comProbeFailed = false;
-            bool outlookBusy = false;
+            string? outlookBusy = null;
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
@@ -6917,10 +6917,10 @@ namespace OutlookAI.Core.Services
                 catch (Com.OutlookBusyException ex)
                 {
                     // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
-                    // answer, and nothing further down may read it as "not connected".
+                    // answer, nothing further down may read it as "not connected", and no problem either: an Outlook at
+                    // work for this chat is a healthy one, and "degraded" would be relayed to the user.
                     comProbeFailed = true;
-                    outlookBusy = true;
-                    problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
+                    outlookBusy = DescribeStoreProbeFailure(ex, HealthProbeBudgetMs);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -7185,7 +7185,8 @@ namespace OutlookAI.Core.Services
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.
-                    ComConnected = outlookBusy ? null : _gateway.ProbeConnected(),
+                    ComConnected = outlookBusy == null ? _gateway.ProbeConnected() : null,
+                    Busy = outlookBusy,
                     Responding = liveness == OutlookLivenessState.NotRunning
                         ? (bool?)null
                         : liveness == OutlookLivenessState.Responsive && start.State != OutlookStartState.NotResponding,

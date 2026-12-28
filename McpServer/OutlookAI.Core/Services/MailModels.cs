@@ -2590,9 +2590,15 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1). Null
-        /// when Outlook was not asked, because an earlier call still had it; problems then names that call.
+        /// when Outlook was not asked, because an earlier call still had it; <see cref="Busy"/> then names that call.
         /// </summary>
         public bool? ComConnected { get; set; }
+
+        /// <summary>
+        /// That Outlook is at work for an earlier call of this server, which one, and that its stores were therefore not
+        /// read. Null otherwise. Not a problem, so it leaves the report's status alone.
+        /// </summary>
+        public string? Busy { get; set; }
 
         /// <summary>
         /// Whether Outlook is servicing its message queue, according to Windows itself -

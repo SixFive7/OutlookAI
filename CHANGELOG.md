@@ -3274,8 +3274,9 @@ published under the MIT License and stay under it.
   reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in
   the server for its turn and its limit starts when Outlook gets it. One whose time is up before that
   gives up on its own wait, says which request it waited for and that nothing was changed
-  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, and then
-  leaves out `comConnected`, which it could not ask. A draft, a move or a send always gets its whole
+  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, in
+  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`, which
+  it could not ask. A draft, a move or a send always gets its whole
   limit of 300 seconds from the moment Outlook has it, however long it waited or its earlier steps
   took. A request that hangs is still ended at its own limit. The tests in `T3/ComHostTurnTests` run
   the real helper with a stand-in for Outlook that answers after a set time.
