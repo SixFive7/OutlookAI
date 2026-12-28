@@ -259,7 +259,7 @@ namespace OutlookAI.Core.Com
                             OutlookStartLog.Field("waitedMs", waited.ElapsedMilliseconds));
                         throw new InvalidOperationException(
                             "Outlook exited while OutlookAI was waiting for it to finish starting. Nothing was opened in it; "
-                            + "retry, and OutlookAI starts or attaches to Outlook again.");
+                            + "the next call that needs Outlook starts it again.");
 
                     case OutlookStartState.NotResponding:
                         throw NotResponding("settle.end", verdict, observation, waited);

@@ -7445,7 +7445,7 @@ Six guards arm themselves; none needs remembering.
   and thread window checks when no hub hit opens or the one that did carries no conversation. Each
   used to pass green, most without a line. On a `Production` profile each now FAILS instead - and
   **read the first one before trusting a Production run**: the retry-guidance check can only run
-  while Outlook is starting, hung or unavailable, so on a machine whose Outlook is healthy that test
+  while Outlook is hung or cannot be started, so on a machine whose Outlook is healthy that test
   now fails by design. Its search test also FAILS on any `search` error other than an unreachable
   index (outlook_health reporting `index.provider` as `unavailable: ...`); it used to pass on every
   error, the one thing "search must degrade, never fail" is there to catch.
@@ -8217,8 +8217,9 @@ unrecorded or unverified.
 
     **So the product decodes nothing in an attachment's file name**, and must not: a decode would turn
     `%2A look-alike.txt` into `* look-alike.txt`. `/ \ * ?` in an attachment's file name stay
-    unmeasured - only mail from another system can carry them (`TODO.md`). The test now pins the
-    unencoded spelling, the agent's chain for every name the index can carry, and that Outlook still
+    unmeasured - only mail from another system can carry them. Since 2026-12-28 everything after the
+    attachment's own code counts as its name, so a hit on a name with a `/` is that attachment
+    (T1 `AttachmentNameEncodingTests`). The test now pins the unencoded spelling, the agent's chain for every name the index can carry, and that Outlook still
     strips the four from an embedded item's file name; it waits only for the rows the index makes.
     From the fix's own commit (item 28's run) it passed in 21 s: all four rows in 10 s, the same
     spellings, the chain whole (saved 75, 88, 68 and 79 bytes), and the embedded item's file name

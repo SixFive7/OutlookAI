@@ -109,21 +109,23 @@ published under the MIT License and stay under it.
   after 300. The answer was then lost, and the work went on unseen. Now a call that is not done
   after 45 seconds answers `still_running` with a value in `call`, and the new tool
   `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
-  seconds that it still runs. The same call made again meanwhile joins the first one. A draft, a
-  move or a send that finished after the app had given up, or after an Esc, gives the repeated call
-  its result and is not done a second time. That answer then says that nothing was done just now and
-  how long ago the first call finished, because you may have changed the draft or closed the window
-  since, and that the next such call does run. A read always runs again, because an old answer would
-  hide newer mail. A call nobody waits for any more stops at its next step: what Outlook is already
-  working on runs to its end, and other calls wait for it. The result of such a call can be fetched
+  seconds that it still runs. The same call made again after that answer joins the first one: while
+  it runs, and also when it has ended, its result was not fetched and no other call came in between.
+  The answer then says that nothing ran twice, and that sending the call once more runs it anew. Two
+  equal calls sent side by side both run, because both can be meant. A draft, a move or a send that
+  finished after the app had given up, or after an Esc, gives the repeated call its result and is
+  not done a second time. A call nobody waits for any more stops at its next step: what Outlook is
+  already working on runs to its end, and other calls wait for it. A slow call's result can be fetched
   once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
   to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
   fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
   and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
   a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
   one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
-  words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
-  `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
+  words and numbers: the contract between the two, in eleven points and decided by the maintainer on
+  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests`
+  hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the server with a stand-in
+  for Outlook that is slow or hangs.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -360,7 +362,8 @@ published under the MIT License and stay under it.
   tool descriptions and the server's instructions spell all of this out.
   A signature Outlook keeps in an account's mailbox goes into that account's drafts, by its name,
   and a draft of any other account refuses it and lists the ones it can use. That is checked once
-  Outlook has said whose draft it is, and before anything is saved.
+  Outlook has said whose draft it is, and before anything is saved. A name that no signature has is
+  refused before Outlook is asked, with a list of them all, those kept in a mailbox included.
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
@@ -393,7 +396,8 @@ published under the MIT License and stay under it.
 
 - ✨ **Failures say in one plain value whether your mail changed: `unchanged`, `applied` or `unknown`.**
   The values are "unchanged" (your mail is exactly as it was), "applied" (it DID happen - only the
-  reporting failed) or "unknown" (nobody can say; look before repeating the call). It is the only
+  reporting failed) or "unknown" (nobody can say; look before repeating the call). A failure nobody
+  foresaw states it too, by the last thing that was asked of Outlook. It is the only
   way to state the middle case at all: a move that succeeded and could not be written to the audit
   log was being reported as a move that failed, because the only field available was a yes/no. A
   failure without the value, such as a refused argument, states no outcome, which is not the same as
@@ -457,7 +461,10 @@ published under the MIT License and stay under it.
   the body again to follow it. This happens once per session and again whenever you change your
   rules, so an edit takes effect immediately instead of waiting for the next session. Your rules can
   be as long as you like and are never copied into the tool definitions, so nothing gets silently
-  cut.
+  cut. The answer that hands them over opens as every "held back once" answer does ("Held back
+  once, and the call is valid"), so the assistant does not report a failure to you. Drafts that the
+  assistant sent side by side, before the rules had reached it, each get that answer, so none of
+  them is written without your rules.
 
 - ✨ **You can check for a new version yourself, from the sidebar or OutlookAI Settings.**
   There is now a "check for updates" link under the version in the writing sidebar, and a "Check for
@@ -1692,6 +1699,22 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **A draft that lies in Deleted Items is sent only after the assistant had a reason to ask why.**
+  `send` never looked at which folder held a draft, so one that you or the assistant had thrown away
+  still went out. The first call, which sends nothing and shows the mail, now also says that the
+  draft lies in Deleted Items or a folder below it, whether `discard_draft` put it there and when,
+  as far as the audit log knows, and tells the assistant to find out why and to tell you. The code
+  it gives then sends as always. With your own words given up front (`user_direction`) that one send
+  is held back once, with the same facts: the assistant is to ask you when your words do not clearly
+  mean this mail, and the same call made again sends it. A draft that changed since is held back
+  again, and a folder that cannot be read holds nothing back. Every other send is as it was. The
+  maintainer's answer to question 277, 2026-12-28: "the goal is to steer the ai not hard block it."
+  "Held back once" is one piece of code for every tool that will use it (`HeldBackOnce`): the answer
+  says that the call is valid, what was not done and why, and that the same call goes through; it is
+  remembered in memory, for one chat. Of the same call sent twice side by side both are held back,
+  since the assistant had read no answer when it sent the second. The audit log has a
+  `send_held_back` line for it.
+
 - 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
   Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
   was saved with it. Now the saved draft is opened again and its text compared with what it held
@@ -1748,7 +1771,8 @@ published under the MIT License and stay under it.
   confirm with you every time, also after you had said to send, so an agent working on its own
   stopped and waited. A draft goes out once: every send writes `send_started` to the audit log
   before Outlook is asked, and a call repeated after its answer was lost answers `already_sent` and
-  sends nothing. When Outlook does not answer in time while it sends, the answer says that whether
+  sends nothing. An audit log that another program keeps from being read back stops neither the
+  preview nor the send. When Outlook does not answer in time while it sends, the answer says that whether
   the mail went out is unknown, and what to do: make the same call again, look in Sent Items and the
   Outbox when that call cannot tell either, and never write the mail again as a new draft. The audit
   log records the unknown outcome. A draft waiting in the Outbox reads as on its way and is not sent
@@ -1848,8 +1872,8 @@ published under the MIT License and stay under it.
   add-ins were still loading; the Teams Meeting add-in called back into Outlook and its main thread
   deadlocked. The wait narrows that race; another add-in's own calls are outside OutlookAI's reach,
   so it cannot close it. Only one OutlookAI connection starts or attaches to Outlook at a time,
-  across every server of the user, and the others wait for it (Q175 (e)). Meanwhile mail tools
-  answer `OutlookStarting` at once and, after a start, say to try again in 25 seconds. An Outlook
+  across every server of the user, and the others wait for it (Q175 (e)). A mail tool called
+  meanwhile waits too, and then does what it was asked. An Outlook
   that started more than two minutes ago counts as settled, so connecting to it costs one look. The
   add-in writes a start-up stamp, `HKCU\Software\OutlookAI\AddIn`, at the end of its start; an older
   add-in is recognised by its tuning reconcile. A folder search of an Exchange mailbox that starts
@@ -2128,10 +2152,13 @@ published under the MIT License and stay under it.
   failure: that says the mailbox is large, not that Outlook is stuck. The first request half a
   minute later has it ask Outlook once more, so it recovers on its own when Outlook responds again.
 
-- ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
-  If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
-  how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
-  meanwhile, and searches keep working from the index.
+- ⚡ **A mail tool waits for Outlook by itself while Outlook starts up.**
+  If Outlook is closed or still starting, a mail tool starts it, waits until it is ready and then does
+  what it was asked. It waits in the same way when Outlook is still busy with an earlier call. So the
+  AI never has to make a call again only because Outlook was not ready yet; an answer that takes long
+  comes as described under "Every tool answers within 45 seconds". When Outlook cannot be
+  started, or hangs while it starts, the answer says why and what has to happen first, and that
+  nothing was changed, for a draft, a send and each mail of a batch of moves alike.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
@@ -3286,6 +3313,29 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A mail Outlook refuses to move for lack of rights no longer hides what became of the others.**
+  `move_mail` and `archive_mail` move up to 50 mails in one call. Outlook's "access denied" reaches
+  the mail server as a kind of error it did not count as a failed call, so one such mail ended the
+  whole call: the answer did not say which mails had already moved, nor their new ids. A draft that
+  was saved before such a refusal was not named, so `discard_draft` could not reach it, and one
+  folder that refused ended the check for new mail in every mailbox. It counts as a failed call now,
+  and whatever else goes wrong with one mail of a batch, Outlook's helper program ending included,
+  is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
+  same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
+  while its audit line could not be written is reported as moved and the rest as not attempted.
+
+- 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
+  When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a
+  draft and of `update_draft` left that person out with no sign of it. It now sets
+  `recipientsTruncated`, as `read` does. `send` refuses such a draft (the entry on whole drafts
+  below), and its answer to a repeated call, which gives the recipients again, has the sign too.
+
+- 🐛 **A search hit on an attachment whose file name holds a `/` is taken for that attachment.**
+  The index's address for an attachment ends in the attachment's file name, and only the part behind
+  the last `/` was looked at, so such a hit was read as a folder and led to no mail. Everything
+  behind the attachment's own code is its name now. Windows allows no such file name; a mail made by
+  another system can carry one. Found by reading the code; v3.1.0.325 has the same fault.
 
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is and

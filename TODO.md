@@ -16,12 +16,6 @@
   (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
   (2) with question 223.
 
-- [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`,
-  `replyall_draft`, `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook
-  refuses one, it is left out with no sign, where `send` refuses such a draft and `read` sets `recipientsTruncated`.
-  The flag is there: `ComDraftInfo.RecipientsComplete`. Done when all five answers set `recipientsTruncated` from it,
-  with a test.
-
 - [ ] **The pane leaves out an `&` in its status text and in the name of a person's own quick button.** By the code,
   seen by nobody: "R&D" reads "RD", because a label and a button take the sign for a shortcut key as long as
   `UseMnemonic` is on, and it is on by default. It concerns `lblStatus`, the buttons made from the person's list and
@@ -45,19 +39,6 @@
   sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
   `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
   Done when that run's line `sweep[..., on the server]` says it removed them.
-
-- [ ] **What `send` does with a draft that lies in Deleted Items: the maintainer decides.** Today it sends one: it
-  asks only whether the item was sent already (`ReadsSentOrSubmitted`), never which folder holds it, so a draft that
-  `discard_draft` or a person threw away still goes out, and that cannot be undone. Advised: refuse it on the preview
-  and on the send, also for a folder below Deleted Items, and say how to go on: `move_mail` back to Drafts, then
-  `send`; a folder that cannot be read refuses nothing. It is his choice because `send` may not be blocked on
-  something mechanical once he has told the agent to mail (Q257). Done when T1 holds the choice on both calls and a
-  live test shows it on a test guest.
-
-- [ ] **An audit log that cannot be read stops `send`, its preview too.** `SendHistory.Latest` is meant to pass over a
-  log it cannot read, but it catches `IOException` and `UnauthorizedAccessException`, and `AuditLogReader` throws both
-  as `InvalidOperationException`. Read in the code on 2026-12-28, not tried. Catch that too. Done when a T1 test with
-  the log held open by another program gets its preview.
 
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
@@ -243,14 +224,6 @@
   (`ReviseHeldDocument`). Done when a live test, in an Outlook with and without a main window, finds the same window
   open with the new text, saved, and Outlook still running.
 
-- [ ] **`update_draft` and `send` say "nothing was changed" when Outlook was not ready for the call.** When Outlook is
-  starting or hangs, the call is refused before anything reaches it, and the other tools say so (`OutlookStarting`,
-  `unchanged`, when to try again). These two answer that the outcome is unknown, because Core does not know the two
-  exceptions of the COM host (`ComHostStartingException`, `ComHostUnresponsiveException`), and `update_draft` also
-  hides `OutlookNotRespondingException`. Wanted: move the two, or a base of theirs, into Core and let all three
-  through beside `OutlookBusyException` in `MailService`. Done when T1 holds it for both tools and `StartingFor` in
-  `T2/LiveWindowPlaceMeasurementTests.cs` is gone.
-
 - [ ] **`OpenedWindows` moves no window it is not sure it opened.** When Windows does not answer the first look at
   Outlook's windows, `BringBackStranded` returns an empty list, so every window counts as new, and one the person
   placed half off a screen is moved. Return null for "unknown" and judge every window then as one that was already
@@ -273,12 +246,6 @@
   with the refusals of question 260 (`stream/s4-search-refusals`). Done when a T1 test with another profile's store,
   under a name of its own, gets no hit from it.
 
-- [ ] **A search hit on an attachment whose file name holds a `/` is read wrong.** The index's address for an
-  attachment ends in `/at=<id>:<file name>`, and `MapiItemUrl.TryParse` looks only behind the last slash, so such a
-  hit is taken for a folder. Only mail from another system can carry such a name. How Windows writes the slash there
-  is not measured; taking everything after the `/at=` that follows the mail's id as the file name is right either way.
-  Done when `T1/AttachmentNameEncodingTests` holds names with `/`, `\`, `*` and `?`, and one that itself holds `/at=`.
-
 - [ ] **Bring the two rebuild documents, `Docs/live-tier-on-the-vm.md` and `Testbed/README.md`, up to date.** Who
   rebuilds a test machine from them today meets commands that end in a file nothing collects (sections 2.9, 2.10 and 3
   name the manifest `vm1.jsonl`, where only `corpus-<id>.jsonl` is copied off the guest), a checkpoint rule that no
@@ -287,16 +254,6 @@
   what is still open; one that stays is section 8 item 10's check on a guest, that a one-line job's failing exit code
   comes back. Done when every command in sections 2.9 and 3 uses the ids of `Testbed/testbed.json` and no answered
   question stands as open.
-
-- [ ] **A change that Outlook refuses for lack of rights does not say what became of it, and can end a whole batch.**
-  .NET hands over Outlook's "access denied" as `UnauthorizedAccessException` (seen on a test guest, writing a
-  property), and `ComObjects.IsCallFailure` does not count that type as a failed call. Read in the code, not yet seen:
-  one refused mail ends `move_mail` or `archive_mail` without naming the mails already moved, a draft already saved is
-  neither named nor registered for `discard_draft`, and one refused folder drops the check for new mail in every
-  mailbox. Wanted: the type counts as a failed call, and the last two arms of `OutlookTools.GuardAsync` state the
-  `outcome` as the `ComFailure` arm does. In the same round the two tests that are missing beside it: a mail that
-  moved while its audit line could not be written answers `applied` and the rest of the batch is not tried, and a COM
-  host that crashes during `new_draft` answers `unknown`. Done when T1 and T3 hold all of this.
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
@@ -390,8 +347,6 @@
     index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
     sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
     1 MB; that a server that ends lets a change finish.
-  - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
-    deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
     (section 0) and `Docs/live-tier-on-the-vm.md` (sections 8 and 9). It holds for reading only: past its grace Outlook makes
     no item, as `Testbed/MEDIA.md` itself says further down.

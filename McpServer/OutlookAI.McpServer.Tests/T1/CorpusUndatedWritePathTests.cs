@@ -1,4 +1,5 @@
 using System.Reflection;
+using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -62,19 +63,15 @@ public sealed class CorpusUndatedWritePathTests
     {
         string source = Source();
         string attempt = MethodBody(source, "private static string? TryRemoveDeliveryTime(");
-        Assert.Contains("catch (Exception ex) when (IsUndatedWriteRefusal(ex))", attempt, StringComparison.Ordinal);
+        Assert.Contains("catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))", attempt, StringComparison.Ordinal);
         Assert.Contains("return ToolFailure.Describe(ex);", attempt, StringComparison.Ordinal);
 
-        // The measured shape: E_ACCESSDENIED arrives as UnauthorizedAccessException, which the shared COM
-        // failure test does not include.
-        string refusal = source.Substring(source.IndexOf("private static bool IsUndatedWriteRefusal(", StringComparison.Ordinal));
-        refusal = refusal.Substring(0, refusal.IndexOf(';') + 1);
-        Assert.Contains("OutlookComSession.IsComCallFailure(ex)", refusal, StringComparison.Ordinal);
-        Assert.Contains("ex is UnauthorizedAccessException", refusal, StringComparison.Ordinal);
+        // The measured shape: E_ACCESSDENIED arrives as UnauthorizedAccessException.
+        Assert.True(OutlookComSession.IsComCallFailure(new UnauthorizedAccessException()));
 
         // And the probe for one kind catches the same set, so no refusal ends the whole run again.
         string probe = MethodBody(source, "private static CorpusUndatedProbe RunOneUndatedProbe(");
-        Assert.Contains("catch (Exception ex) when (IsUndatedWriteRefusal(ex))", probe, StringComparison.Ordinal);
+        Assert.Contains("catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))", probe, StringComparison.Ordinal);
         Assert.Contains("CorpusUndatedTable.Filter(corpusId, withReceivedDate: false)", probe, StringComparison.Ordinal);
         Assert.Contains("CorpusUndatedTable.Filter(corpusId, withReceivedDate: true)", probe, StringComparison.Ordinal);
     }
@@ -112,7 +109,7 @@ public sealed class CorpusUndatedWritePathTests
         Assert.Contains("SetProperty(PrMessageDeliveryTime, DateTime.SpecifyKind(deliveryUtc, DateTimeKind.Utc))", writer, StringComparison.Ordinal);
         Assert.Contains("item.Save();", writer, StringComparison.Ordinal);
         Assert.Contains("ReadDeliveryTime(item)", writer, StringComparison.Ordinal);
-        Assert.Contains("catch (Exception ex) when (IsUndatedWriteRefusal(ex))", writer, StringComparison.Ordinal);
+        Assert.Contains("catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))", writer, StringComparison.Ordinal);
         Assert.DoesNotContain("PrClientSubmitTime", writer, StringComparison.Ordinal);
         Assert.DoesNotContain("PrMessageFlags", writer, StringComparison.Ordinal);
 

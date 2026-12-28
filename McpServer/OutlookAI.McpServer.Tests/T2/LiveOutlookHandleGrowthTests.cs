@@ -256,13 +256,13 @@ public sealed class LiveOutlookHandleGrowthTests
     }
 
     /// <summary>
-    /// A server leg's first calls, unmeasured, as in the plain leg: one draft once Outlook has settled, one thread, and the
+    /// A server leg's first calls, unmeasured, as in the plain leg: one draft, which waits until Outlook has settled, one thread, and the
     /// search for the mails the reads read.
     /// </summary>
     private async Task<IReadOnlyList<string>> WarmUp(McpStdioClient server, string leg, string source)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "handles warm-up reply_draft, " + leg);
-        _ = await DraftOnceOutlookHasSettled(server, "reply_draft", new { id = source, body = "warm-up " + Run.Marker, display = false });
+        _ = await Draft(server, "reply_draft", new { id = source, body = "warm-up " + Run.Marker, display = false });
         _ = await server.CallToolAsync("thread", new { id = source });
         JsonElement found = await server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, top = 50 });
         List<string> hits = found.GetProperty("hits").EnumerateArray().Select(h => h.GetProperty("id").GetString()!).ToList();
@@ -951,37 +951,6 @@ public sealed class LiveOutlookHandleGrowthTests
     {
         (JsonElement answer, bool isError) = await server.CallToolWithIsErrorAsync(tool, arguments);
         return Recorded(tool, answer, isError);
-    }
-
-    /// <summary>
-    /// The first draft in an Outlook the test has just started. The product opens no mailbox in an Outlook younger than
-    /// <see cref="OutlookStartPolicy.MinimumAgeMilliseconds"/>, nor before the add-in has stamped and Outlook's main thread
-    /// is idle (Q175 (a)), and answers OutlookStarting at once; so the call is made again, five seconds apart, for as long
-    /// as starting may last (<see cref="OutlookStartPolicy.StartingLimitMilliseconds"/>) and half a minute more.
-    /// </summary>
-    private async Task<string> DraftOnceOutlookHasSettled(McpStdioClient server, string tool, object arguments)
-    {
-        Stopwatch waited = Stopwatch.StartNew();
-        int refused = 0;
-        while (true)
-        {
-            (JsonElement answer, bool isError) = await server.CallToolWithIsErrorAsync(tool, arguments);
-            bool starting = answer.ValueKind == JsonValueKind.Object
-                && answer.TryGetProperty("error", out JsonElement error)
-                && error.ValueKind == JsonValueKind.Object
-                && error.TryGetProperty("type", out JsonElement type)
-                && type.ValueKind == JsonValueKind.String
-                && type.GetString() == "OutlookStarting";
-            if (!starting || waited.ElapsedMilliseconds >= OutlookStartPolicy.StartingLimitMilliseconds + 30_000)
-            {
-                Run.Log("handles: " + tool + " answered OutlookStarting " + refused.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) before it was answered, " + (waited.ElapsedMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) + " s");
-                return Recorded(tool, answer, isError);
-            }
-
-            refused++;
-            await Task.Delay(5_000);
-        }
     }
 
     /// <summary>A draft tool's answer: its EntryID, recorded for the sweep. A tool error stops the test.</summary>
