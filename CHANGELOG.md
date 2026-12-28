@@ -544,11 +544,12 @@ published under the MIT License and stay under it.
   package: MSBuild compiles it against the System.Reflection.Metadata it ships with. The
   repository's `Directory.Build.targets` brings it into the add-in's old-style project and every MCP
   server project; the test suite and the two test-machine tools, which never ship, are left out. The
-  list holds fifteen classes: the two search-index clients, which run only what `WsSqlBuilder`
+  list holds sixteen classes: the two search-index clients, which run only what `WsSqlBuilder`
   builds; the audit log's two writers, and Outlook's start log beside it; the signature writer;
   `ComposeDocument`, which writes and deletes only its own temporary draft bodies; save_attachment's
   `AttachmentFileWriter`, which writes only into OutlookAI's download folder (Q198 (a));
   `RegisterAiTool`, which starts only the RegisterAI.exe the install carries (Q246);
+  `RuntimeSetupTool`, which starts only setup's helper that fetches the mail server's .NET runtime;
   `ClaudeProcess`, which starts only the Claude Code CLI, and `ClaudeWorkFolder`, which makes the
   empty folder it runs in; the COM host's supervisor; `PrivateRuntime`, which fetches the mail
   server's own .NET runtime; and the add-in's MCP registration and updater. Switched on, it found no
