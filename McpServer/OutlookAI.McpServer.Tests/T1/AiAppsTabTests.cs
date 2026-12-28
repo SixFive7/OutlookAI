@@ -27,4 +27,20 @@ public sealed class AiAppsTabTests
         // Pressed while a check runs, it asks for one more after it.
         Assert.Matches(@"if \(_clientsBusy\)\s*\{\s*_clientsAgain = true;\s*return;", Member("private void ReconcileClientsNow("));
     }
+
+    /// <summary>
+    /// A choice that could not be stored would otherwise stand in its box while the pass applied the old one: a cleared
+    /// approval box, over apps that go on running every tool without asking.
+    /// </summary>
+    [Fact]
+    public void AChoiceThatCouldNotBeStoredGoesBack_IsSaid_AndStartsNoPass()
+    {
+        Assert.Matches(@"if \(McpClientSettingsStore\.WriteWanted\(client, wanted\)\)\s*ReconcileClientsNow\(\);\s*else\s*ShowNotStored\(\);", Member("private void ChangeClientSetting("));
+        Assert.Matches(@"(?s)if \(!McpClientSettingsStore\.WriteToolsWithoutAsking\(chkToolsWithoutAsking\.Checked\)\)\s*\{\s*ShowNotStored\(\);\s*return;\s*\}.*_toolsWithoutAskingChosen = true;.*ReconcileClientsNow\(\);",
+            Member("private void OnToolsWithoutAskingChanged("));
+
+        string notStored = Member("private void ShowNotStored(");
+        Assert.DoesNotContain("ReconcileClientsNow", notStored, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)_updating = true;.*LoadClientSettings\(\);.*_updating = updating;.*ShowApps\(\);.*SetAppsState\(""[^""]*nothing was changed\."", true\);", notStored);
+    }
 }

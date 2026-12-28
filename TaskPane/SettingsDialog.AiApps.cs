@@ -155,9 +155,10 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void ChangeClientSetting(string client, bool wanted)
         {
-            if (!McpClientSettingsStore.WriteWanted(client, wanted))
-                Debug.WriteLine("MCP client setting not stored: " + client);
-            ReconcileClientsNow();
+            if (McpClientSettingsStore.WriteWanted(client, wanted))
+                ReconcileClientsNow();
+            else
+                ShowNotStored();
         }
 
         private void OnToolsWithoutAskingChanged(object sender, EventArgs e)
@@ -165,10 +166,36 @@ namespace OutlookAI.TaskPane
             if (_updating)
                 return;
             if (!McpClientSettingsStore.WriteToolsWithoutAsking(chkToolsWithoutAsking.Checked))
-                Debug.WriteLine("Tools-without-asking setting not stored");
+            {
+                ShowNotStored();
+                return;
+            }
+
             _toolsWithoutAskingChosen = true;
             ShowApprovalNote();
             ReconcileClientsNow();
+        }
+
+        /// <summary>
+        /// A choice Windows did not let OutlookAI store: every box goes back to what is stored, the state line says so,
+        /// and no pass runs. The approval box would otherwise show that the apps ask before a mail is sent, while they do not.
+        /// </summary>
+        private void ShowNotStored()
+        {
+            bool updating = _updating;
+            _updating = true;
+            try
+            {
+                LoadClientSettings();
+            }
+            finally
+            {
+                _updating = updating;
+            }
+
+            ShowApps();
+            SetAppsState("Windows did not let OutlookAI save this choice, so nothing was changed.", true);
+            RelayoutAfterTextChange();
         }
 
         /// <summary>
