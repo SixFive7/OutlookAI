@@ -66,7 +66,7 @@
     THE GATE FIRST (Q195 (e), decided by the maintainer 2026-11-18; Testbed/host/TestbedLoad.ps1). A
     clone's export and imports load the host like a run, so -Execute starts them only when a run could
     start: the testbed's pause switch off (Set-TestbedPause.ps1) and the host's processors under 70 %
-    busy over the last 30 seconds, the VMs runs took in the last two minutes counted. It waits for that
+    busy over the last 30 seconds, work at low priority not counted, the VMs runs took in the last two minutes counted. It waits for that
     before it takes anything, says what for and since when once a minute, and gives up after
     -LeaseWaitMinutes with nothing changed.
 
@@ -345,7 +345,7 @@ foreach ($plan in $plans) { Say "  $($plan.Name)  $($plan.Paths.VmDir), its disk
 if ($freeBytes -lt $needBytes) { Stop-Refused ("{0} has {1:N1} GB free, under the {2:N1} GB this needs." -f $drive.Name, ($freeBytes / 1GB), ($needBytes / 1GB)) }
 if (-not $Execute) {
     Say 'DRY RUN. Nothing was changed. With -Execute this would:'
-    Say "  0. wait, holding nothing, for the testbed's gate: the pause switch off and the host's processors under $(Format-Percent $TestbedLoadLimitPercent) busy over the last $TestbedLoadWindowSeconds s (TestbedLoad.ps1)"
+    Say "  0. wait, holding nothing, for the testbed's gate: the pause switch off and the host's processors under $(Format-Percent $TestbedLoadLimitPercent) busy over the last $TestbedLoadWindowSeconds s, work at low priority not counted (TestbedLoad.ps1)"
     Say "  1. take $Source's lease$(if ($pool -eq 'build') { ' and the build runner''s lock' }) (waiting, never taking one over), export '$checkpointName' once, let both go"
     Say '  2. for each clone: import the export as a copy with a new id, renamed before it is registered, into its folders'
     Say '  3. set AutomaticStartAction Nothing, AutomaticStopAction Save, automatic checkpoints off, Standard checkpoints'
