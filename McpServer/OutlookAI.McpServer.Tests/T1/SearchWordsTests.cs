@@ -359,6 +359,10 @@ public sealed class SearchWordsTests
     [InlineData("invoice - april", "invoice|april")] // Marks alone say nothing.
     [InlineData("invoice \"\" april", "invoice|april")]
     [InlineData("invoice AND april", "invoice|april")]
+    [InlineData("(invoice)AND(april)", "invoice|april")]
+    [InlineData("BRAND(new)", "BRAND new")]
+    [InlineData("invoice | april", "invoice|april")] // Outlook's box reads no OR in it.
+    [InlineData("invoice|april", "invoice april")]
     [InlineData("\"annual report\" 2026", "annual report|2026")]
     [InlineData("\"annual report\"2026", "annual report|2026")]
     [InlineData("invoice \"april", "invoice|april")] // A quote nobody closed.
@@ -416,9 +420,12 @@ public sealed class SearchWordsTests
     [InlineData("invoice -\"annual report\"", "minus")]
     [InlineData("Rechnung ODER Quittung", "'ODER'")]
     [InlineData("Rechnung NICHT Quittung", "'NICHT'")]
-    [InlineData("invoice | receipt", "'|'")]
-    [InlineData("invoice || receipt", "'||'")]
-    [InlineData("invoice|receipt", "'invoice|receipt'")]
+    [InlineData("invoice NOT(receipt)", "'NOT'")]
+    [InlineData("(invoice)OR(receipt)", "'OR'")]
+    [InlineData("OR(receipt)", "'OR'")]
+    [InlineData("invoice -(receipt)", "'-(receipt)'")]
+    [InlineData("invoice -#receipt", "'-#receipt'")]
+    [InlineData("invoice (-2026)", "'(-2026)'")]
     public void AnOperator_IsRefused_WithWhatToDoInstead(string typed, string named)
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse(typed, "query"));
@@ -433,6 +440,7 @@ public sealed class SearchWordsTests
     [InlineData("to:\"Alice Baker\"")]
     [InlineData("attachment:report.pdf")]
     [InlineData("subject: april")]
+    [InlineData("onderwerp:\"onze offerte\"")]
     public void AFieldName_IsRefused_WithTheParameters(string typed)
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse(typed, "query"));
@@ -459,6 +467,14 @@ public sealed class SearchWordsTests
     [InlineData("hasflag:true", "leave it out")]
     [InlineData("followupflag:follow", "leave it out")]
     [InlineData("due:today", "leave it out")]
+    [InlineData("flag:red", "leave it out")]
+    [InlineData("sender:alice", "the parameter from")]
+    [InlineData("recipient:alice", "the parameter to")]
+    [InlineData("participants:alice", "the parameter from or to")]
+    [InlineData("contents:plan", "search_in")]
+    [InlineData("onderwerp:offerte", "search_in")]
+    [InlineData("bijlage:plan.pdf", "file's name as a word")]
+    [InlineData("categorie:reizen", "category's name as a word")]
     public void AFieldName_IsRefused_WithWhatToDoInstead(string typed, string instead)
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse("invoice " + typed, "query"));
@@ -481,7 +497,11 @@ public sealed class SearchWordsTests
     [InlineData("12:30")]
     [InlineData("mailto:alice@example.com")]
     [InlineData("oder nicht")]
-    [InlineData("\"invoice | receipt\"")]
+    [InlineData("Onderwerp: offerte")] // The heading of a mail, copied: only what follows at once is a field's.
+    [InlineData("Sender: Alice Baker")]
+    [InlineData("contents: one plan")]
+    [InlineData("invoice - (receipt)")]
+    [InlineData("ORDER(2)")]
     [InlineData("\u201Cfrom:alice\u201D")]
     public void OrdinaryTextThatLooksLikeOne_IsNotRefused(string typed)
     {
@@ -504,16 +524,11 @@ public sealed class SearchWordsTests
     }
 
     [Fact]
-    public void AWordTooLongForTheIndex_IsRefused_AndALongerOneThatMarksCutIsNot()
+    public void AWordOfAnyLength_IsAskedFor()
     {
-        Assert.NotNull(SearchWords.Parse(new string('a', SearchWords.MaxLength - 1), "query"));
-        Assert.Contains(
-            "too long",
-            Assert.Throws<ArgumentException>(() => SearchWords.Parse(new string('a', SearchWords.MaxLength + 1), "from")).Message,
-            StringComparison.Ordinal);
-
-        SearchWord address = Assert.Single(SearchWords.Parse("https://example.com/" + string.Join("/", Enumerable.Repeat("page", 60)), "query")!.Words);
-        Assert.Null(address.OrInOnePiece);
+        string word = new('a', 500), address = "https://example.com/" + string.Join("/", Enumerable.Repeat("page", 60));
+        Assert.Equal(word + "*", Assert.Single(Assert.Single(SearchWords.Parse(word, "query")!.Words).AllOf));
+        Assert.Equal(address + "*", Assert.Single(SearchWords.Parse(address, "query")!.Words).OrInOnePiece);
     }
 
     // ------------------------------------------------------------ comparing
