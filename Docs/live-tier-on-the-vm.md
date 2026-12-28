@@ -6976,7 +6976,8 @@ in seven minutes. It is for a second look at the pane.
 **What was found.**
 
 * **The update itself loses nothing.** Outlook ended 1.1 s after its window was closed, with an agent's mail server
-  connected, and setup started 4 to 7 s after that and took 14 to 30 s. The updater of 3.1.0.325 leaves its 45 MB installer in `%TEMP%`.
+  connected, and setup started 4 to 7 s after that and took 14 to 36 s. The updater of 3.1.0.325 leaves its 45 MB
+  installer in `%TEMP%`.
 * **An uninstall after an update from 3.1 deleted every setting.** 3.1.0.325's installer marks the whole key
   `HKCU\Software\OutlookAI` for deletion at uninstall, and Inno Setup adds an update's list to the old one, so a later
   installer that marks only its own value does not take that back. The uninstaller now gives the settings another name

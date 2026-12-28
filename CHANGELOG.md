@@ -408,7 +408,7 @@ published under the MIT License and stay under it.
   place, under a certificate only that guest trusts, so the installed version is unchanged. Every
   step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
   Outlook ended about a second after its window was closed, setup started by itself 4 to 7 seconds
-  later, asked nothing and took 14 to 30 seconds, and all 43 settings values were as before. It also
+  later, asked nothing and took 14 to 36 seconds, and all 43 settings values were as before. It also
   found five faults of the candidates, and the entries of those parts tell their repair: an
   uninstall after such an update deleted every setting, the new sidebar was cut off at its right
   edge and then cut off the last line of an error, a .NET runtime that could not be fetched was
