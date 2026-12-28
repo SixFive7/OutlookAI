@@ -48,8 +48,14 @@ switch off both, the registration and the free use, on the AI apps tab of Outloo
 The mail server answers within 45 seconds, and slow work goes on behind that answer. It no longer
 hangs when Outlook stops answering. When it cannot finish something, it says what it did and whether
 your mail changed. It works on POP3, IMAP and local data-file (.pst) mailboxes without creating
-folders in them. The slow full scan of a mailbox (`exhaustive`) is gone: a mailbox Windows Search has
-not indexed is now named as one that cannot be searched in full.
+folders in them.
+
+A search now finds what Outlook's own search box finds: the beginning of a word is enough, and names
+and attachments count too. It answers when it can show that no mail is missing, and names anything
+it left out. Otherwise it gives no results and says which mailbox is not complete, why, and what
+helps. It does not search IMAP and Outlook.com mailboxes, because Outlook does not say how much of
+one is on your PC; you can leave them out, and the others are searched as usual. The slow full scan
+of a mailbox (`exhaustive`) is gone.
 
 If you use 3.1.0.325, this release also repairs its dates. On a PC that writes the day before the
 month, as most of Europe does, that version gets the date wrong on nearly all of the first 12 days
