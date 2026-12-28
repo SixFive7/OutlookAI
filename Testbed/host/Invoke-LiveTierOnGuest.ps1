@@ -613,6 +613,15 @@ function Select-SpareDump {
     return $spare
 }
 
+# The dumps of a listing that were not on the guest when this run armed them, by name and size. The Exchange VM's
+# state is carried from run to run, so what an earlier run's crash left there is still in the folder: on 2026-12-28
+# two dumps of one run were counted as two crashes of the next, and 1.8 GB was copied and read a second time.
+function Select-NewDump {
+    param([object[]] $Found, [object[]] $Before)
+    $there = @($Before | Where-Object { $_ } | ForEach-Object { "$($_.Name)|$($_.Bytes)" })
+    return @($Found | Where-Object { $_ -and $there -notcontains "$($_.Name)|$($_.Bytes)" })
+}
+
 # The run's OUTLOOK.EXE crash count: the Application log's events, or the dumps WER wrote, whichever
 # says more - a dump is a crash even when its event was not found, and -1 (unreadable) stays -1 only
 # when no dump says otherwise.
@@ -2018,6 +2027,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'unreadable events with an Outlook dump are that dump' 1 (Merge-CrashCount -1 $d)
     Assert-SelfTestEqual 'unreadable events and no dump stay unreadable' -1 (Merge-CrashCount -1 @())
     Assert-SelfTestEqual 'a Word dump alone is no Outlook crash' 0 (Merge-CrashCount 0 @($d[1]))
+    Assert-SelfTestEqual 'a dump that was there before the suite is no crash of this run, and is not fetched' @('0', '0') @(@(Select-NewDump $d $d).Count, (Merge-CrashCount 0 @(Select-NewDump $d $d)))
+    Assert-SelfTestEqual 'one that came since is, beside an old one' @('WINWORD.EXE.17.dmp', '1') @((Select-NewDump $d @($d[0])).Name, @(Select-NewDump $d @($d[0])).Count)
+    Assert-SelfTestEqual 'so is one of an old name and another size' 1 @(Select-NewDump @($d[0]) @(ConvertFrom-DumpListing 'DUMP 5 OUTLOOK.EXE.4242.dmp')).Count
+    Assert-SelfTestEqual 'a guest without any before counts them all, and none is none' @('2', '0') @(@(Select-NewDump $d @()).Count, @(Select-NewDump @() $d).Count)
     function New-DumpEntry([string] $Name, [string] $At, [bool] $Fetched = $true, $Report = 'r.txt') { return [ordered]@{ name = $Name; fetched = $Fetched; report = $Report; headline = @('EXCEPTION  0xC000041D', "at 0x00007FFF571BD8C7  $At (fn x +0x1)", '00  x') } }
     function Get-SpareText([object[]] $Entries) { $s = Select-SpareDump $Entries; return (@($s.Keys | ForEach-Object { "$_ < $($s[$_])" }) -join '; ') }
     $plain = New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7'
@@ -2034,6 +2047,9 @@ function Invoke-SelfTest {
     $saverAt = $runCode.IndexOf('function Save-CrashDumps {')
     $werReadAt = $runCode.IndexOf('$script:werFound = @(ConvertFrom-WerListing $o)', [Math]::Max(0, $saverAt))
     $noDumpAt = $runCode.IndexOf('if ($script:dumpsFound.Count -eq 0) { return }', [Math]::Max(0, $saverAt))
+    $beforeAt = $runCode.IndexOf('$script:dumpsBefore = @(ConvertFrom-DumpListing $o)')
+    Assert-SelfTestEqual 'the dumps of earlier runs are listed at the arming, before the suite' $true ($beforeAt -gt 0 -and $beforeAt -lt $runCode.IndexOf('$suiteStarted = $true'))
+    Assert-SelfTestEqual 'and only what came since, and what WER reported since, is copied, by name' $true ($runCode.Contains('-Include @($script:dumpsFound | ForEach-Object { $_.Name })') -and $runCode.Contains('-Include @($script:werFound | ForEach-Object { $_.Name })'))
     Assert-SelfTestEqual 'WER''s reports of an Outlook crash are kept even when no dump was written' $true ($saverAt -gt 0 -and $saverAt -lt $werReadAt -and $werReadAt -lt $noDumpAt)
     $stores = @('ProgramData\Microsoft\Windows\WER\ReportQueue', 'ProgramData\Microsoft\Windows\WER\ReportArchive', 'AppData\Local\Microsoft\Windows\WER\ReportQueue', 'AppData\Local\Microsoft\Windows\WER\ReportArchive')
     Assert-SelfTestEqual 'and every WER store is searched, the machine''s and each user''s' 4 @($stores | Where-Object { $at = $runCode.IndexOf($_, [Math]::Max(0, $saverAt)); $at -gt $saverAt -and $at -lt $werReadAt }).Count
@@ -2495,7 +2511,7 @@ if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopi
 
 $timings = [ordered]@{}
 $checkpointActions = [ordered]@{ start = $Checkpoint; resting = $RestingCheckpoint; green = $null; restedOn = $null; settingsStaged = $false; saved = $false }
-$crashDumpState = [ordered]@{ armed = $false; proven = $null; guestFolder = $GuestDumpDir; fetched = $false; files = @(); werReports = -1; werFiles = @() }
+$crashDumpState = [ordered]@{ armed = $false; proven = $null; guestFolder = $GuestDumpDir; fetched = $false; ofEarlierRuns = 0; files = @(); werReports = -1; werFiles = @() }
 # The -SignatureSettings step, when asked for: the scenario, and whether the guest script said SET.
 $signatureSettingsState = $null
 if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $SignatureSettings; valueKind = $SignatureValueKind; set = $false; log = 'guest\signature-settings.log' } }
@@ -2505,6 +2521,7 @@ $indexRoots = $null
 # The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
+$script:dumpsBefore = @()
 $script:dumpsFound = @()
 $script:werFound = @()
 $huntRoundsRun = -1
@@ -2623,8 +2640,11 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
 }
+# The guest's own listing of its crash dumps, for ConvertFrom-DumpListing: at the arming, and again after the suite.
+function Get-DumpListCommand { return "Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }" }
+
 # The dumps WER wrote during the run, fetched into dumps\<guest>\ BEFORE the guest is restored - the
-# restore wipes them. Waits, bounded, for WerFault.exe to finish writing first. Once per run; never throws.
+# restore wipes them, where there is one. Waits, bounded, for WerFault.exe to finish writing first. Once per run; never throws.
 function Save-CrashDumps {
     if ($crashDumpState['fetched']) { return }
     $crashDumpState['fetched'] = $true
@@ -2653,14 +2673,14 @@ foreach (`$r in `$roots) {
     }
 }
 "@
-        $list = "`$deadline = (Get-Date).AddSeconds(300); while ((Get-Date) -lt `$deadline -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }"
+        $list = "`$deadline = (Get-Date).AddSeconds(300); while ((Get-Date) -lt `$deadline -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; $(Get-DumpListCommand)"
         $o = Invoke-Guest 'crash-dumps-list' ($list + "`r`n" + $werStage) 600 -Session0
-        $script:dumpsFound = @(ConvertFrom-DumpListing $o)
+        $script:dumpsFound = @(Select-NewDump (ConvertFrom-DumpListing $o) $script:dumpsBefore)
         $script:werFound = @(ConvertFrom-WerListing $o)
         if ($script:werFound.Count -gt 0) {
             $werDest = Join-Path $runDir 'wer'
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-            & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$GuestDumpDir\wer" -Include '*.wer', '*.mdmp', '*.hdmp', '*.dmp' -Destination $werDest -Force *>> (Join-Path $runDir 'fetch.log')
+            & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$GuestDumpDir\wer" -Include @($script:werFound | ForEach-Object { $_.Name }) -Destination $werDest -Force *>> (Join-Path $runDir 'fetch.log')
             $werFiles = @()
             foreach ($w in $script:werFound) {
                 $local = Join-Path (Join-Path $werDest $facts.Name) $w.Name
@@ -2672,7 +2692,7 @@ foreach (`$r in `$roots) {
         if ($script:dumpsFound.Count -eq 0) { return }
         $dest = Join-Path $runDir 'dumps'
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $GuestDumpDir -Include '*.dmp' -Destination $dest -Force *>> (Join-Path $runDir 'fetch.log')
+        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $GuestDumpDir -Include @($script:dumpsFound | ForEach-Object { $_.Name }) -Destination $dest -Force *>> (Join-Path $runDir 'fetch.log')
         $files = @()
         foreach ($d in $script:dumpsFound) {
             $local = Join-Path (Join-Path $dest $facts.Name) $d.Name
@@ -2913,8 +2933,11 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         if ($o -notmatch 'SWAP-DONE') { throw 'the payload swap did not finish - guest\swap.log' }
         # Crash dumps: armed after the restore, on every run. A guest that cannot be armed is still
         # tested - the dump is evidence, not a verdict - and the summary says it was not armed.
-        $o = Invoke-Guest 'crash-dumps-arm' "& '$GuestRoot\$CrashDumpScript' -Execute -DumpFolder '$GuestDumpDir'; `"DUMPS-EXIT `$LASTEXITCODE`"" 300 -Session0
+        $o = Invoke-Guest 'crash-dumps-arm' "& '$GuestRoot\$CrashDumpScript' -Execute -DumpFolder '$GuestDumpDir'; `"DUMPS-EXIT `$LASTEXITCODE`"; $(Get-DumpListCommand)" 300 -Session0
         $crashDumpState['armed'] = ($o -match 'VERDICT: ARMED' -and $o -match 'DUMPS-EXIT 0')
+        $script:dumpsBefore = @(ConvertFrom-DumpListing $o)
+        $crashDumpState['ofEarlierRuns'] = $script:dumpsBefore.Count
+        if ($script:dumpsBefore.Count -gt 0) { Say "crash dumps of earlier runs on the guest: $($script:dumpsBefore.Count) - left there, neither counted nor fetched" }
         if ($crashDumpState['armed']) { Say "crash dumps armed: a crashing OUTLOOK.EXE leaves a full dump in $GuestDumpDir" }
         else { Say 'NOTE      crash dumps NOT armed - guest\crash-dumps-arm.log; the run goes on without them' }
         if ($ProveCrashDumps -and $crashDumpState['armed']) {
