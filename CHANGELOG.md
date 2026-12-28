@@ -1704,10 +1704,11 @@ published under the MIT License and stay under it.
   and the installer no longer installs a .NET runtime for the whole machine. On every install and
   every silent update it downloads Microsoft's runtime package, about 40 MB, checks its length and
   SHA-512 against what Microsoft publishes, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`;
-  once the runtime is there, it downloads nothing. A silent update used to skip the runtime,
+  once the runtime is there, it downloads nothing. It is .NET 11.0.1, Microsoft's security release
+  of 8 December 2026. A silent update used to skip the runtime,
   because installing it for the whole machine needed an administrator's answer. The installer stays
   under the updater's 50 MB limit, since the runtime is never inside it. On a machine without
-  internet, Microsoft's `dotnet-runtime-11.0.0-win-x64.zip` beside the installer is used instead,
+  internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer is used instead,
   checked the same way. The server looks for its own copy first and then for a .NET 11 installed
   for the whole machine, and uninstalling removes its copy. If setup could not put the runtime in
   place, OutlookAI Settings says so and what to do. On a test machine whose only .NET is 10, a fresh
