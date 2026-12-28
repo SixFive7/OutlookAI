@@ -217,6 +217,10 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("if (!flushed && inspector != null && !openOnScreen)", body[last..], StringComparison.Ordinal);
         Assert.Equal(1, Count(body[last..], ".Close("));
 
+        // His window gives its editor by itself: the promotion, which activates a window and so takes the keyboard, is not for it.
+        Assert.Contains("? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)", body, StringComparison.Ordinal);
+        Assert.Contains(": ComposeSurface.ObtainWordEditor(", body, StringComparison.Ordinal);
+
         Assert.Contains("? OneUndoStep.Run(written, \"OutlookAI\", () => WriteInto(", body, StringComparison.Ordinal);
         Assert.Equal(2, Count(body, "OpenDraftWindow.PutBack(document!, opened!)"));
         Assert.Equal(2, Count(body, "NotPutBack"));

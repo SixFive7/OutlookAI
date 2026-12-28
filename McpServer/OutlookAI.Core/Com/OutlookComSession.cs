@@ -7470,7 +7470,12 @@ namespace OutlookAI.Core.Com
                 //    window and hides it again - the one moment a window can show - and commits the old way.
                 // The per-user registry records the promotion, so every OutlookAI process of the user reads directly
                 // after it, and makes the decision under its lock (ComposeSurface.ObtainWordEditor).
-                document = ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out bool windowless, out string? editorError);
+                //  - IN THE WINDOW A PERSON HAS IT OPEN IN: read, and nothing more. A promotion activates, which would take the
+                //    keyboard to that window, and it is for a window nobody has open.
+                bool windowless = false;
+                document = openOnScreen
+                    ? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)
+                    : ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out windowless, out editorError);
                 if (document == null)
                 {
                     error = editorError ?? ComErrorTokens.NoWordEditor;
