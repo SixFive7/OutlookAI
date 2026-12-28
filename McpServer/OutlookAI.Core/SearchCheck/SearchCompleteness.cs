@@ -102,6 +102,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Outlook's own store id, by which its folders are counted.</summary>
         internal string? StoreEntryId { get; set; }
 
+        /// <summary>
+        /// Whether no account delivers to it, as with a shared mailbox: then how much of it Outlook keeps goes by the account
+        /// that opened it, and it has no setting of its own.
+        /// </summary>
+        internal bool NoAccountOfItsOwn { get; set; }
+
         /// <summary>Its place in the profile's list, which tells a mailbox from its second view.</summary>
         internal int? ProfilePosition { get; set; }
 

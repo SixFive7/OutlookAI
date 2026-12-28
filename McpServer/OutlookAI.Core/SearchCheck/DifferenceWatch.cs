@@ -60,6 +60,17 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
+        /// <summary>
+        /// For a difference that has stood for <paramref name="stood"/> with Windows Search idle, and not long enough to be
+        /// final: in how many seconds to look again, and whether one that still stands then is final. The first time is when
+        /// Windows Search has heard of the change as a rule, so that nobody waits for the last word who need not.
+        /// </summary>
+        public static (int Seconds, bool Final) NextLook(TimeSpan stood)
+        {
+            bool final = stood >= LongestAnnouncementSeen;
+            return ((int)Math.Ceiling(((final ? AnnouncementTime : LongestAnnouncementSeen) - stood).TotalSeconds), final);
+        }
+
         /// <summary>Lets every difference begin anew: Windows Search was restarted, and is told again what it had been told before.</summary>
         public void Forget()
         {

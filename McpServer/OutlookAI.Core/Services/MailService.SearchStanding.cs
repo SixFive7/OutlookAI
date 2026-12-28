@@ -50,7 +50,8 @@ namespace OutlookAI.Core.Services
             if (compared.Mailbox.Obstacles.Count > 0)
             {
                 return new MailboxStanding(
-                    compared, compared.Verdict, null, null, SearchRemedies.For(compared.Verdict, compared.Mailbox.Obstacles[0], windows));
+                    compared, compared.Verdict, null, null,
+                    SearchRemedies.For(compared.Verdict, compared.Mailbox.Obstacles[0], windows, noAccountOfItsOwn: compared.Mailbox.NoAccountOfItsOwn));
             }
 
             SettledFolder? worst = null;
@@ -81,9 +82,15 @@ namespace OutlookAI.Core.Services
 
             SearchVerdict verdict = worst?.Verdict ?? SearchVerdict.Complete;
             bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder);
-            return new MailboxStanding(
-                compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend), leftovers, heldWhole, missing,
-                worst?.Missing ?? 0, notComplete);
+            return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
+            {
+                LeftoverUrls = leftovers,
+                HeldWhole = heldWhole,
+                MailsMissing = missing,
+                FolderMissing = worst?.Missing ?? 0,
+                FolderStood = worst?.Stood ?? TimeSpan.Zero,
+                FoldersNotComplete = notComplete,
+            };
         }
 
         /// <summary>
@@ -98,7 +105,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// One folder. The entries of mail that is gone, once found, are subtracted from the index's number from then on. The
         /// folder is read mail by mail only where that does not explain the numbers: where the index still holds more, and
-        /// before anything there is called unreadable.
+        /// before anything there is called unreadable. Not while Windows Search stands still or does not say what it does: no
+        /// numbers prove anything then, and no list of mails either.
         /// </summary>
         private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, WindowsSearchCondition windows, NewMailRead? newMail)
         {
@@ -117,7 +125,8 @@ namespace OutlookAI.Core.Services
             string key = LookKeyOf(mailbox, folder);
             FolderLook? look = _looks.Find(key, now);
             long found = FoundWithout(look, mailbox, folder);
-            if (found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
+            bool takesIn = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Done;
+            if (takesIn && found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
             {
                 // Windows Search may have dropped entries that were known as left over: then too many are subtracted.
                 var held = new HashSet<string>(
@@ -127,13 +136,19 @@ namespace OutlookAI.Core.Services
                 found = FoundWithout(look, mailbox, folder);
             }
 
-            SearchVerdict verdict = found == folder.InOutlook.Value
-                ? SearchVerdict.Complete
-                : SearchCompleteness.Judge(folder.InOutlook, found, windows, folder.Stood);
+            // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
+            // their clock does not run then: so the numbers without those entries have one of their own.
+            TimeSpan StoodApart() => look == null || look.Leftovers.Count == 0
+                ? folder.Stood
+                : _differences.StoodFor(
+                    "settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, windows == WindowsSearchCondition.Done, now);
+            TimeSpan stood = StoodApart();
+            SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
             if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails)
             {
                 return new SettledFolder(folder, verdict)
                 {
+                    Stood = stood,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
                     HeldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value,
                     LeftoverUrls = UrlsOf(look),
@@ -145,6 +160,7 @@ namespace OutlookAI.Core.Services
                 look = new FolderLook(
                     FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds), folder.InOutlook.Value, folder.Held);
                 _looks.Remember(key, look, now);
+                stood = StoodApart();
             }
 
             // A mail the check of new mail read itself is found whatever the index holds.
@@ -153,8 +169,9 @@ namespace OutlookAI.Core.Services
                 folder,
                 missing.Count == 0
                     ? SearchVerdict.Complete
-                    : SearchCompleteness.Judge(folder.InOutlook, folder.InOutlook.Value - missing.Count, windows, folder.Stood))
+                    : SearchCompleteness.Judge(folder.InOutlook, folder.InOutlook.Value - missing.Count, windows, stood))
             {
+                Stood = stood,
                 Found = missing.Count == look.Found.Missing.Count ? look.Found : look.Found.With(missing),
                 Missing = missing.Count,
                 HeldWhole = look.Found.Missing.Count == 0,
@@ -207,6 +224,9 @@ namespace OutlookAI.Core.Services
             internal MissingMailsView? Found { get; set; }
 
             internal long Missing { get; set; }
+
+            /// <summary>How long its numbers have stood apart (<see cref="MailboxStanding.FolderStood"/>).</summary>
+            internal TimeSpan Stood { get; set; }
 
             /// <summary>Whether the index holds every mail by itself (<see cref="MailboxStanding.HeldWhole"/>).</summary>
             internal bool HeldWhole { get; set; }

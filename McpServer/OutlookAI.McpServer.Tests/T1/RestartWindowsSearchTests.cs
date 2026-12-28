@@ -74,38 +74,48 @@ public sealed class RestartWindowsSearchTests
         Assert.Equal(1, world.WindowsSearchService.Restarts);
     }
 
-    [Fact]
-    public void AWindowsSearchThatDoesNotAnswer_CanBeRestarted_AndSaysLittleRightAfter()
+    [Theory]
+    [InlineData(true, "Windows Search does not answer yet, which is usual right after a start.")]
+    [InlineData(false, "The service does not run now.")]
+    public void AServiceThatDoesNotRun_CanBeStarted_AndSaysLittleRightAfter(bool runsAfterwards, string says)
     {
         SearchWorld world = OneDataFile(out _);
-        world.Windows = new WindowsSearchReading { Error = "the service is off" };
+        world.Windows = new WindowsSearchReading { Running = false };
         using MailService service = world.Service();
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("windowsSearchDoesNotRun", SearchFixNames.RestartWindowsSearch), (refusal.Reason, refusal.Repair!.Arguments["fix"]));
 
         SearchFixOutcome shown = service.FixSearch(Restart());
-        Assert.StartsWith("Nothing was changed yet. Windows Search does not answer (the service is off). ", shown.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Nothing was changed yet. The Windows Search service does not run. ", shown.Message, StringComparison.Ordinal);
+        world.WindowsSearchService.WhileItRestarts = () => world.Windows = new WindowsSearchReading { Running = runsAfterwards, Error = "no answer within 30 seconds" };
         SearchFixOutcome done = service.FixSearch(Restart(shown.ConfirmToken));
 
         Assert.Equal(1, world.WindowsSearchService.Restarts);
-        Assert.EndsWith("Windows Search does not answer yet, which is usual right after a start.", done.Message, StringComparison.Ordinal);
+        Assert.EndsWith(says, done.Message, StringComparison.Ordinal);
     }
 
     // ================================================================ when it does not
 
     [Theory]
-    [InlineData(0, 0L, 0, "it is done: idle, with nothing waiting")]
-    [InlineData(5, 1350L, 0, "it is at work (processingNotifications, 1,350 items wait)")]
-    [InlineData(1, 12L, 8, "it is at work (paused, 12 items wait)")]
-    [InlineData(1, 12L, 9, "Windows Search is paused because a person or a program paused it")]
-    public void WhileWindowsSearchWorksOrIsPausedOnPurpose_ItIsNotRestarted(int status, long waiting, int pausedReason, string says)
+    [InlineData(0, 0L, 0, "windowsSearchWorks", "it is done: idle, with nothing waiting")]
+    [InlineData(5, 1350L, 0, "windowsSearchWorks", "it is at work (processingNotifications, 1,350 items wait)")]
+    [InlineData(1, 12L, 8, "windowsSearchWorks", "it is at work (paused, 12 items wait)")]
+    [InlineData(1, 12L, 9, "windowsSearchPaused", "Windows Search is paused because a person or a program paused it")]
+    [InlineData(null, 0L, 0, "windowsSearchDoesNotAnswer", "Windows Search does not answer (no answer within 30 seconds)")]
+    public void WhileWindowsSearchWorks_OrIsPausedOnPurpose_OrIsLateWithItsAnswer_ItIsNotRestarted(
+        int? status, long waiting, int pausedReason, string reason, string says)
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "a mail it has not taken in", Noon.AddDays(-9));
-        world.Windows = new WindowsSearchReading { Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = 100 };
+        world.Windows = new WindowsSearchReading
+        {
+            Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = 100, Error = status == null ? "no answer within 30 seconds" : null,
+        };
         using MailService service = world.Service();
 
         SearchFixRefusedException refused = NotRestarted(service);
 
-        Assert.Equal(("windowsSearchWorks", 0), (refused.Reason, world.WindowsSearchService.Restarts));
+        Assert.Equal((reason, 0), (refused.Reason, world.WindowsSearchService.Restarts));
         Assert.Contains("and now " + says + ".", refused.Message, StringComparison.Ordinal);
         Assert.Null(refused.Instead);
     }
@@ -120,7 +130,7 @@ public sealed class RestartWindowsSearchTests
         Assert.Equal("windowsSearchWorks", NotRestarted(service, token, words: null).Reason);
 
         // Nor when something else is wrong with it than what the user said yes to.
-        world.Windows = new WindowsSearchReading { Error = "the service is off" };
+        world.Windows = new WindowsSearchReading { Running = false };
         Assert.Equal("stateChanged", NotRestarted(service, token, words: null).Reason);
         Assert.Equal(0, world.WindowsSearchService.Restarts);
     }

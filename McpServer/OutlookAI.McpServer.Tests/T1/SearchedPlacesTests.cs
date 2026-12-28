@@ -33,7 +33,10 @@ public sealed class SearchedPlacesTests
     private static IndexHit Hit(string place, int number = 1, string? attachment = null, string? kind = "email") => IndexRowMapper.Map(Row(place, number, attachment, kind));
 
     private static MailboxStanding Standing(MailboxToJudge mailbox, IReadOnlyCollection<string>? leftovers = null, IReadOnlyCollection<string>? heldWhole = null) =>
-        new(new MailboxVerdict(mailbox, SearchVerdict.Complete, Array.Empty<FolderVerdict>()), SearchVerdict.Complete, null, null, null, leftovers, heldWhole);
+        new(new MailboxVerdict(mailbox, SearchVerdict.Complete, Array.Empty<FolderVerdict>()), SearchVerdict.Complete, null, null, null)
+        {
+            LeftoverUrls = leftovers ?? Array.Empty<string>(), HeldWhole = heldWhole ?? Array.Empty<string>(),
+        };
 
     private static SearchedPlaces Places(bool everywhere, IEnumerable<string> inTheIndex, params MailboxStanding[] mailboxes)
     {

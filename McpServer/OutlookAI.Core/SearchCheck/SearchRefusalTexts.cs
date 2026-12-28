@@ -37,8 +37,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Most unreadable mails a refusal names; it says how many there are.</summary>
         internal const int MailsNamed = 10;
 
-        /// <summary>Windows Search has a change in Outlook within some 20 seconds (Docs/magic-numbers.md).</summary>
-        internal const int SoonSeconds = 20;
+        /// <summary>For what is over once Windows Search has heard of a change in Outlook.</summary>
+        internal static readonly int SoonSeconds = (int)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds;
 
         /// <summary>For what takes Windows Search minutes to hours.</summary>
         internal const int LaterSeconds = 300;
@@ -64,6 +64,11 @@ namespace OutlookAI.Core.SearchCheck
         internal static SearchRefusedException Of(SearchStanding standing)
         {
             SearchJudgement judged = standing.Judgement;
+            if (!judged.Reading.Running)
+            {
+                return OfWindowsSearch(new SearchRefusal(), judged, null);
+            }
+
             if (judged.Failure != null)
             {
                 return OfFailure(judged);
@@ -206,20 +211,34 @@ namespace OutlookAI.Core.SearchCheck
                     null);
             }
 
-            if (judged.Windows == WindowsSearchCondition.NoAnswer || judged.Windows == WindowsSearchCondition.Stuck)
-            {
-                SearchRemedy remedy = SearchRemedies.For(SearchVerdict.Stopped, null, judged.Windows)!;
-                return Refuse(
-                    new SearchRefusal { Reason = remedy.Reason, Repair = new SearchFixOffer(remedy.Fix!) },
-                    ServiceState(judged) + ".",
-                    RestartHelp,
+            return SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading.Running) != null
+                ? OfWindowsSearch(new SearchRefusal(), judged, null)
+                : Refuse(
+                    new SearchRefusal { Reason = "notChecked", AskAgainInSeconds = SoonSeconds },
+                    judged.FailedStep + " did not come. " + why,
+                    "outlook_health says more.",
                     WithoutTheIndexWorks);
-            }
+        }
 
+        /// <summary>
+        /// A Windows Search that takes no mail in, or does not say whether it does. That is about this PC and not about a mailbox:
+        /// no number proves anything then. <paramref name="about"/> is what is known of the mailbox in <paramref name="refusal"/>
+        /// all the same; null when nothing was compared.
+        /// </summary>
+        private static SearchRefusedException OfWindowsSearch(SearchRefusal refusal, SearchJudgement judged, string? about)
+        {
+            SearchRemedy remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading.Running)!;
+            bool noAnswer = judged.Windows == WindowsSearchCondition.NoAnswer;
+            bool shuttingDown = judged.Windows == WindowsSearchCondition.Stopped && judged.Reading.Running && judged.Reading.PausedBecause == null;
+            refusal.Reason = remedy.Reason;
+            refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix);
+            refusal.AskAgainInSeconds = noAnswer || shuttingDown ? SoonSeconds : (int?)null;
             return Refuse(
-                new SearchRefusal { Reason = "notChecked", AskAgainInSeconds = SoonSeconds },
-                judged.FailedStep + " did not come. " + why,
-                "outlook_health says more.",
+                refusal,
+                Join(ServiceState(judged) + ", so nothing shows that the index holds every mail.", about),
+                noAnswer ? "A busy PC is late too. If it stays like this, a restart of the PC starts Windows Search anew."
+                    : shuttingDown ? "If it does not run by then, the next refusal says so, with the repair."
+                    : EndOfAStandstill(remedy),
                 WithoutTheIndexWorks);
         }
 
@@ -233,7 +252,8 @@ namespace OutlookAI.Core.SearchCheck
                 Reason = remedy.Reason,
                 Store = mailbox.Name,
                 StoreId = mailbox.StoreId,
-                AlsoNotComplete = OtherNames(cannot.Select(m => m.Compared.Mailbox.Name), mailbox.Name),
+                AlsoNotComplete = OtherNames(
+                    cannot.Where(m => m.Verdict == SearchVerdict.CannotJudge || m.MailsMissing > 0).Select(m => m.Compared.Mailbox.Name), mailbox.Name),
             };
             string what;
             string? help = null;
@@ -242,8 +262,8 @@ namespace OutlookAI.Core.SearchCheck
             {
                 case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
                     AboutFolder(refusal, worst);
-                    refusal.AskAgainInSeconds = Math.Max(5, Math.Min(SoonSeconds, (int)Math.Ceiling((DifferenceWatch.AnnouncementTime - folder!.Stood).TotalSeconds)));
-                    what = "mail in " + Quote(folder.Path) + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet.";
+                    refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
+                    what = "mail in " + Quote(folder!.Path) + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet.";
                     break;
                 case SearchVerdict.Behind:
                     AboutMailbox(refusal, worst);
@@ -268,44 +288,50 @@ namespace OutlookAI.Core.SearchCheck
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
                         + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + AskFirst("repair");
                     break;
+                case SearchVerdict.NoAnswer:
                 case SearchVerdict.Stopped:
                     AboutMailbox(refusal, worst);
-                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix);
-                    what = ServiceState(judged) + ". " + MissingOf(worst) + " missing from the index.";
-                    help = EndOfAStandstill(remedy);
-                    works = WithoutTheIndexWorks;
-                    break;
+                    return OfWindowsSearch(
+                        refusal, judged,
+                        worst.MailsMissing > 0
+                            ? MissingOf(worst) + " missing from the index."
+                            : "The index holds as many mails of " + Quote(mailbox.Name) + " as Outlook does, or more. That proves nothing now: an entry of a mail that went "
+                                + "can stand in for a mail that came.");
                 default:
                     MailboxObstacle? obstacle = mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : mailbox.Obstacles[0];
                     bool working = judged.Windows == WindowsSearchCondition.Working;
                     bool notTakenIn = obstacle is MailboxObstacle.NotInTheIndex or MailboxObstacle.IndexedAtAnotherPlace;
-                    bool standsStill = notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done;
+                    if (notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done)
+                    {
+                        return OfWindowsSearch(refusal, judged, MailboxReadiness.Describe(obstacle!.Value, mailbox.Name));
+                    }
 
                     // Outlook gave its number, and the index has more folders than one count goes through.
                     bool tooManyFolders = obstacle == null && folder?.InOutlook != null;
                     refusal.AskAgainInSeconds = tooManyFolders ? null : AskAgainFor(obstacle, working);
-                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, standsStill ? null : mailbox.StoreId);
+                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, mailbox.StoreId);
                     what = obstacle == null
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : (standsStill ? ServiceState(judged) + ". " : null) + MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
-                    help = standsStill
-                        ? EndOfAStandstill(remedy)
-                        : Join(
-                            notTakenIn
-                                ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
-                                : null,
-                            obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working),
-                            remedy.Fix == null ? null : AskFirst("repair"));
+                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
+                    help = Join(
+                        notTakenIn
+                            ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
+                            : null,
+                        obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working, mailbox.NoAccountOfItsOwn),
+                        remedy.Fix == null ? null : AskFirst("repair"));
                     break;
             }
 
             return Refuse(refusal, what, Join(help, OfferLeavingOut(refusal, remedy)), works);
         }
 
-        /// <summary>What a person can do about an obstacle, by hand where nothing here does it.</summary>
-        internal static string? ForObstacle(MailboxObstacle obstacle, bool working)
+        /// <summary>
+        /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
+        /// mailbox is a shared one, whose setting is that of the account which opened it.
+        /// </summary>
+        internal static string? ForObstacle(MailboxObstacle obstacle, bool working, bool noAccountOfItsOwn = false)
         {
             switch (obstacle)
             {
@@ -314,6 +340,15 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotKeptOnThisPc:
                     return "Cached Exchange Mode is off for the account. With \"Use Cached Exchange Mode\" on, in Outlook's File > Account Settings, Outlook keeps "
                         + "the mailbox on this PC after a restart, and Windows Search then takes it in, which can take hours.";
+                case MailboxObstacle.KeptOnlyPartly when noAccountOfItsOwn:
+                    return "It is a shared mailbox, which has no setting of its own: how much of it Outlook keeps goes by the account that opened it. In OutlookAI Settings "
+                        + "the user can set " + Quote(CachedModeSettings.Setting(CachedModeSettings.DisableSyncSliderForSharedMailbox).Caption)
+                        + " to On, and then restart Outlook, which downloads the rest. That can take hours.";
+                case MailboxObstacle.SyncedWithItsServer:
+                    return "Of such an account Outlook keeps a copy here, by its setting \"Mail to keep offline\". OutlookAI cannot read that setting, so it cannot tell a "
+                        + "whole copy from a part.";
+                case MailboxObstacle.NoMailHereYet:
+                    return "The mail of an account that was just added comes in over minutes to hours, and a search counts it as soon as it does.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
                 case MailboxObstacle.OutlookNotRestarted:
@@ -413,6 +448,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What is the matter with Windows Search, without a full stop.</summary>
         internal static string ServiceState(SearchJudgement judged)
         {
+            if (!judged.Reading.Running)
+            {
+                return "The Windows Search service does not run";
+            }
+
             switch (judged.Windows)
             {
                 case WindowsSearchCondition.NoAnswer:

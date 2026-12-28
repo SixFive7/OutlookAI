@@ -48,8 +48,11 @@ namespace OutlookAI.Core.SearchCheck
         /// obstacles, or null when its mails were compared. <see cref="SearchVerdict.MoreInIndex"/> answers here: whether a mail
         /// is missing behind the entries too many is looked up before this is asked. <paramref name="mailToSend"/> says that the
         /// unreadable mails stand in the Outbox or in Drafts, or that Outlook would not say whether they do: none of those is moved.
+        /// <paramref name="noAccountOfItsOwn"/> says that no account delivers to the mailbox, as with a shared one: such a mailbox
+        /// has no setting of its own for how much of it Outlook keeps, so nothing here can change that.
         /// </summary>
-        public static SearchRemedy? For(SearchVerdict verdict, MailboxObstacle? obstacle, WindowsSearchCondition windows, bool mailToSend = false)
+        public static SearchRemedy? For(
+            SearchVerdict verdict, MailboxObstacle? obstacle, WindowsSearchCondition windows, bool mailToSend = false, bool noAccountOfItsOwn = false)
         {
             switch (verdict)
             {
@@ -62,19 +65,40 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy(UnreadableMails, null, LeavingOut.AtOnce);
                 case SearchVerdict.UnreadableMails:
                     return new SearchRemedy(UnreadableMails, SearchFixNames.MoveUnreadableMail, LeavingOut.WhenTheRepairIsRefused);
+                case SearchVerdict.NoAnswer:
                 case SearchVerdict.Stopped:
-                    return windows switch
-                    {
-                        WindowsSearchCondition.NoAnswer => new SearchRemedy("windowsSearchDoesNotAnswer", SearchFixNames.RestartWindowsSearch, LeavingOut.Never),
-                        WindowsSearchCondition.Stuck => new SearchRemedy("windowsSearchStuck", SearchFixNames.RestartWindowsSearch, LeavingOut.Never),
-                        _ => new SearchRemedy("windowsSearchPaused", null, LeavingOut.Never),
-                    };
+                    return ForWindowsSearch(windows, serviceRuns: true);
                 default:
-                    return ForObstacle(obstacle, windows);
+                    return ForObstacle(obstacle, windows, noAccountOfItsOwn);
             }
         }
 
-        private static SearchRemedy ForObstacle(MailboxObstacle? obstacle, WindowsSearchCondition windows)
+        /// <summary>
+        /// The remedy for a Windows Search that does not take mail in, whatever the mailbox; null while it works or is done. A
+        /// restart is for a service that does not run or that is stuck. One that is late with its answer can be busy, and one that
+        /// is paused was paused by somebody or something: neither is restarted.
+        /// </summary>
+        public static SearchRemedy? ForWindowsSearch(WindowsSearchCondition windows, bool serviceRuns)
+        {
+            if (!serviceRuns)
+            {
+                return new SearchRemedy("windowsSearchDoesNotRun", SearchFixNames.RestartWindowsSearch, LeavingOut.Never);
+            }
+
+            switch (windows)
+            {
+                case WindowsSearchCondition.NoAnswer:
+                    return new SearchRemedy("windowsSearchDoesNotAnswer", null, LeavingOut.Never);
+                case WindowsSearchCondition.Stuck:
+                    return new SearchRemedy("windowsSearchStuck", SearchFixNames.RestartWindowsSearch, LeavingOut.Never);
+                case WindowsSearchCondition.Stopped:
+                    return new SearchRemedy("windowsSearchPaused", null, LeavingOut.Never);
+                default:
+                    return null;
+            }
+        }
+
+        private static SearchRemedy ForObstacle(MailboxObstacle? obstacle, WindowsSearchCondition windows, bool noAccountOfItsOwn)
         {
             switch (obstacle)
             {
@@ -82,10 +106,16 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy("notOpened", null, LeavingOut.AtOnce);
                 case MailboxObstacle.NotKeptOnThisPc:
                     return new SearchRemedy("notKeptOnThisPc", null, LeavingOut.AtOnce);
+                case MailboxObstacle.KeptOnlyPartly when noAccountOfItsOwn:
+                    return new SearchRemedy("keptOnlyPartly", null, LeavingOut.AtOnce);
                 case MailboxObstacle.KeptOnlyPartly:
                     return new SearchRemedy("keptOnlyPartly", SearchFixNames.KeepAllMail, LeavingOut.WhenTheRepairIsRefused);
                 case MailboxObstacle.OutlookNotRestarted:
                     return new SearchRemedy("outlookNotRestarted", null, LeavingOut.Never);
+                case MailboxObstacle.SyncedWithItsServer:
+                    return new SearchRemedy("syncedWithItsServer", null, LeavingOut.AtOnce);
+                case MailboxObstacle.NoMailHereYet:
+                    return new SearchRemedy("noMailHereYet", null, LeavingOut.AtOnce);
                 case MailboxObstacle.HeadersOnly:
                     return new SearchRemedy("headersOnly", null, LeavingOut.AtOnce);
                 case MailboxObstacle.LeftOutOfWindowsSearch:
@@ -119,9 +149,8 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static SearchRemedy NotTakenIn(string reason, WindowsSearchCondition windows)
         {
-            return windows == WindowsSearchCondition.Done || windows == WindowsSearchCondition.Working
-                ? new SearchRemedy(reason, null, windows == WindowsSearchCondition.Done ? LeavingOut.AtOnce : LeavingOut.Never)
-                : For(SearchVerdict.Stopped, null, windows)!;
+            return ForWindowsSearch(windows, serviceRuns: true)
+                ?? new SearchRemedy(reason, null, windows == WindowsSearchCondition.Done ? LeavingOut.AtOnce : LeavingOut.Never);
         }
     }
 }

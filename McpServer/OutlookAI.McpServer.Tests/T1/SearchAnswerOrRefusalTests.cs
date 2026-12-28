@@ -230,7 +230,7 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRefusedException refused = Refused(service);
         Assert.Equal(("behind", 40L, 10L, (string?)null), (refused.Refusal.Reason, refused.Refusal.InOutlook, refused.Refusal.InIndex, refused.Refusal.Folder));
         Assert.Contains("30 of the 40 mails to search in 'alice@example.com' are not in the index yet, and 1,350 items wait", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("If nothing moves for 16 minutes, the next refusal says that it is stuck.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("If nothing moves for 8 minutes, the next refusal says that it is stuck.", refused.Message, StringComparison.Ordinal);
         Assert.Null(refused.Refusal.LeaveOut);
     }
 
@@ -264,24 +264,25 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Theory]
-    [InlineData(null, 0, "windowsSearchDoesNotAnswer", "restart_windows_search")]
+    [InlineData(null, 0, "windowsSearchDoesNotAnswer", 20)]
     [InlineData(1, 9, "windowsSearchPaused", null)]
-    [InlineData(1, 8, "behind", null)]
-    public void AWindowsSearchThatDoesNotWork_IsItsOwnReason(int? status, int pausedReason, string reason, string? fix)
+    [InlineData(1, 8, "behind", 20)]
+    public void AWindowsSearchThatDoesNotWork_IsItsOwnReason_AndIsNotRestarted(int? status, int pausedReason, string reason, int? again)
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "a mail it has not taken in", Noon.AddDays(-9));
         world.Windows = new WindowsSearchReading
         {
             Status = status, PausedReason = pausedReason, Waiting = 1069, ItemsInIndex = 100,
-            Error = status == null ? "the service is off" : null,
+            Error = status == null ? "no answer within 30 seconds" : null,
         };
         using MailService service = world.Service();
 
         SearchRefusedException refused = Refused(service);
-        Assert.Equal((reason, fix), (refused.Refusal.Reason, (string?)refused.Refusal.Repair?.Arguments["fix"]));
+        Assert.Equal((reason, again), (refused.Refusal.Reason, refused.Refusal.AskAgainInSeconds));
+        Assert.Null(refused.Refusal.Repair);
         Assert.Null(refused.Refusal.LeaveOut);
-        Assert.Contains(status == null ? "the service is off" : world.Windows.PausedBecause!, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(status == null ? "no answer within 30 seconds" : world.Windows.PausedBecause!, refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -365,6 +366,25 @@ public sealed class SearchAnswerOrRefusalTests
         // With the entries subtracted, a mail that goes missing is seen.
         inbox.InIndex.RemoveAll(m => m.Subject == "Old mail 1");
         Assert.Equal("behind", Refused(service).Refusal.Reason);
+    }
+
+    [Fact]
+    public void AMailMissingBesideAnEntryOfOneThatIsGone_BecomesUnreadableToo_AlthoughTheTwoNumbersAreEqual()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Leftover(inbox, "a mail that is gone");
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+
+        world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
+        SearchRefusal first = Refused(service).Refusal;
+        Assert.Equal(("behind", 20), (first.Reason, first.AskAgainInSeconds));
+        world.Now += TimeSpan.FromSeconds(30);
+        SearchRefusal second = Refused(service).Refusal;
+        Assert.Equal(("behind", 10), (second.Reason, second.AskAgainInSeconds));
+        world.Now += TimeSpan.FromSeconds(10);
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("unreadableMails", "Damaged offer"), (refusal.Reason, Assert.Single(refusal.Mails!).Subject));
     }
 
     [Fact]
@@ -810,14 +830,59 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("it does not answer", "windowsSearchDoesNotAnswer", null)]
+    [InlineData("it is paused by somebody", "windowsSearchPaused", null)]
+    [InlineData("it is stuck", "windowsSearchStuck", "restart_windows_search")]
+    [InlineData("its service does not run", "windowsSearchDoesNotRun", "restart_windows_search")]
+    public void EqualNumbers_AreNoAnswer_WhileWindowsSearchTakesNothingInOrDoesNotSayWhetherItDoes(string windows, string reason, string? fix)
+    {
+        // Three mails went and three others came: the index still holds the first three, and the numbers are the same.
+        SearchWorld world = OneDataFile(out Folder inbox, mails: 0);
+        for (int i = 0; i < 3; i++)
+        {
+            world.Leftover(inbox, "invoice of a mail that went", Noon.AddDays(-2));
+            world.Put(inbox, "invoice of a mail that came", Noon.AddDays(-9));
+        }
+
+        world.Windows = windows switch
+        {
+            "it does not answer" => new WindowsSearchReading { Error = "no answer within 30 seconds" },
+            "it is paused by somebody" => new WindowsSearchReading { Status = 1, PausedReason = 9, ItemsInIndex = 100 },
+            "it is stuck" => Working(),
+            _ => new WindowsSearchReading { Running = false },
+        };
+        using MailService service = world.Service();
+        if (windows == "it is stuck")
+        {
+            service.CheckSearch();
+            world.Now += WindowsSearchWatch.StuckAfter + TimeSpan.FromSeconds(1);
+        }
+
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal((reason, fix), (refused.Refusal.Reason, (string?)refused.Refusal.Repair?.Arguments["fix"]));
+        Assert.Null(refused.Refusal.LeaveOut);
+        Assert.Contains("so nothing shows that the index holds every mail.", refused.Message, StringComparison.Ordinal);
+
+        // No list of mails says more than the numbers then, so no folder is read mail by mail.
+        Assert.Equal((0, 0, 0), (world.Times("mails"), world.Times("entries"), world.Times("search")));
+    }
+
     [Fact]
-    public void AWindowsSearchThatIsDown_StillAnswers_WhereTheNumbersComeOut()
+    public void WhileTheServiceDoesNotRun_AMailboxLeftOutStaysOut_AndTheServiceIsTheReason()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
-        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
-        world.Windows = new WindowsSearchReading { Error = "the service is off" };
-        using MailService service = world.Service();
-        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        Mailbox archive = world.DataFile("Archive");
+        archive.Holding(world, "Inbox", 5);
+        world.Windows = new WindowsSearchReading { Running = false };
+        LeftOutInMemory leftOut = new(archive);
+        using MailService service = world.Service(leftOut);
+
+        Assert.Equal("windowsSearchDoesNotRun", Refused(service).Refusal.Reason);
+        Assert.Equal("windowsSearchDoesNotRun", Refused(service, Request(inbox.Mailbox.Id)).Refusal.Reason);
+        Assert.Equal("leftOut", Refused(service, Request(archive.Id)).Refusal.Reason);
+        Assert.Single(leftOut.Marks);
+        Assert.Empty(world.Counted);
     }
 
     [Fact]

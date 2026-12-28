@@ -109,7 +109,7 @@ namespace OutlookAI.Core.Services
                 scope.NewMail = newMail?.Read;
                 SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null, counts, ref outlook), scope.NewMail);
                 counts = null;
-                if (standing.Judgement.Failure == null && standing.Mailboxes.Count == 0 && leftOut.Out.Count > 0)
+                if (standing.Judgement.Failure == null && standing.Judgement.Reading.Running && standing.Mailboxes.Count == 0 && leftOut.Out.Count > 0)
                 {
                     throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]));
                 }

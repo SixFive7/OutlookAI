@@ -108,7 +108,7 @@ Three consequences for contributors. The prompt store and the shipped prompt tex
 
 1. The newest mail is read from Outlook, because Windows Search has it only after some 20 seconds (the new-mail check, below).
 2. The index is counted per folder (one `GROUP ON` statement, about a tenth of a second for a whole profile), and Outlook gives its own number for the folders of this search and no others (`PR_CONTENT_COUNT`; no item is opened).
-3. The two are compared per folder: what the index holds, together with what step 1 read, has to be Outlook's number (`SearchCheck/SearchCompleteness`). Folders of contacts, appointments and the like are not compared, and a mailbox without mail always comes out.
+3. The two are compared per folder: what the index holds, together with what step 1 read, has to be Outlook's number (`SearchCheck/SearchCompleteness`). Folders of contacts, appointments and the like are not compared, and a mailbox without mail always comes out. Equal numbers count only while Windows Search works or is done: while it does not run, is paused, is stuck or does not say what it does, they are a refusal like any others, because an entry of a mail that went can stand in for a mail that came. What is counted is mails and not the words in them: that the index has every mail is shown, that it has all of its text is not.
 4. The index is searched.
 5. The index is counted again. It has to say what it said in step 2: Windows Search can show a whole folder as empty while it takes in deletions.
 
@@ -120,9 +120,12 @@ When only step 5 differs, steps 2 to 5 run again with the new count, three times
 |---|---|---|
 | `behind` | Windows Search has not taken in all mail yet | search again in 5 to 20 seconds, or 5 minutes when more than 50 mails are missing |
 | `unreadableMails` | Windows Search is done and lacks these mails: it cannot read them | move them to the folder "Not searchable"; after a no, leave the mailbox out. Out of the Outbox and Drafts nothing is moved: leave the mailbox out |
-| `windowsSearchDoesNotAnswer`, `windowsSearchStuck` | the service is off, or has work and has not moved for longer than one item can take | restart it |
-| `windowsSearchPaused` | paused by a person, a low battery, a full disk | nothing here changes that |
-| `keptOnlyPartly` | Outlook keeps only the last months on this PC | keep all mail; after a no, leave the mailbox out |
+| `windowsSearchDoesNotRun`, `windowsSearchStuck` | the service does not run, or has work and nothing moved for 8 minutes | restart it |
+| `windowsSearchDoesNotAnswer` | the service runs and did not say in time what it does: a busy PC is late too | search again in 20 seconds. It is never restarted for that |
+| `windowsSearchPaused` | paused by a person, a low battery, a full disk, or shutting down | nothing here changes that |
+| `keptOnlyPartly` | Outlook keeps only the last months on this PC | keep all mail; after a no, leave the mailbox out. A shared mailbox has no setting of its own: the one in OutlookAI Settings it goes by, or leave it out |
+| `syncedWithItsServer` | an IMAP or Outlook.com mailbox: how much of it is here does not read | leave the mailbox out |
+| `noMailHereYet` | an Exchange mailbox of which not one mail is here: empty, or its mail is still to come | leave the mailbox out |
 | `outlookNotRestarted` | keep all mail was done, and the Outlook that runs has not read it yet | restart Outlook, by hand |
 | `notOpened`, `notKeptOnThisPc`, `headersOnly`, `leftOutOfWindowsSearch`, `sharesItsIndexStore`, `sharedNotInTheIndex` | what the names say | the steps by hand, or leave the mailbox out |
 | `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of it, or a data file of its name at another place | 5 minutes while Windows Search works, leave the mailbox out once it has nothing more to do. While Windows Search stands still that is the reason, as above |
@@ -136,8 +139,8 @@ When only step 5 differs, steps 2 to 5 run again with the new count, three times
 | `fix` | What it does | When it is refused |
 |---|---|---|
 | `move_unreadable_mail` (`folder_id`) | Moves the mails of that folder the index lacks to the folder "Not searchable" at the top of the same mailbox, made when it is not there. It takes the mails that both the comparison and a list made right before the move call missing, one by one, and answers with what `move_mail` needs to put each back | While Windows Search works or a difference is younger than 40 seconds; out of the Outbox and Drafts, or where Outlook does not say whether it is one of them, because a mail moved out of the Outbox is never sent |
-| `restart_windows_search` | Stops the Windows Search service and starts it again. One constant command for the Windows PowerShell of System32, started through Windows' own prompt for administrator rights (`WindowsSearchService`); nothing a caller passes reaches it | While Windows Search works, is done or was paused by somebody; when the service is disabled, which no repair changes; when the prompt is refused |
-| `keep_all_mail` (`store_id`) | Writes the account's own offline period as "All" (`AccountOfflinePeriodWriter`). Outlook reads it when it starts, and until then searches go on refusing with `outlookNotRestarted`: the change is noted under `HKCU\Software\OutlookAI\Search\OfflinePeriodChanged` with the Outlook that was running (`OfflinePeriodChanges`), before the period is written | For a shared mailbox, which has no period of its own; under a policy; while Outlook downloads headers only |
+| `restart_windows_search` | Stops the Windows Search service and starts it again. One constant command for the Windows PowerShell of System32, started through Windows' own prompt for administrator rights (`WindowsSearchService`); nothing a caller passes reaches it | While Windows Search works, is done, was paused by somebody or did not answer; when the service is disabled, which no repair changes; when the prompt is refused |
+| `keep_all_mail` (`store_id`) | Writes the account's own offline period as "All" (`AccountOfflinePeriodWriter`). Outlook reads it when it starts, and until then searches go on refusing with `outlookNotRestarted`: the change is noted under `HKCU\Software\OutlookAI\Search\OfflinePeriodChanged` with the Outlook that was running (`OfflinePeriodChanges`), before the period is written | For a shared mailbox, which has no period of its own and for which no refusal offers it; under a policy; while Outlook downloads headers only |
 | `leave_mailbox_out` (`store_id`) | Leaves a mailbox out of searches (question 270) | While another repair can help, until `other_fix_refused` |
 
 No repair promises that searches answer afterwards: that shows in the next search. Two things are not known. Whether Outlook downloads the older mail after `keep_all_mail` was never measured, and Outlook does not say when it is done, so in those hours a search can miss older mail without saying so. And the comparison goes by the period the registry holds: when a person changes it in Outlook by hand, no note is made, and searches count that mailbox as whole before Outlook was restarted.

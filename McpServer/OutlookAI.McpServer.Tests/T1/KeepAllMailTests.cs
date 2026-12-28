@@ -165,19 +165,29 @@ public sealed class KeepAllMailTests
     }
 
     [Fact]
-    public void ASharedMailbox_HasNoPeriodOfItsOwn_AndTheUserIsToldWhichSettingItGoesBy()
+    public void ASharedMailbox_HasNoPeriodOfItsOwn_SoTheRepairIsNotOffered_AndTheUserIsToldWhichSettingItGoesBy()
     {
         using Scene scene = new();
         Mailbox sales = scene.World.Shared("Sales", "AA20", scene.Account);
         sales.Holding(scene.World, "Inbox", 2);
-        Assert.Equal(SearchFixNames.KeepAllMail, Refused(scene.Service, Request(sales.Id)).Refusal.Repair!.Arguments["fix"]);
+        const string Setting = "In OutlookAI Settings the user can set 'Keep shared mailboxes fully cached' to On, and then restart Outlook";
+        SearchRefusedException search = Refused(scene.Service, Request(sales.Id));
+        Assert.Equal(("keptOnlyPartly", null), (search.Refusal.Reason, search.Refusal.Repair));
+        Assert.Equal(
+            new Dictionary<string, object> { ["fix"] = SearchFixNames.LeaveMailboxOut, ["store_id"] = sales.Id }.OrderBy(a => a.Key),
+            search.Refusal.LeaveOut!.Arguments.OrderBy(a => a.Key));
+        Assert.Contains(Setting, search.Message, StringComparison.Ordinal);
 
         SearchFixRefusedException refused = scene.NotSet(of: sales);
 
-        Assert.Equal("sharedMailbox", refused.Reason);
-        Assert.Contains("In OutlookAI Settings the user can set 'Keep shared mailboxes fully cached' to On, and then restart Outlook.", refused.Message, StringComparison.Ordinal);
-        scene.LeavingOutInstead(refused, sales);
+        Assert.Equal("keptOnlyPartly", refused.Reason);
+        Assert.Contains(Setting, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(search.Refusal.LeaveOut.Arguments, refused.Instead!.Arguments);
         scene.NothingHappened();
+
+        // It is left out without a no to a repair that it does not have.
+        SearchFixPlan plan = new LeaveMailboxOut(scene.Service).Plan(new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = sales.Id });
+        Assert.Equal((sales.Id, "keptOnlyPartly"), (plan.Target, plan.State));
     }
 
     [Fact]

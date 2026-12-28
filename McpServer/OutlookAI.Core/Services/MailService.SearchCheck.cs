@@ -658,6 +658,7 @@ namespace OutlookAI.Core.Services
                 mailbox.NotEstablished = MailboxReadiness.DownloadNotEstablished;
                 ComAccountConnection? account = connection.AccountOf(store.StoreId);
                 facts.ConnectionMode = account?.Mode ?? connection.ProfileMode;
+                mailbox.NoAccountOfItsOwn = account == null;
 
                 // Which account opened a shared mailbox is not known, so it follows them all: those that use Exchange,
                 // because no other has such a period or opens such a mailbox.
@@ -902,23 +903,14 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// While Windows Search is idle and a difference is too young to be final: in how many seconds to look again, and
-        /// whether a difference that still stands then is final. The first time is when Windows Search has heard of the
-        /// change as a rule, because a search that waits for it need not wait for the last word. Null in every other case.
+        /// whether a difference that still stands then is final. Null in every other case.
         /// </summary>
         private static (int Seconds, bool Final)? NextLook(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
         {
             List<FolderVerdict> young = windows != WindowsSearchCondition.Done
                 ? new List<FolderVerdict>()
                 : verdicts.SelectMany(v => v.Folders).Where(f => f.Verdict == SearchVerdict.Behind).ToList();
-            if (young.Count == 0)
-            {
-                return null;
-            }
-
-            TimeSpan stood = young.Min(f => f.Stood);
-            bool final = stood >= DifferenceWatch.LongestAnnouncementSeen;
-            TimeSpan until = final ? DifferenceWatch.AnnouncementTime : DifferenceWatch.LongestAnnouncementSeen;
-            return ((int)Math.Ceiling((until - stood).TotalSeconds), final);
+            return young.Count == 0 ? ((int Seconds, bool Final)?)null : DifferenceWatch.NextLook(young.Min(f => f.Stood));
         }
 
         private static WindowsSearchView DescribeWindowsSearch(WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill)
