@@ -326,6 +326,29 @@ function ConvertFrom-TrxText {
     return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
 }
 
+# Several TRX files as one result - a hunting run's rounds, the two halves of the suite on the build VM: the counts
+# summed, each failed or skipped test named with the label of its file ("[live-r03-typed] <test>") when that has one,
+# the files' own counters summed when every file has them. Pure.
+function Merge-TrxResults {
+    param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
+    $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
+    $declared = [ordered]@{ total = 0; passed = 0; failed = 0; notExecuted = 0 }
+    $allDeclared = @($Files).Count -gt 0
+    $failed = @()
+    $skipped = @()
+    foreach ($f in @($Files)) {
+        $from = ''
+        if ($f.Label) { $from = "[$($f.Label)] " }
+        foreach ($k in @($counts.Keys)) { $counts[$k] += [int]$f.Result.Counts[$k] }
+        if ($null -eq $f.Result.Declared) { $allDeclared = $false }
+        else { foreach ($k in @($declared.Keys)) { $declared[$k] += [int]$f.Result.Declared[$k] } }
+        foreach ($x in @($f.Result.Failed)) { $failed += [pscustomobject]@{ name = "$from$($x.name)"; message = $x.message } }
+        foreach ($s in @($f.Result.Skipped)) { $skipped += "$from$s" }
+    }
+    if (-not $allDeclared) { $declared = $null }
+    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
+}
+
 # A test VM's lease, as Set-TestbedLease.ps1 writes it, judged for one run or caller: 'free' when there
 # is none, it has expired or its expiry cannot be read (Testbed/host/TestbedLeasePath.ps1's rule); 'ours'
 # when its reason is exactly the caller's own; 'gone' when the process that took it has ended

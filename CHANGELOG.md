@@ -1905,6 +1905,50 @@ published under the MIT License and stay under it.
   the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
   `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
 
+- ⚡ **The build machine runs the suite in two halves at once, with the scripts' self-tests beside them.**
+  One after another they used about one of the machine's four processors: many tests wait on a server
+  they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC, 110 are the
+  178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80. By those
+  numbers a run holds the machine for about 3 minutes where it was 6, and about half as long on a full
+  PC; the first run shows whether it does. The halves are one filter and its opposite, so every test is
+  in exactly one, each writes its own TRX file, and a half without one fails the run, as does a file
+  that does not come back. The self-tests run in a second copy of the commit, below normal priority, so
+  neither they nor the tests see a file the other made. The one that measures how busy the machine is
+  waits until the suite has ended, and the pass in the other time zone comes last, alone. A run with a
+  filter of its own keeps the suite in one piece.
+
+- ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
+  The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
+  every whole run started twice: the first try named the three packages the feed lacks, the PC restored
+  and proved every package the revision needs, and the second try ran, with the machine held all along.
+  That cost 1 to 2 minutes a run on a quiet PC and 2.5 to 9 on the full one of the night of 2026-12-28.
+  Now `Testbed/host/PackageFeedStore.ps1` has them ready before the run queues, staged once for all
+  runs, of every checkout, that need the same ones, and the run adds to the machine's feed only what
+  that lacks. Which ones a run needs is decided by the git ids of all project, property and NuGet files
+  of its commit, the SDK's version and the staging script; every use checks the SHA-256 of the copy. The
+  machine still restores offline and still names a package it misses, after which the run stages its own
+  as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
+  New is that a package the feed has only in another version than the commit asks for counts as missing:
+  NuGet takes the other version and only warns (NU1603). A live run takes its packages from the same
+  store: staging them was 43 to 63 seconds of its build on a quiet PC and 185 that night.
+
+- ⚡ **A finished build-machine run is noticed at once, not up to 15 seconds later.**
+  `Testbed/host/Invoke-TestsOnBuildVm.ps1` asked the machine every 15 seconds whether the run was done
+  and slept in between, so a finished run held its machine for 7 or 8 seconds more on average. The question now
+  waits on the machine, for as long, and is answered the moment the run is done: the same number of
+  calls, and no wait after the last.
+
+- ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
+  `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
+  build of the suite and a list of its tests, and `dotnet test` then built once more before the first
+  test. The second check is there for a machine the first one has just installed the SDK on, and the
+  checkpoints have carried the SDK since 2026-11-18. By the median of each day it cost 24 to 52 seconds
+  on quiet days and the third build 30 to 43; on the night of 2026-12-28, with the PC full, 101 and 62 to
+  76. All of it was time in which the run held the machine. Now the check runs again only when the first
+  one ran the installer or did not find the SDK on `PATH`, and the suite runs with `--no-build`: the
+  folder it runs from was unpacked fresh for this run and built by that check. A suite that does not
+  build is refused as before, with the check's own words.
+
 - ✅ **The live test that closes Outlook prints which question to the index took how long.**
   In two whole runs of 2026-12-26 a search with Outlook closed took 47 and 53 seconds, and
   `outlook_health` just before it 4. In 49 of the 52 runs of that test whose logs are kept, the search

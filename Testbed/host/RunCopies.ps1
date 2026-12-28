@@ -56,11 +56,11 @@
     without a word (2026-12-28; Tools/Checks/check-powershell-51.ps1, check 5, refuses the shape).
 #>
 
-# A run's copies, relative to its folder: what Invoke-TestsOnBuildVm.ps1, Publish-LiveTierPayload.ps1,
+# A run's copies, relative to its folder: what the two runners, Publish-LiveTierPayload.ps1,
 # Publish-GuestPayload.ps1 and Publish-AddInPayload.ps1 make from the commit. The logs beside them stay.
 $RunCopyPaths = @(
     'Source.zip',
-    'feed\Source.zip', 'feed\NuGet.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
+    'feed\Source.zip', 'feed\NuGet.zip', 'feed\added.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
     'payload\McpServer.zip', 'payload\Tools.zip', 'payload\staging',
     'livetier\Source.zip', 'livetier\NuGet.zip', 'livetier\source', 'livetier\package-cache', 'livetier\nuget-offline', 'livetier\feed-check',
     'released\McpServer.zip', 'released\ReleasedServer.zip', 'released\staging',

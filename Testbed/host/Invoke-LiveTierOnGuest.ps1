@@ -33,7 +33,10 @@
                    exit 4; a question Hyper-V does not answer is asked again (2026-12-28).
       3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
                    Testbed/guest scripts in, swaps the server, tools, source and feed, and proves the
-                   suite TEST-READY (Install-DotnetSdk.ps1 -Execute, then -Verify).
+                   suite TEST-READY: Install-DotnetSdk.ps1 -Execute, which ends with the four checks
+                   -Verify makes - the last two build, list and run the suite there. They run a second
+                   time, from a session of its own, only when that call installed the SDK or did not
+                   find it by its PATH (Test-SdkCheckNeedsNewSession).
       4. PREPARE - FROM A FROZEN CHECKPOINT (the default since Q130 (a)): Set-GuestClockFrozen.ps1
                    -Verify - the run stops unless it says FROZEN - then Outlook started NOT elevated on
                    the tier profile (Start-OutlookUnelevated.ps1), the state step 9a hands the suite
@@ -44,7 +47,8 @@
                    RunLevel Limited: every Outlook start NOT elevated (D77).
       5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with
                    OUTLOOKAI_LIVE_OPT_IN set to the guest's computer name INSIDE the task's script,
-                   for this run only, and the guest's derived filter (T2/LiveRunFilters.cs).
+                   for this run only, and the guest's derived filter (T2/LiveRunFilters.cs). It runs what
+                   STAGE built and does not build again (--no-build).
       6. FETCH   - the TRX file, the console capture and VSTest's logs, the guest's Application log
                    entries for an OUTLOOK.EXE crash during the run, and every crash dump Windows Error
                    Reporting wrote (dumps\<guest>\) - armed in STAGE by guest\Set-OutlookCrashDumps.ps1,
@@ -438,6 +442,8 @@ $Guests = [ordered]@{
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
+# THE COMMIT'S PACKAGES, staged once for every run, of both runners, that needs the same ones (2026-12-28).
+. (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 # Hyper-V's Time Synchronization integration service, by component id (Set-GuestClockFrozen.ps1).
 $TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 # The profile the suite runs on, which a frozen start opens NOT elevated before the suite, as step 9a
@@ -780,26 +786,6 @@ exit `$exit
 "@
 }
 
-# Every TRX file of a hunting run as one result: the counts summed, each failed or skipped test named with the file it
-# came from ("[live-r03-typed] <test>"), the files' own counters summed when every file has them. Pure.
-function Merge-TrxResults {
-    param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
-    $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
-    $declared = [ordered]@{ total = 0; passed = 0; failed = 0; notExecuted = 0 }
-    $allDeclared = @($Files).Count -gt 0
-    $failed = @()
-    $skipped = @()
-    foreach ($f in @($Files)) {
-        foreach ($k in @($counts.Keys)) { $counts[$k] += [int]$f.Result.Counts[$k] }
-        if ($null -eq $f.Result.Declared) { $allDeclared = $false }
-        else { foreach ($k in @($declared.Keys)) { $declared[$k] += [int]$f.Result.Declared[$k] } }
-        foreach ($x in @($f.Result.Failed)) { $failed += [pscustomobject]@{ name = "[$($f.Label)] $($x.name)"; message = $x.message } }
-        foreach ($s in @($f.Result.Skipped)) { $skipped += "[$($f.Label)] $s" }
-    }
-    if (-not $allDeclared) { $declared = $null }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
-}
-
 # The .NET exceptions every OUTLOOK.EXE of a hunting run threw, from the debugger's log: each process's last line
 # ("exceptions by code: ... 0xE0434352x<n>"), 0xE0434352 being how a .NET throw reaches a native debugger. On the
 # Outlook guests only OutlookAI's add-in runs .NET code inside Outlook, so it is the add-in's count: about two a compose
@@ -881,6 +867,16 @@ function Get-ReleasedServerLines {
     param([string] $Released, [string] $GuestRoot)
     if (-not $Released) { return '' }
     return "`$env:$ReleasedServerVariable = '$GuestRoot\$ReleasedServerFolder\OutlookAI.McpServer.exe'`r`n`$env:$ReleasedServerRefVariable = '$Released'`r`n"
+}
+
+# Whether the guest's SDK checks have to run a second time, from a session of their own. Pure, on what
+# Install-DotnetSdk.ps1 -Execute printed. Its -Execute ends with the same four checks its -Verify makes, and until
+# 2026-12-28 every run made both: 24 to 101 s more of a guest held, by the day, for the same answer about files nothing had touched
+# since. What a second session can show that the first cannot is the PATH a fresh install wrote, which a session that
+# was open before it does not see - so it is asked when that call installed the SDK, or found dotnet by its folder
+# alone, or did not say. The runner's self-test holds both phrases to that script.
+function Test-SdkCheckNeedsNewSession([string] $ExecuteOutput) {
+    return -not ($ExecuteOutput.Contains('VERDICT: TEST-READY') -and $ExecuteOutput.Contains('skipping the installer') -and $ExecuteOutput.Contains('(found via PATH)'))
 }
 
 # The one target framework a project file names, or '' - a released server is published for its own.
@@ -1630,6 +1626,25 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the probe is a guest script' $true (Test-Path -LiteralPath (Join-Path $repo "Testbed\guest\$SignatureDialogScript"))
     Assert-SelfTestEqual 'the dialog is read before the suite starts' $true ($runner.LastIndexOf('$($dialogLines)Set-Location') -gt 0 -and $runner.LastIndexOf('$($dialogLines)Set-Location') -lt $runner.LastIndexOf('& dotnet test McpServer'))
     Assert-SelfTestEqual 'and its reading is fetched with the results' $true $runner.Contains("-Include '*.trx', 'console.txt', 'signature-dialog.*'")
+
+    Write-Host '== the suite is built and proven on the guest once a run (2026-12-28) =='
+    $sdkScript = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
+    $alreadyThere = "  already an SDK matching '11.' at C:\Program Files\dotnet\dotnet.exe - skipping the installer`r`n  dotnet: C:\Program Files\dotnet\dotnet.exe   (found via PATH)`r`nVERDICT: TEST-READY`r`nSDK-EXECUTE-EXIT 0"
+    Assert-SelfTestEqual 'an SDK that was there, found by PATH and TEST-READY is not asked a second time' $false (Test-SdkCheckNeedsNewSession $alreadyThere)
+    Assert-SelfTestEqual 'one this call installed is: its PATH shows only in a new session' $true (Test-SdkCheckNeedsNewSession $alreadyThere.Replace('skipping the installer', 'running the installer'))
+    Assert-SelfTestEqual 'one found by its folder alone is' $true (Test-SdkCheckNeedsNewSession $alreadyThere.Replace('(found via PATH)', '(found via DotnetRoot)'))
+    Assert-SelfTestEqual 'one that is not TEST-READY is' $true (Test-SdkCheckNeedsNewSession $alreadyThere.Replace('TEST-READY', 'BROKEN'))
+    Assert-SelfTestEqual 'and no answer is' $true (Test-SdkCheckNeedsNewSession '')
+    Assert-SelfTestEqual 'the guest script says these words' $true ($sdkScript.Contains("`$(`$existing.Path) - skipping the installer`"") -and $sdkScript.Contains("(found via `$(`$dotnet.From))`"") -and $sdkScript.Contains("From = 'PATH'") -and $sdkScript.Contains("`$VerdictTestReady = 'TEST-READY'") -and $sdkScript.Contains('Say "VERDICT: $verdict"'))
+    Assert-SelfTestEqual 'its -Execute goes on to the four checks: only -SkipVerify leaves them out, and the runner never passes it' '1|0' ("{0}|{1}" -f [regex]::Matches($sdkScript, '(?m)^\s*if \(\$SkipVerify\) \{').Count, [regex]::Matches($runner, 'Install-DotnetSdk\.ps1[^\r\n]*-Skip[V]erify').Count)
+    $suiteLine = $runner.Substring($runner.LastIndexOf('& dotnet test McpServer'), 200)
+    Assert-SelfTestEqual 'the suite runs what the check built, and builds nothing again' $true $suiteLine.Contains(' -c Release --no-build --filter ')
+
+    Write-Host '== the commit''s packages come from the store the two runners share (PackageFeedStore.ps1, 2026-12-28) =='
+    $feedAt = $runner.LastIndexOf('[void](Get-PackageFeed -RepoRoot $tree -Sha $sha')
+    $sourceAt = $runner.LastIndexOf("-OutDir (Join-Path `$runDir 'livetier') -Ref HEAD -SkipPackages")
+    Assert-SelfTestEqual 'they are ready before the source is archived, which leaves them alone' $true ($feedAt -gt 0 -and $sourceAt -gt $feedAt)
+    Assert-SelfTestEqual 'and the guest gets the copy the store proved' $true $runner.Contains("(Join-Path `$runDir 'livetier\NuGet.zip')")
 
     Write-Host '== a released server beside the tested commit''s (-ReleasedServer, 2026-12-21) =='
     Assert-SelfTestEqual 'no released server asked for, nothing refused and nothing told the suite' '|' "$(Get-ReleasedServerRefusal '' $true $true)|$(Get-ReleasedServerLines '' 'C:\G')"
@@ -2764,8 +2779,11 @@ try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Publish-GuestPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'payload') *> (Join-Path $runDir 'publish-guest.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed ($LASTEXITCODE) - publish-guest.log" }
+        # The packages from the store, or staged and proven here and then stored; the source and the SDK's identity
+        # are this run's own, every time.
+        [void](Get-PackageFeed -RepoRoot $tree -Sha $sha -StoreRoot (Join-Path $CredentialRepoRoot $PackageFeedFolder) -OutDir (Join-Path $runDir 'livetier') -MadeBy $runId)
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
+        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SkipPackages -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-LiveTierPayload.ps1 failed ($LASTEXITCODE) - publish-livetier.log" }
         if ($WithAddIn) {
             # The tested commit's add-in, built as a release is, with the Q81 guards: nothing of it reaches this host's Outlook.
@@ -2964,9 +2982,13 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         }
         $sdkNamed = "-InstallerPath '$GuestRoot\media\$SdkInstallerName' -ExpectedSdkVersionPrefix '$SdkVersionPrefix'"
         $o = Invoke-Guest 'sdk-execute' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -ExpectedSha512 '$SdkSha512' -Execute; `"SDK-EXECUTE-EXIT `$LASTEXITCODE`"" 1800 -Session0
+        if ($o -match 'FAIL rung [34]') { $stage = 'BUILD'; $stageWhy = 'the suite is not TEST-READY on the guest - it did not build, enumerate or run there (guest\sdk-execute.log)'; throw $stageWhy }
         if ($o -notmatch 'SDK-EXECUTE-EXIT 0') { throw 'Install-DotnetSdk.ps1 -Execute failed - guest\sdk-execute.log' }
-        $o = Invoke-Guest 'sdk-verify' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -Verify; `"SDK-VERIFY-EXIT `$LASTEXITCODE`"" 1800 -Session0
-        if ($o -notmatch 'VERDICT: TEST-READY') { $stage = 'BUILD'; $stageWhy = 'the suite is not TEST-READY on the guest - it did not build or enumerate there (guest\sdk-verify.log)'; throw $stageWhy }
+        if (Test-SdkCheckNeedsNewSession $o) {
+            Close-GuestSession
+            $o = Invoke-Guest 'sdk-verify' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -Verify; `"SDK-VERIFY-EXIT `$LASTEXITCODE`"" 1800 -Session0
+            if ($o -notmatch 'VERDICT: TEST-READY') { $stage = 'BUILD'; $stageWhy = 'the suite is not TEST-READY on the guest - it did not build or enumerate there (guest\sdk-verify.log)'; throw $stageWhy }
+        }
     }
     catch { if (-not $stage) { $stage = 'INFRA'; $stageWhy = "staging failed: $($_.Exception.Message)" }; throw }
     $timings['stage'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
@@ -3110,7 +3132,7 @@ $markerLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$($facts.ComputerName)'
 `$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'; `$env:UseSharedCompilation = 'false'
 New-Item -ItemType Directory -Force -Path '$guestRunDir', '$guestRunDir\diag' | Out-Null
 $($dialogLines)Set-Location '$GuestRoot\src'
-& dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --filter "$runFilter" --logger "trx;LogFileName=live.trx" --logger "console;verbosity=detailed" --results-directory '$guestRunDir' --diag '$guestRunDir\diag\vstest.log' *> '$guestRunDir\console.txt'
+& dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --no-build --filter "$runFilter" --logger "trx;LogFileName=live.trx" --logger "console;verbosity=detailed" --results-directory '$guestRunDir' --diag '$guestRunDir\diag\vstest.log' *> '$guestRunDir\console.txt'
 exit `$LASTEXITCODE
 "@
     }
