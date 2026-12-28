@@ -5,8 +5,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The quoted mail Outlook marks nothing at, in a reply to a plain-text mail (<see cref="UnmarkedQuote"/>). Until 2026-12-28
-/// the AI pane's answer took its place. Where the quote starts is a pure function; that the answer then goes above it is
-/// shown on a <see cref="FakeWordDocument"/>.
+/// the AI pane's answer and the text of a draft tool took its place. Where the quote starts is a pure function; that the text
+/// then goes above it is shown on a <see cref="FakeWordDocument"/>.
 /// </summary>
 public sealed class UnmarkedQuoteTests
 {
@@ -108,6 +108,143 @@ public sealed class UnmarkedQuoteTests
             Assert.False(UnmarkedQuote.MarkFromItsHeader(draft));
             Assert.Equal(before, draft.Everything);
         }
+    }
+
+    // ------------------------------------------------------------------ the draft tools: a reply Outlook has just made
+
+    private const string Signature = "Kind regards,\rJane";
+
+    /// <summary>What Outlook may put above a quoted mail; only the first is known (<see cref="English"/>), so none is asked for.</summary>
+    public static TheoryData<string> FreshQuotes { get; } = new()
+    {
+        Quoted,
+        "________________________________|From: A. Sender|Sent: Monday|To: B. Reader||Could you say when?||The last line.|",
+        "From: A. Sender|Sent: Monday||Could you say when?|",
+        "> Could you say when?|> The last line.|",
+        "See {L https://www.example.com/a/long/address the page}, please.|Could you say when?|",
+    };
+
+    /// <summary>The steps of the mail server on a reply it has just made: the mark, the signature if there is one, the text.</summary>
+    private static void Compose(FakeWordDocument draft, bool signed, string text = "On Tuesday.")
+    {
+        if (signed)
+        {
+            string file = Path.Combine(Path.GetTempPath(), "oai-t1-" + Guid.NewGuid().ToString("N") + ".htm");
+            File.WriteAllText(file, "<html><body><p>Kind regards,</p><p>Jane</p></body></html>");
+            try
+            {
+                Assert.Equal((true, null), ComposeDocument.ApplySignature(draft, file));
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true));
+    }
+
+    [Theory]
+    [MemberData(nameof(FreshQuotes))]
+    public void AFreshReply_KeepsAllThatOutlookPutInIt_BelowTheTextAndTheSignature(string quoted)
+    {
+        foreach (string above in new[] { "||", "|", string.Empty })
+        {
+            foreach (bool signed in new[] { true, false })
+            {
+                FakeWordDocument reply = FakeWordDocument.Draft(above + quoted);
+                string whole = reply.Content.Text;
+                string quote = whole.TrimStart('\r');
+
+                Assert.True(UnmarkedQuote.MarkWhatIsThere(reply));
+                Assert.Equal(whole, reply.Content.Text); // a mark is no change of the text, which the look at the saved draft compares
+                Compose(reply, signed);
+
+                string written = reply.Content.Text;
+                Assert.StartsWith("On Tuesday.\r", written, StringComparison.Ordinal);
+                Assert.EndsWith("\r" + quote, written, StringComparison.Ordinal);
+                Assert.Equal(
+                    signed ? "On Tuesday." + Signature.Replace("\r", string.Empty, StringComparison.Ordinal) : "On Tuesday.",
+                    written[..^quote.Length].Replace("\r", string.Empty, StringComparison.Ordinal));
+            }
+        }
+    }
+
+    [Fact]
+    public void WithoutTheMark_AFreshReplyLostItsQuote_WithASignatureAndWithout()
+    {
+        foreach (bool signed in new[] { true, false })
+        {
+            FakeWordDocument reply = FakeWordDocument.Draft("||" + Quoted);
+            Compose(reply, signed);
+            Assert.DoesNotContain("Could you say when?", reply.Content.Text, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A link in the signature takes positions its text does not show, and the quote still starts at its first line.</summary>
+    [Theory]
+    [InlineData("J. Voorbeeld|")]
+    [InlineData("J. Voorbeeld|{L https://www.example.com/a/long/address our site}||")]
+    public void ASignatureOutlookPutInAndMarkedItself_StaysWhatTheTextGoesAbove_AndOutOfTheQuote(string signature)
+    {
+        FakeWordDocument reply = WithoutTheQuotesMark("|", signature, "|" + Quoted);
+
+        Assert.True(UnmarkedQuote.MarkWhatIsThere(reply));
+
+        Assert.StartsWith("-----Original Message-----\rFrom: A. Sender", ComposeDocument.ReadThreadText(reply), StringComparison.Ordinal);
+        Assert.StartsWith("J. Voorbeeld", ComposeDocument.ReadSignatureText(reply), StringComparison.Ordinal);
+        Compose(reply, signed: false);
+        Assert.StartsWith("On Tuesday.\r\rJ. Voorbeeld\r", reply.Content.Text, StringComparison.Ordinal);
+        Assert.Contains("\r-----Original Message-----\rFrom: A. Sender", reply.Content.Text, StringComparison.Ordinal);
+        Assert.Contains("Could you say when?", reply.Content.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The mail that is answered was written in Outlook too, and the mark of its signature may come along with it.</summary>
+    [Fact]
+    public void ASendersSignatureMark_InTheQuotedMail_IsNoBoundary()
+    {
+        FakeWordDocument reply = WithoutTheQuotesMark("||From: A. Sender|Could you say when?|", "A. Sender|", "Company|");
+        string quote = reply.Content.Text.TrimStart('\r');
+
+        Assert.True(UnmarkedQuote.MarkWhatIsThere(reply));
+        Compose(reply, signed: true);
+
+        Assert.EndsWith("\r" + quote, reply.Content.Text, StringComparison.Ordinal);
+        Assert.Equal(Signature, ComposeDocument.ReadSignatureText(reply));
+    }
+
+    [Fact]
+    public void ADraftWithNothingInIt_AndOneOutlookMarkedItself_GetNoMark()
+    {
+        foreach (FakeWordDocument draft in new[] { FakeWordDocument.Draft("||"), FakeWordDocument.Draft("Mine||", null, Quoted) })
+        {
+            string before = draft.Everything;
+            Assert.False(UnmarkedQuote.MarkWhatIsThere(draft));
+            Assert.Equal(before, draft.Everything);
+        }
+    }
+
+    /// <summary>
+    /// update_draft on a saved one, where the person's own text stands above Outlook's line. The signature has no mark there and
+    /// goes with the text: the known limit in TODO.md, which question 223 repairs.
+    /// </summary>
+    [Fact]
+    public void AnUpdate_KeepsTheQuote_AndStillTakesASignatureNothingMarks()
+    {
+        FakeWordDocument reply = FakeWordDocument.Draft("On Monday.||Kind regards,|Jane||" + Quoted);
+
+        Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
+        Compose(reply, signed: false);
+
+        Assert.Equal("On Tuesday.\r\r" + Quoted.Replace('|', '\r') + "\r", reply.Content.Text);
+    }
+
+    /// <summary>A draft with a signature Outlook marked and a quoted mail it did not.</summary>
+    private static FakeWordDocument WithoutTheQuotesMark(string draft, string signature, string quote)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, signature, quote);
+        document.Bookmarks.Item(ComposeDocument.OriginalBookmark).Delete();
+        return document;
     }
 
     /// <summary>

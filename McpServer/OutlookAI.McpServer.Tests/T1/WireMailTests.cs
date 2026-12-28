@@ -45,16 +45,42 @@ public sealed class WireMailTests
         Assert.Contains("application/ms-tnef[name winmail.dat; attachment; 3 bytes]", wrong, StringComparison.Ordinal);
 
         // A plain-text draft needs no HTML and no picture, but a winmail.dat is wrong there as well.
-        Assert.StartsWith("it carries a winmail.dat - ", DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
+        WireMail reply = Read(raw.Replace("testhandtekening", "testhandtekening\r\n" + DraftsOnTheWire.QuotedWords, StringComparison.Ordinal));
+        Assert.StartsWith("it carries a winmail.dat - ", DraftsOnTheWire.WhatIsWrong(reply, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
     }
 
     [Fact]
     public void APlainTextMail_IsRightForAPlainTextDraft_AndWrongForAnyOther()
     {
-        WireMail mail = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\nOutlookAI MCP testhandtekening\r\n");
+        WireMail mail = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\nOutlookAI MCP testhandtekening\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
 
         Assert.Null(DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.PlainReply, Token));
         Assert.Contains("it has no HTML text", DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.Reply, Token), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUpdatedReplyToAPlainTextMail_ThatLostItsSignature_IsNamedAsTheKnownFault_AndHeldToTheRest()
+    {
+        WireMail lost = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
+
+        Assert.Contains("the signature is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
+        Assert.Null(DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token, signed: false));
+        Assert.Contains("the text is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, "elsewhere", signed: false), StringComparison.Ordinal);
+        Assert.EndsWith("which is MISSING here", DraftsOnTheWire.KnownFault(lost), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{0}\r\ntesthandtekening\r\n", "the quoted mail is not in it")]
+    [InlineData("{0}\r\nOrigineel bericht\r\ntesthandtekening\r\n", "do not stand in that order")]
+    [InlineData("testhandtekening\r\n{0}\r\nOrigineel bericht\r\n", "do not stand in that order")]
+    public void AReplyWithoutItsQuotedMail_AndOneOutOfOrder_AreFoundWrong(string text, string said)
+    {
+        WireMail mail = Read(Headers("text/plain; charset=\"us-ascii\"") + text.Replace("{0}", Token, StringComparison.Ordinal));
+
+        foreach (string kind in new[] { DraftsOnTheWire.PlainReply, DraftsOnTheWire.PlainForward })
+        {
+            Assert.StartsWith(said, DraftsOnTheWire.WhatIsWrong(mail, kind, Token)!.Replace("the text, the signature and the quoted mail ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -6908,7 +6908,8 @@ it is selected alone:
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveDraftOnTheWireTests'
 ```
 
-The regular check, one mail of each kind in the live tier, is `T2/LiveDraftsLeaveAsNormalMailTests`.
+The regular check in the live tier is `T2/LiveDraftsLeaveAsNormalMailTests`: one mail of each kind, and a new mail and a
+reply to a plain-text mail after `update_draft`.
 
 **What it found: the picture was never the fault, the hidden ones were.** An inline picture out of an ordinary mail is
 marked by its flags (5) and not by the hidden mark; that is how Outlook reads one. The pictures that arrived hidden came
@@ -6939,8 +6940,8 @@ every named property was Outlook's own; none was OutlookAI's.
 `Close(olSave)` the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`), which is what
 makes Outlook keep the edit; the saved draft is then opened again and compared (`DraftEdit.WasKept`). The first draft of
 an Outlook without a window still activates its window once. `20261228-083605-indexed-50bc5e0d3bf8`
-(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) sent 107 mails and read 105 of them raw - the other two are the
-controls that are not sent:
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) made 107 drafts, sent 105 and read each raw; the other two are the
+controls that were not kept:
 
 | Outlook | Drafts of the product | Left as normal mail |
 |---|---|---|
@@ -6958,9 +6959,22 @@ OutlookAI anywhere but in what the test wrote. A rich-text draft a person had ma
 `update_draft`, left as ordinary HTML and text too.
 
 The run ended with exit 1, for three of the twelve revised drafts: `update_draft` on a reply to a plain-text mail wrote
-over its signature. The mail itself was ordinary plain text. That is the known fault of such replies, which lose their
-quoted text as well (`TODO.md`, question 223), and the repair did not touch the code that does it; since then the test
-reports that row and holds it to everything but the signature.
+over its signature. The mail itself was ordinary plain text. Outlook marks no signature in plain text (`TODO.md`,
+question 223), and the repair did not touch the code that does it; since then both tests name it in their output
+(`KNOWN FAULT`) and hold such a reply to everything but the signature.
+
+**Office LTSC 2021 gave the same numbers.** `20261228-095116-unindexed-305ccdd1b653` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`, no add-in, PASS): every count of the table above again, 101 of 101 drafts of the product as normal
+mail, five windows for five fresh starts and none for the 20 drafts after them, and the four controls wrong as they must
+be. For the run that checkpoint stood in the checkout's `testbed.json` as the guest's frozen one, and was taken out after.
+
+**The quoted mail of a plain-text reply.** The mails of the second run showed it gone: 23 of 23 replies to a plain-text
+mail held the text and the signature, and nothing of the mail they answered. Outlook marks no quoted mail in a plain-text
+draft, so all of it counted as the text that is replaced. Since then a reply or forward Outlook has just made has all it
+holds marked as the quote before anything is written (`UnmarkedQuote.MarkWhatIsThere`), and a saved one from the line
+Outlook puts above it (`MarkFromItsHeader`). `LiveDraftOnTheWireTests.AReplyOrForwardOfAPlainTextOrRichTextMail_KeepsTheMailItQuotes`
+reads plain-text and rich-text replies, replies to all and forwards raw, with a signature and without, and writes down
+what Outlook itself puts above the quoted mail of each.
 
 **Not measured:** an Exchange account, and what an edit that changes no text (a picture alone) looks like to the
 product's own look at the draft, which cannot see one.
