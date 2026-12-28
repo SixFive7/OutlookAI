@@ -308,6 +308,11 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
         => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
 
+    /// <inheritdoc/>
+    public IReadOnlyList<ComMailBrief> ReadDrafts(
+        string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds)
+        => _inner.ReadDrafts(folderEntryId, storeEntryId, storeName, folderPath, entryIds);
+
     // ---------------------------------------------------------------- writes: checked first
 
     /// <inheritdoc/>

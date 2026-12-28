@@ -40,7 +40,7 @@ namespace OutlookAI.Core.Services
         /// <see cref="OutlookComSession.DefaultSweepFolderKinds"/>.
         /// </summary>
         public const string DefaultSweepScopeDescription =
-            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox)";
+            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox, Drafts)";
 
         /// <summary>
         /// <see cref="SweepInfo.ScopeShape"/> when the sweep covered the arrival-path default
@@ -815,6 +815,7 @@ namespace OutlookAI.Core.Services
             // is complete.
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
+            advice.AddRange(proven.AsTheyWere);
             int attachmentsNotRead = words != null && request.SearchIn == SearchIn.Everywhere ? proven.NewMailWithAttachments : 0;
             if (attachmentsNotRead > 0)
             {
@@ -846,7 +847,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(nonMailAdvice);
             }
 
-            if (proven.NewMail.Any(m => m.FolderKind == OutlookComSession.WholeSweptFolderKind))
+            if (proven.HitsInTheOutbox)
             {
                 advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
             }
@@ -1632,6 +1633,22 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Runs something that changes mail, after which the next search looks anew: what this server has just made, changed or
+        /// moved is found at once. What the user or another program does within the ten seconds a check is used again is not.
+        /// </summary>
+        private T RunChange<T>(Func<IOutlookSession, T> change, int? limitMs = null)
+        {
+            try
+            {
+                return limitMs.HasValue ? _gateway.Run(change, limitMs.Value, allowConnectFloor: true) : _gateway.Run(change);
+            }
+            finally
+            {
+                _sweepCache.Clear();
+            }
+        }
+
+        /// <summary>
         /// The sweep window(s) for one search: one start per store in scope, plus the fallback
         /// a store with no index frontier gets, plus what could not be established at all.
         /// </summary>
@@ -2013,6 +2030,25 @@ namespace OutlookAI.Core.Services
                 request.ScopeStoreName,
                 perStoreBase);
 
+            SiftNewMail(request, words, sender, recipient, sweptItems, effectiveResult.BodyBudgetExhausted, false, check);
+            check.Sift = opened =>
+            {
+                NewMailCheck again = new NewMailCheck(new SweepInfo());
+                SiftNewMail(request, words, sender, recipient, opened, false, true, again);
+                return again;
+            };
+            return check;
+        }
+
+        /// <summary>
+        /// Says of each of these mails whether the search is after it. <paramref name="opened"/>: they were read from the mails
+        /// themselves, where those of a folder read whole come from its table, which knows people by their names alone.
+        /// </summary>
+        private void SiftNewMail(
+            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IReadOnlyList<ComMailBrief> sweptItems,
+            bool bodyBudgetExhausted, bool opened, NewMailCheck check)
+        {
+            SweepInfo info = check.Info;
             HashSet<string> unevaluatedFilters = new HashSet<string>(StringComparer.Ordinal);
 
             // The COM layer bounds each swept body so a frame too big to send cannot be built
@@ -2065,8 +2101,7 @@ namespace OutlookAI.Core.Services
 
                 if (!FreshMerge.MatchesSender(item, sender) || !FreshMerge.MatchesRecipient(item, recipient))
                 {
-                    // Of a mail in the Outbox the names of the people are known, and their addresses are not.
-                    if (item.FolderKind == OutlookComSession.WholeSweptFolderKind && (HoldsAnAddress(request.From) || HoldsAnAddress(request.To)))
+                    if (!opened && OutlookComSession.IsReadWhole(item.FolderKind) && (HoldsAnAddress(request.From) || HoldsAnAddress(request.To)))
                     {
                         check.Doubtful.Add(item);
                     }
@@ -2156,11 +2191,9 @@ namespace OutlookAI.Core.Services
             // WHICH bound cut is a fact about the frame, so it comes from the sweep result -
             // but it is only carried when this scope actually lost something, so a
             // store-scoped answer never reports a budget another account's mail exhausted.
-            info.BodyBudgetExhausted = bodiesCapped > 0 && effectiveResult.BodyBudgetExhausted
+            info.BodyBudgetExhausted = bodiesCapped > 0 && bodyBudgetExhausted
                 ? true
                 : (bool?)null;
-
-            return check;
         }
 
         private static bool HoldsAnAddress(string? asked)
@@ -3213,7 +3246,7 @@ namespace OutlookAI.Core.Services
             ComDraftOptions options = new(
                 ccList, bccList, subjectOverride: null, ParseImportance(importance), requestReadReceipt,
                 files.Select(f => f.Path).ToList());
-            ComDraftCreateResult created = _gateway.Run(s =>
+            ComDraftCreateResult created = RunChange(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateNewDraft(
                     account, toList, subject!, draftBody, display, signatureOverride, options,
@@ -3426,7 +3459,7 @@ namespace OutlookAI.Core.Services
                 files.Select(f => f.Path).ToList());
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             IReadOnlyList<string> toList = to ?? Array.Empty<string>();
-            ComDraftCreateResult created = _gateway.Run(s =>
+            ComDraftCreateResult created = RunChange(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateDerivedDraft(
                     entryId, storeId, kind, toList, draftBody, display, signatureOverride, options,
@@ -4014,7 +4047,7 @@ namespace OutlookAI.Core.Services
             string? lastComError = null;
             try
             {
-                updated = _gateway.Run(s =>
+                updated = RunChange(s =>
                 {
                     // Record the intent BEFORE the first mutating call, because the whole
                     // point is that it outlives the process making that call. The pre-image
@@ -4331,7 +4364,7 @@ namespace OutlookAI.Core.Services
                     + "in Outlook instead.");
             }
 
-            ComDraftDiscardResult discarded = _gateway.Run(s =>
+            ComDraftDiscardResult discarded = RunChange(s =>
             {
                 string? error = null;
                 ComDraftDiscardResult? r = s.TryDiscardDraft(entryId, storeId, out error);
@@ -4866,7 +4899,7 @@ namespace OutlookAI.Core.Services
             ComSendResult? sent;
             try
             {
-                sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
+                sent = RunChange(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
             }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
@@ -5547,14 +5580,13 @@ namespace OutlookAI.Core.Services
                 }
 
                 ComArchiveFolderInfo target = archive.Info;
-                (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
+                (ComMoveItemResult? moved, string? moveError) = RunChange(
                     s =>
                     {
                         ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
                         return (r, e);
                     },
-                    itemBudgetMs,
-                    allowConnectFloor: true);
+                    itemBudgetMs);
                 if (moved == null)
                 {
                     return FailedItem(

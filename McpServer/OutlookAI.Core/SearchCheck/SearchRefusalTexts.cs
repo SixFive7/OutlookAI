@@ -181,6 +181,14 @@ namespace OutlookAI.Core.SearchCheck
                 + (mails == 1 ? "it" : "them") + " in about " + Seconds(SoonSeconds) + ".";
         }
 
+        /// <summary>What an answer says of mails the index holds an older state of, in a folder that was to be read whole.</summary>
+        internal static string SearchedAsTheyWere(int mails, string folder, string mailbox)
+        {
+            return Count(mails, "mail") + " in " + Quote(folder) + " of " + Quote(mailbox) + (mails == 1 ? " was" : " were")
+                + " searched as Windows Search last read " + (mails == 1 ? "it, and has" : "them, and have") + " changed since: a word that was written in "
+                + (mails == 1 ? "it" : "them") + " after that is not found.";
+        }
+
         /// <summary>What an answer says of hits that wait to be sent.</summary>
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";

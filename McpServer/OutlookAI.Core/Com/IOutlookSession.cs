@@ -331,5 +331,15 @@ namespace OutlookAI.Core.Com
         /// anew, so a mail that comes in or goes between two calls shifts the rows. Throws when no folder has the id.
         /// </summary>
         ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows);
+
+        /// <summary>
+        /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether it is
+        /// after the draft (question 260). Only those that stand in this Drafts folder at that moment are opened, so that a
+        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
+        /// <paramref name="storeName"/> and <paramref name="folderPath"/> are given back with each. Throws when the folder
+        /// does not open.
+        /// </summary>
+        IReadOnlyList<ComMailBrief> ReadDrafts(
+            string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds);
     }
 }

@@ -115,6 +115,17 @@ namespace OutlookAI.Core.Services
                 return new SettledFolder(folder, SearchVerdict.CannotJudge);
             }
 
+            // Of a folder the check of new mail read whole both numbers are Outlook's own, and another one means that a mail came
+            // or went between the two. Equal ones say nothing about what the index holds of it.
+            if (folder.ReadWhole)
+            {
+                return new SettledFolder(
+                    folder, folder.InOutlook.Value != folder.InIndex && folder.Verdict <= SearchVerdict.UnreadableMails ? SearchVerdict.Behind : folder.Verdict)
+                {
+                    Missing = Math.Max(0, folder.InOutlook.Value - folder.InIndex),
+                };
+            }
+
             // No mail can be missing from a folder that is empty or gone in Outlook; nothing the index holds there is a hit.
             if (folder.InOutlook.Value == 0 || mailbox.IndexStore == null)
             {
@@ -182,7 +193,7 @@ namespace OutlookAI.Core.Services
         /// <summary>What a search finds in this folder, without the entries known to be left over.</summary>
         private static long FoundWithout(FolderLook? look, MailboxToJudge mailbox, FolderVerdict folder)
         {
-            if (look == null || folder.ReadWhole)
+            if (look == null)
             {
                 return folder.InIndex;
             }

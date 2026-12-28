@@ -67,6 +67,7 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.CountStores),
             nameof(IOutlookSession.CountFolders),
             nameof(IOutlookSession.ReadFolderRows),
+            nameof(IOutlookSession.ReadDrafts),
         };
 
         /// <summary>

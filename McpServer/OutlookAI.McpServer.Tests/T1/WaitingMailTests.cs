@@ -7,7 +7,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The Outbox as a search reads it (question 260): whole, and from its table alone.
+/// The Outbox and Drafts as a search reads them (question 260): whole, and from their table alone.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class WaitingMailTests
@@ -20,7 +20,9 @@ public sealed class WaitingMailTests
     /// A page as Outlook's table gives it, in the order the columns are asked for: id, subject, class, size, last change,
     /// sender's name and address, To, Cc, Bcc, attachments, and the beginning of the text.
     /// </summary>
-    private static List<ComMailBrief?> Page(bool withText, params object?[][] rows)
+    private static List<ComMailBrief?> Page(bool withText, params object?[][] rows) => PageOf(OutlookComSession.WholeSweptFolderKind, withText, rows);
+
+    private static List<ComMailBrief?> PageOf(string kind, bool withText, params object?[][] rows)
     {
         // Outlook's arrays do not have to start at 0.
         Array page = Array.CreateInstance(typeof(object), new[] { rows.Length, rows[0].Length }, new[] { 1, 1 });
@@ -32,7 +34,7 @@ public sealed class WaitingMailTests
             }
         }
 
-        return OutlookComSession.WaitingMailOf(page, withText, Store, "AA10", "Outbox", Outbox, "Outbox");
+        return OutlookComSession.WaitingMailOf(page, withText, kind, Store, "AA10", "Outbox", Outbox, "Outbox");
     }
 
     private static object?[] Waiting(string? id, string? text = "See you tomorrow.", object? attachments = null) => new[]
@@ -77,13 +79,18 @@ public sealed class WaitingMailTests
     [Fact]
     public void AFolderReadWhole_CountsByWhatWasRead_AndNotAtItsLimit()
     {
-        ComMailBrief[] waiting = { Page(true, Waiting("AB01"))[0]!, Page(true, Waiting("AB02"))[0]! };
-        NewMailRead read = NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon.AddDays(5), 3, time => time);
-        Assert.Equal(2, read.CountReadWhole(Outbox));
-        Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));
-        Assert.True(read.HasRead("ab02"));
+        foreach (string kind in new[] { OutlookComSession.WholeSweptFolderKind, OutlookComSession.DraftsFolderKind })
+        {
+            // The limit of new mail per folder, 2 here, is not this folder's: it has one of its own.
+            List<ComMailBrief> waiting = PageOf(
+                kind, true, Enumerable.Range(0, OutlookComSession.WholeFolderCap).Select(i => Waiting("AB" + i.ToString("X4"))).ToArray()).Select(m => m!).ToList();
+            NewMailRead read = NewMailRead.Of(new ComSweepResult(waiting.Skip(1).ToList(), 1, 0), _ => Noon.AddDays(5), 2, time => time);
+            Assert.Equal(OutlookComSession.WholeFolderCap - 1, read.CountReadWhole(Outbox));
+            Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));
+            Assert.True(read.HasRead("ab0002"));
 
-        // It stopped at its limit, so there can be more: the folder goes by the index then.
-        Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, 2, time => time).CountReadWhole(Outbox));
+            // It stopped at its limit, so there can be more: the folder goes by the index then.
+            Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, 2, time => time).CountReadWhole(Outbox));
+        }
     }
 }
