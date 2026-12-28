@@ -242,6 +242,14 @@ run either script's `-SelfTest` here.
 - The non-live suite (`dotnet test --filter "Category!=Live"`) runs only on the build VM - next section. Tests marked `Category=Live` need Outlook and a mailbox: they run on the test VMs - the ones that need Exchange on the Exchange VM, `OutlookAI-Exchange` - and never on this workstation (Q116 (a), Mailbox Safety below).
 - Developer documentation: `McpServer/README.md`.
 
+## Classic Outlook gets no more updates
+
+**Expect no future Outlook or Office updates; everything here may count on that.** Decided by the maintainer 2026-12-28
+(Q223), in his words: *"expect no future outlook updates. this repo can count on that. the entire product line is end of
+life."* So what was measured on the Office versions this repository names stays true: build no provision for a later
+version, test against none, and weigh no choice by what an update might change. Several versions are still in use, so what
+differs between those that exist still counts.
+
 ## Shared code (Q154)
 
 **As a rule, no code is duplicated.** Decided by the maintainer 2026-11-17 (Q154), in his words:
