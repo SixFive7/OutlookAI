@@ -240,6 +240,7 @@ internal sealed class StateWatch
     private readonly string _scope;
     private readonly Action<string> _say;
     private Dictionary<string, int> _atRest = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, int>? _lastEven;
 
     public StateWatch(string hub, string scope, Action<string> say)
     {
@@ -258,7 +259,10 @@ internal sealed class StateWatch
     /// <summary>True when every folder of the hub held as many mails in the index as in Outlook at the last reading.</summary>
     public bool Even { get; private set; }
 
-    /// <summary>From Outlook's count changing to the counts agreeing, in the last watch; null when either did not happen.</summary>
+    /// <summary>
+    /// From Outlook's count changing to the counts agreeing, in the last watch; null when either did not happen. A change
+    /// that Outlook had counted before the first reading is timed from that reading, so the true time is a little longer.
+    /// </summary>
     public double? CaughtUpAfter { get; private set; }
 
     /// <summary>Takes what differs now, folder by folder, as the state of rest, and says it.</summary>
@@ -267,6 +271,7 @@ internal sealed class StateWatch
         IReadOnlyDictionary<string, int> outlook = OutlookAsks.FolderCounts(_hub);
         IReadOnlyDictionary<string, int> index = Hub(IndexAsks.MailsPerFolder(_scope));
         _atRest = Differences(outlook, index);
+        _lastEven = new Dictionary<string, int>(outlook, StringComparer.OrdinalIgnoreCase);
         LastOutlook = At(outlook, "/Inbox");
         LastIndex = At(index, "/Inbox");
         _say("at rest: " + outlook.Count + " folders and " + outlook.Values.Sum() + " items in Outlook, " + index.Values.Sum() + " in the index; "
@@ -286,7 +291,7 @@ internal sealed class StateWatch
         long idleSince = -1, longestIdle = 0, stillSince = 0, longestStill = 0, changedAt = -1, evenAt = -1;
         string stillKey = string.Empty, stillStatus = string.Empty;
         double worstQuery = 0;
-        Dictionary<string, int>? first = null;
+        Dictionary<string, int>? first = _lastEven;
         while (true)
         {
             long started = clock.ElapsedMilliseconds;
@@ -307,6 +312,7 @@ internal sealed class StateWatch
             }
 
             evenAt = !Even ? -1 : evenAt < 0 ? now : evenAt;
+            _lastEven = Even ? new Dictionary<string, int>(outlook, StringComparer.OrdinalIgnoreCase) : _lastEven;
 
             // How long the catalog called itself idle, with nothing waiting, while the counts did not agree.
             if (index != null && !Even && catalog.Status == "IDLE" && catalog.Queue == "0/0/0")

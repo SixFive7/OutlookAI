@@ -86,7 +86,7 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Dictionary<string, string> labels = LabelsByUrl(scope, mails);
             Say("Q5 mails indexed " + labels.Count + " of " + mails.Count);
 
-            Phase("Outlook's statements", () => OutlooksStatements(scope, mails, labels));
+            Phase("Outlook's statements", () => OutlooksStatements(scope, mails, labels, MarkedQueries));
             Phase("Outlook's whole statement through our client", () => WholeStatement(scope));
             StoreScopeInfo? large = LiveIndexScopes.Find(index, LargeStore);
             Phase("what it costs", () => Costs(large?.StorePrefix ?? scope));
@@ -98,18 +98,18 @@ public sealed partial class LiveSearchTruthMeasurementTests
     }
 
     /// <summary>Every query typed into the box under one trace, a statement of our own between them as the divider; then each compared.</summary>
-    private void OutlooksStatements(string scope, IReadOnlyList<WireMail> mails, Dictionary<string, string> labels)
+    private void OutlooksStatements(string scope, IReadOnlyList<WireMail> mails, Dictionary<string, string> labels, IReadOnlyList<string> queries)
     {
         var shown = new List<HashSet<string>>();
         Say("Q5 trace start: " + SearchServiceRequests.Ask("trace-start"));
-        for (int i = 0; i < MarkedQueries.Length; i++)
+        for (int i = 0; i < queries.Count; i++)
         {
             IndexAsks.Urls(scope, "CONTAINS(System.Subject, '\"qdivider" + i.ToString("000", CultureInfo.InvariantCulture) + "\"')");
-            BoxReading box = OutlookAsks.Box(Hub, MarkedQueries[i], 0, settleMs: 1500);
+            BoxReading box = OutlookAsks.Box(Hub, queries[i], 0, settleMs: 1500);
             shown.Add(box.Subjects.Select(s => LabelOf(s, mails)).ToHashSet(StringComparer.Ordinal));
             if (box.Error != null)
             {
-                Say("Q5 [" + MarkedQueries[i] + "] box " + box.Error);
+                Say("Q5 [" + queries[i] + "] box " + box.Error);
             }
         }
 
@@ -122,10 +122,10 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Say("Q5 properties looked in: " + properties);
         }
 
-        for (int i = 0; i < MarkedQueries.Length; i++)
+        for (int i = 0; i < queries.Count; i++)
         {
-            string query = MarkedQueries[i];
-            List<string> asked = Between(logged, i).Select(l => l.Words() ?? "UNREAD " + l.Text).Distinct().ToList();
+            string query = queries[i];
+            List<string> asked = Between(logged, i).Where(l => !l.Text.StartsWith("SELECT WorkID ", StringComparison.Ordinal)).Select(l => l.Words() ?? "UNREAD " + l.Text).Distinct().ToList();
             Say("Q5 [" + query + "] box " + shown[i].Count + ": " + List(shown[i]));
             foreach (string words in asked)
             {
@@ -135,11 +135,16 @@ public sealed partial class LiveSearchTruthMeasurementTests
             foreach (string words in asked.Where(w => w.Contains("#G0", StringComparison.Ordinal)))
             {
                 Compare(query, "Outlook's words, the 17 named properties", InGroup(scope, words), shown[i], labels);
+                foreach (string language in new[] { string.Empty, ", 1033", ", 1043", ", 0", ", 127" })
+                {
+                    Compare(query, "Outlook's words, " + (language.Length == 0 ? "no language" : "language" + language[1..]), InGroup(scope, words.Replace(", 8192)", language + ")", StringComparison.Ordinal)), shown[i], labels);
+                }
+
                 Compare(query, "Outlook's words, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND "
                     + words.Replace("#G0", "*", StringComparison.Ordinal), shown[i], labels);
             }
 
-            if (!query.Contains(':', StringComparison.Ordinal))
+            if (!Regex.IsMatch(query, "^\\w+:[^/]", RegexOptions.CultureInvariant) || char.IsDigit(query[0]))
             {
                 Compare(query, "our rule, the 17 named properties", InGroup(scope, SearchBoxRule.Condition(query, "#G0")), shown[i], labels);
                 Compare(query, "our rule, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND " + SearchBoxRule.Condition(query, "*"), shown[i], labels);
@@ -267,6 +272,60 @@ public sealed partial class LiveSearchTruthMeasurementTests
         }
     }
 
+    private static readonly string[] NumberQueries =
+    {
+        "1.234,56", "1.234", "234", "\"1.234,56\"", "3.5", "3,5", "192.0.2.10", "192.0", "v1.2.3", "1.2.3", "28-12-2026", "\"28-12-2026\"", "2026-12-28", "28/12/2026", "12:30",
+        "+31 20 1234567", "C#", "O'Brien", "\"O'Brien\"", "OBrien", "45%", "\u20AC50", "50", "4711-0815", "\"4711-0815\"", "#hashtag", "\"zebra-finch\"", "\"zebrafinch.txt\"",
+        "\"zebrafinch@example.com\"", "zebra-finch", "12:30 sharp", "\"zebrafinch\"",
+    };
+
+    /// <summary>Numbers, dates and other words with marks in the MAIL, each beside a mail that holds only the pieces.</summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void Q8_NumbersDatesAndPhrasesInTheBox()
+    {
+        ReportMachine();
+        string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
+        Say("Q8 the languages here: user " + CultureInfo.CurrentCulture.Name + " " + CultureInfo.CurrentCulture.LCID + ", windows in " + CultureInfo.CurrentUICulture.Name + ", system " + CultureInfo.InstalledUICulture.Name
+            + ", keyboard preload " + Convert.ToString(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Keyboard Layout\Preload", "1", null), CultureInfo.InvariantCulture)
+            + ", languages " + string.Join(" ", Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\International\User Profile", "Languages", null) as string[] ?? Array.Empty<string>()));
+        try
+        {
+            List<WireMail> mails = BoxMails();
+            foreach ((string label, string text) in new[]
+            {
+                ("amount", "in total 1.234,56 now"), ("amountpieces", "first 1 then 234 then 56"), ("rate", "a rate of 3.5 points"), ("ratecomma", "a rate of 3,5 points"), ("ratepieces", "3 and 5"),
+                ("host", "host 192.0.2.10 is up"), ("version", "build v1.2.3 is out"), ("date", "on 28-12-2026 we met"), ("datepieces", "28 people, 12 rooms, year 2026"), ("dateiso", "on 2026-12-28 we met"),
+                ("dateslash", "on 28/12/2026 we met"), ("time", "at 12:30 sharp"), ("timepieces", "12 chairs, 30 tables"), ("phone", "call +31 20 1234567"), ("csharp", "written in C# today"),
+                ("name", "then O'Brien called"), ("namejoined", "then OBrien called"), ("percent", "about 45% less"), ("euro", "it costs \u20AC50 now"), ("order", "order 4711-0815 left"),
+                ("orderpieces", "4711 left and 0815 stayed"), ("tag", "a #hashtag here"),
+            })
+            {
+                mails.Add(new WireMail(label, LiveOutlookTestMailer.TaggedSubject(_marker, label)) { Text = text });
+            }
+
+            Submit(mails);
+            WaitForSubjects(scope, mails.Count, TimeSpan.FromMinutes(6));
+            Thread.Sleep(5_000);
+            Dictionary<string, string> labels = LabelsByUrl(scope, mails);
+            Say("Q8 mails indexed " + labels.Count + " of " + mails.Count);
+            Phase("numbers, dates and phrases", () => OutlooksStatements(scope, mails, labels, NumberQueries));
+            Phase("rows the clause on other folders leaves out", () =>
+            {
+                List<string> left = IndexAsks.Rows("SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope)
+                    + "' AND CONTAINS(A8, '\"NNOLKNotInCurrentFolder\"', 1033)").Select(r => IndexAsks.Text(r, "System.ItemUrl")).ToList();
+                int all = IndexAsks.Rows("SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "'").Count(r => IndexAsks.Text(r, "System.ItemUrl").Contains("/at=", StringComparison.Ordinal));
+                Say("Q8 rows the clause on other folders leaves out: " + left.Count + ", of them attachments " + left.Count(u => u.Contains("/at=", StringComparison.Ordinal)) + "; attachments in the mailbox " + all);
+            });
+        }
+        finally
+        {
+            Sweep();
+        }
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "Transport")]
@@ -283,9 +342,9 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Phase("rest", watch.Settle);
             Dictionary<string, List<double>> lags = new(StringComparer.Ordinal);
             string drafts = LiveIds.FolderId(_fixture.Service, Hub, "Drafts");
-            for (int round = 1; round <= 4; round++)
+            for (int round = 1; round <= 16; round++)
             {
-                int count = round == 4 ? 20 : 1;
+                int count = round % 4 == 0 ? 20 : 1;
                 string label = "round" + round.ToString(CultureInfo.InvariantCulture);
                 string many = count == 1 ? "one mail" : count + " mails";
                 Phase(many, () =>
@@ -343,7 +402,8 @@ public sealed partial class LiveSearchTruthMeasurementTests
             {
                 var times = new List<long>();
                 var outcomes = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int round = 0; round < 10; round++)
+                int rounds = place != "the hub" && name.StartsWith("one row", StringComparison.Ordinal) ? 1 : name.StartsWith("ADODB, server", StringComparison.Ordinal) ? 100 : 5;
+                for (int round = 0; round < rounds; round++)
                 {
                     string outcome;
                     var clock = Stopwatch.StartNew();
@@ -365,7 +425,8 @@ public sealed partial class LiveSearchTruthMeasurementTests
                     outcomes[outcome] = outcomes.TryGetValue(outcome, out int seen) ? seen + 1 : 1;
                 }
 
-                Say("Q6 count over " + place + " | " + name + ": " + string.Join(" || ", outcomes.Select(o => o.Value + " times " + o.Key)) + " | ms " + string.Join(" ", times));
+                Say("Q6 count over " + place + " | " + name + ": " + string.Join(" || ", outcomes.Select(o => o.Value + " times " + o.Key)) + " | ms first " + times[0] + ", then middle "
+                    + times.Skip(1).Order().Skip(Math.Max(0, (times.Count - 1) / 2)).FirstOrDefault() + ", slowest " + times.Skip(1).DefaultIfEmpty().Max());
             }
         }
     }
@@ -442,15 +503,25 @@ internal static class SearchBoxRule
         {
             if (m.Groups[1].Success)
             {
-                parts.Add("\"" + m.Groups[1].Value + "\"");
+                // A phrase keeps its order and loses its marks: the hyphen of "zebra-finch" left in found zebrafinch too.
+                string phrase = string.Join(" ", Pieces(m.Groups[1].Value));
+                if (phrase.Length > 0)
+                {
+                    parts.Add("\"" + phrase + "\"");
+                }
+
                 continue;
             }
 
-            parts.AddRange(Regex.Split(m.Value, @"[^\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Where(p => p.Length > 0).Select(p => "\"" + p + "*\""));
+            parts.AddRange(Pieces(m.Value).Select(p => "\"" + p + "*\""));
         }
 
         return parts.Count == 0
             ? "CONTAINS(" + column + ", '\"qnothingtoask\"')"
             : string.Join(" AND ", parts.Select(p => "CONTAINS(" + column + ", '" + p.Replace("'", "''", StringComparison.Ordinal) + "')"));
     }
+
+    /// <summary>What a mark cuts <paramref name="text"/> into; a number keeps the points and commas between its digits, as Outlook's own statement did. Pure.</summary>
+    private static IEnumerable<string> Pieces(string text) =>
+        Regex.Matches(text, @"(?<![\p{L}\p{M}\p{N}_.,])\p{Nd}+(?:[.,]\p{Nd}+)+(?![\p{L}\p{M}\p{N}_.,])|[\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Select(p => p.Value);
 }
