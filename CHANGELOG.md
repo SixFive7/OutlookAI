@@ -1052,16 +1052,18 @@ published under the MIT License and stay under it.
   Folders and stores addressed by ID (Q131-Q136) reached a real Exchange mailbox through T1 and one
   measurement only. Three live tests that write nothing now run on that machine: every folder of the
   test account carries a 66-character folder ID of kind X that reads back to an Exchange entry id,
-  find_folder finds the Inbox by its name under the ID list_folders gives, and a search scoped to that
-  ID answers while an Exchange-shaped ID no folder has is refused. Their first run, on 2026-11-18,
-  confirmed the IDs and found two things for the folders-by-ID code to settle: the test account's
-  storeId names both its cached store and the online entry Exchange automapped, so list_folders and
-  find_folder show its folders twice, and an Exchange folder ID no folder has was answered, not
-  refused. Both are settled: the mailbox is listed and resolved once, through its cached entry, and
-  the ID no folder has is refused. A fourth test checks that every store of the profile has a
-  28-character store ID, the automapped entry's too. create_folder's refusals and the refusal while Outlook does not answer stay with T1:
-  reaching them there would take a write or a stopped Outlook. The test-side MCP client on that machine passes find_folder and lets create_folder
-  make a folder only in the test account, and the guarded session follows the new folder interface.
+  find_folder finds the Inbox by its name under the ID list_folders gives, and a search scoped to
+  that ID answers while an Exchange-shaped ID no folder has is refused. Their first run, on
+  2026-11-18, confirmed the IDs and found two things for the folders-by-ID code to settle: the test
+  account's storeId names both its cached store and the online entry Exchange automapped, so
+  list_folders and find_folder show its folders twice, and an Exchange folder ID no folder has was
+  answered, not refused. Both are settled: the mailbox is listed and resolved once, through its
+  cached entry, and the ID no folder has is refused. A fourth test checks that every store of the
+  profile has a 28-character store ID, the automapped entry's too. create_folder's refusals and the
+  refusal while Outlook does not answer stay with T1: reaching them there would take a write or a
+  stopped Outlook. The test-side MCP client on that machine passes find_folder and lets
+  create_folder make a folder only in the test account, and the guarded session follows the new
+  folder interface.
 
 - ✅ **The Exchange test machine writes in a dedicated test account, and only there.**
   A Microsoft 365 account the maintainer gave for extensive testing joined the machine's Outlook
@@ -1103,28 +1105,29 @@ published under the MIT License and stay under it.
 
 - ✅ **Three probes measure signatures, the offline window and index ids on the Exchange test machine.**
   `Measure-SignatureRoaming.ps1` reads the machine's Office build, licence and signature settings,
-  opens Outlook's Signatures dialog and closes it with Cancel, and looks for the hidden folder roaming
-  signatures live in: on 2026-11-17 Office LTSC 2024 16.0.17932.21000 showed the classic dialog with no
-  sign of roaming, and a signature made the test account's default in Outlook on the web had no copy
-  in Outlook an hour later or after a restart (Q147 R3). That was with the testbed's policies that
-  switch Office's connected experiences off, and Office past its activation grace. On 2026-11-18, with
-  those four policy values removed and the grace re-armed (Q194 (b)), the same kind of signature
-  arrived about three minutes after it was saved: a `<name> (<address>)` copy in the signature folder,
-  set as the test account's default for new mail, still there after an hour and a restart. With the
-  policies back and the grace kept, it did not come, and Outlook's Options no longer offered "Store my
-  Outlook settings in the cloud" at all. So this Outlook roams signatures unless connected experiences
-  are switched off, and Outlook's own copies show it, as OutlookAI's evidence rule expects. The probe also reads now whether "Store my Outlook settings in
-  the cloud" is on: it was. The hidden folder could not be seen on the server even while either
-  signature existed, so the probe's server-side reading proves nothing.
-  `Measure-OfflineWindow.ps1` moves the test account's "Download email for the past" slider through its
-  eleven positions and reads the profile after each: the months are property 0x6649 and the days
-  0x665A, always written as a pair, and LTSC 2024 offers 3 and 5 years; a pair written into the profile
-  while Outlook runs, as the add-in would, is kept when Outlook quits and shown at its next start.
-  `Measure-ExchangeIndexIds.ps1`
-  found that a cached Exchange folder's id does not lead to its Windows Search row the way a PST
-  folder's does: the row carries the offline file's own node id, which the id lacks and which changes
-  when the file is rebuilt. Each probe has a self-test, and the slider probe changes nothing but the
-  test account's own setting, on that machine, before its checkpoint is restored.
+  opens Outlook's Signatures dialog and closes it with Cancel, and looks for the hidden folder
+  roaming signatures live in: on 2026-11-17 Office LTSC 2024 16.0.17932.21000 showed the classic
+  dialog with no sign of roaming, and a signature made the test account's default in Outlook on the
+  web had no copy in Outlook an hour later or after a restart (Q147 R3). That was with the testbed's
+  policies that switch Office's connected experiences off, and Office past its activation grace. On
+  2026-11-18, with those four policy values removed and the grace re-armed (Q194 (b)), the same kind
+  of signature arrived about three minutes after it was saved: a `<name> (<address>)` copy in the
+  signature folder, set as the test account's default for new mail, still there after an hour and a
+  restart. With the policies back and the grace kept, it did not come, and Outlook's Options no
+  longer offered "Store my Outlook settings in the cloud" at all. So this Outlook roams signatures
+  unless connected experiences are switched off, and Outlook's own copies show it, as OutlookAI's
+  evidence rule expects. The probe also reads now whether "Store my Outlook settings in the cloud"
+  is on: it was. The hidden folder could not be seen on the server even while either signature
+  existed, so the probe's server-side reading proves nothing. `Measure-OfflineWindow.ps1` moves the
+  test account's "Download email for the past" slider through its eleven positions and reads the
+  profile after each: the months are property 0x6649 and the days 0x665A, always written as a pair,
+  and LTSC 2024 offers 3 and 5 years; a pair written into the profile while Outlook runs, as the
+  add-in would, is kept when Outlook quits and shown at its next start.
+  `Measure-ExchangeIndexIds.ps1` found that a cached Exchange folder's id does not lead to its
+  Windows Search row the way a PST folder's does: the row carries the offline file's own node id,
+  which the id lacks and which changes when the file is rebuilt. Each probe has a self-test, and the
+  slider probe changes nothing but the test account's own setting, on that machine, before its
+  checkpoint is restored.
 
 - ✅ **The OutlookAI add-in is installed on the Exchange test machine, and its tests run there.**
   Installed on 2026-11-17 at the maintainer's decision (Q140 (b)) through the testbed's own
@@ -1770,6 +1773,146 @@ published under the MIT License and stay under it.
   OutlookAI does not edit or delete their copies or change the account's defaults, because Outlook
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
+
+- 📝 **The draft tools say how a renamed reply or forward threads in POP3, IMAP and .pst mailboxes.**
+  When you give a reply or forward its own subject, OutlookAI keeps the draft in its conversation by
+  restoring the conversation details Outlook resets when a subject changes, and in an Exchange or
+  Microsoft 365 mailbox the draft also keeps the original's conversation id. A test machine measured
+  that a data file differs: there Outlook gives the renamed draft a conversation id worked out from
+  the conversation's topic rather than the original's, and refuses to let it be changed - so the
+  draft still threads for its recipients and keeps its topic, but a lookup by the original's
+  conversation id does not find it. The subject option's description now says so, and the check that
+  runs against a real Outlook holds each kind of mailbox to what it actually does.
+
+- 🔧 **Each mail file is found in the Windows search index by its own name and identity number together.**
+  It used to go by the name Outlook shows. Windows files every Outlook mail file in its index under
+  the file's own name plus a number Outlook computes from the file's identity - Microsoft documents
+  the formula (Q99) - and OutlookAI now computes that number too, and takes an index entry for a
+  mail file's only where both are its own (Q113). A search limited to one data file (.pst) therefore
+  searches that file and nothing else: also when the file's own name differs from the name Outlook
+  shows for it, as it can for a file named only in the Outlook profile or for an older-format file,
+  and never another file that shares its name - one in another Outlook profile, or a copy at another
+  location - nor the entry the index still keeps under a renamed file's old name. A data file the
+  index does not hold is said to be unindexed instead of being searched through a same-named
+  stranger, and search results name the mail file the way Outlook does. Where the index itself
+  cannot tell two of your mail files apart - they share both name and number - OutlookAI picks
+  neither: a search limited to either is refused with the reason, a search across all your mail
+  leaves that index entry out and names the two files (`index.storesUnmatched`), and
+  `outlook_health` marks them `ambiguous`. A search limited to a data file is refused too while the
+  index's list of mail files cannot be read. `outlook_health` says for every mail file how it was
+  found in the index (`matchedBy`), under which index name, and lists the indexed mail files that
+  belong to none of this profile's. IMAP and Outlook.com mail files are held to the same rule,
+  although their number could not be tested here. Exchange mailboxes are found by the number alone
+  where it fits and otherwise by name, until that has been measured on an Exchange test machine, and
+  shared and delegate mailboxes as before.
+
+- 🔧 **Every request to Outlook has a time limit: five minutes, and ten for the check for new mail.**
+  v3.1.0.325 set no limit, so a call that Outlook never answered waited until the app gave up. An
+  ordinary operation now has five minutes before the connection to Outlook is considered stuck and
+  is restarted. A search may spend up to a minute in Windows Search, up from 30 seconds, and ten
+  minutes checking Outlook for new mail; fetching a conversation, which does the same kind of live
+  check, has the same ten. These limits are on the work: the tool itself answers within 45 seconds,
+  and what is not done by then goes on behind the answer. They are long on purpose. On a large
+  mailbox one ordinary check for new mail across five accounts takes about a minute, and a complete
+  answer you waited for beats a fast one with holes in it. A check that runs out of time stops at
+  the next folder, hands back the folders it did cover, and says plainly that it ran out of time and
+  that naming an account or a folder will let it finish. A move or archive of several mails has four
+  minutes in all: each mail runs on what is left of that, one cut off by it is reported on its own,
+  saying that whether it moved is unknown, and those it never came to are reported as not attempted.
+
+- 🔧 **The check for new mail reads the first 500,000 characters of a mail, and says when it cut one.**
+  Mail too new for the index is matched against its full text, and v3.1.0.325 read all of that text
+  however long it was. The text now comes from the separate process that drives Outlook, which can
+  send only so much in one piece, so each mail's text is cut at 500,000 characters, and one round of
+  checking will not carry more than 32 MB of message text in total. Both limits are far beyond
+  ordinary mail and are unreachable in normal use. A cut is never silent: the answer says how many
+  mails were cut, how many of those did not match your terms - the only ones where a word further
+  down could have been missed - and what to do about it, and the search is marked as possibly
+  incomplete only in that case. A cut copy is never mistaken for the whole mail: reading the mail
+  itself still returns all of it. Any other request whose answer would be too big to send in one
+  piece is refused on its own, with an explanation naming what was asked for and by how much it was
+  too big, and the assistant is told to ask for less instead of trying the same thing again.
+
+- 🔧 **How far behind the index is gets measured per account, not across your whole profile.**
+  A busy account no longer hides how stale a quiet account is, so a search checks each account over
+  the right stretch of time for new mail instead of a window sized by your busiest one. The answer
+  also says how far behind the worst account in the search is (`staleness.oldestStoreFrontierUtc`),
+  beside the newest moment anything was indexed: on a profile where one account lags hours behind
+  another, that single figure hid exactly the account whose recent mail was at risk.
+
+- 🔧 **Every setting is in one resizable OutlookAI Settings window with tabs.**
+  The tabs are Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. Before, there was one
+  tall fixed dialog that ran out of room: the explanation under the Claude Code registration switch
+  lost its last words, and on a display scaled above 100% several other lines were cut off too.
+  Every wrapped line is now measured against the font actually in use, and a tab taller than the
+  window scrolls, so nothing is cut off at any display scale.
+
+- 🔧 **A mail search that only partly checked for new mail says so in a form software notices.**
+  If the live check ran but could not cover everything it was asked to - a folder it could not read,
+  a folder with more new mail than it reads in one pass, or simply running out of time - the answer
+  now says so in a way your AI assistant can act on, instead of looking complete unless it happened
+  to read the explanation. It already said so in words; now it says so in a form software notices.
+
+- 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
+  The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
+  the subject actually was, and that nothing was created - so the assistant shortens it and retries
+  rather than reporting a failure to you.
+
+- 🔧 **Setup and the uninstaller always write a log, into your `%TEMP%` folder.**
+  They are called `Setup Log` and `Uninstall Log` with the date and a number. Until now both wrote one
+  only when they were started with `/LOG`, which neither a silent update nor Windows Settings does. So
+  an update that went wrong left nothing to read, and the lines on the AI apps and on the .NET runtime
+  went nowhere.
+
+- 🔧 **Uninstalling OutlookAI keeps your settings in the registry.**
+  Your prompts, quick buttons, Outlook tuning preferences and mail-server registration state now
+  stay in the registry instead of being removed, so reinstalling picks up where you left off. This
+  deliberately reverses the cleanup added in v3.1.0 - prompt text you wrote yourself is worth
+  keeping, and nothing exports it. That holds on a PC that ever had v3.1.0.325 too. Its installer
+  marked all settings for deletion, and an update adds its uninstall list to the one that is already
+  there, so the mark stayed: in a rehearsal of this release, an updated OutlookAI had 81 values in
+  the registry before it was uninstalled and none after. The uninstaller now gives the settings
+  another name while it carries out that list and puts them back right after. If it is broken off in
+  between, by a power cut say, the next install or uninstall puts them back. Where Windows refuses the
+  other name, it asks whether to go on, and without a yes it stops before anything is removed.
+
+- 🔧 **Every sidebar writing action carries a rule against drafts that read like AI wrote them.**
+  Every writing action in the sidebar now carries the rule "Ensure there is no trace of AI both in
+  wording and character use." It sits in the always-sent prompt, so it applies to every button and
+  every instruction you type, and you can edit or remove it like any other rule.
+
+- ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
+  The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
+  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second,
+  and a search returns your indexed mail at once and tells you the live check was skipped. When
+  Windows sees nothing wrong and two requests in a row still got no answer from Outlook in their
+  time, the server answers straight away too, instead of letting every request wait that long again.
+  A search or a check for new mail that uses up the time it was given does not count as such a
+  failure: that says the mailbox is large, not that Outlook is stuck. The first request half a
+  minute later has it ask Outlook once more, so it recovers on its own when Outlook responds again.
+
+- ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
+  If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
+  how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
+  meanwhile, and searches keep working from the index.
+
+- 🔧 **Each part of a search says which text it read, and whether it matched whole words or fragments.**
+  The Windows search index matches whole words, in the body and in the text inside attachments. The
+  live check of Outlook for new mail matches fragments, in the body as Outlook renders it and
+  without attachments. The result now states both for each (`termMatch` and `bodyTextScope`, under
+  `index` and `sweep`). So the live check returns slightly more, which is the safe direction, and it
+  is also why a just-arrived mail can appear in a search and then drop out of the identical search
+  once it has been indexed - which now has an answer in the result instead of looking like a bug.
+
+- 🔧 **The update check waits out Outlook's startup, and an offline machine backs off.**
+  The first check used to fire the instant the add-in loaded, which is the busiest moment Outlook
+  has - it is opening your mailbox and starting every other add-in at the same time - so it now
+  waits half a minute. And a machine that cannot reach the update server used to keep asking every
+  ten minutes indefinitely: after three failures in a row the wait doubles each time, up to two
+  hours, which takes a disconnected machine from 144 requests a day to twelve. Nothing changes on a
+  machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
+  network clears the backoff and checks shortly after, and "Check for updates" always runs straight
+  away.
 
 - 🔧 **Builds that agents start on the maintainer's PC compile below normal priority.**
   He asked for it on 2026-12-28 (question 268): "run our load as low prio as well where possible". What
@@ -2456,146 +2599,6 @@ published under the MIT License and stay under it.
   dependencies are gone, and so are Dependabot's update requests. Builds and checks run on his
   computer, and the tests run on his test machines.
 
-- 📝 **The draft tools say how a renamed reply or forward threads in POP3, IMAP and .pst mailboxes.**
-  When you give a reply or forward its own subject, OutlookAI keeps the draft in its conversation by
-  restoring the conversation details Outlook resets when a subject changes, and in an Exchange or
-  Microsoft 365 mailbox the draft also keeps the original's conversation id. A test machine measured
-  that a data file differs: there Outlook gives the renamed draft a conversation id worked out from
-  the conversation's topic rather than the original's, and refuses to let it be changed - so the
-  draft still threads for its recipients and keeps its topic, but a lookup by the original's
-  conversation id does not find it. The subject option's description now says so, and the check that
-  runs against a real Outlook holds each kind of mailbox to what it actually does.
-
-- 🔧 **Each mail file is found in the Windows search index by its own name and identity number together.**
-  It used to go by the name Outlook shows. Windows files every Outlook mail file in its index under
-  the file's own name plus a number Outlook computes from the file's identity - Microsoft documents
-  the formula (Q99) - and OutlookAI now computes that number too, and takes an index entry for a
-  mail file's only where both are its own (Q113). A search limited to one data file (.pst) therefore
-  searches that file and nothing else: also when the file's own name differs from the name Outlook
-  shows for it, as it can for a file named only in the Outlook profile or for an older-format file,
-  and never another file that shares its name - one in another Outlook profile, or a copy at another
-  location - nor the entry the index still keeps under a renamed file's old name. A data file the
-  index does not hold is said to be unindexed instead of being searched through a same-named
-  stranger, and search results name the mail file the way Outlook does. Where the index itself
-  cannot tell two of your mail files apart - they share both name and number - OutlookAI picks
-  neither: a search limited to either is refused with the reason, a search across all your mail
-  leaves that index entry out and names the two files (`index.storesUnmatched`), and
-  `outlook_health` marks them `ambiguous`. A search limited to a data file is refused too while the
-  index's list of mail files cannot be read. `outlook_health` says for every mail file how it was
-  found in the index (`matchedBy`), under which index name, and lists the indexed mail files that
-  belong to none of this profile's. IMAP and Outlook.com mail files are held to the same rule,
-  although their number could not be tested here. Exchange mailboxes are found by the number alone
-  where it fits and otherwise by name, until that has been measured on an Exchange test machine, and
-  shared and delegate mailboxes as before.
-
-- 🔧 **Every request to Outlook has a time limit: five minutes, and ten for the check for new mail.**
-  v3.1.0.325 set no limit, so a call that Outlook never answered waited until the app gave up. An
-  ordinary operation now has five minutes before the connection to Outlook is considered stuck and
-  is restarted. A search may spend up to a minute in Windows Search, up from 30 seconds, and ten
-  minutes checking Outlook for new mail; fetching a conversation, which does the same kind of live
-  check, has the same ten. These limits are on the work: the tool itself answers within 45 seconds,
-  and what is not done by then goes on behind the answer. They are long on purpose. On a large
-  mailbox one ordinary check for new mail across five accounts takes about a minute, and a complete
-  answer you waited for beats a fast one with holes in it. A check that runs out of time stops at
-  the next folder, hands back the folders it did cover, and says plainly that it ran out of time and
-  that naming an account or a folder will let it finish. A move or archive of several mails has four
-  minutes in all: each mail runs on what is left of that, one cut off by it is reported on its own,
-  saying that whether it moved is unknown, and those it never came to are reported as not attempted.
-
-- 🔧 **The check for new mail reads the first 500,000 characters of a mail, and says when it cut one.**
-  Mail too new for the index is matched against its full text, and v3.1.0.325 read all of that text
-  however long it was. The text now comes from the separate process that drives Outlook, which can
-  send only so much in one piece, so each mail's text is cut at 500,000 characters, and one round of
-  checking will not carry more than 32 MB of message text in total. Both limits are far beyond
-  ordinary mail and are unreachable in normal use. A cut is never silent: the answer says how many
-  mails were cut, how many of those did not match your terms - the only ones where a word further
-  down could have been missed - and what to do about it, and the search is marked as possibly
-  incomplete only in that case. A cut copy is never mistaken for the whole mail: reading the mail
-  itself still returns all of it. Any other request whose answer would be too big to send in one
-  piece is refused on its own, with an explanation naming what was asked for and by how much it was
-  too big, and the assistant is told to ask for less instead of trying the same thing again.
-
-- 🔧 **How far behind the index is gets measured per account, not across your whole profile.**
-  A busy account no longer hides how stale a quiet account is, so a search checks each account over
-  the right stretch of time for new mail instead of a window sized by your busiest one. The answer
-  also says how far behind the worst account in the search is (`staleness.oldestStoreFrontierUtc`),
-  beside the newest moment anything was indexed: on a profile where one account lags hours behind
-  another, that single figure hid exactly the account whose recent mail was at risk.
-
-- 🔧 **Every setting is in one resizable OutlookAI Settings window with tabs.**
-  The tabs are Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. Before, there was one
-  tall fixed dialog that ran out of room: the explanation under the Claude Code registration switch
-  lost its last words, and on a display scaled above 100% several other lines were cut off too.
-  Every wrapped line is now measured against the font actually in use, and a tab taller than the
-  window scrolls, so nothing is cut off at any display scale.
-
-- 🔧 **A mail search that only partly checked for new mail says so in a form software notices.**
-  If the live check ran but could not cover everything it was asked to - a folder it could not read,
-  a folder with more new mail than it reads in one pass, or simply running out of time - the answer
-  now says so in a way your AI assistant can act on, instead of looking complete unless it happened
-  to read the explanation. It already said so in words; now it says so in a form software notices.
-
-- 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
-  The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
-  the subject actually was, and that nothing was created - so the assistant shortens it and retries
-  rather than reporting a failure to you.
-
-- 🔧 **Setup and the uninstaller always write a log, into your `%TEMP%` folder.**
-  They are called `Setup Log` and `Uninstall Log` with the date and a number. Until now both wrote one
-  only when they were started with `/LOG`, which neither a silent update nor Windows Settings does. So
-  an update that went wrong left nothing to read, and the lines on the AI apps and on the .NET runtime
-  went nowhere.
-
-- 🔧 **Uninstalling OutlookAI keeps your settings in the registry.**
-  Your prompts, quick buttons, Outlook tuning preferences and mail-server registration state now
-  stay in the registry instead of being removed, so reinstalling picks up where you left off. This
-  deliberately reverses the cleanup added in v3.1.0 - prompt text you wrote yourself is worth
-  keeping, and nothing exports it. That holds on a PC that ever had v3.1.0.325 too. Its installer
-  marked all settings for deletion, and an update adds its uninstall list to the one that is already
-  there, so the mark stayed: in a rehearsal of this release, an updated OutlookAI had 81 values in
-  the registry before it was uninstalled and none after. The uninstaller now gives the settings
-  another name while it carries out that list and puts them back right after. If it is broken off in
-  between, by a power cut say, the next install or uninstall puts them back. Where Windows refuses the
-  other name, it asks whether to go on, and without a yes it stops before anything is removed.
-
-- 🔧 **Every sidebar writing action carries a rule against drafts that read like AI wrote them.**
-  Every writing action in the sidebar now carries the rule "Ensure there is no trace of AI both in
-  wording and character use." It sits in the always-sent prompt, so it applies to every button and
-  every instruction you type, and you can edit or remove it like any other rule.
-
-- ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
-  The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
-  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second,
-  and a search returns your indexed mail at once and tells you the live check was skipped. When
-  Windows sees nothing wrong and two requests in a row still got no answer from Outlook in their
-  time, the server answers straight away too, instead of letting every request wait that long again.
-  A search or a check for new mail that uses up the time it was given does not count as such a
-  failure: that says the mailbox is large, not that Outlook is stuck. The first request half a
-  minute later has it ask Outlook once more, so it recovers on its own when Outlook responds again.
-
-- ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
-  If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
-  how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
-  meanwhile, and searches keep working from the index.
-
-- 🔧 **Each part of a search says which text it read, and whether it matched whole words or fragments.**
-  The Windows search index matches whole words, in the body and in the text inside attachments. The
-  live check of Outlook for new mail matches fragments, in the body as Outlook renders it and
-  without attachments. The result now states both for each (`termMatch` and `bodyTextScope`, under
-  `index` and `sweep`). So the live check returns slightly more, which is the safe direction, and it
-  is also why a just-arrived mail can appear in a search and then drop out of the identical search
-  once it has been indexed - which now has an answer in the result instead of looking like a bug.
-
-- 🔧 **The update check waits out Outlook's startup, and an offline machine backs off.**
-  The first check used to fire the instant the add-in loaded, which is the busiest moment Outlook
-  has - it is opening your mailbox and starting every other add-in at the same time - so it now
-  waits half a minute. And a machine that cannot reach the update server used to keep asking every
-  ten minutes indefinitely: after three failures in a row the wait doubles each time, up to two
-  hours, which takes a disconnected machine from 144 requests a day to twelve. Nothing changes on a
-  machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
-  network clears the backoff and checks shortly after, and "Check for updates" always runs straight
-  away.
-
 - ♻️ **The add-in and the mail server share one copy of the signature and draft-writing code.**
   The signature catalog; the signature environment, which is the folder, the policy, roaming and the
   Office build; the rule that chooses a draft's signature; the readers of the profile's accounts and
@@ -3131,25 +3134,6 @@ published under the MIT License and stay under it.
   name whole (runbook section 8 items 26 and 30). T1 `FolderScopeResolverTests`,
   `FolderWalkReportingTests` and `ComHostProtocolTests` pin it.
 
-- ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
-  The live tests compare how many windows a person can see before and after a draft is composed
-  without a window, and the step with which they close Outlook's hidden Explorers refuses while
-  there is one. Both counted a tooltip, and the drop shadow Windows draws under it, as a window. A
-  tooltip comes up where the pointer rests and can stay after its window has closed: on the test
-  machines, where nobody moves the pointer, one of Outlook's and its shadow stood on screen through
-  the headless tests, which counted 1 to 3 windows in two of eleven runs on 2026-11-18 and failed.
-  The count now leaves out the windows of comctl32's tooltip class, `tooltips_class32`, of WinForms'
-  copy of it, which the add-in's pane uses, and of `SysShadow`, through one check in Core,
-  `NativeWindows.IsTooltipOrItsShadow`, and one read of a window's class,
-  `NativeWindows.ClassNameOf`, which the live tests' window listing uses too. That listing now also
-  names the tooltips the count skipped. T1 tests pin the classes. Decided on the maintainer's behalf
-  on 2026-11-30 (Q230 (a)). On `OutlookAI-Indexed` on 2026-12-15, with the add-in built from the
-  change, the draft, signature, headless and pane tests passed twice, 53 of 53 each. With the pane
-  test's pointer moved away, as it stays, no tooltip came up. With that move taken out for one run,
-  Outlook's tooltip, 94 by 18 pixels at 500,402, and its shadow stood on screen after the pane test
-  and came up again during the second headless test, which counted 1 window before and after and
-  named the two it had left out.
-
 - 🐛 **The AI Assistant button on a compose window shows whether its pane is open.**
   It never showed as pressed. Office asks the add-in whether to draw the button pressed each time it
   refreshes a window's ribbon, and the add-in looked the window's pane up with the window as Office
@@ -3339,187 +3323,6 @@ published under the MIT License and stay under it.
   server in a scratch folder the way Claude Code does, and fail if file activity there costs it
   CPU. A session already running keeps its old server until OutlookAI is updated and the session
   is restarted.
-
-- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
-  In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
-  results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
-  counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
-  second later, opened; the PC was 99 % busy at that hour, and neither its event logs nor the run's say why
-  one connection failed. The runner of the live tests (`Testbed/host/Invoke-LiveTierOnGuest.ps1`) now
-  fetches the results and the crash events again over a new connection, with a growing pause, for as long
-  as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
-  The build machines' runner tried five times but every time over the same connection; it opens a new one
-  now when the old one has broken, for every call it makes.
-
-- ✅ **The live test that closes Outlook passes when Outlook quits a moment early or late.**
-  It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the
-  next call starts it again. Whether Outlook had stayed was read from the list of running programs 3
-  seconds after the close. On a busy host on 2026-12-26 Outlook had said it quit and was still
-  ending, so the test took it for one that stays, asked it something, which started a new Outlook,
-  and then waited 45 seconds for that one to go. The test now waits up to 15 seconds for Outlook's
-  own word and then for that program to end. Closing the window can also make Outlook quit just
-  before the test releases the hidden window that keeps it running: on 2026-11-18, on the Exchange
-  test machine, the mail server had already let go of that session and the test failed on it. It now
-  accepts every shape the mail server itself counts as that disconnect. The product did what it
-  should.
-
-- ✅ **A live test that restarts Outlook no longer keeps that test machine's next run from starting.**
-  Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
-  run's tests in place could not rename the last run's copy of the source ("Access to the path
-  'C:\OutlookAI-Q5\src' is denied"). The run before it had restarted Outlook twice through
-  `LiveOutlookRestart.StartWindowed`, which started OUTLOOK.EXE through the shell and named no
-  folder to start in, so Outlook ran in the test host's current folder: the test assembly's folder,
-  under src, where vstest starts the test host. The Exchange machine keeps the Outlook a run leaves
-  into its next run, and the swap lets it stand, but Windows renames no folder that holds a
-  process's current folder. Run 20261216-123844 reproduced it at the commit before: afterwards
-  OUTLOOK.EXE and Office's ai.exe were both running in that folder. The restart now starts Outlook
-  in OUTLOOK.EXE's own folder, and a T1 test pins it. After run 20261216-125736 the restarted
-  Outlook ran in Office's folder, and the full tier carried forward from it, run 20261216-131207,
-  swapped its tests in with that Outlook still running and passed 136 of 136. The compiler server,
-  suspected first, was not it: a look between runs found it in the SDK's own folder and no process
-  with a current folder under the guest's root, and it reads the references it caches into memory,
-  holding none of the tree's files open. All the same, no build on a guest starts it any more:
-  `UseSharedCompilation=false` stands beside `MSBUILDDISABLENODEREUSE` in the SDK's check, which
-  builds the suite at staging, and in the scripts of an ordinary run and a hunt, and the runner's
-  self-test pins all three. Before, a look found the server still running six minutes after a run's
-  staging build; a minute after run 20261216-133525's, none was. Stream K2, the coordinator's
-  follow-up of 2026-12-16.
-
-- ✅ **The test of a search in one folder passes when the test mailbox's Inbox is empty.**
-  `LiveFolderScopeTests.AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult` ends with a
-  search of a real folder, the hub's Inbox, for a word no mail holds, and checks that the answer
-  gives no advice that the folder has no rows in the index. That advice is right for a folder the
-  index lists nothing in, and on the Exchange machine the hub's Inbox was empty: run 20261216-112655
-  failed there, its one failure in 136 tests, and `LiveTableSortProbe` read no row in that Inbox
-  eight minutes later in the same run. The test now asks the index first. Where it lists no mail in
-  the Inbox, the test writes one tagged draft, moves it there, waits up to 180 s for the index to
-  list it, and only then searches; the item goes into the run's ledger and is removed, and the test
-  logs which way it went. In the Exchange machine's full tier, run 20261216-131207, the index listed
-  no row in that Inbox either; the test seeded it, the index listed the item after 2.1 s, and the
-  test passed. On the indexed guest, run 20261216-131803, the index listed the hub's mail there
-  already and nothing was seeded. The product's advice is unchanged. Stream K2, the coordinator's
-  follow-up of 2026-12-16.
-
-- ✅ **The Exchange test machine's sign-in script finds an Outlook that has only just started.**
-  Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
-  in `Testbed/guest/Connect-ExchangeAccount.ps1`, found no Outlook to attach to, while the Outlook
-  the runner had just started was up and answering. The step asked the Running Object Table alone,
-  and Office enters that table only once its window has lost the focus (Microsoft KB 238610). A look
-  at the machine found no Outlook in the table and another window in front, and `GetActiveObject`
-  gave MK_E_UNAVAILABLE (0x800401E3) three times. The step now attaches through
-  `Connect-RunningOutlook` from `ScriptHelpers.ps1`, which the guest scripts share: the table first,
-  then Outlook's class factory while an OUTLOOK.EXE runs in the session, starting none. Its account
-  line says which way it attached, and the sign-in script's `-SelfTest` pins the step to the shared
-  helper. Run 20261216-133525 met the same start, an Outlook the runner had just started, and
-  attached to it through the class factory for both accounts; run 20261216-131207 did so for one, to
-  the Outlook a test had left running. The same script's AddAccount step, which asks the running
-  Outlook for its Add Account dialog, asked the table alone too, in its own process and in the
-  hidden one that gives the command. Both now attach through the shared helper; the hidden process
-  is handed its text, as the Signatures dialog's helper process already was, and
-  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. When that
-  hidden process ends with an exit code other than 0 before the dialog opens, the step now reports
-  the code, 3 when it found no Outlook, where it said the command had been given. The `-SelfTest`
-  pins the step and the text. No run has taken that step since, because it signs in to the tenant
-  and adds an account. Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the
-  AddAccount step on the coordinator's word the same day.
-
-- ✅ **The live tests read a draft's layout without activating its window, which could crash Outlook.**
-  Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
-  hidden - is the step the mso40uiwin32client.dll crash on the test machines needs: a loop doing that
-  and nothing else crashed Outlook on its 121st draft (runbook section 4.15), and the typed-text
-  tests, the reply and forward layout checks and the HTML parity tests did it between the product's
-  drafts. Their two readers, `Q149Editor.ReadLookOf` and `LiveOutlookTestMailer.ReadDraftLook`, now
-  read the editor directly, the inspector never activated, as the product's direct route reads one
-  in a windowed Outlook. The promotions that stay say why beside them: the readers of Outlook's own
-  signature engine, which were measured through promoted windows; the crash hunt's; the windowless
-  cells that measure the promotion itself; and one new test,
-  `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`, which reads one of
-  the product's replies both ways and wants the same paragraphs, so the promotion stays exercised.
-  T1 `DraftReadPromotionTests` holds the two readers to the direct read and every other promotion in
-  the live tests to that list. Decided by the coordinator on 2026-11-20. On 2026-12-15 Outlook
-  crashed the same way in a suite run in which, as far as its records show, nothing was promoted
-  (runbook section 4.15), so the promotion set the crash off in the hunts but may not be needed for it.
-
-- ✅ **A test machine's lease is never taken or released while its holder still has it.**
-  `Testbed/host/Set-TestbedLease.ps1` wrote over whatever lease was there, and its `-Release`
-  deleted whatever lease was there, so a person who leased a machine a run was using took it from
-  the run without a word, and a live-tier run then stopped at its next renewal, which found the lease
-  somebody else's; the load investigation of 2026-11-20 found it. The script now refuses both, and
-  says whose lease it is, which script and process took it and until when. It still takes or
-  releases a lease that has expired, one with the caller's own `-Reason`, which is how the runners
-  tell their own lease, and one whose process has ended - a stopped run, a host that restarted -
-  judged as the queue's tickets are, by the process id and the second it started. Every script that
-  releases a lease now gives the `-Reason` it took it with. The runners judge a lease the same way,
-  through one function, `Get-LeaseDecision` in `Testbed/guest/ScriptHelpers.ps1`: a lease whose
-  process has ended no longer holds the live-tier runs, the build runs, the trust-removal probe or the
-  clone maker off until it expires, so a host restart leaves no run waiting out a dead run's lease. A
-  lease taken by hand, from a prompt, has no process that lasts as long as its holder, so only its
-  expiry or a release with its `-Reason` ends it; a lease written before this change is judged by
-  its process alone. By hand, the read and the write are one step under the lease's claim, as the
-  runners' are. The script's `-SelfTest` holds each case on a scratch directory with two hidden helper
-  processes and checks that every release a script makes gives its `-Reason`; the runners' and the
-  probe's self-tests pin how they judge a dead holder's lease. On this workstation a lease for a
-  machine that does not exist was refused, taken over and released as above under both PowerShells.
-
-- ✅ **A build-machine run cut off by a host restart gets a line in runs.log from the next run.**
-  The restart of 2026-11-18 at 20:34 stopped run `20261118-203146-3ca41927bf3c` and its janitor
-  together, and left its start line in `runs.log` with no end and its owner file naming a process
-  that was gone. A run that takes a build machine's lock now reads the owner file the run before it
-  left: when that run's process has ended and `runs.log` holds no end line for it, it writes a
-  `gone` line for it - not an end line, so a janitor still watching that run puts the machine back
-  as before. A queued run and a janitor waiting for a lock no longer name such a run as its holder,
-  and say "another run". Owner files record the second their process started, as queue tickets do,
-  so a process id Windows has given to another process since does not pass for the run. The build
-  runner's `-SelfTest` pins the line, the names, and the run's and the janitor's owner files.
-
-- ✅ **The test machines' speed measurement names its mailbox by ID, as the mail server requires.**
-  `Testbed/guest/Invoke-GuestMeasure.ps1` still passed the store's display name, which `list_folders`
-  refuses since stores and folders became addressed by ID, so its folder inventory measured a
-  refusal. It now looks the store up through `list_accounts`, by its display name, and passes
-  `store_id`. A name that matches no store, or more than one, is written down. Its two full scans went
-  with the search mode they measured.
-
-- ✅ **Two test runs or package checks started in the same second get a folder each.**
-  A run's folder is named for the second it started, its commit and the kind of machine it ran on,
-  and the live runner, the build-machine runner and the trust-removal probe each made it with
-  `New-Item -Force`, which hands a second run the first one's folder without a word. Stream K2 had
-  two runs on the indexed machines start at 12:14:18 on 2026-11-18: they wrote one log, one run's
-  `git worktree add` failed, and the other's build failed when the first deleted the tree. All three
-  runners now claim the folder through `New-RunDirectory` in `Testbed/guest/ScriptHelpers.ps1`,
-  which makes it under a name nobody else uses and renames it to the run's name, a rename that fails
-  when the name is taken; a taken name gets a number on the end, 2 and up, until one is free. The
-  run goes by that name from then on: its build tree, its folder on the guest, its lease, its queue
-  ticket and its summary, and the build-machine runner's janitor accepts it. The build-machine
-  runner's self-test pins the helper, two processes racing to claim one name 25 times each among its
-  checks, and each runner's self-test that it claims its folder this way before anything is named
-  after the run. `Tools/Switch-AddInBuild.ps1`, which names its build folder and the dev build it
-  puts in Outlook the same way, claims both with the same helper: two builds of one commit started
-  in the same second get a folder each, and a dev build's folder that another run made first refuses
-  the second, where it used to be copied into. `Tools/Test-VulnerablePackages.ps1`, the release's
-  check for NuGet packages with a known vulnerability, claims its output folder the same way unless
-  a release names one.
-
-- ✅ **The check before a run on the Exchange test machine says when Outlook refused an old .ost file.**
-  On 2026-11-18 the preflight stopped two live runs on the Exchange test machine: the real mailbox was
-  no longer signed in, it said, and it asked for `-Mode Reauth`, which then found no sign-in page to
-  answer. The machine had been restored to a checkpoint outside the runner with its .ost files left in
-  place, and at Outlook's next start Office raised "Outlook is using an old copy of your Outlook data
-  file (.ost)" (OAlerts event 300). From then on Outlook held that mailbox disconnected
-  (ExchangeConnectionMode 400), and the Windows AAD log held no token error at all. The preflight now
-  reads Office's alerts since the running Outlook started, and for an account at 400 after that alert
-  it says `OLD-OST` and names the remedy instead: the live runner's `-Checkpoint` path, or
-  `guest/Reset-OutlookOfflineStore.ps1`, each of which sets both .ost files aside. Its `-SelfTest` pins
-  the decision with that day's alert text and no real address. `Testbed/README.md` says a restore
-  outside the runner must set both .ost files aside as well: a restored .ost is older than the
-  server, and Outlook refuses it.
-
-- ✅ **The build machine's run summaries never print a duration as "1 m 60 s"; seconds round down.**
-  `Testbed/host/Invoke-TestsOnBuildVm.ps1` rounded the seconds of a duration to the nearest whole
-  one after taking the minutes, so 119.6 s read "1 m 60 s" in `summary.txt`, the run log and the
-  history line; under a minute it rounded too, so 59.6 s read "60 s". The live-tier runner's copy of
-  the same function rounded down. One copy is left, in `Testbed/guest/ScriptHelpers.ps1` with the
-  other helpers the scripts share, rounding down at every step, and both runners use it; the
-  build-VM runner's self-test now pins 59.6 s and 119.6 s.
 
 - 📝 **The draft tools' descriptions say which drafts the tools can reach.**
   `update_draft` can revise any unsent draft in a Drafts folder, including one you wrote yourself,
@@ -3781,11 +3584,12 @@ published under the MIT License and stay under it.
   one name were created tenths of a second apart.
 
 - 🐛 **A mail search says when it left something out.**
-  Two holes could not be seen from the answer at all: mail the check found but could not open,
-  and mail dropped because a filter you asked for could not be read on it. Both are now counted in the answer, and where a filter is the cause the
-  answer names which of your own search options failed to apply - so the assistant can re-run
-  without it instead of reporting an incomplete answer as a complete one. A folder in which every
-  mail failed to open used to report as fully checked with nothing in it.
+  Two holes could not be seen from the answer at all: mail the check found but could not open, and
+  mail dropped because a filter you asked for could not be read on it. Both are now counted in the
+  answer, and where a filter is the cause the answer names which of your own search options failed
+  to apply - so the assistant can re-run without it instead of reporting an incomplete answer as a
+  complete one. A folder in which every mail failed to open used to report as fully checked with
+  nothing in it.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
   A typo in the name used to get an empty folder list. `list_folders` takes the account's ID now
@@ -3922,6 +3726,206 @@ published under the MIT License and stay under it.
   (`live.storesNotQueried`), is marked incomplete, and says to drop the account. When the index
   shows the conversation going on in an account the live check did not walk, the answer says that
   too.
+
+- ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
+  The live tests compare how many windows a person can see before and after a draft is composed
+  without a window, and the step with which they close Outlook's hidden Explorers refuses while
+  there is one. Both counted a tooltip, and the drop shadow Windows draws under it, as a window. A
+  tooltip comes up where the pointer rests and can stay after its window has closed: on the test
+  machines, where nobody moves the pointer, one of Outlook's and its shadow stood on screen through
+  the headless tests, which counted 1 to 3 windows in two of eleven runs on 2026-11-18 and failed.
+  The count now leaves out the windows of comctl32's tooltip class, `tooltips_class32`, of WinForms'
+  copy of it, which the add-in's pane uses, and of `SysShadow`, through one check in Core,
+  `NativeWindows.IsTooltipOrItsShadow`, and one read of a window's class,
+  `NativeWindows.ClassNameOf`, which the live tests' window listing uses too. That listing now also
+  names the tooltips the count skipped. T1 tests pin the classes. Decided on the maintainer's behalf
+  on 2026-11-30 (Q230 (a)). On `OutlookAI-Indexed` on 2026-12-15, with the add-in built from the
+  change, the draft, signature, headless and pane tests passed twice, 53 of 53 each. With the pane
+  test's pointer moved away, as it stays, no tooltip came up. With that move taken out for one run,
+  Outlook's tooltip, 94 by 18 pixels at 500,402, and its shadow stood on screen after the pane test
+  and came up again during the second headless test, which counted 1 window before and after and
+  named the two it had left out.
+
+- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
+  In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
+  results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
+  counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
+  second later, opened; the PC was 99 % busy at that hour, and neither its event logs nor the run's say why
+  one connection failed. The runner of the live tests (`Testbed/host/Invoke-LiveTierOnGuest.ps1`) now
+  fetches the results and the crash events again over a new connection, with a growing pause, for as long
+  as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
+  The build machines' runner tried five times but every time over the same connection; it opens a new one
+  now when the old one has broken, for every call it makes.
+
+- ✅ **The live test that closes Outlook passes when Outlook quits a moment early or late.**
+  It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the
+  next call starts it again. Whether Outlook had stayed was read from the list of running programs 3
+  seconds after the close. On a busy host on 2026-12-26 Outlook had said it quit and was still
+  ending, so the test took it for one that stays, asked it something, which started a new Outlook,
+  and then waited 45 seconds for that one to go. The test now waits up to 15 seconds for Outlook's
+  own word and then for that program to end. Closing the window can also make Outlook quit just
+  before the test releases the hidden window that keeps it running: on 2026-11-18, on the Exchange
+  test machine, the mail server had already let go of that session and the test failed on it. It now
+  accepts every shape the mail server itself counts as that disconnect. The product did what it
+  should.
+
+- ✅ **A live test that restarts Outlook no longer keeps that test machine's next run from starting.**
+  Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
+  run's tests in place could not rename the last run's copy of the source ("Access to the path
+  'C:\OutlookAI-Q5\src' is denied"). The run before it had restarted Outlook twice through
+  `LiveOutlookRestart.StartWindowed`, which started OUTLOOK.EXE through the shell and named no
+  folder to start in, so Outlook ran in the test host's current folder: the test assembly's folder,
+  under src, where vstest starts the test host. The Exchange machine keeps the Outlook a run leaves
+  into its next run, and the swap lets it stand, but Windows renames no folder that holds a
+  process's current folder. Run 20261216-123844 reproduced it at the commit before: afterwards
+  OUTLOOK.EXE and Office's ai.exe were both running in that folder. The restart now starts Outlook
+  in OUTLOOK.EXE's own folder, and a T1 test pins it. After run 20261216-125736 the restarted
+  Outlook ran in Office's folder, and the full tier carried forward from it, run 20261216-131207,
+  swapped its tests in with that Outlook still running and passed 136 of 136. The compiler server,
+  suspected first, was not it: a look between runs found it in the SDK's own folder and no process
+  with a current folder under the guest's root, and it reads the references it caches into memory,
+  holding none of the tree's files open. All the same, no build on a guest starts it any more:
+  `UseSharedCompilation=false` stands beside `MSBUILDDISABLENODEREUSE` in the SDK's check, which
+  builds the suite at staging, and in the scripts of an ordinary run and a hunt, and the runner's
+  self-test pins all three. Before, a look found the server still running six minutes after a run's
+  staging build; a minute after run 20261216-133525's, none was. Stream K2, the coordinator's
+  follow-up of 2026-12-16.
+
+- ✅ **The test of a search in one folder passes when the test mailbox's Inbox is empty.**
+  `LiveFolderScopeTests.AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult` ends with a
+  search of a real folder, the hub's Inbox, for a word no mail holds, and checks that the answer
+  gives no advice that the folder has no rows in the index. That advice is right for a folder the
+  index lists nothing in, and on the Exchange machine the hub's Inbox was empty: run 20261216-112655
+  failed there, its one failure in 136 tests, and `LiveTableSortProbe` read no row in that Inbox
+  eight minutes later in the same run. The test now asks the index first. Where it lists no mail in
+  the Inbox, the test writes one tagged draft, moves it there, waits up to 180 s for the index to
+  list it, and only then searches; the item goes into the run's ledger and is removed, and the test
+  logs which way it went. In the Exchange machine's full tier, run 20261216-131207, the index listed
+  no row in that Inbox either; the test seeded it, the index listed the item after 2.1 s, and the
+  test passed. On the indexed guest, run 20261216-131803, the index listed the hub's mail there
+  already and nothing was seeded. The product's advice is unchanged. Stream K2, the coordinator's
+  follow-up of 2026-12-16.
+
+- ✅ **The Exchange test machine's sign-in script finds an Outlook that has only just started.**
+  Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
+  in `Testbed/guest/Connect-ExchangeAccount.ps1`, found no Outlook to attach to, while the Outlook
+  the runner had just started was up and answering. The step asked the Running Object Table alone,
+  and Office enters that table only once its window has lost the focus (Microsoft KB 238610). A look
+  at the machine found no Outlook in the table and another window in front, and `GetActiveObject`
+  gave MK_E_UNAVAILABLE (0x800401E3) three times. The step now attaches through
+  `Connect-RunningOutlook` from `ScriptHelpers.ps1`, which the guest scripts share: the table first,
+  then Outlook's class factory while an OUTLOOK.EXE runs in the session, starting none. Its account
+  line says which way it attached, and the sign-in script's `-SelfTest` pins the step to the shared
+  helper. Run 20261216-133525 met the same start, an Outlook the runner had just started, and
+  attached to it through the class factory for both accounts; run 20261216-131207 did so for one, to
+  the Outlook a test had left running. The same script's AddAccount step, which asks the running
+  Outlook for its Add Account dialog, asked the table alone too, in its own process and in the
+  hidden one that gives the command. Both now attach through the shared helper; the hidden process
+  is handed its text, as the Signatures dialog's helper process already was, and
+  `Get-RunningOutlookAttachText` in `ScriptHelpers.ps1` now writes that text for both. When that
+  hidden process ends with an exit code other than 0 before the dialog opens, the step now reports
+  the code, 3 when it found no Outlook, where it said the command had been given. The `-SelfTest`
+  pins the step and the text. No run has taken that step since, because it signs in to the tenant
+  and adds an account. Stream K2, met while proving the coordinator's follow-up of 2026-12-16; the
+  AddAccount step on the coordinator's word the same day.
+
+- ✅ **The live tests read a draft's layout without activating its window, which could crash Outlook.**
+  Re-opening the product's drafts and promoting their inspectors - parked off screen, activated,
+  hidden - is the step the mso40uiwin32client.dll crash on the test machines needs: a loop doing that
+  and nothing else crashed Outlook on its 121st draft (runbook section 4.15), and the typed-text
+  tests, the reply and forward layout checks and the HTML parity tests did it between the product's
+  drafts. Their two readers, `Q149Editor.ReadLookOf` and `LiveOutlookTestMailer.ReadDraftLook`, now
+  read the editor directly, the inspector never activated, as the product's direct route reads one
+  in a windowed Outlook. The promotions that stay say why beside them: the readers of Outlook's own
+  signature engine, which were measured through promoted windows; the crash hunt's; the windowless
+  cells that measure the promotion itself; and one new test,
+  `LiveDraftTests.ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly`, which reads one of
+  the product's replies both ways and wants the same paragraphs, so the promotion stays exercised.
+  T1 `DraftReadPromotionTests` holds the two readers to the direct read and every other promotion in
+  the live tests to that list. Decided by the coordinator on 2026-11-20. On 2026-12-15 Outlook
+  crashed the same way in a suite run in which, as far as its records show, nothing was promoted
+  (runbook section 4.15), so the promotion set the crash off in the hunts but may not be needed for it.
+
+- ✅ **A test machine's lease is never taken or released while its holder still has it.**
+  `Testbed/host/Set-TestbedLease.ps1` wrote over whatever lease was there, and its `-Release`
+  deleted whatever lease was there, so a person who leased a machine a run was using took it from
+  the run without a word, and a live-tier run then stopped at its next renewal, which found the lease
+  somebody else's; the load investigation of 2026-11-20 found it. The script now refuses both, and
+  says whose lease it is, which script and process took it and until when. It still takes or
+  releases a lease that has expired, one with the caller's own `-Reason`, which is how the runners
+  tell their own lease, and one whose process has ended - a stopped run, a host that restarted -
+  judged as the queue's tickets are, by the process id and the second it started. Every script that
+  releases a lease now gives the `-Reason` it took it with. The runners judge a lease the same way,
+  through one function, `Get-LeaseDecision` in `Testbed/guest/ScriptHelpers.ps1`: a lease whose
+  process has ended no longer holds the live-tier runs, the build runs, the trust-removal probe or the
+  clone maker off until it expires, so a host restart leaves no run waiting out a dead run's lease. A
+  lease taken by hand, from a prompt, has no process that lasts as long as its holder, so only its
+  expiry or a release with its `-Reason` ends it; a lease written before this change is judged by
+  its process alone. By hand, the read and the write are one step under the lease's claim, as the
+  runners' are. The script's `-SelfTest` holds each case on a scratch directory with two hidden helper
+  processes and checks that every release a script makes gives its `-Reason`; the runners' and the
+  probe's self-tests pin how they judge a dead holder's lease. On this workstation a lease for a
+  machine that does not exist was refused, taken over and released as above under both PowerShells.
+
+- ✅ **A build-machine run cut off by a host restart gets a line in runs.log from the next run.**
+  The restart of 2026-11-18 at 20:34 stopped run `20261118-203146-3ca41927bf3c` and its janitor
+  together, and left its start line in `runs.log` with no end and its owner file naming a process
+  that was gone. A run that takes a build machine's lock now reads the owner file the run before it
+  left: when that run's process has ended and `runs.log` holds no end line for it, it writes a
+  `gone` line for it - not an end line, so a janitor still watching that run puts the machine back
+  as before. A queued run and a janitor waiting for a lock no longer name such a run as its holder,
+  and say "another run". Owner files record the second their process started, as queue tickets do,
+  so a process id Windows has given to another process since does not pass for the run. The build
+  runner's `-SelfTest` pins the line, the names, and the run's and the janitor's owner files.
+
+- ✅ **The test machines' speed measurement names its mailbox by ID, as the mail server requires.**
+  `Testbed/guest/Invoke-GuestMeasure.ps1` still passed the store's display name, which `list_folders`
+  refuses since stores and folders became addressed by ID, so its folder inventory measured a
+  refusal. It now looks the store up through `list_accounts`, by its display name, and passes
+  `store_id`. A name that matches no store, or more than one, is written down. Its two full scans went
+  with the search mode they measured.
+
+- ✅ **Two test runs or package checks started in the same second get a folder each.**
+  A run's folder is named for the second it started, its commit and the kind of machine it ran on,
+  and the live runner, the build-machine runner and the trust-removal probe each made it with
+  `New-Item -Force`, which hands a second run the first one's folder without a word. Stream K2 had
+  two runs on the indexed machines start at 12:14:18 on 2026-11-18: they wrote one log, one run's
+  `git worktree add` failed, and the other's build failed when the first deleted the tree. All three
+  runners now claim the folder through `New-RunDirectory` in `Testbed/guest/ScriptHelpers.ps1`,
+  which makes it under a name nobody else uses and renames it to the run's name, a rename that fails
+  when the name is taken; a taken name gets a number on the end, 2 and up, until one is free. The
+  run goes by that name from then on: its build tree, its folder on the guest, its lease, its queue
+  ticket and its summary, and the build-machine runner's janitor accepts it. The build-machine
+  runner's self-test pins the helper, two processes racing to claim one name 25 times each among its
+  checks, and each runner's self-test that it claims its folder this way before anything is named
+  after the run. `Tools/Switch-AddInBuild.ps1`, which names its build folder and the dev build it
+  puts in Outlook the same way, claims both with the same helper: two builds of one commit started
+  in the same second get a folder each, and a dev build's folder that another run made first refuses
+  the second, where it used to be copied into. `Tools/Test-VulnerablePackages.ps1`, the release's
+  check for NuGet packages with a known vulnerability, claims its output folder the same way unless
+  a release names one.
+
+- ✅ **The check before a run on the Exchange test machine says when Outlook refused an old .ost file.**
+  On 2026-11-18 the preflight stopped two live runs on the Exchange test machine: the real mailbox was
+  no longer signed in, it said, and it asked for `-Mode Reauth`, which then found no sign-in page to
+  answer. The machine had been restored to a checkpoint outside the runner with its .ost files left in
+  place, and at Outlook's next start Office raised "Outlook is using an old copy of your Outlook data
+  file (.ost)" (OAlerts event 300). From then on Outlook held that mailbox disconnected
+  (ExchangeConnectionMode 400), and the Windows AAD log held no token error at all. The preflight now
+  reads Office's alerts since the running Outlook started, and for an account at 400 after that alert
+  it says `OLD-OST` and names the remedy instead: the live runner's `-Checkpoint` path, or
+  `guest/Reset-OutlookOfflineStore.ps1`, each of which sets both .ost files aside. Its `-SelfTest` pins
+  the decision with that day's alert text and no real address. `Testbed/README.md` says a restore
+  outside the runner must set both .ost files aside as well: a restored .ost is older than the
+  server, and Outlook refuses it.
+
+- ✅ **The build machine's run summaries never print a duration as "1 m 60 s"; seconds round down.**
+  `Testbed/host/Invoke-TestsOnBuildVm.ps1` rounded the seconds of a duration to the nearest whole
+  one after taking the minutes, so 119.6 s read "1 m 60 s" in `summary.txt`, the run log and the
+  history line; under a minute it rounded too, so 59.6 s read "60 s". The live-tier runner's copy of
+  the same function rounded down. One copy is left, in `Testbed/guest/ScriptHelpers.ps1` with the
+  other helpers the scripts share, rounding down at every step, and both runners use it; the
+  build-VM runner's self-test now pins 59.6 s and 119.6 s.
 
 - ✅ **On a busy host the test machines give Outlook 20 minutes to open, and say why when it does not.**
   Eight live runs on the two indexed test machines stopped on 2026-11-18, between 03:49 and 05:16
