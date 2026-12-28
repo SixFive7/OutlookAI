@@ -64,7 +64,9 @@ published under the MIT License and stay under it.
   call's own result as soon as it is there, or says after another 45 seconds that it still runs. The
   same call made again meanwhile joins the first one. A draft, a move or a send that finished after
   the app had given up, or after an Esc, gives the repeated call its result and is not done a second
-  time; a read runs again, because an old answer would hide newer mail. When nobody waits for a call
+  time. That answer then says that nothing was done just now and how long ago the first call finished,
+  because you may have changed the draft or closed the window since, and that the next such call does
+  run. A read always runs again, because an old answer would hide newer mail. When nobody waits for a call
   any more, a read stops, and a change stops only between its steps, never while Outlook is at work
   on one. The result of such a call can be fetched once, stays in memory for at most an hour and is
   never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max 1

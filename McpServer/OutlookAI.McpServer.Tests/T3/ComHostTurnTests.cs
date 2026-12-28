@@ -197,10 +197,11 @@ public sealed class ComHostTurnTests
 
         CallToolResult repeated = await NewDraft(CancellationToken.None);
         Assert.NotEqual(true, repeated.IsError);
-        Assert.Contains(
-            ComHostFaultInjection.AnsweredDraftEntryId,
-            Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text,
-            StringComparison.Ordinal);
+        string answer = Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text;
+        Assert.Contains(ComHostFaultInjection.AnsweredDraftEntryId, answer, StringComparison.Ordinal);
+
+        // It came while Outlook was still at work, so the draft was made during this call too: nothing old about it.
+        Assert.DoesNotContain("earlierCall", answer, StringComparison.Ordinal);
         Assert.Equal(1, made);
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }

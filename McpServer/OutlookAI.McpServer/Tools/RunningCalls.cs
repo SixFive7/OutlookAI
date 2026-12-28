@@ -26,8 +26,10 @@ namespace OutlookAI.McpServer.Tools;
 /// <para>
 /// THE SAME CALL AGAIN - same tool, same arguments. While the first one runs, the second joins it: one draft,
 /// one move, one search. A CHANGE that finished after its caller had gone gives the repeat that result, once,
-/// and does nothing a second time. A read that finished runs again, since an old answer would hide newer mail;
-/// so does one that began before a change this server has made since, whose answer would not show that change.
+/// and does nothing a second time. That answer says so, because the user or another call may have changed what it
+/// tells since: "Nothing was done just now" (<see cref="OutlookTools.OfAnEarlierCall"/>). A read that finished
+/// runs again, since an old answer would hide newer mail; so does one that began before a change this server has
+/// made since, whose answer would not show that change.
 /// </para>
 /// <para>
 /// WHAT IS KEPT, in memory only, because a result holds mail text: the result of a call that answered
@@ -135,6 +137,7 @@ internal sealed class RunningCalls
         while (true)
         {
             Call call;
+            bool isOver = false;
             lock (_lock)
             {
                 if (!_byKey.TryGetValue(key, out call!) || (call.IsRead && call.Changes != Volatile.Read(ref _changes)))
@@ -145,7 +148,11 @@ internal sealed class RunningCalls
                     // Off this thread, since the work may do something before its first wait - and not at all once
                     // its caller has gone, because the request it belongs to is then over.
                     CancellationToken stop = call.Stop.Token;
-                    call.Work = Task.Run(() => call.IsRead ? work(stop).AsTask() : ChangeAsync(work, stop), stop);
+                    call.Work = Task.Run(() => call.IsRead ? work(stop).AsTask() : ChangeAsync(call, work), stop);
+                }
+                else
+                {
+                    isOver = !call.IsRead && call.Work.IsCompleted;
                 }
 
                 call.Waiting++;
@@ -155,7 +162,7 @@ internal sealed class RunningCalls
             if (answer != null)
             {
                 await answered.CancelAsync().ConfigureAwait(false);
-                return answer;
+                return isOver ? OutlookTools.OfAnEarlierCall(answer, _time.GetElapsedTime(call.EndedAt)) : answer;
             }
 
             // It joined a call that its own caller had told to stop, and that stopped before it was done.
@@ -244,15 +251,16 @@ internal sealed class RunningCalls
         return await call.Work.ConfigureAwait(false);
     }
 
-    private async Task<CallToolResult> ChangeAsync(Func<CancellationToken, ValueTask<CallToolResult>> work, CancellationToken stop)
+    private async Task<CallToolResult> ChangeAsync(Call call, Func<CancellationToken, ValueTask<CallToolResult>> work)
     {
         Interlocked.Increment(ref _changes);
         try
         {
-            return await work(stop).ConfigureAwait(false);
+            return await work(call.Stop.Token).ConfigureAwait(false);
         }
         finally
         {
+            call.EndedAt = _time.GetTimestamp();
             Interlocked.Increment(ref _changes);
         }
     }
@@ -371,6 +379,9 @@ internal sealed class RunningCalls
         internal string Key { get; } = key;
 
         internal long StartedAt { get; } = startedAt;
+
+        /// <summary>When a change was over. Set before <see cref="Work"/> is.</summary>
+        internal long EndedAt { get; set; }
 
         internal Task<CallToolResult> Work { get; set; } = null!;
 

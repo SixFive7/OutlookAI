@@ -274,21 +274,62 @@ public sealed class RunningCallsTests
         Assert.Equal((0, 0), _calls.Held);
     }
 
-    [Fact]
-    public async Task AChangeThatFinishedUnseen_GivesTheRepeatItsResultOnce_AndThenRunsAgain()
+    [Theory]
+    [InlineData("new_draft")]
+    [InlineData("open_in_outlook")]
+    public async Task AChangeThatFinishedUnseen_GivesTheRepeatItsResultOnce_AndSaysItIsOld_AndThenRunsAgain(string tool)
     {
-        (string value, Work work) = await SlowCall("new_draft");
-        CallToolResult result = Result("the draft");
+        // Between the two the user may have deleted the draft or closed the window: "done" alone would be untrue.
+        (string value, Work work) = await SlowCall(tool);
+        CallToolResult result = Result("{\"status\":\"done\",\"id\":\"1\"}");
         work.Finish(result);
         await Until(() => _time.Counts(RunningCalls.KeptFor));
+        _time.Advance(TimeSpan.FromSeconds(200));
 
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        Assert.Equal(
+            "{\"earlierCall\":\"Nothing was done just now. This is the result of the same call made earlier, which finished 3 minutes "
+            + "ago. If what it did was changed or undone since, or is wanted once more, make the call again: it then runs.\","
+            + "\"status\":\"done\",\"id\":\"1\"}",
+            Text(await Ends(Ask(tool, work))));
         Assert.Equal(1, work.Runs);
 
         // Given, and so gone under its value too. A second identical draft may well be wanted now.
         Assert.Null(await _calls.WaitAsync(value, default));
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        Assert.Same(result, await Ends(Ask(tool, work)));
         Assert.Equal(2, work.Runs);
+    }
+
+    [Theory]
+    [InlineData(0, "less than a minute")]
+    [InlineData(59, "less than a minute")]
+    [InlineData(60, "a minute")]
+    [InlineData(120, "2 minutes")]
+    [InlineData(3599, "59 minutes")]
+    public void AnOldResult_SaysHowOldItIs_WhateverItsShape(int seconds, string age)
+    {
+        // A failure has a structured copy as well, which an app may show in place of the text.
+        const string Text = "{\"error\":{\"type\":\"Timeout\"}}";
+        CallToolResult failure = OutlookTools.OfAnEarlierCall(
+            new CallToolResult
+            {
+                IsError = true,
+                Content = [new TextContentBlock { Text = Text }],
+                StructuredContent = JsonSerializer.Deserialize<JsonElement>(Text),
+            },
+            TimeSpan.FromSeconds(seconds));
+        Assert.True(failure.IsError);
+        using JsonDocument text = JsonDocument.Parse(RunningCallsTests.Text(failure));
+        foreach (JsonElement answer in new[] { text.RootElement, failure.StructuredContent!.Value })
+        {
+            Assert.Contains($"which finished {age} ago", answer.GetProperty("earlierCall").GetString(), StringComparison.Ordinal);
+            Assert.Equal("Timeout", answer.GetProperty("error").GetProperty("type").GetString());
+        }
+
+        // No tool answers with anything but one JSON object. One that ever does is given the sentence before it.
+        CallToolResult plain = OutlookTools.OfAnEarlierCall(Result("[]"), TimeSpan.FromSeconds(seconds));
+        Assert.Equal(2, plain.Content.Count);
+        Assert.Contains($"which finished {age} ago", ((TextContentBlock)plain.Content[0]).Text, StringComparison.Ordinal);
+        Assert.Equal("[]", ((TextContentBlock)plain.Content[1]).Text);
     }
 
     // ------------------------------------------------------------------ a caller that goes away
@@ -322,10 +363,11 @@ public sealed class RunningCallsTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(call));
         await Until(() => work.ToldToStop);
 
-        CallToolResult result = Result("the draft");
-        work.Finish(result);
+        work.Finish(Result("{\"status\":\"created\"}"));
         await Until(() => _time.Counts(RunningCalls.KeptFor));
-        Assert.Same(result, await Ends(Ask("new_draft", work)));
+        string repeated = Text(await Ends(Ask("new_draft", work)));
+        Assert.StartsWith("{\"earlierCall\":\"Nothing was done just now.", repeated, StringComparison.Ordinal);
+        Assert.EndsWith(",\"status\":\"created\"}", repeated, StringComparison.Ordinal);
         Assert.Equal(1, work.Runs);
     }
 
