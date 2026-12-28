@@ -59,6 +59,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public SearchCheckView CheckSearch(SearchCheckScope scope)
         {
+            ForgetMailboxLists();
             return CheckSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
         }
 
@@ -81,6 +82,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The comparison itself, for whoever decides on it: a search that answers or refuses, and a repair that looks for itself.</summary>
         internal SearchJudgement JudgeSearch(SearchCheckScope scope)
         {
+            ForgetMailboxLists();
             return JudgeSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
         }
 
@@ -378,8 +380,11 @@ namespace OutlookAI.Core.Services
         /// <summary>Every item the index holds of one folder.</summary>
         private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath)
         {
-            return _index.Value.ReadFolderRows(store.StorePrefix, "/" + store.StoreDisplayName + "/" + indexPath, SearchIndexTimeoutSeconds);
+            return _index.Value.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), SearchIndexTimeoutSeconds);
         }
+
+        /// <summary>A folder's path as the index writes it: below the name of the place its mail is filed under.</summary>
+        private static string FolderPathInIndex(StoreScopeInfo store, string indexPath) => "/" + store.StoreDisplayName + "/" + indexPath;
 
         private static MissingMailView DescribeMissing(ComFolderRow mail)
         {

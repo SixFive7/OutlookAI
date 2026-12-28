@@ -784,8 +784,8 @@ namespace OutlookAI.Core.Services
                     throw new IndexCopiesException(mapRefusal);
             }
 
-            IReadOnlyList<StoreScopeInfo> catalog = GetCatalog(SearchIndexTimeoutSeconds);
-            List<StoreScopeInfo> named = catalog
+            IReadOnlyList<StoreScopeInfo> stores = ListIndexStores(SearchIndexTimeoutSeconds);
+            List<StoreScopeInfo> named = stores
                 .Where(s => string.Equals(s.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (named.Count > 1)
@@ -826,7 +826,7 @@ namespace OutlookAI.Core.Services
             // Delegate store: scope under an owner's /1/<name> subtree - one owner's, never the first of several
             // (a stale copy of the owner's store after an .ost rebuild holds the same subtree).
             List<(StoreScopeInfo Owner, string Scope)> delegateScopes = new List<(StoreScopeInfo Owner, string Scope)>();
-            foreach (StoreScopeInfo owner in catalog)
+            foreach (StoreScopeInfo owner in stores)
             {
                 string delegateScope = DelegateScope(owner, store);
                 bool exists;

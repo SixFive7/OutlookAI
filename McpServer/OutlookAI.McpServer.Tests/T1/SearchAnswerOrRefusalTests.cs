@@ -552,6 +552,68 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(0, other.Times("search"));
     }
 
+    // ================================================================ what was opened or made since the last search
+
+    [Fact]
+    public void AMailboxOpenedSinceTheLastSearch_TakesPartInTheNext_AndAClosedOneDoesNotStandInItsWay()
+    {
+        SearchWorld world = OneDataFile(out _);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+
+        Mailbox archive = world.DataFile("Archive");
+        world.PutIndexed(archive.Holding(world, "Inbox", 4), "invoice of the archive", Noon.AddDays(-2));
+        Assert.Equal(new[] { "invoice of the archive" }, Subjects(service.Search(Request())));
+
+        // One the index holds nothing of is named, and once it is in the index the next search finds its mail.
+        Mailbox old = world.DataFile("Old", indexed: false);
+        world.PutIndexed(old.Holding(world, "Inbox", 4), "invoice of long ago", Noon.AddDays(-400));
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("notInTheIndex", "Old"), (refusal.Reason, refusal.Store));
+        TakeIn(old);
+        Assert.Equal(new[] { "invoice of the archive", "invoice of long ago" }, Subjects(service.Search(Request())));
+
+        world.Close(old);
+        Assert.Equal(new[] { "invoice of the archive" }, Subjects(service.Search(Request())));
+    }
+
+    [Fact]
+    public void AFolderMadeSinceTheLastSearch_IsSearched_InASharedMailboxToo()
+    {
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        Folder projects = sales.Holding(world, "Projects", 3);
+        sales.Holding(world, "Projects/2026", 2);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request(folderId: projects.Id)).Hits);
+
+        world.PutIndexed(sales.Holding(world, "Projects/2027", 1), "invoice in the new folder", Noon.AddDays(-2));
+        world.PutIndexed(sales.Holding(world, "Elsewhere", 1), "invoice in another folder", Noon.AddDays(-2));
+        Assert.Equal(new[] { "invoice in the new folder" }, Subjects(service.Search(Request(folderId: projects.Id))));
+
+        // The index is asked for the three folders by name, and for no other of the mailbox.
+        string sql = world.Searched[^1];
+        Assert.Contains("/alice@example.com/Sales/2027'", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("Elsewhere", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASharedMailbox_IsFoundInTheIndex_HoweverMuchMailAnotherMailboxHolds()
+    {
+        // The first 2,000 mails of the index are all the archive's, so a sample of them knows no account.
+        SearchWorld world = new();
+        world.DataFile("Archive").Holding(world, "Inbox", 2_100);
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Folder inbox = world.Shared("Sales", "AA20", account).Holding(world, "Inbox", 3);
+        world.PutIndexed(inbox, "invoice of Sales", Noon.AddDays(-2));
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice of Sales" }, Subjects(service.Search(Request(folderId: inbox.Id))));
+    }
+
     // ================================================================ a mailbox the user left out (question 270)
 
     [Fact]

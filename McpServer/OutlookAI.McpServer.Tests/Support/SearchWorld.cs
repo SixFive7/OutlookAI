@@ -163,12 +163,26 @@ internal sealed class SearchWorld
     /// <summary>A data file, tied to its place in the index by its name and by the hash of its path.</summary>
     internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null)
     {
-        string Prefix(string path) => IndexSearchService.CurrentUserMapiRoot() + name + "($"
-            + StoreHash.Compute(TestFolders.PstStoreEntryId(path)).ToString("x", CultureInfo.InvariantCulture) + ")";
-        string file = @"C:\Data\" + name + ".pst";
+        string file = FileOf(name);
         return Add(new Mailbox(
             new ComStoreDetail(name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: name),
-            indexed ? Prefix(indexedFrom ?? file) : null, name, null));
+            indexed ? PlaceOf(name, indexedFrom ?? file) : null, name, null));
+    }
+
+    private static string FileOf(string name) => @"C:\Data\" + name + ".pst";
+
+    /// <summary>Where the index files a data file that stands at this path.</summary>
+    private static string PlaceOf(string name, string file) => IndexSearchService.CurrentUserMapiRoot() + name + "($"
+        + StoreHash.Compute(TestFolders.PstStoreEntryId(file)).ToString("x", CultureInfo.InvariantCulture) + ")";
+
+    /// <summary>Windows Search takes in a data file it did not know, whole.</summary>
+    internal static void TakeIn(Mailbox dataFile) => dataFile.IndexPrefix = PlaceOf(dataFile.Name, FileOf(dataFile.Name));
+
+    /// <summary>The user closes a mailbox in Outlook. The index keeps what it holds of it.</summary>
+    internal void Close(Mailbox mailbox)
+    {
+        _mailboxes.Remove(mailbox);
+        _onlyInTheIndex.Add(mailbox);
     }
 
     /// <summary>An Exchange account's mailbox, kept whole on this PC.</summary>
@@ -295,6 +309,8 @@ internal sealed class SearchWorld
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
                 TestFolders.Describe(args, _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0])?.Mailbox.StoreEntryId));
+            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
+                _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[1], (bool)args[2]!, (bool)args[4]!));
             s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!, (int)args[3]!));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(

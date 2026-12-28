@@ -161,6 +161,11 @@ namespace OutlookAI.Core.Services
 
                 RefuseAnotherCopy(standing, folderScope);
                 query.Admits = SearchedPlaces.Of(standing, everywhere: folderScope == null).Admits;
+                if (query.FolderPathsAnyOf != null)
+                {
+                    query.FolderPathsAnyOf = FoldersCompared(standing);
+                }
+
                 IndexSearchResult found = OrRefuse("the index's answer to the search", () => _index.Value.Search(query, SearchIndexTimeoutSeconds));
                 IReadOnlyList<StoreScopeInfo> indexStores = outlook!.IndexStores;
                 counts = OrRefuse("the index's count per folder", () => CountIndex(indexStores, SearchIndexTimeoutSeconds));
@@ -242,6 +247,22 @@ namespace OutlookAI.Core.Services
             {
                 throw SearchRefusalTexts.CopiesNotToldApart(another.Name, another.StoreId);
             }
+        }
+
+        /// <summary>
+        /// The very folders that were compared, as the index writes them: the list a shared mailbox's folder was looked up in is
+        /// remembered for some minutes, and a folder made since would be left out. Null, the whole mailbox, when one statement
+        /// cannot name them all; what stands elsewhere is no hit then either.
+        /// </summary>
+        private static IReadOnlyList<string>? FoldersCompared(SearchStanding standing)
+        {
+            List<string> paths = standing.Mailboxes
+                .Select(m => m.Compared.Mailbox)
+                .Where(m => m.IndexStore != null)
+                .SelectMany(m => m.Folders.Select(f => FolderPathInIndex(m.IndexStore!, m.IndexPathOf(f))))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return paths.Count > FolderScopeResolver.DelegateFolderOrSetCap ? null : paths;
         }
 
         /// <summary>Whether the index holds as many mails of every folder searched as it did when it was compared.</summary>
@@ -336,7 +357,8 @@ namespace OutlookAI.Core.Services
                 return here;
             }
 
-            SearchStanding standing = LookAt(new SearchCheckScope { Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true });
+            SearchCheckScope theirs = new SearchCheckScope { Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true };
+            SearchStanding standing = Settle(JudgeSearch(theirs, SearchIndexTimeoutSeconds, null, null), null);
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)
             {
                 here.Add(mark, store!, standing.Mailboxes.Any(m =>

@@ -693,6 +693,11 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderEntryId = null;
             request.ScopeFolderPathShared = false;
 
+            // An answer says that it is complete, so it goes by no list from before: a mailbox opened a minute ago would be
+            // missing from it without a word.
+            ForgetMailboxLists();
+            OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
+
             string? folderFoundVia = null;
             FolderScopeResolution? folderScope = null;
             bool copiesToldApart = true;
@@ -8524,14 +8529,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index store the NAME RULE gives a store - the catalog entry of that name, else, for
-        /// an address-like name the discovery sample missed, targeted discovery - exactly the
+        /// The index store the NAME RULE gives a store - the one of that name in the index's list, else, for
+        /// an address-like name the list does not have, targeted discovery - exactly the
         /// lookup a store-scoped search runs for a store the store hash does not decide. Null when
         /// it finds none.
         /// </summary>
         private StoreScopeInfo? FindByNameRule(string displayName, int? commandTimeoutSeconds)
         {
-            StoreScopeInfo? match = GetCatalog(commandTimeoutSeconds).FirstOrDefault(s =>
+            StoreScopeInfo? match = ListIndexStores(commandTimeoutSeconds).FirstOrDefault(s =>
                 string.Equals(s.StoreDisplayName, displayName, StringComparison.OrdinalIgnoreCase));
             if (match == null && displayName.IndexOf('@') >= 0)
             {
@@ -8860,6 +8865,17 @@ namespace OutlookAI.Core.Services
                 _catalog ??= _index.Value.DiscoverStoreScopes(StoreDiscoverySampleSize, commandTimeoutSeconds);
                 return _catalog;
             }
+        }
+
+        /// <summary>
+        /// The stores the index holds of this user, to look one up by its name: the index's own list, and the catalog only
+        /// where that did not come. The catalog is made from a sample of the mail, and beside one large mailbox the sample
+        /// showed that one alone (measured): a mailbox it misses would be refused although the index holds it.
+        /// </summary>
+        private IReadOnlyList<StoreScopeInfo> ListIndexStores(int? commandTimeoutSeconds)
+        {
+            StoreIndexMap? map = TryGetStoreIndexMap(commandTimeoutSeconds);
+            return map == null ? GetCatalog(commandTimeoutSeconds) : IndexStoresOf(map);
         }
 
         /// <summary>
@@ -9197,9 +9213,8 @@ namespace OutlookAI.Core.Services
         /// keyed by the store name the sweep's counters carry. With a map: a tied store by its own
         /// index store under Outlook's name; a store the index does not hold, or whose mail it cannot
         /// attribute, by nothing, so it keeps the widest window rather than another store's clock;
-        /// and the name rule's stores (the Exchange exception, delegates) by the catalog entries of
-        /// their name, exactly as before. Without a map, the whole catalog under the index's names,
-        /// as before.
+        /// and the name rule's stores (the Exchange exception, delegates) by the index stores of
+        /// their name. Without a map, the whole catalog under the index's names.
         /// </summary>
         private IEnumerable<(string Store, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
         {
@@ -9224,7 +9239,7 @@ namespace OutlookAI.Core.Services
 
             if (byName != null)
             {
-                scopes.AddRange(GetCatalog(SearchIndexTimeoutSeconds)
+                scopes.AddRange(IndexStoresOf(map)
                     .Where(s => byName.Contains(s.StoreDisplayName))
                     .Select(s => (s.StoreDisplayName, s.StorePrefix)));
             }
@@ -9332,6 +9347,21 @@ namespace OutlookAI.Core.Services
             {
                 RefreshStoreListing(session);
                 return _storeListing!;
+            }
+        }
+
+        /// <summary>
+        /// Has the next reader ask Outlook for its mailboxes and the index for its places again, for a search and for a repair
+        /// that looks for itself. The last lists stay known for when neither answers. It costs 2 to 3 ms a mailbox and 2 to 3 ms
+        /// for the index (measured).
+        /// </summary>
+        private void ForgetMailboxLists()
+        {
+            lock (_catalogLock)
+            {
+                _storeDetailsFetchedUtc = DateTime.MinValue;
+                _storeIndexMapBuiltUtc = DateTime.MinValue;
+                _storeIndexMapFailedUtc = DateTime.MinValue;
             }
         }
 
