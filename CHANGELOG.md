@@ -908,16 +908,6 @@ published under the MIT License and stay under it.
   20 seconds after any Outlook start; the server's README and `McpServer/Docs/com-host.md` describe
   the settle wait, the start lock, the limit, the record, the log and the report.
 
-- ✅ **Live test runs build on the PC one at a time, in the order they came.**
-  A live run publishes the mail server, its tools and the test suite on the maintainer's PC before it
-  takes a test machine. Everything an agent starts there runs below normal priority, which the load
-  limit no longer counts, so nothing held those builds apart: in the night of 2026-12-28 about nine ran
-  at once and took 5 to 11 minutes each, where one alone mostly takes 1 to 3. A live run now takes a
-  ticket for the build in the queue the test machines have, waits until no earlier run builds or waits
-  to, and says which run it waits for. The ticket goes when the build ends, or with the run when that is
-  stopped. Nothing else is limited: the runs on the build machines build inside those machines, and the
-  release builds alone.
-
 - ✅ **Test runs wait while normal work keeps the PC 70 % busy, and a pause switch holds new ones back.**
   With every testbed machine running at once, the host's 32 logical processors were 82 to 100 % busy:
   the maintainer's own work slowed down, and every run took about twice as long. He decided on

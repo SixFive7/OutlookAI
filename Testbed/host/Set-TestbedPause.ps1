@@ -182,7 +182,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one whose guests are all busy takes nothing: those after it go on' '' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3')) 64GB)
     Assert-SelfTestEqual 'nor does one the host''s memory does not hold yet' '' (& $firstStarts @($live) @() 21GB)
     Assert-SelfTestEqual 'a memory that is not known passes nobody over' 'OutlookAI-Indexed 6 live' (& $firstStarts @($live) @() -1)
-    Assert-SelfTestEqual 'a ticket for a build on this host, or for a VM not the testbed''s, takes nothing' '' (& $firstStarts @((& $ticket '01-1.json' 'building' @($TestbedHostBuildTurn)), (& $ticket '02-2.json' 'other' @('OutlookAI-QSmoke'))) @() 64GB)
+    Assert-SelfTestEqual 'a ticket for a VM not the testbed''s takes nothing' '' (& $firstStarts @(,(& $ticket '01-1.json' 'other' @('OutlookAI-QSmoke'))) @() 64GB)
     Assert-SelfTestEqual 'nobody before it: nothing' '' (& $firstStarts @() @() 64GB)
 
     # The start itself, on scratch directories, as it stood at 04:17 on 2026-12-28: a live run waiting behind
@@ -234,20 +234,6 @@ function Invoke-SelfTest {
             Exit-TestbedQueue $liveTicket
             Assert-SelfTestEqual 'and once the live run has left the queue, the build run starts' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
             Exit-TestbedQueue $buildRun
-
-            Write-Host ''
-            Write-Host '== live runs build on this host one at a time, in the order they came (2026-12-28) =='
-            Assert-SelfTestEqual 'the turn is on a name no VM has' '' (Get-TestbedPoolOf $TestbedHostBuildTurn)
-            $one = Join-TestbedQueue -Run 'r-one' -What 'self-test, builds' -Candidates @($TestbedHostBuildTurn)
-            Start-Sleep -Milliseconds 40
-            $two = Join-TestbedQueue -Run 'r-two' -What 'self-test, waits to build' -Candidates @($TestbedHostBuildTurn)
-            $gate = { param($run, $myTicket) $g = Wait-TestbedGate -Run $run -What 'a self-test build' -TimeoutMinutes 0 -BuildTicket $myTicket -LimitPercent 101 -WindowSeconds 1 -PollSeconds 1; return "$($g.Go)|$($g.Why)" }
-            Assert-SelfTestEqual 'the first to come builds' 'True|' (& $gate 'r-one' $one)
-            Assert-SelfTestEqual 'the next waits, and says for whom' 'False|the build on this host is run r-one''s first: live runs build here one at a time, in the order they came' (& $gate 'r-two' $two)
-            Assert-SelfTestEqual 'who waits for a VM, or brings no ticket, does not wait for a build' 'True|' (& $gate 'r-three' $null)
-            Exit-TestbedQueue $one
-            Assert-SelfTestEqual 'and builds once the first has left the queue' 'True|' (& $gate 'r-two' $two)
-            Exit-TestbedQueue $two
         }
     }
     finally {

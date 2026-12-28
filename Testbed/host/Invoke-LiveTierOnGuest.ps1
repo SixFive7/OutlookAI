@@ -18,9 +18,7 @@
                    Publish-LiveTierPayload.ps1 takes the suite's source (`git archive`) and the
                    offline feed; New-LiveTestSettings.ps1 renders the guest's settings from that
                    commit's Testbed/testbed.json. Uncommitted changes are not in the run, and it says
-                   how many it left out. Nothing touches the guest yet. Live runs build on this host one
-                   at a time, in the order they came, the gate's pause switch and load limit first
-                   (TestbedLoad.ps1).
+                   how many it left out. Nothing touches the guest yet.
       2. LEASE   - waits until nobody else holds a live lease on the guest (Set-TestbedLease.ps1),
                    NEVER taking one over, then takes it, and renews it before every long step. The
                    guests are shared between agents, and the idle-saver saves any running guest that
@@ -1692,9 +1690,6 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'before its log, its build tree or its folder on the guest is named after it, and never with New-Item -Force' $true ($claimAt -gt 0 -and $claimAt -lt $mainCode.IndexOf("`$script:LogPath = Join-Path `$runDir 'run.log'") -and $claimAt -lt $mainCode.IndexOf("`$tree = Join-Path `$runDir 'tree'") -and $claimAt -lt $mainCode.IndexOf('$guestRunDir = Join-Path $GuestRunsRoot $runId') -and -not $mainCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
     foreach ($mark in @('$gate = Wait-TestbedGate -Run $runId', "& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')", '$look = Test-TestbedGate', 'if ($gated) { $why += $look.Why }', '$ticket = Join-TestbedQueue -Run $runId', '$ahead = Get-TestbedQueueTurn', '$held = Get-TestbedLease -VMName $guest.Name', '$refusals[$guest.Name] = Get-GuestRunRefusal $guest', '$start = Enter-TestbedStart -Look $look -Run $runId', 'if (-not $start.Go) { $gated = $true', '$holder = Request-GuestLease $guest.Name 60', 'Register-TestbedStart -Start $start', 'finally { Exit-TestbedStart $start }', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }', '# ---- STAGE.')) { $at[$mark] = $runCode.IndexOf($mark) }
     Assert-SelfTestEqual 'the gate is passed before the build - the run''s first load on this host' $true ($at['$gate = Wait-TestbedGate -Run $runId'] -gt 0 -and $at['$gate = Wait-TestbedGate -Run $runId'] -lt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"])
-    $turnAt = $runCode.IndexOf('$buildTicket = Join-TestbedQueue -Run $runId')
-    $turnLeftAt = $runCode.IndexOf('finally { Exit-TestbedQueue $buildTicket }')
-    Assert-SelfTestEqual 'live runs build here one at a time: the run queues for its turn before the gate, waits for both, and leaves that queue once its build has ended, on every path' $true ($turnAt -gt 0 -and $turnAt -lt $at['$gate = Wait-TestbedGate -Run $runId'] -and $runCode.Contains('-Say { param($line) Say $line } -BuildTicket $buildTicket') -and $runCode.Contains('if (-not $gate.Go) { Exit-TestbedQueue $buildTicket;') -and $turnLeftAt -gt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"] -and $turnLeftAt -lt $at['$ticket = Join-TestbedQueue -Run $runId'])
     Assert-SelfTestEqual 'every turn of the lease wait looks at it again before it tries a guest' $true ($at['$look = Test-TestbedGate'] -gt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"] -and $at['if ($gated) { $why += $look.Why }'] -gt $at['$look = Test-TestbedGate'] -and $at['if ($gated) { $why += $look.Why }'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
     Assert-SelfTestEqual 'the lease is taken only once the start is decided under the gate''s claim' $true ($at['$start = Enter-TestbedStart -Look $look -Run $runId'] -gt $at['$look = Test-TestbedGate'] -and $at['$start = Enter-TestbedStart -Look $look -Run $runId'] -lt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['if (-not $start.Go) { $gated = $true'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
     Assert-SelfTestEqual 'its start is written once the lease is its, and the claim let go on every path' $true ($at['Register-TestbedStart -Start $start'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedStart $start }'] -gt $at['Register-TestbedStart -Start $start'])
@@ -2612,13 +2607,10 @@ foreach (`$r in `$roots) {
 try {
     # ---- GATE (Q195 (e), TestbedLoad.ps1): the pause switch and the host's load, before the build puts
     # this run's first load on the host. Waits holding nothing; a run the gate never lets through is INFRA.
-    # Live runs build here one at a time, in the order they came (TestbedLoad.ps1): the ticket is this run's
-    # turn, held until its build has ended.
     $t0 = Get-Date
     Say "gate: the pause switch, then the host's load over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
-    $buildTicket = Join-TestbedQueue -Run $runId -What "Invoke-LiveTierOnGuest run $runId, its build" -Candidates @($TestbedHostBuildTurn)
-    $gate = Wait-TestbedGate -Run $runId -What "Invoke-LiveTierOnGuest run $runId, before its build" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line } -BuildTicket $buildTicket
-    if (-not $gate.Go) { Exit-TestbedQueue $buildTicket; $stage = 'INFRA'; $stageWhy = "the gate did not open in $LeaseWaitMinutes minutes - $($gate.Why)"; throw $stageWhy }
+    $gate = Wait-TestbedGate -Run $runId -What "Invoke-LiveTierOnGuest run $runId, before its build" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line }
+    if (-not $gate.Go) { $stage = 'INFRA'; $stageWhy = "the gate did not open in $LeaseWaitMinutes minutes - $($gate.Why)"; throw $stageWhy }
     $timings['gate'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "gate: $(Format-TestbedGateOpen -Look $gate.Look -PendingPercent $gate.Pending.Percent -PendingCount $gate.Pending.Count) ($($timings['gate']))"
 
@@ -2659,7 +2651,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "New-LiveTestSettings.ps1 refused this guest's settings ($LASTEXITCODE) - settings.log" }
     }
     catch { $stage = 'BUILD'; $stageWhy = $_.Exception.Message; throw }
-    finally { Exit-TestbedQueue $buildTicket }
     $timings['build'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "built: payloads and settings ($($timings['build']))"
 

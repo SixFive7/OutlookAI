@@ -20,11 +20,10 @@
       - in Invoke-LiveTierOnGuest.ps1, before it builds the commit's payloads on this host, and again
         when it takes a guest - on every turn of its lease wait;
       - in New-TestbedClone.ps1 -Execute, before it takes the source to export it.
-    LIVE RUNS BUILD ONE AT A TIME, in the order they came (2026-12-28). The load limit does not hold their
-    builds apart: whatever an agent starts on this PC runs below normal priority, which it does not count.
-    That night about nine built at once and each needed 5 to 11 minutes, where one alone mostly takes 1 to
-    3 (runbook section 4.13). So such a run queues for the build as it queues for a guest, with a ticket
-    for $TestbedHostBuildTurn, a name no VM has (Wait-TestbedGate).
+    NOTHING HOLDS THE LIVE RUNS' BUILDS APART, and nothing needs to (2026-12-28): what an agent starts on this
+    PC runs below normal priority, which the limit does not count, and with the host 90 to 100 % busy six
+    builds at once took 8 to 11 minutes each, four or five 3 to 6, one or two 5 to 6 (runbook section 4.13).
+    One at a time was built that night and taken out again: six would have taken half an hour.
     A VM another run took in the last 120 seconds counts at its full size - its virtual processors'
     share of the host's - on top of what was measured, because that long passes before a new run's load
     shows in a 30-second measurement. Without it, every run that waited would start in the second the
@@ -123,9 +122,6 @@ $TestbedStartSettleSeconds = 120    # a VM taken counts at its full size for thi
 # The claim that makes reading the recent starts and writing one a single step: TestbedLeasePath.ps1's,
 # on a name no VM has, so that it is no lease of anything.
 $TestbedGateClaimName = 'OutlookAI-TestbedGate'
-# What a live run's ticket names while it waits to build on this host and while it builds: the queue then
-# lets one build at a time, in the order they came (the banner). No VM has the name.
-$TestbedHostBuildTurn = 'the build on this host'
 # Set-TestbedPause.ps1 -SelfTest points the gate at a scratch directory; empty, it is the machine's.
 $TestbedGateDirectoryOverride = ''
 # This process's readings of the host's processor times, oldest first, two windows at most.
@@ -230,8 +226,8 @@ function Get-TestbedBudgetVerdict {
 # first VM it can use that nobody has ($InUse) and no run before it takes, with its Processors and the Run.
 # A run that cannot start for another reason is passed over, and those after it go on: each VM it can use
 # is taken, or the host's memory does not hold it yet (Get-TestbedMemoryVerdict; not asked with
-# $AvailableBytes below 0, not known). A ticket for no VM of $Sizes - a build on this host, a VM not the
-# testbed's - takes nothing. Pure.
+# $AvailableBytes below 0, not known). A ticket for a VM that $Sizes does not know, not the testbed's,
+# takes nothing. Pure.
 function Select-TestbedFirstStarts {
     param([object[]] $Before, [object[]] $InUse, [hashtable] $Sizes, [long] $AvailableBytes = -1)
     $first = @()
@@ -765,17 +761,14 @@ function Exit-TestbedStart {
 # sleeps until a file of the testbed's state changes - the switch turned off, a start, a lease, a lock's
 # owner file, a ticket - or $PollSeconds pass, 30 by default (TestbedPool.ps1's Wait-TestbedChange):
 # never a poll of its own, which every 5 s until 2026-11-18 it was. Says what it waits for when it begins
-# to wait and once a minute after, through $Say, and is listed in waiting\ meanwhile. With $BuildTicket, a
-# ticket for $TestbedHostBuildTurn, it waits too until no run that queued before it builds or waits to: the
-# caller leaves the queue once its build has ended, and a run that is stopped leaves it with its process.
-# Go, Why, WaitedSeconds, and the Look and Pending it went on.
+# to wait and once a minute after, through $Say, and is listed in waiting\ meanwhile. Go, Why,
+# WaitedSeconds, and the Look and Pending it went on.
 function Wait-TestbedGate {
     param(
         [string] $Run,
         [string] $What,
         [int] $TimeoutMinutes,
         [scriptblock] $Say,
-        [object] $BuildTicket = $null,
         [int] $LimitPercent = $TestbedLoadLimitPercent,
         [int] $WindowSeconds = $TestbedLoadWindowSeconds,
         [int] $PollSeconds = $TestbedWaitSeconds
@@ -793,10 +786,6 @@ function Wait-TestbedGate {
                 $busy = 0.0
                 if ($null -ne $look.BusyPercent) { $busy = [double]$look.BusyPercent }
                 $why = Get-TestbedGateVerdict -Pause $null -NormalPercent $look.NormalPercent -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent
-                if (-not $why -and $null -ne $BuildTicket) {
-                    $ahead = Get-TestbedQueueTurn -Ticket $BuildTicket -Run $Run -Candidates @($TestbedHostBuildTurn)
-                    if ($ahead.Count -gt 0) { $why = "$TestbedHostBuildTurn is run $($ahead[$TestbedHostBuildTurn])'s first: live runs build here one at a time, in the order they came" }
-                }
                 if (-not $why) {
                     $waited = 0.0
                     if ($null -ne $since) { $waited = ((Get-Date) - $since).TotalSeconds }

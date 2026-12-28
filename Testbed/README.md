@@ -1760,12 +1760,11 @@ work slowed down, and every run took about twice as long. So a run starts only t
   reason - its guests are all busy, or the memory does not hold one yet - is passed over, and the later one
   goes on. The price is that 4 processors of the budget can stay unused until a second build VM is given
   back.
-- **Live runs build on this host one at a time, in the order they came** (2026-12-28). A live run
-  publishes the server, the tools and the suite here before it takes a guest. What agents start on this PC
-  runs below normal priority, so the load limit no longer holds those builds apart: about nine that ran at
-  once needed 5 to 11 minutes each, where one alone mostly takes 1 to 3. A live run now waits for its turn
-  with a ticket in the testbed's queue, and says whose turn it is. A build that hangs holds up the live
-  runs behind it until its run is stopped; build runs do not wait for it.
+- **Nothing holds the live runs' builds on this host apart**, and nothing needs to (measured 2026-12-28).
+  A live run publishes the server, the tools and the suite here before it takes a guest, below normal
+  priority like everything agents start here. On a full host six of those builds at once took 8 to 11
+  minutes each, and one or two at once 3 to 6: one after another, six would have taken longer (runbook
+  section 4.13).
 - **The memory budget** (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf
   by the coordinating chat, 2026-12-15). A VM starts only while the host's available memory covers its
   realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free

@@ -5585,23 +5585,37 @@ minutes later, it found 43 points at low priority, 45 at normal and 3 of interru
 priority for the rest. The 2026-11-20 investigation sampled the VMs' threads through a night of test runs: 52 % of
 their time at priority 1 and 48 % at 15. In eight windows on 2026-12-28 `% Priority Time` showed about a third of
 the VMs' work, and on `OutlookAI-Build3` with its four virtual processors busy Windows moved the threads between
-the two levels all the time. At level 1 a VM gives way to any other program, also to one below normal: with 32
-busy below-normal threads beside it that VM got 1.1 processors instead of 4 and did 3,098 units of work a second
-instead of about 8,800; beside 32 idle-class threads it lost nothing. So this part is low-priority work like any
+the two levels all the time. At level 1 a VM gives way to any other program, also to one below normal: beside 32
+busy below-normal threads such a VM did 3,098, 4,782 and 9,422 units of work a second in three measurements, against
+8,600 to 9,900 without them; beside 32 idle-class threads it lost nothing. So this part is low-priority work like any
 other, and the limit is right not to count it. The VMs are bounded by the processor budget, which counts every one
 at its full size whatever it does.
 
-**The budget in the order the runs came, and one live run's build at a time (2026-12-28).** Once the limit let the
-runs in again, two things showed from 03:50 on. The three build VMs held all 12 processors of the budget, and
-whichever run looked first could take the 4 that one gave back, while an Outlook guest needs 6: with build runs
-queued no such guest could start, and at 04:19 ten live runs waited, the first since 04:01. So the start step now
-counts what the runs queued before it wait for (`Select-TestbedFirstStarts` in `Testbed/host/TestbedLoad.ps1`): a
-later run waits while an earlier one that has a free VM and the memory for it needs the processors. An earlier run
-whose VMs are all busy, or that the memory does not hold, is passed over. And about nine live runs built their
-payloads on the host at once, at below-normal priority like everything agents start, so the limit did not hold
-them apart: 5 m 23 s to 11 m 03 s each, against mostly 1 to 3 minutes on earlier nights. They now build one at a
-time, in the order they came, on a ticket in the same queue. That adds no number to choose: two guests is the most
-the budget holds, and a guest keeps a live run longer than the next one's build takes.
+**The budget in the order the runs came (2026-12-28).** Once the limit let the runs in again, from 03:50 on, the
+three build VMs held all 12 processors of the budget, and whichever run looked first could take the 4 that one gave
+back, while an Outlook guest needs 6: with build runs queued no such guest could start, and at 04:19 ten live runs
+waited, the first since 04:01. So the start step now counts what the runs queued before it wait for
+(`Select-TestbedFirstStarts` in `Testbed/host/TestbedLoad.ps1`): a later run waits while an earlier one that has a
+free VM and the memory for it needs the processors. An earlier run whose VMs are all busy, or that the memory does
+not hold, is passed over.
+
+**The live runs' builds are not held apart (2026-12-28).** A live run publishes its payload on the host before it
+takes a guest, at below-normal priority like everything agents start, so the limit no longer spread those builds.
+That night, with the host 90 to 100 % busy, each took, from its start to its last payload:
+
+| Live runs building at once | each took |
+| --- | --- |
+| six, 03:51 to 04:05 | 8 to 11 minutes |
+| four or five, from 04:11 | 5 to 6 minutes |
+| about four, 05:05 to 05:12 | 3 to 5 minutes |
+| one or two, 04:15 to 05:16 | 3 to 6.5 minutes |
+
+On quiet nights a build alone mostly takes 1 to 3 minutes. Against that figure one build at a time looked worth
+having, and it was built that night and taken out again before it landed: the comparison that counts is with a build
+alone on the same full host, and that one was no faster than one of four. One after another, six builds would have
+kept the last run waiting for about half an hour, where all six together were done in 14 minutes. What makes a build
+slow is the full host. A run on a build VM does not suffer from the builds either: its suite took 10 to 15 minutes that
+night both with six builds beside it and with one or two.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
