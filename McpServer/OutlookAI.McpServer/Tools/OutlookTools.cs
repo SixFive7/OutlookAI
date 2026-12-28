@@ -1392,8 +1392,11 @@ public static partial class OutlookTools
         catch (OutlookUnavailableException ex)
         {
             return Error("OutlookUnavailable", ex.Message,
-                "Retry after the add-in update finishes. search still works meanwhile (index results with a freshness "
-                + "warning), as does outlook_health.");
+                "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. search still "
+                + "works meanwhile (index results with a freshness warning), as does outlook_health.",
+                // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
+                // something by then answers per item instead (MailService.MoveBatch).
+                outcome: MutationOutcome.Unchanged);
         }
         catch (ArgumentException ex)
         {

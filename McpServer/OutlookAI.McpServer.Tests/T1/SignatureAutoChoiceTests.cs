@@ -240,6 +240,70 @@ public sealed class SignatureAutoChoiceTests
         Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "Default"), region, region, null, candidates));
     }
 
+    // ===== Words a person may have typed in the signature =====
+
+    /// <summary>
+    /// Word takes text typed right in front of the signature into the signature's region, and until 2026-12-28 the AI's
+    /// choice then replaced both: only a change made after the pane last looked kept it out. Now a region with any word
+    /// that is no signature's stays, whatever the AI chose.
+    /// </summary>
+    [Theory]
+    [InlineData("as Outlook put it in", "Met vriendelijke groet,\rJane", true)]
+    [InlineData("one that holds another one's words", "Met vriendelijke groet,\rJane\rExample Ltd", true)]
+    [InlineData("no signature", "", true)]
+    [InlineData("laid out Word's way, with a picture", " Met  vriendelijke groet\r\r\u00a0Jane\r/\r", true)]
+    [InlineData("an accent its file spells as a name", "Andr\u00e9\rwww.example.com", true)]
+    [InlineData("in a plain-text mail, from the .txt", "Andr\u00e9\rwww.example.com <https://www.example.com/>", true)]
+    [InlineData("typed in front", "Bring the contract with you on Friday.\rMet vriendelijke groet,\rJane", false)]
+    [InlineData("typed in front of the longer one", "See you then.\rMet vriendelijke groet,\rJane\rExample Ltd", false)]
+    [InlineData("typed behind", "Met vriendelijke groet,\rJane\rPS call me", false)]
+    [InlineData("typed in the middle", "Met vriendelijke groet,\rand thank you again\rJane", false)]
+    [InlineData("a time typed in front", "10:30\rMet vriendelijke groet,\rJane", false)]
+    [InlineData("an emoji typed in front", "\U0001F44D\rMet vriendelijke groet,\rJane", false)]
+    [InlineData("another name typed in it", "Met vriendelijke groet,\rAlex", false)]
+    [InlineData("other capitals", "Met Vriendelijke Groet,\rJANE", false)]
+    [InlineData("a line taken out", "Met vriendelijke groet,", false)]
+    [InlineData("a second signature under it", "Met vriendelijke groet,\rJane\rKind regards,\rJane", false)]
+    [InlineData("a signature in no file", "Groeten, J. 12", false)]
+    [InlineData("its file has changed since", "Met vriendelijke groet,\rJane\rOld Example Ltd", false)]
+    public void ASignature_GivesWay_OnlyWhenEveryWordInItIsASignatures(string what, string region, bool replaced)
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = PlainSignatures(folder);
+
+        Assert.True(replaced == SignatureAutoChoice.MayBeReplaced(region, region, null, candidates), what);
+        Assert.True(replaced == SignatureAutoChoice.GoesIn(Named(candidates, "EN"), region, region, null, candidates), what);
+        if (!replaced)
+        {
+            Assert.All(candidates, chosen => Assert.False(SignatureAutoChoice.GoesIn(chosen, region, region, null, candidates), what + ", " + chosen.Name));
+        }
+    }
+
+    [Fact]
+    public void WhatThePanePutIn_GivesWayWhileItReadsAsItDidThen_WhateverItsFileSaysNow()
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        IReadOnlyList<SignatureInfo> candidates = PlainSignatures(folder);
+        const string put = "Met vriendelijke groet,\rJane\rOld Example Ltd";
+        const string typedInFront = "Bring the contract.\r" + put;
+
+        Assert.True(SignatureAutoChoice.MayBeReplaced(put, put, "NL", candidates));
+        Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "EN"), put, put, "NL", candidates));
+        Assert.False(SignatureAutoChoice.MayBeReplaced(typedInFront, put, "NL", candidates));
+        Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, "EN"), typedInFront, put, "NL", candidates));
+    }
+
+    /// <summary>A Dutch and an English signature, a longer Dutch one that holds the first, and one with an accent and a link.</summary>
+    private static IReadOnlyList<SignatureInfo> PlainSignatures(TempSignatureFolder folder)
+    {
+        folder.Write("NL.htm", "<html><body><p>Met vriendelijke groet,</p><p>Jane</p></body></html>", Encoding.ASCII);
+        folder.Write("NL long.htm", "<html><body><p>Met vriendelijke groet,</p><p>Jane</p><p>Example Ltd</p></body></html>", Encoding.ASCII);
+        folder.Write("EN.htm", "<html><body><p>Kind regards,</p><p>Jane</p></body></html>", Encoding.ASCII);
+        folder.Write("Link.htm", "<html><body><p>Andr&eacute;</p><p><a href=\"https://www.example.com/\">www.example.com</a></p></body></html>", Encoding.ASCII);
+        folder.Write("Link.txt", "Andr\u00e9\r\nwww.example.com <https://www.example.com/>\r\n", Encoding.UTF8);
+        return SignatureCatalog.ListSignatures(folder.Directory);
+    }
+
     private const string DefaultHtml =
         "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"><style><!-- p.MsoNormal {margin:0cm;} --></style></head>"
         + "<body lang=NL><div class=WordSection1><p class=MsoNormal>Met vriendelijke groet,<o:p></o:p></p>"

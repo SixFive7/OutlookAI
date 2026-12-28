@@ -66,6 +66,8 @@ public sealed class RegisterAiReadingTests
     [InlineData("{\"a\":1.}")]
     [InlineData("{} {}")]
     [InlineData("Usage: registerai ...")]
+    [InlineData("{\"n\":1e999}")]
+    [InlineData("-1e999")]
     public void JsonTree_RefusesWhatIsNotOneWellFormedValue(string text)
     {
         Assert.Throws<FormatException>(() => JsonTree.Parse(text));

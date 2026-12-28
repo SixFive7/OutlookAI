@@ -32,7 +32,8 @@ public enum HuntMaker
 
     /// <summary>
     /// Reply() or Forward() by the object model, saved, re-opened by its EntryID, its editor read and edited and the
-    /// inspector closed with olSave - the product's direct route without its "Message" form page.
+    /// inspector closed with olSave - the direct route without the "Message" form page the product added until 2026-12-28.
+    /// The product adds none now either; it changes the open mail before the close, which this does not.
     /// </summary>
     NoFormPage,
 
