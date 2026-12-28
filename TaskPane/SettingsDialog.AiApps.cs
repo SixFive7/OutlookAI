@@ -94,6 +94,9 @@ namespace OutlookAI.TaskPane
             // Dynamic: red while something kept the last check from its work.
             lblAppsState = NewLabel("", LabelRole.Dynamic, wrap: true);
             lblAppsState.Name = "lblAppsState";
+            // Never disabled: Windows moves the focus of a control that is switched off to the next one, and that is the
+            // box below, which lets every app run every tool, so one more press of the space bar changed it. A press while
+            // a check runs asks for one more after it.
             btnCheckApps = NewButton("Check again", "btnCheckApps");
             grpApps = NewGroup("grpApps", "Mail server in the AI apps",
                                lblAppsHelp, _appRows, lblAppsState, NewButtonRow("appsButtons", btnCheckApps));
@@ -204,7 +207,6 @@ namespace OutlookAI.TaskPane
             }
 
             _clientsBusy = true;
-            btnCheckApps.Enabled = false;
             SetAppsState("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
 
@@ -273,7 +275,6 @@ namespace OutlookAI.TaskPane
             {
                 SetAppsState("No installed OutlookAI was found: setup records its folder, and there is none on this "
                              + "machine, so there is no RegisterAI to ask. A developer build registers nothing here.", true);
-                btnCheckApps.Enabled = false;
                 RelayoutAfterTextChange();
                 return;
             }
@@ -288,7 +289,6 @@ namespace OutlookAI.TaskPane
             }
 
             _clientsBusy = true;
-            btnCheckApps.Enabled = false;
             SetAppsState("Asking RegisterAI what the AI apps hold...", false);
             RelayoutAfterTextChange();
 
@@ -334,7 +334,6 @@ namespace OutlookAI.TaskPane
 
             try
             {
-                btnCheckApps.Enabled = true;
                 _appsDocument = reading.Document;
                 ShowApps();
 

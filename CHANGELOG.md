@@ -153,7 +153,8 @@ published under the MIT License and stay under it.
   server and its .NET runtime; removing needs neither.
   Under each switch stands one line: what the app holds, or what the last check met while that is
   still so, with RegisterAI's own error and advice. The tab also has the time of the last check, and
-  Check again. An argument a person added to the entry stays, and the line says so. The PowerShell
+  Check again, which keeps the keyboard focus while a check runs: the next control is the box that
+  lets every app run every tool. An argument a person added to the entry stays, and the line says so. The PowerShell
   line to make a failed change by hand stands there only where the app has no entry, because over an
   old one it would lose what a person set in it. A call RegisterAI does not understand is told in
   plain words, and in RegisterAI's own, which name options, in setup's log and `outlook_health`.
