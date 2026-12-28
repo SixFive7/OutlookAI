@@ -109,8 +109,9 @@ namespace OutlookAI.Core.Services
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
-            /// What the answer says of mail in the mailboxes searched that no search finds: a sentence for each with mails in
-            /// <see cref="NotSearchableFolder"/>, and for each with <see cref="MailboxToJudge.StillComing"/>.
+            /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with mails in
+            /// <see cref="NotSearchableFolder"/> and for each with <see cref="MailboxToJudge.StillComing"/>, and one for
+            /// <see cref="MailboxToJudge.SyncIssues"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
@@ -281,6 +282,7 @@ namespace OutlookAI.Core.Services
                     {
                         m.NotSearchableMails > 0 ? SearchRefusalTexts.StandingApart(m.Name, m.NotSearchableMails) : null, m.StillComing,
                     })
+                    .Append(SyncIssuesNotSearched(standing))
                     .OfType<string>()
                     .ToList(),
                 NotSearched = leftOut.Out.Count == 0
@@ -293,6 +295,20 @@ namespace OutlookAI.Core.Services
             // Of several servers that find it searchable at the same moment, the one that takes the mark away says so.
             answer.CameBack.AddRange(leftOut.Back.Where(m => LeftOut.TakeBack(m.StoreEntryId)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase));
             return answer;
+        }
+
+        /// <summary>What the answer says of <see cref="MailboxToJudge.SyncIssues"/>; null when nothing stands there.</summary>
+        private static string? SyncIssuesNotSearched(SearchStanding standing)
+        {
+            List<MailboxToJudge> mailboxes = standing.Mailboxes
+                .Select(m => m.Compared.Mailbox)
+                .Where(m => m.ItemsInSyncIssues(standing.Judgement.Counts) > 0)
+                .ToList();
+            return mailboxes.Count == 0
+                ? null
+                : SearchRefusalTexts.SyncIssuesNotSearched(
+                    mailboxes[0].SyncIssues.OrderBy(f => f.Path.Length).First().Path, mailboxes.Select(m => m.Name).ToList(),
+                    mailboxes.Sum(m => m.ItemsInSyncIssues(standing.Judgement.Counts)));
         }
 
         private static bool WaitsToBeSent(ComMailBrief mail) => mail.FolderKind == OutlookComSession.WholeSweptFolderKind;

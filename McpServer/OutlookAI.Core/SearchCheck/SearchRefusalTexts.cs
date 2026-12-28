@@ -242,6 +242,16 @@ namespace OutlookAI.Core.SearchCheck
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";
 
+        /// <summary>
+        /// What a search of whole mailboxes says of what stands in "Sync Issues", one sentence for all of <paramref name="mailboxes"/>.
+        /// <paramref name="folder"/> is the folder's name in the first of them.
+        /// </summary>
+        internal static string SyncIssuesNotSearched(string folder, IReadOnlyList<string> mailboxes, long items)
+        {
+            return "Not searched: " + Count(items, "item") + " in " + Quote(folder) + " of " + NamesOf(mailboxes, "and")
+                + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
+        }
+
         /// <summary>How many mails searches leave out in a mailbox's <see cref="NotSearchableFolder"/>.</summary>
         internal static string StandingApart(string mailbox, long mails)
         {

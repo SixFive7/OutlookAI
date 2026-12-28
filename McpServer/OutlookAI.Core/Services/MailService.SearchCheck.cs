@@ -743,6 +743,10 @@ namespace OutlookAI.Core.Services
                 return looked;
             }
 
+            OutlookFolderCount Place(ComFolderCount f, bool fromTheTop) => new OutlookFolderCount(
+                fromTheTop || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
+                isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues,
+                isOutbox: f.IsOutbox || (f.Path.Length == 0 && folder?.RefusedAsTarget == SpecialFolderGuards.TargetIsOutbox));
             static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && !f.IsOutbox && f.Items != 0);
             try
             {
@@ -752,12 +756,7 @@ namespace OutlookAI.Core.Services
                 {
                     bool whole = mailbox.WholeMailbox || mailbox.FiledAs != null || listedTwice;
                     read = Read(whole, untilMail: false);
-                    List<OutlookFolderCount> all = read.Folders
-                        .Select(f => new OutlookFolderCount(
-                            whole || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
-                            isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues,
-                            isOutbox: f.IsOutbox || (f.Path.Length == 0 && folder?.RefusedAsTarget == SpecialFolderGuards.TargetIsOutbox)))
-                        .ToList();
+                    List<OutlookFolderCount> all = read.Folders.Select(f => Place(f, whole)).ToList();
                     if (mailbox.WholeMailbox)
                     {
                         var ofTheUser = new HashSet<string>(all.Where(f => !f.IsSyncIssues).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
@@ -788,6 +787,7 @@ namespace OutlookAI.Core.Services
                 {
                     read = LookForMail(mailbox.WholeMailbox);
                     facts.HoldsMail = read.MailFound;
+                    mailbox.SyncIssues = read.Folders.Where(f => mailbox.WholeMailbox && f.IsSyncIssues).Select(f => Place(f, fromTheTop: true)).ToList();
                 }
 
                 mailbox.FoldersNotReadBecause = NotReadBecause(read, mailbox, counts);

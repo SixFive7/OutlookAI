@@ -153,8 +153,16 @@ namespace OutlookAI.Core.SearchCheck
         /// Outlook's own folder "Sync Issues" and those below it, which hold its logs and the copies of conflicts. A search of the
         /// whole mailbox leaves them out, and so does its count; one that names such a folder treats it as any other. Not among
         /// them is a folder the index files as one with a folder of the user's: the two are counted and searched together.
+        /// Whether they are left out at all is decided where Outlook counts the folders (<see cref="ComFolderCount.IsSyncIssues"/>).
         /// </summary>
         internal IReadOnlyList<OutlookFolderCount> SyncIssues { get; set; } = Array.Empty<OutlookFolderCount>();
+
+        /// <summary>How many items stand in <see cref="SyncIssues"/>, by Outlook's number or by the index's, whichever is higher.</summary>
+        internal long ItemsInSyncIssues(IndexFolderCounts? index)
+        {
+            return Math.Max(
+                SyncIssues.Sum(f => f.Items ?? 0), IndexStore == null || index == null ? 0 : SyncIssues.Sum(f => index.CountOf(IndexStore, IndexPathOf(f))));
+        }
 
         /// <summary>The index store its mail is filed under - for a shared mailbox, that of the account which opened it.</summary>
         public StoreScopeInfo? IndexStore { get; set; }
