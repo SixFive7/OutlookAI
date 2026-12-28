@@ -25,9 +25,8 @@
 - [ ] **The pane leaves out an `&` in its status text and in the name of a person's own quick button.** By the code,
   seen by nobody: "R&D" reads "RD", because a label and a button take the sign for a shortcut key as long as
   `UseMnemonic` is on, and it is on by default. It concerns `lblStatus`, the buttons made from the person's list and
-  the label `MeasureCaption` measures with, all in `TaskPane/AITaskPane.cs`; a path on the AI apps tab has the same
-  (below). Done when all of them have it off and `T1/PaneTextTests` holds a text with `&` for a label and for a
-  button.
+  the label `MeasureCaption` measures with, all in `TaskPane/AITaskPane.cs`. Done when all of them have it off and
+  `T1/PaneTextTests` holds a text with `&` for a label and for a button.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -365,37 +364,6 @@
   it. Repair: one message box when the uninstall is not silent and the helper's exit code is neither 0 nor 23. With it: the
   uninstaller can stand still for up to about 212 s without a text that says why, and the log's sentence for exit code 22 says
   something is not installed also when another pass did not finish in time.
-
-- [ ] **The AI apps tab shows some states wrongly.** (1) An app whose program is gone but whose file still holds OutlookAI's entry keeps a
-  red line for good, with "The next check points it at this install", which no check can do without the app's own program; the
-  last check's own words say something else. One sentence in both places, and not red while the app is switched on. (2) When
-  RegisterAI replaces an entry of ours that had arguments or variables a person added - the update from v3.1.0.325's
-  `${LOCALAPPDATA}` entry does - the line does not say that they were not carried over (`Before.HasMore` and not `After.HasMore`);
-  `RegisterAiFake` judges that entry wrongly and no T1 test has it. (3) A window opened again while a switch of the previous one is
-  still being applied shows the reading from before it; storing a switch should forget it. (4) With the mail server's file missing
-  the text gives nothing to do. (5) The line under a switch is not tied to it for a screen reader, a problem is shown by colour
-  alone, and an `&` in a path disappears, because the label reads it as a shortcut key.
-
-- [ ] **The registration pass: what the review found to be right on a normal day only.** (1) It writes its record after it has let go of
-  its claim, so a slow earlier pass can write over a later one's; and a reading of the apps that began before a pass can be kept
-  after it for ten minutes. (2) The claim is per Windows session, so two sessions of one user can run a pass at once. (3) An Outlook
-  run as administrator holds it in a way a normal process is probably refused rather than kept waiting. (4) It waits 180 s, counted for
-  three apps; a fourth makes the longest pass 192 s. (5) A RegisterAI that says its time was too short is not given more. (6) A
-  run that ends just before its limit gets no time to hand over its last output. (7) A word for a state that this OutlookAI does
-  not know counts as "nothing of ours" when an app is switched off. (8) An entry that names OutlookAI's server under another name, in
-  a project's `.mcp.json`, or in a Claude Code file elsewhere than RegisterAI looks, is seen by nobody. (9) The rule that approves
-  every tool of `outlookai` stays when the person puts a server of their own under that name in an app that is switched off.
-  (10) "The next Outlook start tries again" also stands in an uninstall that did not get its turn.
-
-- [ ] **Texts and code around the AI apps that the review found needless or out of date.** `outlook_health`'s
-  `registration.status` is about Claude Code alone and reads `absent` for a server that Codex started. Setup does not
-  say at an install that the apps run every tool without asking; README and Settings do. Outdated comments:
-  `AddInServerContract`, `McpClientReconcileResult.Reading`, `McpRegistrationHealthView`, `_preferredCommand` and
-  `_resolvedServerPath`. No caller or no use: `SettingsDialog.RefreshIfOpen`, `TryWriteAtomically`'s `keepBackup`,
-  `RegisterAiProblem.Said(...)`, `RegisterAiResult.Said` and `.Config`. Twice: `Blank`, and `ReadAppString` beside
-  `McpClientRegistrar.InstalledDirectory`. Simpler: the two `usUninstall` blocks in `CurUninstallStepChanged`, the try
-  and catch around `ReconcileClients` in `ThisAddIn`, the two flags for a reading before the Settings window has a
-  handle, and `Reconcile`'s eleven arguments.
 
 - [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
   refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or

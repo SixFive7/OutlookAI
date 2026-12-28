@@ -25,7 +25,7 @@ namespace OutlookAI.Core.AddIn
     /// every process of the user: the mail servers of every session, the add-in in Outlook, setup's
     /// helper. Never throws.
     /// </summary>
-    public sealed class RegistryMcpClientStatusStore : IMcpClientStatusStore
+    public class RegistryMcpClientStatusStore : IMcpClientStatusStore
     {
         /// <inheritdoc/>
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
@@ -42,14 +42,13 @@ namespace OutlookAI.Core.AddIn
                             DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out readUtc))
                         return false;
 
-                    string registerAi = key.GetValue(AddInServerContract.McpClientsStatusRegisterAiValueName) as string ?? "";
-                    string? problem = Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
-                    string? log = Blank(key.GetValue(AddInServerContract.McpClientsStatusLogValueName) as string);
+                    string? problem = McpClientRecord.Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
+                    string? log = McpClientRecord.Blank(key.GetValue(AddInServerContract.McpClientsStatusLogValueName) as string);
                     RegisterAiDocument? document = null;
                     if (problem == null && !RegisterAiDocument.TryParse(key.GetValue(AddInServerContract.McpClientsStatusDocumentValueName) as string ?? "", out document, out _))
                         return false;
 
-                    reading = new McpClientStatusReading(registerAi, document, problem == null ? null : new RegisterAiProblem(problem, log));
+                    reading = new McpClientStatusReading(document, problem == null ? null : new RegisterAiProblem(problem, log));
                     return true;
                 }
             }
@@ -73,7 +72,6 @@ namespace OutlookAI.Core.AddIn
                     key.SetValue(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
                     key.SetValue(AddInServerContract.McpClientsStatusLogValueName, reading.Log == reading.Problem ? "" : reading.Log ?? "", RegistryValueKind.String);
-                    key.SetValue(AddInServerContract.McpClientsStatusRegisterAiValueName, reading.RegisterAi, RegistryValueKind.String);
                     // Last, so a reader that comes between the writes finds the older time, not a mix.
                     key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,
                         DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
@@ -109,11 +107,6 @@ namespace OutlookAI.Core.AddIn
                 System.Diagnostics.Debug.WriteLine("MCP client status invalidate: " + ex.Message);
             }
         }
-
-        private static string? Blank(string? value)
-        {
-            return string.IsNullOrEmpty(value) ? null : value;
-        }
     }
 
     /// <summary>What a caller may show of the last RegisterAI status reading, and whether a new one is being taken.</summary>
@@ -145,12 +138,14 @@ namespace OutlookAI.Core.AddIn
     /// coordinator under the maintainer's rule, 2026-12-15): <c>outlook_health</c>, which agents call often
     /// and which has a budget of seconds. <see cref="Current"/> never runs RegisterAI. It answers with the
     /// last reading when that is at most <see cref="MaxAge"/> old; otherwise it starts one new reading in
-    /// the background and says so, and the caller after it has the answer.
+    /// the background and says so, and the caller after it has the answer. OutlookAI Settings, where a person waits for
+    /// the answer, use <see cref="Read"/>.
     /// <para>
-    /// <b>One reading at a time, across processes.</b> Every agent session has a mail server of its own,
-    /// so the reading is kept where all of them see it (<see cref="IMcpClientStatusStore"/>, the registry
-    /// in the product), and a new one is taken under a claim only one process holds at a time; a process
-    /// that cannot get it leaves the reading to the one that did. So RegisterAI and what it starts
+    /// <b>One reading at a time, across processes, and none during a pass.</b> Every agent session has a mail server
+    /// of its own, so the reading is kept where all of them see it (<see cref="IMcpClientStatusStore"/>, the registry
+    /// in the product), and a new one is taken under the claim a pass takes too
+    /// (<see cref="McpClientReconciler.ClaimName"/>): one that began before a pass can never be kept after it. A
+    /// server that cannot get it leaves the reading to the process that did. So RegisterAI and what it starts
     /// run at most about once per <see cref="MaxAge"/>, and only while something asks.
     /// </para>
     /// Never throws.
@@ -160,33 +155,30 @@ namespace OutlookAI.Core.AddIn
         /// <summary>How old a reading may be and still be shown.</summary>
         public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
 
-        /// <summary>The name of the claim every process of the user shares, in the product.</summary>
-        public const string ClaimName = @"Local\OutlookAI.RegisterAiStatusReading";
-
         private readonly IMcpClientStatusStore _store;
         private readonly Func<McpClientStatusReading> _take;
         private readonly Func<DateTime> _utcNow;
         private readonly Action<Action> _inBackground;
-        private readonly Func<IDisposable?> _tryClaim;
+        private readonly Func<TimeSpan, IDisposable?> _claim;
         private int _taking;
 
         /// <param name="store">Where the reading is kept.</param>
         /// <param name="take">Takes a new reading - RegisterAI's <c>status</c>, in the product.</param>
         /// <param name="utcNow">The clock.</param>
         /// <param name="inBackground">Runs an action off the caller's thread.</param>
-        /// <param name="tryClaim">The claim across processes, or null when another process holds it.</param>
+        /// <param name="claim">The claim across processes, or null when another process still holds it after the wait.</param>
         public McpClientStatusCache(
             IMcpClientStatusStore store,
             Func<McpClientStatusReading> take,
             Func<DateTime> utcNow,
             Action<Action> inBackground,
-            Func<IDisposable?> tryClaim)
+            Func<TimeSpan, IDisposable?> claim)
         {
             _store = store;
             _take = take;
             _utcNow = utcNow;
             _inBackground = inBackground;
-            _tryClaim = tryClaim;
+            _claim = claim;
         }
 
         /// <summary>The product's cache for an install folder: the registry, RegisterAI under it, the thread pool and a named mutex.</summary>
@@ -197,7 +189,7 @@ namespace OutlookAI.Core.AddIn
                 () => McpClientRegistrar.ReadStatus(installDir, RegisterAiTool.Under(installDir)),
                 () => DateTime.UtcNow,
                 action => ThreadPool.QueueUserWorkItem(_ => action()),
-                () => ProcessClaim.Take(ClaimName, TimeSpan.Zero));
+                wait => ProcessClaim.Take(McpClientReconciler.ClaimName, wait));
         }
 
         /// <summary>Whether a reading taken at <paramref name="readUtc"/> may still be shown at <paramref name="nowUtc"/>.</summary>
@@ -218,13 +210,30 @@ namespace OutlookAI.Core.AddIn
             return new McpClientStatusSnapshot(null, have ? readUtc : (DateTime?)null, fresh: false, refreshing: StartTaking());
         }
 
+        /// <summary>
+        /// The reading for a person who waits for it: the last one while it is fresh, else a new one, once no pass and no
+        /// other reading runs. Runs RegisterAI.
+        /// </summary>
+        public McpClientStatusReading Read()
+        {
+            try
+            {
+                return Take(McpClientReconciler.ClaimWait)
+                    ?? new McpClientStatusReading(null, new RegisterAiProblem("another OutlookAI process is still busy with the AI apps"));
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                return new McpClientStatusReading(null, new RegisterAiProblem(ex.Message.TrimEnd('.')));
+            }
+        }
+
         private bool StartTaking()
         {
             if (Interlocked.CompareExchange(ref _taking, 1, 0) != 0)
                 return true;
             try
             {
-                _inBackground(Take);
+                _inBackground(TakeInBackground);
                 return true;
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
@@ -235,23 +244,12 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private void Take()
+        private void TakeInBackground()
         {
             try
             {
-                using (IDisposable? claim = _tryClaim())
-                {
-                    // Another process is taking one; the next caller finds its reading.
-                    if (claim == null)
-                        return;
-
-                    // Taken by another process while this one waited for the thread pool.
-                    if (TryReadStore(out McpClientStatusReading _, out DateTime readUtc) && IsFresh(readUtc, _utcNow()))
-                        return;
-
-                    McpClientStatusReading reading = _take();
-                    _store.Write(reading, _utcNow());
-                }
+                // While another process has the claim, the next caller finds what that one leaves.
+                Take(TimeSpan.Zero);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
@@ -260,6 +258,22 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 Interlocked.Exchange(ref _taking, 0);
+            }
+        }
+
+        /// <summary>The reading, taken anew unless a fresh one came while the claim was waited for; null without the claim.</summary>
+        private McpClientStatusReading? Take(TimeSpan wait)
+        {
+            using (IDisposable? claim = _claim(wait))
+            {
+                if (claim == null)
+                    return null;
+                if (TryReadStore(out McpClientStatusReading kept, out DateTime readUtc) && IsFresh(readUtc, _utcNow()))
+                    return kept;
+
+                McpClientStatusReading reading = _take();
+                _store.Write(reading, _utcNow());
+                return reading;
             }
         }
 
@@ -277,6 +291,5 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
         }
-
     }
 }

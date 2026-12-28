@@ -957,7 +957,8 @@ function Get-ServerHealth([string] $Label) {
         [System.IO.File]::WriteAllText((Join-Path $results "$Label-outlook-health.json"), $text)
         $health = $text | ConvertFrom-Json
         $ok = (-not $reply.result.isError -and $health.outlook.comConnected -and $health.registration.runningFrom -eq $ServerExe)
-        return [pscustomobject]@{ Ok = $ok; Text = "outlook_health, $($text.Length) characters: connected $($health.outlook.comConnected), running from $($health.registration.runningFrom), registration $($health.registration.status)" }
+        $apps = @($health.registration.registerAi.clients | Where-Object { $_ } | ForEach-Object { "$($_.client) $($_.state)" })
+        return [pscustomobject]@{ Ok = $ok; Text = "outlook_health, $($text.Length) characters: connected $($health.outlook.comConnected), running from $($health.registration.runningFrom), entries in the AI apps: $(if ($apps) { $apps -join ', ' } else { 'not read yet' })" }
     }
     catch {
         $said = @(Invoke-NativeCommand { '' | & $ServerExe 2>&1 }) -join ' '

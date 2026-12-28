@@ -122,7 +122,7 @@ public sealed class RegisterAiHealthTests
     [Fact]
     public void AReadingWhoseRegisterAiGaveNoAnswerListsNoApp_SoNothingReadsAsNotRegistered()
     {
-        var unanswered = new McpClientStatusReading(Docs.Tool, null, new RegisterAiProblem("RegisterAI at 'x' gave no answer: it could not be started"));
+        var unanswered = new McpClientStatusReading(null, new RegisterAiProblem("RegisterAI at 'x' gave no answer: it could not be started"));
 
         RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(unanswered, ReadAt, true, false), Defaults, NoPasses, null);
 
@@ -139,5 +139,14 @@ public sealed class RegisterAiHealthTests
     public void TheInstallFolderOfAServerIsTheOneAboveItsMcpServerFolder(string? server, string? expected)
     {
         Assert.Equal(expected, HealthReporting.InstallDirOf(server));
+    }
+
+    [Fact]
+    public void TheRunningServerIsAnExecutable()
+    {
+        string? path = HealthReporting.CurrentProcessPath();
+
+        Assert.False(string.IsNullOrWhiteSpace(path));
+        Assert.EndsWith(".exe", path, StringComparison.OrdinalIgnoreCase);
     }
 }
