@@ -80,7 +80,52 @@ are for sharing and voice mail:
 - **Typed words:** one `CONTAINS` a word, each with a star, all of them required, each in any of the properties.
 - **Words in quotes:** one `CONTAINS` with the whole phrase and **no star**. That is three of the four queries where "every
   property, word beginnings" gave more: with whole words all three gave the box's list.
-- **`from:`** is the same over the sender's four properties alone.
+- **`from:`** is the same over the sender's four properties alone, `to:` over the recipient's name and address, `subject:`
+  over the subject, `attachment:` over the attachment's names, extension and text.
+
+**Words with marks in them**, which is where the two misses came from (`guest-q5-marks-and-cost.txt`, run 20261228-003608):
+another 50 queries, with Outlook's statement read for each. `CONTAINS(..., '"zebrafinch.txt*"')` is the query that misses. Outlook
+asks for the pieces:
+
+| Typed | Outlook asks, each over the group above |
+| --- | --- |
+| `zebrafinch.txt` | (`"txt*"` AND `"zebrafinch*"`) OR `"zebrafinch.txt*"` |
+| `zebrafinch@example.com` | `"zebrafinch*"` AND `"example*"` AND `"com*"`, or the address whole |
+| `"zebra-finch"`, in quotes | `"zebra finch"` OR `"zebra-finch"`, no star |
+| `28-12-2026` | the three numbers, each with a star, or the date whole |
+| `1.234,56` | the amount whole, uncut |
+| `zebrafinch_part` | whole: an underscore does not cut |
+| `-walnut`, `NOT walnut` | the word shut out; `AND` and `OR` work in capitals only, in small letters they are words |
+
+The rule that follows: cut an unquoted word at every character that is not a letter, a digit or an underscore, ask each piece with a
+star, all required; in quotes, turn those characters into spaces and ask one phrase without a star. 42 of the 50 queries
+compare the rule with the box, over the 17 properties below: **38 gave the box's list.** The other four are the operators
+`-walnut`, `AND` and `OR`, which the rule does not know, and `"zebra-finch"`, which it still sent with its hyphen: 23 mails too many,
+where Outlook's phrase with the space gave the box's list. Over every property (`CONTAINS(*, ...)`) two more differ, with mails too many:
+`zebrafinch#1` and `zebrafinch not walnut`.
+
+The clause, as our own client sends it and Windows Search accepts it. The group has to stand first in the `WHERE`:
+
+    WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName,
+        System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName,
+        System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress,
+        System.Search.Contents, System.Message.AttachmentNames, System.Keywords, System.Calendar.Location,
+        System.Message.ToDoTitle) AS #G0
+      SCOPE='<the mailbox>' AND CONTAINS(#G0, '"zebrafinch*"') AND CONTAINS(#G0, '"txt*"')
+
+**What it costs**, on the guest's mailbox of 160,000 mails, the newest 26, middle of the later rounds in milliseconds:
+
+| Typed | today's condition | the clause above | every property |
+| --- | --- | --- | --- |
+| one word, `invoice` | 38 | 40 | 39 |
+| two words | 49 | 50 | 62 |
+| three words | 57 | 76 | 73 |
+| three letters, `inv` | 48 | 38 | 70 |
+| one letter, `i` | 26 | 52 | 150 |
+| a number | 32 | 62 | 82 |
+| a file name, not there | 22 | 9 | 8 |
+
+The first round took at most 92 ms with the clause above, and at most 138 ms with today's.
 
 ## 3. How Windows Search reports its state
 

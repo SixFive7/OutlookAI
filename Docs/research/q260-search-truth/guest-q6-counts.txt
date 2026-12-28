@@ -1,0 +1,152 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.0 Windows build 26200.8037 25H2
+000.0   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.0   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.0   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssphtb.dll absent
+000.1   NaturalLanguage6.dll 10.0.26100.7309
+000.1   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   Outlook 16.0.0.17932
+000.1   store 'tier@vm.invalid' type 3 data file True instant search True
+000.1   store 'identity@vm.invalid' type 3 data file True instant search True
+000.1   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.1   store 'Corpus A' type 3 data file True instant search True
+000.1   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.1   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+000.6 Q6 count over the hub | one row a mail, counted here: 10 times 7 folders, 68 mails, the same in every folder | ms 18 13 6 8 17 9 10 15 9 25
+000.8 Q6 count over the hub | OLE DB, the groups' own rows never read: 10 times ERROR NullReferenceException 0x80004003 Object reference not set to an instance of an object. at System.Data.OleDb.RowBinding.FreeChapter(IntPtr buffer, Int32 valueOffset, Object iaccessor) < at System.Data.OleDb.RowBinding.ResetValues(IntPtr buffer, Object iaccessor) < at System.Data.OleDb.OleDbDataReader.Read() | ms 68 12 18 26 15 17 17 16 31 19
+000.9 Q6 count over the hub | OLE DB, each group's rows opened and closed at once: 10 times ERROR OleDbException 0x80040E25 (0x80040E25) Row handles must all be released before new ones can be obtained. at System.Data.OleDb.OleDbDataReader.ProcessResults(OleDbHResult hr) < at System.Data.OleDb.OleDbDataReader.GetRowHandles() < at System.Data.OleDb.OleDbDataReader.Read() | ms 18 10 9 9 9 8 10 9 11 11
+001.1 Q6 count over the hub | OLE DB, column by column: 10 times ERROR NullReferenceException 0x80004003 Object reference not set to an instance of an object. at System.Data.OleDb.RowBinding.FreeChapter(IntPtr buffer, Int32 valueOffset, Object iaccessor) < at System.Data.OleDb.RowBinding.ResetValues(IntPtr buffer, Object iaccessor) < at System.Data.OleDb.OleDbDataReader.Read() | ms 27 8 7 12 22 31 18 15 20 18
+001.3 Q6 count over the hub | OLE DB, column by column, each group's rows closed at once: 10 times ERROR OleDbException 0x80040E25 (0x80040E25) Row handles must all be released before new ones can be obtained. at System.Data.OleDb.OleDbDataReader.ProcessResults(OleDbHResult hr) < at System.Data.OleDb.OleDbDataReader.GetRowHandles() < at System.Data.OleDb.OleDbDataReader.Read() | ms 14 11 20 15 16 27 12 11 12 12
+001.4 Q6 count over the hub | ADODB, server cursor: 10 times 7 folders, 68 mails, the same in every folder | ms 81 9 9 9 10 11 9 10 11 9
+001.7 Q6 count over the hub | ADODB, client cursor: 10 times ERROR COMException 0x800A0CB3 Object or provider is not capable of performing requested operation. at Microsoft.CSharp.RuntimeBinder.ComInterop.ComRuntimeHelpers.CheckThrowException(Int32 hresult, ExcepInfo& excepInfo, UInt32 argErr, String message) < at CallSite.Target(Closure, CallSite, ComObject, String, Object) < at CallSite.Target(Closure, CallSite, Object, String, Object) | ms 206 5 4 3 3 3 3 3 3 3
+233.0 Q6 count over the whole mail of the user | one row a mail, counted here: 10 times 24 folders, 180418 mails, the same in every folder | ms 87455 17853 24039 13867 13365 12047 22323 19352 10383 10665
+233.8 Q6 count over the whole mail of the user | OLE DB, the groups' own rows never read: 10 times ERROR NullReferenceException 0x80004003 Object reference not set to an instance of an object. at System.Data.OleDb.RowBinding.FreeChapter(IntPtr buffer, Int32 valueOffset, Object iaccessor) < at System.Data.OleDb.RowBinding.ResetValues(IntPtr buffer, Object iaccessor) < at System.Data.OleDb.OleDbDataReader.Read() | ms 88 72 77 70 72 70 70 69 75 72
+234.5 Q6 count over the whole mail of the user | OLE DB, each group's rows opened and closed at once: 10 times ERROR OleDbException 0x80040E25 (0x80040E25) Row handles must all be released before new ones can be obtained. at System.Data.OleDb.OleDbDataReader.ProcessResults(OleDbHResult hr) < at System.Data.OleDb.OleDbDataReader.GetRowHandles() < at System.Data.OleDb.OleDbDataReader.Read() | ms 81 71 71 77 80 71 79 70 72 72
+235.2 Q6 count over the whole mail of the user | OLE DB, column by column: 10 times ERROR NullReferenceException 0x80004003 Object reference not set to an instance of an object. at System.Data.OleDb.RowBinding.FreeChapter(IntPtr buffer, Int32 valueOffset, Object iaccessor) < at System.Data.OleDb.RowBinding.ResetValues(IntPtr buffer, Object iaccessor) < at System.Data.OleDb.OleDbDataReader.Read() | ms 72 72 68 68 68 77 70 69 70 71
+236.0 Q6 count over the whole mail of the user | OLE DB, column by column, each group's rows closed at once: 10 times ERROR OleDbException 0x80040E25 (0x80040E25) Row handles must all be released before new ones can be obtained. at System.Data.OleDb.OleDbDataReader.ProcessResults(OleDbHResult hr) < at System.Data.OleDb.OleDbDataReader.GetRowHandles() < at System.Data.OleDb.OleDbDataReader.Read() | ms 67 68 67 78 74 74 76 71 71 75
+236.8 Q6 count over the whole mail of the user | ADODB, server cursor: 10 times 24 folders, 180418 mails, the same in every folder | ms 102 80 81 81 78 79 77 80 81 80
+236.8 Q6 count over the whole mail of the user | ADODB, client cursor: 10 times ERROR COMException 0x800A0CB3 Object or provider is not capable of performing requested operation. at Microsoft.CSharp.RuntimeBinder.ComInterop.ComRuntimeHelpers.CheckThrowException(Int32 hresult, ExcepInfo& excepInfo, UInt32 argErr, String message) < at CallSite.Target(Closure, CallSite, ComObject, String, Object) < at CallSite.Target(Closure, CallSite, Object, String, Object) | ms 13 2 2 2 2 2 2 3 2 2
+237.1 at rest: 23 folders and 68 items in Outlook, 68 in the index; no folder differs
+237.9 handed 1 raw mails to the sink
+238.0 == one mail arrive
+238.2   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 24, index 24 | even | asked in 22+7 ms
+238.4   +0.3 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 1+6 ms
+254.1   +15.8 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 3+10 ms
+255.0   +16.9 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 2+6 ms
+255.0   DONE after 17.1 s, 67 readings | Outlook's count changed at 0.3 s, the counts agreed from 17.1 s = 16.8 s later | IDLE with nothing waiting while they differed: 61 readings, at longest 15.5 s | nothing moved while work waited: at longest 1.3 s (PROCESSING_NOTIFICATIONS 0/0/0) | slowest count 11 ms
+255.2 == before: one mail moved to another folder
+255.3   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 1+7 ms
+256.4   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 10 ms
+258.1 == one mail moved to another folder (the change itself took 1.7 s)
+258.3   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 25 | differs /Drafts +1, /Inbox -1 | asked in 2+6 ms
+259.1   +0.8 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+259.1   DONE after 1.0 s, 4 readings | Outlook's count changed at never, the counts agreed from 1.0 s | IDLE with nothing waiting while they differed: 3 readings, at longest 0.7 s | nothing moved while work waited: at longest 0.0 s | slowest count 7 ms
+259.1 == before: one mail deleted, into Deleted Items
+259.3   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+6 ms
+260.3   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 6 ms
+260.3 == one mail deleted, into Deleted Items (the change itself took 0.0 s)
+260.5   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items +1, /Drafts -1 | asked in 1+6 ms
+271.5   +11.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 2+6 ms
+271.5   DONE after 11.2 s, 44 readings | Outlook's count changed at never, the counts agreed from 11.2 s | IDLE with nothing waiting while they differed: 43 readings, at longest 10.9 s | nothing moved while work waited: at longest 0.0 s | slowest count 12 ms
+271.5 == before: one mail deleted for good
+271.7   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 3+6 ms
+272.7   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 6 ms
+272.7 == one mail deleted for good (the change itself took 0.0 s)
+272.9   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items -1 | asked in 1+5 ms
+281.0   +8.2 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/1/0 | items 181013 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+281.0   DONE after 8.3 s, 33 readings | Outlook's count changed at never, the counts agreed from 8.3 s | IDLE with nothing waiting while they differed: 32 readings, at longest 8.1 s | nothing moved while work waited: at longest 0.0 s | slowest count 7 ms
+281.0 handed 1 raw mails to the sink
+281.1 == one mail arrive
+281.2   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 1+5 ms
+291.4   +10.2 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 1+5 ms
+291.4   DONE after 10.3 s, 41 readings | Outlook's count changed at never, the counts agreed from 10.3 s | IDLE with nothing waiting while they differed: 40 readings, at longest 10.1 s | nothing moved while work waited: at longest 0.0 s | slowest count 6 ms
+291.4 == before: one mail moved to another folder
+291.6   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 1+6 ms
+292.6   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 6 ms
+292.7 == one mail moved to another folder (the change itself took 0.1 s)
+292.9   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 25 | differs /Drafts +1, /Inbox -1 | asked in 2+5 ms
+301.0   +8.1 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+301.0   DONE after 8.3 s, 32 readings | Outlook's count changed at never, the counts agreed from 8.3 s | IDLE with nothing waiting while they differed: 31 readings, at longest 8.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 13 ms
+301.0 == before: one mail deleted, into Deleted Items
+301.2   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+7 ms
+302.2   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 7 ms
+302.2 == one mail deleted, into Deleted Items (the change itself took 0.0 s)
+302.4   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items +1, /Drafts -1 | asked in 1+6 ms
+310.2   +7.8 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+310.2   DONE after 8.0 s, 32 readings | Outlook's count changed at never, the counts agreed from 8.0 s | IDLE with nothing waiting while they differed: 31 readings, at longest 7.8 s | nothing moved while work waited: at longest 0.0 s | slowest count 7 ms
+310.2 == before: one mail deleted for good
+310.4   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+311.4   watched after 1.2 s, 5 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 7 ms
+311.5 == one mail deleted for good (the change itself took 0.0 s)
+311.7   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items -1 | asked in 2+6 ms
+319.8   +8.1 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/1/0 | items 181013 | Inbox: Outlook 24, index 24 | even | asked in 1+6 ms
+319.8   DONE after 8.3 s, 33 readings | Outlook's count changed at never, the counts agreed from 8.3 s | IDLE with nothing waiting while they differed: 32 readings, at longest 8.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 11 ms
+319.8 handed 1 raw mails to the sink
+319.8 == one mail arrive
+320.0   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 2+6 ms
+335.3   +15.3 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/1/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 4+8 ms
+335.7   +15.6 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 3+10 ms
+335.7   DONE after 15.9 s, 60 readings | Outlook's count changed at never, the counts agreed from 15.9 s | IDLE with nothing waiting while they differed: 58 readings, at longest 15.3 s | nothing moved while work waited: at longest 0.0 s | slowest count 19 ms
+335.8 == before: one mail moved to another folder
+336.1   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 25, index 25 | even | asked in 2+10 ms
+337.1   watched after 1.3 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.3 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 18 ms
+337.2 == one mail moved to another folder (the change itself took 0.2 s)
+337.5   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 25 | differs /Drafts +1, /Inbox -1 | asked in 2+10 ms
+345.3   +7.9 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+7 ms
+345.3   DONE after 8.1 s, 32 readings | Outlook's count changed at never, the counts agreed from 8.1 s | IDLE with nothing waiting while they differed: 31 readings, at longest 7.8 s | nothing moved while work waited: at longest 0.0 s | slowest count 12 ms
+345.3 == before: one mail deleted, into Deleted Items
+345.5   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+5 ms
+346.3   watched after 1.0 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 9 ms
+346.4 == one mail deleted, into Deleted Items (the change itself took 0.0 s)
+346.7   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items +1, /Drafts -1 | asked in 2+9 ms
+354.9   +8.3 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 3+9 ms
+354.9   DONE after 8.5 s, 32 readings | Outlook's count changed at never, the counts agreed from 8.5 s | IDLE with nothing waiting while they differed: 31 readings, at longest 8.2 s | nothing moved while work waited: at longest 0.0 s | slowest count 16 ms
+354.9 == before: one mail deleted for good
+355.2   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | even | asked in 1+8 ms
+356.0   watched after 1.0 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 9 ms
+356.0 == one mail deleted for good (the change itself took 0.1 s)
+356.2   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181014 | Inbox: Outlook 24, index 24 | differs /Deleted Items -1 | asked in 2+10 ms
+364.2   +7.9 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/1/0 | items 181013 | Inbox: Outlook 24, index 24 | even | asked in 2+9 ms
+364.2   DONE after 8.2 s, 28 readings | Outlook's count changed at never, the counts agreed from 8.2 s | IDLE with nothing waiting while they differed: 27 readings, at longest 7.9 s | nothing moved while work waited: at longest 0.0 s | slowest count 18 ms
+364.7 handed 20 raw mails to the sink
+364.8 == 20 mails arrive
+365.3   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 25, index 24 | differs /Inbox +1 | asked in 11+11 ms
+367.9   +2.8 s | service running | IDLE paused 0 | to index 0/0/0 | items 181013 | Inbox: Outlook 44, index 24 | differs /Inbox +20 | asked in 2+9 ms
+380.8   +15.9 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 44, index 44 | even | asked in 1+6 ms
+380.8   DONE after 16.0 s, 56 readings | Outlook's count changed at 2.8 s, the counts agreed from 16.0 s = 13.2 s later | IDLE with nothing waiting while they differed: 55 readings, at longest 15.8 s | nothing moved while work waited: at longest 0.0 s | slowest count 18 ms
+380.9 == before: 20 mails moved to another folder
+381.1   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 44, index 44 | even | asked in 2+6 ms
+382.0   watched after 1.0 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 10 ms
+383.2 == 20 mails moved to another folder (the change itself took 1.3 s)
+383.5   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 44 | differs /Drafts +20, /Inbox -20 | asked in 2+8 ms
+390.3   +6.8 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/40/0 | items 181013 | Inbox: Outlook 24, index 24 | differs /Drafts +20 | asked in 81+9 ms
+390.6   +7.1 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | even | asked in 2+11 ms
+390.6   DONE after 7.4 s, 27 readings | Outlook's count changed at never, the counts agreed from 7.4 s | IDLE with nothing waiting while they differed: 25 readings, at longest 6.8 s | nothing moved while work waited: at longest 0.0 s | slowest count 14 ms
+390.7 == before: 20 mails deleted, into Deleted Items
+390.9   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | even | asked in 3+9 ms
+391.7   watched after 1.0 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.2 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 14 ms
+392.6 == 20 mails deleted, into Deleted Items (the change itself took 0.8 s)
+392.8   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | differs /Deleted Items +20, /Drafts -20 | asked in 3+11 ms
+400.0   +7.1 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/34/0 | items 181018 | Inbox: Outlook 24, index 24 | differs /Deleted Items +14 | asked in 3+10 ms
+400.2   +7.4 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | even | asked in 2+11 ms
+400.2   DONE after 7.7 s, 29 readings | Outlook's count changed at never, the counts agreed from 7.7 s | IDLE with nothing waiting while they differed: 27 readings, at longest 7.1 s | nothing moved while work waited: at longest 0.0 s | slowest count 16 ms
+400.2 == before: 20 mails deleted for good
+400.5   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | even | asked in 2+12 ms
+401.3   watched after 1.1 s, 4 readings | Outlook's count changed at never, the counts agreed from 0.3 s | IDLE with nothing waiting while they differed: 0 readings, at longest 0.0 s | nothing moved while work waited: at longest 0.0 s | slowest count 14 ms
+401.5 == 20 mails deleted for good (the change itself took 0.2 s)
+401.7   +0.0 s | service running | IDLE paused 0 | to index 0/0/0 | items 181033 | Inbox: Outlook 24, index 24 | differs /Deleted Items -20 | asked in 1+10 ms
+409.3   +7.5 s | service running | PROCESSING_NOTIFICATIONS paused 0 | to index 0/20/0 | items 181013 | Inbox: Outlook 24, index 24 | even | asked in 2+13 ms
+409.3   DONE after 7.8 s, 29 readings | Outlook's count changed at never, the counts agreed from 7.8 s | IDLE with nothing waiting while they differed: 28 readings, at longest 7.5 s | nothing moved while work waited: at longest 0.0 s | slowest count 18 ms
+409.3 Q6 the counts agreed again after: one mail arrived 16.8 s, NOT within the budget, NOT within the budget
+409.3 Q6 the counts agreed again after: one mail moved to another folder 1.0 s, 8.3 s, 8.1 s
+409.3 Q6 the counts agreed again after: one mail deleted, into Deleted Items 11.2 s, 8.0 s, 8.5 s
+409.3 Q6 the counts agreed again after: one mail deleted for good 8.3 s, 8.3 s, 8.2 s
+409.3 Q6 the counts agreed again after: 20 mails arrived 13.2 s
+409.3 Q6 the counts agreed again after: 20 mails moved to another folder 7.4 s
+409.3 Q6 the counts agreed again after: 20 mails deleted, into Deleted Items 7.7 s
+409.3 Q6 the counts agreed again after: 20 mails deleted for good 7.8 s
+420.2 removed 0 tagged items
