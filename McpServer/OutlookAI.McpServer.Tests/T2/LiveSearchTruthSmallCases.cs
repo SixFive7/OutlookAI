@@ -491,7 +491,7 @@ public sealed partial class LiveSearchTruthMeasurementTests
     /// <summary>
     /// How long the queue can stand still behind one mail, which is what tells slow from stuck: the process that reads a
     /// mail's text, and then the one that fetches mails from Outlook, frozen as a reader that hangs would be - once, and
-    /// then every new one - while ordinary mails wait behind it; and the index on a disk that is full.
+    /// then every new one - while ordinary mails wait behind it.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -526,20 +526,113 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Held("every reader of a mail's text frozen", "hang-filter", 25);
             Held("the fetcher of mails frozen once", "hang-protocol-once", 10);
             Held("every fetcher of mails frozen", "hang-protocol", 15);
+        }
+        finally
+        {
+            Say("Q7 let go: " + SearchServiceRequests.Ask("hang-off"));
+            Sweep();
+        }
+    }
+
+    /// <summary>What Windows says, and what happens to new mail, while the disk has less room than the indexer wants; and after there is room again.</summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void QD_AFullDisk()
+    {
+        ReportMachine();
+        var watch = new StateWatch(Hub, LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix, Say);
+        try
+        {
+            Phase("rest", watch.Settle);
             Phase("a full disk", () =>
             {
-                watch.Watch("before: a full disk", TimeSpan.FromSeconds(3));
                 int want = watch.LastOutlook + 5;
-                Say("Q7 " + SearchServiceRequests.Ask("fill-disk"));
+                Say("QD " + SearchServiceRequests.Ask("fill-disk"));
                 Submit(Batch("diskfull", 5));
-                watch.Watch("five mails on a full disk", TimeSpan.FromMinutes(4), (i, o, c) => o >= want && watch.Even);
-                Say("Q7 " + SearchServiceRequests.Ask("free-disk"));
+                watch.Watch("five mails on a full disk", TimeSpan.FromMinutes(6), (i, o, c) => o >= want && watch.Even);
+                Say("QD " + SearchServiceRequests.Ask("free-disk"));
                 watch.Watch("room on the disk again", TimeSpan.FromMinutes(6), (i, o, c) => o >= want && watch.Even && c.Status == "IDLE");
             });
         }
         finally
         {
-            Say("Q7 let go: " + SearchServiceRequests.Ask("hang-off"));
+            Say("QD " + SearchServiceRequests.Ask("free-disk"));
+            Sweep();
+        }
+    }
+
+    /// <summary>
+    /// What decides the language a mail is cut in: the same line in mails that differ only in what says their language -
+    /// a header, the HTML's own mark, the words around it, a property of the mail, an attachment - and for each amount,
+    /// version, date and rate in it, with which language number the index finds the mail.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void QL_WhatLanguageAMailIsCutIn()
+    {
+        const string Line = "1.234,56 and v1.2.3 and 28.12.2026 and 3.5 and 2,75";
+        const string LocaleOfTheMail = "0x3FF10003";
+        ReportMachine();
+        string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
+        Say("QL " + OutlookKeyboard.Numbers());
+        try
+        {
+            WireMail Mail(string label) => new(label, LiveOutlookTestMailer.TaggedSubject(_marker, label)) { Text = Line };
+            string German = "Sehr geehrte Damen und Herren, vielen Dank f\u00FCr Ihre Bestellung. Wir haben die Ware gestern verschickt und hoffen, dass sie bald bei Ihnen ankommt. Der Betrag lautet " + Line
+                + ". Bitte \u00FCberweisen Sie ihn innerhalb von vierzehn Tagen auf unser Konto. Bei Fragen erreichen Sie uns jeden Werktag zwischen neun und siebzehn Uhr. Mit freundlichen Gr\u00FC\u00DFen";
+            string Dutch = "Geachte heer of mevrouw, hartelijk dank voor uw bestelling. Wij hebben de goederen gisteren verstuurd en hopen dat ze snel bij u aankomen. Het bedrag is " + Line
+                + ". Wilt u het binnen veertien dagen overmaken naar onze rekening? Bij vragen kunt u ons iedere werkdag tussen negen en vijf uur bereiken. Met vriendelijke groet";
+            string English = "Dear customer, thank you for your order. We sent the goods yesterday and hope that they will reach you soon. The amount is " + Line
+                + ". Please pay it into our account within fourteen days. If you have any questions, you can reach us every working day between nine and five. Kind regards";
+            string Html(string head, string body, string text) => "<html" + head + "><head></head><body" + body + "><p>" + text + "</p></body></html>";
+            var mails = new List<WireMail>
+            {
+                Mail("plain"), Mail("headerde") with { Language = "de-DE" }, Mail("headernl") with { Language = "nl-NL" }, Mail("headeren") with { Language = "en-US" },
+                Mail("html") with { Html = Html(string.Empty, string.Empty, Line) }, Mail("htmlde") with { Html = Html(" lang=\"de\"", string.Empty, Line) }, Mail("htmlnl") with { Html = Html(" lang=\"nl\"", string.Empty, Line) },
+                Mail("htmlen") with { Html = Html(" lang=\"en\"", string.Empty, Line) }, Mail("bodyde") with { Html = Html(string.Empty, " lang=DE", Line) }, Mail("bodynl") with { Html = Html(string.Empty, " lang=NL", Line) },
+                Mail("spande") with { Html = Html(string.Empty, string.Empty, "<span lang=DE>" + Line + "</span>") },
+                Mail("textde") with { Text = German }, Mail("textnl") with { Text = Dutch }, Mail("texten") with { Text = English },
+                Mail("attached") with { Text = "see the attachment", Attachments = new[] { ("numbers.txt", Line) } },
+            };
+            Submit(mails);
+            foreach ((string label, int locale) in new[] { ("draftplain", 0), ("draftde", 1031), ("draftnl", 1043), ("draften", 1033) })
+            {
+                WireMail draft = Mail(label);
+                string id = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(Hub, draft.Subject, Line, Array.Empty<string>());
+                Say("QL " + label + ": " + (locale == 0 ? "left as Outlook made it" : OutlookAsks.SpoilProperty(Hub, id, _marker, LocaleOfTheMail, locale)));
+                mails.Add(draft);
+            }
+
+            WaitForSubjects(scope, mails.Count, TimeSpan.FromMinutes(6));
+            Thread.Sleep(15_000);
+            Dictionary<string, string> labels = LabelsByUrl(scope, mails);
+            Say("QL mails indexed " + labels.Count + " of " + mails.Count);
+            Dictionary<string, string> locales = OutlookAsks.Marked(Hub, 6, _marker).Concat(OutlookAsks.Marked(Hub, 16, _marker))
+                .ToDictionary(m => m.Label, m => OutlookAsks.Property(Hub, m.Id, LocaleOfTheMail), StringComparer.Ordinal);
+            var found = mails.ToDictionary(m => m.Label, _ => new List<string>(), StringComparer.Ordinal);
+            foreach (string text in new[] { "1.234,56", "v1.2.3", "28.12.2026", "3.5", "2,75" })
+            {
+                foreach (string number in new[] { string.Empty, ", 0", ", 1033", ", 1043", ", 1031" })
+                {
+                    foreach (string label in IndexAsks.Urls(scope, "CONTAINS(System.Search.Contents, '\"" + text + "*\"'" + number + ")").Select(u => LabelOfUrl(u, labels)).Distinct())
+                    {
+                        if (found.TryGetValue(label, out List<string>? of))
+                        {
+                            of.Add(text + " with " + (number.Length == 0 ? "no number" : number[2..]));
+                        }
+                    }
+                }
+            }
+
+            foreach (var alike in found.GroupBy(f => string.Join(", ", f.Value), StringComparer.Ordinal).OrderByDescending(g => g.Count()))
+            {
+                Say("QL found alike: " + string.Join(" ", alike.Select(f => f.Key + "[" + locales.GetValueOrDefault(f.Key, "?") + "]")) + " | " + (alike.Key.Length == 0 ? "NOTHING" : alike.Key));
+            }
+        }
+        finally
+        {
             Sweep();
         }
     }
@@ -556,6 +649,7 @@ internal static class SearchBoxRule
     public static string Condition(string query, string column)
     {
         var parts = new List<string>();
+        query = query.Replace('\u201C', '"').Replace('\u201D', '"');
         foreach (Match m in Regex.Matches(query, "\"([^\"]*)\"|[^\\s\"]+", RegexOptions.CultureInvariant))
         {
             if (m.Groups[1].Success)

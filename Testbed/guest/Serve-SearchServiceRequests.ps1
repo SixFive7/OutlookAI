@@ -21,7 +21,11 @@
       hang-filter, hang-protocol             freezes every SearchFilterHost (reads a mail's text) or SearchProtocolHost
                     (fetches mails) the moment it exists, as a reader that hangs would be, until hang-off
       hang-filter-once, hang-protocol-once   freezes the first one only
-      hang-off      freezes no more, lets go of what is still frozen and says how long each was, and how it ended
+      end-filter, end-protocol               ends the first SearchFilterHost or SearchProtocolHost that is at work - 0.1 s
+                    of processor since the request - as a reader that crashes would
+      end-all       ends the indexer and both of them while a mail's text is read, as when the power goes
+      end-service   stops the service while a mail's text is read, as when Windows shuts down
+      hang-off      freezes and ends no more, lets go of what is still frozen and says what was done to which process
       fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB at which the indexer stops
       free-disk     takes that file away
       trace-start   an ETW session of Windows Search's own providers
@@ -38,6 +42,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Invoke-NativeCommand and the guest guard are among the helpers the scripts share (Q154).
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
+# -Start runs as the guest's own user, -Serve as SYSTEM, whose name is the computer's: there the computer name decides.
+$ExpectedUser = @('vmadmin')
+if ([System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { $ExpectedUser = @($env:USERNAME) }
+$ExpectedComputerNamePrefix = 'OAI-'
+Assert-TestbedGuestIdentity -Why 'This script stops, ends and resets Windows Search, freezes its processes and fills the disk.'
 if ($env:COMPUTERNAME -notin @('OAI-INDEXED', 'OAI-UNINDEXED')) {
     throw "REFUSING TO RUN: '$env:COMPUTERNAME' is not an Outlook test guest."
 }
@@ -72,7 +84,10 @@ using System.Threading;
 
 namespace OutlookAI.Testbed
 {
-    /// <summary>Freezes processes by name the moment they exist, as one that hangs would be, and notes when each ended.</summary>
+    /// <summary>
+    /// Freezes processes by name the moment they exist, as one that hangs would be, and notes when each ended; or ends
+    /// some the moment one of them is at work.
+    /// </summary>
     public static class Freezer
     {
         [DllImport("ntdll.dll")] private static extern int NtSuspendProcess(IntPtr process);
@@ -130,6 +145,66 @@ namespace OutlookAI.Testbed
             }
         }
 
+        public static void EndAtWork(string watched, string[] toEnd, bool stopService)
+        {
+            Stop();
+            Process.EnterDebugMode();
+            _run = true;
+            _thread = new Thread(delegate() { WaitAndEnd(watched, toEnd, stopService); });
+            _thread.IsBackground = true;
+            _thread.Start();
+        }
+
+        private static void WaitAndEnd(string watched, string[] toEnd, bool stopService)
+        {
+            // What a process had used before the request does not count: one that is idle since the last mail still exists.
+            Dictionary<int, double> before = new Dictionary<int, double>();
+            bool first = true;
+            while (_run)
+            {
+                double most = 0;
+                foreach (Process p in Process.GetProcessesByName(watched))
+                {
+                    try
+                    {
+                        double used = p.TotalProcessorTime.TotalMilliseconds;
+                        if (!before.ContainsKey(p.Id)) { before[p.Id] = first ? used : 0; }
+                        most = Math.Max(most, used - before[p.Id]);
+                    }
+                    catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    p.Dispose();
+                }
+
+                first = false;
+                if (most < 100) { Thread.Sleep(5); continue; }
+                string note = Now() + " " + watched + " was at work, " + most.ToString("0", CultureInfo.InvariantCulture) + " ms of processor since the request";
+                foreach (string name in toEnd)
+                {
+                    foreach (Process p in Process.GetProcessesByName(name))
+                    {
+                        try { p.Kill(); note += ", ended " + name + " " + p.Id; }
+                        catch (InvalidOperationException) { note += ", " + name + " " + p.Id + " had ended"; }
+                        catch (System.ComponentModel.Win32Exception ex) { note += ", " + name + " " + p.Id + " REFUSED " + ex.NativeErrorCode; }
+                        p.Dispose();
+                    }
+                }
+
+                if (stopService)
+                {
+                    ProcessStartInfo stop = new ProcessStartInfo("sc.exe", "stop WSearch");
+                    stop.UseShellExecute = false;
+                    stop.CreateNoWindow = true;
+                    using (Process p = Process.Start(stop)) { p.WaitForExit(30000); note += ", asked the service to stop, sc.exe " + (p.HasExited ? p.ExitCode.ToString() : "still runs"); }
+                }
+
+                lock (Gate) { Notes.Add(note); }
+                return;
+            }
+
+            lock (Gate) { Notes.Add(Now() + " " + watched + " was never at work: NOTHING was ended"); }
+        }
+
         public static string Stop()
         {
             _run = false;
@@ -143,7 +218,7 @@ namespace OutlookAI.Testbed
                 }
 
                 Held.Clear();
-                string text = Notes.Count == 0 ? "nothing was frozen" : string.Join("; ", Notes.ToArray());
+                string text = Notes.Count == 0 ? "nothing was frozen or ended" : string.Join("; ", Notes.ToArray());
                 Notes.Clear();
                 return text;
             }
@@ -171,20 +246,24 @@ function Invoke-Request([string] $Verb) {
         }
         'stop' { Stop-Service WSearch -Force; (Get-Service WSearch).WaitForStatus('Stopped', '00:02:00'); return 'stopped' }
         'start' { Start-Service WSearch; (Get-Service WSearch).WaitForStatus('Running', '00:02:00'); return 'running' }
-        'pause' { return ((& sc.exe pause WSearch 2>&1 | Out-String).Trim() -replace '\s+', ' ') }
+        'pause' { return ((Invoke-NativeCommand { & sc.exe pause WSearch 2>&1 } | Out-String).Trim() -replace '\s+', ' ') }
         'kill' { $p = @(Get-Process SearchIndexer -ErrorAction SilentlyContinue); $p | Stop-Process -Force; return "ended $($p.Count) SearchIndexer.exe" }
         'reset' { [OutlookAI.Testbed.SearchScope.CrawlScope]::ResetCatalog(); return 'reset' }
         'hang-filter' { [OutlookAI.Testbed.Freezer]::Start('SearchFilterHost', $false); return 'freezing every SearchFilterHost' }
         'hang-filter-once' { [OutlookAI.Testbed.Freezer]::Start('SearchFilterHost', $true); return 'freezing the first SearchFilterHost' }
         'hang-protocol' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $false); return 'freezing every SearchProtocolHost' }
         'hang-protocol-once' { [OutlookAI.Testbed.Freezer]::Start('SearchProtocolHost', $true); return 'freezing the first SearchProtocolHost' }
+        'end-filter' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchFilterHost'), $false); return 'ending the first SearchFilterHost at work' }
+        'end-protocol' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchProtocolHost', @('SearchProtocolHost'), $false); return 'ending the first SearchProtocolHost at work' }
+        'end-all' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @('SearchIndexer', 'SearchProtocolHost', 'SearchFilterHost'), $false); return 'ending the indexer and both hosts once a text is read' }
+        'end-service' { [OutlookAI.Testbed.Freezer]::EndAtWork('SearchFilterHost', @(), $true); return 'stopping the service once a text is read' }
         'hang-off' { return [OutlookAI.Testbed.Freezer]::Stop() }
         'fill-disk' {
             $free = (Get-PSDrive C).Free
-            $o = & fsutil.exe file createnew (Join-Path $Folder 'fill.bin') ($free - 500MB) 2>&1 | Out-String
+            $o = Invoke-NativeCommand { & fsutil.exe file createnew (Join-Path $Folder 'fill.bin') ($free - 500MB) 2>&1 } | Out-String
             return "$($o.Trim() -replace '\s+', ' '); free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB, before $([math]::Round($free / 1MB)) MB"
         }
-        'free-disk' { Remove-Item -LiteralPath (Join-Path $Folder 'fill.bin') -Force; return "free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB" }
+        'free-disk' { Remove-Item -LiteralPath (Join-Path $Folder 'fill.bin') -Force -ErrorAction SilentlyContinue; return "free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB" }
         'gather' {
             $logs = @(Get-ChildItem 'C:\ProgramData\Microsoft\Search\Data\Applications\Windows\GatherLogs\SystemIndex' -Filter '*.gthr' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2)
             $lines = foreach ($log in $logs) {
@@ -195,18 +274,18 @@ function Invoke-Request([string] $Verb) {
             return ($lines -join "`r`n")
         }
         'trace-start' {
-            $providers = @(& logman.exe query providers | Where-Object { $_ -match 'Microsoft-Windows-Search|Windows-SearchCore|Windows Search' } | ForEach-Object { ([regex]::Match($_, '\{[0-9A-Fa-f-]{36}\}')).Value } | Where-Object { $_ } | Select-Object -Unique)
+            $providers = @(Invoke-NativeCommand { & logman.exe query providers } | Where-Object { $_ -match 'Microsoft-Windows-Search|Windows-SearchCore|Windows Search' } | ForEach-Object { ([regex]::Match($_, '\{[0-9A-Fa-f-]{36}\}')).Value } | Where-Object { $_ } | Select-Object -Unique)
             $list = Join-Path $Folder 'providers.txt'
             [System.IO.File]::WriteAllLines($list, @($providers | ForEach-Object { "$_ 0xffffffffffffffff 0xff" }))
             $etl = Join-Path $Folder 'trace.etl'
             if (Test-Path -LiteralPath $etl) { Move-Item -LiteralPath $etl "$etl.$([DateTime]::Now.Ticks)" }
-            $o = & logman.exe start $TraceName -pf $list -o $etl -bs 1024 -nb 64 256 -ets 2>&1 | Out-String
+            $o = Invoke-NativeCommand { & logman.exe start $TraceName -pf $list -o $etl -bs 1024 -nb 64 256 -ets 2>&1 } | Out-String
             return "$($providers.Count) providers: $($o.Trim() -replace '\s+', ' ')"
         }
         'trace-stop' {
-            $o = & logman.exe stop $TraceName -ets 2>&1 | Out-String
+            $o = Invoke-NativeCommand { & logman.exe stop $TraceName -ets 2>&1 } | Out-String
             $xml = Join-Path $Folder 'trace.xml'
-            & tracerpt.exe (Join-Path $Folder 'trace.etl') -o $xml -of XML -y 2>&1 | Out-Null
+            Invoke-NativeCommand { & tracerpt.exe (Join-Path $Folder 'trace.etl') -o $xml -of XML -y 2>&1 } | Out-Null
             $text = [System.IO.File]::ReadAllText($xml)
             $queries = @([regex]::Matches($text, '(?is)<Event .*?</Event>') | ForEach-Object { $_.Value } | Where-Object { $_ -match 'SELECT|CONTAINS' })
             [System.IO.File]::WriteAllLines((Join-Path $Folder 'trace.txt'), @($queries | ForEach-Object { $_ -replace '\s+', ' ' }))

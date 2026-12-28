@@ -400,10 +400,16 @@ published under the MIT License and stay under it.
   missed the same ones, and no rebuild brings them back. The query OutlookAI sends today missed mail
   that Outlook's box shows in 17 of 27 searches. Outlook asks for each word as the beginning of a word,
   in 24 properties, and cuts a file name or an e-mail address at its marks; the clause that does the
-  same gave the box's list in 38 of 42 searches and takes about as long. A new, moved or deleted mail
-  took 1 to 17 seconds to reach the index, and for nearly all of that time Windows Search said it had
-  nothing to do, so its word alone proves nothing. The index's mails a folder can be counted in a tenth
-  of a second, but not through .NET's own `System.Data.OleDb`, which cannot read that answer.
+  same gave the box's list in 38 of 42 searches and takes about as long. The language number of a
+  query decides how an amount or a version is cut: Outlook sends its keyboard's language and so misses
+  mails that hold exactly what was typed, a query without a number goes by the user's regional format,
+  and only the system's language found every one of them. A new, moved or deleted mail took 1 to 17
+  seconds to reach the index, and for nearly all of that time Windows Search said it had nothing to do,
+  so its word alone proves nothing. With one of its own processes hanging, the index stood still for at
+  most 6.5 minutes, so one that has not moved for 8 is stuck; and when Windows had ended the hanging
+  process, a mail or the words of an attachment stayed out of the index for good while Windows said it
+  was done. The index's mails a folder can be counted in a tenth of a second, but not through .NET's
+  own `System.Data.OleDb`, which cannot read that answer.
   `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
   serves their requests to Windows Search with `-SearchServiceRequests`.
 

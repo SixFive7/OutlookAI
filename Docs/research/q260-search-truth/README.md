@@ -286,16 +286,21 @@ address by address, one to three minutes after each step:
 | five more deleted while the service was stopped | 50 of 50 | 10 of 10 | 0 | 0 | 0 |
 | ten more deleted, and the indexer's process ended at once | 40 of 40 | 20 of 20 | 0 | 0 | 0 |
 
-## Running what is left
+## Running it again, and what is left
 
-The harness is `T2/LiveSearchTruthMeasurementTests` with `T2/SearchTruthHarness.cs` and `T2/SearchTruthStates.cs`, and
-`Testbed/guest/Serve-SearchServiceRequests.ps1`, which stops, starts, ends and resets Windows Search on the guest when a test
-asks. The runner starts it with `-SearchServiceRequests`. The C# has compiled on this workstation; the guest script and the
-runner's switch have only been parsed. None of it has run on a guest.
+The harness is `T2/LiveSearchTruthMeasurementTests` (its four files), `T2/SearchTruthHarness.cs` and `T2/SearchTruthStates.cs`, and
+`Testbed/guest/Serve-SearchServiceRequests.ps1`, which does to Windows Search on the guest what a test may not do itself. The readings are
+the output lines of the tests in the run's TRX file. Each test runs alone, on whichever indexed guest is free:
 
-    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveSearchTruthMeasurementTests.Q1'
-    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchServiceRequests -FilterSuffix '&(FullyQualifiedName~LiveSearchTruthMeasurementTests.Q2|FullyQualifiedName~LiveSearchTruthMeasurementTests.Q3|FullyQualifiedName~LiveSearchTruthMeasurementTests.Q4)'
+    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchServiceRequests -RunTimeoutMinutes 90 -FilterSuffix '&FullyQualifiedName~LiveSearchTruthMeasurementTests.Q9'
 
-The readings are the output lines of the tests in the run's TRX file. The second command measures question 4 before question 3,
-which throws the index away at its end; it needs about 45 minutes of guest time after a build that took 16 minutes on the busy
-host.
+| Test | What it measures | State |
+| --- | --- | --- |
+| `Q1` | glued words | measured, section 1 |
+| `Q2`, `Q5`, `Q8` | the search box, words with marks, the language number | measured, section 2 |
+| `Q6` | ways to count, and how soon the counts agree | measured, section 3 |
+| `Q7` | how long the index stands still behind a process that hangs | measured, section 3 |
+| `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | not run yet |
+| `QL`, `QD` | what decides the language a mail is cut in; a full disk | not run yet |
+| `Q4` | leftover entries | the first three of its eight cases, section 4 |
+| `Q3` | the states of Windows Search, ending with the index thrown away | the first seven of its eleven states, section 3 |

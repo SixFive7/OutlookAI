@@ -1,3 +1,4 @@
+using OutlookAI.Core.Mapi;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -69,9 +70,31 @@ public sealed class SearchTruthHarnessTests
     [InlineData("28-12-2026", "CONTAINS(*, '\"28*\"') AND CONTAINS(*, '\"12*\"') AND CONTAINS(*, '\"2026*\"')")]
     [InlineData("v1.2", "CONTAINS(*, '\"v1*\"') AND CONTAINS(*, '\"2*\"')")]
     [InlineData("?", "CONTAINS(*, '\"qnothingtoask\"')")]
+    [InlineData("\u201Cannual report\u201D", "CONTAINS(*, '\"annual report\"')")]
     public void TheBoxsRule_AsFarAsItIsMeasured(string query, string condition)
     {
         Assert.Equal(condition, SearchBoxRule.Condition(query, "*"));
+    }
+
+    [Fact]
+    public void AMailLeftOut_SaysWhatTheIndexLacksOfIt()
+    {
+        var whole = new IndexedMail("large", "AB0102030405060708", "mapi16://m", true, "mapi16://m/at=1:a.txt", true, true);
+        Assert.Null(whole.Lacks);
+        Assert.Equal("large (05060708)", whole.Name);
+        Assert.Null((whole with { End = null }).Lacks);
+        Assert.Equal("the last word of the attachment", (whole with { End = false }).Lacks);
+        Assert.Equal("the words of the attachment", (whole with { Start = false, End = false }).Lacks);
+        Assert.Equal("the words of the mail", (whole with { Text = false }).Lacks);
+        Assert.Equal("the mail's entry and the attachment's entry", (whole with { Url = null, Text = false, AttachmentUrl = null, Start = false, End = false }).Lacks);
+    }
+
+    [Fact]
+    public void AMailWithoutAnEntry_GetsTheAddressItsNeighboursShow()
+    {
+        string sibling = "mapi16://{S}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF, 0, 0, 0, 1, 2, 3, 4 });
+        var missing = new IndexedMail("one", "0000000001020905", null, false, null, false, null);
+        Assert.Equal("mapi16://{S}/hub($1)/0/Inbox/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF, 0, 0, 0, 1, 2, 9, 5 }), missing.AddressBeside(sibling));
     }
 
     [Fact]

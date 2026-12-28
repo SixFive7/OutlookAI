@@ -33,6 +33,9 @@ internal sealed record WireMail(string Label, string Subject)
 
     public string? Html { get; init; }
 
+    /// <summary>What the sender's program says the mail is written in: the Content-Language header.</summary>
+    public string? Language { get; init; }
+
     public IReadOnlyList<(string Name, string Content)> Attachments { get; init; } = Array.Empty<(string, string)>();
 
     /// <summary>The whole message, every body base64 in UTF-8, so no line-length rule can touch the HTML.</summary>
@@ -50,6 +53,11 @@ internal sealed record WireMail(string Label, string Subject)
         sb.Append("Date: ").Append(utcNow.ToString("ddd, dd MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)).Append(" +0000\r\n");
         sb.Append("Message-ID: <").Append(Guid.NewGuid().ToString("N")).Append("@example.com>\r\n");
         sb.Append("MIME-Version: 1.0\r\n");
+        if (Language != null)
+        {
+            sb.Append("Content-Language: ").Append(Language).Append("\r\n");
+        }
+
         const string Boundary = "=_search_truth_boundary";
         string type = Html != null ? "text/html" : "text/plain";
         string body = Html ?? Text ?? string.Empty;
@@ -361,10 +369,10 @@ internal static class OutlookAsks
     }
 
     /// <summary>
-    /// Writes one binary property of one of this run's own mails, to make a mail Windows cannot read: the tag and the
-    /// marker both on it, or nothing is written (S3). Returns what Outlook answered.
+    /// Writes one property of one of this run's own mails, to make a mail Windows cannot read or one in another language:
+    /// the tag and the marker both on it, or nothing is written (S3). Returns what Outlook answered.
     /// </summary>
-    public static string SpoilProperty(string storeName, string entryId, string marker, string propTag, byte[] value)
+    public static string SpoilProperty(string storeName, string entryId, string marker, string propTag, object value)
     {
         LiveStoreWriteGuard.Assert(storeName, StoreWriteKind.Draft, nameof(SpoilProperty));
         LiveArtifactLedger.Record(storeName, entryId, marker, nameof(SpoilProperty));
@@ -394,6 +402,39 @@ internal static class OutlookAsks
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException or ArgumentException)
             {
                 return "refused by Outlook, 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture);
+            }
+            finally
+            {
+                ComObjects.Release((object?)accessor);
+                ComObjects.Release((object?)item);
+                ComObjects.Release((object?)store);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>One property of one item, as text, or what Outlook answered in its place; nothing is written.</summary>
+    public static string Property(string storeName, string entryId, string propTag)
+    {
+        return Sta(() =>
+        {
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? store = null;
+            dynamic? item = null;
+            dynamic? accessor = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = Q149Drafts.FindStore(ns, storeName);
+                item = ns.GetItemFromID(entryId, (string)store!.StoreID);
+                accessor = item.PropertyAccessor;
+                return Convert.ToString((object?)accessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/" + propTag), CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return "none (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
             }
             finally
             {
