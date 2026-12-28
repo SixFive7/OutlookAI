@@ -3675,6 +3675,18 @@ published under the MIT License and stay under it.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **A test run no longer waits for ever because Hyper-V once failed to answer.**
+  Before it takes a test machine, a live run asks Hyper-V whether the machine exists and has the checkpoint
+  the run starts from, and keeps the answer. In the night of 2026-12-28, with the PC's processors all busy,
+  that question failed for both machines a run could use. The runner read the failure as "there is no such
+  machine" and kept that. The run could never start, stood first in the queue, and held up the runs behind
+  it until it was ended by hand. A question that fails is now asked twice more, 2 and 4 seconds later, over
+  a new connection, and after that again on the run's next turn; only an answer is kept. "There is no such
+  machine" counts as an answer only when Hyper-V's list holds this PC itself, which every true list does. A
+  run whose machines are all refused ends at once with exit 4. A run that waits says why again every ten
+  minutes when nothing changes. The runner of the build machines, the restart of a guest, the frozen-clock
+  check and the trust probe ask the same way; they had read a failed question as "none" too.
+
 - ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
   In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
   results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
