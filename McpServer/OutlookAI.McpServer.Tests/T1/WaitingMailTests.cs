@@ -123,7 +123,7 @@ public sealed class WaitingMailTests
     }
 
     [Fact]
-    public void AFolderReadWhole_CountsByWhatWasRead_AndNotAtItsLimit()
+    public void AFolderReadWhole_CountsByWhatWasRead_AndNotWhenItStoppedEarly()
     {
         foreach (string kind in new[] { OutlookComSession.WholeSweptFolderKind, OutlookComSession.DraftsFolderKind })
         {
@@ -136,11 +136,9 @@ public sealed class WaitingMailTests
             Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));
             Assert.True(read.HasRead("ab0002"));
 
-            // Its time was up before the end: the same mails, and not all there are.
+            // It stopped before its end, at its limit or because its time was up. How many mails came of it says nothing: one row in
+            // it that gives no mail brings a full thousand below the limit. The folder goes by the index then.
             Assert.Null(NewMailRead.Of(new ComSweepResult(sweep.Items, 1, 0, foldersStoppedEarly: new[] { Outbox }), _ => Noon, time => time).CountReadWhole(Outbox));
-
-            // It stopped at its limit, so there can be more: the folder goes by the index then.
-            Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, time => time).CountReadWhole(Outbox));
         }
     }
 }

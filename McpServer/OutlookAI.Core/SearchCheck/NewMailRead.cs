@@ -55,9 +55,9 @@ namespace OutlookAI.Core.SearchCheck
             {
                 if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {
-                    // Read from its first item to its last, whenever each was written. At the cap, or when its time was up, it
-                    // was not, and then it goes by the index like a folder the check read nothing in.
-                    if (folder.Count() < OutlookComSession.WholeFolderCap && !stoppedEarly.Contains(folder.Key))
+                    // Read from its first item to its last, whenever each was written. One that stopped early was not, and goes by
+                    // the index like a folder the check read nothing in.
+                    if (!stoppedEarly.Contains(folder.Key))
                     {
                         readWhole[folder.Key] = folder.Count();
                     }

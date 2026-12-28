@@ -99,7 +99,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return (bool)t.EndOfTable ? SweepOutcome.Complete : SweepOutcome.ItemCapped;
+                return EndOfReading(table!, folderEntryId, tally);
             }
             catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
             {

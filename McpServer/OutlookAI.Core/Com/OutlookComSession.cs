@@ -9131,18 +9131,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                // The cap is only a truncation when the table still had rows to give.
-                if ((bool)t.EndOfTable)
-                {
-                    return SweepOutcome.Complete;
-                }
-
-                if (sweptFolderEntryId != null)
-                {
-                    tally.StoppedEarly.Add(sweptFolderEntryId);
-                }
-
-                return SweepOutcome.ItemCapped;
+                return EndOfReading(table!, sweptFolderEntryId, tally);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -9153,6 +9142,25 @@ namespace OutlookAI.Core.Com
             {
                 Release(table);
             }
+        }
+
+        /// <summary>
+        /// Ends the reading of a folder at its last mail or at the limit, which is only a truncation when the table still had rows
+        /// to give.
+        /// </summary>
+        private static SweepOutcome EndOfReading(object table, string? folderEntryId, SweepTally tally)
+        {
+            if ((bool)((dynamic)table).EndOfTable)
+            {
+                return SweepOutcome.Complete;
+            }
+
+            if (folderEntryId != null)
+            {
+                tally.StoppedEarly.Add(folderEntryId);
+            }
+
+            return SweepOutcome.ItemCapped;
         }
 
         /// <summary>
