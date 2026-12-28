@@ -5116,6 +5116,31 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Runs <paramref name="work"/> on the mail item of a tagged draft's OPEN compose window, for what a person does there
+    /// outside the text: attach a file, take one off. The same checks as <see cref="WorkInOpenDraft"/>, and nothing is
+    /// saved. False when no open window shows the draft.
+    /// </summary>
+    internal static bool WorkOnOpenDraftItem(string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object, object> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkOnOpenDraftItem));
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkOnOpenDraftItem));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            object item = ((dynamic)inspector).CurrentItem;
+            try
+            {
+                work(item, document);
+                return true;
+            }
+            finally
+            {
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Saves a tagged draft from its open compose window and leaves the window open, as Outlook does by itself every few
     /// minutes (question 264). False when no open window shows the draft.
     /// </summary>
