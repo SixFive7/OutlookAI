@@ -23,6 +23,8 @@ namespace OutlookAI.Core.IndexSearch
     /// <item><b>Words in double quotes</b> are one phrase of whole words, in that order, their marks read as
     /// spaces. A <c>*</c> before the closing quote leaves the last word open.</item>
     /// <item>Every word and every phrase is required.</item>
+    /// <item><b>In <c>from</c> and <c>to</c></b> a word that marks cut stands in one name or address as typed, or its pieces
+    /// stand in the names: <c>alice@example.com</c> is not found in <c>Alice &lt;bob@example.com&gt;</c>.</item>
     /// <item>Capitals and accents make no difference.</item>
     /// </list>
     /// <para>
@@ -135,9 +137,24 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(fields));
             }
 
-            List<string> texts = new List<string>(fields);
-            texts.AddRange(fields.Select(JoinHyphens).Where((joined, i) => joined.Length != fields[i].Length));
+            IReadOnlyList<string> texts = WithHyphensJoined(fields);
             return Words.All(word => word.MatchedBy(texts));
+        }
+
+        /// <summary>
+        /// Whether the people of a mail read through Outlook hold every word, as <c>from</c> and <c>to</c> ask: their
+        /// <paramref name="names"/> and <paramref name="addresses"/>, each made with <see cref="Fold"/>. Pure.
+        /// </summary>
+        public bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> addresses)
+        {
+            IReadOnlyList<string> nameTexts = WithHyphensJoined(names ?? throw new ArgumentNullException(nameof(names)));
+            IReadOnlyList<string> all = nameTexts.Concat(WithHyphensJoined(addresses ?? throw new ArgumentNullException(nameof(addresses)))).ToList();
+            return Words.All(word => word.MatchedByPeople(nameTexts, all));
+        }
+
+        private static IReadOnlyList<string> WithHyphensJoined(IReadOnlyList<string> fields)
+        {
+            return fields.Concat(fields.Select(JoinHyphens).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
         }
 
         /// <summary>
@@ -276,6 +293,9 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>What a mail read through Outlook has to hold, all of it.</summary>
         private readonly IReadOnlyList<Run> _runs;
 
+        /// <summary>The whole word or phrase, its pieces one after another.</summary>
+        private readonly Run _whole;
+
         /// <summary>The same with the hyphens inside the word left out, or null when there are none.</summary>
         private readonly SearchWord? _joined;
 
@@ -285,13 +305,15 @@ namespace OutlookAI.Core.IndexSearch
             IsPhrase = isPhrase;
             LastIsOpen = lastIsOpen;
             _joined = joined;
+            _whole = new Run(pieces, lastIsOpen);
             _runs = isPhrase
-                ? new[] { new Run(pieces, lastIsOpen) }
+                ? new[] { _whole }
                 : pieces.Select(piece => new Run(new[] { piece }, true)).ToArray();
             AllOf = isPhrase
                 ? new[] { string.Join(" ", pieces) + (lastIsOpen ? "*" : string.Empty) }
                 : pieces.Select(piece => piece + "*").ToArray();
             OrInOnePiece = inOnePiece;
+            InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (lastIsOpen ? "*" : string.Empty);
         }
 
         /// <summary>The words that marks cut it into, as typed.</summary>
@@ -312,6 +334,9 @@ namespace OutlookAI.Core.IndexSearch
         /// word of what a mark holds together.
         /// </summary>
         public string? OrInOnePiece { get; }
+
+        /// <summary>The whole word or phrase as the index is asked for it in one place: what <c>from</c> and <c>to</c> ask first.</summary>
+        public string InOnePlace { get; }
 
         /// <summary>A word typed outside quotes, or null when it holds only marks. Pure.</summary>
         internal static SearchWord? Typed(string token)
@@ -346,6 +371,16 @@ namespace OutlookAI.Core.IndexSearch
         internal bool MatchedBy(IReadOnlyList<string> fields)
         {
             return _runs.All(run => fields.Any(run.StandsIn)) || (_joined != null && _joined.MatchedBy(fields));
+        }
+
+        /// <summary>
+        /// Whether one of the names and addresses in <paramref name="all"/> holds this word whole, or the
+        /// <paramref name="names"/> hold every piece of it. Folded, as for <see cref="MatchedBy"/>. Pure.
+        /// </summary>
+        internal bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> all)
+        {
+            return all.Any(_whole.StandsIn) || _runs.All(run => names.Any(run.StandsIn))
+                || (_joined != null && _joined.MatchedByPeople(names, all));
         }
 
         /// <summary>

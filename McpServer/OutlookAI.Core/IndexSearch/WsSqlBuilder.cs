@@ -251,12 +251,12 @@ namespace OutlookAI.Core.IndexSearch
 
             if (query.Sender != null)
             {
-                where.Add(BuildWordsPredicate(query.Sender, SenderColumns));
+                where.Add(BuildPeoplePredicate(query.Sender, SenderColumns));
             }
 
             if (query.Recipient != null)
             {
-                where.Add(BuildWordsPredicate(query.Recipient, RecipientColumns));
+                where.Add(BuildPeoplePredicate(query.Recipient, RecipientColumns));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
@@ -615,6 +615,26 @@ namespace OutlookAI.Core.IndexSearch
             {
                 string pieces = string.Join(" AND ", word.AllOf.Select(asked => Contains(columns, asked)));
                 all.Add(word.OrInOnePiece == null ? pieces : "((" + pieces + ") OR " + Contains(columns, word.OrInOnePiece) + ")");
+            }
+
+            return string.Join(" AND ", all);
+        }
+
+        /// <summary>
+        /// The condition that the people in <paramref name="columns"/> hold every word of <paramref name="words"/>, as Outlook
+        /// asks for its <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over
+        /// names and addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
+        /// </summary>
+        private static string BuildPeoplePredicate(SearchWords words, IReadOnlyList<string> columns)
+        {
+            IReadOnlyList<string> names = columns.Where(column => column.EndsWith("Name", StringComparison.Ordinal)).ToList();
+            List<string> all = new List<string>();
+            foreach (SearchWord word in words.Words)
+            {
+                string whole = Contains(columns, word.InOnePlace);
+                all.Add(word.IsPhrase && word.OrInOnePiece != null ? "(" + Contains(columns, word.AllOf[0]) + " OR " + whole + ")"
+                    : word.IsPhrase || word.Pieces.Count == 1 ? whole
+                    : "(" + whole + " OR (" + string.Join(" AND ", word.AllOf.Select(piece => Contains(names, piece))) + "))");
             }
 
             return string.Join(" AND ", all);

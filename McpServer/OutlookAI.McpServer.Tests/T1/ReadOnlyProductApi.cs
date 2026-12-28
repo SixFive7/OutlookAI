@@ -71,6 +71,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.IndexSearch.IndexRowMapper"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexSearchResult"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexStalenessReport"] = Data,
+        ["OutlookAI.Core.IndexSearch.SearchWords"] = Data,
         ["OutlookAI.Core.IndexSearch.StoreScopeInfo"] = Data,
         ["OutlookAI.Core.IndexSearch.WsSqlBuilder"] = Data,
         ["OutlookAI.Core.Mapi.MapiItemUrl"] = Data,

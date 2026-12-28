@@ -1009,36 +1009,45 @@ namespace OutlookAI.Core.Services
 
             if (searchIn == SearchIn.Everywhere)
             {
-                fields.AddRange(SenderFields(item));
-                fields.AddRange(item.SearchFields?.Recipients ?? Array.Empty<string>());
+                fields.AddRange(SenderNames(item));
+                fields.AddRange(SenderAddresses(item));
+                fields.AddRange(item.SearchFields?.RecipientNames ?? Array.Empty<string>());
+                fields.AddRange(item.SearchFields?.RecipientAddresses ?? Array.Empty<string>());
                 fields.AddRange(item.SearchFields?.Others ?? Array.Empty<string>());
             }
 
-            return Matches(words, fields);
+            return words.MatchedBy(Folded(fields));
         }
 
         /// <summary>Whether a mail read through Outlook is from <paramref name="sender"/>, as the index is asked (<see cref="IndexQuery.Sender"/>).</summary>
         public static bool MatchesSender(ComMailBrief item, SearchWords? sender)
         {
-            return sender == null || Matches(sender, SenderFields(item));
+            return sender == null || sender.MatchedByPeople(Folded(SenderNames(item)), Folded(SenderAddresses(item)));
         }
 
         /// <summary>Whether a mail read through Outlook is to <paramref name="recipient"/>, as the index is asked (<see cref="IndexQuery.Recipient"/>).</summary>
         public static bool MatchesRecipient(ComMailBrief item, SearchWords? recipient)
         {
-            return recipient == null || Matches(recipient, item.SearchFields?.Recipients ?? Array.Empty<string>());
+            return recipient == null || recipient.MatchedByPeople(
+                Folded(item.SearchFields?.RecipientNames ?? Array.Empty<string>()),
+                Folded(item.SearchFields?.RecipientAddresses ?? Array.Empty<string>()));
         }
 
-        private static IEnumerable<string?> SenderFields(ComMailBrief item)
+        private static IEnumerable<string?> SenderNames(ComMailBrief item)
+        {
+            return new[] { item.SenderName }.Concat(item.SearchFields?.SenderNames ?? Array.Empty<string>());
+        }
+
+        private static IEnumerable<string?> SenderAddresses(ComMailBrief item)
         {
             // An address without @ is Exchange's own form, which nobody searches for.
             string? address = item.SenderAddress != null && item.SenderAddress.IndexOf('@') >= 0 ? item.SenderAddress : null;
-            return new[] { item.SenderName, address }.Concat(item.SearchFields?.Senders ?? Array.Empty<string>());
+            return new[] { address }.Concat(item.SearchFields?.SenderAddresses ?? Array.Empty<string>());
         }
 
-        private static bool Matches(SearchWords words, IEnumerable<string?> fields)
+        private static IReadOnlyList<string> Folded(IEnumerable<string?> fields)
         {
-            return words.MatchedBy(fields.Where(field => !string.IsNullOrEmpty(field)).Select(SearchWords.Fold).ToList());
+            return fields.Where(field => !string.IsNullOrEmpty(field)).Select(SearchWords.Fold).ToList();
         }
 
         /// <summary>

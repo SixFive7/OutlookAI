@@ -255,9 +255,10 @@ public static partial class OutlookTools
         [Description("Whether folder covers its subfolders. Default true, in every mode. Set false to search that "
             + "one folder only.")]
         bool include_subfolders = true,
-        [Description("Sender filter: words of the name or the address, read like those of query. "
-            + "Who sent a mail on another's behalf counts too.")] string? from = null,
-        [Description("Recipient filter (To, Cc and Bcc): words of a name or an address, read like those of query.")] string? to = null,
+        [Description("Sender filter: words of the name, or the address whole or from its beginning, read like those of "
+            + "query. Who sent a mail on another's behalf counts too.")] string? from = null,
+        [Description("Recipient filter (To, Cc and Bcc): words of a name, or an address whole or from its beginning, read "
+            + "like those of query.")] string? to = null,
         [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
         [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,

@@ -89,8 +89,10 @@ public sealed class FreshMergeTests
         ComMailBrief item = Brief(
             subject: "Hello", body: "world", senderName: "Carol Baker", senderAddress: "carol@example.com",
             searchFields: new ComSearchFields(
-                new[] { "Office Desk", "desk@example.com" },
-                new[] { "Dave Smith", "dave@example.com" },
+                new[] { "Office Desk" },
+                new[] { "desk@example.com" },
+                new[] { "Dave Smith" },
+                new[] { "dave@example.com" },
                 new[] { "report.pdf", "Travel" }));
 
         foreach (string query in new[] { "hello", "world", "baker", "carol@example.com", "office", "desk@example.com", "smith", "dave@example.com", "report.pdf", "travel" })
@@ -139,6 +141,12 @@ public sealed class FreshMergeTests
     [InlineData("carol@example.com", true)]
     [InlineData("office desk", true)] // Who sent it, on Carol's behalf.
     [InlineData("desk@example.com", true)]
+    [InlineData("desk@exam", true)]
+    [InlineData("example.com", true)]
+    [InlineData("baker.carol", true)] // The pieces of a word that marks cut may stand anywhere in the names.
+    [InlineData("baker@example.com", false)] // But not half in a name and half in an address: that is somebody else's.
+    [InlineData("\"carol@example.com\"", true)]
+    [InlineData("\"carol@exam\"", false)]
     [InlineData("aker", false)]
     [InlineData("smith", false)]
     [InlineData("hello", false)]
@@ -146,7 +154,7 @@ public sealed class FreshMergeTests
     {
         ComMailBrief item = Brief(
             subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
-            searchFields: new ComSearchFields(new[] { "Office Desk", "desk@example.com" }, new[] { "Dave Smith" }, null));
+            searchFields: new ComSearchFields(new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, null, null));
 
         Assert.Equal(expected, FreshMerge.MatchesSender(item, SearchWords.Parse(from, "from")));
     }
@@ -155,13 +163,14 @@ public sealed class FreshMergeTests
     [Trait("TimeZone", "Machine")]
     [InlineData("smith", true)]
     [InlineData("dave@example.com", true)]
+    [InlineData("smith@example.com", false)]
     [InlineData("carol", false)]
     [InlineData("hello", false)]
     public void TheRecipientFilter_LooksInTheRecipientsOnly(string to, bool expected)
     {
         ComMailBrief item = Brief(
             subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
-            searchFields: new ComSearchFields(null, new[] { "Dave Smith", "dave@example.com" }, null));
+            searchFields: new ComSearchFields(null, null, new[] { "Dave Smith" }, new[] { "dave@example.com" }, null));
 
         Assert.Equal(expected, FreshMerge.MatchesRecipient(item, SearchWords.Parse(to, "to")));
     }

@@ -9396,7 +9396,8 @@ namespace OutlookAI.Core.Com
 
         private static ComSearchFields ReadSearchFields(object item, List<string> attachmentNames)
         {
-            List<string> senders = new List<string>();
+            List<string> senderNames = new List<string>();
+            List<string> senderAddresses = new List<string>();
             List<string> others = new List<string>(attachmentNames);
             object? accessor = null;
             try
@@ -9412,9 +9413,13 @@ namespace OutlookAI.Core.Com
                         {
                             others.Add(text);
                         }
-                        else if (i % 3 == 0 || IsSmtpAddress(text))
+                        else if (i % 3 == 0)
                         {
-                            senders.Add(text);
+                            senderNames.Add(text);
+                        }
+                        else if (IsSmtpAddress(text))
+                        {
+                            senderAddresses.Add(text);
                         }
                     }
                 }
@@ -9427,14 +9432,15 @@ namespace OutlookAI.Core.Com
                 Release(accessor);
             }
 
-            List<string> recipients = new List<string>();
+            List<string> recipientNames = new List<string>();
+            List<string> recipientAddresses = new List<string>();
             foreach (ComRecipientInfo recipient in MailRecipients.Read(item))
             {
-                recipients.AddRange(Texts(recipient.Name));
-                recipients.AddRange(Texts(recipient.Address).Where(IsSmtpAddress));
+                recipientNames.AddRange(Texts(recipient.Name));
+                recipientAddresses.AddRange(Texts(recipient.Address).Where(IsSmtpAddress));
             }
 
-            return new ComSearchFields(senders, recipients, others);
+            return new ComSearchFields(senderNames, senderAddresses, recipientNames, recipientAddresses, others);
         }
 
         /// <summary>The texts in a property's value: one string, or the strings of a property with several.</summary>

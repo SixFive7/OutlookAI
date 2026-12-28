@@ -715,18 +715,31 @@ namespace OutlookAI.Core.Com
     public sealed class ComSearchFields
     {
         /// <summary>Creates the snapshot.</summary>
-        public ComSearchFields(IReadOnlyList<string>? senders, IReadOnlyList<string>? recipients, IReadOnlyList<string>? others)
+        public ComSearchFields(
+            IReadOnlyList<string>? senderNames,
+            IReadOnlyList<string>? senderAddresses,
+            IReadOnlyList<string>? recipientNames,
+            IReadOnlyList<string>? recipientAddresses,
+            IReadOnlyList<string>? others)
         {
-            Senders = senders ?? Array.Empty<string>();
-            Recipients = recipients ?? Array.Empty<string>();
+            SenderNames = senderNames ?? Array.Empty<string>();
+            SenderAddresses = senderAddresses ?? Array.Empty<string>();
+            RecipientNames = recipientNames ?? Array.Empty<string>();
+            RecipientAddresses = recipientAddresses ?? Array.Empty<string>();
             Others = others ?? Array.Empty<string>();
         }
 
-        /// <summary>Names and addresses of From and, where somebody sent on another's behalf, Sender.</summary>
-        public IReadOnlyList<string> Senders { get; }
+        /// <summary>The name of From and, where somebody sent on another's behalf, of Sender.</summary>
+        public IReadOnlyList<string> SenderNames { get; }
 
-        /// <summary>Names and addresses of To, Cc and Bcc.</summary>
-        public IReadOnlyList<string> Recipients { get; }
+        /// <summary>The addresses of the same.</summary>
+        public IReadOnlyList<string> SenderAddresses { get; }
+
+        /// <summary>The names in To, Cc and Bcc.</summary>
+        public IReadOnlyList<string> RecipientNames { get; }
+
+        /// <summary>The addresses in To, Cc and Bcc.</summary>
+        public IReadOnlyList<string> RecipientAddresses { get; }
 
         /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
         public IReadOnlyList<string> Others { get; }

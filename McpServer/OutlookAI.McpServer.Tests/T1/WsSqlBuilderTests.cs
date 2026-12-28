@@ -462,6 +462,30 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
+    /// An address stands whole in one property, or its pieces stand in the names, as Outlook's own <c>from:</c> asks.
+    /// Pieces free over names and addresses would find Alice's mail from bob@example.com by alice@example.com.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_AnAddressInAFilter_StandsWholeInOneProperty_OrItsPiecesInTheNames()
+    {
+        var query = BaseQuery();
+        query.Sender = Words("alice@example.com \"Alice.Smith\"");
+
+        string sql = WsSqlBuilder.Build(query);
+
+        static string Any(string asked, params string[] columns) =>
+            "(" + string.Join(" OR ", columns.Select(c => "CONTAINS(System.Message." + c + ", '\"" + asked + "\"')")) + ")";
+        string[] all = { "FromName", "FromAddress", "SenderName", "SenderAddress" };
+        Assert.Contains(
+            " AND (" + Any("alice@example.com*", all) + " OR (" + Any("alice*", "FromName", "SenderName") + " AND "
+            + Any("example*", "FromName", "SenderName") + " AND " + Any("com*", "FromName", "SenderName") + "))"
+            + " AND (" + Any("Alice Smith", all) + " OR " + Any("Alice.Smith", all) + ")",
+            sql,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The sender columns are ORed with each other and ANDed with everything else: an
     /// OR that escaped its own parentheses would widen the whole statement to "any mail from
     /// this sender", dropping the term and date bounds - the over-return that looks like a

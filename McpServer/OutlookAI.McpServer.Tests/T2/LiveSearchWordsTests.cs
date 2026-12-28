@@ -144,7 +144,6 @@ public sealed class LiveSearchWordsTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "GeneratedPopulation")]
-    [Trait("Writes", "Nothing")]
     public void ManyWords_AreStillOneStatementTheIndexTakes()
     {
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
@@ -183,7 +182,6 @@ public sealed class LiveSearchWordsTests
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     [Trait("Requires", "GeneratedPopulation")]
-    [Trait("Writes", "Nothing")]
     public void ReadingWhatASearchLooksIn_CostsLittlePerNewMail()
     {
         // The new-mail check runs with every search and reads names, addresses and attachment names of each mail

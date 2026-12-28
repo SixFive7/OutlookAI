@@ -3147,13 +3147,14 @@ published under the MIT License and stay under it.
   quotes are a phrase of whole words, which a search could not ask for before: it refused the
   quotes, as it did brackets, slashes and most other marks. `from` and `to` are read the same way;
   `from` also finds who sent a mail on another's behalf, and `to` looks in the names and in Bcc too.
-  The check for mail newer than the index reads the same places and matches by the same rule. It
-  used to match fragments, in the subject and the text only, so a new mail could be found and drop
-  out of the same search once it was indexed, and a search with `to` had no such check at all. One
-  class, `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading minus and prefixes such as
-  `from:` work in Outlook's box and not here, so they are refused, with what to do instead: taken as
-  words they gave a short list and did not say so. `search_in` is `everywhere` by default; its old
-  name `subject_and_body` still works. The two fields `termMatch`, never released, are gone with the
+  An address given there finds that address, not another one of a person with the same name. The
+  check for mail newer than the index reads the same places and matches by the same rule. It used to
+  match fragments, in the subject and the text only, so a new mail could be found and drop out of
+  the same search once it was indexed, and a search with `to` had no such check at all. One class,
+  `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading minus and prefixes such as `from:`
+  work in Outlook's box and not here, so they are refused, with what to do instead: taken as words
+  they gave a short list and did not say so. `search_in` is `everywhere` by default; its old name
+  `subject_and_body` still works. The two fields `termMatch`, never released, are gone with the
   difference they reported.
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**

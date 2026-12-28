@@ -214,7 +214,7 @@ public sealed class SearchWordsTests
     [InlineData("\"annual rep*\"", "annual rep*", null)]
     [InlineData("\"  annual   report \"", "annual report", null)]
     [InlineData("\"report.pdf\"", "report pdf", "report.pdf")]
-    [InlineData("\"year-end rep*\"", "year end rep*", null)]
+    [InlineData("\"year-end rep*\"", "year end rep*", "year-end rep*")]
     public void OneWord_GivesItsPiecesOrTheWholeAsTyped(string typed, string allOf, string? inOnePiece)
     {
         SearchWord word = Assert.Single(SearchWords.Parse(typed, "query")!.Words);
@@ -395,6 +395,6 @@ public sealed class SearchWordsTests
             hasAttachments: others != null,
             sizeBytes: 1000,
             body: body,
-            searchFields: new ComSearchFields(null, new[] { recipient, recipientAddress }, others));
+            searchFields: new ComSearchFields(null, null, new[] { recipient }, new[] { recipientAddress }, others));
     }
 }

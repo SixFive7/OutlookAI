@@ -45,6 +45,9 @@ public sealed class SearchCoverageClaimTests
     /// <summary>A folder Outlook has and the index cannot address (renamed, or localized).</summary>
     private const string UnindexedFolder = "Archief";
 
+    /// <summary>What the sentence about the text inside attachments starts with; the tests that say it is absent look for it too.</summary>
+    private const string InsideAttachments = "text INSIDE attachments";
+
     // ================================================================== H2
 
     [Fact]
@@ -252,8 +255,8 @@ public sealed class SearchCoverageClaimTests
         Assert.False(outcome.Sweep!.AttachmentTextCovered);
         Assert.Contains(
             outcome.Advice!,
-            a => a.Contains("Attachment CONTENT", StringComparison.Ordinal)
-                && a.Contains("index tier alone", StringComparison.Ordinal));
+            a => a.Contains(InsideAttachments, StringComparison.Ordinal)
+                && a.Contains("by the index alone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -275,7 +278,7 @@ public sealed class SearchCoverageClaimTests
         Assert.Null(outcome.Sweep!.AttachmentTextCovered);
         Assert.DoesNotContain(
             outcome.Advice ?? Array.Empty<string>(),
-            a => a.Contains("Attachment CONTENT", StringComparison.Ordinal));
+            a => a.Contains(InsideAttachments, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -294,7 +297,7 @@ public sealed class SearchCoverageClaimTests
         Assert.Equal(0, outcome.Sweep.ItemsSeen);
         Assert.DoesNotContain(
             outcome.Advice ?? Array.Empty<string>(),
-            a => a.Contains("Attachment CONTENT", StringComparison.Ordinal));
+            a => a.Contains(InsideAttachments, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -317,7 +320,7 @@ public sealed class SearchCoverageClaimTests
         Assert.False(outcome.Sweep.AttachmentTextCovered);
         Assert.DoesNotContain(
             outcome.Advice!,
-            a => a.Contains("Attachment CONTENT", StringComparison.Ordinal));
+            a => a.Contains(InsideAttachments, StringComparison.Ordinal));
     }
 
     [Fact]
