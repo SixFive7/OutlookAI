@@ -81,9 +81,8 @@ namespace OutlookAI.Core.Com
         /// <param name="onlyStore">The one store to sweep, or null for all.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
-        /// boundary and returns what it covered, with
-        /// <see cref="ComSweepResult.SweepBudgetExpired"/> set. Zero or less means unbounded,
-        /// which is what an in-process caller with its own bound asks for.
+        /// boundary and returns what it covered: a folder it did not reach is in none of its lists.
+        /// Zero or less means unbounded, which is what an in-process caller with its own bound asks for.
         /// <para>
         /// This is the SWEEP's own soft budget, not the gateway deadline above it. Without
         /// it, a sweep that ran long produced a timeout, the supervisor concluded the host

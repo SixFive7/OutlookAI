@@ -2437,9 +2437,7 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// <para>
         /// <paramref name="truncated"/> is measured against the ORIGINAL length, so it is true
-        /// whenever the caller receives a prefix - whichever bound did it. Which bound it was
-        /// is a sweep-level fact (<see cref="ComSweepResult.BodyBudgetExhausted"/>), because
-        /// the budget is a property of the frame rather than of any one item.
+        /// whenever the caller receives a prefix - whichever bound did it.
         /// </para>
         /// <para>Pure and public so T1 pins both bounds and their interaction without a mailbox.</para>
         /// </summary>
@@ -2471,26 +2469,6 @@ namespace OutlookAI.Core.Com
             bytesSpent = spent;
             truncated = kept < body.Length;
             return kept == body.Length ? body : body.Substring(0, kept);
-        }
-
-        /// <summary>
-        /// Which of the two body bounds cut a body, from the prefix that survived it. True
-        /// means the whole-sweep budget was the binding one; false means the per-item ceiling.
-        /// <para>
-        /// A prefix that reaches <see cref="SweepBodyCharsCap"/> exactly can only have been cut
-        /// by that ceiling, because reaching it means the budget paid for every character up
-        /// to it. Any shorter prefix means the budget ran out first. Only meaningful for a
-        /// body that <see cref="CapSweepBody"/> actually cut.
-        /// </para>
-        /// <para>
-        /// A named rule rather than an inline comparison because it decides which REMEDY the
-        /// caller is given, and the two remedies point in opposite directions: read one mail,
-        /// or sweep fewer of them.
-        /// </para>
-        /// </summary>
-        public static bool BodyCutByBudget(string? keptBody)
-        {
-            return (keptBody?.Length ?? 0) < SweepBodyCharsCap;
         }
 
         /// <summary>Bytes one UTF-16 code unit can cost inside a JSON string (see <see cref="EncodedBodyByteCeiling"/>).</summary>
@@ -2751,9 +2729,6 @@ namespace OutlookAI.Core.Com
                 // totals below stay the whole sweep's; a store-scoped caller reads its own
                 // entry, so another store's unreadable folder can no longer degrade it.
                 List<StoreSweepBucket> buckets = new List<StoreSweepBucket>();
-                int storesUnnamed = 0;
-
-                List<string> storesUnopened = new List<string>();
                 object stores = ns.Stores;
                 try
                 {
@@ -2784,16 +2759,15 @@ namespace OutlookAI.Core.Com
                         {
                             // Question 243: a store that will not open used to throw out of this loop and fail
                             // every unscoped search. Its mail is not swept, and that is a hole: its default folders
-                            // count as skipped, in a bucket under its label, and the answer says which store and
-                            // why. A SCOPED sweep leaves it alone: it can be neither matched against the requested
-                            // store nor ruled out.
+                            // count as skipped, in a bucket under its label. The search refuses for such a store by
+                            // itself (MailboxObstacle.NotOpened). A SCOPED sweep leaves it alone: it can be neither
+                            // matched against the requested store nor ruled out.
                             if (onlyStore == null)
                             {
                                 StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName, entry.StoreId);
                                 unopened.Skipped = DefaultSweepFolders.Length;
                                 skipped += DefaultSweepFolders.Length;
                                 buckets.Add(unopened);
-                                storesUnopened.Add(StoreOpenFailures.Line(entry.DisplayName, entry.OpenFailure));
                             }
 
                             continue;
@@ -2810,7 +2784,6 @@ namespace OutlookAI.Core.Com
                         // StoreNaming label, and the id falls back to empty, which the
                         // one-argument GetItemFromID overload handles wherever a swept
                         // hit is later re-opened.
-                        bool nameUnreadable = entry.NameUnreadable;
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
@@ -2821,11 +2794,6 @@ namespace OutlookAI.Core.Com
                             // another store's mail. It is not counted as this store's skip either: the
                             // requested store's own coverage is untouched by it.
                             continue;
-                        }
-
-                        if (nameUnreadable)
-                        {
-                            storesUnnamed++;
                         }
 
                         StoreSweepBucket bucket = new StoreSweepBucket(storeName, storeId);
@@ -2841,8 +2809,7 @@ namespace OutlookAI.Core.Com
                             // next folder boundary and keep what is already collected,
                             // instead of letting the outer deadline turn a slow sweep
                             // into a host kill that throws all of it away. The folders
-                            // not reached are simply not counted as swept, and the
-                            // coverage code says the budget is why.
+                            // not reached are simply not counted as swept.
                             if (tally.CheckSweepDeadline())
                             {
                                 break;
@@ -2952,9 +2919,7 @@ namespace OutlookAI.Core.Com
                     sweptFolders,
                     foldersSkipped: skipped,
                     foldersAbsent: absent,
-                    perStore: buckets.Select(b => b.ToCounters()).ToList(),
-                    storesUnnamed: storesUnnamed,
-                    storesUnopened: storesUnopened);
+                    perStore: buckets.Select(b => b.ToCounters()).ToList());
             });
         }
 
@@ -2990,9 +2955,7 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string> sweptFolders,
             int foldersSkipped,
             int foldersAbsent,
-            IReadOnlyList<ComStoreSweepCounters> perStore,
-            int storesUnnamed = 0,
-            IReadOnlyList<string>? storesUnopened = null)
+            IReadOnlyList<ComStoreSweepCounters> perStore)
         {
             return new ComSweepResult(
                 items,
@@ -3001,19 +2964,11 @@ namespace OutlookAI.Core.Com
                 sweptFolders,
                 tally.Failed,
                 tally.ItemCapped,
-                tally.FolderCapReached,
-                tally.DepthLimitReached,
-                tally.TimeBudgetExceeded,
                 foldersAbsent,
                 perStore,
                 tally.RowsUnreadable,
-                storesUnnamed,
                 tally.ItemCappedUnsorted,
-                tally.BodiesTruncated,
-                tally.BodyBudgetExhausted,
-                tally.SweepBudgetExpired,
                 tally.SortRefused,
-                storesUnopened,
                 tally.StoppedEarly,
                 tally.ReadWhole);
         }
@@ -3083,9 +3038,7 @@ namespace OutlookAI.Core.Com
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// One store's running counters while the default-folder sweep walks it. The
-        /// bounds counters (folder cap, depth, time budget) are NOT per store: they belong
-        /// to a folder-scoped subtree walk, which by definition covers one store.
+        /// One store's running counters while the default-folder sweep walks it.
         /// </summary>
         private sealed class StoreSweepBucket
         {
@@ -3146,43 +3099,13 @@ namespace OutlookAI.Core.Com
             internal List<string> ReadWhole { get; } = new List<string>();
 
             /// <summary>
-            /// Latched once the WHOLE sweep's soft budget is spent, so the walk stopped at a
-            /// store or folder boundary with folders left unvisited.
-            /// <para>
-            /// Distinct from <see cref="TimeBudgetExceeded"/>, which is the folder-scoped
-            /// subtree walk's own 2 s bound, because the two point at different remedies:
-            /// that one says "this subtree is wide, scope it narrower or drop
-            /// include_subfolders", this one says "this profile is big, name a store or a
-            /// folder". Same reason <c>item_cap</c> and <c>item_cap_unsorted</c> are two
-            /// codes over one cap.
-            /// </para>
+            /// Whether the WHOLE sweep's soft budget is spent, so that the walk must stop. Asked at every STORE and FOLDER
+            /// boundary - a folder whose restriction matches nothing never reaches an inner loop, so boundary-level checking is
+            /// the only thing that bounds a wide low-yield profile - and between two mails, each of which takes some tens of
+            /// milliseconds, and half a second when it is to many people. The budget is spent only once elapsed has PASSED it,
+            /// never exactly at it.
             /// </summary>
-            internal bool SweepBudgetExpired { get; private set; }
-
-            /// <summary>
-            /// Latches <see cref="SweepBudgetExpired"/> once the budget is spent, and
-            /// answers whether the walk must stop. Called at every STORE and FOLDER
-            /// boundary - a folder
-            /// whose restriction matches nothing never reaches an inner loop, so
-            /// boundary-level checking is the only thing that bounds a wide low-yield
-            /// profile - and between two mails, each of which takes some tens of milliseconds, and
-            /// half a second when it is to many people.
-            /// </summary>
-            internal bool CheckSweepDeadline()
-            {
-                if (SweepBudgetExpired)
-                {
-                    return true;
-                }
-
-                if (!SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds))
-                {
-                    return false;
-                }
-
-                SweepBudgetExpired = true;
-                return true;
-            }
+            internal bool CheckSweepDeadline() => SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds);
 
             /// <summary>The folders whose reading stopped before their last mail, at the cap or because the time was up, by entry id.</summary>
             internal List<string> StoppedEarly { get; } = new List<string>();
@@ -3220,14 +3143,6 @@ namespace OutlookAI.Core.Com
             /// </summary>
             internal int SortRefused { get; set; }
 
-            internal bool FolderCapReached { get; set; }
-
-            /// <summary>The subtree walk refused a folder deeper than the recursion guard.</summary>
-            internal bool DepthLimitReached { get; set; }
-
-            /// <summary>Never set since the subtree walk has no time of its own.</summary>
-            internal bool TimeBudgetExceeded { get; set; }
-
             /// <summary>
             /// Encoded body bytes this sweep may still spend
             /// (<see cref="SweepBodyBytesBudget"/>). Mutable state on the tally for the same
@@ -3237,51 +3152,22 @@ namespace OutlookAI.Core.Com
             /// </summary>
             internal long BodyBytesRemaining { get; set; } = SweepBodyBytesBudget;
 
-            /// <summary>Items whose body was cut by either body bound.</summary>
-            internal int BodiesTruncated { get; set; }
-
             /// <summary>
-            /// True once <see cref="BodyBytesRemaining"/> was the bound that cut, rather than
-            /// the per-item ceiling. Latched, like every other bound on this tally: it changes
-            /// what the advice tells the caller to do about it.
-            /// </summary>
-            internal bool BodyBudgetExhausted { get; set; }
-
-            /// <summary>
-            /// Applies both body bounds to one snapshot's body and records what it cost.
-            /// Kept on the tally so the spend and the counters cannot be updated in one place
-            /// and forgotten in another - which is exactly how a cap becomes silent.
+            /// Applies both body bounds to one snapshot's body and records what it cost. Whether it was cut goes with the mail
+            /// (<see cref="ComMailBrief.BodyTruncated"/>), and a search goes by that.
             /// </summary>
             internal string? SpendOnBody(string? body, out bool truncated)
             {
-                long before = BodyBytesRemaining;
-                string? kept = CapSweepBody(body, before, out long spent, out truncated);
-                BodyBytesRemaining = before - spent;
-                if (!truncated)
-                {
-                    return kept;
-                }
-
-                BodiesTruncated++;
-
-                // WHICH bound cut, from the one rule that decides it. Latched, not counted:
-                // once the budget has been the binding bound it stays reported, because the
-                // remedy it points at is about the sweep and not about any single item.
-                if (BodyCutByBudget(kept))
-                {
-                    BodyBudgetExhausted = true;
-                }
-
+                string? kept = CapSweepBody(body, BodyBytesRemaining, out long spent, out truncated);
+                BodyBytesRemaining -= spent;
                 return kept;
             }
         }
 
         /// <summary>
         /// Bounds state for ONE folder-scoped subtree walk: the visit counter
-        /// <see cref="DecideSweepWalk"/> is asked about. Every bound that
-        /// fires is LATCHED on the tally, so the search response reports why the
-        /// walk stopped instead of implying full freshness coverage (section-12
-        /// no-silent-caps).
+        /// <see cref="DecideSweepWalk"/> is asked about. A folder the walk does not
+        /// reach counts as not read, and goes by the index's number.
         /// </summary>
         private sealed class ScopedSweepWalk
         {
@@ -3297,21 +3183,17 @@ namespace OutlookAI.Core.Com
 
             /// <summary>
             /// Asks whether a folder at <paramref name="depth"/> may be visited WITHOUT
-            /// consuming a visit, latching the reason when it may not. Used to abandon
+            /// consuming a visit. Used to abandon
             /// the remaining siblings of an already-bounded walk: reaching a child costs
             /// two COM round trips (index + Name), so a refusal that is only made after
             /// fetching it still pays for a folder it will never sweep.
             /// </summary>
             internal bool CanVisit(int depth) =>
-                !_tally.CheckSweepDeadline() && Record(DecideSweepWalk(Visited, depth));
+                !_tally.CheckSweepDeadline() && DecideSweepWalk(Visited, depth) == SweepWalkVerdict.Visit;
 
-            /// <summary>
-            /// Admits the folder at <paramref name="depth"/> and counts the visit, or
-            /// latches the reason it was refused.
-            /// </summary>
+            /// <summary>Admits the folder at <paramref name="depth"/> and counts the visit; false when a bound refuses it.</summary>
             internal bool TryVisit(int depth)
             {
-                // Stopping on the budget is what keeps the answer partial instead of lost.
                 if (!CanVisit(depth))
                 {
                     return false;
@@ -3319,21 +3201,6 @@ namespace OutlookAI.Core.Com
 
                 Visited++;
                 return true;
-            }
-
-            private bool Record(SweepWalkVerdict verdict)
-            {
-                switch (verdict)
-                {
-                    case SweepWalkVerdict.DepthLimit:
-                        _tally.DepthLimitReached = true;
-                        return false;
-                    case SweepWalkVerdict.FolderCap:
-                        _tally.FolderCapReached = true;
-                        return false;
-                    default:
-                        return true;
-                }
             }
         }
 

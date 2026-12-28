@@ -65,11 +65,10 @@ public sealed class SweepBodyCapTests
         Assert.Equal(OutlookComSession.SweepBodyCharsCap, kept!.Length);
         Assert.True(truncated);
         Assert.Equal(OutlookComSession.SweepBodyCharsCap, spent);
-        Assert.False(OutlookComSession.BodyCutByBudget(kept));
     }
 
     [Fact]
-    public void ABodyTheRemainingBudgetCannotPayFor_IsCutThere_AndIsAttributedToTheBudget()
+    public void ABodyTheRemainingBudgetCannotPayFor_IsCutThere_AndSaysSo()
     {
         string body = new string('a', 5000);
 
@@ -78,7 +77,6 @@ public sealed class SweepBodyCapTests
         Assert.Equal(120, kept!.Length);
         Assert.True(truncated);
         Assert.Equal(120, spent);
-        Assert.True(OutlookComSession.BodyCutByBudget(kept));
     }
 
     [Fact]
@@ -91,7 +89,6 @@ public sealed class SweepBodyCapTests
         Assert.Equal(string.Empty, kept);
         Assert.True(truncated);
         Assert.Equal(0, spent);
-        Assert.True(OutlookComSession.BodyCutByBudget(kept));
     }
 
     [Fact]

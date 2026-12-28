@@ -120,9 +120,10 @@ public sealed class SweepRefusalTelemetryTests
         Set(tally, "Failed", 3);
         Set(tally, "RowsUnreadable", 5);
         Set(tally, "SortRefused", 7);
-        Set(tally, "BodiesTruncated", 11);
         Capped(tally, "ItemCapped").Add("alice@example.com/Inbox");
         Capped(tally, "ItemCappedUnsorted").Add("alice@example.com/Sent Items");
+        Capped(tally, "StoppedEarly").Add("0B");
+        Capped(tally, "ReadWhole").Add("0A");
 
         ComSweepResult result = Build(
             tally,
@@ -130,21 +131,18 @@ public sealed class SweepRefusalTelemetryTests
             sweptFolders: new[] { "alice@example.com/Inbox", "alice@example.com/Sent Items" },
             foldersSkipped: 13,
             foldersAbsent: 17,
-            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 2, 13, 3, 17, 5) },
-            storesUnnamed: 19,
-            storesUnopened: new[] { "(store 2, would not open): it answered COMException 0x80040111" });
+            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 2, 13, 3, 17, 5) });
 
         Assert.Equal(3, result.FoldersFailed);
         Assert.Equal(5, result.RowsUnreadable);
         Assert.Equal(7, result.SortRefusedFolders);
-        Assert.Equal(11, result.BodiesTruncated);
         Assert.Equal(13, result.FoldersSkipped);
         Assert.Equal(17, result.FoldersAbsent);
-        Assert.Equal(19, result.StoresUnnamed);
-        Assert.Equal("(store 2, would not open): it answered COMException 0x80040111", Assert.Single(result.StoresUnopened));
         Assert.Equal(2, result.Items.Count);
         Assert.Equal(new[] { "alice@example.com/Inbox" }, result.ItemCappedFolders);
         Assert.Equal(new[] { "alice@example.com/Sent Items" }, result.ItemCappedFoldersUnsorted);
+        Assert.Equal(new[] { "0B" }, result.FoldersStoppedEarly);
+        Assert.Equal(new[] { "0A" }, result.FoldersReadWhole);
         Assert.Equal("alice@example.com", Assert.Single(result.PerStore).StoreDisplayName);
     }
 
@@ -176,39 +174,6 @@ public sealed class SweepRefusalTelemetryTests
 
         Assert.Equal(3, result.FoldersSwept);
         Assert.Equal(3, result.SweptFolders.Count);
-    }
-
-    /// <summary>
-    /// The five latched bounds stay apart. One at a time, because five booleans set together
-    /// cannot tell a crossed pair from a correct one - and they lead to five different
-    /// remedies in the advice a caller is given.
-    /// </summary>
-    [Theory]
-    [InlineData("FolderCapReached")]
-    [InlineData("DepthLimitReached")]
-    [InlineData("TimeBudgetExceeded")]
-    [InlineData("BodyBudgetExhausted")]
-    [InlineData("SweepBudgetExpired")]
-    public void TheBuilder_KeepsTheLatchedBoundsApart(string latched)
-    {
-        object tally = NewTally();
-        Set(tally, latched, true);
-
-        ComSweepResult result = Build(tally);
-
-        Dictionary<string, bool> reported = new Dictionary<string, bool>(StringComparer.Ordinal)
-        {
-            ["FolderCapReached"] = result.FolderCapReached,
-            ["DepthLimitReached"] = result.DepthLimitReached,
-            ["TimeBudgetExceeded"] = result.TimeBudgetExceeded,
-            ["BodyBudgetExhausted"] = result.BodyBudgetExhausted,
-            ["SweepBudgetExpired"] = result.SweepBudgetExpired,
-        };
-
-        foreach (KeyValuePair<string, bool> entry in reported)
-        {
-            Assert.Equal(string.Equals(entry.Key, latched, StringComparison.Ordinal), entry.Value);
-        }
     }
 
     // ================================================================================ harness
@@ -258,27 +223,7 @@ public sealed class SweepRefusalTelemetryTests
                 + "and nothing else in this suite would have said so.");
     }
 
-    /// <summary>
-    /// Writes one counter. <c>SweepBudgetExpired</c> latches through a private setter, which
-    /// reflection can drive; the field fallback is there so that turning it into a plain field
-    /// fails the assertion rather than the harness.
-    /// </summary>
-    private static void Set(object tally, string name, object value)
-    {
-        PropertyInfo property = Property(tally, name);
-        if (property.GetSetMethod(nonPublic: true) != null)
-        {
-            property.SetValue(tally, value);
-            return;
-        }
-
-        FieldInfo field =
-            tally.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-                .FirstOrDefault(f => f.Name.Contains(name, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("SweepTally." + name + " has neither a setter nor a backing field.");
-
-        field.SetValue(tally, value);
-    }
+    private static void Set(object tally, string name, int value) => Property(tally, name).SetValue(tally, value);
 
     private static List<string> Capped(object tally, string name)
     {
@@ -292,9 +237,7 @@ public sealed class SweepRefusalTelemetryTests
         IReadOnlyList<string>? sweptFolders = null,
         int foldersSkipped = 0,
         int foldersAbsent = 0,
-        IReadOnlyList<ComStoreSweepCounters>? perStore = null,
-        int storesUnnamed = 0,
-        IReadOnlyList<string>? storesUnopened = null)
+        IReadOnlyList<ComStoreSweepCounters>? perStore = null)
     {
         MethodInfo method =
             typeof(OutlookComSession).GetMethod("BuildSweepResult", BindingFlags.NonPublic | BindingFlags.Static)
@@ -311,8 +254,6 @@ public sealed class SweepRefusalTelemetryTests
             foldersSkipped,
             foldersAbsent,
             perStore ?? Array.Empty<ComStoreSweepCounters>(),
-            storesUnnamed,
-            storesUnopened,
         };
 
         return (ComSweepResult?)method.Invoke(null, args)
