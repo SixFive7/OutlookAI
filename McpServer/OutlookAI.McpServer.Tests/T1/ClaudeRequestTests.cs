@@ -239,10 +239,13 @@ public sealed class ClaudeRequestTests
         Assert.StartsWith("Claude Code gave no sign of life for 90 seconds", ClaudeProgressText.NoSignOfLife(TimeSpan.FromSeconds(90)), StringComparison.Ordinal);
     }
 
+    /// <summary>Windows' own setting for a double-click, as it comes.</summary>
+    private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
+
     [Fact]
     public void AnEmptyDraftIsReplacedAtOnce_AndAnyOtherOnlyOnASecondPressWithinFiveSeconds()
     {
-        var asking = new DraftReplacement();
+        var asking = new DraftReplacement(DoubleClick);
         Assert.True(asking.Press(TimeSpan.Zero, new DraftContent(" \r\n\t", 0, 0)));
 
         var draft = new DraftContent("Dear all", 0, 0);
@@ -256,6 +259,18 @@ public sealed class ClaudeRequestTests
         Assert.False(asking.Press(TimeSpan.FromSeconds(16), new DraftContent("Dear all,", 0, 0)));
         asking.Reset();
         Assert.False(asking.Press(TimeSpan.FromSeconds(17), new DraftContent("Dear all,", 0, 0)));
+    }
+
+    [Fact]
+    public void ADoubleClickIsOnePress_AndThePressAfterItAnswers()
+    {
+        var asking = new DraftReplacement(DoubleClick);
+        var draft = new DraftContent("Dear all", 0, 0);
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1), draft));
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1.2), draft));
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1.5), draft));
+        Assert.True(asking.IsAsking);
+        Assert.True(asking.Press(TimeSpan.FromSeconds(1.6), draft));
     }
 
     [Theory]

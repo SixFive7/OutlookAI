@@ -53,7 +53,8 @@ namespace OutlookAI.TaskPane
         private readonly System.Windows.Forms.Timer _requestTimer;
 
         /// <summary>"Draft new email" on a draft that holds something asks first; the timer takes the question back.</summary>
-        private readonly DraftReplacement _draftReplacement = new DraftReplacement();
+        private readonly DraftReplacement _draftReplacement =
+            new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
         private readonly Stopwatch _draftClock = Stopwatch.StartNew();
         private readonly System.Windows.Forms.Timer _draftQuestionTimer;
         private readonly string _draftButtonText;
